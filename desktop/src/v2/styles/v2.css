@@ -4083,6 +4083,13 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-pv2-summary h3 { margin: 0 0 var(--el-space-4); }
 .el-pv2-overview__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-pv2-overview__item { display: flex; align-items: baseline; gap: var(--el-space-8); flex-wrap: wrap; }
+/* Open at a line's call: a caption-size link in the accent, never heavier than the line (Urdu's too). */
+.el-pv2-overview__open {
+  border: 0; padding: 0; background: transparent; cursor: pointer;
+  font-family: inherit; font-weight: var(--el-text-caption-weight); color: var(--el-role-accent-text);
+}
+.el-pv2-overview__open:hover { text-decoration: underline; }
+.el-pv2-overview__open:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); border-radius: var(--el-radius-sm); }
 .el-pv2-ask { display: flex; align-items: flex-end; gap: var(--el-space-8); }
 .el-pv2-ask > .el-field { flex: 1; min-inline-size: 0; }
 .el-pv2-settings__looks { display: flex; align-items: center; gap: var(--el-space-16); flex-wrap: wrap; }

@@ -10,7 +10,7 @@ import { fieldDir, lineDir, t, useLanguage } from "../../i18n";
 import { Button, Card, Icons, List, TextField } from "../components";
 import { RecordingRow } from "../library/RecordingRow";
 import { rowModel } from "../library/model";
-import { listKey } from "../library/lists";
+import { rowLabels, useLabelsByKey } from "../library/lists";
 
 /** At most this many recent recordings, open items and decisions (the contract's Overview). */
 export const OVERVIEW_MAX = 5;
@@ -44,6 +44,8 @@ export type ProjectOverviewProps = {
   onRequest?: (() => void) | null;
   /** Its Settings, where the filing rules are. */
   onRules?: (() => void) | null;
+  /** labels_v2: its rows' labels as the Library's chips (icon and name), not dots. */
+  labelsV2?: boolean;
 };
 
 /** A line from memory, with Open at the moment of the call it came from. */
@@ -54,15 +56,17 @@ function Line({ line, onOpenRecording, date }: { line: MemoryLine; onOpenRecordi
       <span dir="auto">{line.text}</span>
       {date && line.happened_on && <span className="el-caption el-secondary">{rowDate(line.happened_on)}</span>}
       {call && (
-        <Button size="sm" variant="quiet" aria-label={call.at_ms != null ? t("Open the call at :time", { time: timestamp(call.at_ms) }) : t("Open the call")}
-          onClick={() => onOpenRecording(call.id!, call.at_ms ?? 0)}>{t("Open")}</Button>
+        // A link at the line's end, lighter than the line it belongs to (the breadcrumbs' and the web's way).
+        <button type="button" className="el-pv2-overview__open el-caption" aria-label={call.at_ms != null ? t("Open the call at :time", { time: timestamp(call.at_ms) }) : t("Open the call")}
+          onClick={() => onOpenRecording(call.id!, call.at_ms ?? 0)}>{t("Open")}</button>
       )}
     </li>
   );
 }
 
-export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, onAsk, onOpenRecording, onRecordings, onRecordHere, onRequest, onRules }: ProjectOverviewProps) {
+export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, onAsk, onOpenRecording, onRecordings, onRecordHere, onRequest, onRules, labelsV2 = false }: ProjectOverviewProps) {
   useLanguage();
+  const labelsByKey = useLabelsByKey(labelsV2);
   const [question, setQuestion] = useState("");
   const summary = aiOn && ws ? overviewSummary(ws) : null;
   const empty = recent !== null && recent.length === 0 && (!ws || ws.files.length === 0);
@@ -141,7 +145,7 @@ export function ProjectOverview({ projectName, recent, ws, aiOn, summaryFor, onA
           <List label={t("Recent")}>
             {recent.slice(0, OVERVIEW_MAX).map((item) => (
               <RecordingRow key={item.id} item={item} r={rowModel(item, undefined, summaryFor ? summaryFor(item) : item.transcript?.views)} compact={false} choosing={false} picked={false}
-                labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: item.label_colors?.[l] ?? null }))}
+                labels={rowLabels(item, labelsByKey, labelsV2)} labelChips={labelsV2}
                 recovered={null} onContextMenu={() => undefined} onPointerDown={() => undefined} onClick={() => onOpenRecording(item.id)} />
             ))}
           </List>
