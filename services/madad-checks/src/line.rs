@@ -271,8 +271,16 @@ impl Seen {
         let Some(sentence) = self.sentence_of(place.start).filter(|sentence| sentence.words.contains(&not.start)) else { return false };
         let is_percent = |at: usize| self.line.facts[at].kind == "percent";
         let is_one_of_two = |(at, _): (usize, &Fact)| at != number && sentence.words.contains(&self.places[at].start) && is_percent(at) == is_percent(number);
-        let hangs_on = not.end == sentence.words.end && sentence.has_question_mark();
+        let hangs_on = not.end == sentence.words.end && sentence.has_question_mark() && self.is_said_before(not, sentence);
         !self.numbers().any(is_one_of_two) && (hangs_on || self.is_asked(place, self.answer().is_some_and(|answer| answer.act == Act::Question)))
+    }
+
+    /// "آپ نے چار ہزار کہے تھے نہیں؟" ends with a "…, right?". "چار ہزار میں کیوں نہیں؟" and "چار ہزار کافی نہیں؟" end with the same word
+    /// and only want the price. So a نہیں at the end needs a word of saying or agreeing before it, and none that judges.
+    fn is_said_before(&self, not: &Range<usize>, sentence: &Sentence) -> bool {
+        let holds = |lists: &[List]| words::places(lists, &self.words, self.lang).any(|at| sentence.words.contains(&at.start) && at.end <= not.start);
+        let is_urdu = words::find(List::No, &self.words, self.lang).iter().any(|(at, writing)| at.start == not.start && writing.starts_with("ur"));
+        !holds(&[List::Judges]) && (!is_urdu || holds(&[List::AsksWhatWasSaid, List::Agreed]))
     }
 
     /// A "not" right before this number asks for a yes: "wasn't 4,000 the price?"
@@ -321,7 +329,10 @@ impl Seen {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
         let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
         let asks = if has_marks { sentence.has_question_mark() } else { is_question };
-        let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| at.end == sentence.words.end && at.start > words.start);
+        // "…, کیوں نہیں؟" is a "why not?", although نہیں alone hangs on.
+        let judges: Vec<usize> = words::places(&[List::Judges], &self.words, self.lang).map(|at| at.end).collect();
+        let is_tag = |at: &Range<usize>| at.end == sentence.words.end && at.start > words.start && !judges.contains(&at.start);
+        let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| is_tag(at));
         asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
 
