@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrived, clock, FIRST, moments, typing } from "./verdict.mjs";
+import { arrived, call, callWindow, clock, FIRST, moments, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -66,4 +66,35 @@ test("clock: only a jump that was really there while the call was recorded count
   assert.equal(clock(good, [{ at: 2000, hours: 0 }]).result, "not measured", "the system put it right at once");
   assert.equal(clock(good, [{ at: 9500, hours: 1 }]).result, "not measured");
   assert.equal(clock(good, []).result, "not measured");
+});
+
+const big = { x: 24, y: 24, width: 1000, height: 700, onTop: true };
+const looks = (without = []) => Array.from({ length: 20 }, (_, i) => ({ at: i * 5000, windows: without.includes(i) ? [{ ...big, width: 520, height: 84 }] : [big] }));
+const recorded = { summary: { failures: [] }, seen: looks(), done: [{ what: "headset out" }], startedAt: 0, endedAt: 95_000 };
+
+test("the call window is neither the main window nor the small bar", () => {
+  assert.equal(callWindow([{ ...big, onTop: false }, { ...big, width: 520, height: 84 }]), null);
+  assert.equal(callWindow([{ ...big, onTop: false }, big]), big);
+});
+
+test("call: a good recording with the window standing", () => {
+  assert.equal(call(recorded, { words: "so", needs: ["headset out"] }).result, "passed");
+  assert.equal(call({ ...recorded, seen: looks([1, 2]) }, { words: "so" }).result, "passed", "it may take its time to come");
+});
+
+test("call: a window that goes away, or never comes, is a failure", () => {
+  assert.match(call({ ...recorded, seen: looks([9]) }, { words: "so" }).words, /not there 1 of 15 times, the first time 45 s/);
+  assert.match(call({ ...recorded, seen: looks([...Array(20).keys()]) }, { words: "so" }).words, /never came/);
+});
+
+test("call: what the recording's own script found counts, but for what had to happen", () => {
+  const summary = { failures: ["mic.wav grew 3.1 s in minute 2.", "The app panicked: x"] };
+  assert.match(call({ ...recorded, summary }, { words: "so", expected: /^mic\.wav grew/ }).words, /^The app panicked: x$/);
+  assert.equal(call({ ...recorded, summary: { failures: summary.failures.slice(0, 1) } }, { words: "so", expected: /^mic\.wav grew/ }).result, "passed");
+});
+
+test("call: what was not done or not looked at is not a pass", () => {
+  assert.equal(call(recorded, { words: "so", needs: ["headset out", "headset in"] }).result, "not measured");
+  assert.equal(call({ ...recorded, seen: [] }, { words: "so" }).result, "not measured");
+  assert.equal(call({ ...recorded, summary: null }, { words: "so" }).result, "not measured");
 });

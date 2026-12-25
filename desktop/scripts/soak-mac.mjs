@@ -18,7 +18,7 @@
 // put together and checked as on Windows, and the same bounds decide: footprint growth after the warm-up, open files,
 // files that grow and hold sound, no crash or refused upload, and the right length. What it finds goes to --out, never
 // any audio. CI only: it changes the runner's keychain list, permissions and sound devices.
-//   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--out dir]
+//   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--out dir] [--identifier com.echoledger.desktop]
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -66,7 +66,8 @@ const uploadsLog = join(out, "uploads.jsonl");
 const csv = join(out, "soak.csv");
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
-const identifier = "com.echoledger.desktop";
+// --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
+const identifier = options.identifier ?? "com.echoledger.desktop";
 const dataDir = join(homedir(), "Library", "Application Support", identifier);
 const recordingsDir = join(dataDir, "recordings");
 const keychain = join(work, "soak.keychain-db");
