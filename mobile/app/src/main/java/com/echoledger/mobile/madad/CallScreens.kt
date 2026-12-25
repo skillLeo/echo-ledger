@@ -105,7 +105,8 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
                     }
                 }
             }
-            CallBar(now, actions)
+            // Nothing records any more: there is nothing to pause, stop or read back.
+            if (state?.isOver != true) CallBar(now, actions)
         }
     }
 }
@@ -334,15 +335,17 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
         if (yours) YourYesPart(actions)
         if (text == null && say == null && !reads && !waits && !yours) {
             HelpHead(now, around)
-            LevelSwitch(now.state?.level, actions)
-            val ask = words.word("L.whatT")
-            val asks = now.state?.state == "live" && now.state.sentences != "off"
+            val isOver = now.state?.isOver == true
+            if (!isOver) LevelSwitch(now.state?.level, actions)
+            // A question needs something that was said.
+            val canAsk = now.state?.state == "live" && now.state.writesSentences && now.lines.any { !it.gone }
+            val canMark = actions.mark != null && !isOver
             if (now.state?.usedUp == true) {
                 UsedUpRow(now.state, told, actions)
             } else {
-                SideBySide(listOfNotNull("ask".takeIf { asks }, "mark".takeIf { actions.mark != null })) { item, place ->
+                SideBySide(listOfNotNull("ask".takeIf { canAsk }, "mark".takeIf { canMark })) { item, place ->
                     if (item == "ask") {
-                        CallButton(ask, SayThis, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                        CallButton(words.word("L.whatT"), SayThis, ButtonLook.SOFT, place) { actions.send(CallCommand.ASK) }
                     } else {
                         MarkButton(actions, place)
                     }
@@ -417,6 +420,12 @@ private val CallNow.nothingToFix: Boolean
         val doubted = newest != null && (newest.facts.any { it.look.red } || newest.translation?.doubt.orEmpty().isNotEmpty())
         return runs && state.notChecked == null && !unknownCard && !doubted
     }
+
+private val CallState.isOver: Boolean get() = state == "after" || state == "ended"
+
+/** Every new sentence comes from the relay: without it, or while nobody can write one, it would be asked for in vain. */
+internal val CallState?.writesSentences: Boolean
+    get() = this != null && !isOver && checks == "on" && sentences != "off"
 
 private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")
 

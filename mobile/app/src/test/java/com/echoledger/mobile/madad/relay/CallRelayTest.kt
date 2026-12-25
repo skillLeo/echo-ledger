@@ -170,6 +170,45 @@ class CallRelayTest {
     }
 
     @Test
+    fun `the whole call for a web page goes behind all sound and every other text`() {
+        relay.saysReady = false
+        val call = call()
+        waitFor("the connection") { relay.connections.size == 1 }
+        call.speak(0, 1_000)
+        repeat(3) { talk.parts.addLast("""{"type":"part$it"}""") }
+        repeat(3) { talk.waiting.addLast("""{"type":"text$it"}""") }
+        relay.connections[0].socket!!.send(PretendRelay.READY)
+        waitFor("all of it") { relay.connections[0].came.size == 27 }
+
+        val came = relay.connections[0].came.toList()
+        assertEquals(both(0, 1_000), came.filter { '@' in it })
+        assertEquals(listOf("part0", "part1", "part2"), came.takeLast(3))
+    }
+
+    /** 60 parts of 64 KB on a line that takes nothing: were they all in its queue, the next sentence would wait behind them. */
+    @Test
+    fun `one part of the whole call is on its way at a time, and none after the end`() {
+        val call = call(quick.copy(pingMs = 600_000))
+        connected(1)
+        relay.freeze()
+        val part = """{"type":"part","is":"${"x".repeat(60_000)}"}"""
+        repeat(60) { talk.parts.addLast(part) }
+        call.wake()
+        // The system takes some of them (its buffers here and on the other side), then the line is full.
+        var left = 0
+        waitFor("a full line") {
+            val before = left
+            left = talk.parts.size
+            Thread.sleep(300)
+            left < 60 && left == before
+        }
+        assertTrue("$left still wait here", left > 30)
+        call.stop()
+        assertEquals(CallEnd.Stopped, end())
+        assertEquals("the call is over, and its pages with it", left, talk.parts.size)
+    }
+
+    @Test
     fun `the sound from before a pause goes before the word of it`() {
         val call = call()
         connected(1)

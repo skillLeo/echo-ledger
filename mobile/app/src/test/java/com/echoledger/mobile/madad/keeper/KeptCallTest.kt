@@ -127,10 +127,15 @@ class KeptCallTest {
         }
     }
 
-    private fun start(rules: CallRecord?, first: Recorded = now(), watcher: Watcher? = null): KeptCall = KeptCall(
+    private fun start(
+        rules: CallRecord?,
+        first: Recorded = now(),
+        watcher: Watcher? = null,
+        relay: ToRelay = ToRelay { call, _, leaves -> relayThere && toRelay.add(call to leaves) }
+    ): KeptCall = KeptCall(
         first,
         recorded::get,
-        { call, _, leaves -> relayThere && toRelay.add(call to leaves) },
+        relay,
         { rules },
         { done.incrementAndGet() },
         clock::get,
@@ -182,6 +187,33 @@ class KeptCallTest {
         start(Rules()).follow(screen)
         until("the first message") { screen.got.isNotEmpty() }
         assertEquals(title.substringAfterLast(" version "), screen.last("contract"))
+    }
+
+    @Test
+    fun `the relay gets the whole call when it asks, and only for the call that is open`() {
+        val wholes = CopyOnWriteArrayList<Pair<String, List<KeptMessage>>>()
+        val call = start(
+            Rules(),
+            relay = object : ToRelay {
+                override fun give(call: String, at: CallTime, leaves: Leaves) = toRelay.add(call to leaves)
+
+                override fun whole(call: String, parts: List<KeptMessage>) {
+                    wholes += call to parts
+                    error("the connection just went")
+                }
+            }
+        )
+        for (n in 1..5) call.heard(n.toLong(), words(n))
+        until("the lines") { toRelay.size == 12 }
+        val id = toRelay[0].first
+        call.whole("c_other")
+        call.whole(id)
+        until("the whole call") { wholes.size == 1 }
+        assertEquals(id, wholes.single().first)
+        assertEquals((1L..6L).toList(), wholes.single().second.map { it.seq })
+        call.heard(6, words(6))
+        until("the record goes on after a fault there") { toRelay.size == 14 }
+        assertEquals(1, wholes.size)
     }
 
     @Test

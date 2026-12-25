@@ -90,7 +90,7 @@ internal fun CheckCard(
         }
         // A card about a private rule says nothing more than its text does.
         if (!card.ofRule) card.proof.take(proofs).forEach { ProofRow(it, actions) }
-        if (card.check == CHECK_BOTH_YES) SendCard(actions)
+        if (card.check == CHECK_BOTH_YES) actions.sendCard?.let { SendCard(it) }
         // Beside the title there is no room for it with large letters.
         if (says != null && largeText()) Wrong(Modifier.fillMaxWidth()) { says(CallCommand.wrong(card.id)) }
     }
@@ -251,7 +251,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
 
             sentence != null && !readsBack && now.state?.usedUp == true -> UsedUp(now.state, Modifier.fillMaxWidth())
 
-            sentence != null && !readsBack && now.state?.sentences != "off" -> {
+            sentence != null && !readsBack && now.state.writesSentences -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
                     actions.send(CallCommand.another(say.id))
                 }
@@ -330,10 +330,11 @@ internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActi
 
 /** Opens the card for the other side. Nothing goes out by itself. */
 @Composable
-internal fun SendCard(actions: CallActions) = CallButton(
+internal fun SendCard(send: () -> Unit) = CallButton(
     CallLook.words.word("phone.sendCard"),
     Icons.Outlined.ChatBubbleOutline,
     ButtonLook.MAIN,
     Modifier.fillMaxWidth(),
-    height = EchoTokens.Phone.callMainHeight
-) { actions.send(CallCommand.SEND_CARD) }
+    height = EchoTokens.Phone.callMainHeight,
+    onClick = send
+)

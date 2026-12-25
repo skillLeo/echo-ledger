@@ -25,7 +25,6 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
         val I_SAID_IT = CallCommand("agreed.i_said_it")
         val THEY_SAID_YES = CallCommand("agreed.they_said_yes")
         val STOP_READING = CallCommand("agreed.stop")
-        val SEND_CARD = CallCommand("agreed.send_card")
 
         fun closeCard(id: String) = about("card.close", id, key = "card_id")
 
@@ -34,7 +33,10 @@ internal data class CallCommand(val name: String, val data: JsonObject = JsonObj
         fun wrong(id: String) = about("card.wrong", id, key = "card_id")
         fun another(id: String) = about("say.another", id)
         fun closeSay(id: String) = about("say.close", id)
-        fun ask(text: String) = about("say.ask", text, key = "text")
+
+        /** Without words: any good answer to the other side's newest line. */
+        val ASK = about("say.ask", "", key = "text")
+
         fun level(level: String) = about("level.set", level, key = "level")
 
         /** [reading]: its place in the fact's list of what was heard. */
@@ -67,6 +69,8 @@ internal class CallActions(
     val resume: (() -> Unit)? = null,
     val stop: (() -> Unit)? = null,
     val openAndCall: (() -> Unit)? = null,
+    /** Opens the card for the other side. The person sends it, nothing goes out by itself. */
+    val sendCard: (() -> Unit)? = null,
     /** Plays the moment a proof stands on, only into the person's own ear. */
     val hear: ((Proof) -> Unit)? = null
 )

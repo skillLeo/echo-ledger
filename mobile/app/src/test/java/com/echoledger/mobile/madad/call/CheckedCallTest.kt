@@ -276,6 +276,24 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `a web page that follows the call gets all of it over the way that asked`() {
+        val play = play()
+        play.until(20_000)
+        val way = play.ways.single()
+        assertEquals("nobody asked", 0, way.whole.size)
+        way.back.whole()
+        play.settle()
+        val parts = way.whole.single()
+        assertTrue(parts.all { it.type == "call.snapshot" })
+        assertTrue(parts.any { "Good morning Khalid. How are you?" in it.json })
+
+        play.call.forget()
+        way.back.whole()
+        Thread.sleep(50)
+        assertEquals("a deleted recording gives nothing more", 1, way.whole.size)
+    }
+
+    @Test
     fun `a recording that is deleted right after its end takes back what still waits for the relay`() {
         val play = play()
         play.until(20_000)

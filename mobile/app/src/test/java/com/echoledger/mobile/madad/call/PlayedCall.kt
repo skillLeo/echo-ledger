@@ -261,6 +261,13 @@ internal class PlayedCall(
             return true
         }
 
+        /** What a web page that follows the call got. */
+        val whole = CopyOnWriteArrayList<List<KeptMessage>>()
+
+        override fun whole(parts: List<KeptMessage>) {
+            whole += parts
+        }
+
         override fun wake() = Unit
 
         override fun hole(word: String) {

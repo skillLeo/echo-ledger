@@ -64,6 +64,7 @@ class CallScreensTest {
             resume = tap("resume"),
             stop = tap("stop"),
             openAndCall = tap("open"),
+            sendCard = tap("send card"),
             hear = if (full) ({ taps += "hear" }) else null
         )
     }
@@ -352,7 +353,45 @@ class CallScreensTest {
         tap(words("level.everyLine"))
         tap(words("bar.7"))
         tap(words("L.whatT"))
-        assertEquals(listOf(CallCommand.level("every_line"), CallCommand.READ_BACK, CallCommand.ask(words("L.whatT"))), sent)
+        assertEquals(listOf(CallCommand.level("every_line"), CallCommand.READ_BACK, CallCommand.ASK), sent)
+        val question = """{"v":1,"command":"say.ask","command_id":"k-1","call":"c_1","data":{"text":""}}"""
+        assertEquals("any good answer to their newest line", question, CallCommand.ASK.message("c_1", "k-1"))
+    }
+
+    /** The relay writes every new sentence, and only the recording that still runs can be stopped or marked. */
+    @Test
+    fun `no button stands there that nobody would answer`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        val asked = now.copy(card = null, say = null)
+        val running = now.state!!
+        fun stands(state: CallState, call: CallNow = asked) {
+            now = call.copy(state = state)
+            compose.waitForIdle()
+        }
+        val sentence = now
+        for (state in listOf(running.copy(sentences = "off"), running.copy(checks = "off"), running.copy(checks = "paused"))) {
+            stands(state)
+            assertTrue("$state", !has(words("L.whatT")) && has(words("bar.6")) && has(words("level.whenNeeded")))
+            stands(state, sentence)
+            assertTrue("the sentence itself stays", has("ديسمبر") && !has(words("L.another")))
+        }
+        stands(running, asked.copy(lines = emptyList()))
+        assertFalse("nobody said anything yet", has(words("L.whatT")))
+        for (over in listOf("after", "ended")) {
+            stands(running.copy(state = over))
+            for (word in listOf(
+                "L.whatT",
+                "bar.6",
+                "level.whenNeeded",
+                "bar.8",
+                "bar.9",
+                "bar.7"
+            )) {
+                assertFalse("$over: $word", has(words(word)))
+            }
+        }
+        stands(running)
+        assertTrue(listOf("L.whatT", "bar.6", "level.whenNeeded", "bar.8", "bar.9", "bar.7").all { has(words(it)) })
     }
 
     /** The words for suggested answers that are used up, with or without the second sentence. */
@@ -640,7 +679,10 @@ class CallScreensTest {
         assertTrue("the words are in sight again", has("آج قیمت"))
         assertTrue("and the card is still there", has(words("card.agreed")) && has(words("phone.sendCard")))
         tap(words("phone.sendCard"))
-        assertEquals(listOf(CallCommand.SEND_CARD), sent)
+        assertEquals(listOf("send card"), taps)
+        actions = actions(full = false)
+        compose.waitForIdle()
+        assertFalse("with nobody to open it there is no button", has(words("phone.sendCard")))
     }
 
     /** An item keeps its old deal beside a new offer. */

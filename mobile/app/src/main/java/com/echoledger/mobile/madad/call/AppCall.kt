@@ -15,6 +15,7 @@ import com.echoledger.mobile.madad.ear.StreamerStream
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Keeper
 import com.echoledger.mobile.madad.keeper.KeptCall
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
@@ -184,6 +185,8 @@ internal class AppCall(
                 override fun result(call: String, result: String) = back.result(result)
 
                 override fun relayIs(call: String, now: String) = back.relayIs(now)
+
+                override fun whole(call: String) = back.whole()
             }
         )
         private val sound = CallSound(tap)
@@ -209,6 +212,8 @@ internal class AppCall(
         }
 
         override fun give(at: CallTime, leaves: Leaves): Boolean = talk.give(at, leaves)
+
+        override fun whole(parts: List<KeptMessage>) = talk.whole(parts)
 
         override fun wake() = relay.wake()
 
