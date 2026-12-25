@@ -636,26 +636,33 @@ fn has_a_sign_like_a_dot(chars: &[char]) -> bool {
     false
 }
 
-/// For each digit of a text whether it belongs to something that is surely no phone number: a date, a time, a percent, a
-/// rate ("278.45"), a year that stands alone. `amounts`: also an amount of at most seven digits.
-fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
+/// A digit that belongs to something that is surely no phone number.
+#[derive(Clone, Copy)]
+enum Known {
+    /// A date, a time, a year that stands alone.
+    When,
+    /// A percent, a rate ("278.45") or an amount, by its place among the facts.
+    Number(usize),
+}
+
+/// For each sign of a text what is known of it. `amounts`: also an amount of at most seven digits.
+fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<Option<Known>> {
     let chars: Vec<char> = page.chars().collect();
     let is_digit = |c: &char| text::digit_value(*c).is_some();
-    let mut known = vec![false; chars.len()];
-    for fact in facts {
+    let mut known = vec![None; chars.len()];
+    for (n, fact) in facts.iter().enumerate() {
         let end = (fact.end.max(0) as usize).min(chars.len());
         let place = (fact.start.max(0) as usize).min(end)..end;
         let count = chars[place.clone()].iter().filter(|c| is_digit(c)).count();
-        let sure = match fact.kind.as_str() {
-            "date" => count <= 8,
-            "time" => count <= 4,
-            "percent" => count <= 5 && decimal(&chars[place.clone()], 0, 3, 3),
-            "amount" => (amounts && count <= 7) || decimal(&chars[place.clone()], 1, 4, 3) || decimal(&chars[place.clone()], 1, 3, 4),
-            _ => false,
+        let number = &chars[place.clone()];
+        let what = match fact.kind.as_str() {
+            "date" if count <= 8 => Known::When,
+            "time" if count <= 4 => Known::When,
+            "percent" if count <= 5 && decimal(number, 0, 3, 3) => Known::Number(n),
+            "amount" if (amounts && count <= 7) || decimal(number, 1, 4, 3) || decimal(number, 1, 3, 4) => Known::Number(n),
+            _ => continue,
         };
-        if sure {
-            place.for_each(|n| known[n] = true);
-        }
+        known[place].fill(Some(what));
     }
     // The groups of digits between two words or commas; a year alone in one is a year. "2020 2021" can be called.
     let mut start = 0;
@@ -665,7 +672,7 @@ fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
         let digits: Vec<usize> = (start..end).filter(|n| is_digit(&chars[*n])).collect();
         let year = digits.iter().filter_map(|n| text::digit_value(chars[*n])).fold(0, |year, digit| (year * 10 + digit).min(9_999));
         if digits.len() == 4 && digits[3] - digits[0] == 3 && (1990..=2035).contains(&year) {
-            digits.iter().for_each(|n| known[*n] = true);
+            digits.iter().for_each(|n| known[*n] = Some(Known::When));
         }
         start = end;
     }
@@ -683,22 +690,43 @@ fn decimal(signs: &[char], least: usize, before: usize, behind: usize) -> bool {
     !starts_with_zero && whole.len() <= before && (least..=behind).contains(&rest.len()) && !number.contains(&',') && parts.next().is_none()
 }
 
+/// The digits since the last word.
+#[derive(Default)]
+struct Run {
+    all: usize,
+    /// Of nothing that is known.
+    free: usize,
+    /// Of percents, rates and amounts, the first of them, and whether there is a second one.
+    numbers: usize,
+    first: Option<usize>,
+    more: bool,
+}
+
 /// Seven digits or more without a word between them. What is surely something else does not count, but only when there is
-/// nothing more beside it: "050 123 4567 riyals" is a phone number with a word behind it.
+/// nothing more beside it: "050 123 4567 riyals" is a phone number with a word behind it, and "966% 551% 234% 567%" is
+/// one in four parts.
 fn has_number_to_call(page: &str, facts: &[Fact]) -> bool {
-    let known = known_digits(page, facts, true);
-    let (mut all, mut free, mut letters) = (0, 0, 0);
-    for (c, known) in page.chars().zip(known) {
+    let (mut run, mut letters) = (Run::default(), 0);
+    for (c, known) in page.chars().zip(known_digits(page, facts, true)) {
         // A mark, a long stroke or one letter alone is no word.
-        letters = if c.is_alphabetic() && c != 'ـ' && !text::is_mark(c) { letters + 1 } else { 0 };
+        letters = if c.is_alphabetic() && !mark(c) { letters + 1 } else { 0 };
         if letters == 2 {
-            (all, free) = (0, 0);
+            run = Run::default();
         }
-        if text::digit_value(c).is_some() {
-            (all, free) = (all + 1, free + i32::from(!known));
-            if all >= 7 && free > 0 {
-                return true;
+        if text::digit_value(c).is_none() {
+            continue;
+        }
+        run.all += 1;
+        match known {
+            Some(Known::When) => {}
+            Some(Known::Number(n)) => {
+                run.numbers += 1;
+                run.more |= *run.first.get_or_insert(n) != n;
             }
+            None => run.free += 1,
+        }
+        if (run.all >= 7 && run.free > 0) || (run.numbers >= 7 && run.more) {
+            return true;
         }
     }
     false
@@ -707,7 +735,7 @@ fn has_number_to_call(page: &str, facts: &[Fact]) -> bool {
 /// For what is shown: seven digits or more in the whole sentence or title, whatever stands between them.
 fn too_many_digits(shown: &str, facts: &[Fact]) -> bool {
     let known = known_digits(shown, facts, false);
-    shown.chars().zip(known).filter(|(c, known)| text::digit_value(*c).is_some() && !known).count() >= 7
+    shown.chars().zip(known).filter(|(c, known)| text::digit_value(*c).is_some() && known.is_none()).count() >= 7
 }
 
 /// None for a text that is too long to be one sentence or one title.
