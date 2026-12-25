@@ -23,6 +23,8 @@ final class Gates
 
     private const SOURCES = ['call', 'voice_note', 'document', 'web'];
 
+    private const MONEY = ['price', 'payment'];
+
     /** What a model may claim. Anything stronger must come out of the call's own words. */
     private const CLAIMS = ['said' => 0, 'offered' => 1, 'accepted' => 2];
 
@@ -45,12 +47,15 @@ final class Gates
     public static function run(string $source, array $lines, array $claims, ?Carbon $on = null): Passed
     {
         $ordered = Orders::among($lines);
+        $examples = Examples::among($lines);
         $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
+            $line->isNote = $source === 'voice_note' && $line->side !== 'them';
             $byRef[$line->ref] ??= $line;
         }
-        if (array_filter($claims, static fn (Claim $claim): bool => $claim->kind === 'scope') !== []) {
+        // "Those are free" can be claimed as a price.
+        if (array_any($claims, static fn (Claim $claim): bool => $claim->kind === 'scope' || (in_array($claim->kind, self::MONEY, true) && Words::hasInAnyReading('for_free', $claim->quote)))) {
             Seller::mark($lines);
             foreach ($lines as $n => $line) {
                 $before = $lines[$n - 1] ?? null;
@@ -69,7 +74,7 @@ final class Gates
         };
         foreach ($claims as $claim) {
             $yes = null;
-            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
+            $found = isset($examples[$claim->ref]) ? Refusal::Use : self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
             if ($yes instanceof Refusal) {
                 $drop($yes);
             }
@@ -224,7 +229,7 @@ final class Gates
 
     /**
      * @param  list<Line>  $lines
-     * @param  array<string, true>  $ordered
+     * @param  array<string, bool>  $ordered
      * @param  array<string, list<string>>  $prices  the topics of the prices that were claimed, by their line
      * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
      */
@@ -239,16 +244,41 @@ final class Gates
         if ($line === null) {
             return Refusal::NoLine;
         }
-        if (isset($ordered[$line->ref])) {
+        if ($ordered[$line->ref] ?? false) {
             return Refusal::Order;
         }
         if ($source === 'call' && $claim->status === 'offered' && $line->side === null) {
             return Refusal::Side;
         }
         $quote = QuoteGate::find($line, $claim->quote);
-        if ($quote instanceof Refusal) {
-            return $quote;
+        if ($quote !== Refusal::Twice) {
+            return $quote instanceof Refusal ? $quote : self::ofQuote($source, $lines, $quote, $claim, $ordered, $prices, $on, $yes);
         }
+
+        // "Sixty. We hired some people. Let's say sixty.": it counts where they say it last, when every place says the same.
+        $found = [];
+        foreach (QuoteGate::places($line, $claim->quote) as $place) {
+            $said = QuoteGate::isSure($place) ? self::ofQuote($source, $lines, $place, $claim, $ordered, $prices, $on, $yes) : Refusal::Unclear;
+            if ($said instanceof Refusal || ($found !== [] && [$said->kind, $said->value?->toArray(), $said->topic] !== [$found[0]->kind, $found[0]->value?->toArray(), $found[0]->topic])) {
+                $yes = null;
+
+                return Refusal::Twice;
+            }
+            $found[] = $said;
+        }
+
+        return end($found) === false ? Refusal::Twice : end($found);
+    }
+
+    /**
+     * @param  list<Line>  $lines
+     * @param  array<string, bool>  $ordered
+     * @param  array<string, list<string>>  $prices
+     * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
+     */
+    private static function ofQuote(string $source, array $lines, Span $quote, Claim $claim, array $ordered, array $prices, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
+    {
+        $line = $quote->line;
         $hasYes = $claim->yesRef !== null && $claim->yesQuote !== null;
         $before = $line->written ? [] : array_slice($lines, 0, (int) array_search($line, $lines, true));
         $short = $source === 'call' && $claim->kind === 'price' ? ShortPrice::find($quote, $lines, $claim->topic, $prices) : null;
@@ -260,11 +290,22 @@ final class Gates
         $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
         $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
-        if ($value instanceof Refusal) {
+        $kind = $claim->kind;
+        if ($value === Refusal::NoValue && in_array($kind, self::MONEY, true)) {
+            $free = ScopeGate::find($quote, $claim->topicWords);
+            [$kind, $value] = $free instanceof Value ? ['scope', $free] : [$kind, $value];
+        }
+        if ($value instanceof Refusal && ! $isQuestion && OnlyWords::mayStand($quote, $kind, $value, $before)) {
+            [$kind, $value, $needsYes] = ['condition', null, null];
+        }
+        // "We only do the shop by the sea." – "Fine.": what holds no value is kept as its words once the other side has agreed.
+        $why = $value instanceof Refusal && $hasYes && $source === 'call' && OnlyWords::mayBeAgreed($quote, $kind, $value) ? $value : null;
+        if ($value instanceof Refusal && $why === null) {
             return $value;
         }
+        [$kind, $value] = $why === null ? [$kind, $value] : ['condition', null];
         if ($hasYes) {
-            $offer = new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords, $claim->kind, $on);
+            $offer = new Offer(ValueGate::withMore($quote, $kind, $before, $on), $value, $claim->topicWords, $kind, $on);
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
@@ -274,19 +315,24 @@ final class Gates
                 return $needsYes;
             }
         }
-        if ($isQuestion && ! $yes instanceof Span) {
-            return Refusal::Question;
+        if (($isQuestion || $why !== null) && ! $yes instanceof Span) {
+            return $why ?? Refusal::Question;
+        }
+
+        $shown = self::shown($quote);
+        if ($value === null && ! in_array($kind, ['person', 'place'], true) && self::isLost($quote, $shown)) {
+            return Refusal::Cut;
         }
 
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
-        $isOfTopic = $claim->kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
+        $isOfTopic = $kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
 
         return new Found(
             source: $source,
-            kind: $claim->kind,
+            kind: $kind,
             status: $yes instanceof Span ? 'accepted' : $claim->status,
             topic: $isOfTopic ? $claim->topic : null,
-            quote: self::shown($quote),
+            quote: $shown,
             value: $value,
             yes: $yes instanceof Span ? $yes : null,
             reader: 'kf-'.Book::data()['version'],
@@ -299,5 +345,17 @@ final class Gates
         $sentence = $quote->sentence();
 
         return QuoteGate::isSure($sentence) ? $sentence : $quote;
+    }
+
+    /**
+     * "The hosting is included … if you sign for a year": such a fact is nothing but its words, so an "if" or an "only" of the
+     * sentence that cannot be shown with them would be lost, and a rule with an "if" would stand there as one without.
+     */
+    private static function isLost(Span $quote, Span $shown): bool
+    {
+        $sentence = $quote->sentence(PHP_INT_MAX);
+        $said = array_merge(Nearby::free('condition', $quote->line), Nearby::free('only_there', $quote->line), Nearby::nots($quote->clause()));
+
+        return array_any($said, static fn (array $span): bool => $sentence->holds($span[0], $span[1]) && ! $shown->touches($span[0], $span[1]));
     }
 }

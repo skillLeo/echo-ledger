@@ -26,6 +26,11 @@ final class MoreNumbers
     /** Two numbers said as a range are close: "two three", "ten fifteen". */
     private const PAIR = 2;
 
+    /** Nobody counts that many days; and behind "the day" stands what happens then. */
+    private const MONEY_FROM = 400;
+
+    private const DAY_WHEN = '/^\s+(?!(?:عمل|من|في|على|إلى|بعد|قبل|تقريبا|كامل|كاملة|متواصل|ضمان|دوام)(?!\p{L}))\p{L}{3}/u';
+
     /** So many lines back the share can have been named. */
     private const NAMED = 3;
 
@@ -51,14 +56,15 @@ final class MoreNumbers
             $facts = self::add($facts, [self::fact($line, 'duration', 2, $from, $to, 'installment')]);
         }
         $halves = array_map(static fn (array $span): Fact => self::fact($line, 'percent', 50, ...$span), Words::spans('halves', $line->text, $line->lang()));
-        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => self::isShareWord($fact, $line->lang()));
+        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => ! $fact->odd && self::isShareWord($fact, $line->lang()));
         $facts = self::add($facts, array_values(array_filter(self::add(array_values($shares), $halves), static fn (Fact $share): bool => self::isOfAll($line, $share, $before))));
 
         return array_map(static fn (Fact $fact): Fact => self::isShareAgain($line, $fact, $before) ? self::fact($line, 'percent', $fact->value, $fact->start, $fact->end) : $fact, $facts);
     }
 
     /**
-     * What is said in "الباقي سبعمية، يوم أركب الستارة" is no 700 days: a comma stands between them.
+     * What is said in "الباقي سبعمية، يوم أركب الستارة" is no 700 days: a comma stands between them. Nor are "ثلاثة آلاف يوم أسلمك"
+     * and "ألفين يوم التسليم": a number that high is the money, and "the day" goes on with what happens then.
      *
      * @param  list<Fact>  $facts
      * @return list<Fact>
@@ -66,7 +72,8 @@ final class MoreNumbers
     public static function apart(Line $line, array $facts): array
     {
         return array_map(static function (Fact $fact) use ($line): Fact {
-            if ($fact->kind !== 'duration' || preg_match('/^(.*\S)\s*[,،]\s+\D+$/u', $fact->text, $parts) !== 1) {
+            if ($fact->kind !== 'duration' || (preg_match('/^(.*\S)\s*[,،]\s+\D+$/u', $fact->text, $parts) !== 1
+                && ! ($fact->value >= self::MONEY_FROM && preg_match('/^(.*\S)\s+يوم$/u', $fact->text, $parts) === 1 && preg_match(self::DAY_WHEN, mb_substr($line->text, $fact->end, 12, 'UTF-8')) === 1))) {
                 return $fact;
             }
 
@@ -218,6 +225,10 @@ final class MoreNumbers
         $rest = mb_substr($line->text, $share->end, max(0, $clause->to - $share->end), 'UTF-8');
         $of = Words::startsWith('half_of', $rest, $lang) ? Words::spans('half_of', $rest, $lang)[0][1] : 0;
         $next = self::next($line, $share->end + $of);
+        // "آدھے تین مہینے بعد": the half is paid three months later.
+        if ($next !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && $fact->kind === 'duration' && self::startsWith($line, 'span_after', $fact->end))) {
+            return Days::isAboutMoney($line, $before);
+        }
         $isOfNumber = $next !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next[0] && in_array($fact->kind, ['number', 'amount', 'percent', 'duration', 'time'], true));
         $isOfMoney = $next === null || array_any(['fee', 'share', 'pays', 'half_when', 'for_the_moment'], static fn (string $list): bool => self::startsWith($line, $list, $share->end + $of));
 

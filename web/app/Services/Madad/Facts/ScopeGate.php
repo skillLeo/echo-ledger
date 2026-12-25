@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -50,6 +51,31 @@ final class ScopeGate
      */
     public static function find(Span $quote, array $topicWords, bool $answered = false): Value|Refusal
     {
+        $whole = self::one($quote, $topicWords, $answered);
+        $isUnclear = static fn (Value|Refusal $said): bool => in_array($said, [Refusal::NoValue, Refusal::Doubt, Refusal::Condition], true);
+        if (! $isUnclear($whole)) {
+            return $whole;
+        }
+        // "The marble is not from me, you bring it from his shop": one part of a long quote says it, and no other part another thing.
+        $parts = array_filter(Sentences::parts($quote->line->text), static fn (array $part): bool => $quote->touches($part[0], $part[1]));
+        $said = array_map(static fn (array $part): Value|Refusal => self::one(new Span($quote->line, max($part[0], $quote->from), min($part[1], $quote->to)), $topicWords, $answered), array_values($parts));
+        $clear = array_values(array_filter($said, static fn (Value|Refusal $one): bool => ! $isUnclear($one)));
+
+        if (count($said) > 1 && count($clear) === 1 && $clear[0] instanceof Value) {
+            return $clear[0];
+        }
+        // "Two hooks. Those are free.", with only "free" in the quote: its "those are" belongs to it.
+        $clause = $quote->clause();
+        $front = new Span($quote->line, $clause->from, $quote->from);
+        $isBehindIt = trim($front->text()) !== '' && Nearby::isOnly(['this_one', 'is_words'], $front->text(), $quote->line->lang());
+        $it = $isBehindIt ? self::one(new Span($quote->line, $clause->from, $quote->to), $topicWords, $answered) : null;
+
+        return $it instanceof Value ? $it : $whole;
+    }
+
+    /** @param  list<string>  $topicWords */
+    private static function one(Span $quote, array $topicWords, bool $answered): Value|Refusal
+    {
         if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
@@ -91,7 +117,7 @@ final class ScopeGate
         if ($thing === null) {
             return Refusal::NoValue;
         }
-        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : [])];
+        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : []), ...self::ways($quote)];
         if (! PlainWords::areInFront($quote, $answered, $known) || ! PlainWords::areBehind($quote, $answered, $known)) {
             return Refusal::Doubt;
         }
@@ -103,6 +129,24 @@ final class ScopeGate
         }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /**
+     * "صحن سے موٹر تک 20 میٹر پائپ شامل ہے": from where to where it goes. "From Monday to Friday" is another matter.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function ways(Span $quote): array
+    {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        if ($line->lang() !== 'ur' || preg_match_all('/(?<![\p{L}\p{M}])(?:[\p{L}\p{M}]+\s+){1,3}(?:سے|se)\s+(?:[\p{L}\p{M}]+\s+){1,3}(?:تک|tak)(?![\p{L}\p{M}])/u', $clause->text(), $found, PREG_OFFSET_CAPTURE) < 1) {
+            return [];
+        }
+        $ways = array_map(static fn (array $way): array => [$from = $clause->from + mb_strlen(substr($clause->text(), 0, $way[1]), 'UTF-8'), $from + mb_strlen($way[0], 'UTF-8')], $found[0]);
+
+        return array_values(array_filter($ways, static fn (array $way): bool => ! array_any($line->facts(), static fn (Fact $fact): bool => $fact->start < $way[1] && $fact->end > $way[0])
+            && ! Words::has('persons', mb_substr($line->text, $way[0], $way[1] - $way[0], 'UTF-8'), $line->lang())));
     }
 
     /**
@@ -129,16 +173,26 @@ final class ScopeGate
      */
     private static function thing(Span $quote, array $topicWords, array $mine, array $said): true|array|null
     {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
+        // "I'll send it with a taxi, the fare is yours": the fare, not the taxi.
+        $cost = $isNamed ? null : Thing::cost($quote, self::places($said));
+        if ($cost !== null) {
+            return $cost;
+        }
         // "Frames are in the price. Thanks, no.": a bare "no" is only for a thing beside it.
         if (self::isAbout($quote, $topicWords, $mine[0], $said) || ($mine[0][3] !== 'bare_no' && Thing::isNamedBefore($quote, $topicWords, self::places($said)))) {
             return true;
         }
-        $line = $quote->line;
-        $clause = $quote->clause();
-        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
         $isAlone = $mine[0][3] === 'in_at_end' && count(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8')))) === count($mine);
 
-        return $isNamed || $isAlone || $mine[0][0] === 'cancelled' ? null : Thing::own($quote, self::places($said));
+        if ($isAlone || $mine[0][0] === 'cancelled') {
+            return null;
+        }
+
+        // "The cable for the printer is not included" names the printer, and is still about the cable.
+        return ($isNamed ? null : Thing::own($quote, self::places($said))) ?? Thing::long($quote, self::places($said));
     }
 
     /**
