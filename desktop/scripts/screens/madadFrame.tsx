@@ -32,7 +32,7 @@ import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
 import * as side from "./madadSideData";
-import type { CallEvent, Proof, Say } from "../../src/madad/store/events";
+import type { CallEvent, CallState, Proof, Say } from "../../src/madad/store/events";
 import missedSample from "../../../docs/madad-samples/say.text-missed.json";
 import { LineStoreProvider, useTalking } from "../../src/madad/store/hooks";
 import { readStory, type Story } from "./madadStory";
@@ -170,7 +170,15 @@ function WindowBoard() {
     ...((usedUp === "1" || usedUp === "both") && { sentences: "off", sentences_why: "used_up" } as const),
     ...((usedUp === "checks" || usedUp === "both") && { checks: "paused", checks_why: "used_up" } as const),
   };
-  const call = story && { ...story.call, ...("sentences" in used && params.get("say") !== "1" && { say: undefined }), ...(params.get("missed") === "said" && { say: missed(story) }), state: { ...story.state, level, ...used } };
+  // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
+  const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
+  const call = story && {
+    ...story.call,
+    ...("sentences" in used && params.get("say") !== "1" && { say: undefined }),
+    ...(params.get("missed") === "said" && { say: missed(story) }),
+    ...(missing && { card: undefined }),
+    state: { ...story.state, level, ...used, ...missing },
+  };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");

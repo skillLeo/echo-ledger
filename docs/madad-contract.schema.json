@@ -747,6 +747,7 @@
         "checks_why": {"description": "Only beside paused. used_up: this call has had as many as it may, until they are on again.", "enum": ["used_up"]},
         "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
         "sentences_why": {"description": "Only beside off. used_up: this call has had as many as it may, until it ends.", "enum": ["used_up"]},
+        "looks": {"description": "off: no model looks at the lines now, and only the plainest prices are compared. Missing means on.", "enum": ["on", "off"]},
         "wall": {"$ref": "#/$defs/moment"},
         "level": {"$ref": "#/$defs/level"},
         "sides": {

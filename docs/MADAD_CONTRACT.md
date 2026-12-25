@@ -486,12 +486,14 @@ the other times and says in a note when a call misses them, all but the first ro
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
+- `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
+  ear goes on, so `checks` stays `on`, but only the plainest prices are compared.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
   last one.
-- `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file is read (`none`, `reading`, `ready`). Without a `ready` pack no reader says
-  "Nothing to fix".
+- `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file the checks have (`none`, `reading`, `ready`), never more than the relay
+  says. Without a `ready` pack, with `looks: "off"` and while `checks` is not `on` no reader says "Nothing to fix": it says what is not checked.
 - Optional: `file_id`, `recording_id` (the recording's id at the server, never the `call`), `app`, `device`, `message_key` with `vars` (a text of the
   language file, for example `call.reconnecting`; a raw error is never shown).
 - **Another person or project:** first the open card, the sentence, the earlier answers and the deal of the old file go (`file_changed`), then
@@ -606,6 +608,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | Version | Date | Why |
 |---|---|---|
 | 1.9.0 | 2026-12-25 | `checks_why` in `call.state`: when the checks of a call were used up a window said that they are off right now, as if they came back |
+| 1.7.0 | 2026-12-25 | `looks` in `call.state`, `pack` never says more than the relay has, and what stands in the place of "Nothing to fix". While nobody looked at the lines, or nobody could read the file, a line without a card looked as if it fitted |
 | 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
 | 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |

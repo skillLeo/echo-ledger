@@ -58,10 +58,19 @@ export const usedUpWords = (state: CallState, lang: WindowLang) =>
   [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
 
 /** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
-export const noChecksWords = (state: CallState, lang: WindowLang) =>
+const noChecksWords = (state: CallState, lang: WindowLang) =>
   checksUsedUp(state)
     ? [word("strip.checksUsedUp", lang), ...(state.state === "live" && state.captions !== "off" ? [word("strip.captionsGoOn", lang)] : [])].join(" ")
     : word("strip.noChecks", lang);
+
+/** What is not checked now, while the call runs: these words stand there and never "nothing to fix". `null`: all of it is checked. */
+export function notChecked(state: CallState | undefined, lang: WindowLang): string | null {
+  // Before the first message nobody knows anything of the call yet.
+  if (!state) return word("strip.emptyCheck", lang);
+  if (state.checks !== "on") return noChecksWords(state, lang);
+  if (state.pack?.state !== "ready") return word(state.file_id ? "strip.fileNotRead" : "strip.noFile", lang);
+  return state.looks === "off" ? word("strip.notAll", lang) : null;
+}
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

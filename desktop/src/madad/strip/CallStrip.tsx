@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, checksUsedUp, inDigits, isOver, noChecksWords, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
+import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -107,9 +107,9 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
     );
   }
   const over = isOver(state);
-  if (state && !over && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={noChecksWords(state, lang)} />;
-  // Before the file is read nobody can say that nothing is wrong.
-  if (!over && state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
+  // While something is not checked nobody can say that nothing is wrong.
+  const missing = over ? null : notChecked(state, lang);
+  if (missing) return <Hold icon="warn" name={word("switch.check", lang)} about={missing} />;
   return (
     <section className="mds-good">
       {/* After the call only the deal stands here: "nothing to fix" would say more than anybody checked. */}
@@ -171,7 +171,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   const id = useId();
   const over = isOver(state);
   // After the call the tick is the yes of both sides, and a deal without it only waits.
-  const good = over ? agreed?.state === "agreed" : state?.checks === "on" && state.pack?.state === "ready";
+  const good = over ? agreed?.state === "agreed" : !notChecked(state, lang);
   const calm = over ? "L.deal" : good ? "L.okQuiet" : "switch.check";
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.

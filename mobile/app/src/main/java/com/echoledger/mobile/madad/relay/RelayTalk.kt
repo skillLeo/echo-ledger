@@ -72,7 +72,7 @@ internal class RelayTalk(
 
     override fun ready(message: String) {
         tell(locked { TalkLibrary.ready(it, steadyMs(), message.encodeToByteArray()) })
-        // Whether anybody can write a sentence stands in the same message.
+        // Whether anybody can write a sentence, and what the checks have of the file, stand in the same message.
         heard(message)
     }
 
@@ -90,8 +90,7 @@ internal class RelayTalk(
     }
 
     /** Only puts it into the record's queue. */
-    private fun tell(says: ByteArray?) {
-        val text = says?.decodeToString().orEmpty()
+    private fun tell(says: ByteArray?) = says?.decodeToString().orEmpty().split('\n').forEach { text ->
         when {
             text.startsWith("is ") -> toRecord.relayIs(call, text.substring(3))
             text.startsWith("r") -> toRecord.result(call, text.substring(1))

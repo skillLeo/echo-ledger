@@ -654,6 +654,40 @@ async fn the_window_hears_whether_answers_come_and_that_they_are_used_up() {
     assert_eq!(says(), (json!("off"), json!("used_up")));
 }
 
+/// "Nothing to fix" stands on the file, so the window hears that it is ready only while the relay says so, and never of the one before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_file_of_the_call_is_ready_only_while_the_relay_has_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the relay", || relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    let pick = |id: &str, file: &str| {
+        let command = json!({"command": "file.pick", "command_id": id, "call": call, "data": {"file_id": file}});
+        stage.door.put(Order::Command(serde_json::from_value(command).expect("a command")));
+    };
+    let is = |file: &str, pack: Value| {
+        let state = stage.window.state();
+        (&state["file_id"], &state["pack"]["state"]) == (&json!(file), &pack)
+    };
+    pick("k-1", "p_james");
+    until("the file, and nobody has it", || is("p_james", Value::Null)).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    until("the file is ready", || is("p_james", json!("ready"))).await;
+    pick("k-2", "p_sara");
+    until("another file", || is("p_sara", json!("reading"))).await;
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_james"}));
+    relay.says(json!({"type": "sentences", "call": call, "state": "off"}));
+    until("what came behind it", || stage.window.state()["sentences"] == "off").await;
+    assert!(is("p_sara", json!("reading")), "it was about the one before");
+    relay.says(json!({"type": "pack", "call": call, "state": "ready", "file_id": "p_sara"}));
+    until("the other file is ready", || is("p_sara", json!("ready"))).await;
+    relay.goes(0);
+    until("a relay that does not know the call", || relay.connections() == 2 && stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    assert!(is("p_sara", Value::Null));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_ticket_goes_over_the_same_connection_before_the_old_one_ends() {
     let relay = Relay::start().await;
