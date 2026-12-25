@@ -159,6 +159,21 @@ class CallScreensTest {
         assertTrue(has(words("L.none")) && !has("· Zoom"))
     }
 
+    /** Latin letters are wider than the Arabic ones around them, so each length has its own answer in each language. */
+    @Test
+    fun `whatever the app's name is, the head never cuts it`() {
+        show(CallNow(live))
+        for (lang in listOf("ur", "ar", "en")) {
+            language = lang
+            for (letters in 1..24) {
+                now = CallNow(live.copy(app = "Meeting rooms of a company".take(letters).trim()))
+                compose.waitForIdle()
+                val head = compose.onAllNodes(reads("2:08")).onFirst().fetchSemanticsNode().layouts().single()
+                assertFalse("$lang, $letters letters", head.isLineEllipsized(0))
+            }
+        }
+    }
+
     @Test
     fun `a few lines stand right above the help, not at the top`() {
         show(CallNow(live, lines = listOf(StoredLine(line("them-1", "clear")))))

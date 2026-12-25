@@ -148,7 +148,9 @@ private fun StatusWords(state: CallState?, around: CallAround) {
     val whole = listOfNotNull(text, state?.app?.takeIf { key != "L.none" }?.let(::own)).joinToString(" · ")
     val style = EchoTokens.Phone.callStatus
     BoxWithConstraints {
-        val wide = rememberTextMeasurer().measure(whole, Letters.plain(words.code).of(style, words.code), softWrap = false).size.width
+        val letters = Letters.plain(words.code)
+        val drawn = drawnRow(whole, letters.rtl).inItsLetters(letters)
+        val wide = rememberTextMeasurer().measure(drawn, letters.of(style, words.code), softWrap = false).size.width
         val lines = if (largeText()) 2 else 1
         Word(if (wide <= constraints.maxWidth) whole else text, style, CallLook.colors.app.textSecondary, maxLines = lines)
     }

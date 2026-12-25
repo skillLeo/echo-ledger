@@ -98,16 +98,21 @@ private class Marked(val from: Int, val to: Int, val piece: Piece)
 
 private class DrawnText(val text: AnnotatedString, val marks: List<Marked>)
 
+/** The letters a row is drawn with, and so what is measured where its width decides something. */
+internal fun DrawnRow.inItsLetters(letters: Letters): AnnotatedString = buildAnnotatedString {
+    append(unbroken())
+    // Digits and Latin words keep their own face inside Arabic and Urdu, and an Arabic name its own in a Latin row.
+    for (run in runs) addStyle(SpanStyle(fontFamily = Inter), run.first, run.last + 1)
+    if (!letters.rtl) {
+        for (run in ARABIC_RUN.findAll(text)) addStyle(SpanStyle(fontFamily = PlexArabic), run.range.first, run.range.last + 1)
+    }
+}
+
 private fun draw(row: PaintedRow, letters: Letters, look: CallColors): DrawnText {
     val drawn = drawnRow(row.text, letters.rtl)
     val marks = ArrayList<Marked>()
     val text = buildAnnotatedString {
-        append(drawn.unbroken())
-        // Digits and Latin words keep their own face inside Arabic and Urdu, and an Arabic name its own in a Latin row.
-        for (run in drawn.runs) addStyle(SpanStyle(fontFamily = Inter), run.first, run.last + 1)
-        if (!letters.rtl) {
-            for (run in ARABIC_RUN.findAll(drawn.text)) addStyle(SpanStyle(fontFamily = PlexArabic), run.range.first, run.range.last + 1)
-        }
+        append(drawn.inItsLetters(letters))
         var at = 0
         for (piece in row.pieces) {
             val from = drawn.place(at)
