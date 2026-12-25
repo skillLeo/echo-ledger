@@ -305,6 +305,10 @@ class ClientFact extends Model
     public function scopeWithOpenProof(Builder $query): Builder
     {
         $facts = $query->getModel()->getTable();
+        $file = fn (QueryBuilder $f): QueryBuilder => $f->from('client_files')
+            ->whereColumn('client_files.id', "{$facts}.client_file_id")
+            ->whereColumn('client_files.client_id', "{$facts}.client_id")
+            ->whereColumn('client_files.user_id', "{$facts}.user_id");
 
         return $query->where($query->qualifyColumn('proof_state'), 'ok')->where(fn (Builder $q) => $q
             ->where(fn (Builder $call) => $call->whereIn($call->qualifyColumn('source_type'), ['call', 'voice_note'])
@@ -316,13 +320,17 @@ class ClientFact extends Model
                     ->whereNull('capture_sessions.deleted_at')
                     ->whereColumn('capture_sessions.client_id', "{$facts}.client_id")
                     ->whereColumn('capture_sessions.user_id', "{$facts}.user_id")))
-            ->orWhere(fn (Builder $doc) => $doc->where($doc->qualifyColumn('source_type'), 'document')
-                ->whereExists(fn (QueryBuilder $f) => $f->from('client_files')
-                    ->whereColumn('client_files.id', "{$facts}.client_file_id")
-                    ->whereColumn('client_files.client_id', "{$facts}.client_id")
-                    ->whereColumn('client_files.user_id', "{$facts}.user_id")))
+            ->orWhere(fn (Builder $doc) => $doc->where($doc->qualifyColumn('source_type'), 'document')->whereExists($file))
             ->orWhere(fn (Builder $web) => $web->where($web->qualifyColumn('source_type'), 'web')->whereNotNull($web->qualifyColumn('source_url')))
-            ->orWhere($q->qualifyColumn('source_type'), 'user'));
+            // Their own entry; one they picked out of a call or a file opens as long as that is there.
+            ->orWhere(fn (Builder $own) => $own->where($own->qualifyColumn('source_type'), 'user')
+                ->where(fn (Builder $call) => $call->whereNull($call->qualifyColumn('capture_session_id'))
+                    ->orWhereExists(fn (QueryBuilder $s) => $s->from('capture_sessions')
+                        ->whereColumn('capture_sessions.id', "{$facts}.capture_session_id")
+                        ->whereNull('capture_sessions.deleted_at')
+                        ->whereColumn('capture_sessions.client_id', "{$facts}.client_id")
+                        ->whereColumn('capture_sessions.user_id', "{$facts}.user_id")))
+                ->where(fn (Builder $doc) => $doc->whereNull($doc->qualifyColumn('client_file_id'))->orWhereExists($file))));
     }
 
     /** @return array<string, array{0: string, 1: array<string, string>}> */
