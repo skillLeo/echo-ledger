@@ -5,6 +5,7 @@
 //! to the next one before its grant runs out, unseen (API 2.0.0-by, `handover`).
 
 pub mod captions;
+pub mod catch_up;
 pub mod ear_clock;
 pub mod handover;
 pub mod heard;
@@ -542,6 +543,10 @@ impl RunSpec {
         let mut options = stream::SessionOptions::for_use_case(&self.use_case);
         if let Some(hooks) = &self.hooks {
             options = options.with_audio_gate(hooks.audio.clone());
+            // It goes on for a run that broke: what was said meanwhile comes first.
+            if first && app.state::<crate::AppState>().stream.resumes() {
+                options = options.resumed();
+            }
         }
         // A recording's captions hear a Call Assistant session's names (V23-32); dictation and practice never do
         // (`names`: taken before their token was asked for).
@@ -626,6 +631,11 @@ impl RunSpec {
                     // Around a hand-over, a turn the switch cut is kept as one (`seam`); the windows show each caption
                     // as it comes.
                     let caption = caption_event(channel, socket.timeline.get(), &event);
+                    if let (Some(CaptionEvent::Final { text, end_ms, .. }), Some(recording), Some(_)) = (&caption, &spec.record_turns, &spec.hooks)
+                        && !text.is_empty()
+                    {
+                        app.state::<crate::AppState>().stream.heard(recording, channel, *end_ms);
+                    }
                     let part = ear.as_ref().and_then(|ear| {
                         let (base_ms, since) = socket.timeline.get();
                         ear.part(caption.as_ref(), base_ms + since.elapsed().as_millis() as u64)
