@@ -176,7 +176,9 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
                     $this->progress($request->transcript, $chunks, $total);
                     $chunks++;
                     $answer = $this->transcribe($key, $chunk, $language, $keyterms);
-                    $billedMs += (int) round(max(0.0, $chunk['end'] - $chunk['start']) * 1000);
+                    $chunkMs = (int) round(max(0.0, $chunk['end'] - $chunk['start']) * 1000);
+                    $billedMs += $chunkMs;
+                    $request->paid->part($chunkMs, $this->model());
                     foreach ($tokens as $kind => $count) {
                         $tokens[$kind] = $count + $answer['tokens'][$kind];
                     }
