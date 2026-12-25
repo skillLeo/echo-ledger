@@ -198,6 +198,14 @@ impl Seen {
         asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
 
+    /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
+    /// "Right?" and "You know?" ask nothing.
+    pub fn holds_a_question(&self) -> bool {
+        let question_words = [List::Asks, List::AsksFirst].map(|list| words::find(list, &self.words, self.lang));
+        let begins = |sentence: &Sentence| question_words.iter().flatten().any(|(at, _)| at.start == sentence.words.start);
+        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.end.contains(['?', '؟']) || begins(sentence)))
+    }
+
     /// The sentence with these words, word for word, as a proof from this call. A line has times only for its facts, so the times
     /// reach from the fact before the sentence to the fact behind it: they play a little more at most, never less.
     pub fn quote(&self, fact: Option<usize>) -> Option<Proof> {

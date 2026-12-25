@@ -213,6 +213,11 @@ impl Known {
         self.deal(topic, at).map(|deal| &deal.value).or_else(|| self.said_before(topic, at)).or(topic.last.as_ref())
     }
 
+    /// The code of a money word in this file: "riyal" is SAR in one and QAR in another. Every other unit stays as it is.
+    pub fn money<'a>(&'a self, unit: &'a str) -> &'a str {
+        self.pack.as_ref().and_then(|pack| pack.money.get(unit)).map_or(unit, String::as_str)
+    }
+
     /// The topics one number pays for, with those inside them.
     pub fn covered<'a>(&'a self, pointed: &'a Pointed) -> Vec<&'a Topic> {
         let own = pointed.topic.iter().filter_map(|id| self.topic(id)).flat_map(|topic| &topic.holds);
