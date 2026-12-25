@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -166,9 +165,6 @@ private fun OnlyYou() {
         Word(CallLook.words.word("phone.onlyYou"), EchoTokens.Phone.callStatus, ink, maxLines = 1)
     }
 }
-
-@Composable
-private fun Edge() = Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(CallLook.colors.app.borderDefault))
 
 /** What is different right now, and that the recording goes on. */
 @Composable

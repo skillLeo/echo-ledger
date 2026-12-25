@@ -100,6 +100,28 @@ internal fun Part(tone: Tone, modifier: Modifier = Modifier, content: @Composabl
     )
 }
 
+/** Rows on one ground, a line between them from edge to edge. */
+@Composable
+internal fun <T> RowsPart(rows: List<T>, row: @Composable (T) -> Unit) {
+    val tone = plainTone()
+    val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(tone.ground, shape)
+            .border(BorderStroke(EchoTokens.Border.hairline, tone.line), shape)
+    ) {
+        rows.forEachIndexed { at, one ->
+            if (at > 0) Edge()
+            row(one)
+        }
+    }
+}
+
+@Composable
+internal fun Edge(line: Color = CallLook.colors.app.borderDefault) =
+    Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(line))
+
 /** The first line of a part: its sign and its title, and a cross where it can be closed. */
 @Composable
 internal fun PartTitle(

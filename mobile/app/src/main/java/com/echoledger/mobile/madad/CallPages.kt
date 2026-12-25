@@ -53,13 +53,13 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
         }
         val rows = listOfNotNull(
             around.myVoice?.let { ReadyRow(EchoIcons.Mic, words.word("bar.0"), heardWord(it), it) },
-            around.theirVoice?.let { ReadyRow(EchoIcons.PhoneCall, words.word("bar.1", "name" to name), heardWord(it), it) },
+            around.theirVoice?.let { ReadyRow(TheirVoice, words.word("bar.1", "name" to name), heardWord(it), it) },
             sides?.let {
                 val language = words.texts.words.language(it.them.lang, words.code)
                 ReadyRow(EchoIcons.Translate, words.word("phone.speaks", "name" to name), language, true)
             }
         )
-        if (rows.isNotEmpty()) Part(plainTone()) { rows.forEach { ReadyLine(it) } }
+        if (rows.isNotEmpty()) RowsPart(rows) { ReadyLine(it) }
     }
 }
 
@@ -93,7 +93,11 @@ private fun heardWord(heard: Boolean): String = CallLook.words.word(if (heard) "
 
 @Composable
 private fun ReadyLine(row: ReadyRow) = Row(
-    Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callRowHeight).semantics(mergeDescendants = true) { },
+    Modifier
+        .fillMaxWidth()
+        .heightIn(min = EchoTokens.Phone.callRowHeight)
+        .semantics(mergeDescendants = true) { }
+        .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12),
     verticalAlignment = Alignment.CenterVertically
 ) {
@@ -147,7 +151,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
             }
             for (item in now.agreed.items) {
                 val deal = item.deal ?: continue
-                Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(tone.line))
+                Edge(tone.line)
                 SideBySide(listOfNotNull(words.code, theirs)) { language, place -> Point(item.topic, deal.value, language, place) }
             }
             // Their yes, in their own words; or that our user heard it, while nobody else could.

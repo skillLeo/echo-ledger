@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.runtime.Composable
@@ -47,6 +48,9 @@ private fun signOf(check: Int): ImageVector = when (check) {
 
 /** The double tick: both said yes. */
 internal val BothYes: ImageVector get() = Icons.Outlined.DoneAll
+
+/** The other side's voice, as it comes out of the phone. */
+internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeUp
 
 /** One card: its title, its values side by side, and what it stands on. A screen reader says it when it comes. */
 @Composable
