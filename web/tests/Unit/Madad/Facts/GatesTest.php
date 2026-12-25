@@ -161,6 +161,7 @@ it('hands on the columns of a fact, cut from our own line and counted in UTF-16'
         'answer' => ['segment_index' => 2, 'said_by' => 'me', 'quote' => 'agreed', 'quote_start' => 5, 'quote_end' => 11, 'start_ms' => 8000, 'end_ms' => 11000],
         'language' => 'en',
         'proof_state' => 'ok',
+        'second' => null,
         'reader' => $columns['reader'],
     ])
         ->and($columns['reader'])->toMatch('/^kf-\S+$/')->and(strlen($columns['reader']))->toBeLessThanOrEqual(20)

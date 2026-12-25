@@ -23,8 +23,10 @@ final class Line
      * @param  bool  $clear  false: the engine or the second one was not sure of it, or nobody can see it on the page
      * @param  list<string>  $unsure  single words the engine was not sure of, as they stand in the text
      * @param  bool  $written  from a page: its words can be torn apart and joined letters swapped
-     * @param  list<int|float>|null  $numbers  a page: the numbers a second reader saw on it; null: there was no second one
+     * @param  list<int|float|string>|null  $numbers  a page: the values in this line that a second reader saw too (numbers,
+     *                                                days, times); null: there was no second one
      * @param  string|null  $second  a call: what a second engine heard here, when it heard something else
+     * @param  list<int|float|string>  $seenOnly  a page: the numbers that only its second reader saw, for a value that waits
      */
     public function __construct(
         public readonly string $ref,
@@ -41,6 +43,7 @@ final class Line
         public readonly bool $written = false,
         public readonly ?array $numbers = null,
         public readonly ?string $second = null,
+        public readonly array $seenOnly = [],
     ) {}
 
     /**

@@ -251,7 +251,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
+            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time),
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 
@@ -342,16 +342,13 @@ final class ValueGate
     }
 
     /**
-     * A page can show one number and give another one to the program that reads its text. So a number of a page counts only
-     * when a second reader saw the same one; without it only the person can say which one is right.
+     * A page can show one number or day and give another one to the program that reads its text. So a value of a page counts
+     * only when a second reader saw the same one; without it only the person can say which one is right.
      */
-    private static function isNotOnPage(Line $line, Fact $fact): bool
+    private static function isNotOnPage(Line $line, int|float|string|null $value): bool
     {
-        if (! $line->written || (! is_int($fact->value) && ! is_float($fact->value))) {
-            return false;
-        }
-
-        return array_filter($line->numbers ?? [], static fn (int|float $number): bool => abs($number - $fact->value) < 0.005) === [];
+        return $line->written && $value !== null && array_filter($line->numbers ?? [], static fn (int|float|string $seen): bool => is_string($seen) || is_string($value)
+            ? Text::key($seen) === Text::key($value) : abs($seen - $value) < 0.005) === [];
     }
 
     // ---- Facts without a number of their own ----------------------------------------------------------------------

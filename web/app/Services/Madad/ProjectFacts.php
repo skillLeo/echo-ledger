@@ -35,7 +35,7 @@ use LogicException;
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, second: list<int|float|string>|null, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string}
  * @phpstan-type AgreementRow array{id: string, root_id: ?string, version: int, status: string, points: list<array<string, mixed>>, lines: ?array<string, mixed>, languages: ?string, recording_id: ?string, agreed_at: ?Carbon, sent_at: ?Carbon, withdrawn_at: ?Carbon, client_answer: ?string, client_note: ?string, client_answered_at: ?Carbon}
  */
@@ -353,6 +353,7 @@ final class ProjectFacts
                 'quote_start' => $fact->quote_start,
                 'quote_end' => $fact->quote_end,
             ],
+            'second' => $fact->second,
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,

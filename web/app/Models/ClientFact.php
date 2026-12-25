@@ -71,6 +71,7 @@ use LogicException;
  * @property string|null $agreement_id
  * @property string|null $fingerprint
  * @property string|null $reader the number reader's version that passed gate 2
+ * @property list<int|float|string>|null $second a paper's fact that waits: the numbers only the page's second reader saw
  * @property Carbon $created_at
  */
 class ClientFact extends Model
@@ -115,7 +116,7 @@ class ClientFact extends Model
         'speaker', 'source_type', 'capture_session_id', 'transcript_id', 'segment_index', 'client_file_id', 'source_url',
         'line_ref', 'page', 'start_ms', 'end_ms', 'quote_start', 'quote_end', 'quote', 'answer', 'language', 'happened_at',
         'made_by', 'proof_state', 'checked_at', 'confirmed_at', 'verdict', 'replaced_at', 'replaced_by', 'agreement_id',
-        'fingerprint', 'reader',
+        'fingerprint', 'reader', 'second',
     ];
 
     /** @var array<string, mixed> */
@@ -150,6 +151,7 @@ class ClientFact extends Model
             'value' => 'encrypted:array',
             'quote' => 'encrypted',
             'answer' => 'encrypted:array',
+            'second' => 'encrypted:array',
             'outcome_at' => 'datetime',
             'segment_index' => 'integer',
             'page' => 'integer',

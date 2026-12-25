@@ -2564,6 +2564,48 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     expect($tables())->toEqualCanonicalizing($everything);
 });
 
+/**
+ * A person, their project and a paper in it, put in without the models.
+ *
+ * @return array{array{workspace_id: int, user_id: int}, string, string}
+ */
+function cycleProjectWithPaper(Connection $db): array
+{
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$project, $file] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('clients')->insert(['id' => $project, 'name' => 'Acme Holdings', ...$owner, ...$made]);
+    $db->table('client_files')->insert(['id' => $file, 'client_id' => $project, 'name' => 'Offer.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, ...$owner, ...$made]);
+
+    return [$owner, $project, $file];
+}
+
+/** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */
+const CYCLE_FACT_SECOND = '2027_03_10_000001_add_second_to_client_facts';
+
+it('adds the second reading of a fact, empty for the facts from before, and takes it away again keeping them', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse();
+    [$owner, $project, $file] = cycleProjectWithPaper($db);
+    $id = (string) Str::ulid();
+    $db->table('client_facts')->insert(['id' => $id, 'client_id' => $project, 'client_file_id' => $file, 'kind' => 'price', 'status' => 'offered', 'source_type' => 'document', 'quote' => 'x',
+        'made_by' => 'import', 'proof_state' => 'waiting', ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_facts')->where('id', $id)->value('second'))->toBeNull();
+    $db->table('client_facts')->where('id', $id)->update(['second' => 'sealed']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACT_SECOND)]);
+    expect($schema->hasColumn('client_facts', 'second'))->toBeFalse()
+        ->and($db->table('client_facts')->where('id', $id)->value('quote'))->toBe('x');
+    cycleArtisan('migrate');
+});
+
 /** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
 const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
