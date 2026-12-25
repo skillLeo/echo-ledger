@@ -3,8 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cp (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-cp (proposed 2026-12-25, accepted when merged; built on 2.0.0-co; see "Request messages (since 2.0.0-cc)", "Where the parts go"): what a request message brought is its own. Deleting its text file from a project (`DELETE /api/clients/{id}/files/{file}`) leaves the message, where before the message counted as taken out and was erased after 7 days; deleting a sent screenshot or document there, or deleting the project, gives the file back to its submission, where before it was gone and its part stayed without a file. No call and no field changes. Behind the flag `request_messages`.
+**Contract revision: 2.0.0-cr (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cr (proposed 2026-12-25, accepted when merged; built on 2.0.0-co; see "Request messages (since 2.0.0-cc)", "Where the parts go"): what a request message brought is its own. Deleting its text file from a project (`DELETE /api/clients/{id}/files/{file}`) leaves the message, where before the message counted as taken out and was erased after 7 days; deleting a sent screenshot or document there, or deleting the project, gives the file back to its submission, where before it was gone and its part stayed without a file. No call and no field changes. Behind the flag `request_messages`.
 2.0.0-co (proposed 2026-12-25, accepted when merged; built on 2.0.0-cn; see "Request messages (since 2.0.0-cc)"): a submission's ZIP (`GET /api/request-submissions/{id}/zip` and Download all in the web console) leaves out a part the server cannot read and names it in `not-included.txt`, where before the download broke off. It is sent for at most an hour. A `HEAD` request reads sizes only. No call and no field changes. Behind the flag `request_messages`.
 2.0.0-cn (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see "Request messages (since 2.0.0-cc)"): a submission gains `message_cut`. `GET /api/request-submissions` carries a limited amount of message in one answer (about 1 MB, 0.3 MB for one message), so a message past it comes cut: `message_cut` `true`, `message_html` `null` and `message_text` its first 1,000 characters. `GET /api/request-submissions/{id}` and the changes' answers always give it whole. A run of white space in a message is kept as one space, as it is counted, and the markup kept with a message is held closer to its length (`422 message_too_long`). Starting a send and sending it are counted apart, 10 an hour for one link from one network and 60 an hour for one network over all links (before: 10 an hour for both together), and a message refused for its form is not counted. Behind the flag `request_messages`.
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
@@ -2492,7 +2492,7 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   A move under itself or one of its own subfolders is `422 invalid_parent`; deeper than 4 levels is `422 too_deep`.
 - `DELETE /api/clients/{id}` — `sessions:write`: deletes the project. Its recordings go to the Inbox (nothing is
   deleted), its subfolders move up to its parent, and its files, brief, notes, memory and rules go with it (files that
-  came with a request message go back to that message, since 2.0.0-cp).
+  came with a request message go back to that message, since 2.0.0-cr).
   `200 {"moved_sessions": 12, "moved_projects": 2}`; `404 client_not_found` (since v1.5 also for a project someone
   else made: projects are private to their maker).
 - `GET /api/library` gains `folder` (the smart folders, computed views and never copies): `inbox` (no project),
@@ -2816,7 +2816,7 @@ recordings go to the Inbox, and the message, screenshots and documents stay with
 Submissions. Every part counts in the maker's storage. Each part is filed once, where the submission is as it is
 filed (a move meanwhile is followed); a part its maker moved back to the submission stays there, and filing a part
 needs no new room (its bytes are counted already). What was sent is deleted only as a part or with its submission
-(since 2.0.0-cp): a screenshot or document deleted from the project's Files, or with its project, goes back to its
+(since 2.0.0-cr): a screenshot or document deleted from the project's Files, or with its project, goes back to its
 submission (`client_id` and `file_id` `null`), and deleting the message's text file leaves the message. Neither is filed
 again by itself; a move of that part files it.
 
@@ -3548,7 +3548,7 @@ read on the queue (PDFs through Claude Haiku, page by page) and the brief is ref
 
 ### `DELETE /api/clients/{id}/files/{file}` — `sessions:write` (since v1.4)
 Deletes the file and its encrypted original. `204`; `404 file_not_found`. A file that came with a request message goes
-back to that message (since 2.0.0-cp).
+back to that message (since 2.0.0-cr).
 
 ### `POST /api/clients/{id}/ask` — `sessions:write`, throttled (20/min/person) (since v1.4)
 `{"question": "When do we launch?", "language": "en"}` (`language` en | roman_urdu, default en; question 3–500
