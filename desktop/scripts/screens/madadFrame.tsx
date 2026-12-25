@@ -59,7 +59,10 @@ const MINE = {
 
 const firstStory = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
 const nothing = () => {};
-const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onDay: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing, onMissed: nothing };
+const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[]; madadDid?: unknown[][] } = window;
+/** window.madadDid: what was pressed, in its order, for the way through a call with the keyboard alone. */
+const did = (what: string) => (...given: unknown[]) => void (hand.madadDid ??= []).push([what, ...given]);
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
 /** The other side as the call names it. */
 const other = firstStory?.state.sides.them.name ?? FILE[lang].them;
 
@@ -134,7 +137,6 @@ function PlainMiddle({ choices, onSplit }: MiddleProps) {
 }
 
 /** window.madadTo(ms): the saved call goes on to that moment, in the same window. window.madadAsked: what was asked for again. */
-const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[] } = window;
 let newest = firstStory;
 const AGAIN = { ask: (...wish: unknown[]) => void (hand.madadAsked ??= []).push(wish), now: () => newest?.at_ms ?? 0 };
 
@@ -160,17 +162,17 @@ function WindowBoard() {
   const answer = (id: string, a: LearnedAnswer) => setData({ ...data, learned: data.learned.map((l) => (l.id === id ? { ...l, answer: a.answer === "fix" ? "fixed" : a.answer, text: a.answer === "fix" ? a.text : l.text } : l)) });
   const pageOf = (strip: string) => moment === "before"
     ? <Before lang={lang} assistant="Madad" data={sample.before(lang, pick("page", ["ready", "reading", "nobody", "no-sound", "where", "where-none"] as const))} goal={goal} onGoal={setGoal} onCheck={() => {}} onPick={() => {}} onHear={() => {}} onWhere={() => {}} findPlaces={(typed) => sample.places(lang).filter((place) => place.name.toLowerCase().includes(typed.toLowerCase()))} />
-    : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
+    : <After lang={lang} assistant="Madad" data={data} goal={goal} onStep={(id, done) => setData({ ...data, steps: data.steps.map((x) => (x.id === id ? { ...x, done } : x)) })} onRemind={did("onRemind")} onWhatsApp={did("onWhatsApp")} onCopy={did("onCopy")} onEdit={null} learned={strip === "row" ? { onAnswer: answer } : null} />;
   return (
     <FrameView lang={lang} moment={moment} time={{ ms: story?.at_ms ?? (moment === "after" ? 592_000 : 256_000), running: false }} assistant="Madad" file={story ? { name: other } : moment === "before" && params.get("file") === "none" ? null : FILE[lang]} them={other}
-      app={story?.state.app ?? "Google Meet"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => {}} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
+      app={story?.state.app ?? "Google Meet"} privacy={privacy} layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={did("onAction")} captionsOn talking="them" ownButtons={platform === "windows"} catchingUp={params.get("catching") === "1"}
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
       strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={privacy} actions={ACTIONS === NO_ACTIONS ? ACTIONS : { ...ACTIONS, onHear: opened.open, onOpen: opened.open }} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       proof={opened.proof && { id: proofId(opened.proof), label: proofTitle(opened.proof, lang, other), onClose: opened.close, body: <LineStoreProvider value={story!.store}><OpenedProof proof={opened.proof} lang={lang} digits={choices.digits} name={other} privacy={privacy} onClose={opened.close} /></LineStoreProvider> }}
       panel={(tab) => call && tab === "file" ? <FilePanel lang={lang} digits={choices.digits} assistant="Madad" name={other} live={moment === "live"} pack={call.state.pack} counts={side.counts} items={call.agreed?.items} open={side.open} privacy={privacy} onOpenFile={nothing} />
-        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={() => true} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
+        : call && tab === "ask" ? <AskPanel lang={lang} digits={choices.digits} assistant="Madad" privacy={privacy} questions={params.get("asked") === "0" ? [] : params.get("asked") === "rule" ? side.leaning(lang) : side.questions(lang)} text={ask} onText={setAsk} onAsk={(text) => { did("onAsk")(text); return true; }} onHear={opened.open} onOpen={opened.open} /> : full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
