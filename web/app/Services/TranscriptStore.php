@@ -20,6 +20,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Titles\AutoTitles;
 use App\Services\Usage\UsageLedger;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
@@ -45,7 +46,17 @@ final class TranscriptStore
         // Since v1.5 (Phase 1C): Auto heard a language whose own engine is another one (Arabic → ElevenLabs Scribe):
         // run it there; this first run stays as the second opinion of the short-note check.
         if (($engine = $this->rerouteEngine($transcript, $result)) !== null) {
-            return $this->rerouteDetected($transcript, $result, $engine);
+            // This run is billed first: the second one has to fit in what is left after it. When it may not start (the
+            // server's limit, the admin's switch), this finished result is the transcript (since GT-01). The question is
+            // asked as the second run's own job will ask it: with this run as an earlier one, which took the person's
+            // minutes (UsageLedger::minutesTaken), so the plan's limit does not stop it here either.
+            $this->ledger->recordFinal($transcript, $result);
+            $next = (clone $transcript)->fill(['meta' => array_merge($transcript->meta ?? [], $transcript->earlierRuns())]);
+            $refused = app(PlanLimits::class)->refusesFinal($next, $transcript->captureSession, $engine);
+            if ($refused === null) {
+                return $this->rerouteDetected($transcript, $result, $engine);
+            }
+            $transcript->fill(['meta' => self::keptFirst($transcript->meta ?? [], $transcript->provider, $engine->value, $refused)]);
         }
         $detected = LanguageChoice::fromDetected($result->language);
         $segments = $result->segmentsArray();
@@ -56,17 +67,28 @@ final class TranscriptStore
             [$segments, $flagged] = self::flagDevanagari($segments);
             $text = TranscriptEditor::plainText($segments);
         }
+        $meta = array_merge($result->meta, array_filter(['detected_language' => $result->language]), $flagged > 0 ? ['wrong_script_segments' => $flagged] : []);
 
-        $gone = DB::transaction(function () use ($transcript, $result, $detected, $segments, $text, $flagged): bool {
+        return $this->store($transcript, $detected, $text, $segments, $meta, $result);
+    }
+
+    /**
+     * Stores a finished result as the transcript, and starts what follows one (vocabulary, checks, views, title, notes).
+     * [$bill]: the run to bill, or null for one billed before (restoreFirst).
+     *
+     * @param  list<array<string, mixed>>  $segments
+     * @param  array<string, mixed>  $resultMeta
+     */
+    private function store(Transcript $transcript, ?string $detected, string $text, array $segments, array $resultMeta, ?NormalizedTranscript $bill): Transcript
+    {
+        $gone = DB::transaction(function () use ($transcript, $detected, $text, $segments, $resultMeta, $bill): bool {
             // Since 2.1 (RTX-01): a run that was stopped (DELETE /improve) while its engine finished is gone: nothing of
             // it is stored, and the recording keeps the transcript it had.
             if (! Transcript::query()->whereKey($transcript->id)->lockForUpdate()->exists()) {
                 return true;
             }
-            $meta = array_merge($transcript->meta ?? [], $result->meta, array_filter(['detected_language' => $result->language]));
-            if ($flagged > 0) {
-                $meta['wrong_script_segments'] = $flagged;
-            }
+            $meta = array_merge($transcript->meta ?? [], $resultMeta);
+            unset($meta['first_result']); // the second run answered (rerouteDetected): the first one is not needed whole
             // Since v1.5: no longer waiting for an engine (EngineWait); whether a backup engine wrote it stays.
             if (is_array($meta['route'] ?? null)) {
                 $meta['route'] = EngineWait::cleared($meta['route']);
@@ -86,9 +108,9 @@ final class TranscriptStore
             if ($transcript->kind === TranscriptKind::Final) {
                 $transcript->captureSession->update(['status' => SessionStatus::Completed]);
             }
-            if ($transcript->kind !== TranscriptKind::Live) {
+            if ($transcript->kind !== TranscriptKind::Live && $bill !== null) {
                 // The provider bills a finished job: one ledger row per job (failed jobs are free and write nothing).
-                $this->ledger->recordFinal($transcript, $result);
+                $this->ledger->recordFinal($transcript, $bill);
             }
 
             return false;
@@ -181,10 +203,12 @@ final class TranscriptStore
         return $route->provider !== $transcript->providerKey() && ! $route->fallback ? $route->provider : null;
     }
 
-    /** Bills this run, keeps its text per side as the first opinion, and queues [$engine] in the detected language. */
+    /**
+     * Queues [$engine] in the detected language after a run that is billed already: its text per side stays as the first
+     * opinion, and since GT-01 the whole result until the second run has answered (restoreFirst).
+     */
     private function rerouteDetected(Transcript $transcript, NormalizedTranscript $result, SttProviderKey $engine): Transcript
     {
-        $this->ledger->recordFinal($transcript, $result);
         $provider = $transcript->providerKey();
         if ($provider !== null && $transcript->provider_job_id !== null && $transcript->provider_job_id !== '') {
             app(ProviderCopyEraser::class)->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
@@ -207,16 +231,65 @@ final class TranscriptStore
             'provider_deleted_at' => null,
             'attempts' => 0,
             'language' => $language,
-            'meta' => array_merge($meta, [
+            'meta' => array_merge($meta, $transcript->earlierRuns(), [
                 'rerouted_from' => $provider?->value,
                 'first_detected_language' => $result->language,
                 'first_run' => ['provider' => $provider?->value, 'channels' => $channels],
+                'first_result' => ['provider' => $provider?->value, 'sent_to' => $engine->value, 'language' => $language, 'text' => $result->text,
+                    'segments' => $result->segmentsArray(), 'meta' => array_merge($result->meta, ['detected_language' => $result->language])],
             ]),
         ]);
         $transcript->captureSession->update(['final_provider' => $engine->value]);
         FastPath::dispatch(new TranscribeFinalJob($transcript->id), FastPath::isShortTranscript($transcript));
 
         return $transcript->refresh();
+    }
+
+    /**
+     * Since GT-01: a recording on Auto whose first engine finished never ends as a failure. When the second run (its
+     * language's own engine, rerouteDetected) stops for [$code], whatever it is, the first result is the transcript again,
+     * whole and with its times: it was billed when it finished, and nothing is billed now. False when there is none.
+     */
+    public function restoreFirst(Transcript $transcript, ?TranscriptErrorCode $code): bool
+    {
+        $meta = $transcript->meta ?? [];
+        $first = $meta['first_result'] ?? null;
+        if ($transcript->kind !== TranscriptKind::Final || ! is_array($first) || ! is_array($first['segments'] ?? null)
+            || SttProviderKey::tryFrom((string) ($first['provider'] ?? '')) === null) {
+            return false;
+        }
+        app(PartCache::class)->forget($transcript->id); // what the second engine answered so far
+        $second = $transcript->providerKey();
+        if ($second !== null && $transcript->provider_job_id !== null && $transcript->provider_job_id !== '' && $transcript->provider_deleted_at === null) {
+            app(ProviderCopyEraser::class)->schedule($second, $transcript->provider_job_id, $transcript->provider_transcript_id);
+        }
+        // What describes the second run goes: this is the first one, made with the server's key in the language it heard.
+        unset($meta['first_run'], $meta['rerouted_from'], $meta['first_detected_language'], $meta['forced_language'], $meta['forced_reason'], $meta['own_key']);
+        $transcript->fill([
+            'provider' => $first['provider'],
+            'provider_job_id' => null,
+            'provider_transcript_id' => null,
+            'provider_deleted_at' => null,
+            'language' => null,
+            'meta' => self::keptFirst($meta, $first['provider'], (string) ($first['sent_to'] ?? $second?->value), $code),
+        ]);
+        $transcript->captureSession->update(['final_provider' => $first['provider']]);
+        $this->store($transcript, $first['language'] ?? null, (string) ($first['text'] ?? ''), array_values($first['segments']), is_array($first['meta'] ?? null) ? $first['meta'] : [], null);
+
+        return true;
+    }
+
+    /**
+     * [$meta] of a transcript that keeps its first engine's result: `kept_first` names the engine its language wanted and
+     * why that one did not write it, and `route` says the same (wanted, used).
+     *
+     * @param  array<string, mixed>  $meta
+     * @return array<string, mixed>
+     */
+    private static function keptFirst(array $meta, string $used, string $wanted, ?TranscriptErrorCode $code): array
+    {
+        return [...$meta, 'kept_first' => ['engine' => $wanted, 'reason' => $code?->value],
+            'route' => [...(is_array($meta['route'] ?? null) ? $meta['route'] : []), 'used' => $used, 'wanted' => $wanted, 'fallback' => true]];
     }
 
     /** Bills the finished run, erases the provider's copy and queues the same engine again in [$language]. */
@@ -238,7 +311,7 @@ final class TranscriptStore
             'provider_deleted_at' => null,
             'attempts' => 0,
             'language' => $language,
-            'meta' => array_merge($meta, [
+            'meta' => array_merge($meta, $transcript->earlierRuns(), [
                 'forced_language' => $language,
                 'forced_reason' => $reason,
                 'first_detected_language' => $result->language,
@@ -336,6 +409,10 @@ final class TranscriptStore
             ? ($response !== null ? EngineWait::fromResponse($response, $error) : EngineWait::transient($code, $error))
             : null;
         if ($transient !== null && app(EngineWait::class)->hold($transcript, $transient, EngineWait::retryAfter($response))) {
+            return;
+        }
+        // Since GT-01: the second run of a recording on Auto stopped; its finished first result is the transcript.
+        if ($this->restoreFirst($transcript, $code)) {
             return;
         }
         DB::transaction(function () use ($transcript, $error, $code, $final, $transient): void {

@@ -22,8 +22,6 @@ use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
-use App\Services\Usage\AiOff;
-use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
@@ -127,19 +125,13 @@ final class TranscribeFinalJob implements ShouldQueue
         // Since launch (2.3) the plan's minutes are what is used, what is on its way (the transcripts started before this
         // one) and this recording: one that would pass the limit waits, so uploads at once near it cannot all pass. Since
         // 2.0.0-bh the server's monthly limit (minutes and US$) counts them so too.
-        if (! $ownKey && UsageLedger::isBillable($provider)) {
-            // Since 2.0.0-bv: the admin's off switch (AiOff), before anything is sent; Retry once it is back on.
-            if (AiOff::is(AiOff::TRANSCRIPTION)) {
-                $store->failWith($transcript, TranscriptErrorCode::TurnedOff);
+        // Since 2.0.0-bv the admin's off switch (AiOff) comes first; Retry once it is back on. One check with TranscriptStore,
+        // which asks it before it sends a finished recording on to a second engine (since GT-01).
+        $refused = $ownKey ? null : app(PlanLimits::class)->refusesFinal($transcript, $session, $provider);
+        if ($refused !== null) {
+            $store->failWith($transcript, $refused);
 
-                return;
-            }
-            $left = app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
-            if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
-                $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
-
-                return;
-            }
+            return;
         }
 
         $driver = $stt->driver($provider);
@@ -265,7 +257,7 @@ final class TranscribeFinalJob implements ShouldQueue
     private function submit(SttProvider $driver, FinalJobRequest $request, Transcript $transcript, TranscriptStore $store): ?SubmitResult
     {
         try {
-            return $driver->submitFinal($request);
+            return $this->sent($driver, $request, $transcript);
         } catch (ProviderBusy $e) {
             // The engine's limits have no room now (since v1.5, Groq): not a failure, the same engine goes on later where
             // it stopped. An Urdu or Auto recording whose wait is over goes to the next engine, as after a rate limit.
@@ -293,6 +285,19 @@ final class TranscribeFinalJob implements ShouldQueue
         }
 
         return null;
+    }
+
+    /** The provider call itself; what the engine answered before a failure is counted (BW-122), whatever the failure is. */
+    private function sent(SttProvider $driver, FinalJobRequest $request, Transcript $transcript): SubmitResult
+    {
+        try {
+            return $driver->submitFinal($request);
+        } catch (Throwable $e) {
+            // Counting must never hide why the run failed.
+            rescue(fn () => app(UsageLedger::class)->recordUnfinished($transcript, $request->paid));
+
+            throw $e;
+        }
     }
 
     /** The provider's own words for a refused request (its JSON error field), else the HTTP status. */
@@ -343,6 +348,10 @@ final class TranscribeFinalJob implements ShouldQueue
             if ($transcript->kind === TranscriptKind::Final && EngineWait::forUrdu($transcript)) {
                 app(TranscriptStore::class)->fail($transcript, $error, TranscriptErrorCode::Interrupted);
 
+                return;
+            }
+            // Since GT-01: a crashed second run of a recording on Auto gives its finished first result back.
+            if (app(TranscriptStore::class)->restoreFirst($transcript, TranscriptErrorCode::Interrupted)) {
                 return;
             }
             $transcript->update([

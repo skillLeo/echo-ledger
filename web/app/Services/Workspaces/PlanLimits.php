@@ -6,6 +6,7 @@ namespace App\Services\Workspaces;
 
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
@@ -27,6 +28,8 @@ use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\AiOff;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Stt\SttManager;
@@ -157,6 +160,27 @@ final class PlanLimits
     }
 
     /**
+     * Why the server's engine [$provider] may not transcribe [$session] now, or null when it may: the admin's off switch
+     * (since 2.0.0-bv), the server's monthly limit, or the plan's minutes, each with what is used, what is on its way (the
+     * transcripts started before [$transcript]) and this recording. TranscribeFinalJob asks before anything is sent, and
+     * TranscriptStore before it sends a finished recording on Auto to its language's own engine.
+     */
+    public function refusesFinal(Transcript $transcript, CaptureSession $session, SttProviderKey $provider): ?TranscriptErrorCode
+    {
+        if (! UsageLedger::isBillable($provider)) {
+            return null;
+        }
+        if (AiOff::is(AiOff::TRANSCRIPTION)) {
+            return TranscriptErrorCode::TurnedOff;
+        }
+        // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
+        $left = UsageLedger::minutesTaken($transcript) ? null : $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+            ? TranscriptErrorCode::BudgetExceeded : null;
+    }
+
+    /**
      * The estimated plan minutes of the workspace's (or one person's) final transcripts started and not finished yet:
      * the ledger counts a transcript only when it completes. Each counts its length rounded up to the minute, times the
      * channels its engine bills; nothing for the person's own key or an engine on the device. Since launch (2.3) here
@@ -195,7 +219,8 @@ final class PlanLimits
                         continue;
                     }
                     $minutes = self::estimatedMinutes($session, $provider);
-                    $total['minutes'] += $minutes;
+                    // A run after the one that took the person's minutes costs the server only.
+                    $total['minutes'] += UsageLedger::minutesTaken($t) ? 0 : $minutes;
                     $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
                 }
             });
@@ -366,10 +391,19 @@ final class PlanLimits
         return $this->plan($workspaceId)->retention_days;
     }
 
-    /** Whether a final transcript may use the server's engine [$provider] for this person (since v1.6). */
-    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider): bool
+    /**
+     * Whether a final transcript may use the server's engine [$provider] for this person (since v1.6), in [$language]
+     * when known (since GT-01 the console may open a premium engine for a language: Entitlements::opensPremiumFor).
+     */
+    public function allowsEngine(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language = null): bool
     {
-        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider);
+        return $this->entitlements->allowsEngine($workspaceId, $userId, $provider, $language);
+    }
+
+    /** Whether the premium engine [$provider] may take this person's recording in [$language] (Entitlements::allowsPremium). */
+    public function allowsPremium(int $workspaceId, ?int $userId, SttProviderKey $provider, ?string $language): bool
+    {
+        return $this->entitlements->allowsPremium($workspaceId, $userId, $provider, $language);
     }
 
     /**

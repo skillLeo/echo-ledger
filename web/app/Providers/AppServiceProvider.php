@@ -62,6 +62,7 @@ use App\Services\Screens\ScreenDescriber;
 use App\Services\SettingsRepository;
 use App\Services\Storage\ObjectStorageDisk;
 use App\Services\Storage\S3Adapter;
+use App\Services\Storage\StorageBanners;
 use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
@@ -208,20 +209,24 @@ class AppServiceProvider extends ServiceProvider
         self::useAppUrl($this->app);
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
-        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
-        // job, a command) each use reads afresh.
+        // change reaches it), one bell number (the bell and Activity's menu item) and one storage banner (the banner
+        // and the "Storage full" sheet); outside a request (a queued job, a command) each use reads afresh.
         Event::listen(RouteMatched::class, function (): void {
             $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
             $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+            $this->app->instance(StorageBanners::class, (new StorageBanners)->forRequest());
         });
         Event::listen(RequestHandled::class, function (): void {
             $this->app->forgetInstance(Entitlements::class);
             $this->app->forgetInstance(ActionBadge::class);
+            $this->app->forgetInstance(StorageBanners::class);
         });
-        // A notification made, read or removed within the request changes the bell's number.
-        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
-        DatabaseNotification::saved($badgeChanged);
-        DatabaseNotification::deleted($badgeChanged);
+        // A notification made, read or removed within the request changes the bell's number, and so does a recording
+        // that starts or stops waiting for the person's choice. Many changed in one query say so themselves.
+        DatabaseNotification::saved(ActionBadge::changed(...));
+        DatabaseNotification::deleted(ActionBadge::changed(...));
+        CaptureSession::saved(ActionBadge::changed(...));
+        CaptureSession::deleted(ActionBadge::changed(...));
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();

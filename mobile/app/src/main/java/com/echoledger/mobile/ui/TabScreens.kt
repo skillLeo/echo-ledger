@@ -467,6 +467,16 @@ object ActivityBadge {
         return items.orEmpty().count { !it.read && it.isProblem() && it.missedRecordingId !in mine }
     }
 
+    /**
+     * The notifications that need the person, as the computer's Home counts them ("2 notifications need you"): the
+     * server's unread ones by [needsAction] (a copy of this phone's own missed recording counted once) and this phone's
+     * missed recordings not looked at yet; calls waiting are a line of their own.
+     */
+    fun notifications(items: List<ActivityItemDto>?, missed: List<MissedItem>): Int {
+        val mine = missed.mapNotNull { it.serverId }.toSet()
+        return items.orEmpty().count { needsAction(it) && it.missedRecordingId !in mine } + local(missed)
+    }
+
     /** This phone's missed recordings not looked at yet. */
     fun local(missed: List<MissedItem>): Int = missed.count { !it.read && !it.dismissed }
 
