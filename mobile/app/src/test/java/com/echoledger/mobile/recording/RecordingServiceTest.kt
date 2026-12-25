@@ -1736,6 +1736,21 @@ class RecordingServiceTest : AppTest() {
         assertEquals("nothing stays behind", emptyList<String>(), recordingNow.list().orEmpty().toList())
     }
 
+    /** The line was heard and could not be written: a second notice about a line that gave nothing would be wrong. */
+    @Test
+    fun `a SIM call the phone could not write is said once`() {
+        runBlocking { app.graph.settings.update { it.copy(phoneCalls = "always") } }
+        encoderThatFails(frames = 0)
+        val (_, helper) = armedWithHelper()
+        audioMode(android.media.AudioManager.MODE_IN_CALL)
+        helper.listener!!.onCallStarted(com.echoledger.mobile.core.CallTargets.TELEPHONY)
+        clockUntil("the person to be told") { "Nothing was recorded" in notices() }
+
+        clockUntil("nothing left to save") { saved() }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        assertFalse("${notices()}", "Phone call not recorded" in notices())
+    }
+
     /** The recording ran on with a clock that stood still, and the rest of the call was in nothing. */
     @Test
     fun `a helper that goes during a call leaves what it heard, and back it records the rest`() {

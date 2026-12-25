@@ -2600,13 +2600,13 @@ class RecordingService : LifecycleService() {
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire
-                if (silent && sim) {
+                if (unwritten) {
+                    // Said above, with what helps then: the phone line was heard too.
+                } else if (silent && sim) {
                     // The phone line gave nothing: said quietly, or not at all when the Phone app's recording is coming.
                     com.echoledger.mobile.calls.PhoneAppRecordings.lineNotice(this, settings)?.let {
                         Notifications.phoneLineNotRecorded(this, it)
                     }
-                } else if (unwritten) {
-                    // Said above, with what helps then.
                 } else if (silent) {
                     Notifications.noAudio(this, CaptureProblems.recent(this))
                 } else if (deleteAtMs != null) {
@@ -2997,10 +2997,11 @@ class RecordingService : LifecycleService() {
         /** Audio that goes into the recording: the file, the level and speech counts, and (with [stream]) live captions. */
         private fun write(bytes: ByteArray, length: Int, samples: ShortArray, stream: Boolean = true) {
             if (length <= 0) return
-            encoder.feed(bytes, length)
-            debugWav?.write(bytes, length)
+            // Heard before it is written: a sound this phone can't write is no silence.
             levels.add(samples)
             speech.add(samples)
+            encoder.feed(bytes, length)
+            debugWav?.write(bytes, length)
             if (!stream || streamers.isEmpty()) return
             if (channels == 2) {
                 val (me, client) = Pcm.deinterleave(samples)
