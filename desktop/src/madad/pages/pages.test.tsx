@@ -1,0 +1,225 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
+import { word, type WindowLang } from "../words";
+import { After, type AfterProps } from "./After";
+import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
+import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
+import { LearnedCards } from "./LearnedCards";
+import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
+
+const LANGS: WindowLang[] = ["en", "ar", "ur"];
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const beforePage = (props: Partial<BeforeProps> = {}) => render(<Before lang="en" assistant="Madad" data={before("en", "ready")} goal="" onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} {...props} />);
+const afterPage = (props: Partial<AfterProps> = {}) => render(<After lang="en" assistant="Madad" data={after("en", "agreed")} goal="" onStep={() => {}} onRemind={() => {}} onWhatsApp={() => {}} onCopy={() => {}} onEdit={null} learned={null} {...props} />);
+const picker = (props: Partial<FilePickerProps> = {}) => render(<FilePicker lang="en" assistant="Madad" people={people("en")} picked="p0" onPick={() => {}} onAdd={() => {}} {...props} />);
+
+it("draws every state in every language, with no word and no place in it missing", () => {
+  for (const lang of LANGS) {
+    for (const state of ["ready", "reading", "nobody", "no-sound"] as const) beforePage({ lang, data: before(lang, state), goal: goal(lang) }).unmount();
+    for (const state of ["agreed", "reading", "said", "nothing"] as const) {
+      const data = after(lang, state);
+      afterPage({ lang, data, goal: goal(lang), learned: { onAnswer: () => {} } }).unmount();
+      render(<><AfterStripHead lang={lang} assistant="Madad" data={data} /><AfterStrip lang={lang} assistant="Madad" as="cards" data={data} onAnswer={() => {}} /></>).unmount();
+    }
+    for (const as of ["cards", "row"] as const) render(<BeforeStrip lang={lang} as={as} onPractice={null} />).unmount();
+    picker({ lang, people: people(lang) }).unmount();
+    const { container, unmount } = picker({ lang, people: [] });
+    expect(container.textContent).not.toMatch(/[{}]/);
+    unmount();
+  }
+});
+
+describe("before the call", () => {
+  it("says ready only while every check is good", () => {
+    const says = (props: Partial<BeforeProps>) => {
+      const { container, unmount } = beforePage(props);
+      const text = container.querySelector(".mdp-ready")!.textContent;
+      unmount();
+      return text;
+    };
+    const ready = before("en", "ready");
+    expect(says({})).toBe(word("L.ready", "en"));
+    expect(says({ data: { ...ready, checks: ready.checks.map((c, n) => (n === 2 ? { ...c, state: "checking" } : c)) } })).toBe(word("before.checking", "en"));
+    expect(says({ data: before("en", "no-sound") })).toBe(word("before.fixFirst", "en"));
+  });
+
+  it("says beside the check that fails what to do, and a press opens that check", () => {
+    const onCheck = vi.fn();
+    beforePage({ data: before("en", "no-sound"), onCheck });
+    fireEvent.click(button(/No sound from this microphone/));
+    fireEvent.click(button(/^James speaks/));
+    expect(onCheck.mock.calls).toEqual([["my_voice"], ["their_language"]]);
+  });
+
+  it("keeps the goal at one sentence and reports each letter", () => {
+    const onGoal = vi.fn();
+    beforePage({ onGoal });
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: word("L.goalQ", "en") });
+    expect(field.maxLength).toBe(GOAL_LETTERS);
+    fireEvent.change(field, { target: { value: "Agree on the price" } });
+    expect(onGoal).toHaveBeenCalledWith("Agree on the price");
+  });
+
+  it("writes a sentence and its meaning each in its own language and direction", () => {
+    beforePage({ lang: "ur", data: before("ur", "ready") });
+    const said = screen.getByText("How much would you like to pay first?").closest("[lang]")!;
+    const meaning = screen.getByText("آپ پہلے کتنی ادائیگی کرنا چاہیں گے؟").closest("[lang]")!;
+    expect([said.getAttribute("lang"), said.getAttribute("dir"), meaning.getAttribute("lang"), meaning.getAttribute("dir")]).toEqual(["en", "ltr", "ur", "rtl"]);
+  });
+
+  it("shows nothing about anybody until somebody is picked", () => {
+    const onPick = vi.fn();
+    beforePage({ data: before("en", "nobody"), onPick });
+    expect(screen.queryByText(word("L.lines", "en"))).toBeNull();
+    expect(screen.queryByText(word("before.lastAgreed", "en"))).toBeNull();
+    fireEvent.click(button(word("before.pick", "en")));
+    expect(onPick).toHaveBeenCalledOnce();
+  });
+
+  it("does not say that nothing is open while the file is still being read", () => {
+    beforePage({ data: before("en", "reading") });
+    expect(screen.queryByText(word("before.nothingOpen", "en"))).toBeNull();
+    expect(screen.getByText(word("before.notReadYet", "en"))).toBeTruthy();
+  });
+
+  it("without a voice a sentence cannot be heard, and the button says so", () => {
+    beforePage({ onHear: null });
+    const hear = button(/How much would you like to pay first/);
+    expect([hear.getAttribute("aria-disabled"), document.getElementById(hear.getAttribute("aria-describedby")!)?.textContent]).toEqual(["true", word("after.notYet", "en")]);
+  });
+});
+
+describe("after the call", () => {
+  it("calls nothing agreed, and sends nothing, before both sides said yes", () => {
+    const [onWhatsApp, onCopy] = [vi.fn(), vi.fn()];
+    const { container } = afterPage({ data: after("en", "said"), onWhatsApp, onCopy });
+    const heads = [...container.querySelectorAll(".mdp-card h3")].map((h) => h.textContent);
+    expect(heads).toEqual([word("after.cardSaid", "en"), word("after.cardSaid", "ar")]);
+    expect(container.querySelector("[data-agreed]")).toBeNull();
+    for (const name of ["L.wa", "L.copy"] as const) {
+      expect(button(word(name, "en")).getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(button(word(name, "en")));
+    }
+    expect([onWhatsApp, onCopy].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  it("opens the message only when the person presses", () => {
+    const onWhatsApp = vi.fn();
+    afterPage({ onWhatsApp });
+    expect(onWhatsApp).not.toHaveBeenCalled();
+    fireEvent.click(button(word("L.wa", "en")));
+    expect(onWhatsApp).toHaveBeenCalledOnce();
+  });
+
+  it("ticks a step off and on, and says when a reminder is set", () => {
+    const [onStep, onRemind] = [vi.fn(), vi.fn()];
+    const data = after("en", "agreed");
+    const { rerender } = afterPage({ data, onStep, onRemind });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Confirm VAT in writing/ }));
+    expect(onStep).toHaveBeenCalledWith("t1", true);
+    fireEvent.click(button(/^Remind me/));
+    expect(onRemind).toHaveBeenCalledWith("o1");
+    rerender(<After lang="en" assistant="Madad" data={{ ...data, open: data.open.map((o) => ({ ...o, reminded: true })) }} goal="" onStep={onStep} onRemind={onRemind} onWhatsApp={null} onCopy={null} onEdit={null} learned={null} />);
+    expect(button(/^Reminder set/).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("while the call is still being read it says so, and never that there was nothing", () => {
+    const { container } = afterPage({ data: after("en", "reading") });
+    expect(container.textContent).toContain(word("after.reading", "en", { assistant: "Madad" }));
+    expect(container.textContent).not.toContain(word("after.noSteps", "en"));
+    expect(container.textContent).not.toContain(word("after.nothingAgreed", "en"));
+  });
+
+  it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
+    const { container, unmount } = afterPage();
+    expect(container.querySelector(".mdp-wanted")).toBeNull();
+    unmount();
+    afterPage({ goal: "Agree on the price" });
+    expect(screen.getByText("Agree on the price")).toBeTruthy();
+  });
+});
+
+describe("what was learned", () => {
+  const five = Array.from({ length: 7 }, (_, n) => ({ id: `l${n}`, topic: `Topic ${n}`, text: `Text ${n}`, from: "Call" }));
+
+  it("shows at most five, and each answer names its point", () => {
+    const onAnswer = vi.fn();
+    render(<LearnedCards lang="en" learned={five} onAnswer={onAnswer} />);
+    expect(screen.getAllByRole("region")).toHaveLength(5);
+    fireEvent.click(button("Right: Topic 1: Text 1"));
+    fireEvent.click(button("Not important: Topic 2: Text 2"));
+    expect(onAnswer.mock.calls).toEqual([["l1", { answer: "right" }], ["l2", { answer: "not_important" }]]);
+  });
+
+  it("Fix takes what is right, never nothing, and Escape closes only the field", () => {
+    const [onAnswer, outside] = [vi.fn(), vi.fn()];
+    render(<div onKeyDown={outside}><LearnedCards lang="en" learned={five.slice(0, 1)} onAnswer={onAnswer} /></div>);
+    fireEvent.click(button(/^Fix: Topic 0/));
+    const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: /Topic 0/ });
+    expect([field().value, document.activeElement]).toEqual(["Text 0", field()]);
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect([screen.queryByRole("textbox"), outside.mock.calls.length]).toEqual([null, 0]);
+    fireEvent.click(button(/^Fix: Topic 0/));
+    fireEvent.change(field(), { target: { value: "  " } });
+    fireEvent.click(button("Save: Topic 0"));
+    fireEvent.submit(field().form!);
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.change(field(), { target: { value: " 60% before " } });
+    fireEvent.submit(field().form!);
+    expect(onAnswer).toHaveBeenCalledWith("l0", { answer: "fix", text: "60% before" });
+  });
+
+  it("asks the question above the cards where the strip has no head", () => {
+    const data = after("en", "agreed");
+    render(<AfterStrip lang="en" assistant="Madad" as="stack" data={data} onAnswer={() => {}} />);
+    expect(screen.getByRole("status").textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 3 }));
+  });
+
+  it("an answered card says so and stays where it is; the head counts only what is left", () => {
+    const data = after("en", "agreed");
+    const answered = { ...data, learned: data.learned.map((l, n) => (n === 0 ? { ...l, answer: "right" as const } : l)) };
+    render(<><AfterStripHead lang="en" assistant="Madad" data={answered} /><AfterStrip lang="en" assistant="Madad" as="cards" data={answered} onAnswer={() => {}} /></>);
+    expect(screen.getByText(word("X.learned", "en", { assistant: "Madad", count: 2 }))).toBeTruthy();
+    const cards = screen.getAllByRole("region");
+    expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
+  });
+});
+
+describe("the choice of the person or project", () => {
+  const field = () => screen.getByRole<HTMLInputElement>("combobox");
+  const names = () => screen.queryAllByRole("option").map((o) => o.querySelector("strong")!.textContent);
+
+  it("finds by a part of the name or of what they are, however it is typed", () => {
+    picker();
+    fireEvent.change(field(), { target: { value: "FALCON ah" } });
+    expect(names()).toEqual(["Ahmed · Falcon Trading"]);
+    expect([plain("أَحْمَد"), plain("علی"), plain("سارة")]).toEqual([plain("احمد"), plain("علي"), plain("ساره")]);
+  });
+
+  it("works with the arrow keys and Enter while the search keeps the focus", () => {
+    const onPick = vi.fn();
+    picker({ onPick });
+    expect(document.activeElement).toBe(field());
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    fireEvent.keyDown(field(), { key: "ArrowDown" });
+    expect(document.getElementById(field().getAttribute("aria-activedescendant")!)?.textContent).toContain("Ahmed");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    fireEvent.keyDown(field(), { key: "ArrowUp" });
+    fireEvent.keyDown(field(), { key: "ArrowUp" });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onPick.mock.calls).toEqual([["p1"], ["p3"]]);
+  });
+
+  it("offers to add a name nobody has, and a call without a file", () => {
+    const [onAdd, onPick] = [vi.fn(), vi.fn()];
+    picker({ onAdd, onPick });
+    fireEvent.change(field(), { target: { value: " Omar " } });
+    expect(names()).toEqual([]);
+    fireEvent.click(button(word("pick.add", "en", { name: "Omar" })));
+    fireEvent.click(button(word("L.noFile", "en")));
+    expect([onAdd.mock.calls, onPick.mock.calls]).toEqual([[["Omar"]], [[null]]]);
+  });
+});
