@@ -486,6 +486,11 @@ impl Default for RoutesConfig {
     }
 }
 
+/// Whether a request with these options asks the provider to keep its cache for an hour (`cache_ttl`), not five minutes.
+pub fn caches_an_hour(options: &toml::Table) -> bool {
+    options.get("cache_ttl").and_then(|v| v.as_str()) == Some("1h")
+}
+
 impl Route {
     /// The request options: the model's own, with the route's on top.
     pub fn options_with(&self, spec: &ModelSpec) -> toml::Table {

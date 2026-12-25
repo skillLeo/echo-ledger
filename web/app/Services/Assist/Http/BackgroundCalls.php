@@ -7,6 +7,7 @@ namespace App\Services\Assist\Http;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
 use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistModels;
 use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Ai\ModelGateway;
 use App\Services\Assist\Http\Ai\ModelRequest;
@@ -76,7 +77,7 @@ class BackgroundCalls
                 if ($failure->billed()) {
                     // The attempt given up: its estimate, the prompt as input and the words so far as output.
                     $tokens = ['input' => $prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens($text)];
-                    $given = ['tokens' => self::sum($given['tokens'], $tokens), 'micros' => $given['micros'] + Pricing::cost($model, $tokens)];
+                    $given = ['tokens' => Pricing::sum($given['tokens'], $tokens), 'micros' => $given['micros'] + Pricing::cost($model, $tokens)];
                 }
 
                 continue;
@@ -84,13 +85,13 @@ class BackgroundCalls
                 Log::warning('Live Assist background call failed', ['kind' => $kind, 'error' => $e::class]);
                 $last = new ModelFailure(ModelFailure::UNAVAILABLE);
                 $tokens = ['input' => $prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens($text)];
-                $given = ['tokens' => self::sum($given['tokens'], $tokens), 'micros' => $given['micros'] + Pricing::cost($model, $tokens)];
+                $given = ['tokens' => Pricing::sum($given['tokens'], $tokens), 'micros' => $given['micros'] + Pricing::cost($model, $tokens)];
 
                 continue;
             }
             $estimated = $usage === null;
             $tokens = $usage ?? ['input' => $prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens($text)];
-            $this->settle($reservation, $model, self::sum($given['tokens'], $tokens), Pricing::cost($model, $tokens) + $given['micros'], $estimated || $given['micros'] > 0, 'done', $i > 0);
+            $this->settle($reservation, $model, Pricing::sum($given['tokens'], $tokens), Pricing::cost($model, $tokens) + $given['micros'], $estimated || $given['micros'] > 0, 'done', $i > 0);
 
             return ['text' => $text, 'model' => $model];
         }
@@ -105,12 +106,12 @@ class BackgroundCalls
 
     private static function enabled(string $model): bool
     {
-        $spec = config("assist.models.{$model}");
+        $spec = AssistModels::spec($model);
 
-        return is_array($spec) && ($spec['enabled'] ?? true) !== false;
+        return $spec !== null && ($spec['enabled'] ?? true) !== false;
     }
 
-    /** @param  array{input: int, cached: int, written: int, output: int}  $tokens */
+    /** @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens */
     private function settle(AssistUsage $reservation, string $model, array $tokens, int $micros, bool $estimated, string $outcome, bool $fallback): void
     {
         try {
@@ -119,15 +120,5 @@ class BackgroundCalls
             // Left pending at its worst case: the sweep settles it.
             Log::warning('Live Assist could not settle a background call', ['error' => $e::class]);
         }
-    }
-
-    /**
-     * @param  array{input: int, cached: int, written: int, output: int}  $a
-     * @param  array{input: int, cached: int, written: int, output: int}  $b
-     * @return array{input: int, cached: int, written: int, output: int}
-     */
-    private static function sum(array $a, array $b): array
-    {
-        return ['input' => $a['input'] + $b['input'], 'cached' => $a['cached'] + $b['cached'], 'written' => $a['written'] + $b['written'], 'output' => $a['output'] + $b['output']];
     }
 }

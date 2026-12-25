@@ -2,26 +2,38 @@
 //! still pays for. The relay steps down max -> deep -> balanced -> fast -> captions only, and never stops captions.
 
 use crate::auth::Claims;
-use crate::config::{ModelSpec, RelayConfig};
+use crate::config::{ModelSpec, Price, RelayConfig};
 use crate::domain::{EffectiveMode, Mode};
 use crate::provider::Usage;
+
+/// What Anthropic asks for writing the cache for an hour, on every model: twice its input (five minutes are the list's
+/// `cache_write`, 1.25 times). Pricing page, read 25 December 2026; the server has the same (Pricing.php). Never a field
+/// of the price list: the server sends its list to relays of any age, and a relay refuses a field it doesn't know.
+pub const HOUR_WRITE_TIMES_INPUT: f64 = 2.0;
+
+/// A token written to the cache, kept for an hour or for five minutes.
+fn write_price(price: &Price, hour: bool) -> f64 {
+    if hour { price.input * HOUR_WRITE_TIMES_INPUT } else { price.cache_write }
+}
 
 /// What `usage` cost on `spec`, in micro-dollars (a token count times a price per million tokens).
 pub fn cost_micros(spec: &ModelSpec, usage: &Usage) -> u64 {
     let price = spec.price_for(usage.prompt_tokens());
+    let hour = usage.cache_write_hour_tokens.min(usage.cache_write_tokens);
     let micros = f64::from(usage.input_tokens) * price.input
         + f64::from(usage.cached_input_tokens) * price.cache_read
-        + f64::from(usage.cache_write_tokens) * price.cache_write
+        + f64::from(usage.cache_write_tokens - hour) * write_price(&price, false)
+        + f64::from(hour) * write_price(&price, true)
         + f64::from(usage.output_tokens) * price.output;
     to_micros(micros)
 }
 
 /// The likely cost of one request: the cached prefix read back (or written, when this session's cache is cold), the
-/// rest as plain input, and the usual length of a suggestion as output.
-pub fn estimate_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: u32, warm: bool, output_tokens: u32) -> u64 {
+/// rest as plain input, and the usual length of a suggestion as output. `hour`: its cache is kept for an hour.
+pub fn estimate_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: u32, warm: bool, hour: bool, output_tokens: u32) -> u64 {
     let price = spec.price_for(context_tokens);
     let cacheable = cacheable_tokens.min(context_tokens);
-    let prefix_price = if warm { price.cache_read } else { price.cache_write };
+    let prefix_price = if warm { price.cache_read } else { write_price(&price, hour) };
     let micros = f64::from(cacheable) * prefix_price
         + f64::from(context_tokens - cacheable) * price.input
         + f64::from(output_tokens) * price.output;
@@ -30,11 +42,12 @@ pub fn estimate_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: 
 
 /// A bound on one request's cost: `context_tokens` of input, of which the `cacheable_tokens` up to the last cache
 /// breakpoint are priced at the dearer of plain input and a cache write (whichever the provider bills them as), the
-/// rest at plain input, and `output_tokens` of answer. Token counts are upper bounds (`text::upper_tokens`).
-pub fn bound_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: u32, output_tokens: u32) -> u64 {
+/// rest at plain input, and `output_tokens` of answer. Token counts are upper bounds (`text::upper_tokens`). `hour`: its
+/// cache is kept for an hour.
+pub fn bound_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: u32, hour: bool, output_tokens: u32) -> u64 {
     let price = spec.price_for(context_tokens);
     let cacheable = cacheable_tokens.min(context_tokens);
-    let micros = f64::from(cacheable) * price.input.max(price.cache_write)
+    let micros = f64::from(cacheable) * price.input.max(write_price(&price, hour))
         + f64::from(context_tokens - cacheable) * price.input
         + f64::from(output_tokens) * price.output;
     to_micros(micros)
@@ -42,8 +55,8 @@ pub fn bound_micros(spec: &ModelSpec, context_tokens: u32, cacheable_tokens: u32
 
 /// A request's worst case on one model, for budget bounds: the context's upper-bound tokens
 /// (`Context::upper_tokens`), its cacheable part possibly billed as a cache write, and the longest answer.
-pub fn worst_micros(spec: &ModelSpec, context: &crate::context::Context, max_output_tokens: u32) -> u64 {
-    bound_micros(spec, context.upper_tokens(), context.upper_cacheable_tokens(), max_output_tokens)
+pub fn worst_micros(spec: &ModelSpec, context: &crate::context::Context, hour: bool, max_output_tokens: u32) -> u64 {
+    bound_micros(spec, context.upper_tokens(), context.upper_cacheable_tokens(), hour, max_output_tokens)
 }
 
 fn to_micros(value: f64) -> u64 {
@@ -126,18 +139,35 @@ mod tests {
     fn usage_is_priced_per_million_tokens() {
         let config = RelayConfig::built_in();
         let sonnet = config.model("claude-sonnet-5-5").unwrap();
-        let usage = Usage { input_tokens: 1_000, cached_input_tokens: 10_000, cache_write_tokens: 0, output_tokens: 100 };
+        let usage = Usage { input_tokens: 1_000, cached_input_tokens: 10_000, output_tokens: 100, ..Usage::default() };
         // 1,000 x $2 + 10,000 x $0.10 + 100 x $10 per million = 2,000 + 1,000 + 1,000 micro-dollars.
         assert_eq!(cost_micros(sonnet, &usage), 4_000);
         assert_eq!(micros_to_usd(4_000), 0.004);
     }
 
     #[test]
+    fn a_cache_kept_for_an_hour_costs_twice_the_input_to_write() {
+        let config = RelayConfig::built_in();
+        let sonnet = config.model("claude-sonnet-5-5").unwrap();
+        let written = |hour| Usage { cache_write_tokens: 10_000, cache_write_hour_tokens: hour, ..Usage::default() };
+        // 10,000 tokens at $2.50 a million for five minutes, at $4 for an hour, and 4,000 + 6,000 of each.
+        assert_eq!([written(0), written(10_000), written(6_000)].map(|u| cost_micros(sonnet, &u)), [25_000, 40_000, 34_000]);
+        // Above Haiku's 100,000 tokens the dearer card's input counts: $0.50, so $1 for an hour.
+        let long = Usage { cache_write_tokens: 200_000, cache_write_hour_tokens: 200_000, ..Usage::default() };
+        assert_eq!(cost_micros(config.model("claude-haiku-5-5").unwrap(), &long), 200_000);
+        // What is held back before the call covers it, and only the hour's hold does.
+        assert_eq!(bound_micros(sonnet, 10_000, 10_000, true, 0), 40_000);
+        assert_eq!(bound_micros(sonnet, 10_000, 10_000, false, 0), 25_000);
+        assert_eq!(estimate_micros(sonnet, 10_000, 10_000, false, true, 0), 40_000);
+        assert_eq!(estimate_micros(sonnet, 10_000, 10_000, true, true, 0), 1_000, "a warm cache is only read");
+    }
+
+    #[test]
     fn a_warm_cache_makes_the_estimate_cheaper() {
         let config = RelayConfig::built_in();
         let opus = config.model("claude-opus-5-5").unwrap();
-        let cold = estimate_micros(opus, 20_000, 18_000, false, 160);
-        let warm = estimate_micros(opus, 20_000, 18_000, true, 160);
+        let cold = estimate_micros(opus, 20_000, 18_000, false, false, 160);
+        let warm = estimate_micros(opus, 20_000, 18_000, true, false, 160);
         assert!(warm * 5 < cold, "warm {warm} cold {cold}");
     }
 

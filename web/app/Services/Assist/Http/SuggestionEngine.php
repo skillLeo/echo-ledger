@@ -9,6 +9,7 @@ use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistModels;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRoutes;
 use App\Services\Assist\Http\Ai\ModelFailure;
@@ -606,9 +607,10 @@ class SuggestionEngine
                 // Its visible cap within the route's, and room for its thinking on top (held by the budget too).
                 $max = min($cap, $lane['max_output_tokens']) + $lane['thinking_tokens'];
                 $fallback = $heavier ? null : $fallbackOf('answer');
+                $hour = AssistRoutes::cachesAnHour($lane['options']);
                 $bound = $lane['beta'] !== null
-                    ? Pricing::boundWithFallback($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max)
-                    : Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max);
+                    ? Pricing::boundWithFallback($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max, $hour)
+                    : Pricing::bound($model, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max, $hour);
                 $worstFallback = $fallback !== null ? Pricing::bound($fallback, $prompt->upperTokens(), $prompt->upperCacheableTokens(), $max) : 0;
                 $candidates[] = ['mode' => $mode, 'primary' => $model, 'fallback' => $fallback, 'upgrade' => null, 'max' => $max, 'thinking' => $thinking, 'prompt' => $prompt,
                     'cents' => self::cents($bound + $worstFallback), 'upgrade_cents' => 0, 'lane' => $lane, 'tier' => $step];
@@ -741,7 +743,7 @@ class SuggestionEngine
     private function attempt(AssistSession $session, Run $run, EventStream $stream): void
     {
         // A held model is held until complete, unless its route streams it (Go deeper, with server-side fallback).
-        $run->hold = ! ($run->lane['stream'] ?? false) && (bool) config("assist.models.{$run->model}.hold_until_complete", false);
+        $run->hold = ! ($run->lane['stream'] ?? false) && (bool) (AssistModels::spec((string) $run->model)['hold_until_complete'] ?? false);
         $request = $run->lane !== null ? ModelRequest::onLane($run->model, $run->prompt, $run->max, $run->lane) : ModelRequest::for($run->model, $run->prompt, $run->max);
         foreach ($this->models->stream($request) as $event) {
             if ($stream->aborted()) {
@@ -1048,7 +1050,7 @@ class SuggestionEngine
         }
         $new = new Run($id, $run->origin, $run->mode, $fallback, null, $run->prompt, $run->max, $reservation, $run->t0, $run->id, $run->upgrade);
         $new->fallbackUsed = true;
-        $new->lane = $run->lane !== null ? [...$run->lane, 'options' => (array) config("assist.models.{$fallback}.options", []), 'first_token_ms' => null, 'beta' => null] : null;
+        $new->lane = $run->lane !== null ? [...$run->lane, 'options' => (array) (AssistModels::spec($fallback)['options'] ?? []), 'first_token_ms' => null, 'beta' => null] : null;
         $new->tier = $run->tier;
         if ($this->state->speaking($session)) {
             // While Me speaks the card's text is never swapped: the broken one ends, and the fallback writes its answer
@@ -1088,7 +1090,7 @@ class SuggestionEngine
         [$tokens] = $run->tokens();
         $before = $run->abandoned ?? ['tokens' => self::NO_TOKENS, 'micros' => 0];
         // Every attempt it opened, each at its own model's price.
-        $run->abandoned = ['tokens' => self::sum($before['tokens'], $tokens), 'micros' => $before['micros'] + $run->cost($tokens)];
+        $run->abandoned = ['tokens' => Pricing::sum($before['tokens'], $tokens), 'micros' => $before['micros'] + $run->cost($tokens)];
     }
 
     /**
@@ -1253,7 +1255,8 @@ class SuggestionEngine
             'suggestion_id' => $record['id'], 'status' => $record['status'], 'model' => $record['model'],
             'latency' => ['end_of_turn_to_request_ms' => 0.0, 'request_to_first_token_ms' => null, 'end_of_turn_to_first_token_ms' => null, 'relay_overhead_ms' => null,
                 'total_ms' => round((microtime(true) - (float) $record['started_at']) * 1000, 1)],
-            'usage' => $this->report($tokens, Pricing::cost((string) $record['model'], $tokens), true),
+            // No model wrote a ready reply or a prepared answer: nothing to pay.
+            'usage' => $this->report($tokens, in_array($record['model'], [SmallTalk::INSTANT, self::PREPARED], true) ? 0 : Pricing::cost((string) $record['model'], $tokens), true),
         ]);
     }
 
@@ -1264,7 +1267,7 @@ class SuggestionEngine
         $micros = $run->cost($tokens);
         if ($run->abandoned !== null) {
             // Attempts given up were charged when they were given up; the report counts them too.
-            $tokens = self::sum($tokens, $run->abandoned['tokens']);
+            $tokens = Pricing::sum($tokens, $run->abandoned['tokens']);
             $micros += $run->abandoned['micros'];
             $estimated = true;
         }
@@ -1273,7 +1276,7 @@ class SuggestionEngine
     }
 
     /**
-     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $tokens
      * @return array{input_tokens: int, cached_input_tokens: int, cache_write_tokens: int, output_tokens: int, cost_usd: float, estimated: bool}
      */
     private function report(array $tokens, int $micros, bool $estimated): array
@@ -1339,7 +1342,7 @@ class SuggestionEngine
         $micros = 0;
         $estimated = false;
         foreach ($parts as [$tokens, $cost, $guess]) {
-            $total = self::sum($total, $tokens);
+            $total = Pricing::sum($total, $tokens);
             $micros += $cost;
             $estimated = $estimated || $guess;
         }
@@ -1431,9 +1434,9 @@ class SuggestionEngine
 
     private function enabled(string $model): bool
     {
-        $spec = config("assist.models.{$model}");
+        $spec = AssistModels::spec($model);
 
-        return is_array($spec) && ($spec['enabled'] ?? true) !== false;
+        return $spec !== null && ($spec['enabled'] ?? true) !== false;
     }
 
     /** Why suggestions are off, in the words the app may show. */
@@ -1446,16 +1449,6 @@ class SuggestionEngine
             $this->plans->modes($session->workspace_id, $session->practice) === [] => 'Suggestions are off: this plan has no live suggestions (Practice has them). Captions continue.',
             default => 'Suggestions are off: this session\'s budget is used up. Captions continue.',
         };
-    }
-
-    /**
-     * @param  array{input: int, cached: int, written: int, output: int}  $a
-     * @param  array{input: int, cached: int, written: int, output: int}  $b
-     * @return array{input: int, cached: int, written: int, output: int}
-     */
-    private static function sum(array $a, array $b): array
-    {
-        return ['input' => $a['input'] + $b['input'], 'cached' => $a['cached'] + $b['cached'], 'written' => $a['written'] + $b['written'], 'output' => $a['output'] + $b['output']];
     }
 
     /** Micro-dollars as whole US cents, rounded up (a reservation is in cents). */

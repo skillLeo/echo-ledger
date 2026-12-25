@@ -275,10 +275,10 @@ fn an_urdu_context_billed_a_token_a_character_stays_within_its_reservation() {
     assert!(urdu > english, "a mostly Urdu context: {urdu} Urdu characters, {english} English tokens");
     let input = u32::try_from(urdu + english).unwrap();
     let billed = cost_micros(spec, &Usage { input_tokens: input, output_tokens: max_output, ..Usage::default() });
-    let reserved = worst_micros(spec, &context, max_output);
+    let reserved = worst_micros(spec, &context, false, max_output);
     assert!(billed <= reserved, "billed {billed} > reserved {reserved}");
     // The mode-choice estimate (two characters a token) would not have covered it.
-    let estimate = estimate_micros(spec, context.tokens(), 0, false, max_output);
+    let estimate = estimate_micros(spec, context.tokens(), 0, false, false, max_output);
     assert!(estimate < billed, "the estimate {estimate} already covered {billed}");
 }
 
@@ -301,10 +301,10 @@ fn a_cache_write_dearer_than_input_stays_within_the_reservation() {
         ..Usage::default()
     };
     let billed = cost_micros(spec, &usage);
-    let reserved = worst_micros(spec, &context, max_output);
+    let reserved = worst_micros(spec, &context, false, max_output);
     assert!(billed <= reserved, "billed {billed} > reserved {reserved}");
     // Pricing it all as plain input would not have covered it.
-    let as_input = estimate_micros(spec, context.upper_tokens(), 0, false, max_output);
+    let as_input = estimate_micros(spec, context.upper_tokens(), 0, false, false, max_output);
     assert!(as_input < billed, "plain input {as_input} already covered {billed}");
 }
 

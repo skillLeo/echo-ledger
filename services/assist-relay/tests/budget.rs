@@ -684,6 +684,29 @@ async fn a_cancelled_go_deeper_bills_its_thinking_room_and_every_attempt_at_its_
 }
 
 #[tokio::test(start_paused = true)]
+async fn go_deeper_pays_for_an_hour_of_cache_and_the_quick_answer_for_five_minutes() {
+    let config = quiet_config();
+    let price = |model: &str| config.models[model].price;
+    let (haiku, sonnet) = (price("claude-haiku-5-5"), price("claude-sonnet-5-5"));
+    let h = harness(config);
+    let mut s = h.connect(claims("s-hour"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    let quick = s.until("suggestion_end").await.pop().unwrap();
+    s.send(json!({"type": "go_deeper"})).await;
+    let deeper = s.until("suggestion_end").await.pop().unwrap();
+    let paid = |end: &Value, price: assist_relay::config::Price, write: f64| {
+        let count = |name: &str| end["usage"][name].as_u64().unwrap() as f64;
+        (count("input_tokens") * price.input + count("cached_input_tokens") * price.cache_read + count("cache_write_tokens") * write + count("output_tokens") * price.output).ceil()
+            / 1_000_000.0
+    };
+    assert_eq!(deeper["model"], "claude-sonnet-5-5");
+    assert!(deeper["usage"]["cache_write_tokens"].as_u64().unwrap() > 0, "its first use writes the cache: {deeper}");
+    assert_eq!(deeper["usage"]["cost_usd"].as_f64().unwrap(), paid(&deeper, sonnet, 2.0 * sonnet.input), "{deeper}");
+    assert_eq!(quick["usage"]["cost_usd"].as_f64().unwrap(), paid(&quick, haiku, haiku.cache_write), "{quick}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_handed_over_answer_with_only_the_total_counts_is_billed_at_the_dearest_model_involved() {
     // Sonnet hands over to Opus and the answer completes with the whole answer's counts but not each attempt's: the
     // whole of it at Opus's price, never at Sonnet's.
@@ -705,6 +728,8 @@ async fn a_handed_over_answer_with_only_the_total_counts_is_billed_at_the_deares
         input_tokens: end["usage"]["input_tokens"].as_u64().unwrap() as u32,
         cached_input_tokens: end["usage"]["cached_input_tokens"].as_u64().unwrap() as u32,
         cache_write_tokens: end["usage"]["cache_write_tokens"].as_u64().unwrap() as u32,
+        // Go deeper keeps its cache for an hour.
+        cache_write_hour_tokens: end["usage"]["cache_write_tokens"].as_u64().unwrap() as u32,
         output_tokens: end["usage"]["output_tokens"].as_u64().unwrap() as u32,
     };
     assert!(cost_micros(&opus, &usage) > cost_micros(&sonnet, &usage), "Opus is the dearer one here");

@@ -554,8 +554,8 @@ describe('Go deeper', function () {
 
         assistLive($api, $id, ['type' => 'go_deeper']);
 
-        // Opus's price for the second: 60 x $4 + 5,000 x $0.20 + 20 x $20 per million.
-        expect((float) AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('cost_usd'))->toBe(0.00624);
+        // The dearest price for the second, Opus 4.8's: 60 x $5 + 5,000 x $0.50 + 20 x $25 per million.
+        expect((float) AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('cost_usd'))->toBe(0.0079);
     });
 });
 
@@ -712,11 +712,11 @@ describe('what a call costs', function () {
         expect($pricing->modeEstimate('balanced'))->toBe($one('claude-haiku-5-5') + 2 * (int) ceil($one('claude-sonnet-5-5') * $share));
 
         // The worst: one answer (its model and its fallback) at its longest with the call's settings, and the mode's Go
-        // deeper with its thinking room, at the dearest model on a route with server-side fallback.
+        // deeper with its thinking room and its cache kept for an hour, at the dearest model on a route with server-side fallback.
         $tokens = Pricing::TYPICAL_CONTEXT_TOKENS;
         $answer = Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 120) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 120);
         expect($pricing->modeWorst('fast', null, []))->toBe($answer)
-            ->and($pricing->modeWorst('balanced', null, []))->toBe($answer + Pricing::boundWithFallback('claude-sonnet-5-5', $tokens, $tokens, 900 + 2048))
+            ->and($pricing->modeWorst('balanced', null, []))->toBe($answer + Pricing::boundWithFallback('claude-sonnet-5-5', $tokens, $tokens, 900 + 2048, true))
             ->and($pricing->modeWorst('fast', null, ['answer_language' => 'urdu']))->toBe(Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 270) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 270));
     });
 });

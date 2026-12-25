@@ -154,26 +154,52 @@ return [
     // the same count.
     'deeper' => ['per_session' => ['free' => 0, 'pro' => 10, 'ultra' => 20]],
 
+    // US$ per million tokens. `cache_write` is a cache kept for five minutes, `cache_write_1h` one kept for an hour
+    // (Go deeper's), `fast` the prices of fast mode. The relay gets neither of the last two (InternalAssistController).
     'models' => [
         'claude-haiku-5-5' => [
             'provider' => 'anthropic', 'first_token_timeout_ms' => 2500,
-            'price' => ['input' => 0.10, 'cache_write' => 0.125, 'cache_read' => 0.01, 'output' => 0.50],
-            'long_context' => ['above_tokens' => 100000, 'input' => 0.50, 'cache_write' => 0.625, 'cache_read' => 0.05, 'output' => 2.50],
+            'price' => ['input' => 0.10, 'cache_write' => 0.125, 'cache_write_1h' => 0.20, 'cache_read' => 0.01, 'output' => 0.50],
+            'long_context' => ['above_tokens' => 100000, 'input' => 0.50, 'cache_write' => 0.625, 'cache_write_1h' => 1.00, 'cache_read' => 0.05, 'output' => 2.50],
             'options' => ['effort' => 'low', 'thinking' => 'disabled'],
             'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
         // Held until complete: a safety refusal can come after words have streamed, and a refusal is never shown.
         'claude-sonnet-5-5' => [
             'provider' => 'anthropic', 'hold_until_complete' => true, 'first_token_timeout_ms' => 4000,
-            'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_read' => 0.10, 'output' => 10.00],
+            'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_write_1h' => 4.00, 'cache_read' => 0.10, 'output' => 10.00],
             'options' => ['effort' => 'low', 'thinking' => 'between_tools'],
+            'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
+        ],
+        // On no route yet: here for its price. It can't turn thinking off, so its effort alone controls it.
+        'claude-sonnet-5-6' => [
+            'provider' => 'anthropic', 'enabled' => false, 'hold_until_complete' => true, 'first_token_timeout_ms' => 4000,
+            'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_write_1h' => 4.00, 'cache_read' => 0.10, 'output' => 10.00],
+            'options' => ['effort' => 'low'],
             'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
         ],
         'claude-opus-5-5' => [
             'provider' => 'anthropic', 'hold_until_complete' => true, 'first_token_timeout_ms' => 6000,
-            'price' => ['input' => 4.00, 'cache_write' => 5.00, 'cache_read' => 0.20, 'output' => 20.00],
+            'price' => ['input' => 4.00, 'cache_write' => 5.00, 'cache_write_1h' => 8.00, 'cache_read' => 0.20, 'output' => 20.00],
+            // Fast mode, which no request asks for today: twice the price, the cache at its usual shares of the input.
+            'fast' => ['input' => 8.00, 'cache_write' => 10.00, 'cache_write_1h' => 16.00, 'cache_read' => 0.40, 'output' => 40.00],
             'options' => ['effort' => 'low'],
             'thinking' => ['medium' => ['effort' => 'medium'], 'more' => ['effort' => 'high']],
+        ],
+        // Only for their prices: the models Anthropic may hand a declined question to on a route with `fallbacks` (Go
+        // deeper), Sonnet 5.5's to Sonnet 5, Opus 5.5's to Opus 5 or 4.8. Read 25 December 2026, both under
+        // platform.claude.com/docs/en: build-with-claude/refusals-and-fallback/reference/fallback-models, about-claude/pricing.
+        'claude-sonnet-5' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 4000,
+            'price' => ['input' => 2.00, 'cache_write' => 2.50, 'cache_write_1h' => 4.00, 'cache_read' => 0.20, 'output' => 10.00],
+        ],
+        'claude-opus-5' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 6000,
+            'price' => ['input' => 5.00, 'cache_write' => 6.25, 'cache_write_1h' => 10.00, 'cache_read' => 0.50, 'output' => 25.00],
+        ],
+        'claude-opus-4-8' => [
+            'provider' => 'anthropic', 'enabled' => false, 'first_token_timeout_ms' => 6000,
+            'price' => ['input' => 5.00, 'cache_write' => 6.25, 'cache_write_1h' => 10.00, 'cache_read' => 0.50, 'output' => 25.00],
         ],
         'openai/gpt-oss-120b' => [
             'provider' => 'groq', 'first_token_timeout_ms' => 2000,
@@ -192,6 +218,10 @@ return [
             'thinking' => ['medium' => ['thinking_budget' => 512], 'more' => ['thinking_budget' => 2048]],
         ],
     ],
+
+    // US$ for 1,000 web searches a Claude model makes itself, on top of the call's tokens; one that fails is free
+    // (Anthropic's pricing page, read 25 December 2026). No live answer searches the web today.
+    'web_search' => 10.00,
 
     // The card's thinking levels (Less, Medium, More), which older apps still send. Live answers never think (contract
     // 1.9.0-t; relay.toml [thinking]): every level runs each model's plain `options` with its own first-token timeout,
