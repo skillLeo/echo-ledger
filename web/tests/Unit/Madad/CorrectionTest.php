@@ -70,6 +70,14 @@ it('counts a day from the person\'s own day of the call', function (string $zone
         ->toEqual(['kind' => 'date', 'value' => '24-12', 'unit' => $year]);
 })->with([['America/New_York', '2026'], ['Asia/Riyadh', '2027']]);
 
+it('compares a weekday with the person\'s own day of the call', function () {
+    // The evening of Thursday 24 December in New York; in UTC it is the 25th already.
+    $typed = fn (string $zone): mixed => correctionOf('Thursday 24 December', 'date', ['kind' => 'date', 'value' => '26-12', 'unit' => '2026'], '2026-12-25 03:30:00', $zone);
+
+    expect($typed('America/New_York'))->toMatchArray(['kind' => 'date', 'value' => '24-12', 'unit' => '2026'])
+        ->and($typed('Asia/Riyadh'))->toBe('fix_needs_day');
+});
+
 it('reads a share as a share', function () {
     expect(correctionOf('40', 'payment', ['kind' => 'percent', 'value' => 50]))->toEqual(['kind' => 'percent', 'value' => 40])
         ->and(correctionOf('40%', 'payment', ['kind' => 'percent', 'value' => 50]))->toEqual(['kind' => 'percent', 'value' => 40]);

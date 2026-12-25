@@ -42,8 +42,10 @@ final class Correction
             return $read; // A name, a place, a condition: the words are all there is.
         }
         $old = $fact['value'] ?? [];
+        // The day on the person's own calendar; the gate compares days as UTC has them.
+        $day = ($fact['happened_at'] ?? null)?->copy()->setTimezone($zone)->shiftTimezone('UTC');
         // What is typed is about the fact's own topic, so a word like "included" needs no name beside it.
-        $value = ValueGate::find(new Span($line, 0, mb_strlen($text, 'UTF-8')), $fact['kind'], [$text], answered: true, on: $fact['happened_at']);
+        $value = ValueGate::find(new Span($line, 0, mb_strlen($text, 'UTF-8')), $fact['kind'], [$text], answered: true, on: $day);
         $found = $value === Refusal::Bare ? self::bareNumber($line, $old) : ($value instanceof Refusal || $value === null || $value->soft ? null : $value->toArray());
         if ($found !== null && $isDay) {
             $found = self::onItsDay($found, $fact, $old, $zone);
