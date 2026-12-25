@@ -1135,6 +1135,11 @@ Every text frame is a message of the contract with `call`; at most 64 KiB. A typ
   takes it back.
 - `job`: something to do for a line. The app says it with `do` and what stands in `data`
   (services/madad-record/README.md); it has no `seq`.
+- `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
+  likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
+  when they change; the newest list counts, at most 500. A call without names is usual.
+- `fact.checking` with `by: "ears"`: two ears heard two things. No part of this relay listens again yet, so a `result` of
+  `fact` comes at once and the question stays open.
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json
@@ -1155,11 +1160,15 @@ again, one that is being heard gets them when they are there, and one that is go
 Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it passes on.
 
 - `ready` `{"resumed", "rights", "sound"}`: `rights` are the ones that count, `sound` whether sound is wanted at all.
-- `result` `{"line_id", "text", "of", "data"}`: `of` is `ear2`. `text` is the exact `heard` it was made from; when the line
-  says something else by now, the app drops the result. `data` is what the app's keeper takes for a settled line: `shown`,
-  `ears`, `ear2` and `facts` (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so
-  that nobody waits: `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s, or a job over 16 KiB) or `busy` (too many
-  lines at once, or this call has had as much heard again as it may).
+- `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
+  else by now, the app drops the result.
+  - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
+    (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
+    `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s, or a job over 16 KiB), `busy` (too many lines at once, or
+    this call has had as much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest,
+    or none had an answer).
+  - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
+    services/madad-record/src/input.rs): both readings stay, as `ask`, or `unsure` for an ordinary word.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with `too_much_sound`,
   `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop: the connection closes

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use madad_engines::info::Kind;
-use madad_engines::{ClipEngine, Key, Settings, Sound, registry};
+use madad_engines::{ClipEngine, Key, Settings, SetupError, Sound, registry};
 use serde::Deserialize;
 
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
@@ -84,7 +84,7 @@ impl EarsConfig {
 }
 
 /// The server's answer.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 pub struct Given {
     keys: BTreeMap<String, CompanyKey>,
 }
@@ -101,9 +101,14 @@ impl fmt::Debug for Given {
     }
 }
 
+/// Makes the engine with this id: [`registry::engine`], or in a test one that only pretends.
+pub type Make =
+    dyn Fn(&str, &Key, &Settings) -> Result<Arc<dyn ClipEngine>, SetupError> + Send + Sync;
+
 /// The row as it is now. One for the relay, for all calls together.
 pub struct Engines {
     config: EarsConfig,
+    make: Box<Make>,
     rests: Arc<Rests>,
     keys: Mutex<BTreeMap<String, CompanyKey>>,
     row: RwLock<Arc<Row>>,
@@ -120,10 +125,15 @@ impl fmt::Debug for Engines {
 impl Engines {
     /// Nobody hears anything until there are keys.
     pub fn new(config: EarsConfig) -> Self {
+        Self::made_by(config, Box::new(registry::engine))
+    }
+
+    pub fn made_by(config: EarsConfig, make: Box<Make>) -> Self {
         let rests = Arc::<Rests>::default();
         let row = Arc::new(Row::new(Vec::new(), HashMap::new(), Arc::clone(&rests)));
         Engines {
             config,
+            make,
             rests,
             keys: Mutex::default(),
             row: RwLock::new(row),
@@ -188,9 +198,9 @@ impl Engines {
         let given = keys.get(*company)?;
         let own = self.config.engines.get(id).cloned().unwrap_or_default();
         let settings = for_calls(own.model, given.region.clone());
-        match registry::engine(id, &Key::new(&given.key), &settings) {
+        match (self.make)(id, &Key::new(&given.key), &settings) {
             Ok(engine) => Some(Seat {
-                engine: engine as Arc<dyn ClipEngine>,
+                engine,
                 patience: own
                     .patience_ms
                     .map_or(LONGEST_PATIENCE, Duration::from_millis),
@@ -285,6 +295,23 @@ mod tests {
             (settings.enabled, settings.sound, settings.opted_out),
             (true, Sound::Customers, false)
         );
+    }
+
+    /// Munsit is closed for real calls (nobody has settled what it keeps). A key in Admin does not open it.
+    #[tokio::test]
+    async fn an_engine_that_is_closed_for_real_calls_hears_nothing_although_it_has_a_key() {
+        use futures_util::StreamExt;
+        let engines = Engines::new(ears());
+        engines.take(given(r#"{"munsit": {"key": "marker-1", "region": "sa"}}"#));
+        let question = Question {
+            clip: Clip::new(vec![1_i16; 16_000]),
+            language: "ar".to_owned(),
+            english_inside: false,
+            names: Vec::new(),
+            not_family: None,
+        };
+        let heard: Vec<_> = engines.row().hear(question, |_| true).collect().await;
+        assert!(heard.is_empty());
     }
 
     #[test]

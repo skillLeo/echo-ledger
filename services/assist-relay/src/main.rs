@@ -86,9 +86,12 @@ async fn run(settings: Settings) -> ExitCode {
         secrets: settings.secrets.clone(),
         issuer: settings.token_issuer.clone(),
     });
-    // The keys for the tickets of captioned calls come from the server too. Nothing is asked while they are switched off.
-    if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
-        state.calls.fetch_keys(api);
+    // For captioned calls the server also gives the keys of their tickets, and those of the companies that hear a line
+    // again. Nothing is asked while calls are switched off.
+    let server = || settings.server_url.as_ref().and_then(|url| InternalApi::new(url, settings.secrets.clone()).ok());
+    if let (Some(for_tickets), Some(for_engines)) = (server(), server()) {
+        state.calls.fetch_keys(for_tickets);
+        state.calls.fetch_engine_keys(for_engines);
     }
     let listener = match tokio::net::TcpListener::bind(settings.bind).await {
         Ok(listener) => listener,

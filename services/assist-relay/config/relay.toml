@@ -115,6 +115,35 @@ clip_secs_per_call = 10800
 # Cutting a clip decodes sound (a few ms): this many at the same time, for all calls together.
 cuts_at_once = 2
 
+# Which engine hears a line of a captioned call again, the best first. The next one is asked too when the one before has no
+# answer after patience_ms, or fails. An engine is asked only while the server gives its company's key, when it hears the
+# language, and never when it is of the family that wrote the words live.
+[ears.row]
+ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
+# Arabic with English words in it.
+"ar+en" = ["mai-2.5", "munsit-en-ar", "scribe-v3", "sada"]
+ur = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+en = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+other = ["mai-2.5", "gpt-transcribe", "scribe-v3"]
+
+# The time in which an engine answers 95 of 100 clips, at most 900: a line is settled 1.5 s after its end, and the next
+# engine needs about 0.6 s. 900 until the bench has measured each of them (plan 10-ACCURACY).
+[ears.engines."mai-2.5"]
+model = "MAI-Transcribe-2"
+patience_ms = 900
+[ears.engines.sada]
+patience_ms = 900
+[ears.engines.munsit]
+patience_ms = 900
+[ears.engines.munsit-en-ar]
+patience_ms = 900
+[ears.engines.gpt-transcribe]
+patience_ms = 900
+[ears.engines.scribe-v3]
+patience_ms = 900
+[ears.engines.groq-whisper]
+patience_ms = 900
+
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
 # the client's brief), one per practice_next, then sends practice_done. Fast model, short questions.

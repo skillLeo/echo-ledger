@@ -78,6 +78,9 @@ pub struct RelayConfig {
     /// The sound of captioned calls (src/hearing); off unless the file or the server's catalog says otherwise.
     #[serde(default)]
     pub calls: CallsConfig,
+    /// Which engines hear a line of a captioned call again, by language (src/hearing/keys.rs).
+    #[serde(default)]
+    pub ears: crate::hearing::keys::EarsConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -855,6 +858,7 @@ impl RelayConfig {
         if self.session.ping_interval_secs == 0 || self.session.idle_timeout_secs <= self.session.ping_interval_secs {
             return invalid("session.idle_timeout_secs must be longer than session.ping_interval_secs".to_owned());
         }
+        self.ears.check().map_err(ConfigError::Invalid)?;
         self.calls.validate().map_err(|reason| ConfigError::Invalid(reason.to_owned()))
     }
 }

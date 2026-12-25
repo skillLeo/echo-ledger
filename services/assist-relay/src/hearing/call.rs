@@ -17,10 +17,11 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::calls::{Place, Refused};
-use super::ears::{AFTER_MS, Ask, BEFORE_MS, Listening};
+use super::ears::{AFTER_MS, Ask, BEFORE_MS, Listening, Names};
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
-    Answer, Checks, Heard, Lines, NotHere, Recording, Reply, SecondEar, Start, State, Unread, read,
+    Answer, Checks, Heard, Lines, NotHere, Question, Recording, Reply, SecondEar, Start, State,
+    Unread, read,
 };
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
@@ -66,6 +67,8 @@ const CUT_MS_AT_ONCE: u32 = 90_000;
 /// is about 6,000 bytes.
 const MAX_JOB: usize = 16 * 1024;
 const JOB_COST: usize = 4;
+/// The same for the names of a call: each is kept with its sounds and its letters, and once more for the engines.
+const NAMES_COST: usize = 8;
 /// A frame that is none (RFC 6455, section 7.4.1).
 const PROTOCOL_ERROR: u16 = 1002;
 
@@ -175,6 +178,7 @@ pub(super) struct Call {
     held: Arc<Meter>,
     sound: CallSound,
     lines: Lines,
+    names: Arc<Names>,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// Lines that wait for their first answer.
@@ -201,6 +205,7 @@ impl Call {
         let config = place.calls.config();
         let limits = &config.calls;
         let held = Meter::for_call(limits.call_bytes, &place.calls.held);
+        let names = Arc::new(Names::new(Vec::new(), Hold::none(&held)));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
         Call {
             sound: CallSound::new(&held, place.calls.cutter),
@@ -224,6 +229,7 @@ impl Call {
             sound_until: None,
             held,
             lines: Lines::default(),
+            names,
             waiting: VecDeque::new(),
             listening: FuturesUnordered::new(),
             at_work: 0,
@@ -532,6 +538,24 @@ impl Call {
         match heard {
             Heard::State(state) => return self.on_state(state, now),
             Heard::Line(line) => self.lines.keep(line, now),
+            Heard::Doubt(line, Question(question)) => {
+                let reply = Reply::Result {
+                    call: &self.place.id,
+                    line_id: &line.id,
+                    text: &line.heard,
+                    of: "fact",
+                    data: &question,
+                }
+                .text();
+                self.lines.keep(line, now);
+                self.send(reply).await;
+            }
+            // Without room for them the call goes on with those it has.
+            Heard::Names(names) => {
+                if let Ok(held) = Hold::of(&self.held, message.as_ref().len() * NAMES_COST) {
+                    self.names = Arc::new(Names::new(names.0, held));
+                }
+            }
             Heard::Gone(line_id) => {
                 self.waiting
                     .retain(|waiting| waiting.asked.line.id != line_id);
@@ -724,6 +748,7 @@ impl Call {
                     text: line.heard,
                     words,
                     facts,
+                    names: self.names.clone(),
                     clip,
                     held,
                 })

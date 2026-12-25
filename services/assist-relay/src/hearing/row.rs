@@ -739,6 +739,40 @@ mod tests {
         assert_eq!(stage.asked("sada"), 0);
     }
 
+    /// What the row makes of an engine that is late for 4 lines of 100 and fails for 3. How fast the engines really are is
+    /// measured with real sound, not here.
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_is_late_or_fails_now_and_then_keeps_no_line_waiting() {
+        let stage = stage();
+        stage.answers_after("gpt-transcribe", 280);
+        for n in 0..1_000 {
+            let (after_ms, fails) = match n % 100 {
+                0 | 25 | 50 | 75 => (3_000, None),
+                10 | 40 | 70 => (200, Some(EngineError::Network)),
+                other => (500 + other * 3, None),
+            };
+            stage
+                .answers_after("mai-2.5", after_ms)
+                .fails("mai-2.5", fails);
+            let from = Instant::now();
+            let first = std::pin::pin!(stage.row.hear(line("en"), |_| true))
+                .next()
+                .await;
+            assert!(first.is_some(), "line {n}");
+            assert!(
+                from.elapsed() <= Duration::from_millis(1_200),
+                "line {n}: {:?}",
+                from.elapsed()
+            );
+        }
+        let (first, second) = (stage.asked("mai-2.5"), stage.asked("gpt-transcribe"));
+        assert_eq!(
+            (first, second),
+            (1_000, 70),
+            "a second clip only for those lines"
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_language_and_the_names_reach_the_engine() {
         let stage = stage();

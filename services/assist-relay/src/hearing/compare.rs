@@ -14,8 +14,9 @@ use madad_core::names::NameList;
 use madad_engines::language::Language;
 use madad_engines::{Heard, registry};
 use madad_record::facts::{Ear2Words, with_ear2};
-use madad_record::input::HeardWord;
+use madad_record::input::{By, FactNews, HeardWord};
 use madad_record::output::SecondEar;
+use madad_record::record::{Fact, Line, State};
 use serde_json::Value;
 use tokio::time::Instant;
 
@@ -53,9 +54,13 @@ fn is_heard(text: &str, language: &str) -> bool {
 
 /// Whether English stands inside a line that is written in other letters.
 pub fn has_english_inside(text: &str) -> bool {
-    let other = text.chars().any(|c| c.is_alphabetic() && !is_latin(c));
     let latin = |word: &str| word.chars().filter(char::is_ascii_alphabetic).count() > 1;
-    other && text.split_whitespace().any(latin)
+    !is_latin_text(text) && text.split_whitespace().any(latin)
+}
+
+/// Whether all its letters are those of English, French, Turkish, ...
+pub fn is_latin_text(text: &str) -> bool {
+    text.chars().all(|c| !c.is_alphabetic() || is_latin(c))
 }
 
 fn is_latin(c: char) -> bool {
@@ -106,6 +111,28 @@ fn answer(
     fields.remove("line_id");
     fields.remove("made_from");
     Some(settled)
+}
+
+/// The line `line` has a doubt between two ears, `fact_id`. Until a part listens again (card MA-08) it stays open: this is the
+/// news for the app's keeper, which then shows both readings ("15% or 50%?") and never one of them as settled.
+pub fn stays_open(line: &Line, fact_id: &str) -> Option<Value> {
+    let fact = line.facts.iter().find(|fact| fact.id == fact_id)?;
+    let state = match fact.kind.as_str() {
+        "word" => State::Unsure,
+        _ => State::Ask,
+    };
+    serde_json::to_value(FactNews {
+        line_id: line.id.clone(),
+        made_from: line.shown.text.clone(),
+        fact: Fact {
+            state,
+            ..fact.clone()
+        },
+        words: None,
+        round: 1,
+        by: By::ListenAgain,
+    })
+    .ok()
 }
 
 /// The words that belong to the line. The clip has up to 300 ms of what stands beside it: without this, the last price of the
