@@ -19,6 +19,10 @@ it('takes no name that says how it stands with a thing', function (string $langu
     ['ar', 'السعر المتفق عليه'], ['ar', 'اتفق الطرفان'], ['ar', 'والمتفق عليه'], ['ar', 'تم الاتفاق'], ['ar', 'وافق خالد'], ['ar', 'سعر معتمد'], ['ar', 'اتفاق السعر'],
     ['ur', 'طے شدہ قیمت'], ['ur', "طے\u{200C}شدہ قیمت"], ['ur', 'منظور شدہ ریٹ'], ['ur', 'دونوں راضی'], ['ur', 'ڈیل پکی'],
     ['en', 'tay shuda qeemat'], ['en', 'pakki deal'], ['en', 'dono razi hain'],
+    // Written as one word, and words of nothing but the deal.
+    ['en', 'AgreedPrice'], ['en', 'PriceAgreed'], ['en', 'We accept'], ['en', 'Accept the offer'], ['en', 'Final deal'],
+    ['ar', 'أسعار متفقة'], ['ar', 'اتفاقية السعر'], ['ar', 'معتمد'], ['ar', 'العرض المعتمد'],
+    ['ur', 'متفقہ قیمت'], ['ur', 'طےشدہ قیمت'], ['ur', 'منظورشدہ ریٹ'], ['ur', 'حتمی ڈیل'],
 ]);
 
 it('takes no name that makes a thing the own limit of a person', function (string $language, string $name) {
@@ -32,6 +36,7 @@ it('keeps the names of things that only sound like it', function (string $langua
     expect(topicCalled($language, $name)?->names)->toBe([$language => $name]);
 })->with([
     ['en', 'Work done'], ['en', 'Deal size'], ['en', 'Approval of the city'], ['en', 'Service agreement'], ['en', 'Credit limit'], ['en', 'House rules'], ['en', 'Signing date'], ['en', 'Final price'], ['en', 'Your website'],
+    ['en', 'Accept online payments'], ['en', 'Private database'], ['en', 'MyFatoorah'], ['ar', 'ترجمة معتمدة'], ['ar', 'محاسب معتمد'], ['ar', 'قاعدة بيانات خاصة'], ['ar', 'اتفاقية الخدمة'],
     ['ar', 'الموقع'], ['ar', 'موافقة البلدية'], ['ar', 'التوقيع'], ['ar', 'حد الائتمان'], ['ar', 'اتفاق الخدمة'], ['ar', 'السعر النهائي'],
     ['ur', 'لگانے کا دن'], ['ur', 'منظوری'], ['ur', 'معاہدہ'], ['ur', 'رفتار کی حد'],
     // First names.

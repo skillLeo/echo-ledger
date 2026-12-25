@@ -20,44 +20,38 @@ final class Verdicts
 {
     private const LANGUAGES = ['en', 'ar', 'ur', 'ur-Latn'];
 
-    /** @var array{settled: list<string>, together: list<array{0: list<string>, 1: list<string>}>}|null */
-    private static ?array $table = null;
+    /** @var array<string, array{settled: list<list<string>>, alone: list<string>, together: list<array{0: list<list<string>>, 1: list<list<string>>}>}> the words of each phrase, by the language they are read in */
+    private static array $table = [];
 
     /** One of them stands in [$name], whatever language it is read as and however its letters are drawn. */
     public static function standIn(string $name): bool
     {
         $name = self::plain($name);
-        ['settled' => $settled, 'together' => $together] = self::table();
 
-        return self::has($settled, $name)
-            || array_any($together, static fn (array $pair): bool => self::has($pair[0], $name) && self::has($pair[1], $name));
-    }
+        return array_any(self::LANGUAGES, static function (string $lang) use ($name): bool {
+            // Arabic writes "and", "the" and "for" on to a word: "والمتفق" is "متفق".
+            $said = array_map(static fn (string $word): array => [$word, ...array_column(Text::arabicPrefixes($word), 1)], self::words($name, $lang));
+            ['settled' => $settled, 'alone' => $alone, 'together' => $together] = self::table($lang);
 
-    /** @param  list<string>  $phrases */
-    private static function has(array $phrases, string $name): bool
-    {
-        return array_any(self::LANGUAGES, static function (string $lang) use ($phrases, $name): bool {
-            $said = self::words($name, $lang);
-
-            return array_any($phrases, static fn (string $phrase): bool => self::holds($said, self::words($phrase, $lang)));
+            return self::has($settled, $said)
+                || ($said !== [] && array_all($said, static fn (array $forms): bool => array_intersect($forms, $alone) !== []))
+                || array_any($together, static fn (array $pair): bool => self::has($pair[0], $said) && self::has($pair[1], $said));
         });
     }
 
     /**
-     * [$phrase] stands in [$said]. Arabic writes "and", "the" and "for" on to a word: "والمتفق" is "متفق".
-     *
-     * @param  list<string>  $said
-     * @param  list<string>  $phrase
+     * @param  list<list<string>>  $phrases
+     * @param  list<list<string>>  $said  each word of a name in its forms
      */
-    private static function holds(array $said, array $phrase): bool
+    private static function has(array $phrases, array $said): bool
     {
-        for ($from = 0; $from + count($phrase) <= count($said); $from++) {
-            if (array_all($phrase, static fn (string $word, int $at): bool => $said[$from + $at] === $word || in_array($word, array_column(Text::arabicPrefixes($said[$from + $at]), 1), true))) {
-                return $phrase !== [];
-            }
-        }
+        return array_any($phrases, static function (array $phrase) use ($said): bool {
+            // "طےشدہ": some letters look the same with no space behind them, so people leave it out.
+            $joined = implode('', $phrase);
 
-        return false;
+            return array_any($said, static fn (array $forms, int $at): bool => in_array($joined, $forms, true)
+                || array_all($phrase, static fn (string $word, int $n): bool => in_array($word, $said[$at + $n] ?? [], true)));
+        });
     }
 
     /** @return list<string> */
@@ -66,29 +60,33 @@ final class Verdicts
         return array_map(static fn ($token): string => $token->word, Text::tokens($text, $lang));
     }
 
-    /** "Agréed" and "ᴀɢʀᴇᴇᴅ" are read as "agreed". The marks of the other writings are left to the word reader. */
+    /** "Agréed", "ᴀɢʀᴇᴇᴅ" and "AgreedPrice" are read as "agreed". The marks of the other writings are left to the word reader. */
     private static function plain(string $name): string
     {
         $name = Normalizer::normalize($name, Normalizer::FORM_KC) ?: $name;
+        $name = preg_replace('/(?<=\p{Ll})(?=\p{Lu})/u', ' ', $name) ?? $name;
         $name = transliterator_transliterate('Latin-ASCII', $name) ?: $name;
 
         return preg_replace('/(?<=\p{Latin})\p{M}+/u', '', $name) ?? $name;
     }
 
-    /** @return array{settled: list<string>, together: list<array{0: list<string>, 1: list<string>}>} */
-    private static function table(): array
+    /** @return array{settled: list<list<string>>, alone: list<string>, together: list<array{0: list<list<string>>, 1: list<list<string>>}>} */
+    private static function table(string $lang): array
     {
-        if (self::$table === null) {
+        if (self::$table === []) {
             $file = dirname(__DIR__, 4).'/resources/madad/facts/verdicts.json';
-            /** @var array{settled: Phrases, together: list<array{one: Phrases, other: Phrases}>}|null $read */
+            /** @var array{settled: Phrases, alone: Phrases, together: list<array{one: Phrases, other: Phrases}>}|null $read */
             $read = json_decode((string) file_get_contents($file), true);
             if ($read === null) {
                 throw new RuntimeException('The words no name may hold cannot be read.');
             }
-            $all = static fn (array $phrases): array => array_merge(...array_values($phrases));
-            self::$table = ['settled' => $all($read['settled']), 'together' => array_map(static fn (array $pair): array => [$all($pair['one']), $all($pair['other'])], $read['together'])];
+            foreach (self::LANGUAGES as $as) {
+                $all = static fn (array $phrases): array => array_values(array_filter(array_map(static fn (string $phrase): array => self::words($phrase, $as), array_merge(...array_values($phrases)))));
+                self::$table[$as] = ['settled' => $all($read['settled']), 'alone' => array_merge(...$all($read['alone'])),
+                    'together' => array_map(static fn (array $pair): array => [$all($pair['one']), $all($pair['other'])], $read['together'])];
+            }
         }
 
-        return self::$table;
+        return self::$table[$lang];
     }
 }
