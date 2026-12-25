@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,6 +58,9 @@ class BottomBarTest : AppTest() {
         tabs = sent.filter { it in phone }.distinct().take(4).ifEmpty { BottomBar.DEFAULT }
         version++
     }
+
+    /** Waits for [condition], and fails rather than waits for ever. */
+    private suspend fun until(condition: suspend () -> Boolean) = withTimeout(10_000) { while (!condition()) delay(10) }
 
     private fun api() = ApiClient(server.baseUrl, pins = emptyList(), token = "eld_test")
 
@@ -241,21 +245,28 @@ class BottomBarTest : AppTest() {
     @Test
     fun `two quick choices go to the server one after the other, and the account keeps the last`() = runBlocking {
         val store = app.graph.settings
+        val arrived = AtomicInteger(0)
         val inFlight = AtomicInteger(0)
         val most = AtomicInteger(0)
         val secondDrawn = CountDownLatch(1)
+        val secondArrived = CountDownLatch(1)
         server.on("PUT", path) { request ->
             most.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
-            // The first answer waits until the second choice is drawn, so a second PUT sent meanwhile would overlap it.
-            if (server.requestsTo("PUT", path).size == 1) secondDrawn.await(5, TimeUnit.SECONDS)
+            // The first is answered well after the second choice is drawn: a second PUT sent meanwhile would overlap it.
+            if (arrived.incrementAndGet() == 1) {
+                secondDrawn.await(5, TimeUnit.SECONDS)
+                secondArrived.await(500, TimeUnit.MILLISECONDS)
+            } else {
+                secondArrived.countDown()
+            }
             keep(sent(request))
             inFlight.decrementAndGet()
             FakeServer.json(200, answer())
         }
         val first = async(Dispatchers.IO) { BottomBarSync.choose(store, api(), listOf("ask")) }
-        while (server.requestsTo("PUT", path).isEmpty()) delay(10)
+        until { arrived.get() == 1 }
         val second = async(Dispatchers.IO) { BottomBarSync.choose(store, api(), listOf("activity", "ask")) }
-        while (store.current().phoneTabsPending != listOf("activity", "ask")) delay(10)
+        until { store.current().phoneTabsPending == listOf("activity", "ask") }
         secondDrawn.countDown()
         first.await()
         second.await()
@@ -326,6 +337,21 @@ class BottomBarTest : AppTest() {
         val now = store.current()
         assertNull(now.phoneTabs)
         assertNull(now.phoneTabsPending)
+        assertNull(now.sidebarVersion)
+    }
+
+    @Test
+    fun `an answer to a choice that lands after another sign-in is dropped, its tabs and its version`() = runBlocking {
+        val store = app.graph.settings
+        server.on("PUT", path) { request ->
+            runBlocking { store.update { it.copy(signIns = it.signIns + 1) } }
+            keep(sent(request))
+            FakeServer.json(200, answer())
+        }
+        BottomBarSync.choose(store, api(), listOf("activity"))
+        assertEquals("sent once", 1, server.requestsTo("PUT", path).size)
+        val now = store.current()
+        assertEquals("not taken as answered", listOf("activity"), now.phoneTabsPending)
         assertNull(now.sidebarVersion)
     }
 }

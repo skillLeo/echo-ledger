@@ -108,14 +108,15 @@ class BottomBarShotsTest : ScreenTest() {
         }
     }
 
-    /** The bar at the foot of a blank page, as the shell draws it; Activity's tab with its number. */
+    /** The bar at the foot of a blank page, as the shell draws it; Activity's tab with its number, red when [failed]. */
     @Composable
-    private fun bar(tabs: List<V2Tab>, selected: V2Tab) {
+    private fun bar(tabs: List<V2Tab>, selected: V2Tab, failed: Boolean = false) {
         val words = barWords()
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
             EchoBottomBar(
                 destinations = tabs.map { t ->
-                    barDestination(t, words).let { if (t == V2Tab.Activity) it.copy(badge = 6, badgeName = "Activity, 6") else it }
+                    val d = barDestination(t, words)
+                    if (t == V2Tab.Activity) d.copy(badge = 6, badgeName = "Activity, 6", badgeFailed = failed) else d
                 },
                 selectedKey = selected.name,
                 onSelect = {},
@@ -127,11 +128,11 @@ class BottomBarShotsTest : ScreenTest() {
 
     /** A main screen's top bar (Projects) with More's dots carrying Activity's number, then the avatar; the bar below. */
     @Composable
-    private fun mainScreen() {
+    private fun mainScreen(failed: Boolean = false) {
         val r = V2Testing.resources(language)
         val counted = r.getString(R.string.v2_bar_more_counted, r.getQuantityString(R.plurals.v2_nav_activity_n, 6, 6))
         CompositionLocalProvider(
-            LocalMoreEntry provides MoreEntry(6, counted) {},
+            LocalMoreEntry provides MoreEntry(6, counted, failed) {},
             LocalAccountEntry provides AccountEntry("SK", "Sam Khan") {}
         ) {
             Column(Modifier.fillMaxSize()) {
@@ -174,6 +175,19 @@ class BottomBarShotsTest : ScreenTest() {
     fun theDots() {
         page { mainScreen() }
         each("top-dots", variants + Triple(false, EchoLanguage.English, 2f) + Triple(false, EchoLanguage.Urdu, 2f))
+    }
+
+    /** Something failed: the number is red, as the bell's, on the dots and on Activity's tab. */
+    @Test
+    fun theDotsWhenSomethingFailed() {
+        page { mainScreen(failed = true) }
+        each("top-dots-failed", variants.take(2))
+    }
+
+    @Test
+    fun theBarWhenSomethingFailed() {
+        page { bar(listOf(V2Tab.Library, V2Tab.Activity, V2Tab.Projects), V2Tab.Library, failed = true) }
+        each("bar-failed", variants.take(2))
     }
 
     @Test

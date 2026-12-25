@@ -82,7 +82,11 @@ class BottomBarShellTest : ScreenTest() {
         EchoV2Shell(vm, flags, darkTheme = false, classic = classic, onSwitchToClassic = {}, language = EchoLanguage.English)
     }
 
-    private fun tabs(vararg ids: String) = runBlocking { app.graph.settings.update { it.copy(phoneTabs = ids.toList()) } }
+    /** The account's tabs as kept here (never a blocking write: the shell's own go on the main thread too). */
+    private fun tabs(vararg ids: String) {
+        vm.updateSettings { it.copy(phoneTabs = ids.toList()) }
+        pumpUntil("the tabs ${ids.toList()}") { vm.settings.value.phoneTabs == ids.toList() }
+    }
 
     private fun described(text: String) = compose.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes()
 
@@ -181,8 +185,9 @@ class BottomBarShellTest : ScreenTest() {
         pumpUntil("More's sheet") { compose.onAllNodesWithText(activity).fetchSemanticsNodes().isNotEmpty() }
         // A notification opens Activity over the main screens.
         openActivity = 1
-        pumpUntil("Activity's page") { compose.onAllNodesWithText(r.getString(R.string.v2_act_title)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(r.getString(R.string.v2_back)).performClick()
+        val back = r.getString(R.string.v2_back)
+        pumpUntil("Activity's page, with Back") { described(back).isNotEmpty() }
+        compose.onNodeWithContentDescription(back).performClick()
         pumpUntil("back on the main screens") { described(more).isNotEmpty() }
         compose.waitForIdle()
         assertTrue("no sheet again", compose.onAllNodes(hasText(more)).fetchSemanticsNodes().isEmpty())
@@ -195,6 +200,20 @@ class BottomBarShellTest : ScreenTest() {
         shell(UiFlags(v2 + (BottomBar.FLAG to true)))
         pumpUntil("Ask lit") { lit(r.getString(R.string.v2_ask)) }
         compose.onNode(isSelectable() and hasText(r.getString(R.string.v2_ask))).assertIsSelected()
+    }
+
+    @Test
+    fun `a bar that changes while the app is open never moves the person to another tab`() {
+        serve()
+        shell(UiFlags(v2 + (BottomBar.FLAG to true)))
+        pumpUntil("Library lit") { lit(r.getString(R.string.v2_library)) }
+        // Library taken off the bar on another phone.
+        tabs("ask", "projects")
+        pumpUntil("the new bar") {
+            compose.onAllNodes(isSelectable() and hasText(r.getString(R.string.v2_library))).fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
+        assertTrue("none lit: still on Library", !lit(r.getString(R.string.v2_ask)) && !lit(r.getString(R.string.v2_nav_projects)))
     }
 
     @Test

@@ -105,7 +105,9 @@ object BottomBarSync {
         if (readFor != null && signIn != readFor) return
         if (config.uiFlags[BottomBar.FLAG] != true) {
             if (local.phoneTabs != null || local.phoneTabsPending != null || local.sidebarVersion != null) {
-                store.update { it.copy(phoneTabs = null, phoneTabsPending = null, sidebarVersion = null) }
+                store.update {
+                    if (it.signIns == signIn) it.copy(phoneTabs = null, phoneTabsPending = null, sidebarVersion = null) else it
+                }
             }
             return
         }

@@ -319,13 +319,13 @@ private fun ShellBody(
     val text = v2Text
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(V2Tab.Library) }
-    // Whether a tab was opened on purpose (the bar, More, a shortcut, a link in a page): from then on the app never moves
-    // the person to the bar's first tab by itself.
-    var tabPicked by rememberSaveable { mutableStateOf(false) }
+    // Whether the tab to open on is settled: by the person (the bar, More, a shortcut, a link in a page) or once by the
+    // app as it opens (below). From then on only the person changes it.
+    var tabSettled by rememberSaveable { mutableStateOf(false) }
 
     fun pick(to: V2Tab) {
         tab = to
-        tabPicked = true
+        tabSettled = true
     }
     var route by remember { mutableStateOf(startRoute) }
     LaunchedEffect(openActivity) { if (openActivity > 0) route = V2Route.Activity }
@@ -368,8 +368,13 @@ private fun ShellBody(
         if (customBar) BottomBar.tabs(settings.phoneTabs).mapNotNull(V2Tab::of) else V2Tab.Bar
     }
     LaunchedEffect(customBar) { if (!customBar && tab == V2Tab.Activity) tab = V2Tab.Library }
-    // With Library off the bar the app opens on the bar's first tab, not on a page that is not there.
-    LaunchedEffect(barTabs) { if (customBar && !tabPicked && tab == V2Tab.Library && V2Tab.Library !in barTabs) tab = barTabs.first() }
+    // With Library off the bar the app opens on the bar's first tab, not on a page that is not there. Decided once, as
+    // soon as the phone's settings are read: a bar changed later (here or on another phone) never moves the person.
+    LaunchedEffect(customBar, settings.paired) {
+        if (!customBar || !settings.paired || tabSettled) return@LaunchedEffect
+        if (tab == V2Tab.Library && V2Tab.Library !in barTabs) tab = barTabs.first()
+        tabSettled = true
+    }
     var moreOpen by remember { mutableStateOf(false) }
     // More's sheet belongs to the main screens: it closes when another page opens over them or the flag goes off.
     LaunchedEffect(route, customBar) { if (route != V2Route.Tabs || !customBar) moreOpen = false }

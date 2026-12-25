@@ -866,9 +866,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
                             runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
-                            // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom).
-                            runCatching {
-                                com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config, readFor.second)
+                            // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom). On its own: a
+                            // choice still on its way over a slow network never holds up the library.
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config, readFor.second)
+                                }
                             }
                         }
                     }
