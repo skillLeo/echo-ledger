@@ -102,7 +102,9 @@ it('shows the Submissions tab on the new project page too, before Members and Se
 
     $html = $this->panelComponent(ViewClient::class, ['record' => $this->project->id])->set('tab', 'submissions')->html();
     preg_match_all('/wire:key="client-tab-([a-z]+)"/', $html, $tabs);
-    expect(array_slice($tabs[1], -3))->toBe(['submissions', 'members', 'settings'])
+    $files = (int) array_search('files', $tabs[1], true);
+    expect(array_slice($tabs[1], $files, 2))->toBe(['files', 'submissions'])
+        ->and(array_slice($tabs[1], -2))->toBe(['members', 'settings'])
         ->and($html)->toContain('aria-labelledby="tab-submissions"');
 });
 

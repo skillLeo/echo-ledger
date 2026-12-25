@@ -241,7 +241,8 @@ final class AssistReport
     }
 
     /**
-     * The model's part: asked, taken from the report before (after max_runs), or left out with the reason.
+     * The model's part: asked, taken from the report before, or left out with the reason. A report is made again when the
+     * relay posts something late: what the model wrote before stays when it cannot be asked then, or has no answer.
      *
      * @param  Collection<int, AssistTurn>  $turns
      * @param  list<array<string, mixed>>  $qa
@@ -252,20 +253,17 @@ final class AssistReport
     {
         // Every run reserved, settled or left behind by a job that died: counted from the usage rows, never the report.
         $runs = self::runs($session);
-        $ai = fn (string $status, ?string $reason, ?string $model = null) => ['status' => $status, 'reason' => $reason, 'model' => $model, 'runs' => $runs];
         if (! $turns->contains('channel', 'me')) {
-            return [$ai('skipped', 'nothing_said'), self::empty()];
+            return self::without('skipped', 'nothing_said', $runs, null);
         }
         // Every billed attempt counts, a failed one too; after max_runs the last answer stays (or none).
         if ($runs >= (int) config('assist.report.max_runs', 3)) {
-            return ($previous['ai']['status'] ?? null) === 'ready'
-                ? [$ai('ready', null, $previous['ai']['model'] ?? null), self::fromReport($previous)]
-                : [$ai('failed', 'unavailable'), self::empty()];
+            return self::without('failed', 'unavailable', $runs, $previous);
         }
         // Since launch (2.3): no new report while the month's AI spend is at its stop (AiPause), as when the budget is
         // spent.
         if (AiPause::on()) {
-            return [$ai('skipped', 'budget'), self::empty()];
+            return self::without('skipped', 'budget', $runs, $previous);
         }
         $input = $this->input($session, $prep, $turns, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
@@ -277,12 +275,10 @@ final class AssistReport
             $reservation = $this->budget->reserve($session, 'report', $model, self::worstCaseCents($prompt), 'report-'.$session->id.'-'.($runs + 1));
         } catch (UniqueConstraintViolationException) {
             // This run is being made already (the same job twice): keep what there is.
-            return ($previous['ai']['status'] ?? null) === 'ready'
-                ? [$ai('ready', null, $previous['ai']['model'] ?? null), self::fromReport($previous)]
-                : [$ai('failed', 'unavailable'), self::empty()];
+            return self::without('failed', 'unavailable', $runs, $previous);
         }
         if ($reservation === null) {
-            return [$ai('skipped', 'budget'), self::empty()];
+            return self::without('skipped', 'budget', $runs, $previous);
         }
         try {
             $answer = $this->ai->write($input);
@@ -298,7 +294,7 @@ final class AssistReport
                 $this->budget->release($reservation);
             }
 
-            return [['status' => 'failed', 'reason' => $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', 'model' => null, 'runs' => $runs], self::empty()];
+            return self::without('failed', $e->getMessage() === ClaudeAssistReportAi::NOT_SET_UP ? 'not_set_up' : 'unavailable', $runs, $previous);
         } catch (\Throwable $e) {
             // Anything else: whether it was sent is unknown, so it stays at its worst case.
             $this->budget->settle($reservation, $model, $model, $worst, lost: true);
@@ -309,6 +305,21 @@ final class AssistReport
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
         return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::clean($answer['data'], $qa, $prep, $session->practice, $input)];
+    }
+
+    /**
+     * No new answer of the model: what it wrote for the report before, or nothing and [$reason].
+     *
+     * @param  array<string, mixed>|null  $previous
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>}
+     */
+    private static function without(string $status, string $reason, int $runs, ?array $previous): array
+    {
+        if ($previous !== null && ($previous['ai']['status'] ?? null) === 'ready') {
+            return [['status' => 'ready', 'reason' => null, 'model' => $previous['ai']['model'] ?? null, 'runs' => $runs], self::fromReport($previous)];
+        }
+
+        return [['status' => $status, 'reason' => $reason, 'model' => null, 'runs' => $runs], self::empty()];
     }
 
     /** The report runs of [$session] so far: its report-<id>-N usage rows (pending, settled or lost). */

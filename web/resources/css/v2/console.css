@@ -105,6 +105,14 @@ html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-l
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* The same for the small words inside a page's cards: a project's notes, its Brief's date, an empty list's text, a
+   sentence without a class of its own ("… are not in your plan."), and where a row of Assistant works. */
+html[lang='ur'] .fi-body :is(.el-caption, .el-meta, .el-empty-text),
+html[lang='ur'] .fi-body .el-card p:not([class]),
+html[lang='ur'] .v2-live .v2-row-value {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 /* A toast's title and lines (Filament's notifications, in the caption size) wrap in Urdu too: the Urdu caption's line
    keeps Nastaliq's letters from touching the line under them. */
 html[lang='ur'] :is(.fi-no-notification-title, .fi-no-notification-body) {

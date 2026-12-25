@@ -23,6 +23,9 @@ use App\Services\Assist\ClaudeAssistReportAi;
 use App\Services\Assist\FollowUpDraft;
 use App\Services\Assist\PrepCoverage;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\BudgetGuard;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Psr7\Request;
@@ -76,6 +79,18 @@ function practiceSession(object $test, object $api): string
     reportRelay($test, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'An interview rehearsal.', 'at' => now()->toAtomString()])->assertOk();
 
     return $id;
+}
+
+/** The money of the month is spent up to where new AI work stops (AiPause). */
+function reportMonthIsSpent(Device $device): void
+{
+    app(SettingsRepository::class)->set('budget.monthly_usd', 10.0);
+    UsageLedgerEntry::query()->create([
+        'user_id' => $device->user_id, 'workspace_id' => $device->workspace_id, 'source' => 'server', 'report_id' => 'the-month', 'use_case' => 'final_transcript', 'provider' => 'assemblyai',
+        'duration_ms' => 60_000, 'channels' => 1, 'billed_ms' => 60_000, 'unit_price_usd' => 0.26, 'cost_usd' => 9.5, 'billable' => true, 'occurred_at' => now(),
+    ]);
+    app()->forgetInstance(BudgetGuard::class);
+    expect(AiPause::on())->toBeTrue();
 }
 
 describe('a Practice report', function () {
@@ -246,6 +261,35 @@ describe('without the model', function () {
             ->and($ai->inputs)->toBe([]);
     });
 });
+
+it('keeps what the model wrote when the report is made again and there is no new answer', function (string $why, int $runs) {
+    $ai = fakeAssistReportAi();
+    $device = assistPerson('pro');
+    $id = practiceSession($this, $this->api(Fx::token($device)));
+    $api = $this->api(Fx::token($device));
+    $api->postJson("/api/assist/sessions/{$id}/end")->assertOk();
+    $good = $api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json();
+    expect($good['ai'])->toMatchArray(['status' => 'ready', 'runs' => 1]);
+
+    $usage = ['model' => 'claude-sonnet-5-5', 'tokens' => ['input' => 1000, 'cached' => 0, 'written' => 0, 'output' => 200]];
+    match ($why) {
+        'budget' => AssistUsage::query()->create(['assist_session_id' => $id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'suggestion_id' => 'spent', 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer', 'cost_usd' => 5.0, 'occurred_at' => now()]),
+        'pause' => reportMonthIsSpent($device),
+        'down' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE),
+        'no key' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::NOT_SET_UP),
+        'billed' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE, $usage),
+        'lost' => $ai->fails = new AssistReportFailed(ClaudeAssistReportAi::UNAVAILABLE, unknownCost: true),
+    };
+    reportRelay($this, '/api/internal/assist/summary', ['session_id' => $id, 'summary' => 'It came late.', 'at' => now()->addMinute()->toAtomString()])->assertOk();
+
+    // All of it as it was, and what came late beside it. A run that was paid counts.
+    expect($api->getJson("/api/assist/sessions/{$id}/report")->assertOk()->json())
+        ->toEqual([...$good, 'running_summary' => 'It came late.', 'ai' => [...$good['ai'], 'runs' => $runs]]);
+})->with([
+    'the model is down' => ['down', 1], 'it has no key any more' => ['no key', 1], 'its answer was no report, and was billed' => ['billed', 2], 'its answer was lost' => ['lost', 2],
+    'the person\'s allowance is used up' => ['budget', 1], 'the AI of the month is paused' => ['pause', 1],
+]);
 
 it('asks the model at most three times however often the report is made again, then keeps its last answer', function () {
     $ai = fakeAssistReportAi();
