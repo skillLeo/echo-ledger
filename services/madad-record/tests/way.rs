@@ -61,6 +61,7 @@ impl Rig {
             Says::Is(There::Away) => json!("away"),
             Says::Is(There::New) => json!("new"),
             Says::Result(text) => serde_json::from_str(&text).unwrap(),
+            Says::Whole => json!("whole"),
         });
     }
     /// What the record was told since the last look.
@@ -70,6 +71,24 @@ impl Rig {
     fn taken(&mut self) -> Vec<Value> {
         std::iter::from_fn(|| self.way.take()).map(|text| serde_json::from_str(&text).unwrap()).collect()
     }
+    /// The kinds of what goes, in short: `line.final`, and `part 2` of the whole call.
+    fn kinds(&mut self) -> Vec<String> {
+        let kind = |text: &Value| match text["type"].as_str().unwrap() {
+            "call.snapshot" => format!("part {}", text["data"]["part"]),
+            other => other.to_string(),
+        };
+        self.taken().iter().map(kind).collect()
+    }
+    /// The relay says how many web pages follow, and whether one of them wants the whole call.
+    fn pages(&mut self, count: u32, whole: bool) {
+        self.heard(&json!({"type": "viewers", "call": "c_1", "count": count, "whole": whole}).to_string());
+    }
+}
+
+/// The whole call in so many parts, each this long.
+fn whole(parts: usize, long: usize) -> Vec<Message> {
+    let part = |n: usize| json!({"v": 1, "seq": 40, "type": "call.snapshot", "call": "c_1", "at_ms": 500, "data": {"part": n, "last": n == parts, "lines": ["x".repeat(long)]}});
+    (1..=parts).map(|n| Message { seq: 40, kind: "call.snapshot", json: part(n).to_string().into() }).collect()
 }
 
 fn state(call: &str, moment: &str, checks: &str) -> Out {
@@ -286,4 +305,135 @@ fn the_sides_of_a_call_are_read_from_its_state_alone() {
     let sides = json!({"data": {"sides": {"me": {"name": "Me", "lang": "ar"}, "them": {"name": null, "lang": "en"}}}});
     assert!(Way::sides(&said("call.state", sides.clone())).is_some());
     assert!(Way::sides(&said("line.final", sides)).is_none() && Way::sides(&state("c_1", "live", "on")).is_none());
+}
+
+/// The person switched the checks off and reads along on the website: the page gets every message, and the relay no work and no
+/// sound. When the page is shut, the relay hears no line of the call any more.
+#[test]
+fn while_a_web_page_follows_every_message_goes_also_with_the_checks_off() {
+    let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
+    let job = Out::Do(serde_json::from_value::<Job>(json!({"do": "translate", "data": {"line_id": "them-1", "text": "Yes.", "from": "en", "to": "ar", "keep": []}})).unwrap());
+    let mut way = rig();
+    way.names(vec![Name { id: "n1".into(), kind: None, forms: vec!["Rafid".into()] }]);
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "off"));
+    way.give(1, &line);
+    assert_eq!(way.kinds(), ["call.state"], "nobody follows");
+    way.pages(1, false);
+    assert_eq!(way.told(), ["new"], "it has what it needs");
+    for _ in 0..2 {
+        way.give(2, &line);
+        way.give(2, &job);
+    }
+    assert_eq!((way.kinds(), way.sound()), (vec!["line.final".to_string(); 2], Sound::Unwanted));
+    // The checks go off while the page is open: what waited for the checks goes, what the page needs stays.
+    way.give(3, &state("c_1", "live", "on"));
+    way.kinds();
+    way.give(4, &line);
+    way.give(4, &job);
+    way.give(5, &state("c_1", "live", "off"));
+    assert_eq!(way.kinds(), ["line.final", "call.state"]);
+    // Nobody follows any more. A line that still waited does not go either.
+    way.give(6, &line);
+    way.ticket("t2");
+    way.pages(0, false);
+    way.give(7, &line);
+    assert_eq!(way.kinds(), ["ticket"]);
+    // A relay that comes back says it anew.
+    way.pages(2, false);
+    way.lost();
+    way.ready(READY);
+    way.give(8, &line);
+    assert_eq!(way.kinds(), ["call.state"]);
+}
+
+/// A page counts the messages: one that is left out costs it the whole call again.
+#[test]
+fn for_a_web_page_no_message_is_left_out_because_it_is_late() {
+    let words = said("line.words", json!({"type": "line.words", "call": "c_1"}));
+    let job = Out::Do(serde_json::from_value::<Job>(json!({"do": "translate", "data": {"line_id": "them-1", "text": "Yes.", "from": "en", "to": "ar", "keep": []}})).unwrap());
+    for (pages, moving, late) in [(0, 15, 0), (1, 100, 100)] {
+        let mut way = rig();
+        way.ready(READY);
+        way.give(0, &state("c_1", "live", "on"));
+        way.pages(pages, false);
+        (0..100).for_each(|_| assert!(way.give(1, &words)));
+        assert_eq!(way.kinds().len(), 1 + moving, "{pages} pages");
+        way.give(2, &job);
+        (0..100).for_each(|_| assert!(way.give(2, &words)));
+        way.give(2, &job);
+        way.clock += 5_000;
+        way.next();
+        let kinds = way.kinds();
+        assert_eq!(kinds.iter().filter(|kind| *kind == "line.words").count(), late, "{pages} pages");
+        assert!(kinds.iter().filter(|kind| *kind == "job").count() <= 1, "work that is too late is of no use to anybody: {kinds:?}");
+        // There is an end to it: a line that takes nothing for long gets the whole call later.
+        (0..600).for_each(|_| assert!(way.give(3, &words)));
+        assert_eq!(way.kinds().len(), if pages == 0 { 16 } else { 256 });
+    }
+}
+
+/// The whole call for a page that opens in the middle: each part goes when nothing else waits.
+#[test]
+fn the_whole_call_goes_in_parts_behind_everything_else() {
+    let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
+    let mut way = rig();
+    way.way.whole(whole(3, 10));
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "on"));
+    way.way.whole(whole(3, 10));
+    assert_eq!((way.next(), way.kinds()), (Next::Text, vec!["call.state".to_string()]), "nobody asked for it");
+    way.told();
+    way.pages(1, true);
+    assert_eq!(way.told(), ["whole"]);
+    way.way.whole(whole(3, 10));
+    way.give(1, &line);
+    assert_eq!(way.next(), Next::Text);
+    way.way.take();
+    assert_eq!(way.next(), Next::Part);
+    assert!(way.way.take().unwrap().contains(r#""part":1"#));
+    // It never waits so long that it is of no use, and what is said meanwhile goes between its parts.
+    way.clock += 60_000;
+    assert_eq!(way.next(), Next::Part);
+    way.give(2, &line);
+    assert_eq!((way.next(), way.kinds()), (Next::Text, ["line.final", "part 2", "part 3"].map(String::from).to_vec()));
+    assert_eq!(way.next(), Next::Nothing);
+
+    // Another page asks before the last part has gone: the newer call takes the place of the rest.
+    way.way.whole(whole(5, 10));
+    way.way.take();
+    way.pages(2, true);
+    way.way.whole(whole(2, 10));
+    assert_eq!(way.kinds(), ["part 1", "part 2"]);
+    // A part the relay would not take: it gets none, so that no page waits for the missing one.
+    way.way.whole(whole(2, 70_000));
+    assert_eq!(way.next(), Next::Nothing);
+    // The pages are shut, or the relay is gone.
+    way.way.whole(whole(3, 10));
+    way.pages(0, false);
+    assert_eq!(way.next(), Next::Nothing);
+    way.pages(1, true);
+    way.way.whole(whole(3, 10));
+    way.lost();
+    way.ready(READY);
+    way.give(3, &state("c_1", "live", "on"));
+    assert_eq!(way.kinds(), ["call.state"]);
+}
+
+#[test]
+fn pages_of_another_record_or_without_a_number_are_no_pages() {
+    let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
+    let mut way = rig();
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "off"));
+    way.told();
+    way.kinds();
+    for says in [json!({"call": "c_2", "count": 1, "whole": true}), json!({"count": 1, "whole": true}), json!({"call": "c_1", "whole": true}), json!({"call": "c_1", "count": 0, "whole": true})] {
+        let mut says = says;
+        says["type"] = json!("viewers");
+        way.heard(&says.to_string());
+        way.give(1, &line);
+        assert_eq!((way.told(), way.kinds()), (vec![], vec![]), "{says}");
+    }
+    assert_eq!(way.counts().unread, 3);
 }
