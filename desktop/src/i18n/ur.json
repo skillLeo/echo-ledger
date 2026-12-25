@@ -87,7 +87,6 @@
   ":used minutes used this month": "اس مہینے :used منٹ استعمال ہوا|اس مہینے :used منٹ استعمال ہوئے",
   ":used of :limit": ":limit میں سے :used",
   ":used of :limit min": ":limit میں سے :used منٹ",
-  ":used of :limit minutes": ":limit میں سے :used منٹ|:limit میں سے :used منٹ",
   ":used of :limit minutes used this month": "اس مہینے :limit میں سے :used منٹ استعمال ہوا|اس مہینے :limit میں سے :used منٹ استعمال ہوئے",
   ":view view. The transcript itself is unchanged.": ":view ویو۔ اصل ٹرانسکرپٹ نہیں بدلا۔",
   ":views · last viewed :when": ":views · آخری بار :when دیکھا گیا",
@@ -4199,5 +4198,9 @@
   "Choose an icon from the list.": "فہرست میں سے کوئی آئیکن چنیں۔",
   "Choose one of the colours.": "رنگوں میں سے کوئی ایک چنیں۔",
   "Use at most 140 characters.": "زیادہ سے زیادہ 140 حروف استعمال کریں۔",
-  "That is no longer on the server.": "یہ اب سرور پر نہیں ہے۔"
+  "That is no longer on the server.": "یہ اب سرور پر نہیں ہے۔",
+  ":label, :value, resets :date.": ":label، :value، :date کو نئے سرے سے شروع ہوگا۔",
+  ":label, :value.": ":label، :value۔",
+  ":left of :limit min left": ":limit میں سے :left منٹ باقی",
+  ":left of :limit minutes left": ":limit میں سے :left منٹ باقی ہے|:limit میں سے :left منٹ باقی ہیں"
 }
