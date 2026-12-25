@@ -246,7 +246,7 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
 
 /// They name their lines themselves, so the message has none.
 #[test]
-fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
+fn cards_sentences_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
     let mut way = rig();
     way.ready(READY);
     way.told();
@@ -255,6 +255,8 @@ fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
     let all = [
         ("card", json!({"made_from": made_from, "item": {"id": "card-1", "check": 1}})),
         ("card_gone", json!({"id": "card-1", "reason": "answered"})),
+        ("say", json!({"made_from": made_from, "item": {"id": "say-1", "purpose": "reply"}})),
+        ("say_gone", json!({"id": "say-1", "reason": "closed"})),
         ("agreed", json!({"made_from": made_from, "item": {"state": "open", "items": []}, "keeps": ["a-1"]})),
     ];
     for (of, data) in &all {
@@ -265,7 +267,7 @@ fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
         assert_eq!(way.told(), [] as [Value; 0], "{of}");
     }
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 0, 6), "{counts:?}");
+    assert_eq!((counts.results, counts.unheard, counts.unread), (5, 0, 10), "{counts:?}");
 }
 
 #[test]
@@ -524,7 +526,7 @@ struct Joined {
     keeper: Keeper,
     at: u64,
     states: Vec<Value>,
-    /// The kinds of the messages about cards.
+    /// The kinds of the messages about cards and sentences.
     checks: Vec<&'static str>,
     jobs: usize,
 }
@@ -549,7 +551,7 @@ impl Joined {
             self.way.give(now, &out);
             match out {
                 Out::Send(message) if message.kind == "call.state" => self.states.push(serde_json::from_str::<Value>(&message.json).unwrap()["data"].take()),
-                Out::Send(message) if message.kind.starts_with("check.") => self.checks.push(message.kind),
+                Out::Send(message) if message.kind.starts_with("check.") || message.kind.starts_with("say.") => self.checks.push(message.kind),
                 Out::Send(_) => {}
                 Out::Do(_) => self.jobs += 1,
             }
@@ -592,7 +594,7 @@ impl Joined {
 }
 
 #[test]
-fn a_card_of_the_relay_comes_into_the_window_and_leaves_it() {
+fn a_card_and_a_sentence_of_the_relay_come_into_the_window_and_leave_it() {
     let mut call = Joined::new();
     let text = "We can pay 4,500 on Friday.";
     call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": text, "lang": "en"}}));
@@ -605,6 +607,11 @@ fn a_card_of_the_relay_comes_into_the_window_and_leaves_it() {
     assert_eq!(call.checks, ["check.card"]);
     call.relay(&json!({"type": "result", "call": "c_1", "of": "card_gone", "data": {"id": "card-1", "reason": "answered"}}).to_string());
     assert_eq!(call.checks, ["check.card", "check.gone"]);
+    let item = json!({"id": "say-1", "purpose": "reply", "lang": "en", "text": "Friday is fine for us.", "why": {"line_id": "them-1"}});
+    let say = json!({"made_from": [{"line_id": "them-1", "text": text}], "item": item});
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "say", "data": say}).to_string());
+    call.relay(&json!({"type": "result", "call": "c_1", "of": "say_gone", "data": {"id": "say-1", "reason": "closed"}}).to_string());
+    assert_eq!(call.checks[2..], ["say.text", "say.gone"]);
 }
 
 #[test]
