@@ -591,6 +591,8 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const dir = scratch("madad-phone-");
     writeFileSync(join(dir, "gradlew"), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
     chmodSync(join(dir, "gradlew"), 0o755);
+    // Without names it takes the packages that the branch has tests of: here the call screens, and no caption rules yet.
+    mkdirSync(join(dir, "app/src/test/java/com/echoledger/mobile/madad"), { recursive: true });
     const ask = (classes: string) => {
       const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
       return { status: run.status, tests: run.stdout.split("\n").filter((_, at, all) => all[at - 1] === "--tests") };
