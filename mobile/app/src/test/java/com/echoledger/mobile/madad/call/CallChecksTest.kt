@@ -152,6 +152,40 @@ class CallChecksTest {
         assertTrue(made.single().ways.single().left)
     }
 
+    /** A call stopped by hand can begin again under its own id while the last results of its first part still come. */
+    @Test
+    fun `a recording that begins once more keeps its new call when the old one ends`() {
+        checks.expects(Host("a"))
+        val first = checks.begin("a")!!
+        until("the first way") { made[0].ways.isNotEmpty() }
+        first.over()
+        checks.expects(Host("a"))
+        assertNotNull(checks.begin("a"))
+        assertTrue("nobody would reach the first one by its id", made[0].ways.single().left)
+        until("the second way") { made[1].ways.isNotEmpty() }
+        until("the end of the first") {
+            steady.addAndGet(1_000)
+            made[0].ears.single().heard.says("tick")
+            oneLess.get() == 1
+        }
+        assertTrue(checks.busy && checks.hears("a"))
+        checks.helperSays("a", "self_muted")
+        until("the mute") { made[1].ears.single().muted }
+        assertFalse(made[1].ways.single().left)
+        checks.letGoOfRelay()
+        assertTrue("a sign-out reaches it", made[1].ways.single().left)
+    }
+
+    @Test
+    fun `a recording that did not start has no call, and the one before it is left alone`() {
+        checks.expects(Host("a"))
+        checks.begin("a")
+        checks.expects(Host("a"))
+        checks.expectsNoMore("a")
+        assertNull(checks.begin("a"))
+        assertTrue(checks.hears("a"))
+    }
+
     @Test
     fun `who signs out while it rings has a call without the relay, and the next one has it again`() {
         checks.expects(Host("a"))

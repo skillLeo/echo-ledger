@@ -136,6 +136,8 @@ class CallServiceTest : AppTest() {
 
     private fun on(flag: Boolean) {
         ShadowSettings.setCanDrawOverlays(true)
+        // The pill's dot beats without an end, and a frame here takes no time: the main thread would never be idle again.
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         runBlocking {
             app.pairLocally(server)
             app.graph.settings.update {

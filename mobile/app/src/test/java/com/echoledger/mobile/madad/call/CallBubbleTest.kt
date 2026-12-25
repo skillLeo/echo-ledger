@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.madad.CallActions
 import com.echoledger.mobile.madad.CallNow
 import com.echoledger.mobile.madad.CallState
@@ -60,7 +62,7 @@ class CallBubbleTest {
         val ms: Long,
         val language: String,
         val full: Boolean = false,
-        val stopAgain: String? = null,
+        val stopAgain: Boolean = false,
         val hidden: Boolean = true,
         val state: (CallState) -> CallState = { it }
     ) {
@@ -94,7 +96,7 @@ class CallBubbleTest {
                     look.hidden,
                     ShareCapture(look.hidden) { did += "share" },
                     { look.ms },
-                    look.stopAgain,
+                    stringResource(R.string.v2_live_pill_stop_again).takeIf { look.stopAgain },
                     dragBy = { _, _ -> did += "drag" },
                     size = { did += "full $it" },
                     close = { did += "close" }
@@ -157,7 +159,6 @@ class CallBubbleTest {
 
     @Test
     fun `its pictures`() {
-        val again = "Tap again to stop"
         val looks = SavedCall.run {
             listOf("ur", "ar", "en").flatMap { language ->
                 listOf(
@@ -166,7 +167,7 @@ class CallBubbleTest {
                     Look("bubble-seen", NOT_SURE, language, hidden = false),
                     Look("bubble-paused", TALK, language) { it.copy(state = "paused", checks = "paused") },
                     Look("bubble-no-checks", TALK, language) { it.copy(checks = "paused") },
-                    Look("bubble-full", PRICE, language, full = true, stopAgain = again)
+                    Look("bubble-full", PRICE, language, full = true, stopAgain = true)
                 )
             }
         }

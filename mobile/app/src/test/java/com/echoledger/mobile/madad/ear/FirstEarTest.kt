@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad.ear
 
 import com.echoledger.mobile.data.SttTokenResponse
+import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import kotlinx.coroutines.CompletableDeferred
@@ -26,9 +27,10 @@ class FirstEarTest {
     /** What the server says next, and how often it was asked. */
     private var answer: suspend () -> SttTokenResponse? = { ticket("g${asked - 1}") }
     private var asked = 0
+    private var translates: suspend () -> SttTokenResponse = { error("no translation here") }
 
     private val tickets = EarTickets(
-        translated = { error("no translation here") },
+        translated = { translates() },
         plain = {
             asked++
             answer()
@@ -186,6 +188,43 @@ class FirstEarTest {
         assertTrue("both had their share", streams.take(4).all { it.got.size > 100_000 })
     }
 
+    /** The server turned the checks off for this person in the middle of the call. */
+    private fun turnedOff(then: suspend () -> SttTokenResponse?): FirstEar {
+        val ear = ear()
+        tickets.languages = EarLanguages(SideLanguages("ur", true, "en"), SideLanguages("en", true, "ur"))
+        translates = { ticket("t", seconds = 60) }
+        ear.start()
+        streams.forEach { it.begins() }
+        translates = { throw ApiException(403, "off", code = "turned_off") }
+        answer = then
+        // The next ticket is asked for 20 s before this one ends.
+        ear.speak(41_000)
+        assertEquals("nobody translates any more", listOf(true, true), streams.take(2).map { it.stopped })
+        return ear
+    }
+
+    @Test
+    fun `when the checks are turned off nothing translates on, and the captions lose no sound`() {
+        val ear = turnedOff { ticket("plain") }
+        assertEquals("they need not have started", 4, streams.size)
+        streams.drop(2).forEach { it.begins() }
+        ear.speak(1_000)
+        val expected = (0 until 420).flatMap { piece(it * 100L, true).toList() }.toByteArray()
+        for (side in EarSide.entries) assertArrayEquals(expected, got(side))
+        assertTrue(streams.drop(2).none { it.stopped })
+    }
+
+    @Test
+    fun `when the checks are turned off and nobody gives captions, the sound waits for them`() {
+        val ear = turnedOff { throw EarTickets.NotNow(0) }
+        assertEquals("shown Reconnecting", captions.last())
+        streams.forEach { it.finishes() }
+        answer = { ticket("plain") }
+        ear.speak(6_000)
+        assertEquals(4, streams.size)
+        assertArrayEquals("from the moment they ended", piece(40_000, true), streams[2].got.take(3_200).toByteArray())
+    }
+
     @Test
     fun `the streams of a paused recording change five seconds before their ticket ends`() {
         val ear = ear()
@@ -330,6 +369,22 @@ class FirstEarTest {
             }.toByteArray(),
             streams[2].got.toByteArray()
         )
+    }
+
+    @Test
+    fun `sound that waits begins anew after a hole`() {
+        val ear = ear()
+        val late = CompletableDeferred<SttTokenResponse?>()
+        answer = { late.await() }
+        ear.start()
+        ear.speak(1_000)
+        // Two seconds of it never came.
+        thread.pass(2_000)
+        ear.speak(1_000)
+        late.complete(ticket("g"))
+        assertArrayEquals((30 until 40).flatMap { piece(it * 100L, true).toList() }.toByteArray(), got(EarSide.ME))
+        streams[0].says("m")
+        assertEquals("heard ME 0 from 3000: m", rules.steps().last())
     }
 
     @Test

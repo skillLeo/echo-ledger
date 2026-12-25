@@ -60,21 +60,35 @@ internal class CallChecks<H : CallHost>(
         holesEarly.clear()
     }
 
-    /** The recorder's thread, with the first sound that is kept. Null: this recording has no checks. */
-    fun begin(recording: String): CallEar? = synchronized(lock) {
-        val host = waits?.takeIf { it.recording == recording } ?: return null
-        waits = null
-        val news = object : CallNews {
-            override fun withoutWords() = host.withoutWords()
+    /** [recording] did not start, or both voices are in one track. */
+    fun expectsNoMore(recording: String) = synchronized(lock) {
+        if (waits?.recording == recording) waits = null
+    }
 
-            override fun over() = isOver(recording)
+    /** The recorder's thread, with the first sound that is kept. Null: this recording has no checks. */
+    fun begin(recording: String): CallEar? {
+        var older: CheckedCall? = null
+        val new = synchronized(lock) {
+            val host = waits?.takeIf { it.recording == recording } ?: return null
+            waits = null
+            var made: CheckedCall? = null
+            val news = object : CallNews {
+                override fun withoutWords() = host.withoutWords()
+
+                override fun over() = isOver(recording) { made }
+            }
+            val call = CheckedCall(host.now(), parts(host), host::recordedMs, separate = true, news, noRelay = waitsLetGo)
+            made = call
+            if (mutedEarly) call.muted(true)
+            holesEarly.forEach(call::hole)
+            older = calls.put(recording, call)
+            newest.value = call
+            call
         }
-        val call = CheckedCall(host.now(), parts(host), host::recordedMs, separate = true, news, noRelay = waitsLetGo)
-        if (mutedEarly) call.muted(true)
-        holesEarly.forEach(call::hole)
-        calls[recording] = call
-        newest.value = call
-        call
+        // The same recording began once more while the last results of its first part still came. Nobody reaches that part
+        // by the recording's id any more, so it must not stay with the relay.
+        older?.letGoOfRelay()
+        return new
     }
 
     /**
@@ -141,8 +155,15 @@ internal class CallChecks<H : CallHost>(
         call?.forget()
     }
 
-    private fun isOver(recording: String) {
-        synchronized(lock) { calls.remove(recording)?.let { last = recording to it } }
+    private fun isOver(recording: String, which: () -> CheckedCall?) {
+        synchronized(lock) {
+            val call = which()
+            // Not another call that has the same recording by now.
+            if (call != null && calls[recording] === call) {
+                calls.remove(recording)
+                last = recording to call
+            }
+        }
         oneLess()
     }
 

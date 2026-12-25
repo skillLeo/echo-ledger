@@ -126,7 +126,7 @@ internal class Keeper(
 
 /**
  * A call without the library: every screen that follows still reads how the call stands, and that its checks are paused
- * ("Checks are paused. Captions continue."). It knows no lines and has nothing for the relay.
+ * ("This call has no checks. Captions continue."). It knows no lines and has nothing for the relay.
  */
 internal class BareRecord : CallRecord {
     private var call = ""
