@@ -53,16 +53,30 @@ final class Belongs
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
     }
 
-    /** "The cleaning, the whole year, 8,000 riyals": the part right in front of the value says how often, and nothing else. */
+    /**
+     * "The cleaning, the whole year, 8,000 riyals": the part right in front of the value says how often, and nothing else. "Only
+     * the support is monthly, 350": or it ends with it, and the part of the value has nothing but the value. In "we meet monthly,
+     * the website is 5,000" that part has a thing of its own.
+     */
     private static function perInFront(Span $clause): ?string
     {
         $line = $clause->line;
+        $lang = $line->lang();
         $from = $clause->sentence(PHP_INT_MAX)->from;
         $last = array_find(array_reverse(Sentences::parts($line->text)), static fn (array $part): bool => $part[1] <= $clause->from);
         $part = $last === null || $last[0] < $from ? null : new Span($line, $last[0], $last[1]);
-        $pers = $part === null || ! self::isAdded($part->text(), $line->lang()) ? [] : array_unique(array_column(self::pers($part), 2));
+        $pers = $part === null ? [] : self::pers($part);
+        // "Payment is monthly, the total is 12,000": the total is no price for each month.
+        if (count(array_unique(array_column($pers, 2))) !== 1 || ! is_string($pers[0][2]) || Words::has('in_total', $clause->text(), $lang)) {
+            return null;
+        }
+        // "350 is the price" says more than the value. Urdu ends with its "is".
+        $isAlone = static fn (Span $area, array $free): bool => Nearby::isOnly(['filler', 'links', ...($lang === 'ur' ? ['is_words'] : [])], $area->text(), $lang, array_map(static fn (array $one): array => [$one[0] - $area->from, $one[1] - $area->from], $free));
+        $isOfValue = array_all($line->facts(), static fn (Fact $fact): bool => ! $part->holds($fact->start, $fact->end) || ! in_array($fact->kind, ['amount', 'number', 'percent'], true))
+            && $isAlone(new Span($line, end($pers)[1], $part->to), [])
+            && $isAlone($clause, array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => $clause->holds($fact->start, $fact->end) && in_array($fact->kind, ['amount', 'number'], true)))));
 
-        return count($pers) === 1 ? current($pers) : null;
+        return $isOfValue || self::isAdded($part->text(), $lang) ? $pers[0][2] : null;
     }
 
     /**

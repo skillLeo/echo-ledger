@@ -26,6 +26,9 @@ final class WhatFor
     /** Between a value and the thing behind it: "5,000 a month plus VAT for the website", «پانچ ہزار کی ویب سائٹ». */
     private const LEADS = ['for_thing', 'of_it', 'before_thing', 'piece_of', 'per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'is_words', 'was_words', 'filler'];
 
+    /** Behind a value: what belongs to it, "3,000 a month plus VAT", and the "the" of the next thing. */
+    private const ADDS = ['per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'each', 'piece', 'is_words', 'was_words', 'of_it', 'before_thing', 'filler'];
+
     /** With one of these the words about a thing are complete: "the app is ready and the website …". */
     private const CLOSES = ['is_words', 'comes_to', 'becomes', 'is_done'];
 
@@ -59,7 +62,7 @@ final class WhatFor
         $left = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $from && $one->to <= $value->from && ! self::isTaken($line, $one, $names, $others, $kind)));
         $right = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $value->to));
         $left = $left !== [] && self::isLinkedLeft($line, $left, $names, $value) ? $left : [];
-        $right = $right !== [] && self::isLinkedRight($line, $value, $right[0], $names, $kind) ? $right : [];
+        $right = $right !== [] && self::isLinkedRight($line, $value, $right[0], $names, $kind) ? self::withoutPriced($line, $right, $others) : [];
         if ($left !== [] && $right !== []) {
             $isLeft = self::isLeft($line, $value, $others, $heads, end($left), $right[0]);
             if ($isLeft === null) {
@@ -242,7 +245,53 @@ final class WhatFor
         $before = array_values(array_filter($others, static fn (array $one): bool => $one[1] <= $name->from));
         $last = $before === [] ? null : new Span($line, ...end($before));
 
-        return $last !== null && Words::has('for_thing', self::text($line, $last->to, $name->from), $line->lang()) && self::isLinkedRight($line, $last, $name, $names, $kind);
+        return $last !== null && self::isForIt($line, $last->to, $name->from) && self::isLinkedRight($line, $last, $name, $names, $kind);
+    }
+
+    /** "For" stands between these two places, or in Arabic on the word at the second one: «خمسة آلاف للموقع». */
+    private static function isForIt(Line $line, int $from, int $to): bool
+    {
+        return Words::has('for_thing', self::text($line, $from, $to), $line->lang()) || self::has($line, $to, ['ل', 'لل', 'ول', 'ولل']);
+    }
+
+    /**
+     * "5,000 for the website and the app 3,000": the app has a value of its own, so the first one is not for both.
+     *
+     * @param  non-empty-list<Named>  $heads  behind the value
+     * @param  list<array{0: int, 1: int}>  $others
+     * @return non-empty-list<Named>
+     */
+    private static function withoutPriced(Line $line, array $heads, array $others): array
+    {
+        $first = array_find_key($heads, static fn (Named $one, int $n): bool => $n > 0 && self::hasOwn($line, $one, $heads[$n + 1] ?? null, $others));
+
+        return $first === null ? $heads : array_slice($heads, 0, $first);
+    }
+
+    /**
+     * A value stands right behind this name, and what follows it says neither that it is for something else ("… and the app 400
+     * for the logo") nor that it is a share of the first one ("… and the app 1,000 now").
+     *
+     * @param  list<array{0: int, 1: int}>  $others
+     */
+    private static function hasOwn(Line $line, Named $name, ?Named $next, array $others): bool
+    {
+        $lang = $line->lang();
+        $here = new Span($line, $name->from, $name->to);
+        $own = array_find($others, static fn (array $one): bool => $one[0] >= $name->to);
+        if ($own === null || ! $here->clause()->holds(...$own) || self::isNew($line, $name->to, $own[0]) || ! Nearby::isOnly(self::JOINS, self::text($line, $name->to, $own[0]), $lang)) {
+            return false;
+        }
+        $ends = [$here->clause()->to, $next->from ?? PHP_INT_MAX, ...array_column(Words::spans('starts_new', $line->text, $lang), 0)];
+        foreach ($lang === 'ar' ? Text::tokens($line->text, $lang) : [] as $token) {
+            Words::startsWithAnd($token->text, $lang) && $ends[] = $token->start;
+        }
+        $end = min(array_filter($ends, static fn (int $at): bool => $at >= $own[1]));
+        $rest = self::text($line, $own[1], $here->sentence(PHP_INT_MAX)->to);
+        $pers = array_map(static fn (Fact $fact): array => [$fact->start - $own[1], $fact->end - $own[1]], array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'per' && $fact->start >= $own[1])));
+
+        return ! ($next !== null && $end === $next->from && self::isForIt($line, $own[1], $next->from))
+            && Nearby::isOnly(self::ADDS, self::text($line, $own[1], $end), $lang, $pers) && ! Words::has('share', $rest, $lang) && ! Words::has('own_money', $rest, $lang);
     }
 
     /**
@@ -301,7 +350,7 @@ final class WhatFor
         }
         $tail = self::text($line, max($clause->from, $left->to), $value->from);
         $isLeft = array_any(self::CLOSES, static fn (string $list): bool => Words::has($list, $tail, $lang)) || self::stands('for_thing', $line, $left->from, true) || self::stands('for_thing_behind', $line, $left->to, false) || self::has($line, $value->from, ['ب', 'بال', 'وب', 'وبال']);
-        $isRight = Words::has('for_thing', self::text($line, $value->to, $right->from), $lang) || self::has($line, $right->from, ['ل', 'لل', 'ول', 'ولل']) || self::stands('of_it', $line, $right->to, false) || self::stands('for_thing_behind', $line, $right->to, false);
+        $isRight = self::isForIt($line, $value->to, $right->from) || self::stands('of_it', $line, $right->to, false) || self::stands('for_thing_behind', $line, $right->to, false);
 
         return $isLeft === $isRight ? null : $isLeft;
     }

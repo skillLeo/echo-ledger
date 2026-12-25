@@ -211,9 +211,14 @@ final class ValueGate
             if ($found === []) {
                 continue;
             }
-            // "Ten pages for 5,000": how many there are is no other price.
-            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end)
-                && (in_array($fact->kind, array_diff($kinds, ['number']), true) || ($fact->kind === 'number' && (in_array($kind, self::MONEY, true) ? self::isSum($fact->value) : in_array('number', $kinds, true))));
+            $isMoney = in_array($kind, self::MONEY, true);
+            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end) && match ($fact->kind) {
+                // "Ten pages for 5,000": how many there are is no other price.
+                'number' => $isMoney ? self::isSum($fact->value) : in_array('number', $kinds, true),
+                // "5,000 for the website and the app 3,000 riyals": only one of two prices says its currency.
+                'amount' => $isMoney || in_array('amount', $kinds, true),
+                default => in_array($fact->kind, $kinds, true),
+            };
             $places = static fn (array $facts): array => array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $facts));
 
             return [$places($found), $places(array_filter($line->facts(), $isOther))];

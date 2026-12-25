@@ -1524,7 +1524,7 @@
    "ur-Latn": ["sakta", "sakte", "sakti", "skta", "skte", "skti", "mumkin"]
   },
   "may_between": {
-   "en": ["be", "also", "always", "still", "fully", "just", "simply", "even", "easily", "at any time", "any time", "anytime", "at any point", "in part", "partly", "only", "later", "then", "freely", "normally", "usually", "if needed", "of course", "now", "currently", "actually", "unfortunately", "therefore"],
+   "en": ["be", "also", "always", "still", "fully", "just", "simply", "even", "easily", "at any time", "any time", "anytime", "at any point", "in part", "partly", "only", "later", "then", "freely", "normally", "usually", "if needed", "of course", "now", "currently", "actually", "unfortunately", "therefore", "officially", "formally", "definitely", "completely", "totally", "entirely", "hereby"],
    "ar": ["أن", "يتم", "لك", "لكم", "للعميل", "العميل", "في أي وقت", "متى ما", "دائما", "كمان", "أيضا", "ل"],
    "ur": ["کیا", "کی", "کر", "جا", "ہو", "کبھی بھی", "بھی", "کسی وقت", "کسی بھی وقت"],
    "ur-Latn": ["kiya", "ki", "kar", "ja", "ho", "kabhi bhi", "bhi", "kisi waqt", "kisi bhi waqt"]
@@ -1536,7 +1536,7 @@
    "ur-Latn": []
   },
   "cancel_is_done": {
-   "en": ["confirm", "confirms", "confirmed", "confirming", "accept the", "accept your", "accepted", "agree", "agreed", "approved", "processed", "request", "requested", "want", "would like", "ask for", "asking for", "asked for", "effective", "effective immediately", "completed", "done", "decided"],
+   "en": ["confirm", "confirms", "confirmed", "confirming", "accept the", "accept your", "accepted", "agree", "agreed", "approved", "processed", "request", "requested", "want", "would like", "ask for", "asking for", "asked for", "effective", "effective immediately", "completed", "done", "decided", "please process", "kindly process", "please go ahead with", "let's go ahead with", "we'll go ahead with", "proceed with", "i approve", "we approve", "i'm approving", "we're approving"],
    "ar": ["تم", "تمت", "قررنا", "قررت", "قرروا", "قمنا", "جاري", "نبي", "أبي", "أبغى", "نبغى", "نريد", "أريد", "نود", "أود", "بدنا", "بدي", "عايز", "عايزين", "حاب", "حابين", "اتفقنا", "نؤكد", "نطلب", "أطلب", "لازم", "خلاص", "أرجو", "نرجو", "يرجى", "وافقنا", "وافقت"],
    "ur": [],
    "ur-Latn": []
@@ -1840,6 +1840,24 @@
    "ar": ["تسمع", "يسمع", "تسمعنا", "يسمعنا", "بيسمع", "بيسمعنا", "بتسمع", "بتسمعنا", "تسجل", "يسجل", "بيسجل", "بتسجل", "يسجلنا", "تسجلنا", "تكتب", "يكتب", "بيكتب", "بتكتب"],
    "ur": ["سن رہی", "سن رہا", "سن رہے", "سنتی", "سنتا", "لکھ رہی", "لکھ رہا", "لکھتی", "لکھتا", "ریکارڈ کر رہی", "ریکارڈ کر رہا", "ریکارڈ کرتی", "ریکارڈ کرتا", "نوٹ کر رہی", "نوٹ کر رہا"],
    "ur-Latn": ["sun rahi", "sun raha", "sun rahe", "sunti", "sunta", "likh rahi", "likh raha", "likhti", "likhta", "record kar rahi", "record kar raha", "note kar rahi", "note kar raha"]
+  },
+  "joins_names": {
+   "en": ["of", "to", "for", "with", "from", "in", "on", "at", "after", "before", "outside", "inside", "between", "into", "behind", "under", "over", "around", "near", "by", "during", "and", "or", "plus"],
+   "ar": ["مع", "على", "في", "من", "إلى", "الى", "لين", "بعد", "قبل", "داخل", "خارج", "بين", "حق", "حقت", "حقات", "مال", "مالت", "تبع", "بتاع", "بتاعة", "بتاعت", "فوق", "تحت", "عند", "و", "أو"],
+   "ur": ["کا", "کی", "کے", "سے", "تک", "پر", "پہ", "میں", "اور", "یا", "والا", "والی", "والے", "کے لیے", "کے ساتھ", "کے بعد", "سے پہلے", "کے اندر", "کے باہر"],
+   "ur-Latn": ["ka", "ki", "ke", "se", "tak", "par", "pe", "mein", "me", "aur", "ya", "wala", "wali", "wale", "ke liye", "ke saath", "ke baad", "se pehle", "ke andar", "ke bahar"]
+  },
+  "somebody_does": {
+   "en": ["need", "needs", "needed", "want", "wants", "wanted", "check", "checks", "checked", "confirm", "confirms", "confirmed", "ask", "asks", "asked", "remember", "forget", "forgot", "promise", "promises", "promised", "explain", "explained", "mention", "mentioned", "write", "wrote", "written", "read", "agree", "agreed", "decide", "decided", "claim", "claims", "claimed", "insist", "insists", "insisted", "swear", "swears", "swore", "imagine", "pretend", "looks", "seems", "sounds", "means", "meant", "called", "know", "knows", "knew", "understand", "understood", "wonder", "prefer", "like", "love", "hate", "saw", "show", "shows", "showed", "gave", "gives", "brings", "brought", "did", "done", "should", "could", "must", "might", "may", "was", "were", "used to", "no longer", "unless", "while", "because", "than", "instead", "except", "please", "according", "supposedly", "apparently", "rumour", "rumor", "hopefully", "ideally", "elsewhere", "competitor", "competitors", "leave", "leaves", "left", "add", "adds", "added", "include", "includes", "throw", "throws", "get", "gets", "got", "bring", "send", "sends", "sent", "give", "have", "has", "had", "move", "count", "counts", "charge", "charges", "charged", "pay", "pays", "paid", "offer", "offers", "offered", "say", "think", "thinks", "let", "lets", "hope", "hopes"],
+   "ar": ["قال", "قالت", "قالوا", "قالي", "وعد", "وعدت", "وعدني", "وعدنا", "وعدوا", "وعدوني", "أكد", "أكدت", "أكدوا", "كتب", "كتبت", "كتبوا", "ذكر", "ذكرت", "سمعت", "سمعنا", "أظن", "أتوقع", "أعتقد", "حسبت", "ظنيت", "شفت", "أشوف", "يقول", "تقول", "يقولون", "طلب", "طلبت", "طلبوا", "أتمنى", "نتمنى", "يا ريت", "ياريت", "المفروض", "لازم", "ممكن", "يمكن", "أحتاج", "نحتاج", "يحتاج", "تأكد", "تأكدت", "اسأل", "سألت", "سأل", "خل", "خلي", "خلوا", "إن", "أن", "إنه", "إنها", "أنه", "أنها", "إذا", "لو", "لما", "كان", "كانت", "كانوا", "صار", "صارت", "كأن", "اللي", "الذي", "التي", "رجاء", "حسب", "بحسب", "حسب كلام", "حسب كلامك", "المنافس", "المنافسين", "اتفقت", "اتفقنا", "وعدتك", "وعدتني", "يا رب", "حط", "حطوا", "حطي", "ضيف", "ضيفوا", "ضيفي", "أضف", "اترك", "اتركوا", "خلوها", "دخل", "دخلوا", "احسب", "احسبوا", "زيد", "زود", "شيل", "شيلوا", "جيب", "جيبوا", "أعطني", "عطني", "أعطيني", "ابعث", "أرسل", "اكتب", "اكتبوا", "دفعت", "دفعنا", "يدفع", "ندفع"],
+   "ur": ["نے", "کہ", "جو", "جب", "اگر", "جیسے", "کہتا", "کہتی", "کہتے", "کہا", "بتایا", "بتائی", "لکھا", "لکھی", "وعدہ", "مانا", "مانی", "سوچا", "لگتا", "لگتی", "پوچھا", "پوچھیں", "چاہیے", "چاہتا", "چاہتی", "چاہتے", "شاید", "تھا", "تھی", "تھے", "تو", "کرتے", "کرتا", "کرتی", "کریں", "کروں", "دیں", "دوں", "لیں", "لوں", "رہا", "رہی", "رہے", "گیا", "گئی", "گئے", "مجھے", "ہمیں", "اسے", "انہیں", "اس", "ان", "انہوں", "میرے", "میری", "میرا", "پچھلے", "پچھلی", "پچھلا", "حساب سے", "مطابق", "بقول", "خیال", "خیال میں", "امید", "دو", "کرو", "رکھو", "رکھیں", "ڈالو", "ڈالیں", "لگاؤ", "لگائیں", "بھیجو", "بھیجیں", "لکھو", "لکھیں", "سمجھو", "سمجھیں"],
+   "ur-Latn": ["ne", "keh", "jo", "jab", "agar", "jaise", "kehta", "kehti", "kehte", "kaha", "bataya", "likha", "wada", "mana", "socha", "lagta", "lagti", "poocha", "chahiye", "chahta", "chahti", "chahte", "shayad", "tha", "thi", "thay", "karte", "karta", "karti", "karein", "karun", "dein", "doon", "lein", "loon", "raha", "rahi", "rahe", "gaya", "gayi", "gaye", "mujhe", "hamein", "usne", "unhone", "mere", "meri", "mera", "pichle", "pichli", "pichla", "hisab se", "hisaab se", "mutabiq", "baqol", "khayal", "khayal mein", "umeed", "rakho", "rakhein", "daalo", "daalein", "lagao", "lagayein", "bhejo", "bhejein", "likho", "likhein", "samjho", "samjhein"]
+  },
+  "in_total": {
+   "en": ["total", "in total", "altogether", "all together", "overall", "for everything", "for all of it"],
+   "ar": ["الإجمالي", "إجمالي", "المجموع", "بالمجموع", "في المجموع", "على بعض", "على بعضه", "على بعضها", "لكل شي", "لكل شيء"],
+   "ur": ["کل ملا کے", "کل ملا کر", "ٹوٹل", "کل رقم", "سب کا"],
+   "ur-Latn": ["kul mila ke", "kul mila kar", "total", "kul raqam", "sab ka"]
   }
  }
 }

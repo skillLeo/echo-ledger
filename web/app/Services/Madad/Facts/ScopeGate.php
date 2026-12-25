@@ -173,16 +173,26 @@ final class ScopeGate
      */
     private static function thing(Span $quote, array $topicWords, array $mine, array $said): true|array|null
     {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
+        // "I'll send it with a taxi, the fare is yours": the fare, not the taxi.
+        $cost = $isNamed ? null : Thing::cost($quote, self::places($said));
+        if ($cost !== null) {
+            return $cost;
+        }
         // "Frames are in the price. Thanks, no.": a bare "no" is only for a thing beside it.
         if (self::isAbout($quote, $topicWords, $mine[0], $said) || ($mine[0][3] !== 'bare_no' && Thing::isNamedBefore($quote, $topicWords, self::places($said)))) {
             return true;
         }
-        $line = $quote->line;
-        $clause = $quote->clause();
-        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
         $isAlone = $mine[0][3] === 'in_at_end' && count(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8')))) === count($mine);
 
-        return $isNamed || $isAlone || $mine[0][0] === 'cancelled' ? null : Thing::own($quote, self::places($said));
+        if ($isAlone || $mine[0][0] === 'cancelled') {
+            return null;
+        }
+
+        // "The cable for the printer is not included" names the printer, and is still about the cable.
+        return ($isNamed ? null : Thing::own($quote, self::places($said))) ?? Thing::long($quote, self::places($said));
     }
 
     /**
