@@ -11,6 +11,10 @@
     <string name="v2_cap_position">جگہ</string>
     <string name="v2_cap_top">اوپر</string>
     <string name="v2_cap_bottom">نیچے</string>
+    <string name="v2_cap_width">چوڑائی</string>
+    <string name="v2_cap_narrow">تنگ</string>
+    <string name="v2_cap_normal">عام</string>
+    <string name="v2_cap_wide">چوڑا</string>
     <string name="v2_cap_hide">جب کوئی نہ بولے تو چھپائیں</string>
     <string name="v2_cap_never">کبھی نہیں</string>
     <string name="v2_cap_seconds">%1$d سیکنڈ</string>
@@ -31,6 +35,7 @@
     <string name="v2_cap_size_name">کیپشن کے متن کا سائز</string>
     <string name="v2_cap_lines_name">کیپشن کی لائنیں</string>
     <string name="v2_cap_position_name">کیپشن کی جگہ</string>
+    <string name="v2_cap_width_name">کیپشن کی چوڑائی</string>
     <string name="v2_cap_hide_name">جب کوئی نہ بولے تو کیپشن چھپائیں</string>
     <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
     <string name="v2_cap_notice_starting">شروع ہو رہا ہے…</string>

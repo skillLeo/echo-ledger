@@ -542,18 +542,25 @@ final class SttGrants
         SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '<', now()->subSeconds(self::CHARGE_AFTER_SECONDS))
             ->orderBy('open_until')->limit(self::CHARGE_BATCH)->pluck('id')
             ->each(function (string $id) use ($charge, &$charged): void {
-                DB::transaction(function () use ($id, $charge, &$charged): void {
+                $row = null;
+                $grant = DB::transaction(function () use ($id, $charge, &$charged, &$row): ?SttGrant {
                     $grant = SttGrant::query()->lockForUpdate()->find($id);
                     if (! $grant instanceof SttGrant || ! $grant->unsettled()) {
-                        return;
+                        return null;
                     }
                     $seconds = $charge && $grant->reports_all ? min(self::CHARGE_CAP_SECONDS, $grant->length_seconds) : 0;
                     if ($seconds > 0) {
-                        $this->ledger->recordGrantCharge($grant, $seconds);
+                        $row = $this->ledger->recordGrantCharge($grant, $seconds);
                         $charged++;
                     }
                     $grant->forceFill(['charged_at' => now(), 'charged_ms' => $seconds * 1000])->save();
+
+                    return $grant;
                 });
+                // What its recording's lines had shown already is not counted twice.
+                if ($grant instanceof SttGrant) {
+                    app(CaptionTime::class)->checkCharge($grant, $row);
+                }
             });
 
         return $charged;

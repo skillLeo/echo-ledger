@@ -274,6 +274,35 @@ it('changes the mark\'s colour from the menu\'s Change icon, one of the six the 
     expect($this->acme->fresh()->color_token)->toBeNull();
 });
 
+it('saves the icon from Settings, back to the initials with No icon, and takes only one of the 30', function () {
+    $this->acme->forceFill(['icon' => 'briefcase'])->save();
+    expect(($this->page)('/app/clients/'.$this->acme->id.'?tab=settings'))->toContain('$entangle(\'settingsIcon\')')->toContain('data-icon-choice="briefcase"')
+        // The header's mark draws it.
+        ->toMatch('~class="v2-project-icon v2-project-icon--lg [^"]*v2-pp-mark[^>]*><svg class="v2-icon"[^>]*data-icon="briefcase"~');
+
+    $page = Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('setTab', 'settings')->assertSet('settingsIcon', 'briefcase');
+    $page->set('settingsIcon', 'rocket')->call('saveSettings')->assertHasNoErrors()->assertNotified('Saved');
+    expect($this->acme->fresh()->icon)->toBe('rocket');
+    $page->set('settingsIcon', '')->call('saveSettings')->assertHasNoErrors();
+    expect($this->acme->fresh()->icon)->toBeNull();
+    $page->set('settingsIcon', 'cat')->call('saveSettings')->assertHasErrors(['settingsIcon']);
+    expect($this->acme->fresh()->icon)->toBeNull();
+});
+
+it('changes the icon from the menu\'s Change icon, starting on the project\'s own', function () {
+    $this->acme->forceFill(['icon' => 'briefcase', 'color_token' => 'green'])->save();
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->mountAction('changeLook')->assertActionDataSet(['icon' => 'briefcase', 'color_token' => 'green'])
+        ->setActionData(['icon' => 'rocket'])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Saved');
+    expect($this->acme->fresh())->icon->toBe('rocket')->color_token->toBe('green');
+
+    // No icon: its initials again; the colour stays.
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->callAction('changeLook', ['icon' => ''])->assertHasNoActionErrors();
+    expect($this->acme->fresh())->icon->toBeNull()->color_token->toBe('green');
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('saveLook', 'green', 'not-an-icon');
+    expect($this->acme->fresh()->icon)->toBeNull();
+});
+
 it('chooses the project on the Record page that Record here opens, only the person\'s own', function () {
     $html = ($this->page)('/app/upload?record=1&project='.$this->acme->id);
     // The uploader's settings, as @js writes them.
@@ -322,3 +351,27 @@ it('says the tabs and the Overview in Urdu', function () {
 
     expect($html)->toContain('یادداشت اور ہدایات')->toContain('یہاں ریکارڈ کریں')->toContain('اس پروجیکٹ کے بارے میں کچھ بھی پوچھیں')->toContain('تمام 7 دیکھیں');
 });
+
+it('says the apps of a filing rule in the page\'s language, in Settings and in the Rules tab', function (string $language, string $call, string $note, string $other) {
+    foreach ([SourceApp::PhoneCall, SourceApp::VoiceNote, SourceApp::WhatsApp] as $app) {
+        FilingRule::query()->create(['workspace_id' => $this->acme->workspace_id, 'user_id' => $this->owner->id, 'client_id' => $this->acme->id, 'kind' => 'app', 'value' => $app->value, 'match_value' => $app->value]);
+    }
+    app()->setLocale($language);
+    $read = fn (string $tab): string => projectPageRead(Livewire::actingAs($this->owner)->withQueryParams(['tab' => $tab])->test(ViewClient::class, ['record' => $this->acme->id])
+        ->set('ruleKind', 'app')->html());
+
+    $settings = $read('settings');
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    foreach (['v2-ps-label' => $settings, 'el-row-title' => $read('rules')] as $name => $html) {
+        // The rules that are there, then the list to pick from. A brand is called the same in every language.
+        foreach ([$call, $note, 'WhatsApp'] as $app) {
+            expect($html)->toMatch('~class="'.$name.'"[^>]*>\s*'.preg_quote($app, '~').'\s*<~u');
+        }
+        foreach ([$call, $note, $other, 'WhatsApp', 'Zoom'] as $app) {
+            expect($html)->toMatch('~<option[^>]*>\s*'.preg_quote($app, '~').'\s*</option>~u');
+        }
+    }
+})->with([
+    'Urdu' => ['ur', 'فون کال', 'وائس نوٹ', 'دیگر'],
+    'English' => ['en', 'Phone call', 'Voice note', 'Other'],
+]);

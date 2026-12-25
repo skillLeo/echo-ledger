@@ -125,14 +125,10 @@ class GetMoreStorage extends Page
             return;
         }
         // The same daily bucket as POST /api/v1/storage/addon-requests and /api/upgrade-requests (throttle:upgrade-request).
+        // One refused here made nothing, so it gives its place back, as on Choose plan.
         $key = StorageAddons::requestLimiterKey($context->user->id);
-        if (! Limits::take($key, StorageAddons::REQUESTS_A_DAY, 86400)) {
-            $this->error = __('Too many tries today. Please try again later.');
-
-            return;
-        }
         try {
-            $request = app(StorageAddons::class)->request($context->user, $context->workspaceId(), $pack->id, $this->period);
+            $request = Limits::attempt($key, StorageAddons::REQUESTS_A_DAY, fn (): UpgradeRequest => app(StorageAddons::class)->request($context->user, $context->workspaceId(), $pack->id, $this->period), 86400);
         } catch (ApiError $e) {
             $pending = $e->extra()['request']['id'] ?? null;
             if ($e->apiCode() === 'request_pending' && is_string($pending)) {
@@ -149,6 +145,11 @@ class GetMoreStorage extends Page
             return;
         } catch (ValidationException) {
             $this->error = __('This add-on isn\'t available right now. Please choose another.');
+
+            return;
+        }
+        if (! $request instanceof UpgradeRequest) {
+            $this->error = __('Too many tries today. Please try again later.');
 
             return;
         }

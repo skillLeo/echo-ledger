@@ -39,6 +39,7 @@ import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.SectionHeader
 import com.echoledger.mobile.ui.design.SkeletonRow
 import com.echoledger.mobile.ui.design.TextButton
+import com.echoledger.mobile.ui.v2.settings.downloadFreshExport
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -143,8 +144,13 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
                     color = Brand.Text
                 )
 
+                // A link works once and for minutes: each Download asks for a new one, as on Your data.
                 e.status == "ready" && e.url != null -> EchoButton("Download the export", {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url))) }
+                    scope.launch {
+                        export = downloadFreshExport(e, vm::exportStatus) { url ->
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        }
+                    }
                 }, kind = ButtonKind.Secondary)
 
                 else -> InlineBanner("The export could not be made.", kind = BannerKind.Error, action = "Try again", onAction = {

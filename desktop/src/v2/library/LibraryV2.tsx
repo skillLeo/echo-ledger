@@ -52,7 +52,7 @@ import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
 import { QueueV2, queueNeedsCount, queueNotice } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
-import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
+import { addToListMenu, listKey, NewLabelFor, rowLabels, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
 import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem, type MenuSearch } from "../components/Menu";
 import type { RowMenuFrom } from "../components/rowMenuPlace";
@@ -2341,7 +2341,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                   const r = rowModel(item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key));
                   return (
                     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
-                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l), icon: labelsV2 ? listByKey.get(listKey(l))?.icon ?? null : undefined }))}
+                      labels={rowLabels(item, listByKey, labelsV2)}
                       labelChips={labelsV2}
                       onLabel={(key) => quick("labels", key)}
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}

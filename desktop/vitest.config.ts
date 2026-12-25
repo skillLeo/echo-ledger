@@ -3,6 +3,11 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // Vitest config kept separate from the Tauri vite.config.ts (dev-server options don't apply to tests).
+
+// The time zone of CI's computers, set before the test processes start (they inherit it): a date near midnight reads the
+// same on every computer. A test about another zone sets its own (assistantHub.test.tsx).
+process.env.TZ = "UTC";
+
 export default defineConfig({
   plugins: [react()],
   test: {

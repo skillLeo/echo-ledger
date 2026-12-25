@@ -99,6 +99,9 @@ function secDeviceGuardedRoutes(): array
         'PUT lists/order' => ['PUT', '/api/lists/order', 'sessions:write'],
         'PATCH lists/{key}' => ['PATCH', '/api/lists/'.Fx::MISSING_ID, 'sessions:write'],
         'DELETE lists/{key}' => ['DELETE', '/api/lists/'.Fx::MISSING_ID, 'sessions:write'],
+        // Since 2.0.0-ce: the default labels, and Undo of a delete.
+        'POST lists/defaults' => ['POST', '/api/lists/defaults', 'sessions:write'],
+        'POST lists/{key}/restore' => ['POST', '/api/lists/'.Fx::MISSING_ID.'/restore', 'sessions:write'],
         // Since 2.0.0-p: saved views and the filter panel's counts.
         'GET views' => ['GET', '/api/views', 'library:read'],
         'POST views' => ['POST', '/api/views', 'sessions:write'],
@@ -337,8 +340,8 @@ it('exposes exactly the documented public API routes and guards every other one'
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
     // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project; 2.0.0-cc: a request
     // link's settings, and its submissions (list, one, delete, a part out and back, move, ZIP); 2.0.0-cd: a project's
-    // Overview; 2.0.0-cg: the sidebar (read, change).
-    expect($guarded)->toBe(237);
+    // Overview; 2.0.0-cg: the sidebar (read, change); 2.0.0-ce: the default labels and Undo of a list's delete.
+    expect($guarded)->toBe(239);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

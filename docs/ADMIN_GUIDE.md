@@ -185,6 +185,16 @@ applies at once. Staff who may manage staff can give only what they have themsel
 without it /admin takes them to their profile. Workspace roles (owner, admin, member, viewer) are the customers' own:
 the app's Workspace page shows what each may do.
 
+**Confirm it's you.** Before it saves a change, the admin panel asks for a code from your authenticator app, or a
+recovery code; without the right one nothing is saved. Once given, no page asks that browser again for 10 minutes. It
+asks for API keys, staff and roles, plans, promo codes and storage add-ons, the prices and the budget alert on Server
+usage, upgrade requests, a customer's plan, limits, account and devices, sign-up, notices, app versions, interface
+flags, storage alerts, the Accuracy Lab's **Apply winners** and **Settings**. Two kinds of change in Settings need no
+code: the wording (the From name, the bookmark tags, how unsure words are marked) and a feature turned off under
+**Turn off now**. A recording's page in the app asks the super admin too before a change for every recording on the
+server: **Make default for** a language in Engine results, and a word added to the vocabulary from a recording in no
+project.
+
 ### The admin panel's frame (since v1.6)
 
 The admin panel has the app's frame: its sidebar (the brand with ADMIN, **Find a page**, Customers, Plans, Usage and
@@ -240,11 +250,10 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
-  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  Live captions and dictation need one that streams: AssemblyAI, Soniox or Azure Speech. A plan without
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
-  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
-  keeps the captions it had in every language.
+  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -275,8 +284,8 @@ reports.
   as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
   server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
-  to the Assistant in a month when they use Screen help. Screen help is off at launch (`ca_screen_help` stays off
-  until you decide), so nobody uses looks yet. Defaults: Free 5, Pro 60, Business 200 per person. A look
+  to the Assistant in a month when they use Screen help. Nobody uses looks until `ca_screen_help` is on: at launch for
+  everyone, once the new privacy page is live. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
   without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
   before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
@@ -305,8 +314,10 @@ reports.
   modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
-    screen help has no looks. People see the change the next time their app asks for a call. Both switches matter
-    only once the `ca_screen_help` and `ca_project_folder` flags are on; both are off at launch.
+    screen help has no looks. People see the change the next time their app asks for a call. Each switch matters
+    only once its flag is on: `ca_screen_help` at launch, `ca_project_folder` after the first week. A flag has only your
+    lists or **Everyone**, never a plan, and the project folder is for Business only: before you turn
+    `ca_project_folder` on, check here that **Project folder** is on for Business and off for every other plan.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
   then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
   `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
@@ -326,10 +337,11 @@ reports.
   **Call Assistant: screen help** (`ca_screen_help`) is on for everyone, and the project folder row only while
   `ca_project_folder` is, so no plan offers what people can't use yet. The counts themselves apply either way.
 - **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
-  until you turn it on, and stays off at launch until you decide. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
-  the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
-  phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
-  reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
+  until you turn it on, and stays off at launch: the phone app's side comes after launch. On a person's list (or for
+  everyone), the desktop offers **Show on my phone** during a call and the person's signed-in phone follows that call's
+  card, read-only, with no cost of its own. Turning it off stops new phones and, within 15 minutes, any phone already
+  following. It works only with the dedicated relay, once the relay reports that it supports the phone's view; on
+  shared hosting the desktop doesn't offer it.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
@@ -398,8 +410,9 @@ Server settings (`.env`):
   its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
   up a change the next time they read their settings; "Switch back to classic" leaves these as they are. At launch
-  `ca_card_v2` and `ca_prep_v2` are on for everyone, and the other three stay off until you decide
-  (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
+  all but `ca_project_folder` go on for everyone, `ca_mic_prompt_v2` and `ca_privacy_v2` after a check in a call on a
+  Mac, `ca_privacy_v2` after one on Windows too (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch
+  flags").
 - **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
   speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
   With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the
@@ -435,16 +448,22 @@ Server settings (`.env`):
   cards, a project page with Overview, Recordings, Files and Settings, and a simpler New project dialog. Until the
   server keeps each project's icon, colour and description, a project shows its initials on a colour picked from its
   name. Off keeps today's Projects. Try it on your lists first; "Switch back to classic" leaves it as it is.
-- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
-  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
-    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
-    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
-    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
-    language); and `call_rules` (After each call, and the rules per contact and app);
-  - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
-    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), `sidebar_custom` (customize the
-    sidebar) and `projects_v2` (the redesigned Projects);
-  - `aud_win10_follow` stays on, as it starts.
+- **Labels v2** (since 2.0.0-ce): **Interface flags › Labels: suggested labels, the label editor with icons and more
+  colours, at most 100 labels, and Undo after a delete** (`labels_v2`) is off until you turn it on. With it, the apps
+  offer five suggested labels (Urgent, Pending, In progress, Follow up and Done, in the person's language), a new label
+  name is at most 30 characters (longer names made before stay), a person has at most 100 labels in a workspace
+  (someone with more keeps them all and can add none), and a deleted label can be brought back with **Undo** for a
+  minute, from any of their devices. Labels take an icon and any colour whatever the flag. Off keeps today's labels.
+  Try it on your lists first, then set it to **Everyone**: from then on every new account starts with the five
+  suggested labels. "Switch back to classic" leaves it as it is.
+  - **The suggested labels for the accounts there are:** once it is on for everyone, run
+    `php artisan echoledger:default-labels --dry-run` on the server to see how many people would get them, then
+    `php artisan echoledger:default-labels`. People with no labels at all get the five, in their language, in every
+    workspace they belong to; people with labels are left as they are. Each account is looked at once, so running it
+    again changes nothing for them. It is never part of an update, and it refuses to run (except `--dry-run`) until the
+    flag is on for everyone.
+- **At launch**, **Interface flags** are set as the table in docs/runbooks/LAUNCH_DAY.md, step 4, says: which go on for
+  everyone, which wait for a check, and which stay off.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -484,7 +503,7 @@ never see this page or the list of codes.
 name, size (GB), price a month and, if you like, a year, currency, the plans that may buy it (none chosen: every plan
 with **Allow storage add-ons** on, under Plans → Edit), on or off, and the order shown. **Switch off** stops new
 requests; storage already bought keeps running. Staff who see plans see the page; making and changing a pack needs
-"Make and change plans".
+"Make and change plans". Every change here, switching a pack on or off too, asks **Confirm it's you**.
 
 A person asks for a pack under **Settings → Storage → Get more storage** on the website (or from the apps). It is paid
 like a plan, with its own reference code, and arrives in **Upgrade requests** as "+5 GB storage". **Approve** adds the
@@ -663,7 +682,9 @@ its account, and every renewal after that would come to you.
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
   the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
   for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
-  in January and change it here if it went up.
+  in January and, if it went up, change it in **Settings → Monthly limit → Prices**, which the monthly limit counts by.
+  Gemini has a price for each model, some with the day they start (3.6 Flash costs twice as much from 1 January 2027),
+  and each transcript counts by the tokens Google reports: leave its price at 0.23, or type your own price an hour.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
@@ -734,8 +755,8 @@ starts, never to one already running.
   recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
   later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
   Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
-  The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
-  with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
+  The Call Assistant, screen help, live captions and screen descriptions have their own switches, which ask for it
+  both ways. Every paid feature, with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
   after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
@@ -776,6 +797,9 @@ starts, never to one already running.
   added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
   says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
   runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
+- **Live captions an app did not report** (always on, nothing to set): when a recording's live lines show clearly more
+  time than its app reported, the difference counts too; Usage shows it as "captions not reported". A report that comes
+  later takes it off again. Many of these from one person or one app version are worth a look: the app reports wrongly.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -887,6 +911,9 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
   90 days after they arrived (see "Reported answers").
+- `php artisan echoledger:default-labels`, by hand, once, when `labels_v2` goes on for everyone (since 2.0.0-ce): gives
+  the five suggested labels to people with no labels at all (see "Labels v2" under Interface flags). `--dry-run` only
+  counts. Deleted labels kept for **Undo** are removed by the daily `model:prune` once their minute is over.
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
 - `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to
@@ -970,8 +997,8 @@ then `php artisan config:cache`.
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
   the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
-  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
-  already with the recordings key. Only those encrypted files go: upload parts
+  payment receipts, profile pictures, the Call Assistant's saved documents and prep files, and the files of request
+  messages that are in no project (once sent), which are encrypted already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
@@ -1282,6 +1309,10 @@ plain words, so running it again is safe (`--dry-run` only counts them).
 
 - Sign-in attempts are limited (5 a minute per address, 5 failures per 15 minutes per email, on the console's sign-in
   page as in the apps); two-step codes and recovery codes are under Account → Password & sign-in methods.
+- Clicks and saves in the console and here are limited too: 600 a minute per signed-in person, and 300 per network for
+  signed-out visitors. When a large office behind one address gets "Too Many Requests" while signing in, raise the
+  second one: `ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE` in `.env` (the first is
+  `ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE`), then `php artisan config:cache`. A wrong line counts as none; never below 60.
 - The server answers only the address in `APP_URL` and builds every link from it: a wrong `APP_URL` makes every request
   fail with 400 (see `web/DEPLOY.md`).
 - **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also

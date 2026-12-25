@@ -83,19 +83,44 @@ describe("editing tools (B7)", () => {
   it("renames speakers, clears a blank name and offers remembering for the client", async () => {
     const onSave = vi.fn(async () => true);
     const onClose = vi.fn();
-    render(<SpeakersPanel labels={["Me", "Client"]} names={{ Me: "Sam" }} hasClient onSave={onSave} onClose={onClose} />);
+    render(<SpeakersPanel labels={["Me", "Client"]} names={{ Me: "Sam" }} failed={false} onReload={vi.fn()} hasClient onSave={onSave} onClose={onClose} />);
     expect(screen.getByLabelText("Name for Me")).toHaveValue("Sam");
     fireEvent.change(screen.getByLabelText("Name for Me"), { target: { value: "  " } });
     fireEvent.change(screen.getByLabelText("Name for Client"), { target: { value: " Jane " } });
     fireEvent.click(screen.getByLabelText(/next recordings/));
     fireEvent.click(screen.getByRole("button", { name: "Save names" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(onSave).toHaveBeenCalledWith({ Me: null, Client: "Jane" }, true);
+    expect(onSave).toHaveBeenCalledWith({ Me: "", Client: "Jane" }, true);
   });
 
   it("hides the remember option without a client", () => {
-    render(<SpeakersPanel labels={["Speaker"]} names={{}} hasClient={false} onSave={vi.fn(async () => true)} onClose={vi.fn()} />);
+    render(<SpeakersPanel labels={["Speaker"]} names={{}} failed={false} onReload={vi.fn()} hasClient={false} onSave={vi.fn(async () => true)} onClose={vi.fn()} />);
     expect(screen.queryByLabelText(/next recordings/)).not.toBeInTheDocument();
+  });
+
+  it("speakers: no fields and no Save before the names are read, Try again when they could not be, then only what changed (BW-123)", async () => {
+    const onSave = vi.fn(async () => true);
+    const onReload = vi.fn();
+    const panel = (names: Record<string, string> | null, failed: boolean) =>
+      <SpeakersPanel labels={["Me", "Client"]} names={names} failed={failed} onReload={onReload} hasClient onSave={onSave} onClose={vi.fn()} />;
+    const { rerender } = render(panel(null, false));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading the names…");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save names" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "Rename speakers" }));
+    expect(onSave).not.toHaveBeenCalled();
+    rerender(panel(null, true));
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load the names.");
+    expect(screen.getByRole("button", { name: "Save names" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+    rerender(panel({ Me: "Sam", Client: "Omar" }, false));
+    fireEvent.change(screen.getByLabelText("Name for Me"), { target: { value: "Sana" } });
+    // Somebody else renames the other speaker meanwhile: shown, and not sent back.
+    rerender(panel({ Me: "Sam", Client: "Omar Khan" }, false));
+    expect(screen.getByLabelText("Name for Client")).toHaveValue("Omar Khan");
+    fireEvent.click(screen.getByRole("button", { name: "Save names" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ Me: "Sana" }, false));
   });
 
   it("lists the history and restores the original after a confirmation", async () => {

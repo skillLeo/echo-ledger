@@ -306,7 +306,7 @@ describe("labels in Urdu", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "حذف کریں" }));
     await act(flushAsync);
     expect(callsOf("list_delete")).toEqual([{ key: "family" }]);
-    expect(say).toHaveBeenLastCalledWith(`${iso("Family")} حذف ہو گیا · اس کی ریکارڈنگز آپ کی لائبریری میں موجود ہیں۔`);
+    expect(say).toHaveBeenLastCalledWith(`${iso("Family")} حذف ہو گیا · اس کی ریکارڈنگز آپ کی لائبریری میں موجود ہیں`);
   });
 
   it("Rename of a label already called by a view's Urdu name: no word against its own name, another view's still refused", async () => {

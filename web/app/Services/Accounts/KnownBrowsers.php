@@ -54,11 +54,11 @@ final class KnownBrowsers
         }
         $first = ! KnownBrowser::query()->where('user_id', $user->id)->exists();
         $token = Str::random(48);
-        $label = WebSessions::describe((string) $request->userAgent());
+        $label = WebSessions::describe((string) $request->userAgent(), 'en'); // kept as data, in English
         KnownBrowser::query()->create(['user_id' => $user->id, 'token_hash' => hash('sha256', $token), 'label' => $label, 'ip' => $request->ip(), 'country' => $country, 'last_used_at' => now()]);
         Cookie::queue(Cookie::make($name, $token, self::COOKIE_MINUTES, httpOnly: true, sameSite: 'lax'));
         if (! $first) {
-            $this->alerts->browserSignedIn($user, $label, $request->ip(), $country);
+            $this->alerts->browserSignedIn($user, WebSessions::thisBrowserFor($user), $request->ip(), $country);
         }
     }
 

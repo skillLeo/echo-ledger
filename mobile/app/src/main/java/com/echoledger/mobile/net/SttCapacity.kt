@@ -1,22 +1,55 @@
 package com.echoledger.mobile.net
 
+import com.echoledger.mobile.data.Grant
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 /**
  * Speech starts on launch day (CA-A9, docs/API.md 2.0.0-ba), as the desktop's `one_stream`: the phone speaks Soniox's
  * real-time stream too, a busy provider is never an error, and after AssemblyAI refused a start as busy (close 1008,
  * "Too many concurrent sessions") and its two retries too, the next token asks for Soniox.
  */
 object SttCapacity {
-    /** Soniox's real-time stream: the server's fallback when AssemblyAI is busy. */
+    /** Soniox's real-time stream: the server's fallback when AssemblyAI is busy (an older server's: the key in its first message). */
     const val SONIOX = "soniox_rt"
 
+    /**
+     * The phone sends Soniox's key with the connection (`Authorization: Bearer`), never in a message (API 2.0.0-ck,
+     * MA-01): from 15 January 2027 Soniox refuses a key sent only in the first message. Said in `protocols` of both token
+     * requests: captions' Soniox grants then carry their key as `api_key`, and Live Translate's key is still given after
+     * the server's cutoff.
+     */
+    const val SONIOX_HEADER = "soniox_rt_header"
+
     /** What `POST /api/stt/token` is told the phone speaks besides AssemblyAI's and ElevenLabs' streams. */
-    val PROTOCOLS = listOf(SONIOX)
+    val PROTOCOLS = listOf(SONIOX_HEADER, SONIOX)
+
+    /** Whether a grant streams from Soniox, either way it carries its key. */
+    fun isSoniox(protocol: String?): Boolean = protocol == SONIOX_HEADER || protocol == SONIOX
+
+    /**
+     * A Soniox grant's key and the frames its socket sends first (pure, MA-01): the grant's own [Grant.apiKey] (API
+     * 2.0.0-ck), else the one an older server put in its first message, which is taken out of every frame either way. The
+     * key goes with the connection as `Authorization: Bearer`; null when the grant has neither (Soniox then refuses the
+     * stream, as it would any stream without a key).
+     */
+    fun sonioxOpening(grant: Grant): Pair<String?, List<JsonElement>> {
+        var key = grant.apiKey?.takeIf { it.isNotEmpty() }
+        val frames = grant.initMessages.map { frame ->
+            if (frame !is JsonObject || "api_key" !in frame) return@map frame
+            val inside = (frame["api_key"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (key == null && !inside.isNullOrEmpty()) key = inside
+            JsonObject(frame - "api_key")
+        }
+        return key to frames
+    }
 
     /** The token's ask for Soniox after AssemblyAI refused a start as busy and its two retries too. */
     const val FALLBACK = "soniox"
 
     /** The streams the phone opens. */
-    val STREAMS = setOf("assemblyai_v3", "elevenlabs_realtime", SONIOX)
+    val STREAMS = setOf("assemblyai_v3", "elevenlabs_realtime", SONIOX_HEADER, SONIOX)
 
     /** A start the server queued waits up to this much longer than it said, so the phones it queued together spread. */
     const val QUEUE_SPREAD_MS = 3_000L

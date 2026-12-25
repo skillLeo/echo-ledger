@@ -71,15 +71,21 @@ final class ConsoleUploads
     /** Bytes of the first chunk looked at to tell sound and video files from anything else. */
     public const SNIFF_BYTES = 64 * 1024;
 
+    /** Where a disk's boot sector ends with its mark, 55 AA (contentType). */
+    private const BOOT_MARK_AT = 510;
+
     /** Unfinished console uploads one person may have at a time (devices have the same cap). */
     public const MAX_OPEN_UPLOADS = ChunkedUploadService::MAX_OPEN_UPLOADS;
 
     public const DUPLICATE_MESSAGE = 'Already in your Library';
 
-    /** What a file that is no sound or video gets (the product's name in it). */
+    /** What a file that is no sound or video gets, with the product's name as `:brand`. */
+    public const NOT_MEDIA = 'This is not a sound or video file :brand can read.';
+
+    /** The same in English, as the device API says it. */
     public static function notMediaMessage(): string
     {
-        return 'This is not a sound or video file '.Brand::name().' can read.';
+        return ApiError::fill(self::NOT_MEDIA, ['brand' => Brand::name()]);
     }
 
     public function __construct(private readonly ChunkedUploadService $uploads) {}
@@ -150,7 +156,7 @@ final class ConsoleUploads
     {
         $mime = self::storedMime($file['name'], $file['type'] ?? null);
         if ($mime === null) {
-            throw new ApiError(422, 'unsupported_type', self::notMediaMessage());
+            throw new ApiError(422, 'unsupported_type', self::NOT_MEDIA, values: ['brand' => Brand::name()]);
         }
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
@@ -368,10 +374,23 @@ final class ConsoleUploads
     /** Whether [$head], a file's first bytes, is a sound or video container (also checked on the assembled file). */
     public static function isMediaHead(string $head): bool
     {
-        $sniffed = strtolower((string) (new FinfoMimeTypeDetector)->detectMimeTypeFromBuffer($head));
         $accepted = [...array_map('strtolower', (array) config('echoledger.accepted_mimes')), ...self::VIDEO_CONTAINERS];
 
-        return $head !== '' && in_array($sniffed, $accepted, true);
+        return $head !== '' && in_array(self::contentType($head), $accepted, true);
+    }
+
+    /**
+     * What a file is by its first bytes (finfo's name, lower case), never by its name. A 55 AA at byte 510 makes finfo
+     * call anything a disk's boot sector, whatever it starts with, and one sound file in 65,536 has those two bytes there
+     * by chance: they are blanked first, so what the file starts with decides. No type taken here has its mark there.
+     */
+    public static function contentType(string $head): string
+    {
+        if (substr($head, self::BOOT_MARK_AT, 2) === "\x55\xAA") {
+            $head = substr_replace($head, "\0\0", self::BOOT_MARK_AT, 2);
+        }
+
+        return strtolower((string) (new FinfoMimeTypeDetector)->detectMimeTypeFromBuffer($head));
     }
 
     /** Refuses (and deletes) an upload whose first bytes are not a sound or video container. */
@@ -382,6 +401,6 @@ final class ConsoleUploads
         }
         $recording->captureSession->delete();
 
-        throw new ApiError(422, 'not_audio', self::notMediaMessage());
+        throw new ApiError(422, 'not_audio', self::NOT_MEDIA, values: ['brand' => Brand::name()]);
     }
 }

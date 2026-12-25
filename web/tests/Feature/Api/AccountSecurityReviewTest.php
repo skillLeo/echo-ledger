@@ -268,16 +268,17 @@ describe('the old address can undo an email change (major 1, and the reviews of 
     });
 
     it('reserves an accented or upper-case lookalike too: the database compares it as it compares addresses', function () {
-        // A stand-in for MySQL's utf8mb4_unicode_ci on SQLite: case and accents do not count.
-        $pdo = DB::connection()->getPdo();
-        $fold = fn (string $v): string => mb_strtolower((string) preg_replace('/\p{Mn}+/u', '', (string) Normalizer::normalize($v, Normalizer::FORM_D)));
-        $pdo->sqliteCreateCollation('el_unicode_ci', fn (string $a, string $b): int => strcmp($fold($a), $fold($b)));
-        Schema::table('users', function ($table): void {
-            $table->dropIndex(['email_restore_address']);
-            $table->dropColumn('email_restore_address');
-        });
-        DB::statement('ALTER TABLE users ADD COLUMN email_restore_address varchar(255) COLLATE el_unicode_ci');
-        EmailChange::forgetSchema();
+        // MariaDB's utf8mb4_unicode_ci counts neither case nor accents by itself; on SQLite a stand-in for it.
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            $fold = fn (string $v): string => mb_strtolower((string) preg_replace('/\p{Mn}+/u', '', (string) Normalizer::normalize($v, Normalizer::FORM_D)));
+            DB::connection()->getPdo()->sqliteCreateCollation('el_unicode_ci', fn (string $a, string $b): int => strcmp($fold($a), $fold($b)));
+            Schema::table('users', function ($table): void {
+                $table->dropIndex(['email_restore_address']);
+                $table->dropColumn('email_restore_address');
+            });
+            DB::statement('ALTER TABLE users ADD COLUMN email_restore_address varchar(255) COLLATE el_unicode_ci');
+            EmailChange::forgetSchema();
+        }
 
         $user = Fx::user(['email' => 'john@example.test']);
         [, $token] = $this->enroll($user);
@@ -309,7 +310,7 @@ describe('the old address can undo an email change (major 1, and the reviews of 
             ->and($window)->not->toBeNull();
         $this->post($url)->assertOk();
         expect($user->fresh()->email)->toBe('farah@example.test');
-    });
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'sqlite', 'MariaDB\'s unique index counts a trailing space as the same address: no such lookalike can exist there');
 
     it('errors, never allows, when the reservation column is missing', function () {
         EmailChange::forgetSchema();

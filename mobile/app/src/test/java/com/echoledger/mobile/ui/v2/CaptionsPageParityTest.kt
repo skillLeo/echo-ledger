@@ -94,7 +94,7 @@ class CaptionsPageParityTest : ScreenTest() {
             }
         val v2Only = listOf("Theme colour", "Violet", "Cyan", "Green", "Amber", "Rose", "White").associate {
             "radio: Colour for Client: $it" to "today's two swatch rows share their names; v2 names whose colour it is"
-        }
+        } + listOf("Narrow", "Normal", "Wide").associate { "radio: Width: $it" to "the desktop's caption width; today's page has none" }
         val reasons = mapOf("button: Search settings" to "v2 Settings searches from its first page; Back leads there")
         assertEquals(
             emptyList<String>(),
@@ -116,6 +116,8 @@ class CaptionsPageParityTest : ScreenTest() {
         style { it.lines == 5 }
         press("Position: Top")
         style { it.position == "top" }
+        press("Width: Wide")
+        style { it.width == "wide" }
         press("Hide when nobody speaks: 10 s")
         style { it.autoHideSeconds == 10 }
         compose.onAllNodes(hasText("Compact captions") and isToggleable()).onFirst().performSemanticsAction(SemanticsActions.OnClick)

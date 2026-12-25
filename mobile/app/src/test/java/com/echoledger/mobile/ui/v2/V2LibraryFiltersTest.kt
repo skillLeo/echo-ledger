@@ -115,6 +115,7 @@ class V2LibraryFiltersTest : ScreenTest() {
                             onAccount = {},
                             onSharedWithMe = { shared += "with me" },
                             onRequests = { shared += "requests" },
+                            onMyLinks = { shared += "my links" },
                             onReviewWaiting = { shared += "review" }
                         )
                         EchoToastHost(toasts)
@@ -184,10 +185,14 @@ class V2LibraryFiltersTest : ScreenTest() {
         listOf("Views", "My views", "Labels", "Shared", "New view", "New label…", "Trash").forEach {
             compose.onAllNodesWithText(it).fetchSemanticsNodes().let { n -> assertTrue(it, n.isNotEmpty()) }
         }
-        // Shared opens to Shared with me and Request files.
+        // Shared opens to Shared with me, My links (as the desktop's) and Request files.
         tap("Shared")
         tap("Shared with me")
         assertEquals(listOf("with me"), shared)
+        tap("All recordings")
+        tap("Shared")
+        tap("My links")
+        assertEquals(listOf("with me", "my links"), shared)
         tap("All recordings")
         compose.onNode(hasText("Trash") and hasClickAction()).performScrollTo().performClick()
         assertEquals(listOf("trash"), trashed)

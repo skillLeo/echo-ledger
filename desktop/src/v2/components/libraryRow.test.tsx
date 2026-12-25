@@ -183,7 +183,14 @@ describe("SourceMark", () => {
     expect(none.querySelector(".el-source__device")).toBeNull();
     expect(small.querySelector(".el-source__device")).toBeNull();
     expect(small.querySelector("svg.source-logo")).toHaveAttribute("width", "24");
-    expect(rule(".el-source--mark > .el-source__device")).toContain("0 0 0 var(--el-space-2) var(--row-bg, var(--el-role-bg-canvas))");
+    // The ring is the row's own background: what the row lies on, and over it the row's colour, hovered or selected.
+    expect(rule(".el-source--mark > .el-source__device")).toContain("0 0 0 var(--el-space-2) var(--row-tint, transparent), 0 0 0 var(--el-space-2) var(--row-bg, var(--el-role-bg-canvas))");
+    for (const [selector, colour] of [
+      [".el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible)", "state-hover"],
+      [".el-row--library.el-row--selected", "accent-soft"],
+    ]) {
+      expect(rule(selector)).toContain(`{ background: var(--el-role-${colour}); --row-tint: var(--el-role-${colour});`);
+    }
     expect(rule(".el-source__device")).toContain("inline-size: var(--el-space-16)");
     expect(rule(".el-source__device")).toContain("inset-inline-end: calc(-1 * var(--el-space-2))");
   });

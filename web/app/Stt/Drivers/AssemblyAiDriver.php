@@ -21,17 +21,20 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\Exceptions\ProviderRefused;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SttRefusals;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -151,9 +154,9 @@ final class AssemblyAiDriver implements SttProvider
 
             throw new ProviderRefused($response, $refusal);
         }
-        $token = (string) $response->throw()->json('token');
-        if ($token === '') {
-            throw new RuntimeException('AssemblyAI returned no streaming token.');
+        $token = $response->throw()->json('token');
+        if (! is_string($token) || $token === '') {
+            throw new NoTemporaryKey('AssemblyAI returned no streaming token.');
         }
 
         $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), true);
@@ -216,6 +219,38 @@ final class AssemblyAiDriver implements SttProvider
         return null;
     }
 
+    /**
+     * Whether [$response] may refuse a request for its field [$field]: `named` when a 400 names it, `general` when it
+     * names none of the fields that were [$sent]; null for a 400 about another field, a missing credit, a key or an
+     * account that is not allowed, and any other answer.
+     *
+     * @param  list<string>  $sent
+     */
+    private static function mayRefuse(Response $response, string $field, array $sent): ?string
+    {
+        if ($response->status() !== 400) {
+            return null;
+        }
+        $named = self::fieldsNamed($response, $sent);
+        if (in_array($field, $named, true)) {
+            return 'named';
+        }
+
+        return $named === [] && self::refusalKind($response) === null && preg_match('/authori[sz]|authenti|api key|permission|forbidden/i', $response->body()) !== 1
+            ? 'general' : null;
+    }
+
+    /**
+     * The fields of [$sent] that the refusal [$response] names, as whole words.
+     *
+     * @param  list<string>  $sent
+     * @return list<string>
+     */
+    private static function fieldsNamed(Response $response, array $sent): array
+    {
+        return array_values(array_filter($sent, fn (string $field): bool => preg_match('/\b'.preg_quote($field, '/').'\b/i', $response->body()) === 1));
+    }
+
     public function submitFinal(FinalJobRequest $request): SubmitResult
     {
         $base = $this->restBase();
@@ -233,6 +268,9 @@ final class AssemblyAiDriver implements SttProvider
             if (is_resource($stream)) {
                 fclose($stream);
             }
+        }
+        if ($uploadUrl === '') {
+            throw EngineAnswer::broken('AssemblyAI'); // nothing to transcribe without the upload's address
         }
 
         $body = [
@@ -281,8 +319,25 @@ final class AssemblyAiDriver implements SttProvider
             $body['webhook_auth_header_value'] = self::webhookToken($secret, $request->transcript->id);
         }
 
-        $id = (string) Http::withHeaders(['Authorization' => $apiKey])->acceptJson()->connectTimeout(15)->timeout(60)
-            ->post($base.'/v2/transcript', $body)->throw()->json('id');
+        $start = fn (array $body): Response => Http::withHeaders(['Authorization' => $apiKey])->acceptJson()->connectTimeout(15)->timeout(60)
+            ->post($base.'/v2/transcript', $body);
+        $response = $start($body);
+        // Their reference names `disfluencies` for AssemblyAI-STT-3.7 and Universal-2 only, and does not say what another
+        // model answers to it: a 400 that may be about it is followed by the same request without it, once. A 400 starts
+        // nothing, so nothing is billed twice. The notes never hold the recording or AssemblyAI's words (they can quote
+        // what we sent); the transcript keeps the last answer's words, as for any refusal.
+        $about = self::mayRefuse($response, 'disfluencies', array_keys($body));
+        if ($about !== null) {
+            $note = ['field' => 'disfluencies', 'answer' => $about, 'speech_models' => $body['speech_models']];
+            Log::warning('AssemblyAI refused a transcript sent with a field it may not take: asked for again without it', $note);
+            unset($body['disfluencies']);
+            $response = $start($body);
+            if ($response->failed()) {
+                Log::warning('AssemblyAI refused the transcript again, now without the field the first try carried', [...$note,
+                    'status' => $response->status(), 'names' => self::fieldsNamed($response, array_keys($body))]);
+            }
+        }
+        $id = (string) $response->throw()->json('id');
         if ($id === '') {
             throw new RuntimeException('AssemblyAI returned no transcript id.');
         }
@@ -393,13 +448,29 @@ final class AssemblyAiDriver implements SttProvider
         if ($jobId === '') {
             return null;
         }
-        $data = (array) $this->http()->get($this->restBase().'/v2/transcript/'.rawurlencode($jobId))->throw()->json();
+        // A finished job whose answer has no words is read again; one that is not finished is looked at later.
+        $data = (array) EngineAnswer::read('AssemblyAI',
+            fn (): array => (array) $this->http()->get($this->restBase().'/v2/transcript/'.rawurlencode($jobId))->throw()->json(),
+            fn (array $a): bool => ($a['status'] ?? '') !== 'completed' || self::holdsWords($a));
         $status = (string) ($data['status'] ?? '');
         if ($status === 'error') {
             throw new ProviderJobFailed((string) ($data['error'] ?? 'AssemblyAI reported an error.'));
         }
 
         return $status === 'completed' ? $this->normalize($data) : null;
+    }
+
+    /**
+     * Whether a finished job's body carries its transcript. One channel's text alone is one too (normalize() keeps it).
+     *
+     * @param  array<string, mixed>  $data  GET /v2/transcript/{id} body
+     */
+    private static function holdsWords(array $data): bool
+    {
+        $list = is_array($data['utterances'] ?? null) && $data['utterances'] !== [] ? $data['utterances'] : ($data['words'] ?? null);
+        $text = $data['text'] ?? null;
+
+        return EngineAnswer::holdsWords($list, $text) || ((int) ($data['audio_channels'] ?? 1) < 2 && is_string($text));
     }
 
     /** @param array<string, mixed> $data GET /v2/transcript/{id} body */
@@ -449,6 +520,11 @@ final class AssemblyAiDriver implements SttProvider
                 'audio_duration_s' => $data['audio_duration'] ?? null,
             ], fn ($v) => $v !== null),
         );
+    }
+
+    public function keepsCopy(): bool
+    {
+        return true;
     }
 
     public function deleteRemote(Transcript $transcript): void

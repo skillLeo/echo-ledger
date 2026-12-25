@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +81,13 @@ class RecordingPageLayoutTest {
 
     private var scale by mutableFloatStateOf(1f)
     private var language by mutableStateOf(EchoLanguage.English)
+    private var playing by mutableStateOf(false)
+
+    /** The app was closed in the middle of this recording. */
+    private var afterClose by mutableStateOf(false)
+
+    /** The line being played (the page works it out from the player); -1: the tools' own. */
+    private var active by mutableIntStateOf(-1)
 
     private val item = LibraryItem(
         id = "01JSESSION",
@@ -139,7 +147,7 @@ class RecordingPageLayoutTest {
         transcript = TranscriptState.Lines(segments),
         positionMs = positionMs,
         durationMs = durationMs,
-        playing = false,
+        playing = playing,
         speed = speed,
         onPlayPause = {},
         onSeek = { seeks += it },
@@ -150,8 +158,8 @@ class RecordingPageLayoutTest {
         onBack = {},
         onCopy = {},
         onMore = {},
-        tools = tools,
-        head = RecordingHead(onSkipSilence = { skips += it }),
+        tools = if (active >= 0) tools.copy(activeIndex = active) else tools,
+        head = RecordingHead(onSkipSilence = { skips += it }, savedAfterClose = afterClose),
         ask = if (ask) ({ AskStub() }) else null,
         toasts = toasts
     )
@@ -161,6 +169,27 @@ class RecordingPageLayoutTest {
 
     private fun rootHeight() = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.height
     private fun rootWidth() = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.width
+
+    /** BW-134: one plain line under the actions, on such a recording only, whole at the largest text too. */
+    @Test
+    fun aRecordingSavedAfterTheAppClosedSaysSoUnderItsActions() {
+        page()
+        val words = mapOf(
+            EchoLanguage.English to "This recording was saved after the app closed.",
+            EchoLanguage.Urdu to "یہ ریکارڈنگ ایپ بند ہونے کے بعد محفوظ ہوئی۔"
+        )
+        words.values.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        afterClose = true
+        for ((shown, text) in words) {
+            language = shown
+            for (size in listOf(1f, 2f)) {
+                scale = size
+                compose.waitForIdle()
+                val line = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue("$shown at $size: $line", line.left >= 0f && line.right <= rootWidth())
+            }
+        }
+    }
 
     @Test
     fun thePlayerIsOneRowThatStaysAtTheBottomWhileTheTranscriptScrolls() {
@@ -241,6 +270,31 @@ class RecordingPageLayoutTest {
         assertEquals(listOf(true), skips)
         compose.onNodeWithText("1.5×").performClick()
         assertEquals(listOf(1.5f), speeds)
+    }
+
+    @Test
+    fun whileItPlaysTheLineBeingPlayedStaysInView() {
+        page()
+        playing = true
+        active = 30
+        compose.waitForIdle()
+        compose.onNodeWithText("Line 30 of the call.").assertIsDisplayed()
+        active = 37
+        compose.waitForIdle()
+        compose.onNodeWithText("Line 37 of the call.").assertIsDisplayed()
+    }
+
+    @Test
+    fun pausedOrWithFollowOffInThe1xMenuTheLinesStayWhereTheyAre() {
+        page()
+        active = 30
+        compose.waitForIdle()
+        assertEquals("paused", 0, compose.onAllNodesWithText("Line 30 of the call.").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Playback speed 1×").performClick()
+        compose.onNode(hasText("Follow") and hasClickAction()).performClick()
+        playing = true
+        compose.waitForIdle()
+        assertEquals("Follow off", 0, compose.onAllNodesWithText("Line 30 of the call.").fetchSemanticsNodes().size)
     }
 
     @Test

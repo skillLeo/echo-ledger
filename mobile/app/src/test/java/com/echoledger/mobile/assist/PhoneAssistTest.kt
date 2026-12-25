@@ -9,6 +9,7 @@ import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,14 +56,21 @@ class PhoneAssistTest {
     private inner class Server : AssistServer {
         val rows = CopyOnWriteArrayList<TurnRow>()
         var acceptTurns = true
+
+        /** The answer to the next batch of turns, when the test gives it later. */
+        @Volatile var heldAnswer: CompletableDeferred<Boolean>? = null
         var grant: RelayGrant? = null
 
         override suspend fun token(sessionId: String): RelayGrant? = grant
 
         override suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean {
+            // Read before the call is told: the test changes them as soon as it hears of it.
+            val held = heldAnswer.also { heldAnswer = null }
+            val accepted = acceptTurns
             calls += "turns"
-            if (acceptTurns) this.rows += rows
-            return acceptTurns
+            val answer = held?.await() ?: accepted
+            if (answer) this.rows += rows
+            return answer
         }
 
         override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) {
@@ -205,6 +213,23 @@ class PhoneAssistTest {
         assertEquals(TurnBatch.AT_MOST, api.rows.size)
         assertEquals("o-1", api.rows.first().clientRef)
         assertEquals("m-1", api.rows[1].clientRef)
+    }
+
+    @Test
+    fun `the end waits for the turns on their way, and sends them again when they did not arrive`() {
+        accept()
+        val answer = CompletableDeferred<Boolean>()
+        val api = Server().apply { heldAnswer = answer }
+        val assist = session(api)
+        assist.start()
+        repeat(TurnBatch.AT_MOST) { assist.caption(other = it % 2 == 0, "Line $it", final = true, startMs = 0, endMs = 1) }
+        assertEquals("turns", calls.poll(5, TimeUnit.SECONDS))
+        assist.end()
+        assertNull("the session ended while its last turns were on their way", calls.poll(500, TimeUnit.MILLISECONDS))
+        answer.complete(false)
+        assertEquals("turns", calls.poll(5, TimeUnit.SECONDS))
+        assertEquals("end s1", calls.poll(5, TimeUnit.SECONDS))
+        assertEquals(TurnBatch.AT_MOST, api.rows.size)
     }
 
     @Test

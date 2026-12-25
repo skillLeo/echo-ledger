@@ -76,13 +76,14 @@ object SettingsSearch {
     /**
      * The settings matching [query]: the index's own ranking (English and Roman Urdu words), then any whose title in
      * the screen's language contains the query (Urdu), then v2's own by their words. Nothing for a blank query; signed
-     * out ([signedIn] false), nothing of Profile's, as there is no profile to open.
+     * out ([signedIn] false), nothing of Profile's, as there is no profile to open; a setting behind a server flag only
+     * while [isOn] says that flag is on (Bottom bar with `sidebar_custom`, [SettingsIndex.flagged]).
      */
-    fun search(res: Resources, query: String, signedIn: Boolean = true): List<SettingHit> {
+    fun search(res: Resources, query: String, signedIn: Boolean = true, isOn: (String) -> Boolean = { false }): List<SettingHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        val shown = items().filter { signedIn || it.page != "profile" }.associateBy { it.id }
-        val ranked = SettingsIndex.search(q).map { it.item.id }.filter { it in shown }
+        val shown = items().filter { (signedIn || it.page != "profile") && SettingsIndex.shown(it, isOn) }.associateBy { it.id }
+        val ranked = SettingsIndex.search(q, isOn).map { it.item.id }.filter { it in shown }
         // In the screen's language, by a setting's title or its page's ("اسٹوریج" finds Storage's settings).
         val localized = shown.values.filter {
             itemTitle(res, it).contains(q, ignoreCase = true) || pageTitle(res, it.page).contains(q, ignoreCase = true)
@@ -217,8 +218,13 @@ fun V2SettingsScreen(
                 onSwitchToClassic,
                 highlight,
                 back,
-                onAccountLanguage = { vm.setAccountLanguage(it) }
+                onAccountLanguage = { vm.setAccountLanguage(it) },
+                onBottomBar = { follow(com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE, null) }.takeIf {
+                    com.echoledger.mobile.ui.v2.shell.BottomBar.on(flags)
+                }
             )
+
+            com.echoledger.mobile.ui.v2.shell.BottomBar.PAGE -> BottomBarPage(settings.phoneTabs.orEmpty(), vm::choosePhoneTabs, back)
 
             "notifications" -> NotificationsPage(settings, vm::updateSettings, highlight, back)
 
@@ -279,6 +285,9 @@ fun V2SettingsScreen(
             "key" -> KeyPage(vm, settings.plan, highlight, back)
 
             "devices" -> DevicesPage(highlight, back, limit = settings.plan.limits["devices"]?.limit)
+
+            // labels_v2: Restore default labels, as the computer's Settings › Labels.
+            LABELS_PAGE -> LabelsPage(restore = { vm.addDefaultLabels() }, onBack = back)
 
             "about" -> {
                 val update by vm.updateStatus.collectAsState()
@@ -455,6 +464,7 @@ fun V2SettingsScreen(
             onSignOut = { confirmSignOut = true },
             onBack = onBack,
             modifier = modifier,
+            flags = flags,
             onRequest = { step -> flow = com.echoledger.mobile.ui.FlowStart(settings.plan.upgrade?.plan, step = step) },
             onOpenGroup = { goal -> route = SettingsRoute.Group(goal) }
         )
@@ -605,6 +615,8 @@ fun V2SettingsRoot(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
+    /** The server's flags: search finds a setting behind one only while it is on (Bottom bar with `sidebar_custom`). */
+    flags: UiFlags = UiFlags.Off,
     /** The line under the card opens the upgrade flow at a request's step (add the receipt, pay, its status). */
     onRequest: (com.echoledger.mobile.ui.FlowStep) -> Unit = {},
     /** A goal's row opens its page (UX-11, two levels); by default its first page's. */
@@ -616,7 +628,7 @@ fun V2SettingsRoot(
     val context = LocalContext.current
     val res = context.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
+    val hits = remember(query, res, signedIn, flags) { SettingsSearch.search(res, query, signedIn, flags::isOn) }
     val helpHits = remember(query, res, signedIn) { SettingsSearch.help(res, query, signedIn) }
     val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
     val storageLine = com.echoledger.mobile.ui.v2.storage.storageRowLine(res, storage, (profile as? ProfileState.Ready)?.profile)
@@ -705,6 +717,8 @@ fun V2SettingsRoot(
                                 else -> null
                             }
                         )
+                        // labels_v2: Labels right after Appearance, as on the computer.
+                        if (goal == SettingsGoal.Appearance && labelsOffered(settings, signedIn)) LabelsRow { onOpen(LABELS_PAGE, null) }
                     }
                 }
             }
@@ -722,11 +736,11 @@ fun V2SettingsRoot(
 /** The minutes meter's icon (a gauge), never Plan & usage's. */
 val UsageMeterIcon: androidx.compose.ui.graphics.vector.ImageVector get() = EchoIcons.Usage
 
-/** This month's minutes as a bar ("120 of 300 minutes used"); [onClick], if given, opens where they are counted. */
+/** This month's minutes left ("180 of 300 minutes left") with a bar of the used ones; [onClick], if given, opens where they are counted. */
 @Composable
 fun UsageMeter(used: Long, monthly: Long?, onClick: (() -> Unit)? = null) {
     val c = EchoV2.colors
-    val words = monthly?.let { stringResource(R.string.v2_set_usage_of, used.toInt(), it.toInt()) }
+    val words = monthly?.let { stringResource(R.string.v2_set_usage_left, (it - used).coerceAtLeast(0).toInt(), it.toInt()) }
         ?: stringResource(R.string.v2_set_usage_unlimited, used.toInt())
     EchoSettingRow(
         stringResource(R.string.v2_set_usage_title),

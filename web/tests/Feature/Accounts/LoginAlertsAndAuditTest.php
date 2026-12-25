@@ -16,6 +16,7 @@ use App\Models\KnownBrowser;
 use App\Models\Workspace;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\KnownBrowsers;
+use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\Workspaces;
@@ -121,6 +122,7 @@ it('puts admin actions in the audit log: members, roles, the workspace name and 
         ->callAction(TestAction::make('changeRole')->table($member))
         ->callAction(TestAction::make('remove')->table($member->fresh()))
         ->callAction('rename', ['name' => 'Renamed team']);
+    WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
     Livewire::test(Settings::class)->fillForm(['retention_days' => 14])->call('save');
 
     $events = AuditEvent::query()->where('user_id', $owner->id)->pluck('event')->all();

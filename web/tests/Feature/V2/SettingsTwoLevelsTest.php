@@ -287,7 +287,7 @@ it('reads the payment history\'s plan names in one query, however many requests 
         DB::flushQueryLog();
         DB::enableQueryLog();
         $history = $page->pageData('plan')['history'];
-        $count = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_starts_with($q['query'], 'select "name"') && str_contains($q['query'], 'from "plans" where "key"'))->count();
+        $count = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_starts_with(plainSql($q['query']), 'select name') && str_contains(plainSql($q['query']), 'from plans where key'))->count();
         DB::disableQueryLog();
         expect($history)->not->toBeEmpty();
 

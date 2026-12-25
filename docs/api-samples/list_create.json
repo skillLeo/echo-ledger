@@ -3,6 +3,7 @@
         "key": "clients",
         "name": "Clients",
         "color": "#e15f56",
+        "icon": "briefcase",
         "position": 1,
         "count": 0
     }

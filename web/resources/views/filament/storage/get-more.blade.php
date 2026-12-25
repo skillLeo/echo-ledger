@@ -88,7 +88,7 @@
 
         @if ($allowed)
             <div data-addon-terms style="margin:16px 0 0;display:grid;gap:6px">
-                <p class="el-prose is-muted" style="margin:0;padding:0">{!! htmlspecialchars(__("Add-ons don't renew on their own: you pay by bank transfer, with no automatic payments and no part-period charges."), ENT_NOQUOTES) !!}</p>
+                <p class="el-prose is-muted" style="margin:0;padding:0">{!! htmlspecialchars(__("Add-ons don't renew on their own: you pay by bank transfer or JazzCash, with no automatic payments and no part-period charges."), ENT_NOQUOTES) !!}</p>
                 <p class="el-prose is-muted" style="margin:0;padding:0">{{ __('We remind you 3 days before one ends. Renewing is a new request; once approved before the end date, the new period starts when the old one ends, with no gap and no overlap.') }}</p>
                 <p class="el-prose is-muted" style="margin:0;padding:0">{!! htmlspecialchars(__("To cancel, don't renew: the add-on simply ends. Nothing you stored is deleted."), ENT_NOQUOTES) !!}</p>
             </div>
@@ -109,7 +109,7 @@
                 </span>
                 <button type="button" class="el-btn el-btn-primary" wire:click="submit" wire:loading.attr="disabled" @disabled($selected === null)>{{ $requestLabel }}</button>
                 @if (app(\App\Services\Entitlements\PaymentDetails::class)->hasBank())
-                    <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
+                    <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our payment details on the next screen."), ENT_NOQUOTES) !!}</p>
                 @elseif (app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
                     <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our JazzCash details on the next screen."), ENT_NOQUOTES) !!}</p>
                 @endif
