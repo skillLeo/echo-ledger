@@ -287,6 +287,10 @@ class ApiSamplesTest {
         // the samples' account has it off. The phone reads its preferences there (V23-12).
         "config.call_rules",
         "auth_password.config.call_rules",
+        // sidebar in GET /api/config comes only while sidebar_custom is on (2.0.0-cg, "Customizing the sidebar"); the
+        // samples' account has it off. The phone reads its version to read the bottom bar's tabs again.
+        "config.sidebar",
+        "auth_password.config.sidebar",
         // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
         // leave out what is missing.
         "entitlements.call_assistant",

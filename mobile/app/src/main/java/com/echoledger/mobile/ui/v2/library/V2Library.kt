@@ -1133,7 +1133,9 @@ fun V2LibraryContent(
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
                     if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
-                    // The avatar last, at the top end, as on every main screen: it opens the account sheet (DES-08).
+                    // More's dots with sidebar_custom (Activity's number stays on the bell), then the avatar last, at the
+                    // top end, as on every main screen: it opens the account sheet (DES-08).
+                    com.echoledger.mobile.ui.v2.shell.MoreTabsButton(counted = extras == null)
                     val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
                     com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
                         initials,

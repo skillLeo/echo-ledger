@@ -390,7 +390,10 @@ fun V2ActivityContent(
         }
     }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack) {
+        // As a tab of the person's bottom bar (the shell gives More's dots only there) a main screen: its large title, as
+        // the other tabs'. Elsewhere as before.
+        val barTab = actions.onBack == null && com.echoledger.mobile.ui.v2.shell.LocalMoreEntry.current != null
+        EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack, large = barTab) {
             if (unread > 0 || localNeeds.isNotEmpty()) {
                 EchoButton(stringResource(R.string.v2_act_mark_all), {
                     scope.launch {
@@ -403,6 +406,9 @@ fun V2ActivityContent(
                     }
                 }, kind = EchoButtonKind.Quiet)
             }
+            // A tab of the bottom bar (sidebar_custom): a main screen, with More's dots and the avatar at the end; the dots
+            // never carry Activity's own number here.
+            if (actions.onBack == null) com.echoledger.mobile.ui.v2.shell.AccountButton(counted = false)
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().then(if (rowMenu) press.modifier else Modifier), state = list) {

@@ -79,8 +79,22 @@ data class ServerConfig(
     /** Since 2.1: how to reach support outside the app; null on an older server. */
     val support: SupportDto? = null,
     /** Since 2.0.0-x, behind `call_rules`: the choices kept for the account (only `preferences` is read here). */
-    @SerialName("call_rules") val callRules: CallRulesConfigDto? = null
+    @SerialName("call_rules") val callRules: CallRulesConfigDto? = null,
+    /** Since 2.0.0-cg, only while `sidebar_custom` is on: the version of the person's sidebar and bottom bar. */
+    val sidebar: SidebarConfigDto? = null
 )
+
+/** `sidebar` of `GET /api/config` (since 2.0.0-cg): a [version] the phone doesn't hold means its tabs are read again. */
+@Serializable
+data class SidebarConfigDto(val version: Int = 0)
+
+/**
+ * `GET` and `PUT /api/settings/sidebar` (since 2.0.0-cg, docs/API.md "Customizing the sidebar"): what the phone reads
+ * of it, its bottom bar's tabs ([phoneTabs], 1 to 4 ids, already normalized by the server) and the [version] they are
+ * at. The computer's order, hidden items and names are left alone: the bar never changes them.
+ */
+@Serializable
+data class SidebarDto(@SerialName("phone_tabs") val phoneTabs: List<String> = emptyList(), val version: Int = 0)
 
 /** `call_rules` of `GET /api/config`: [preferences] (`hide_live_words`, `private_calls_migrated`…), read leniently. */
 @Serializable

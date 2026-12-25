@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Archive
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Drafts
+import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
@@ -131,6 +133,12 @@ object EchoIcons {
     val Close: ImageVector get() = Icons.Outlined.Close
     val Back: ImageVector get() = Icons.AutoMirrored.Outlined.ArrowBack
     val More: ImageVector get() = Icons.Outlined.MoreVert
+
+    /** A row's handle for dragging it to another place (Settings › Bottom bar). */
+    val DragHandle: ImageVector get() = Icons.Outlined.DragHandle
+
+    /** Put on the bar; [Shrink] takes off it. */
+    val AddTo: ImageVector get() = Icons.Outlined.AddCircleOutline
     val Check: ImageVector get() = Icons.Outlined.Check
     val Expand: ImageVector get() = Icons.Outlined.KeyboardArrowDown
     val Error: ImageVector get() = Icons.Outlined.ErrorOutline
