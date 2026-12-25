@@ -246,6 +246,18 @@ it('keeps a finished file only while the storage still has room for it as it is 
         ->and(app(RecordingFiles::class)->disk()->allFiles('request-held'))->toBe([]);
 });
 
+it('counts what is still coming to the owner\'s storage through their links in every workspace', function () {
+    $doc = str_repeat('Scope of work. ', 40_000);
+    Plan::personal()->update(['storage_bytes' => 2 * strlen($doc)]);
+    $user = User::query()->findOrFail($this->device->user_id);
+    $other = app(Workspaces::class)->createFor($user, 'Another workspace');
+    $there = RequestLink::acrossPeople()->create(['workspace_id' => $other->id, 'user_id' => $user->id, 'token_hash' => hash('sha256', Str::random(40)), 'title' => 'Files']);
+    $there->uploads()->create(['kind' => 'file', 'name' => 'held.txt', 'size_bytes' => strlen($doc) + 1, 'sha256' => str_repeat('a', 64),
+        'status' => 'ready', 'path' => 'request-held/'.$there->id.'/held.elr', 'chunk_size_bytes' => 1024, 'total_chunks' => 1]);
+
+    heldStart($this, $doc, 'scope.txt')->assertStatus(507)->assertJsonPath('code', 'storage_full');
+});
+
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {
     heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
     expect(RequestUpload::query()->where('status', 'ready')->count())->toBe(1);

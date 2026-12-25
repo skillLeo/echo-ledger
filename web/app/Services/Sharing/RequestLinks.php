@@ -214,9 +214,11 @@ final class RequestLinks
         $name = mb_substr(trim($name), 0, 255) ?: 'File';
 
         return DB::transaction(function () use ($link, $project, $audioMime, $document, $name, $size, $sha, $send, $part): RequestUpload {
-            // One start at a time in a workspace, and the checks run again once the new upload is in: two senders at
-            // once cannot pass the link's number of files or the plan's storage together (the refusal rolls it back).
+            // One start at a time in a workspace, then for its owner's storage (their links in every workspace), and the
+            // checks run again once the new upload is in: two senders at once cannot pass the link's number of files or
+            // the plan's storage together (the refusal rolls it back).
             Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
+            User::query()->whereKey($link->user_id)->lockForUpdate()->first();
             $upload = $send !== null ? $this->heldUpload($link, $send, $part, $audioMime, $document, $name, $size, $sha)
                 : $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
             $this->assertFilesLeft($link, 1, $send);
@@ -267,12 +269,13 @@ final class RequestLinks
 
     /**
      * `507 storage_full` (since STO-B) when the link owner's storage cannot also hold $incoming bytes and every document still
-     * being sent through the workspace's request links (they are stored once they finish). Recordings still coming are
-     * the owner's own uploads, which StorageAccount counts already.
+     * being sent through their request links, in any workspace (they are stored once they finish). Recordings still coming
+     * are the owner's own uploads, which StorageAccount counts already.
      */
     private function assertRoom(RequestLink $link, int $incoming): void
     {
-        $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
+        // The storage is the owner's, across their workspaces: so are the files still coming to it.
+        $links = RequestLink::acrossPeople()->where('user_id', $link->user_id)->select('id');
         $alive = fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS));
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
             ->where(fn ($q) => $q->where(fn ($q) => $alive($q)->whereNull('request_send_id'))
@@ -393,10 +396,10 @@ final class RequestLinks
             $link = $upload->link;
             try {
                 $files->encryptInto($plain, $path, $upload->id);
-                // Kept only if it still fits, one at a time in the workspace as start() runs: chunks sent at once each
-                // pass their own check (chunk()), but what is kept never passes the plan's storage.
+                // Kept only if it still fits, one at a time for the owner's storage as start() runs: chunks sent at once
+                // each pass their own check (chunk()), but what is kept never passes the plan's storage.
                 $kept = DB::transaction(function () use ($link, $upload, $path, $mime): bool {
-                    Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
+                    User::query()->whereKey($link->user_id)->lockForUpdate()->first();
                     try {
                         $this->assertRoom($link, 0);
                     } catch (ApiError) {
