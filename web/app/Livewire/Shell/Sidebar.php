@@ -12,6 +12,7 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\NavFrame;
+use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
@@ -334,6 +335,12 @@ class Sidebar extends FilamentSidebar
                 (int) CurrentWorkspace::userId(), (string) ($arguments['key'] ?? ''))));
     }
 
+    /** projects_v2: the Projects panel's + › New project (PROJECTS_REDESIGN.md 4), on whichever page is open. */
+    public function newProjectAction(): Action
+    {
+        return NewProjectV2::action();
+    }
+
     /** UX-22 3b: a project's menu › Rename… (a name its siblings don't have). */
     public function renameProjectAction(): Action
     {
@@ -555,6 +562,14 @@ class Sidebar extends FilamentSidebar
         abort_unless($user instanceof User, 403);
 
         return Shell::remember($user, $key, $value);
+    }
+
+    /** Since projects_v2: the Projects panel's Sort projects (Name or Recent), kept for the person; the panel is drawn again in it. */
+    public function sortProjects(string $sort): void
+    {
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+        Shell::remember($user, 'projects_sort', $sort);
     }
 
     public function render(): View

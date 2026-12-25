@@ -74,6 +74,8 @@ import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSegmented
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.components.LabelLook
+import com.echoledger.mobile.ui.v2.components.LabelMark
 import com.echoledger.mobile.ui.v2.components.LocalPageMargin
 import com.echoledger.mobile.ui.v2.components.startAlign
 import com.echoledger.mobile.ui.v2.shell.sourceName
@@ -411,7 +413,9 @@ class LibraryMenuData(
     val views: List<MyView>,
     val viewsReady: Boolean,
     val lists: List<ListDto>,
-    val labelCounts: Map<String, Int>
+    val labelCounts: Map<String, Int>,
+    /** labels_v2: each label with its icon, one Edit label…, and suggested labels when some are missing. */
+    val labelsV2: Boolean = false
 )
 
 /** What the title menu does. */
@@ -430,13 +434,17 @@ class LibraryMenuActions(
     val onRequests: () -> Unit,
     val onTrash: () -> Unit,
     /** Unread's own ⋮ › Mark all as read (contract 2.0.0-y), while it has some. */
-    val onMarkAllRead: (() -> Unit)? = null
+    val onMarkAllRead: (() -> Unit)? = null,
+    /** labels_v2: a label's ⋮ › Edit label… (name, colour and icon in one sheet). */
+    val onEditLabel: (ListDto) -> Unit = {},
+    /** labels_v2: Add suggested labels (the five defaults the person does not have). */
+    val onAddSuggested: () -> Unit = {}
 )
 
 /**
  * The title's menu (docs/PLAN_NAV_3_LEVELS.md §7): Views (All recordings, Needs you, Unread, Important, Not transcribed,
  * Audio only, Shared ▸ Shared with me and Request files), My views with + New view, Labels (the lists, each with its
- * colour and count) with + New label, and Trash. Counts sit at the end, secondary; only Needs you's and Unread's are
+ * colour, or with labels_v2 its icon, and count) with + New label, and Trash. Counts sit at the end, secondary; only Needs you's and Unread's are
  * bold. Each view and label has ⋮: Rename…, Move up or down, Delete…; a label also Change colour….
  */
 @Composable
@@ -500,6 +508,14 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                 MenuRow(EchoIcons.Add, stringResource(R.string.v2_lf_new_view), null, false, false, onClick = actions.onNewView)
             }
             EchoSectionHeader(stringResource(R.string.v2_lf_labels))
+            if (data.labelsV2 && data.lists.isEmpty()) {
+                Text(
+                    stringResource(R.string.v2_lb_empty),
+                    style = EchoV2.type.meta,
+                    color = EchoV2.colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
+                )
+            }
             data.lists.forEachIndexed { i, list ->
                 MenuRow(
                     null,
@@ -508,13 +524,18 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                     false,
                     data.target == LibraryTarget.Label(list.key),
                     dot = list.color,
+                    mark = if (data.labelsV2) ({ LabelMark(list.color, list.icon, iconSize = EchoTokens.Icon.lg) }) else null,
                     content = true,
                     menu = {
                         ItemMenu(
                             stringResource(R.string.v2_lf_item_options, list.name),
                             buildList {
-                                add(line(stringResource(R.string.v2_lf_rename)) { actions.onRenameLabel(list) })
-                                add(line(stringResource(R.string.v2_lists_recolour)) { actions.onRecolourLabel(list) })
+                                if (data.labelsV2) {
+                                    add(line(stringResource(R.string.v2_lb_edit_ask)) { actions.onEditLabel(list) })
+                                } else {
+                                    add(line(stringResource(R.string.v2_lf_rename)) { actions.onRenameLabel(list) })
+                                    add(line(stringResource(R.string.v2_lists_recolour)) { actions.onRecolourLabel(list) })
+                                }
                                 if (i > 0) add(line(PhoneAction.MoveUp) { actions.onMoveLabel(list, -1) })
                                 val down = line(PhoneAction.MoveDown) { actions.onMoveLabel(list, 1) }
                                 if (i < data.lists.lastIndex) add(down)
@@ -525,6 +546,9 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                 ) { actions.onChoose(LibraryTarget.Label(list.key)) }
             }
             MenuRow(PhoneAction.NewLabel, null, false, false, onClick = actions.onNewLabel)
+            if (data.labelsV2 && LabelLook.missingDefaults(data.lists).isNotEmpty() && data.lists.size < LabelLook.MAX_LABELS) {
+                MenuRow(EchoIcons.Label, stringResource(R.string.v2_lb_suggested), null, false, false, onClick = actions.onAddSuggested)
+            }
             HorizontalDivider(thickness = EchoTokens.Border.hairline, color = EchoV2.colors.borderDefault)
             MenuRow(PhoneAction.Trash, null, false, false, onClick = actions.onTrash)
         }
@@ -579,6 +603,7 @@ private fun MenuRow(
     expandable: Boolean? = null,
     menu: (@Composable () -> Unit)? = null,
     action: PhoneAction? = null,
+    mark: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val c = EchoV2.colors
@@ -609,6 +634,8 @@ private fun MenuRow(
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
         ) {
             when {
+                mark != null -> Box(Modifier.size(EchoTokens.Icon.lg), contentAlignment = Alignment.Center) { mark() }
+
                 dot != null || (icon == null && !indent) -> Box(Modifier.size(EchoTokens.Icon.lg), contentAlignment = Alignment.Center) {
                     EchoLabelDot(dot)
                 }

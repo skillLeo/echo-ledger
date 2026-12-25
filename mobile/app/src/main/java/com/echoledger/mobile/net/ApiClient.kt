@@ -1019,20 +1019,30 @@ class ApiClient(
     suspend fun lists(): List<com.echoledger.mobile.data.ListDto> =
         call(request("lists").get().build(), com.echoledger.mobile.data.ListsResponse.serializer())!!.data
 
-    /** `POST /api/lists`: an empty list at the end of the row, in [color] (`#rrggbb`). */
-    suspend fun createList(name: String, color: String?): com.echoledger.mobile.data.ListDto {
+    /** `POST /api/lists`: an empty list at the end of the row, in [color] (`#rrggbb`), with [icon] (2.0.0-ce) when given. */
+    suspend fun createList(name: String, color: String?, icon: String? = null): com.echoledger.mobile.data.ListDto {
         val body = buildJsonObject {
             put("name", name)
             color?.let { put("color", it) }
+            icon?.let { put("icon", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("lists").post(body).build(), com.echoledger.mobile.data.ListResponse.serializer())!!.data
     }
 
-    /** `PATCH /api/lists/{key}`: a new name (on every recording of the person at once) and/or colour. */
-    suspend fun updateList(key: String, name: String? = null, color: String? = null): com.echoledger.mobile.data.ListDto {
+    /**
+     * `PATCH /api/lists/{key}`: a new name (on every recording of the person at once), colour and/or icon (2.0.0-ce; a
+     * [com.echoledger.mobile.data.ListIcon] of null takes it off).
+     */
+    suspend fun updateList(
+        key: String,
+        name: String? = null,
+        color: String? = null,
+        icon: com.echoledger.mobile.data.ListIcon? = null
+    ): com.echoledger.mobile.data.ListDto {
         val body = buildJsonObject {
             name?.let { put("name", it) }
             color?.let { put("color", it) }
+            icon?.let { put("icon", it.name?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull) }
         }.toString().toRequestBody(jsonType)
         return call(request(listPath(key)).patch(body).build(), com.echoledger.mobile.data.ListResponse.serializer())!!.data
     }
@@ -1040,6 +1050,18 @@ class ApiClient(
     /** `DELETE /api/lists/{key}`: the label comes off every recording and the list goes; the recordings stay. */
     suspend fun deleteList(key: String): com.echoledger.mobile.data.ListDeletedAnswer =
         call(request(listPath(key)).delete().build(), com.echoledger.mobile.data.ListDeletedAnswer.serializer())!!
+
+    /** `POST /api/lists/defaults` (2.0.0-ce, labels_v2): adds the default labels the person lacks. */
+    suspend fun addDefaultLists(): com.echoledger.mobile.data.ListDefaultsAnswer {
+        val body = "{}".toRequestBody(jsonType)
+        return call(request("lists/defaults").post(body).build(), com.echoledger.mobile.data.ListDefaultsAnswer.serializer())!!
+    }
+
+    /** `POST /api/lists/{key}/restore` (2.0.0-ce): Undo after Delete, within its minute, from any device. */
+    suspend fun restoreList(key: String): com.echoledger.mobile.data.ListRestoredAnswer {
+        val body = "{}".toRequestBody(jsonType)
+        return call(request(listPath(key) + "/restore").post(body).build(), com.echoledger.mobile.data.ListRestoredAnswer.serializer())!!
+    }
 
     /** `PUT /api/lists/order`: every list's key once, in the new order. */
     suspend fun orderLists(keys: List<String>): List<com.echoledger.mobile.data.ListDto> {
@@ -1158,10 +1180,14 @@ class ApiClient(
     // ---- Projects, filing rules and sharing (since v1.5) ----------------------------------------------------------
 
     /** `POST /api/clients` with a parent: a new project, inside [parentId] when given. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto {
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto {
         val body = buildJsonObject {
             put("name", name)
             parentId?.let { put("parent_id", it) }
+            // The redesigned New project (2.0.0-cd): its icon, colour and line, each only when chosen.
+            look?.icon?.let { put("icon", it) }
+            look?.colorToken?.let { put("color_token", it) }
+            look?.description?.trim()?.takeIf { it.isNotEmpty() }?.let { put("description", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients").post(body).build(), ClientResponse.serializer())!!.data
     }
@@ -1178,6 +1204,17 @@ class ApiClient(
             name?.let { put("name", it) }
             pinned?.let { put("pinned", it) }
             if (toTop) put("parent_id", kotlinx.serialization.json.JsonNull) else parentId?.let { put("parent_id", it) }
+        }.toString().toRequestBody(jsonType)
+        return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PATCH /api/clients/{id}` (since 2.0.0-cd): a project's icon, colour and one-line description. */
+    suspend fun setProjectLook(id: String, edit: com.echoledger.mobile.data.ProjectLookEdit): ClientDto {
+        val body = buildJsonObject {
+            put("icon", edit.icon?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            put("color_token", edit.colorToken?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            val description = edit.description?.trim()?.takeIf { it.isNotEmpty() }
+            put("description", description?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
         }.toString().toRequestBody(jsonType)
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
     }

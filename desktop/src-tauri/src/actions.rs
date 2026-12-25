@@ -349,7 +349,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
     let missing = checked_permissions(&state, RecordingMode::Call)?;
-    let client_id = state.settings().client_id.clone();
+    let client_id = recording_project(&state);
     // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
     // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
     let note = if switch { stop_note_for_call(app).await } else { None };
@@ -611,7 +611,7 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     }
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
-    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, state.settings().client_id.clone())?;
+    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state))?;
     // A recording's start ends a practice (as a call's does).
     crate::assist::live::end_practice(app);
     bind_recording(&state, &info.client_ref);
@@ -634,6 +634,30 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
 /// or call on screen is recorded with call capture (both sides), anything else is the people in the room through the
 /// microphone, several speakers (REC-02: a recording, not a voice note). It counts as started by hand: it is never
 /// skipped as a short automatic call, and pressing again stops it.
+/// The project a recording that starts now goes into: Record here's, once, else the default one (Settings).
+pub(crate) fn recording_project(state: &crate::AppState) -> Option<String> {
+    take_once_or(&state.record_into, || state.settings().client_id.clone())
+}
+
+/// What `once` holds, taken (so it is used once), else `default`.
+fn take_once_or(once: &std::sync::Mutex<Option<String>>, default: impl FnOnce() -> Option<String>) -> Option<String> {
+    once.lock().unwrap_or_else(|p| p.into_inner()).take().or_else(default)
+}
+
+/// Record here (a project's page, projects_v2): Record now's recording (the meeting's call, or in the room), filed into
+/// `client_id` from its start. Nothing while a recording runs (Record now would stop it); what was not used is
+/// forgotten, so a later recording goes into the default project again.
+pub async fn record_into(app: &AppHandle, client_id: String) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if state.capture.is_recording() {
+        return Err(AppError::msg("A recording is already running."));
+    }
+    *state.record_into.lock().unwrap_or_else(|p| p.into_inner()) = Some(client_id);
+    let started = record_now(app).await;
+    state.record_into.lock().unwrap_or_else(|p| p.into_inner()).take();
+    started
+}
+
 pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
@@ -5147,5 +5171,50 @@ mod upload_round_tests {
         assert!(at(reached, "if now.number != asked.number {") < at(reached, "crate::owner::hold_discard(&state.data_dir, &owner, &session)"));
         // A stored copy keeps the owner a hand-over stamped on it meanwhile.
         assert!(body(code, "fn store_item(").contains("if queue.replace(item) {"));
+    }
+}
+
+#[cfg(test)]
+mod record_here_tests {
+    use super::take_once_or;
+    use std::sync::Mutex;
+
+    fn code() -> &'static str {
+        include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+
+    fn body<'a>(code: &'a str, start: &str) -> &'a str {
+        let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn record_here_s_project_is_used_once_then_the_default_again() {
+        let once = Mutex::new(Some("acme".to_string()));
+        assert_eq!(take_once_or(&once, || Some("default".into())).as_deref(), Some("acme"));
+        assert_eq!(take_once_or(&once, || Some("default".into())).as_deref(), Some("default"), "the next recording goes to the default project");
+        assert_eq!(take_once_or(&once, || None), None);
+    }
+
+    #[test]
+    fn both_ways_a_recording_starts_take_record_here_s_project() {
+        // A call (a meeting's app) and a recording in the room both start through Record now; each files the recording
+        // into Record here's project when there is one, else the default one.
+        let code = code();
+        let call = body(code, "pub async fn start_call_recording_with(");
+        assert!(call.contains("let client_id = recording_project(&state);"), "{call}");
+        let room = body(code, "fn start_microphone_or_sound(");
+        assert!(room.contains("source_app, recording_project(&state))?;"), "{room}");
+        assert!(!call.contains("settings().client_id") && !room.contains("settings().client_id"));
+    }
+
+    #[test]
+    fn record_here_never_stops_a_recording_and_forgets_its_project_after_the_start() {
+        let into = body(code(), "pub async fn record_into(");
+        let refuse = into.find("if state.capture.is_recording()").expect("refused while recording");
+        let set = into.find("= Some(client_id);").expect("the project for the next start");
+        let start = into.find("let started = record_now(app).await;").expect("Record now's start");
+        let forget = into.rfind(".take();").expect("forgotten after");
+        assert!(refuse < set && set < start && start < forget, "{into}");
     }
 }

@@ -215,6 +215,9 @@ pub struct AppState {
     pub updates: updates::Updates,
     /// What the system does not let the running recording use, and what it holds without it (Phase 1B).
     pub recording_missing: Mutex<Vec<permissions::Missing>>,
+    /// Record here (a project's page, projects_v2): the project the next recording to start goes into, in place of the
+    /// default one, once; [`actions::recording_project`] takes it.
+    pub record_into: Mutex<Option<String>>,
     /// Which permissions were granted last time, and what the person has not been told is gone yet (Phase 1B).
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
@@ -329,6 +332,7 @@ impl AppState {
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
+            record_into: Mutex::new(None),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
             system_playing: std::sync::atomic::AtomicBool::new(false),
@@ -1000,6 +1004,8 @@ pub fn run() {
             commands::toggle_voice_note,
             commands::toggle_mic_note,
             commands::record_now,
+            commands::record_into,
+            commands::client_archive,
             commands::notification_test,
             commands::notification_send,
             commands::notify_when_ready,
@@ -1187,6 +1193,8 @@ pub fn run() {
             commands::list_create,
             commands::list_update,
             commands::list_delete,
+            commands::list_restore,
+            commands::lists_defaults,
             commands::lists_order,
             commands::views_get,
             commands::view_create,
