@@ -14,7 +14,7 @@ import { confirmAction } from "../../lib/confirm";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { t } from "../../i18n";
 
-type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
+type Run = <T>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined)) => Promise<T | undefined>;
 type Patch = (p: SettingsPatch) => Promise<boolean>;
 
 /** "Signed in · Pixel 9" style line for one audit entry. */
@@ -88,6 +88,7 @@ export function LockPage({ settings, patch, run, platform }: { settings: Setting
 export const NOTIFICATION_CATEGORIES = NOTIFICATION_KINDS as readonly (readonly [NotificationCategory, string, string])[];
 
 export const NOT_SHOWN = "The system didn't show it. Allow notifications for EchoLedger in your computer's settings.";
+export const SHOWN_AFTER_SHARE = "You're sharing your whole screen. The test notification shows when the share ends.";
 const isOn = (map: Partial<Record<NotificationCategory, boolean>> | undefined, c: NotificationCategory) => map?.[c] !== false;
 
 /** The value Settings shows for Notifications: "On", "Off" or "Quiet 10 PM–7 AM". */
@@ -104,9 +105,10 @@ export function NotificationsPage({ settings, patch, run }: { settings: Settings
   const soundsOn = NOTIFICATION_CATEGORIES.some(([c]) => isOn(settings.notificationSounds, c));
   const test = () => {
     const send = () => api.notificationTest("other").then((shown) => {
-      if (!shown) throw NOT_SHOWN;
+      if (shown === "refused") throw NOT_SHOWN;
+      return shown;
     });
-    void (run ? run(send, "Test notification sent") : send().catch(() => undefined));
+    void (run ? run(send, (shown) => (shown === "after_share" ? SHOWN_AFTER_SHARE : "Test notification sent")) : send().catch(() => undefined));
   };
   return (
     <>

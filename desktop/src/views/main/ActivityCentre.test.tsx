@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { activitySubtitle, ActivityView } from "./ActivityCentre";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
-import { NOTIFICATION_CATEGORIES, NOT_SHOWN, NotificationsPage as NotificationsCard, notificationsValue } from "./SecuritySettings";
+import { NOTIFICATION_CATEGORIES, NOT_SHOWN, NotificationsPage as NotificationsCard, notificationsValue, SHOWN_AFTER_SHARE } from "./SecuritySettings";
 import MainApp from "./MainApp";
 import { callsOf, emitEvent, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makePendingItem, makeSettings, makeSkippedItem, makeStatus, anyTarget } from "../../test/fixtures";
@@ -375,13 +375,17 @@ describe("notification settings", () => {
     expect(screen.getByRole("switch", { name: "Recording" })).toBeDisabled();
   });
 
-  it("sends one test notification and says when the system wouldn't show it", async () => {
-    respondWith("notification_test", () => false);
+  it.each([
+    ["sent", "Test notification sent"],
+    ["after_share", SHOWN_AFTER_SHARE],
+    ["refused", NOT_SHOWN],
+  ])("sends one test notification and says what became of it: %s", async (became, words) => {
+    respondWith("notification_test", () => became);
     const said: string[] = [];
-    const run = vi.fn(async <T,>(fn: () => Promise<T>, ok?: string) => {
+    const run = vi.fn(async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined)) => {
       try {
         const r = await fn();
-        if (ok) said.push(ok);
+        said.push(String(typeof ok === "function" ? ok(r) : ok));
         return r;
       } catch (e) {
         said.push(String(e));
@@ -391,7 +395,7 @@ describe("notification settings", () => {
     render(<NotificationsCard settings={makeSettings()} patch={vi.fn(async () => true)} run={run as never} />);
     fireEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
     await waitFor(() => expect(said).toHaveLength(1));
-    expect(said).toEqual([NOT_SHOWN]);
+    expect(said).toEqual([words]);
   });
 });
 

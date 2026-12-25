@@ -8,7 +8,7 @@ const SECOND_MS: u64 = 1000;
 const MOST: usize = 10;
 /// So many go one directly behind the other. What is left of the second is shared out evenly, so nothing ever stands still
 /// for long.
-const AT_ONCE: usize = 5;
+const AT_ONCE: usize = 6;
 
 #[derive(Default)]
 pub struct Pace {
@@ -27,10 +27,10 @@ impl Pace {
     /// The next message may go from here on.
     pub fn next_at(&self) -> u64 {
         let (Some(first), Some(last)) = (self.sent.front(), self.sent.back()) else { return 0 };
-        let left = MOST - self.sent.len().min(MOST);
-        if left >= MOST - AT_ONCE {
+        if self.sent.len() < AT_ONCE {
             return *last;
         }
+        let left = MOST - self.sent.len().min(MOST);
         last + (first + SECOND_MS - last).div_ceil(left as u64 + 1)
     }
 }
@@ -61,6 +61,12 @@ mod tests {
         // Five that come almost together, and then nobody speaks for a moment.
         let bursts = (0..50).flat_map(|n| (0..5).map(move |k| 1 + n * 1100 + k * 30));
         assert!(sent(bursts).iter().all(|(at, goes)| at == goes));
+    }
+
+    #[test]
+    fn six_go_one_behind_the_other_and_the_seventh_waits() {
+        let all = sent(1..=7);
+        assert!(all[..6].iter().all(|(at, goes)| at == goes) && all[6].1 > all[6].0, "{all:?}");
     }
 
     #[test]

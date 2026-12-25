@@ -37,7 +37,6 @@
     <string name="v2_acct_picture_removed">Picture removed</string>
     <string name="v2_acct_picture_unreadable">This photo can\'t be opened. Try another one.</string>
     <string name="v2_acct_picture_too_small">This photo is too small. Choose one at least 128 pixels wide.</string>
-    <string name="v2_acct_no_camera">No camera app was found on this phone.</string>
     <string name="v2_acct_email_now">Your email: %1$s</string>
     <string name="v2_acct_email_new">New email</string>
     <string name="v2_acct_email_help">We send a code to the new address. Your current address gets a notice too.</string>

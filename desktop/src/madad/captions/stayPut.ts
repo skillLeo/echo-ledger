@@ -460,8 +460,9 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   }
 
   return {
-    /** The box that scrolls and the part of it that holds the lines. Call the answer when they leave. */
-    attach(theBox: HTMLElement, thePage: HTMLElement): () => void {
+    /** The box that scrolls, the part of it that holds the lines, and the faces of the letters, each when it is there. Call the
+     *  answer when they leave. */
+    attach(theBox: HTMLElement, thePage: HTMLElement, faces: readonly Promise<unknown>[]): () => void {
       [box, page] = [theBox, thePage];
       let [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
       const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
@@ -476,7 +477,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       watch?.observe(theBox);
       const gone = new AbortController();
       const { signal } = gone;
-      document.fonts?.addEventListener("loadingdone", resized, { signal });
+      for (const face of faces) void face.then(resized);
       theBox.addEventListener("wheel", ({ deltaY }) => deltaY < 0 && touched(), { signal, passive: true });
       for (const type of ["touchstart", "touchmove", "touchend"] as const) theBox.addEventListener(type, touched, { signal, passive: true });
       theBox.addEventListener("pointerdown", () => void (isHeld = true), { signal });

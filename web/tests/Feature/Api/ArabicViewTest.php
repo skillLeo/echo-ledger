@@ -295,7 +295,7 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
     $html = $pack->streamedContent() ?: (string) $pack->getContent();
     expect(in_array('arabic', MeetingPack::VIEWS, true))->toBeTrue()
         ->and($html)->toContain('@font-face{font-family:"Noto Naskh Arabic";src:url(data:font/woff2;base64,')
-        ->not->toContain('@font-face{font-family:"Noto Nastaliq Urdu"');
+        ->not->toContain('@font-face{font-family:"EL Nastaliq"');
 
     $player = TranscriptPlayerEntry::payload($session);
     expect($player['views']['available'])->toBe(['urdu', 'arabic'])->and($player['views']['arabic'][0])->toStartWith('سأرسل الفاتورة غدا');

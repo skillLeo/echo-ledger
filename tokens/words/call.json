@@ -2885,6 +2885,24 @@
       "ar": "اضغط مرة أخرى للإنهاء",
       "ur": "ختم کرنے کے لیے دوبارہ دبائیں",
       "note": "After the first tap on Stop. en is the app's words"
+    },
+    "strip.noFile": {
+      "en": "No file is open. Nothing is compared with earlier calls.",
+      "ar": "لا يوجد ملف مفتوح. لا تتم المقارنة بالمكالمات السابقة.",
+      "ur": "کوئی فائل نہیں کھلی۔ پچھلی کالوں سے موازنہ نہیں ہو رہا۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while our user has picked nobody"
+    },
+    "strip.fileNotRead": {
+      "en": "The file is not read yet. Prices and dates are not compared with it.",
+      "ar": "لم تتم قراءة الملف بعد. لا تتم مقارنة الأسعار والمواعيد به.",
+      "ur": "فائل ابھی نہیں پڑھی گئی۔ قیمتوں اور تاریخوں کا اس سے موازنہ نہیں ہو رہا۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" until the checks have the file"
+    },
+    "strip.notAll": {
+      "en": "Not everything is checked right now.",
+      "ar": "لا يتم التحقق من كل شيء الآن.",
+      "ur": "ابھی ہر بات کی جانچ نہیں ہو رہی۔",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while no model looks at the lines (looks off)"
     }
   }
 }

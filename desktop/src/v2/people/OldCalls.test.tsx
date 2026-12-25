@@ -209,7 +209,7 @@ describe("while they are read", () => {
 
   it("says in plain words which were not read, also when all others are", async () => {
     await teach({ look: async () => ({ ...NONE, done: 9, failed: [{ why: "refused", calls: 2 }, { why: "try_again", calls: 1 }] }) });
-    expect(plain(box().textContent)).toBe("9 earlier calls are read2 calls could not be read: the AI did not accept their words.1 call could not be read. You can try it again.");
+    expect(plain(box().textContent)).toBe("9 earlier calls are read2 calls could not be read: their words were not accepted.1 call could not be read. You can try it again.");
   });
 });
 
