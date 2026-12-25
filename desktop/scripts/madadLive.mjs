@@ -387,6 +387,7 @@ async function around(browser, engine) {
     ["pick", null, "", pick, ".mdp-person"],
     ["picklive", 60_000, "", pick, ".mdp-person"],
     ["pickfailed", null, "offline", pick, ".mdp-pick-failed"],
+    ["two", null, "picked,two", async () => {}, ".mdp-which-one"],
     ["picked", null, "picked", async () => {}, ".mdp-there, .mdp-ask, .mdp-known"],
     ["reading", end, "reading,shared", async () => {}, ".mdp-keep"],
     ["read", end, "read", async () => {}, ".mdp-steps, .mdp-step"],
