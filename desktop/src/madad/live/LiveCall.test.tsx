@@ -224,11 +224,11 @@ describe("a call that is not complete yet", () => {
 });
 
 describe("what never gets out", () => {
-  it("a card with a rule of the person's own keeps the rule to itself until the window can prove that nobody else sees it", () => {
+  it("a card with a rule of the person's own comes whole, unlike on a web page: whether it may be seen is the strip's question", () => {
     const card = { id: "card-1", check: 6, level: "amber", title_key: "check.your_rule", vars: { rule: "RULE 40,000" }, proof: [{ kind: "rule", text: "RULE 40,000" }], why: { line_id: "me-1" }, since_ms: 0 } as unknown as CheckCard;
     render(page());
     give(says(1), { ...first, seq: 2, type: "check.card", data: { card } });
-    expect(JSON.stringify(live.call)).not.toContain("40,000");
+    expect(live.call.card).toEqual(card);
   });
 
   it("a mistake in the lines takes only the lines away, and nobody but the window's root hears of it", () => {
