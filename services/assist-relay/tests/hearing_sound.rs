@@ -1090,6 +1090,28 @@ async fn a_side_that_sends_too_much_loses_its_checks_within_a_second_and_gets_th
     assert_eq!(app.next().await, heard_again("c_1", "them-2"));
 }
 
+/// The app keeps its checks paused until it hears that they are on. Those that need no sound go on without it.
+#[tokio::test(start_paused = true)]
+async fn a_pause_ends_also_when_the_ticket_has_lost_the_sound_meanwhile() {
+    let second: usize = pieces(Side::Them, 0, 1_000)
+        .map(|piece| piece.len() - 10)
+        .sum();
+    let relay = relay_with(How::Answers, |calls| calls.call_bytes = second * 5 / 2);
+    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    app.sounds(Side::Them, 0, 3_000).await;
+    assert_eq!(app.next().await, paused("c_1", "call_full"));
+
+    let less = signed(&number(2, with_rights(Some(&["checks"]))));
+    app.say("ticket", json!({"token": less})).await;
+    assert_eq!(
+        app.stay(SECOND * 12).await,
+        [
+            json!({"type": "ticket", "call": "c_1", "rights": ["checks"], "sound": false}),
+            json!({"type": "checks", "call": "c_1", "state": "on", "code": "resumed", "message": "The checks are on again."}),
+        ]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_call_holds_no_more_than_its_share_and_all_calls_no_more_than_the_ceiling() {
     let second: usize = pieces(Side::Them, 0, 1_000)
