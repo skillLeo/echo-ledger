@@ -120,13 +120,13 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
 
   // The picture is drawn once for each deal, before anybody presses, and the one that is shown is the one that goes.
   const toDraw = useMemo(() => (deal ? cardOf(deal, mine, theirs) : undefined), [says, at, mine, theirs, Boolean(deal)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drawn = useRef<Promise<Blob | null>>(Promise.resolve(null));
+  const drawn = useRef<{ card: unknown; picture: Promise<Blob | null> }>({ card: undefined, picture: Promise.resolve(null) });
   const [picture, setPicture] = useState<{ card: unknown; blob: Blob | null }>();
   useEffect(() => {
     if (!toDraw) return;
     let gone = false;
-    drawn.current = drawCard(toDraw).catch(() => null);
-    void drawn.current.then((blob) => { if (!gone) setPicture({ card: toDraw, blob }); });
+    drawn.current = { card: toDraw, picture: drawCard(toDraw).catch(() => null) };
+    void drawn.current.picture.then((blob) => { if (!gone) setPicture({ card: toDraw, blob }); });
     return () => { gone = true; };
   }, [toDraw]);
 
@@ -137,7 +137,10 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
   const now = useRef(of);
   now.current = of;
   const tell = useCallback((next: Omit<typeof did, "of">) => { if (now.current === of) setDid({ of, ...next }); }, [of]);
-  const kept = useRef<{ agreement: string; url: string; at: number } | null>(null);
+  const kept = useRef<{ agreement: string; version: number; url: string; at: number } | null>(null);
+  /** The deal on the screen. What was pressed for another one goes nowhere. */
+  const deals = useRef("");
+  deals.current = wants ? `${of} ${at} ${says}` : "";
   const went = mineNow.went ?? null;
   useEffect(() => {
     if (!went || went.kind === "failed") return;
@@ -147,18 +150,22 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
 
   const ready = isThis(card) && toDraw !== undefined;
   const send = useCallback(async () => {
-    if (!deal || !card) return;
-    const { agreement, page } = card;
+    if (!deal || !card || !toDraw) return;
+    const { agreement, version, page } = card;
+    // Taken before anything is waited for: the picture, the words and the link are of one deal.
+    const pressed = deals.current;
+    const picture = drawn.current.card === toDraw ? drawn.current.picture : drawCard(toDraw).catch(() => null);
     // Somebody has an address from before.
     const others = page.state === "open" && !mineNow.nobody;
     tell({ busy: true, nobody: mineNow.nobody });
     try {
       const last = kept.current;
-      const url = last && last.agreement === agreement && page.state === "open" && Date.now() - last.at < KEPT_MS ? last.url : await api.madadCardLink(agreement, uuidV4());
-      kept.current = { agreement, url, at: Date.now() };
-      const hand = await makeHandover(deal, { mine, theirs, name: name && [...name].slice(0, NAME_ROOM).join(""), link: url }, () => drawn.current);
-      if (!hand) throw new Error("no card");
-      const went = await api.madadCardShare({ picture: hand.picture && (await base64(hand.picture)), day: deal.agreed_at?.slice(0, 10) ?? null, text: hand.text });
+      const url = last && last.agreement === agreement && last.version === version && page.state === "open" && Date.now() - last.at < KEPT_MS ? last.url : await api.madadCardLink(agreement, uuidV4());
+      kept.current = { agreement, version, url, at: Date.now() };
+      const hand = await makeHandover(deal, { mine, theirs, name: name && [...name].slice(0, NAME_ROOM).join(""), link: url }, () => picture);
+      const png = hand?.picture ? await base64(hand.picture) : null;
+      if (!hand || deals.current !== pressed) throw new Error("no card of this deal");
+      const went = await api.madadCardShare({ picture: png, day: deal.agreed_at?.slice(0, 10) ?? null, text: hand.text });
       const cancelled = went.kind === "cancelled";
       if (!cancelled) kept.current = null;
       tell({ went: cancelled ? null : went, nobody: cancelled && !others });
@@ -166,7 +173,7 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
       tell({ went: { kind: "failed" }, nobody: !others });
     }
     look.current();
-  }, [tell, deal, card, mine, theirs, name, mineNow.nobody]);
+  }, [tell, deal, card, toDraw, mine, theirs, name, mineNow.nobody]);
 
   const takeBack = useCallback(async () => {
     if (!card) return;

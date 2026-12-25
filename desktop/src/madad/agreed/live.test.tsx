@@ -54,7 +54,8 @@ const URL_OF_CARD = "https://agreed.example/a/7F3K";
 
 /** The panel as the window has it: the tab, what stands in the place of an opened proof, and the bottom bar's button. */
 function start(given: Partial<SidePanelOf> & { lang?: WindowLang } = {}) {
-  let paint = () => {};
+  let paint: (now: number) => void = () => {};
+  let shown_ms = 0;
   let [call, seq] = ["c_1", 0];
   const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
   const send = vi.fn((_command: string, _data: object) => "k-1");
@@ -75,13 +76,17 @@ function start(given: Partial<SidePanelOf> & { lang?: WindowLang } = {}) {
   const say = (type: CallEvent["type"], data: unknown) => act(() => {
     seq += 1;
     store.push({ v: 1, seq, type, call, at_ms: seq * 1000, data } as CallEvent);
-    paint();
+    paint((shown_ms += 1000));
   });
   return { send, say, show: (props: Partial<SidePanelOf>) => view.rerender(page(props)), next: (id: string) => { [call, seq] = [id, 0]; }, unmount: view.unmount };
 }
 const state = (more: Partial<CallState> = {}): CallState => ({ ...callState, sides: { me: { lang: "ur" }, them: { lang: "en" } }, file_id: FILE, ...more });
 const tab = () => within(screen.getByTestId("tab"));
 const over = () => within(screen.getByTestId("over"));
+/** Numbers stand in a part of their own, so whole sentences are read from the page and not from one element. */
+const reads = (id: "tab" | "over") => plain(screen.getByTestId(id).textContent);
+/** Why it is not agreed, as one sees it; a screen reader hears it from a line of its own. */
+const why = (id: "tab" | "over") => plain(screen.getByTestId(id).querySelector(".mdg-why")?.textContent) ?? "";
 const stands = () => screen.getByTestId("over").dataset.id;
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const button = () => tab().getByRole("button", { name: "Send on WhatsApp" });
@@ -91,10 +96,10 @@ const reason = (of: HTMLElement) => document.getElementById(of.getAttribute("ari
 describe("the read back in the real call", () => {
   it("starts with a press, opens its page over everything, and sends one command for each step", () => {
     const { send, say } = start();
-    expect(screen.getByRole("button", { name: "Read back" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Read back" }).hasAttribute("disabled")).toBe(true);
     say("call.state", state());
     say("agreed.changed", deals.draft);
-    expect(tab().getByText("4,000 SAR")).toBeTruthy();
+    expect(reads("tab")).toContain("4,000 SAR");
     expect(stands()).toBe("");
     press("Read back");
     expect(send.mock.calls).toEqual([["agreed.read_back", {}]]);
@@ -109,7 +114,7 @@ describe("the read back in the real call", () => {
     expect(send.mock.calls.slice(1)).toEqual([["agreed.i_said_it", {}]]);
     say("agreed.changed", deals.agreed);
     // What came of it stays until our user closes it.
-    expect(plain(over().getByText(/Both sides said yes/).textContent)).toBe("Both sides said yes at 11:11 AM.");
+    expect(reads("over")).toMatch(/Both sides said yes at 11:11 AM\.(?! Saved)/);
     fireEvent.click(over().getByRole("button", { name: "Close this page" }));
     expect(stands()).toBe("");
     expect(tab().getAllByText("Agreed").length).toBeGreaterThan(0);
@@ -152,7 +157,7 @@ describe("the read back in the real call", () => {
     expect(stands()).toBe("deal");
     say("agreed.changed", deals.draft);
     expect(stands()).toBe("");
-    expect(tab().queryByText(/not a clear yes/)).toBeNull();
+    expect(why("tab")).toBe("");
   });
 
   it("says why there was no yes, from what they said after our user, and the page stays for it", () => {
@@ -162,19 +167,19 @@ describe("the read back in the real call", () => {
     say("line.settled", line("them-1", 1000, [yesno("no")]));
     say("agreed.changed", deals.waiting);
     say("agreed.changed", deals.draft);
-    expect(tab().queryByText(/said no|not a clear yes/)).toBeNull();
+    expect(why("tab")).toBe("");
 
     say("agreed.changed", deals.waiting);
     say("line.settled", line("them-2", 5000, [yesno("no")]));
     say("agreed.changed", deals.draft);
     expect(stands()).toBe("deal");
-    expect(over().getByText(/said no\./)).toBeTruthy();
+    expect(why("over")).toMatch(/said no\./);
     // The reason stands until the next one starts.
     say("agreed.changed", { ...deals.draft, items: [item(4000, "proposed"), { ...item(1, "proposed"), id: "ag-2" }] });
-    expect(over().getByText(/said no\./)).toBeTruthy();
+    expect(why("over")).toMatch(/said no\./);
     say("agreed.changed", deals.reading);
     say("agreed.changed", deals.draft);
-    expect(tab().queryByText(/said no\./)).toBeNull();
+    expect(why("tab")).toBe("");
   });
 
   it("says that something changed when a deal has gone, and not for a new offer beside it", () => {
@@ -183,10 +188,10 @@ describe("the read back in the real call", () => {
     say("agreed.changed", deals.agreed);
     const offer = item(3000, "proposed", "them").offer;
     say("agreed.changed", { ...deals.draft, items: [{ ...item(4000, "deal"), offer }] });
-    expect(tab().queryByText(/has changed/)).toBeNull();
+    expect(why("tab")).toBe("");
     say("agreed.changed", deals.agreed);
     say("agreed.changed", deals.draft);
-    expect(tab().getByText(/What was heard has changed/)).toBeTruthy();
+    expect(why("tab")).toMatch(/What was heard has changed/);
   });
 
   it("goes before an opened proof, which comes back when it closes; a proof opened later goes before it", () => {
@@ -232,7 +237,7 @@ describe("the read back in the real call", () => {
     expect(send.mock.calls).toEqual([["agreed.remove", { item_id: "ag-1" }]]);
     show({ live: false });
     expect(tab().queryByRole("button", { name: /^Take out/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Read back" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Read back" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("shows nothing of another person's deal, and nothing of this one in the next call", () => {
@@ -267,11 +272,11 @@ describe("the card for the client", () => {
     expect(reason(button())).toBe("You can send it as soon as it is saved.");
     fireEvent.click(button());
     expect(callsOf("madad_card_link")).toEqual([]);
-    expect(plain(tab().getByText(/Both sides said yes/).textContent)).not.toContain("Saved");
+    expect(reads("tab")).not.toContain("Saved in the file");
     respond("madad_card", saved());
     await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_EVERY_MS); });
     expect(reason(button())).toBeNull();
-    expect(plain(tab().getByText(/Both sides said yes/).textContent)).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
+    expect(reads("tab")).toContain("Both sides said yes at 11:11 AM. Saved in the file of James.");
     // Now it is only looked at for the client's answer.
     const looks = callsOf("madad_card").length;
     await act(async () => { await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS - 1); });
@@ -315,7 +320,7 @@ describe("the card for the client", () => {
     const [{ picture, day, text }] = callsOf("madad_card_share") as { picture: string; day: string; text: string }[];
     expect(atob(picture)).toBe("a picture");
     expect([day, text]).toEqual(["2026-12-25", `Hi James. This is what we agreed on Friday 25 December. Please open it and tap “Yes, this is right”.\n${URL_OF_CARD}`]);
-    await waitFor(() => expect(plain(tab().getByText(/WhatsApp is open with the text/).textContent)).toBe("WhatsApp is open with the text. Press ⌘V there to add the picture, then send it."));
+    await waitFor(() => expect(reads("tab")).toContain("WhatsApp is open with the text. Press ⌘V there to add the picture, then send it."));
     // Our user still has to press send there.
     expect(tab().queryByText(/The card is sent/)).toBeNull();
   });
@@ -372,13 +377,13 @@ describe("the card for the client", () => {
     respond("madad_card", saved({}, { ...SENT, answers: [{ version: 1, answer: "different", words: "We said 40%.", at: "2026-12-25T13:20:00+00:00" }] }));
     respondWith("madad_card_take_back", () => { respond("madad_card", saved({}, { ...SENT, state: "taken_back" })); return undefined; });
     await agreed();
-    expect(tab().getByText("We said 40%.")).toBeTruthy();
+    expect(reads("tab")).toContain("We said 40%.");
     // Whoever has the link wrote it: nobody's name stands there.
     expect(tab().getByText("Written on the page by someone with the link")).toBeTruthy();
     await act(async () => { fireEvent.click(tab().getByRole("button", { name: "Take the link back" })); await flushAsync(); });
     expect(callsOf("madad_card_take_back")).toEqual([{ agreement: saved().agreement }]);
     expect(tab().getByText(/You took the link back/)).toBeTruthy();
-    expect(tab().queryByText("We said 40%.")).toBeNull();
+    expect(reads("tab")).not.toContain("We said 40%.");
   });
 
   it("keeps an answer that comes late away from the next call", async () => {
@@ -400,6 +405,36 @@ describe("the card for the client", () => {
     expect(tab().queryByText(/Pick the chat/)).toBeNull();
     expect(reason(button())).toBe("You can send it as soon as it is saved.");
     expect(callsOf("madad_card").slice(-1)[0]).toEqual({ call: "c_2" });
+  });
+
+  it.each(["another deal", "another call"])("sends nothing when %s is on the screen before the link is there", async (what) => {
+    respond("madad_card", saved());
+    let end = (_: unknown) => {};
+    respondWith("madad_card_link", () => new Promise((done) => { end = done; }));
+    respond("madad_card_share", { kind: "shared" });
+    const { say, next } = await agreed();
+    await act(async () => { fireEvent.click(button()); await flushAsync(); });
+    if (what === "another call") { next("c_2"); say("call.state", state()); }
+    say("agreed.changed", { ...deals.agreed, agreed_at: "2026-12-25T11:14:00+03:00", items: [item(9900, "deal")] });
+    await act(async () => { end(URL_OF_CARD); await flushAsync(); });
+    // The picture is read in between.
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(callsOf("madad_card_share")).toEqual([]);
+    expect(Boolean(tab().queryByText("That did not work. Please try again."))).toBe(what === "another deal");
+  });
+
+  it("makes a new link for a new version, also when the last one reached nobody", async () => {
+    respond("madad_card", saved());
+    respondWith("madad_card_link", () => { respond("madad_card", saved({}, SENT)); return URL_OF_CARD; });
+    respond("madad_card_share", { kind: "cancelled" });
+    vi.mocked(drawCard).mockResolvedValue(null);
+    const { say } = await agreed();
+    await act(async () => { fireEvent.click(button()); await flushAsync(); });
+    respond("madad_card", saved({ version: 2, agreed_at: "2026-12-25T08:14:00.000000Z" }, SENT));
+    say("agreed.changed", { ...deals.agreed, agreed_at: "2026-12-25T11:14:00+03:00", items: [item(4500, "deal")] });
+    await act(flushAsync);
+    await act(async () => { fireEvent.click(button()); await flushAsync(); });
+    expect(callsOf("madad_card_link")).toHaveLength(2);
   });
 
   it("asks nothing while nothing is agreed", async () => {
