@@ -17,6 +17,7 @@ import com.echoledger.mobile.recording.CallEar
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.Pcm
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.StoppedCall
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import java.io.File
@@ -313,7 +314,12 @@ class RecordingEarTest : AppTest() {
                     assertTrue("$name: only ${messages.size} messages arrived", messages.size > 100)
                     assertTrue("$name: ${way.breaks()} breaks", way.breaks() >= 1)
                     messages.forEach(traces::addMessage)
-                    if (name == "stopped by hand") helper.listener!!.onCallEnded()
+                    if (name == "stopped by hand") {
+                        // That call goes on, and the recorder leaves it alone until it has ended.
+                        helper.listener!!.onCallEnded()
+                        pumpUntil("the end to be heard") { true }
+                        Thread.sleep(StoppedCall.SAME_CALL_MS + 100)
+                    }
                 }
                 // What a late thread would still write.
                 Thread.sleep(1_000)
