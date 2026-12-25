@@ -163,11 +163,24 @@ object PeopleRules {
         return fold(query).split(SPACES).all { it in inside }
     }
 
-    /** As a search compares it: without capitals, accents, Arabic's marks and the commas inside numbers. */
-    private fun fold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKD).replace(MARKS, "").replace(THOUSANDS, "").lowercase().trim()
+    /** Two names that a person would read as one. */
+    fun same(one: String, other: String): Boolean = fold(one) == fold(other)
+
+    /**
+     * As a search compares it: without capitals, accents, Arabic's marks and the commas inside numbers, and with one form
+     * for the letters that Arabic and Urdu keyboards write differently (as the computer's list, FilePicker.tsx).
+     */
+    private fun fold(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKD)
+        .replace(MARKS, "")
+        .replace(THOUSANDS, "")
+        .map { FORMS[it] ?: it }
+        .joinToString("")
+        .lowercase()
+        .trim()
+
+    private val FORMS = mapOf('ٱ' to 'ا', 'ى' to 'ي', 'ی' to 'ي', 'ک' to 'ك', 'ة' to 'ه', 'ہ' to 'ه', 'ھ' to 'ه')
 
     private val SPACES = Regex("""\s+""")
-    private val MARKS = Regex("""\p{M}""")
+    private val MARKS = Regex("""[\p{M}\u0640]""")
     private val THOUSANDS = Regex("""(?<=\d),(?=\d{3})""")
 }

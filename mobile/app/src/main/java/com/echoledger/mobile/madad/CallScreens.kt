@@ -63,19 +63,30 @@ internal class CallAround(
     val elapsedMs: () -> Long?,
     /** Whether each voice was heard in the check before the call; null: not checked, so nothing is said about it. */
     val myVoice: Boolean? = null,
-    val theirVoice: Boolean? = null
+    val theirVoice: Boolean? = null,
+    /** The name of the file our user picked; null: nobody's, or this app doesn't know it. */
+    val person: String? = null
 )
 
 @Composable
-internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun CallScreen(
+    call: CallNow,
+    around: CallAround,
+    actions: CallActions,
+    modifier: Modifier = Modifier,
+    /** The question who the call is with, in place of the captions until it is answered or closed. */
+    picker: CallPicker? = null
+) {
     // "Agreed" stands nowhere, not on its small card either, while one side has said something else since.
     val now = if (call.card?.check == CHECK_BOTH_YES && call.agreed.state != "agreed") call.copy(card = null) else call
     val app = CallLook.colors.app
     val state = now.state
     Column(modifier.fillMaxSize().background(app.bgCanvas)) {
-        CallHead(state, around, actions)
+        CallHead(state, around, actions, back = picker?.close ?: actions.back)
         Notice(state)
-        if (state?.state == "before") {
+        if (picker != null) {
+            PickPage(picker, around.assistant, Modifier.weight(1f))
+        } else if (state?.state == "before") {
             Before(now, around, Modifier.weight(1f))
             OpenAndCall(state, actions)
         } else {
@@ -101,7 +112,7 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
 // The head and the bar
 
 @Composable
-private fun CallHead(state: CallState?, around: CallAround, actions: CallActions) {
+private fun CallHead(state: CallState?, around: CallAround, actions: CallActions, back: (() -> Unit)?) {
     val words = CallLook.words
     val app = CallLook.colors.app
     Row(
@@ -112,10 +123,9 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        actions.back?.let { SignButton(EchoIcons.Back, words.word("phone.back"), app.textPrimary, it) }
-        Column(Modifier.weight(1f)) {
-            val title = state?.sides?.them?.name ?: words.word("L.win")
-            Word(title, EchoTokens.Phone.callTitle, app.textPrimary, Modifier.semantics { heading() }, maxLines = 1)
+        back?.let { SignButton(EchoIcons.Back, words.word("phone.back"), app.textPrimary, it) }
+        Column(Modifier.weight(1f).asksWho(actions)) {
+            WithWhom(state, around, actions, EchoTokens.Phone.callTitle, nobody = "L.win")
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
                 val live = state?.state == "live"
                 Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
@@ -130,6 +140,28 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         actions.adjust?.let { SignButton(EchoIcons.Settings, words.word("L.adjust"), app.textSecondary, it) }
     }
     Edge()
+}
+
+/** A tap on the name asks who the call is with. */
+@Composable
+internal fun Modifier.asksWho(actions: CallActions): Modifier {
+    val ask = actions.person ?: return this
+    val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
+    val room = heightIn(min = EchoTokens.Layout.controlTouchMin).clip(shape)
+    return room.clickable(onClickLabel = CallLook.words.word("L.pickT"), role = Role.Button, onClick = ask)
+}
+
+/** Who the call is with: the picked file, else the name the call's app shows. The arrow: it can be chosen here. */
+@Composable
+internal fun WithWhom(state: CallState?, around: CallAround, actions: CallActions, style: TextStyle, nobody: String) = Row(
+    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    val app = CallLook.colors.app
+    val name = around.person?.let(::own) ?: state?.sides?.them?.name
+    val title = name ?: CallLook.words.word(if (actions.person != null) "L.noFile" else nobody)
+    Word(title, style, app.textPrimary, Modifier.weight(1f, fill = false).semantics { heading() }, maxLines = 1)
+    if (actions.person != null) Icon(EchoIcons.Expand, null, Modifier.size(EchoTokens.Icon.sm), tint = app.textSecondary)
 }
 
 /**

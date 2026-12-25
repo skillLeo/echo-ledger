@@ -4,6 +4,7 @@ import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
@@ -325,6 +326,69 @@ class CallRelayTest {
     }
 
     @Test
+    fun `when something else has to stand in the ticket the next one comes at once, over the open connection`() {
+        val call = call()
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        assertEquals(1, asked.get())
+        call.wantsAnother()
+        waitFor("the next ticket") { "ticket" in first.came }
+        assertEquals(listOf("t2"), talk.tickets.toList())
+        assertEquals(1, relay.connections.size)
+        Thread.sleep(200)
+        assertEquals("once", 2, asked.get())
+    }
+
+    @Test
+    fun `what is wanted while a ticket is on its way stands in the one after it`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call { n ->
+            if (n == 2) gate.await()
+            ticket(n)
+        }
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        call.wantsAnother()
+        waitFor("the second question") { asked.get() == 2 }
+        call.wantsAnother()
+        gate.complete(Unit)
+        waitFor("the third ticket") { first.came.count { it == "ticket" } == 2 }
+        assertEquals(listOf("t2", "t3"), talk.tickets.toList())
+        assertEquals(3, asked.get())
+    }
+
+    @Test
+    fun `what is wanted before the relay is there is not lost`() {
+        val gate = CompletableDeferred<Unit>()
+        val call = call { n ->
+            if (n == 1) gate.await()
+            ticket(n)
+        }
+        waitFor("the first question") { asked.get() == 1 }
+        call.wantsAnother()
+        gate.complete(Unit)
+        waitFor("the ticket after it") { talk.tickets.toList() == listOf("t2") }
+        assertEquals(1, relay.connections.size)
+    }
+
+    @Test
+    fun `a no to that leaves the ticket that is still good, and the checks go on`() {
+        val call = call { if (it == 2) TicketAnswer.Never else ticket(it) }
+        val first = connected(1)
+        waitFor("ready") { CallNews.Ready in news }
+        call.wantsAnother()
+        waitFor("the no") { asked.get() == 2 }
+        Thread.sleep(200)
+        assertEquals("nobody asks again and again", 2, asked.get())
+        assertEquals(null, ended())
+        call.speak(0, 1_000)
+        waitFor("its sound") { "them@900" in first.came }
+        // The next pick is a new question.
+        call.wantsAnother()
+        waitFor("the next ticket") { talk.tickets.toList() == listOf("t3") }
+    }
+
+    @Test
     fun `another network opens a new connection at once, also in a long pause between two tries`() {
         val call = call(quick.copy(backoffMs = listOf(600_000)))
         connected(1)
@@ -527,8 +591,8 @@ class CallRelayTest {
         var wanted = false
         var session: String? = null
         val fetched = CopyOnWriteArrayList<String>()
-        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) {
-            fetched += it
+        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) { id, _ ->
+            fetched += id
             CallTicketAnswer(relay.url, "t1", "2030-01-01T00:15:00+00:00") to 1_893_456_000_000
         }
         call { tickets.ask() }

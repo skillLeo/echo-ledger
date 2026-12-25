@@ -259,7 +259,9 @@ data class CallState(
     val sides: Sides,
     val pack: Pack? = null,
     val app: String? = null,
-    @SerialName("message_key") val messageKey: String? = null
+    @SerialName("message_key") val messageKey: String? = null,
+    /** Whose file our user picked for the call; null: nobody's. */
+    @SerialName("file_id") val fileId: String? = null
 ) {
     @Serializable
     data class Sides(val me: Side, val them: Side)

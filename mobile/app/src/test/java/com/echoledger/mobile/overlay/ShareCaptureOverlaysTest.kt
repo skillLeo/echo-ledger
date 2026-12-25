@@ -234,6 +234,16 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         pumpUntil("Private again") { hiddenLine in texts(FloatingWindow.CAPTIONS) }
     }
 
+    @Test
+    fun `the captions window takes no keyboard by itself, and leaves Back to the call's app`() {
+        val panel = CaptionPanel(app, MutableStateFlow(CaptionFeed()), MutableStateFlow(PillState()), CaptionStyle(), {}, {}, {})
+        panel.show()
+        closers += { panel.hide() }
+        val root = checkNotNull(window(FloatingWindow.CAPTIONS).parent)
+        val flags = root.javaClass.getMethod("getWindowFlags").invoke(root) as Int
+        assertTrue(flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+    }
+
     // ---- The Live Assist card -----------------------------------------------------------------------------------------
 
     @Test
