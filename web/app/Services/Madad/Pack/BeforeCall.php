@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
-use App\Services\Madad\OpenPoints;
 use App\Services\Madad\TwoValues;
 use App\Services\Madad\Where;
 use Illuminate\Support\Arr;
@@ -31,7 +30,7 @@ final class BeforeCall
         usort($deals, static fn (array $a, array $b): int => $b['happened_at'] <=> $a['happened_at']);
         $counts = $known->door->counts();
         $which = TwoValues::ask($known);
-        $open = (new OpenPoints($known->facts))->all(now($known->zone)->toDateString());
+        $open = $known->points()->all(now($known->zone)->toDateString());
         // "Which one is right?" asks about that yes too, and "Later" puts both off for today: nothing is asked twice.
         $open = array_filter($open, static fn (array $point): bool => $point['what'] !== 'yes_waits'
             || ($point['fact']['topic_id'] !== ($which['topic_id'] ?? '') && ! TwoValues::isPutOff($known, $point['fact']['topic_id'])));

@@ -17,8 +17,11 @@ use App\Models\ClientFact;
  */
 final readonly class OpenPoints
 {
-    /** @param  list<TFact>  $facts  what stands and whose proof can be shown, newest said first */
-    public function __construct(private array $facts) {}
+    /**
+     * @param  list<TFact>  $facts  what stands and whose proof can be shown, newest said first
+     * @param  list<ClientFact|array<string, mixed>>  $dismissed  promises that are "Not important" to the person: they are shown nowhere, and settle older ones
+     */
+    public function __construct(private array $facts, private array $dismissed = []) {}
 
     /**
      * @param  string  $today  the day it is for the person, "2026-12-25"
@@ -41,47 +44,103 @@ final readonly class OpenPoints
     }
 
     /**
-     * The promises nobody kept yet, newest first: one for each topic and side, however often it was made. The newest one
-     * says until when; what was promised before one that was kept or called off is settled.
+     * The promises that are still open, newest first: one for each topic and side, however often it was made. The newest one
+     * says until when. A promise that was kept, or that is "Not important" to the person, settles every older one of its
+     * side. So does calling it off; when the side that does it promised nothing, it lets the other side go.
      *
      * @return list<array{due: string|null, said: non-empty-list<TFact>}>
      */
     public function promises(): array
     {
-        $open = $settled = [];
+        $steps = array_map(static fn (mixed $fact): array => [self::moment($fact), 'settled', $fact], $this->dismissed);
         foreach ($this->facts as $fact) {
-            if ($fact['kind'] !== 'promise' || $fact['topic_id'] === null || $fact['said_by'] === null) {
+            $step = match (true) {
+                self::isCalledOff($fact) => 'off',
+                $fact['kind'] !== 'promise' || $fact['said_by'] === null => null,
+                default => $fact['outcome'] === 'kept' ? 'settled' : 'promise',
+            };
+            if ($step !== null) {
+                $steps[] = [self::moment($fact), $step, $fact];
+            }
+        }
+        usort($steps, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        $open = [];
+        foreach ($steps as [, $step, $fact]) {
+            [$topic, $by] = [$fact['topic_id'], $fact['said_by'] ?? ''];
+            if ($topic === null) {
                 continue;
             }
-            $key = $fact['topic_id'].$fact['said_by'];
-            if ($fact['outcome'] === 'kept' || $fact['status'] === 'cancelled') {
-                $settled[$key] = true;
+            if ($step === 'promise') {
+                $open[$topic][$by][] = $fact;
+            } elseif ($step === 'settled' || isset($open[$topic][$by])) {
+                unset($open[$topic][$by]);
+            } else {
+                unset($open[$topic]);
             }
-            if (! isset($settled[$key])) {
-                $open[$key][] = $fact;
+        }
+        $promises = [];
+        foreach ($open as $sides) {
+            foreach ($sides as $said) {
+                $promises[] = array_reverse($said);
+            }
+        }
+        usort($promises, static fn (array $a, array $b): int => self::moment($b[0]) <=> self::moment($a[0]));
+
+        return array_map(static fn (array $said): array => ['due' => self::day($said[0]['value']['due'] ?? null), 'said' => $said], $promises);
+    }
+
+    /**
+     * It was cancelled: by its status, or as the gates write the words "we cancel it", which wait for the person first.
+     *
+     * @param  ClientFact|array<string, mixed>  $fact
+     */
+    public static function isCalledOff(ClientFact|array $fact): bool
+    {
+        return $fact['status'] === 'cancelled' || (($fact['value']['kind'] ?? null) === 'scope' && ($fact['value']['value'] ?? null) === 'cancelled');
+    }
+
+    /**
+     * Not one from before the topic was closed, because that is settled, also while an unread call keeps the deal from being
+     * sure. A promise stands with the promises.
+     *
+     * @return list<TFact>
+     */
+    private function yesWaits(): array
+    {
+        $waits = $closed = [];
+        foreach ($this->facts as $fact) {
+            if ($fact['topic_id'] !== null && in_array($fact['status'], ClientFact::DEAL_STATUSES, true)) {
+                $closed[$fact['topic_id']] = true;
+            } elseif ($fact['status'] === 'accepted' && $fact['verdict'] === null && $fact['kind'] !== 'promise' && ! isset($closed[$fact['topic_id'] ?? ''])) {
+                $waits[] = $fact;
             }
         }
 
-        return array_values(array_map(static fn (array $said): array => ['due' => self::day($said[0]['value']['due'] ?? null), 'said' => $said], $open));
+        return $waits;
     }
 
-    /** @return list<TFact> */
-    private function yesWaits(): array
-    {
-        return array_values(array_filter($this->facts, static fn (mixed $fact): bool => $fact['status'] === 'accepted' && $fact['verdict'] === null));
-    }
-
-    /** @return list<TFact> the newest word with a value on a topic, when it is an offer */
+    /** @return list<TFact> the newest word with a value on a topic, when it is an offer. What is promised stands with the promises */
     private function offers(): array
     {
         $newest = [];
         foreach ($this->facts as $fact) {
-            if ($fact['topic_id'] !== null && ! isset($newest[$fact['topic_id']]) && ($fact['value'] ?? []) !== []) {
+            if ($fact['topic_id'] !== null && $fact['kind'] !== 'promise' && ! isset($newest[$fact['topic_id']]) && ($fact['value'] ?? []) !== []) {
                 $newest[$fact['topic_id']] = $fact;
             }
         }
 
         return array_values(array_filter($newest, static fn (mixed $fact): bool => $fact['status'] === 'offered'));
+    }
+
+    /**
+     * When it was said, to put what was said in order.
+     *
+     * @param  ClientFact|array<string, mixed>  $fact
+     * @return array{mixed, int|null, string}
+     */
+    private static function moment(ClientFact|array $fact): array
+    {
+        return [$fact['happened_at'], $fact['source']['start_ms'] ?? $fact['start_ms'] ?? null, $fact['id']];
     }
 
     /** The last day of a promise, stored with the fact as a real date ("2026-12-13"). */

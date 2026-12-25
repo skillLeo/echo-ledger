@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\SourceApp;
+use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFact;
@@ -15,6 +16,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\Claims;
 use App\Services\Madad\Reading\NamedTopic;
 use App\Services\Madad\Reading\Saver;
+use App\Services\Workspaces\Workspaces;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -52,7 +54,7 @@ function wayWorld(): array
 function wayCall(array $world, string $at, array $said, string $language = 'en'): CaptureSession
 {
     $call = packCall($world['file'], $at, read: false, app: SourceApp::Zoom);
-    $call->finalTranscript->update(['language' => $language, 'segments' => array_map(fn (array $line, int $n): array => ['channel' => $line[0] === 'Me' ? 1 : 2, 'speaker' => $line[0],
+    $call->finalTranscript->update(['language' => $language, 'completed_at' => now(), 'segments' => array_map(fn (array $line, int $n): array => ['channel' => $line[0] === 'Me' ? 1 : 2, 'speaker' => $line[0],
         'start_ms' => $n * 30_000, 'end_ms' => $n * 30_000 + 4000, 'text' => $line[1]], $said, array_keys($said))]);
 
     return $call->refresh();
@@ -119,6 +121,12 @@ function wayClaims(): array
     ], ['web' => ['price', ['en' => 'Website']], 'app' => ['price', ['en' => 'Mobile app']], 'paper' => ['promise', ['en' => 'Contract']]]];
 }
 
+/** The one promise the page after [$call] shows as a next step. */
+function wayStep(array $world, CaptureSession $call): array
+{
+    return collect(wayGet($world, "calls/{$call->id}/after")['steps'])->sole();
+}
+
 /** @return array<string, array<string, mixed>> what the page after [$call] shows as learned, by topic */
 function wayLearned(array $world, CaptureSession $call): array
 {
@@ -136,9 +144,10 @@ it('knows a deal in the next call after one tap, and not before it', function ()
 
     wayRead($world, $call, ...wayClaims());
     $learned = wayLearned($world, $call);
-    expect(array_map(fn (array $entry): string => $entry['status'], $learned))->toBe(['website-price' => 'accepted', 'mobile-app-price' => 'offered', 'contract-promise' => 'said'])
+    expect(array_map(fn (array $entry): string => $entry['status'], $learned))->toBe(['website-price' => 'accepted'])
+        ->and(wayStep($world, $call))->toMatchArray(['what' => 'promise', 'by' => 'me', 'late' => false, 'times' => 1])
         ->and($learned['website-price'])->toMatchArray(['by' => 'me', 'yes_by' => 'them', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal']])
-        ->and(array_column($learned['website-price']['proof'], 'quote'))->toBe(['The website is five thousand riyals', 'Okay, agreed']);
+        ->and(array_column($learned['website-price']['proof'], 'quote'))->toBe(['The website is five thousand riyals.', 'Okay, agreed']);
 
     // They said yes, and the person has said nothing: no deal, not for the relay and not on a page.
     expect(wayDeal($world, 'website-price'))->toBeNull()
@@ -161,7 +170,7 @@ it('takes a correction and a "not important" into the next call', function () {
     $learned = wayLearned($world, $call);
 
     factAnswer($world, $learned['website-price']['id'], ['answer' => 'fix', 'text' => '4,500'])->assertOk()->assertJsonPath('fact.value.value', 4500);
-    factAnswer($world, $learned['contract-promise']['id'], ['answer' => 'not_important'])->assertOk();
+    factAnswer($world, wayStep($world, $call)['id'], ['answer' => 'not_important'])->assertOk();
 
     expect(wayDeal($world, 'website-price'))->toBe(4500)
         ->and(wayBefore($world)['last_agreed']['value']['value'])->toBe(4500)
@@ -171,14 +180,35 @@ it('takes a correction and a "not important" into the next call', function () {
     expect(wayLearned($world, $call)['website-price'])->toMatchArray(['answer' => 'fixed'])->toHaveKey('now.value.value', 4500);
 });
 
+it('lets a promise go with "not important", also the same one from an earlier call', function () {
+    $world = wayWorld();
+    $contract = ['paper' => ['promise', ['en' => 'Contract']]];
+    $first = wayCall($world, '2026-12-23 10:00', [['Me', 'I will send the contract on Friday.'], ['Client', 'Good.']]);
+    wayRead($world, $first, [new Claim('L1', 'I will send the contract on Friday', 'promise', 'said', topic: 'paper')], $contract);
+    $second = wayCall($world, '2026-12-25 10:00', [['Me', 'I will send the contract on Monday.'], ['Client', 'Good.']]);
+    wayRead($world, $second, [new Claim('L1', 'I will send the contract on Monday', 'promise', 'said', topic: 'paper')], $contract);
+    // Made twice, open once, with the newest words.
+    expect(wayStep($world, $second))->toMatchArray(['times' => 2])->toHaveKey('proof.0.quote', 'I will send the contract on Monday.')
+        ->and(array_column(wayBefore($world)['open'], 'id'))->toBe([wayStep($world, $second)['id']])
+        ->and(wayGet($world, 'projects')['projects'][0]['open'])->toBe(1);
+
+    factAnswer($world, wayStep($world, $second)['id'], ['answer' => 'not_important'])->assertOk();
+
+    expect(wayGet($world, "calls/{$first->id}/after")['steps'])->toBe([])
+        ->and(wayBefore($world))->toMatchArray(['open' => []])
+        ->and(wayBefore($world)['counts']['open'])->toBe(0)
+        ->and(wayGet($world, 'projects')['projects'][0])->toMatchArray(['open' => 0, 'to_settle' => []])
+        ->and(packAsk($world['now']->id, $world['file']->id)->json('promises') ?? [])->toBe([]);
+});
+
 it('asks about five things at most, the yes first, and keeps the others for the person\'s own page', function () {
     $world = wayWorld();
     $names = ['Logo', 'Menu', 'Video', 'Poster', 'Banner', 'Flyer'];
     $said = array_map(fn (string $name, int $n): array => ['Client', "The {$name} is ".($n + 1).',000 riyals.'], $names, array_keys($names));
-    $call = wayCall($world, '2026-12-25 10:00', [['Me', 'The website is nine thousand riyals.'], ['Client', 'Okay, agreed.'], ...$said]);
+    $call = wayCall($world, '2026-12-25 10:00', [['Me', 'The website is nine thousand riyals.'], ['Client', 'Okay, agreed.'], ['Me', 'Good.'], ['Me', 'What do the small things cost?'], ...$said]);
     wayRead($world, $call, [
         new Claim('L1', 'The website is nine thousand riyals', 'price', 'offered', topic: 'web', yesRef: 'L2', yesQuote: 'Okay, agreed.'),
-        ...array_map(fn (string $name, int $n): Claim => new Claim('L'.($n + 3), "The {$name} is ".($n + 1).',000 riyals', 'price', 'said', topic: $name), $names, array_keys($names)),
+        ...array_map(fn (string $name, int $n): Claim => new Claim('L'.($n + 5), "The {$name} is ".($n + 1).',000 riyals', 'price', 'said', topic: $name), $names, array_keys($names)),
     ], ['web' => ['price', ['en' => 'Website']], ...array_combine($names, array_map(fn (string $name): array => ['price', ['en' => $name]], $names))]);
 
     $learned = wayLearned($world, $call);
@@ -240,7 +270,7 @@ it('goes the same way in Arabic and in Urdu', function (string $language, array 
     [$learned] = array_values(wayLearned($world, $call));
     expect($learned)->toMatchArray(['status' => 'accepted', 'by' => 'them', 'yes_by' => 'me'])
         ->and($learned['value']['value'])->toBe(5000)->and($learned['topic']['names'])->toBe([$language => $name])
-        ->and($learned['proof'][0]['quote'])->toBe($quote);
+        ->and($learned['proof'][0]['quote'])->toBe($said[0][1]);
     factAnswer($world, $learned['id'], ['answer' => 'right'])->assertOk();
 
     expect(wayDeal($world, $learned['topic']['id']))->toBe(5000)->and(wayBefore($world)['last_agreed']['topic']['names'])->toBe([$language => $name]);
@@ -254,12 +284,15 @@ it('keeps the way inside one person: a teammate gets nothing of it, and an answe
     $call = wayCall($world, '2026-12-25 10:00', WAY_CALL);
     wayRead($world, $call, ...wayClaims());
     $fact = wayLearned($world, $call)['website-price']['id'];
-    $theirs = [...$world, 'user' => User::factory()->create()];
-    $device = Fx::token(Fx::device($theirs['user'], ['workspace_id' => $world['file']->workspace_id]));
+    $mate = User::factory()->create();
+    app(Workspaces::class)->addMember($world['file']->workspace, $mate, WorkspaceRole::Admin);
+    app(Workspaces::class)->switchTo($mate, $world['file']->workspace);
+    $device = Fx::token(Fx::device($mate, ['workspace_id' => $world['file']->workspace_id]));
 
     foreach (["calls/{$call->id}/after", "projects/{$world['file']->id}", "projects/{$world['file']->id}/before"] as $path) {
         test()->api($device)->getJson('/api/madad/'.$path)->assertNotFound();
     }
     test()->api($device)->postJson("/api/madad/facts/{$fact}/answer", ['answer' => 'right'])->assertNotFound();
-    expect(ClientFact::query()->whereKey($fact)->sole()->verdict)->toBeNull()->and(wayDeal($world, 'website-price'))->toBeNull();
+    app('auth')->forgetGuards();
+    expect(ClientFact::query()->withoutGlobalScopes()->whereKey($fact)->sole()->verdict)->toBeNull()->and(wayDeal($world, 'website-price'))->toBeNull();
 });

@@ -118,7 +118,7 @@ final readonly class AfterCall
     {
         $newest = [];
         foreach ($this->known->facts as $fact) {
-            if ($fact['topic_id'] !== null && ($fact['value'] ?? []) !== []) {
+            if ($fact['topic_id'] !== null && $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== []) {
                 $newest[$fact['topic_id']] ??= $fact;
             }
         }

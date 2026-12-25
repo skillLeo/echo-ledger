@@ -197,7 +197,7 @@ final readonly class People
     private function topics(Known $known): array
     {
         $open = $openIds = [];
-        foreach ((new OpenPoints($known->facts))->all(now($this->zone)->toDateString()) as $point) {
+        foreach ($known->points()->all(now($this->zone)->toDateString()) as $point) {
             $open[$point['fact']['topic_id'] ?? $point['fact']['id']][] = $known->open($point);
             $openIds[$point['fact']['id']] = true;
         }
