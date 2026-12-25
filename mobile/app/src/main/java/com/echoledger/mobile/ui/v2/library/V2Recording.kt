@@ -692,6 +692,7 @@ private fun V2RecordingPage(
             showPlayer = hasAudio,
             showShare = !page.noAudio,
             fileBytes = page.fileBytes,
+            savedAfterClose = savedAfterClose(item),
             callShots = shots?.line,
             addShots = shots?.add,
             audioTrash = if (inTrash) {
@@ -722,6 +723,15 @@ private fun V2RecordingPage(
         ),
         toasts = toasts
     )
+}
+
+/** Whether EchoLedger was closed in the middle of [item] on this phone ([com.echoledger.mobile.calls.SavedAfterClose]). */
+@Composable
+internal fun savedAfterClose(item: com.echoledger.mobile.data.LibraryItem): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember(item.id) {
+        com.echoledger.mobile.calls.SavedAfterClose.has(context, item.id, item.clientRef)
+    }
 }
 
 /** Classic's speeds (PLAYER_SPEEDS): 0.75× to 2×. */
@@ -1080,6 +1090,17 @@ fun V2RecordingContent(
                     }
                 }
             }
+            if (head.savedAfterClose) {
+                item {
+                    Text(
+                        stringResource(R.string.v2_rec_saved_after_close),
+                        style = EchoV2.type.meta,
+                        color = EchoV2.colors.textSecondary,
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+                    )
+                }
+            }
             head.callShots?.let { line -> item { line() } }
             if (screens.isNotEmpty()) {
                 item { ScreensStrip(screens, onOpen = onOpenScreen, modifier = Modifier.padding(bottom = EchoTokens.Space.s8)) }
@@ -1370,6 +1391,8 @@ data class RecordingHead(
     val showShare: Boolean = true,
     /** The recording file's size (Details), null until read. */
     val fileBytes: Long? = null,
+    /** EchoLedger was closed in the middle of it: one plain line under the actions says why it may end early. */
+    val savedAfterClose: Boolean = false,
     /** The call's screenshots under the actions, "2 screenshots from this call · Add" (MOM-03); null: none. */
     val callShots: (@Composable () -> Unit)? = null,
     /** Moments' Add screenshots (MOM-03); null: none. */

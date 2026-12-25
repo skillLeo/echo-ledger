@@ -81,6 +81,42 @@ class RecordingStoreTest : AppTest() {
         assertEquals("pending_decision", store.get("x")!!.state)
     }
 
+    /** The only copy of a recording: it goes once the encrypted one is there and listed, never before. */
+    @Test
+    fun `a plain file that could not be stored stays, whichever step failed, and is stored the next time`() {
+        val plain = File(app.cacheDir, "rec-x.ogg").apply { writeBytes(sampleBytes(4_321)) }
+        val meta = LocalRecording(
+            id = "x",
+            sourceApp = "other",
+            clientId = null,
+            startedAt = "2026-10-24T09:00:00Z",
+            endedAt = "2026-10-24T09:01:00Z",
+            durationMs = 1000,
+            mime = "audio/ogg",
+            codec = "opus",
+            channels = 2,
+            sampleRate = 48_000,
+            plainSize = 0,
+            sha256 = "",
+            state = "queued"
+        )
+
+        // No room for the sound, then none for its entry in the list.
+        for (step in listOf(store.encryptedFile("x"), File(store.encryptedFile("x").parentFile, "x.json"))) {
+            val inTheWay = step.apply { check(mkdirs()) }.resolve("full").apply { writeText("") }
+            assertThrows("$step", IOException::class.java) { store.importPlainFile(meta, plain) }
+            assertEquals("the sound stays: $step", sha(sampleBytes(4_321)), sha(plain.readBytes()))
+            assertNull(store.get("x"))
+            assertEquals(emptyList<LocalRecording>(), store.all())
+            inTheWay.delete()
+            step.delete()
+        }
+
+        assertEquals(sha(sampleBytes(4_321)), store.importPlainFile(meta, plain).sha256)
+        assertFalse(plain.exists())
+        assertEquals("queued", store.get("x")!!.state)
+    }
+
     @Test
     fun `slices come from the right offsets including a short tail`() {
         val bytes = sampleBytes(2_500)

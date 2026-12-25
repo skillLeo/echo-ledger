@@ -1390,6 +1390,85 @@ class RecordingServiceTest : AppTest() {
         assertTrue(CaptureLog.lines(app).any { it.contains("voice note choice: audio (on the pill)") })
     }
 
+    /** What a recording keeps beside its sound while it runs (UnfinishedRecordings). */
+    private val recordingNow get() = java.io.File(app.noBackupFilesDir, "recording-now")
+
+    /** A full phone at Stop once deleted the sound (BW-134): it stays, the person reads so, and it is saved later. */
+    @Test
+    fun `a voice note that cannot be saved at Stop keeps its sound, says so, and is saved as soon as it can be`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        toneMicrophone()
+        val service = created()
+        startVoiceNote(service, startId = 10)
+        recordFor(1_500)
+        val id = recordingNow.list()!!.first { it.endsWith(".ogg") }.removeSuffix(".ogg")
+        // The library's folder takes no file any more.
+        val library = java.io.File(app.noBackupFilesDir, "recordings")
+        library.deleteRecursively()
+        library.writeText("")
+
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 11)
+        val notices = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun says() = notices.allNotifications.mapNotNull { it.extras.getString(android.app.Notification.EXTRA_TITLE) }
+        pumpUntil("the person to be told") { "Recording not saved yet" in says() }
+
+        val sound = java.io.File(recordingNow, "$id.ogg")
+        assertTrue("the sound is kept", sound.length() > 0)
+        assertTrue(CaptureLog.lines(app).any { it.contains("the sound is kept and tried again") })
+        assertFalse("not lost", CallJournal.book(app).call(id)?.result == CallJournal.Result.FAILED.wire)
+
+        library.delete()
+        library.mkdirs()
+        assertTrue(runBlocking { UnfinishedRecordings.keepAll(app) })
+
+        val saved = app.graph.recordings.all().single()
+        assertEquals(id, saved.id)
+        assertEquals("voice_note", saved.sourceApp)
+        assertTrue("with the length Stop knew: ${saved.durationMs} ms", saved.durationMs >= 1_500)
+        assertEquals("nothing stays behind", emptyList<String>(), recordingNow.list()!!.toList())
+        assertFalse("Recording not saved yet" in says())
+    }
+
+    /** While it runs, the sound and what is known of it lie beside each other; a saved or deleted one leaves nothing. */
+    @Test
+    fun `a running call can be found again by the next start, and neither a saved nor a deleted one stays behind`() {
+        runBlocking { app.graph.settings.update { it.copy(afterEachCall = CallChoice.AUDIO) } }
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        fun note(id: String) = runCatching {
+            com.echoledger.mobile.data.ApiJson.decodeFromString(
+                RunningNote.serializer(),
+                java.io.File(recordingNow, "$id.json").readText()
+            )
+        }.getOrNull()
+
+        for (deleted in listOf(false, true)) {
+            CallJournal.clear(app)
+            val helper = ScriptedHelper(stereo(speech(12_000), speech(12_000)))
+            val (service, id) = whatsAppCall(helper)
+            pumpUntil("the note beside the sound") { note(id)?.spoke == true && java.io.File(recordingNow, "$id.ogg").exists() }
+            val known = note(id)!!
+            assertEquals("whatsapp", known.sourceApp)
+            assertTrue(known.fromCall)
+            assertEquals(2, known.channels)
+            assertFalse(known.deleting)
+            if (deleted) {
+                service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_DISCARD_NOW), 0, 5)
+                assertTrue("the delete counts down", RecordingService.pillState.value.discarding)
+                pumpUntil("the note to know it at once") { note(id)?.deleting == true }
+                pumpUntil("the delete to be done") {
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    !RecordingService.isRecording
+                }
+            } else {
+                Thread.sleep(3_200)
+                helper.listener!!.onCallEnded()
+                pumpUntil("the call to be saved") { app.graph.recordings.get(id) != null }
+            }
+            pumpUntil("nothing to stay behind") { recordingNow.list().orEmpty().isEmpty() }
+            assertEquals("only the saved one is there", 1, app.graph.recordings.all().size)
+        }
+    }
+
     /** A WhatsApp call recorded through the helper (the pill on screen when overlays are allowed): the service and the recording id. */
     private fun whatsAppCall(helper: ScriptedHelper): Pair<RecordingService, String> {
         app.graph.helper.attach(helper, source = "adb")

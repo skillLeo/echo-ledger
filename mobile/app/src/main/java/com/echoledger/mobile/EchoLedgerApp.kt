@@ -55,6 +55,7 @@ class EchoLedgerApp : Application() {
             com.echoledger.mobile.recording.RecordingShots.forReference(ref, ::recordingWithReference)
                 .map { com.echoledger.mobile.calls.CallShot(it.uri, it.timeMs, it.offsetMs) }
         }
+        keepUnfinished()
         // API 2.0.0-bx: a live stream the last process left running (a crash, a kill) is reported as it was last
         // checkpointed, and the usage worker sends it.
         graph.scope.launch(Dispatchers.IO) { runCatching { graph.liveUsage.recover() } }
@@ -95,6 +96,19 @@ class EchoLedgerApp : Application() {
         graph.scope.launch { graph.liveSettings.collect(com.echoledger.mobile.core.PrivateCalls::follow) }
         // Send to WhatsApp's voice copies an hour old or more (WhatsApp has read them by then).
         graph.scope.launch(Dispatchers.IO) { com.echoledger.mobile.share.WhatsAppShare.clearOldCopies(this@EchoLedgerApp) }
+    }
+
+    /**
+     * A recording the last process was closed in (a crash, a kill, an empty battery) is saved now, and one that could not
+     * be saved when it was stopped is tried again, on and on until it is.
+     */
+    internal fun keepUnfinished() {
+        graph.scope.launch(Dispatchers.IO) {
+            val saved = runCatching { com.echoledger.mobile.recording.UnfinishedRecordings.keepAll(this@EchoLedgerApp) }.getOrDefault(false)
+            if (saved) return@launch
+            runCatching { com.echoledger.mobile.recording.SaveAgainWorker.schedule(this@EchoLedgerApp) }
+            runCatching { com.echoledger.mobile.notify.Notifications.notSavedYet(this@EchoLedgerApp) }
+        }
     }
 
     /**

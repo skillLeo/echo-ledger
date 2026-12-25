@@ -36,6 +36,9 @@
     <string name="n_open_setup_restart">Open Setup, Call capture and restart the helper, then test a call.</string>
     <string name="n_call_not_recorded">Call not recorded</string>
     <string name="n_no_audio">No audio was captured</string>
+    <!-- A recording could not be saved when it was stopped: its sound is kept and saved a little later. -->
+    <string name="n_not_saved_yet">Recording not saved yet</string>
+    <string name="n_not_saved_yet_text">This phone may be full. The sound is kept on it, and EchoLedger tries again by itself.</string>
     <string name="n_to_check_text">Your call at %1$s: the phone doesn\'t say which app made its recording file. Open Settings to import it if it is that call\'s.</string>
     <string name="n_to_check_title">Import the Phone app\'s recording?</string>
     <string name="n_imported_one">Call recording brought in</string>

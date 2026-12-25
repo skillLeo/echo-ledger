@@ -212,6 +212,15 @@ class V2ActivityTest : ScreenTest() {
     }
 
     @Test
+    fun aCallTheAppWasClosedInSaysSoWhileItWaits() {
+        answer = ActivityResponse()
+        com.echoledger.mobile.calls.SavedAfterClose.mark(app, "r-a")
+        show(waiting = listOf(HomeFixtures.waiting("r-a", "Omar", 60_000), HomeFixtures.waiting("r-b", "Sana", 90_000)))
+        await("This recording was saved after the app closed.")
+        compose.onNodeWithText("This recording was saved after the app closed.").assertExists()
+    }
+
+    @Test
     fun allCaughtUpAndCouldNotLoadWithRetry() {
         answer = null
         show()

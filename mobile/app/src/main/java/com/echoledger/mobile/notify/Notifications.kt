@@ -914,6 +914,30 @@ object Notifications {
 
     private const val NO_AUDIO_ID = 7_431
 
+    /** A recording could not be saved when it was stopped (a full phone, usually): its sound is kept and tried again. */
+    fun notSavedYet(context: Context) {
+        val text = com.echoledger.mobile.notify.NoticeWords.say(
+            context,
+            "This phone may be full. The sound is kept on it, and EchoLedger tries again by itself."
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, "Recording not saved yet"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openLibrary(context))
+        postAs(context, NotifyCategory.READINESS, NOT_SAVED_ID) { builder.build() }
+    }
+
+    /** Every recording that waited is saved: the notice goes. */
+    fun savedAfterAll(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(NOT_SAVED_ID) }
+    }
+
+    private const val NOT_SAVED_ID = 7_444
+
     /**
      * The Phone app recorded a call, but the phone does not say which app made the file (since v1.8, 0.3): it waits for
      * the person in Settings, where they import it or not. Quiet; a tap opens that page.
