@@ -612,7 +612,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   and the words alone on a line or in a list (a skills list, "Karachi, Pakistan"); any other name there, of one word
   or several (a referee or a colleague on a CV, "I worked with Bilal"), only when the person typed it in the prep too.
   In the files' text no word with a digit but a short tool form of at most 2 digits (S3, EC2, Vue3, Java17), and no
-  word over 20 characters; the names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G"). `stt.keyterms`
+  word over 20 characters. No number is ever among the terms, also not in a typed name: "Studio 54" goes as "Studio",
+  and "10Pearls", one word with a digit, not at all. `stt.keyterms`
   carries them for the session's own captions (pass them to the provider's key terms where it takes them; without a
   prep, the server's own key terms only). A live session beside a recording gets `captions` (else `null`; Practice is
   always `null`):
@@ -677,6 +678,11 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
   model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there ·
   `DELETE /api/assist/sessions/{id}`.
+  **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
+  with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
+  `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:
+  - `follow_up_email.left_out`: the sentences left out, as the model wrote them; missing when there are none.
+  - `email_left_out`: the same list when nothing of the email was left and `follow_up_email` is `null`; missing otherwise.
   **After the call (since V23-30, additive; the apps show these in their report views):**
   - `follow_up`: a client or boss call's (`meeting_type` `boss`, `existing_client` or `new_client`; never Practice)
     follow-up message draft, `{"message", "shown": [], "agreed": [], "next_date", "needed": []}`, or `null`. `message`

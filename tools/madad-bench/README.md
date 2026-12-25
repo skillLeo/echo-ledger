@@ -122,6 +122,19 @@ place of `path_full.py` without a change in the count.
   fast they are beside other work says nothing about the product. Every row that rests on such a time says "assumed".
 - A tape is full of prices, a real call is not: "red lines a minute" of a tape is for comparing two runs, not for the limit of 2 a minute.
 
+## Real calls
+
+`layer3.py` takes a call with two sides in, makes the sheets for two natives, counts it and says when it has to be deleted; the commands stand at its top.
+Two things decide what the table is worth, and where the sound goes:
+
+- **Talk that the cut missed.** Quiet talk can end up without a line, and then no engine is asked about it. So every sheet ends with a few empty rows:
+  the natives hear the whole call and write down the time, who speaks and the words. The table and the page say how many such places there are. They are
+  in no percentage. A "-" under "The words" says that there are none. When nobody filled this in, the page says that such talk is not in the numbers.
+- **Who may get the sound.** `take --companies Soniox,Microsoft` writes into the call's file what the permission allows. Without it, and in old files, the
+  sound stays on this computer. `count` asks this for every call before the first one is heard, and refuses an engine that would send the sound
+  anywhere else. Which engine runs where stands in `ears.json`: with `nominal_ms` it runs on this computer, any other needs `"company": "Soniox"`,
+  or it gets no call at all.
+
 ## An ear
 
 Every engine is a program that reads one question a line and writes one answer a line (JSON, see the top of `ears.py`), so a local model, a

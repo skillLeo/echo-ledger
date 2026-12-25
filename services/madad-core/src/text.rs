@@ -210,7 +210,7 @@ fn token_at(c: &[char], i: usize) -> Option<usize> {
         }
         return Some(k);
     }
-    matches!(ch, '%' | '٪' | '$' | '€' | '£').then_some(i + 1)
+    matches!(ch, '%' | '٪' | '$' | '€' | '£' | '₹').then_some(i + 1)
 }
 
 /// The tokens of a line (`key_facts.tokens`).
@@ -228,7 +228,11 @@ pub fn tokens_of(c: &[char], lang: &str) -> Vec<Token> {
             Some(end) => {
                 let raw: String = c[i..end].iter().collect();
                 let latin = raw.chars().any(|x| x.is_ascii_alphabetic());
-                out.push(Token { word: fold(&raw, lang), text: raw, start: i, end, gap: c[last..i].iter().collect(), latin });
+                let mut word = fold(&raw, lang);
+                if word.ends_with('.') {
+                    word.pop(); // د.إ. and د.إ, a.m. and a.m
+                }
+                out.push(Token { word, text: raw, start: i, end, gap: c[last..i].iter().collect(), latin });
                 last = end;
                 i = end;
             }

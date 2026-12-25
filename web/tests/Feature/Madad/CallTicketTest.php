@@ -12,12 +12,14 @@ use App\Models\MadadCall;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
@@ -253,7 +255,8 @@ describe('who gets one', function (): void {
             checksCost(Fx::user(), 950);
             expect(AiPause::on())->toBeTrue();
         }, 402, 'budget_exhausted', ['reason' => 'ai_paused', 'fallback' => 'captions_only']],
-        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['fallback' => 'captions_only']],
+        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['reason' => 'month', 'fallback' => 'captions_only']],
+        'the call used up' => [fn (Device $d, CaptureSession $c) => checksCost($d->user, 50, ['capture_session_id' => $c->id]), 402, 'budget_exhausted', ['reason' => 'call', 'fallback' => 'captions_only']],
         'no engine open' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic', 'azure_mai', 'groq', 'munsit', 'echonova', 'openai', 'elevenlabs', 'gemini']]), 503, 'provider_not_configured'],
         'no relay' => [fn () => app(SettingsRepository::class)->set('relay.url', null), 503, 'provider_not_configured'],
     ]);
@@ -346,7 +349,7 @@ describe('the money held back', function (): void {
         }
     });
 
-    it('gives it back 30 seconds after the last ticket of a call that is over, and not before', function (): void {
+    it('gives it back a minute after the call is over, and never while it goes on', function (): void {
         $call = runningCall($this->device);
         askTicket($this->device, $call)->assertOk();
         $left = fn (): int => app(CallTicket::class)->left($this->device->user);
@@ -356,10 +359,45 @@ describe('the money held back', function (): void {
         expect($left())->toBe(250);
         askTicket($this->device, $call)->assertOk();
         $call->forceFill(['status' => SessionStatus::Completed])->save();
-        $this->travel(900 + 29)->seconds();
+        // The relay hears it with its next question, and may spend until then.
+        $this->travel(59)->seconds();
         expect($left())->toBe(250);
         $this->travel(2)->seconds();
         expect($left())->toBe(300);
+        // Its recording gets a title much later: nothing is held for that.
+        $this->travel(900)->seconds();
+        $call->forceFill(['title' => 'x'])->save();
+        expect($left())->toBe(300);
+    });
+
+    it('has money for many short calls, one after another', function (): void {
+        foreach (range(1, 10) as $n) {
+            $call = runningCall($this->device);
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe(50);
+            $call->forceFill(['status' => SessionStatus::Completed])->save();
+            $this->travel(61)->seconds();
+        }
+    });
+
+    it('says when only the other calls hold what is left', function (): void {
+        foreach (range(1, 6) as $n) {
+            askTicket($this->device, runningCall($this->device))->assertOk();
+        }
+        askTicket($this->device, runningCall($this->device))->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('reason', 'held');
+        expect(app(CallTicket::class)->left($this->device->user))->toBe(0);
+    });
+
+    it('lets one call spend 50 cents in all, however many tickets it gets', function (): void {
+        $call = runningCall($this->device);
+        foreach ([[0, 50], [20, 30], [28.5, 1]] as [$reported, $left]) {
+            checksCost($this->device->user, 0, ['capture_session_id' => $call->id, 'cost_usd' => $reported / 100]);
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe($left);
+        }
+        // Part of a cent counts as a whole one: 49.5 cents leave nothing.
+        checksCost($this->device->user, 1, ['capture_session_id' => $call->id]);
+        askTicket($this->device, $call)->assertStatus(402)->assertJsonPath('reason', 'call');
+        // The person's next call has its own.
+        expect(callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'])->toBe(50);
     });
 
     it('gives it back for a call that was never closed, and for one in the trash', function (): void {
@@ -377,34 +415,74 @@ describe('the money held back', function (): void {
     });
 
     it('counts what the checks cost this month, also for a recording that is gone', function (): void {
-        $call = runningCall($this->device);
-        checksCost($this->device->user, 270, ['capture_session_id' => $call->id]);
+        $gone = runningCall($this->device);
+        checksCost($this->device->user, 270, ['capture_session_id' => $gone->id]);
         checksCost($this->device->user, 90, ['occurred_at' => now()->subMonthsNoOverflow(1)->startOfMonth()]);
         checksCost($this->device->user, 90, ['use_case' => 'live_captions']);
         checksCost(Fx::user(), 200);
         $left = fn (): int => app(CallTicket::class)->left($this->device->user);
 
-        expect($left())->toBe(30)->and(callClaims(askTicket($this->device, $call)->json('token'))['cents'])->toBe(30);
-        $call->forceDelete();
         expect($left())->toBe(30);
+        $gone->forceDelete();
+        expect($left())->toBe(30)->and(callClaims(askTicket($this->device, runningCall($this->device))->json('token'))['cents'])->toBe(30);
     });
 
-    it('goes with its recording and its person', function (Closure $delete): void {
+    it('outlives its recording, and goes with its person and its workspace', function (Closure $delete, int $left): void {
         $call = runningCall($this->device);
         askTicket($this->device, $call, ['file_id' => Fx::client($this->device->user)->id])->assertOk();
         expect(MadadCall::acrossPeople()->count())->toBe(1);
         $delete($call);
 
-        expect(DB::table('madad_calls')->count())->toBe(0);
+        expect(DB::table('madad_calls')->count())->toBe($left);
     })->with([
-        'its recording' => [fn (CaptureSession $c) => DB::table('capture_sessions')->where('id', $c->id)->delete()],
-        'its person' => [fn (CaptureSession $c) => DB::table('users')->where('id', $c->user_id)->delete()],
+        'its recording' => [fn (CaptureSession $c) => DB::table('capture_sessions')->where('id', $c->id)->delete(), 1],
+        'its person' => [fn (CaptureSession $c) => DB::table('users')->where('id', $c->user_id)->delete(), 0],
+        'its account, as the app erases it' => [fn (CaptureSession $c) => app(AccountEraser::class)->erase(User::query()->findOrFail($c->user_id)), 0],
+        'its workspace, as the app erases it' => [function (CaptureSession $c): void {
+            $owner = User::query()->findOrFail($c->user_id);
+            app(Workspaces::class)->createFor($owner, 'Another one');
+            app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($c->workspace_id), $owner);
+            expect(DB::table('users')->where('id', $owner->id)->exists())->toBeTrue();
+        }, 0],
     ]);
+
+    it('holds the money of a call whose recording was erased for good until its ticket ends', function (): void {
+        $call = runningCall($this->device);
+        askTicket($this->device, $call)->assertOk();
+        $left = fn (): int => app(CallTicket::class)->left($this->device->user);
+        expect($left())->toBe(250);
+        $call->forceDelete();
+
+        expect($left())->toBe(250)->and(app(CallTicket::class)->left(Fx::user()))->toBe(300);
+        $this->travel(CallTicket::SECONDS + CallTicket::LEEWAY_SECONDS - 1)->seconds();
+        expect($left())->toBe(250);
+        $this->travel(1)->seconds();
+        expect($left())->toBe(300);
+    });
+
+    it('is pruned a few days after its last ticket when its recording is gone, and not before', function (): void {
+        [$gone, $kept, $trashed] = [runningCall($this->device), runningCall($this->device), runningCall($this->device)];
+        foreach ([$gone, $kept, $trashed] as $call) {
+            askTicket($this->device, $call)->assertOk();
+        }
+        $gone->forceDelete();
+        $trashed->delete();
+        $prune = function (): array {
+            $this->artisan('model:prune', ['--model' => [MadadCall::class]])->assertSuccessful();
+
+            return DB::table('madad_calls')->pluck('capture_session_id')->all();
+        };
+
+        $this->travel(MadadCall::KEEP_DAYS)->days();
+        expect($prune())->toHaveCount(3);
+        $this->travel(CallTicket::SECONDS + 1)->seconds();
+        expect($prune())->toEqualCanonicalizing([$kept->id, $trashed->id]);
+    });
 
     it('is in no way of deleting a workspace or a file', function (): void {
         $rules = collect(Schema::getForeignKeys('madad_calls'))->mapWithKeys(fn (array $key): array => [$key['columns'][0] => strtolower($key['on_delete'])]);
 
-        expect($rules->all())->toEqualCanonicalizing(['capture_session_id' => 'cascade', 'workspace_id' => 'cascade', 'user_id' => 'cascade', 'client_id' => 'set null'])
+        expect($rules->all())->toEqualCanonicalizing(['workspace_id' => 'cascade', 'user_id' => 'cascade', 'client_id' => 'set null'])->not->toHaveKey('capture_session_id')
             ->and($rules['workspace_id'])->toBe('cascade')->and($rules['client_id'])->toBe('set null');
     });
 
@@ -524,7 +602,7 @@ describe('the key', function (): void {
         expect($second)->toBe($old)->and($new)->not->toBe($lost);
 
         $this->travel(61)->seconds();
-        expect(fn () => app(CallKeys::class)->rotate())->toThrow(ApiError::class, 'The last change of this key is still under way. Try again in 16 minutes.');
+        expect(fn () => app(CallKeys::class)->rotate())->toThrow(ApiError::class, 'The last change of this key is still under way. Try again in 16 minutes. For a stolen key: end the old key now');
         expect($given())->toBe([$new, $old]);
         $this->travel(960)->seconds();
         app(CallKeys::class)->rotate();

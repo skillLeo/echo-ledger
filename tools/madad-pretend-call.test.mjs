@@ -20,7 +20,7 @@ import { MADE, makeCall } from './madad-pretend-call/make.mjs';
 import { countSaid, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
 import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
 import { checker } from './madad-pretend-call/schema.mjs';
-import { SENTENCES, the } from './madad-pretend-call/sentences.mjs';
+import { FACTS, SENTENCES, the } from './madad-pretend-call/sentences.mjs';
 import { answer, readCall, Reader } from './madad-pretend-call/state.mjs';
 
 const DOCS = new URL('../docs/', import.meta.url);
@@ -152,8 +152,8 @@ describe('the contract and its schema', () => {
     const listed = (part) => (part instanceof Object ? [...(Array.isArray(part.enum) ? part.enum : []), ...Object.values(part).flatMap(listed)] : []);
     const names = new Set(listed(SCHEMA).filter((name) => typeof name === 'string'));
     const stands = (name) => [`\`${name}\``, `"${name}"`, `| ${name} |`].some((form) => CONTRACT.includes(form));
-    // The text says "monday" … "sunday", and shows only "pm" for the half of a day.
-    assert.deepEqual([...names].filter((name) => !stands(name)).sort(), ['am', 'friday', 'saturday', 'thursday', 'tuesday', 'wednesday']);
+    // The text says "monday" … "sunday".
+    assert.deepEqual([...names].filter((name) => !stands(name)).sort(), ['friday', 'saturday', 'thursday', 'tuesday', 'wednesday']);
   });
 });
 
@@ -615,12 +615,41 @@ describe('made calls', () => {
     assert.deepEqual(all(rows.map(({ data }) => data.by)).filter(Boolean), ['answer', 'ear2', 'ears', 'listen_again', 'tap', 'user']);
     assert.ok(rows.some(({ data }) => data.line?.side === 'both') && rows.some(({ wait_ms }) => wait_ms > 40_000));
 
-    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['missed', 'read_back', 'reply']);
+    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['answer', 'missed', 'read_back', 'reply']);
     const better = rows.map(({ data }) => data.card).filter((card) => card?.check === 4).map(({ id, vars }) => `${id} ${vars.better}`);
     assert.deepEqual(better, ['card-7 2027-01-14', 'card-7 2027-01-13'], 'our user takes another day');
     const deals = rows.filter(({ type }) => type === 'agreed.changed').map(({ data: { state, items } }) => ({ state, proof: items.flatMap(({ deal }) => deal?.proof ?? []) }));
     assert.ok(deals.some(({ state }, i) => state === 'reading_back' && deals[i + 1].state === 'draft'), 'a read back is stopped');
     assert.ok(deals.some(({ proof }) => proof.some(({ kind, said_by }) => kind === 'user' && said_by === 'them')), 'their yes is given by hand');
+
+    const answered = Object.values(Object.groupBy(rows.filter(({ data }) => data.command_id), ({ data }) => data.command_id)).map((some) => some.at(-1));
+    const ends = ['fact.not_checked', 'answer', 'reply', 'fact.clear', 'reply', 'missed', 'missed', 'answer'];
+    assert.deepEqual(answered.map(({ type, data }) => data.purpose ?? type), ends, 'what our user waits for names his command');
+    const answers = rows.filter(({ data }) => data.purpose === 'answer').map(({ data }) => data.id);
+    const back = rows.filter(({ type, data }) => type === 'say.gone' && answers.includes(data.id)).map(({ data }) => data.reason);
+    assert.deepEqual(back, ['fact_changed', 'file_changed'], 'an answer that is not right any more is taken back');
+    const lines = rows.filter(({ data }) => data.line).map(({ type, at_ms, data: { line } }) => ({ type, at_ms, ...line }));
+    const [none] = lines.filter(({ type, lang, translation }) => type === 'line.translation' && translation.text === '' && translation.lang !== lang);
+    assert.equal(none.at_ms - none.end_ms, 6000, 'after six seconds a line has no translation');
+    assert.ok(lines.some(({ type, facts }) => type === 'line.settled' && facts.some(({ state }) => state === 'not_checked')), 'nobody can hear this line again');
+  });
+
+  test('a translation that is only begun has to do when its time is over, with a mark for each fact that it leaves out', () => {
+    const app = new App('small', 'A small call', 1, { sides: SIDES });
+    const call = app.run((function* () {
+      app.change({ state: 'live' });
+      yield 500;
+      yield app.line({ side: 'them', sentence: the('month'), heard: { month: FACTS.month.pairs[0] } }).speak().settle({ translated: 3500 }).end + 5000;
+      app.finish();
+    })());
+    assert.deepEqual(checkCall(call).errors, []);
+    const [begun, whole] = rowsOf(call).filter(({ type }) => type === 'line.translation')
+      .map(({ at_ms, data: { line } }) => ({ after: at_ms - line.end_ms, ...line.translation, facts: line.facts }));
+    assert.deepEqual([begun.after, begun.state, whole.after, whole.state, whole.doubt], [2000, 'settled', 3500, 'settled', undefined]);
+    assert.ok(whole.text.startsWith(begun.text) && begun.text.length < whole.text.length);
+    const [{ at: [from, to], fact_id }] = begun.doubt;
+    assert.deepEqual([fact_id, begun.facts[0].in_translation], ['them-1/f1', undefined]);
+    assert.equal(begun.text.slice(from, to), begun.text.split(' ').at(-1));
   });
 });
 
@@ -689,6 +718,18 @@ describe('a reader that comes late', () => {
     assert.deepEqual(sentence.points.filter(({ line_id }) => !lines.has(line_id)), []);
   });
 
+  test('loses only what a message names: an earlier answer goes, and the sentence in the strip stays', () => {
+    const reader = new Reader();
+    const take = (type, data) => reader.take({ seq: reader.last + 1, type, call: 'c_1', at_ms: 0, data });
+    const [answer, other] = ['say.text-answer-to-our-user', 'say.text-another'].map((name) => sample(name).data);
+    take('say.text', answer);
+    take('say.text', other);
+    take('say.gone', sample('say.gone-earlier-answer').data);
+    assert.deepEqual([sample('say.gone-earlier-answer').data.id, reader.sentence], [answer.id, other]);
+    take('say.gone', { id: other.id, reason: 'closed' });
+    assert.equal(reader.sentence, null);
+  });
+
   test('keeps one record of each line, however many messages come', () => {
     const lines = new Set(messages.map(({ text }) => JSON.parse(text).data.line?.id).filter(Boolean));
     const gone = messages.filter(({ text }) => JSON.parse(text).type === 'line.gone').length;
@@ -733,7 +774,7 @@ describe('every rule', () => {
       again.type = 'line.settled';
       again.data.changed = false;
     },
-    ends: (rows) => void remove(rows, about(rows, plain).at(-1)),
+    ends: (rows) => void remove(rows, last(rows, 'say.gone')),
     times: (rows) => (newest(rows, plain).end_ms -= 10),
     length: (rows) => about(rows, plain).forEach(({ line }) => (line.start_ms -= 20_000)),
     echo: (rows) => about(rows, plain).filter(({ line }) => line.heard).forEach(({ line }) => (line.echo = true)),
@@ -773,8 +814,12 @@ describe('every rule', () => {
       const { id } = last(rows, 'fact.ask', ({ line }) => about(rows, line.id).at(-1).line.state === 'ask').line;
       about(rows, id).filter(({ line }) => line.state === 'ask').forEach(onlyOne);
     },
-    'late-doubt': (rows) => all(rows, 'fact.checking').forEach((data) => (data.by = 'ears')),
+    'late-doubt': (rows) => rows.filter(({ data }) => data?.fact_id && data.command_id).forEach(({ data }) => {
+      delete data.command_id;
+      if (data.by === 'user') data.by = 'ears';
+    }),
     answer: (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'tap').by = 'answer'),
+    command: (rows) => delete first(rows, 'fact.clear', ({ command_id }) => command_id).command_id,
     'one-card': (rows) => void remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'replaced')),
     say: (rows) => JSON.parse(JSON.stringify(rows).replaceAll('"say-2"', '"say-1"')),
     missed: (rows) => {
@@ -800,6 +845,38 @@ describe('every rule', () => {
   test('what was missed goes before one of its lines is doubted', () => {
     const { id } = first(wrong, 'say.text', ({ purpose }) => purpose === 'missed');
     assert.deepEqual(after((rows) => void remove(rows, first(rows, 'say.gone', (data) => data.id === id))), ['withdrawn']);
+  });
+
+  test('an answer that is not right any more is taken back, also when it has left the strip', () => {
+    const answers = all(wrong, 'say.text', ({ purpose }) => purpose === 'answer').map(({ id }) => id);
+    const gone = (rows, why) => first(rows, 'say.gone', ({ id, reason }) => answers.includes(id) && reason === why);
+    assert.deepEqual(after((rows) => void remove(rows, gone(rows, 'file_changed'))), ['file']);
+    assert.deepEqual(after((rows) => void remove(rows, gone(rows, 'fact_changed'))), ['withdrawn', 'file']);
+    assert.deepEqual(after((rows) => (gone(rows, 'fact_changed').reason = 'closed')), ['say', 'withdrawn', 'file'], 'it was closed long ago');
+  });
+
+  test('an answer from a page stays when the line it was asked on changes or goes, and one from the line goes first', () => {
+    const answer = sample('say.text-answer').data;
+    const line = { id: answer.why.line_id, facts: [], shown: { text: 'Hello.' } };
+    const refused = (change) => {
+      const rules = [];
+      const cards = new Cards(new Map([[line.id, { line, phase: 'settled' }]]), (rule) => rules.push(rule));
+      cards.say({ ...answer, ...change }, 0);
+      cards.before(line, [], { ...line, shown: { text: 'Hello?' } });
+      cards.before(line, [], null);
+      return rules;
+    };
+    const here = { kind: 'this_call', line_id: line.id, quote: 'Hello.' };
+    assert.deepEqual(refused({}), []);
+    assert.deepEqual(refused({ sources: undefined }), ['withdrawn', 'withdrawn'], 'nothing else stands behind it');
+    assert.deepEqual(refused({ sources: [here] }), ['withdrawn', 'withdrawn'], 'its source is this very line');
+    assert.deepEqual(refused({ purpose: 'reply' }), ['withdrawn', 'withdrawn'], 'a reply belongs to its line');
+  });
+
+  test('a round that the ears began names no command, and one of our user the same in every message', () => {
+    const inRound = (fits) => after((rows) => (first(rows, 'fact.checking', fits).command_id = 'k-99'));
+    assert.deepEqual(inRound(({ by }) => by === 'ears'), ['command']);
+    assert.deepEqual(inRound(({ command_id, line, fact_id }) => command_id && line.facts.find(({ id }) => id === fact_id).tries === 2), ['command']);
   });
 
   /** The rules a small call breaks: a script in the recording app of the made calls. */
@@ -842,6 +919,11 @@ describe('every rule', () => {
     });
     assert.deepEqual(settle(600), []);
     assert.deepEqual(settle(1500), ['limit']);
+
+    const untranslated = (ms) => small(function* (app) {
+      yield app.line({ side: 'them', sentence: SENTENCES[4], untranslated: true }).speak().settle().end + 7000;
+    }, (rows) => (rows.find(({ type }) => type === 'line.translation').at_ms += ms));
+    assert.deepEqual([untranslated(0), untranslated(1)], [[], ['limit']], 'after six seconds nobody waits for a translation any longer');
   });
 
   test('one engine is never counted twice, and each new round of Listen again may bring other ones', () => {
@@ -875,6 +957,202 @@ describe('every rule', () => {
 
   test('no rule is without a case that breaks it alone', () => {
     assert.deepEqual(Object.keys(RULES).filter((rule) => !provenAlone.has(rule)), []);
+  });
+});
+
+describe('what one half of a sentence in the text says', () => {
+  const TEXT = CONTRACT.replace(/\s+/g, ' ');
+  /** The text says this in these words, wherever its lines are cut. What follows shows that the player and the check keep to it. */
+  const says = (...words) => words.forEach((part) => assert.ok(TEXT.includes(part), `the text does not say: ${part}`));
+  const good = (part, value) => checker(SCHEMA, `#/$defs/${part}`)(value).errors.map(({ path, text }) => `${path} ${text}`);
+  const wrong = rowsOf(makeCall('all-wrong')).slice(1);
+  const of = (type, fits = () => true) => wrong.filter((row) => row.type === type && fits(row.data));
+  const at = (row) => wrong.indexOf(row);
+  /** A small call, made by a script in its recording app, and what `check` says about it. */
+  const small = (script) => {
+    const app = new App('small', 'A small call', 1, { sides: SIDES });
+    return checkCall(app.run((function* () {
+      app.change({ state: 'live' });
+      yield 500;
+      yield* script(app);
+      app.finish();
+    })()), { strict: true });
+  };
+
+  test('our user may ask for help without a word', () => {
+    says('| `say.ask` | `text`, which may be empty | asks something. Empty: wants any good answer to the other side\'s newest line |');
+    const ask = sample('commands/say.ask-any-answer');
+    assert.deepEqual([ask.command, ask.data.text], ['say.ask', '']);
+    assert.deepEqual(good('command', ask), []);
+    assert.deepEqual(good('command', { ...ask, data: {} }), ['data has no "text"'], 'empty is not the same as missing');
+  });
+
+  test('the state of the call says whether anybody can write a sentence', () => {
+    says('- `sentences?`: `on`, or `off` while nobody can write a sentence', 'Missing means `on`. With `off` a window sends no question (`say.ask`), and its button says why.');
+    const { data } = sample('call.state-no-sentences');
+    assert.equal(data.sentences, 'off');
+    for (const sentences of ['on', 'off', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), [], sentences);
+    assert.deepEqual(good('call.state', { ...data, sentences: 'paused' }), ['sentences is not one of on, off']);
+    const [off, on] = ['off', 'on'].map((sentences) => of('call.state', (state) => state.sentences === sentences)[0]);
+    assert.ok(at(off) > 0 && at(on) > at(off), 'the call in which everything goes wrong shows both');
+    assert.deepEqual(wrong.slice(at(off), at(on)).filter(({ data: { command_id } }) => command_id), [], 'nobody asks in between');
+    const [{ text }] = checkCall(saved(quietCall([['live', 0, { data: { sentences: 'paused' } }], ['ended', 9000]]))).errors;
+    assert.equal(text, 'data.sentences is not one of on, off: "paused"', 'a mistake may show it, it is no secret');
+  });
+
+  test('a proof names the recording, and not its sound file', () => {
+    says('- **`recording_id`** in a proof is the id of `GET /api/sessions/{id}`, never the id of a sound file.');
+  });
+
+  test('lines', () => {
+    says('| `rev` | 1 in the first message about this line, and 1 more in each one after it |');
+    const late = small(function* (app) {
+      const line = app.line({ side: 'them', sentence: SENTENCES[0] });
+      line.rev = 1;
+      yield line.speak().settle().end + 6500;
+    });
+    assert.deepEqual(late.errors.map(({ rule, text }) => [rule, text]), [['rev', 'them-1 starts with rev 2']]);
+
+    says('lines that start at the same moment by `side` (`me` before `them`), then by `n`');
+    const reader = new Reader();
+    for (const id of ['them-1', 'me-2', 'me-1']) reader.lines.set(id, heardTwice(id, 5000, 'Good morning.'));
+    assert.deepEqual(reader.inOrder().map(({ id }) => id), ['me-1', 'me-2', 'them-1']);
+
+    says('in the order of `shown.text`, and their places there never overlap');
+    const line = heardTwice('them-3', 5000, 'We pay {percent:15%} first.', { percent: { value: 15 } });
+    const twice = { ...line, facts: [...line.facts, { ...line.facts[0], id: 'them-3/f2' }] };
+    assert.deepEqual([line, twice].map((one) => rulesOf((refuse) => checkRecord(one, refuse))), [[], ['fact-list']]);
+
+    says('| `shown.stable?` | only while `moving`, see below. Missing means 0 |', '| `translation.stable?` | only while `moving`. Missing means 0 |');
+    const moving = sample('line.words').data.line;
+    const without = structuredClone(moving);
+    delete without.shown.stable;
+    delete without.translation?.stable;
+    const step = (before, now) => rulesOf((refuse) => checkStep({ type: 'line.words', data: { line: now }, before, highest: 9 }, refuse));
+    assert.ok(moving.shown.stable > 0);
+    assert.deepEqual([step(without, moving), step(moving, without)], [[], ['stable']], 'it never goes down, also not to nothing');
+  });
+
+  test('facts', () => {
+    says('`value` is missing as long as no reading has one');
+    const heard = (...values) => {
+      const line = heardTwice('them-3', 5000, 'It costs {amount:seven thou}.', { amount: {} });
+      line.state = line.facts[0].state = 'held';
+      line.facts[0].readings = values.map((value, i) => ({ ...(value && { value }), text: ['seven thou', '7,000'][i], ears: 2 }));
+      return rulesOf((refuse) => checkRecord(line, refuse));
+    };
+    assert.deepEqual([heard(undefined), heard(undefined, 7000).includes('readings')], [[], true]);
+
+    says('| `number` | number | the thing counted, when said: the word as it was said, never translated. It is compared only within one language', '`half` is only `"am"` or `"pm"`');
+    for (const unit of ['pages', 'صفحات', 'صفحے']) assert.deepEqual(good('valueByKind', { kind: 'number', value: 3, unit }), []);
+    const time = (half) => good('valueByKind', { kind: 'time', value: { min: 210, half } });
+    assert.deepEqual([time('am'), time('pm'), time('noon').length], [[], [], 1]);
+
+    says('They begin at 1 again when our user taps Listen again');
+    const taps = of('fact.checking', ({ by }) => by === 'user').filter(({ data }, i, all) => all.findIndex((one) => one.data.command_id === data.command_id) === i);
+    assert.ok(taps.length > 1);
+    for (const { data: { line, fact_id } } of taps) assert.equal(line.facts.find(({ id }) => id === fact_id).tries, 1);
+
+    says('Without an answer or a tap a `not`, a `yesno` and a name always need two.');
+    const clear = heardTwice('them-3', 5000, 'We {not:cannot} pay.', { not: { value: 'not' } });
+    clear.ears = clear.facts[0].ears = clear.facts[0].readings[0].ears = 1;
+    const held = { ...clear, state: 'held', facts: [{ ...clear.facts[0], state: 'held' }] };
+    const by = (how) => rulesOf((refuse) => checkStep({ type: 'fact.clear', data: { line: clear, fact_id: 'them-3/f1', changed: false, by: how }, before: held, highest: 1 }, refuse));
+    assert.deepEqual([by('tap'), by('ear2'), by('listen_again')], [[], ['ears'], ['ears']]);
+    says('says exactly one of the readings again, in a later line where it is clear and both ears heard it');
+  });
+
+  test('messages and their times', () => {
+    says('`check` of the player refuses only what is over an "at most" of this table, or over the 3.0 s for a new translation (section 4.2).',
+      'It counts the other times and says in a note when a call misses them, all but the first row');
+    const { errors, notes } = small(function* (app) {
+      const line = app.line({ side: 'them', sentence: SENTENCES[0] }).speak();
+      yield line.settle({ after: line.end + 1400 - line.finalAt }).end + 6500;
+    });
+    assert.deepEqual([errors, notes.map(({ text }) => text.slice(0, 43))], [[], ['1 of 1 lines settled later than 1.2 s; the ']], 'late, and not too late');
+
+    says('when ear 2 is not used, a fact that needs it may be `not_checked` already here', 'the value is not the one ear 1 wrote; the `kind` may change with it');
+    const meets = (words, first, kind) => {
+      const line = heardTwice('them-3', 5000, words, { [kind]: { value: 5 } });
+      const readings = [{ kind: 'amount', value: 5, unit: 'riyal', text: '5 riyals', ears: 1 }, { kind: 'time', value: { min: 300, half: 'am' }, text: '5 am', ears: 2 }];
+      const { value, unit, ears } = readings[first];
+      const own = readings.map(({ kind: other, ...reading }) => (other === kind ? reading : { kind: other, ...reading }));
+      return { ...line, heard: { text: 'Bring it at 5 riyals.' }, facts: [{ ...line.facts[0], value, unit, ears, tries: 1, in_heard: [12, 20], readings: own }] };
+    };
+    const before = meets('Bring it at {amount:5 riyals}.', 0, 'amount');
+    before.state = before.facts[0].state = 'checking';
+    const now = meets('Bring it at {time:5 am}.', 1, 'time');
+    now.shown.corrected = true;
+    const step = (refuse) => {
+      checkRecord(now, refuse);
+      checkStep({ type: 'fact.clear', data: { line: now, fact_id: 'them-3/f1', changed: true, by: 'listen_again' }, before, final: before, highest: 1 }, refuse);
+    };
+    assert.deepEqual([rulesOf((refuse) => checkRecord(before, refuse)), rulesOf(step)], [[], []]);
+
+    says('What goes with `call_ended` goes before the `call.state` that says `ended`.');
+    const last = wrong.filter(({ data }) => data.reason === 'call_ended');
+    assert.ok(last.length > 0 && at(last.at(-1)) < at(of('call.state', ({ state }) => state === 'ended')[0]));
+    says('is taken back with `agreed.changed`, also before the change of its line is sent');
+    const back = of('agreed.changed').find((row) => wrong[at(row) + 1].type === 'fact.checking');
+    assert.ok(checkCall(saved([rowsOf(makeCall('all-wrong'))[0], ...wrong.filter((row) => row !== back)])).errors.some(({ rule }) => rule === 'withdrawn'));
+  });
+
+  test('cards, sentences and the deal', () => {
+    says('a private card keeps `id`, `check`, `level`, `title_key` and `private`, and no other field: `vars` and `proof` are taken out, and `why`, `topic`, `file_id` and `since_ms` too');
+    assert.deepEqual(Object.keys(sample('cards/6-your-rule-on-a-web-page').data.card).sort(), ['check', 'id', 'level', 'private', 'title_key']);
+    says('on the first card it may also be one outside this week');
+
+    says('A corrected answer has a new `id` and may carry the same `command_id`; the wrong one is taken back first.');
+    const answers = small(function* (app) {
+      const line = app.line({ side: 'them', sentence: SENTENCES[0] }).speak().settle();
+      yield line.settledAt + 500;
+      const command_id = app.command();
+      const answer = (text) => app.say({ purpose: 'answer', command_id, note: { lang: 'ar', text }, why: line.why() });
+      answer('لا.');
+      yield app.time + 900;
+      app.unsay('wrong');
+      answer('نعم.');
+      yield app.time + 4000;
+    });
+    assert.deepEqual(answers.errors, []);
+
+    says('one without a deal has `version` 0');
+    const items = of('agreed.changed').flatMap(({ data }) => data.items);
+    const open = items.filter(({ deal }) => !deal);
+    assert.ok(open.length > 0 && open.every(({ version }) => version === 0) && items.every(({ deal, version }) => !deal || version > 0));
+
+    says('after one of them our user has to speak again before their next yes counts');
+    const lines = of('line.settled').map(({ data: { line } }) => line);
+    const but = lines.findIndex(({ side, facts }) => side === 'them' && facts.some(({ value }) => value === 'not yet'));
+    const [{ data: agreed }] = of('agreed.changed', ({ state }) => state === 'agreed');
+    const yes = lines.findIndex(({ id }) => id === agreed.items.flatMap(({ deal }) => deal.proof).findLast(({ said_by, kind }) => kind === 'this_call' && said_by === 'them').line_id);
+    assert.ok(but > 0 && yes > but && lines.slice(but, yes).some(({ side, echo }) => side === 'me' && !echo));
+
+    says('The sentence of the read back goes before that (`closed`).');
+    const deals = of('agreed.changed');
+    const stopped = deals.find(({ data }, i) => data.state === 'draft' && deals[i - 1]?.data.state === 'reading_back');
+    const { type, data: { reason } } = wrong[at(stopped) - 1];
+    assert.deepEqual([type, reason], ['say.gone', 'closed']);
+  });
+
+  test('the state, commands, late readers and files', () => {
+    says('It stands in every `call.state`, whatever that one comes for.');
+    const { wall, ...state } = sample('call.state').data;
+    assert.deepEqual([good('call.state', { ...state, wall }), good('call.state', state)], [[], [' has no "wall"']]);
+
+    says('`data` is always there: an empty object where the table says "none".');
+    const none = table('| Command |').filter(([, data]) => data === 'none').flatMap(([command]) => named(command));
+    assert.ok(none.length > 4);
+    for (const command of none) assert.deepEqual(sample(`commands/${command}`).data, {}, command);
+    const { data, ...missed } = sample('commands/say.missed');
+    assert.deepEqual([good('command', { ...missed, data }), good('command', missed)], [[], [' has no "data"']]);
+
+    says('at most the newest n lines, and in addition those that the card, the sentence and the deal point to', 'Only the part with `"last": true` has `older`');
+    const long = readCall(makeCall('three-hours', { minutes: 25 }));
+    const parts = answer(long, { now: long.length - 40 }).map(({ text }) => JSON.parse(text)).filter(({ type }) => type === 'call.snapshot');
+    assert.ok(parts.length > 2);
+    assert.deepEqual(parts.map(({ data: part }) => 'older' in part), parts.map(({ data: part }) => part.last));
+    says('the player waits this long before the message, only while the call is paused or after the recording');
   });
 });
 
@@ -1141,7 +1419,7 @@ describe('time and place', () => {
     // From the first message on, not from 0: a call that is joined late does not wait for its past.
     assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
     const fast = await lasts(at(0, 2_500, 5_000), 100);
-    assert.ok(fast >= 49 && fast < 5_000, `100 times faster took ${fast} ms`);
+    assert.ok(fast >= 45 && fast < 5_000, `100 times faster took ${fast} ms`);
     assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');
   });
 

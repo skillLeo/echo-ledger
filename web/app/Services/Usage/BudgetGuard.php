@@ -58,7 +58,8 @@ final class BudgetGuard
         $limits = app(PlanLimits::class);
         $minutes = PlanLimits::estimatedMinutes($session, $provider);
 
-        return $this->over($this->ahead($limits->inFlight(null, null, $transcript)), $minutes, $limits->estimatedCost($session, $provider, $minutes));
+        return $this->over($this->ahead($limits->inFlight(null, null, $transcript)), UsageLedger::minutesTaken($transcript) ? 0 : $minutes,
+            $limits->estimatedCost($session, $provider, $minutes));
     }
 
     /**

@@ -6,10 +6,12 @@
 # keeps the microphone, system audio and Screen Recording for the pinned certificate's app only, and gives any other
 # build silent buffers while EchoLedger still thinks it may record. CI checks its own builds' signatures in their own step
 # (branch builds are ad hoc on purpose), so there GITHUB_ACTIONS=true skips this.
-#   sh desktop/scripts/smoke-mac.sh path/to/EchoLedger.app [seconds]
+# A third argument is handed to the app: --call-window runs the call window's own test (overlay/call) instead.
+#   sh desktop/scripts/smoke-mac.sh path/to/EchoLedger.app [seconds] [--call-window]
 set -u
 APP=${1:?usage: smoke-mac.sh path/to/EchoLedger.app [seconds]}
 LIMIT=${2:-180}
+MORE=${3:-}
 REPORTS="$HOME/Library/Logs/DiagnosticReports"
 BINARY="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
 WORK=$(mktemp -d)
@@ -25,7 +27,7 @@ fi
 mkdir -p "$REPORTS"
 ls -1 "$REPORTS" | sort > "$WORK/before"
 
-"$BINARY" --smoke-test > "$WORK/log" 2>&1 &
+"$BINARY" --smoke-test ${MORE:+"$MORE"} > "$WORK/log" 2>&1 &
 PID=$!
 WAITED=0
 while kill -0 "$PID" 2>/dev/null; do
