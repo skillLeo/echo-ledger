@@ -49,7 +49,7 @@ export function useTools({ lang, assistant, them, live, sides, privacy, other }:
       languages: ({ onClose }) => <LanguagesPopUp lang={lang} them={them} languages={languages} onClose={onClose} />,
       look_at_screen: ({ close, onClose }) => {
         const show = () => { setShown(true); close(); };
-        return <LookPopUp lang={lang} assistant={assistant} look={look} onClose={onClose} onSent={show} onShow={seen && !isShown ? show : null} />;
+        return <LookPopUp lang={lang} assistant={assistant} look={look} privacy={privacy} onClose={onClose} onSent={show} onShow={seen && !isShown ? show : null} />;
       },
     },
     proof: isShown && seen ? {
