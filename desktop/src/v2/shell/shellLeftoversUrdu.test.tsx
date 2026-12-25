@@ -325,7 +325,8 @@ describe("what MainApp gives the shell, in Urdu", () => {
     for (let i = 0; i < 6; i++) await act(flushAsync);
     await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
     for (let i = 0; i < 4; i++) await act(flushAsync);
-    const rail = screen.getByRole("navigation", { name: "مرکزی" });
+    // The catalogue is imported again after the reset: its words may come a moment after the sidebar.
+    const rail = await screen.findByRole("navigation", { name: "مرکزی" }, { timeout: 15_000 });
     // UX-05: the panel's one status line says the uploads under way.
     expect(stripIsolates(screen.getByTestId("panel-status").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
@@ -362,7 +363,7 @@ describe("what MainApp gives the shell, in Urdu", () => {
     for (let i = 0; i < 6; i++) await act(flushAsync);
     await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
     for (let i = 0; i < 4; i++) await act(flushAsync);
-    const places = within(screen.getByRole("navigation", { name: "مرکزی" })).getByRole("list", { name: "لائبریری کے حصے" });
+    const places = within(await screen.findByRole("navigation", { name: "مرکزی" }, { timeout: 15_000 })).getByRole("list", { name: "لائبریری کے حصے" });
     const names = within(places).getAllByRole("button").map((b) => stripIsolates(b.textContent ?? ""));
     expect(names.some((n) => n.startsWith("منتظر ریکارڈنگز"))).toBe(true);
     expect(names.some((n) => n.startsWith("بغیر پروجیکٹ کی ریکارڈنگز"))).toBe(true);

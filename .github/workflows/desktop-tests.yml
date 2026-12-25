@@ -21,6 +21,7 @@
 #   FAILED <mode> <file> > <test name>          <mode> is plain, ca-flags-on or launch-flags
 #   TYPES <file>(<line>): <message>             from tsc
 #   RUST <test name>                            a test of the core; RUST build: it did not come to its tests
+#   RUST clippy <file>:<line>:<column> <what>   the core's form, as strict as in the Mac and Windows builds
 # npm ci takes 3 seconds here, so only the core's build is cached. No secrets.
 #
 # No app is made for Linux: what is behind `cfg(windows)` and `cfg(target_os = "macos")` is not built here, so a green core
@@ -108,6 +109,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.99.1
+          components: clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -116,6 +118,7 @@ jobs:
 
       # The front end is not built here; Tauri only wants its folder to be there.
       - name: Does it build
+        id: build
         working-directory: desktop/src-tauri
         run: |
           mkdir -p ../dist && echo '<!doctype html>' > ../dist/index.html
@@ -132,11 +135,23 @@ jobs:
           ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log" || failed=1
           exit "$failed"
 
-      - name: Name its failing tests
+      # The Mac and Windows builds stop on a fault of form only after all their tests (48 minutes on 25 Dec 2026); here it
+      # is seen in minutes. `unused` is not counted: what only macOS or Windows uses is always unused on Linux.
+      - name: Its form (clippy)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: desktop/src-tauri
+        env:
+          CARGO_TERM_COLOR: never # the toolchain step turns it on, and the next step reads the log by its words
+        run: cargo clippy --locked --all-targets --keep-going -- -D warnings -A unused 2>&1 | tee "$RUNNER_TEMP/clippy.log"
+
+      - name: Name its failing tests and faults of form
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
-          { sed -nE 's/^test (.+) \.\.\. FAILED$/RUST \1/p' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u; } > "$RUNNER_TEMP/counts/core.txt"
+          { sed -nE 's/^test (.+) \.\.\. FAILED$/RUST \1/p' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u
+            awk '/^error/ { what = $0 } /^ *--> / && what { print "RUST clippy " $2 " " what; what = "" }' "$RUNNER_TEMP/clippy.log" 2>/dev/null | sort -u
+          } > "$RUNNER_TEMP/counts/core.txt"
           [ -s "$RUNNER_TEMP/counts/core.txt" ] || echo 'RUST build' > "$RUNNER_TEMP/counts/core.txt"
           cat "$RUNNER_TEMP/counts/core.txt"
 

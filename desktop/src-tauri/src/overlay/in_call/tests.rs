@@ -15,6 +15,9 @@ fn in_a_call_one_pop_up_waits_while_the_other_shows_and_the_rest_always_show() {
     assert!(must_wait(MIC_PROMPT, true, &[REVIEW]), "the prompt waits for the after-call window");
     assert!(must_wait(REVIEW, true, &[MIC_PROMPT, PILL, OVERLAY]), "and the other way round");
     assert!(!must_wait(REVIEW, true, &[REVIEW]), "the same window asked for again never waits for itself");
+    // Both on the screen since before the call: what one of them shows changes in place, it does not wait for the other.
+    assert!(!must_wait(MIC_PROMPT, true, &[REVIEW, MIC_PROMPT]), "a prompt in the place of the one that shows");
+    assert!(!must_wait(REVIEW, true, &[REVIEW, MIC_PROMPT]), "the after-call card's next state");
     assert!(!must_wait(MIC_PROMPT, true, &[PILL, OVERLAY, ASSIST, DICTATION]), "the pill, the captions, the card and dictation never hold a pop-up back");
     assert!(!must_wait(MIC_PROMPT, false, &[REVIEW]), "outside a call (or with the flag off) both show");
     for always in [OVERLAY, ASSIST, PILL, DICTATION] {
@@ -48,10 +51,14 @@ fn the_pop_ups_and_the_notifications_go_through_here() {
     assert!(after.contains("in_call::forget(REVIEW, \"after_call\");"), "{after}");
     let waits = after.find("if in_call::waits(app, REVIEW, \"after_call\", move || show_after_call(&later, &newest)) {").expect("waits");
     assert!(waits < after.find("let asked = AFTER_CALL_SHOWN").unwrap(), "nothing counted while it waits");
-    let prompt = body(&overlay, "pub fn show_prompt<");
-    assert!(prompt.find("if in_call::waits(app, MIC_PROMPT, \"ask\", move || show_prompt(&later, kept)) {").unwrap() < prompt.find("lifecycle::show(app, MIC_PROMPT, \"ask\");").unwrap());
-    let ask = body(&overlay, "pub fn show_ask<");
-    assert!(ask.find("if in_call::waits(app, REVIEW, \"ask\", move || show_ask(&later, payload)) {").unwrap() < ask.find("lifecycle::show(app, REVIEW, \"ask\");").unwrap());
+    let prompt = body(&overlay, "pub fn put_prompt(");
+    assert!(prompt.find("if in_call::waits(app, MIC_PROMPT, \"ask\", move || put_prompt(&later, kept)) {").unwrap() < prompt.find("lifecycle::show(app, MIC_PROMPT, \"ask\");").unwrap());
+    let ask = body(&overlay, "fn put_ask(");
+    assert!(ask.find("if in_call::waits(app, REVIEW, \"ask\", move || put_ask(&later, kept)) {").unwrap() < ask.find("lifecycle::show(app, REVIEW, \"ask\");").unwrap());
+    // One that waited its turn shows only if its window is still its own: over by then, or another asked for since, never.
+    for show in [prompt, ask] {
+        assert!(show.find("if !window.is(&payload.id) {\n        return;\n    }").expect("whose window it is") < show.find("in_call::waits(").unwrap(), "{show}");
+    }
     // Each window let go makes room for the next, and a show no longer wanted stops waiting.
     let lifecycle = code("src/lifecycle.rs");
     assert!(body(&lifecycle, "pub fn hide(app: &AppHandle,").contains("overlay::in_call::hidden(app, label, reason);"));

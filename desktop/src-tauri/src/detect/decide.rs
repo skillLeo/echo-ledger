@@ -211,6 +211,14 @@ impl CallTracker {
         self.adopted
     }
 
+    /// The person no longer wants the tree they chose recorded (Not now on a prompt that says it couldn't be): it is not
+    /// tried again by itself. Only while nothing records.
+    pub fn let_go(&mut self, root_pid: u32) {
+        if self.adopted == Some(root_pid) {
+            self.reset();
+        }
+    }
+
     pub fn reset(&mut self) {
         self.machine.reset();
         self.candidate_pid = None;

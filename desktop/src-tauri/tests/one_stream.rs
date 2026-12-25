@@ -1397,6 +1397,24 @@ fn a_recording_s_captions_take_the_stream_from_a_practice() {
 }
 
 #[test]
+fn a_note_is_heard_on_its_one_side_and_a_call_on_the_sides_the_server_allows() {
+    use desktop_lib::audio::RecordingMode;
+    use desktop_lib::audio::types::Channel;
+    use desktop_lib::stt::shared::sides;
+    for policy in ["both", "client_only", "off", ""] {
+        assert_eq!(sides(RecordingMode::MicNote, policy), [Channel::Mic], "{policy}");
+        assert_eq!(sides(RecordingMode::VoiceNote, policy), [Channel::System], "{policy}");
+    }
+    assert_eq!(sides(RecordingMode::Call, "client_only"), [Channel::System]);
+    assert_eq!(sides(RecordingMode::Call, "both"), [Channel::Mic, Channel::System]);
+    // The open asks for these and no others.
+    let shared = include_str!("../src/stt/shared.rs");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    assert!(open.contains("let channels = sides(info.mode, &state.server_caption_channels());"));
+}
+
+#[test]
 fn practice_never_opens_the_recording_s_two_sided_stream() {
     use desktop_lib::stt::shared::{RunKind, run_kind};
     // Nothing records: practice's own run on the microphone alone.
