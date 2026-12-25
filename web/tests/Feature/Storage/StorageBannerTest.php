@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Filament\Support\SettingsContext;
 use App\Models\Plan;
 use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageBanners;
+use App\Services\Storage\StorageMeter;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
@@ -78,8 +80,8 @@ it('turns red when full, closed only until the next visit, says what happens to 
     expect($banner)->toContain('data-storage-banner="full"')->toContain('var(--danger-50)')->toContain('data-remember="visit"')->toContain('role="alert"')
         ->toContain('Storage full. New recordings can\'t be saved to your account. Free up space or get more storage.')
         ->toContain('Upgrade')->not->toContain('Get more storage')
-        // The sheet, once a day in this browser.
-        ->and($html)->toContain('data-storage-full-sheet')->toContain('el-storage-full-sheet')
+        // The sheet, once a day for this person in this browser.
+        ->and($html)->toContain('data-storage-full-sheet')->toContain("key: 'el-storage-full-sheet-{$this->person->id}'")
         ->toContain('New recordings stay on your phone or computer and upload once you free up space or get more storage.')
         ->toContain('Not now');
 
@@ -101,4 +103,34 @@ it('is on every console page, in the console\'s language', function () {
     // The sizes are kept left to right inside the Urdu sentence (isolates), read here without them.
     expect(preg_replace('/[\x{2066}-\x{2069}]/u', '', (string) $urdu['text']))->toBe('اسٹوریج تقریباً بھر چکی ہے: 10 GB میں سے 9.7 GB۔ بھر جانے پر نئی کالز محفوظ نہیں ہوں گی۔')
         ->and($urdu['get_more_label'])->toBe('مزید اسٹوریج لیں');
+});
+
+it('is worked out once for a page that shows it in the banner and in the sheet', function () {
+    bannerWorld($this, 10 * BANNER_GB, 10 * BANNER_GB);
+    $reads = 0;
+    DB::listen(function ($query) use (&$reads): void {
+        $reads += str_starts_with(plainSql($query->sql), 'select used_bytes from users') ? 1 : 0;
+    });
+
+    $html = bannerPage($this, '/app/activity');
+
+    expect(storageBannerOf($html))->toContain('data-storage-banner="full"')->and($html)->toContain('data-storage-full-sheet')
+        ->and($reads)->toBe(1);
+});
+
+it('is worked out again once the storage was counted again in the same request, and each time outside one', function () {
+    bannerWorld($this, 10 * BANNER_GB, 10 * BANNER_GB);
+    $person = $this->person->fresh();
+    $kept = app()->instance(StorageBanners::class, (new StorageBanners)->forRequest());
+    expect($kept->of($person)['level'] ?? null)->toBe('full')->and($kept->of(null))->toBeNull();
+
+    // The person has no recordings: counted again, nothing is used.
+    app(StorageMeter::class)->refresh($person->id);
+    expect($kept->of($person))->toBeNull();
+    app()->forgetInstance(StorageBanners::class);
+
+    $afresh = app(StorageBanners::class);
+    expect($afresh->of($person))->toBeNull();
+    DB::table('users')->where('id', $person->id)->update(['used_bytes' => 10 * BANNER_GB]);
+    expect($afresh->of($person)['level'] ?? null)->toBe('full');
 });

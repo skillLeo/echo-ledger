@@ -483,7 +483,7 @@ describe('the web Change plan page', function () {
 
     it('moves to Free with nothing to pay, from the end of the paid time', function () {
         $page = Livewire::test(ChoosePlan::class)->call('choose', 'free')
-            ->assertSee('Move to Free')->assertSee('Nothing')->assertDontSee('Promo code')->assertDontSee('bank details on the next screen');
+            ->assertSee('Move to Free')->assertSee('Nothing')->assertDontSee('Promo code')->assertDontSee('payment details on the next screen');
         $page->call('submit')->assertHasNoErrors();
 
         $request = UpgradeRequest::query()->sole();

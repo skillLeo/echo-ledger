@@ -28,9 +28,9 @@ use LogicException;
  * The deal of a topic is its newest closed fact that stands (scopeStanding, scopeNewestFirst), when that is agreed and not
  * cancelled, its proof opens (scopeWithOpenProof) and nothing newer waits for the person (scopeWaiting) or to be read.
  * Which one replaces which is decided by when each was said (`happened_at`), not by the order calls are read in, and by
- * ProjectFacts alone; replaced stays replaced (`replaced_at`) even when the replacing fact goes later, so an old price
- * never comes back as the deal by itself. "Fix" is a new row made by the person that replaces the old one; a value that
- * passed the gates is never edited.
+ * the one class that opens these tables alone; replaced stays replaced (`replaced_at`) even when the replacing fact goes
+ * later, so an old price never comes back as the deal by itself. "Fix" is a new row made by the person that replaces the
+ * old one; a value that passed the gates is never edited.
  *
  * @property string $id
  * @property int $workspace_id

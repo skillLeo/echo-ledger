@@ -188,7 +188,7 @@ describe('POST /api/auth/code', function () {
         $made = [];
         // The second account is made while the first one is being made, after the first passed the day's count.
         DB::listen(function (QueryExecuted $query) use (&$made, $signUp, $second): void {
-            if (! array_key_exists('second', $made) && str_contains($query->sql, 'insert into "users"')) {
+            if (! array_key_exists('second', $made) && str_contains(plainSql($query->sql), 'insert into users ')) {
                 $made['second'] = null;
                 try {
                     $signUp($second, 'Second');
