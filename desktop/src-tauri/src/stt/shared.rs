@@ -848,9 +848,13 @@ impl Carrier for AppHandle {
 
     fn terminate(&self, end: &dyn Fn() -> u64) {
         let state = self.state::<crate::AppState>();
+        // A call whose stream is opened again goes on giving its sound: it is kept for the next stream.
+        let kept = state.live.keep_sound(state.stream.call_wants());
         state.live.stop_through(end);
-        state.capture.set_live_sink(Channel::Mic, None);
-        state.capture.set_live_sink(Channel::System, None);
+        if !kept {
+            state.capture.set_live_sink(Channel::Mic, None);
+            state.capture.set_live_sink(Channel::System, None);
+        }
         // Practice's microphone: the stream parks or stops it with this Terminate (SharedStream::apply).
     }
 
