@@ -17,6 +17,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Usage\UsageLedger;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\RouteDecision;
