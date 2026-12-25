@@ -22,6 +22,7 @@ use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
+use App\Filament\Support\MemberAvatars;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
@@ -43,6 +44,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\FilingRule;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
+use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
@@ -188,6 +190,13 @@ class ViewClient extends ViewRecord
      */
     private array $trees = [];
 
+    /**
+     * members() as this request read it (a private property is read afresh at every request).
+     *
+     * @var array{people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>, anyone: array{who: string, how: string}|null, links: list<array{id: string, who: string, about: string}>, shared: bool}|null
+     */
+    private ?array $memberRows = null;
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
@@ -225,16 +234,18 @@ class ViewClient extends ViewRecord
     public function getSubheading(): string|Htmlable
     {
         // projects_v2, as the desktop's header: the project's line (its description, 2.0.0-cd) when it has one, then the
-        // card's line on All projects, its folders' recordings and files included.
+        // card's line on All projects, its folders' recordings and files included, and beside it the member avatars.
         if (ConsoleV2::projectsV2()) {
             $ids = $this->withDescendants();
             $recordings = $this->folderRecordings($ids);
             $line = AllProjectsV2::line((clone $recordings)->count(), ClientFile::query()->whereIn('client_id', $ids)->count(),
                 ($last = (clone $recordings)->max('started_at')) !== null ? (string) $last : null);
             $description = Looks::description($this->client()->description);
+            $line = '<span class="v2-pp-line" data-project-line>'.e($line).'</span>';
+            $stack = $this->memberAvatars();
 
             return new HtmlString(($description !== null ? '<span class="v2-pp-desc" dir="auto" data-project-description>'.e($description).'</span>' : '')
-                .'<span class="v2-pp-line" data-project-line>'.e($line).'</span>');
+                .($stack === null ? $line : '<span class="v2-pp-meta">'.$line.trim(Blade::render('<x-el.v2.avatar-stack :stack="$stack" size="md" />', ['stack' => $stack])).'</span>'));
         }
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
@@ -469,6 +480,30 @@ class ViewClient extends ViewRecord
         }
 
         return self::TABS + (ConsoleV2::library() && $this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []);
+    }
+
+    /**
+     * projects_v2: the header's member avatars (MemberAvatars), the people its Members tab shows: so only on the
+     * person's own project, as that tab, and only while someone else can open it.
+     *
+     * @return array{faces: list<array{name: string, look: array{photo: string|null, initials: string, color: int}}>, more: int, moreLabel: string|null, label: string}|null
+     */
+    private function memberAvatars(): ?array
+    {
+        $me = auth()->user();
+
+        return $me instanceof User && $this->client()->user_id === $me->id ? MemberAvatars::of($this->members(), $me) : null;
+    }
+
+    /**
+     * Who can open the project, as the Members tab lists them (ProjectMembers), read once a request: the header's
+     * avatars and the tab draw the same rows.
+     *
+     * @return array{people: list<array{who: string, name: string|null, email: string|null, person: User|null, how: string}>, anyone: array{who: string, how: string}|null, links: list<array{id: string, who: string, about: string}>, shared: bool}
+     */
+    private function members(): array
+    {
+        return $this->memberRows ??= ProjectMembers::of($this->client(), self::person());
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
@@ -849,7 +884,7 @@ class ViewClient extends ViewRecord
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
             'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
                 'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
-            'members' => ['members' => ProjectMembers::of($client, self::person())],
+            'members' => ['members' => $this->members()],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
             'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
