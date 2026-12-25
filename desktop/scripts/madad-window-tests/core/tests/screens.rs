@@ -101,7 +101,7 @@ fn whatever_screen_goes_the_window_stands_completely_on_one_that_is_left() {
         let kept = [FloatSpot { display: key, body: Rect::at(work.width - 100.0, -40.0, BoxSize { width: 2000.0, height: 1300.0 }), size: None }];
         problems.extend(wrong(place::opens(&kept, key, work), screen).map(|what| format!("{}, where it was left: {what}", desk.name)));
         // The small bar goes with it.
-        let bar = place::bar(work);
+        let bar = place::bar(work, None);
         let (_, _, w, h) = frame(bar, screen);
         if bar.x < 0.0 || bar.y < 0.0 || w > screen.0.w as i32 + 1 || h > screen.0.h as i32 + 1 || bar.x + bar.width > work.width + 1.0 || bar.y + bar.height > work.height + 1.0 {
             problems.push(format!("{}: the small bar is not on the screen", desk.name));
