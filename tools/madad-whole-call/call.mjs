@@ -1,8 +1,8 @@
 // A call as calls/*.json writes it down, made into two tapes and the answers of the pretend companies.
 //
-// No voice is needed. A line is a tone, and its loudness says which line it is: line 3 is 3000 at its loudest. The live
-// engine gets the sound as it is, so it finds its answer by the loudness. An engine that hears a line again gets it out of
-// Opus, a little louder or quieter, so it finds its answer by the length of the clip: no two lines are as long.
+// No voice is needed. A line is a tone, and its loudness says which line it is: line 3 is 3000 at its loudest. Every engine
+// finds its answer by it, however the clip was cut. The live engine gets the sound as it is; an engine that hears a line
+// again gets it out of Opus, a little louder or quieter.
 
 import { readFileSync } from 'node:fs';
 
@@ -10,13 +10,9 @@ export const RATE = 16_000;
 /** One wave of the tone is 32 samples, and every one of them has a sample at its very top. */
 const WAVE = 32;
 const LOUDER_BY = 1000;
-/** What the relay puts around a line, on both sides together (services/assist-relay, `BEFORE_MS` and `AFTER_MS`). */
-const AROUND_MS = 600;
-/** Two lines differ by more than this, and what a clip is longer or shorter than its line stays below. */
-const LENGTHS_APART_MS = 60;
-/** A doubt is listened to again with more of the call around it: up to 3.6 s, and at least this much (the sound after a line
- * is there as soon as the first answer is). */
-const AROUND_A_DOUBT_MS = 1_800;
+/** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
+const AFTER_OPUS = 0.03;
+const MOST_LINES = 16;
 
 /** The checking model at tools/madad-pretend-engines. */
 export const MODEL = 'claude-messages';
@@ -38,11 +34,7 @@ export function readCall(name) {
     return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
   call.duration_ms = at - call.pause_ms + call.ends_ms;
-  const lengths = call.lines.map((line) => line.ms).sort((a, b) => a - b);
-  if (lengths.some((ms, i) => i && ms - lengths[i - 1] <= LENGTHS_APART_MS)) throw new Error(`${name}: two lines are as long as each other`);
-  const doubts = call.lines.filter((line) => line.again);
-  if (doubts.length > 1 || doubts.some((line) => line.ms + AROUND_A_DOUBT_MS <= lengths.at(-1) + AROUND_MS)) throw new Error(`${name}: at most one line is heard differently, and with more sound around it it is the longest of all`);
-  if (call.lines.some((line) => line.ms % 10 || line.loudness > 16_000)) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most 16 of them`);
+  if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
 }
 
@@ -74,11 +66,13 @@ function looksOf(call) {
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
 export function answersOf(call) {
   const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
-  const again = [...call.lines].sort((a, b) => b.ms - a.ms)
-    .map((line) => ({ longer_than_ms: line.ms + AROUND_MS - LENGTHS_APART_MS / 2, text: line.again ?? line.text }));
-  // Longer than every line with its usual sound around it: that is the doubt, and the engine stays with what it heard.
-  const doubt = call.lines.filter((line) => line.again).map((line) => ({ longer_than_ms: line.ms + AROUND_A_DOUBT_MS, text: line.again }));
-  return [...live, ...doubt, ...again, ...looksOf(call)];
+  // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. An engine that hears a line
+  // in its own way stays with it when it is asked about more of the call.
+  const again = call.lines.flatMap(({ loudness, text, again: other }) => {
+    const [least, most] = [1 - AFTER_OPUS, 1 + AFTER_OPUS].map((times) => Math.round(loudness * times));
+    return Array.from({ length: most - least + 1 }, (_, i) => ({ clip: least + i, text: other ?? text }));
+  });
+  return [...live, ...again, ...looksOf(call)];
 }
 
 /** The line a clip of an engine is, by its loudness; undefined when it is none of them. */

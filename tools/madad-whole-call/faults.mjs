@@ -8,6 +8,7 @@
 //   one_ear   lines that the second ear cannot hear in time; every other one has to be heard by two ears
 //   lost      lines that were said while the live engine was away
 //   late      lines whose first words were said then
+//   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
 
 /** Before the first word is said. */
@@ -34,6 +35,7 @@ export const FAULTS = {
     happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_200, ({ toSoniox }) => toSoniox.mend()]],
     lost: [3],
     late: [4],
+    open: [2],
     starts: 2,
   },
   'relay-away': {
@@ -59,6 +61,7 @@ export const FAULTS = {
     happens: [[12_400, (machine) => machine.sleep(60_000)]],
     lost: [4],
     late: [5],
+    open: [3],
     starts: 2,
   },
 };

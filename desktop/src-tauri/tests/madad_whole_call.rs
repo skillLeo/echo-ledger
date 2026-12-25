@@ -11,7 +11,7 @@ mod common;
 
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, mpsc as blocking};
 use std::time::{Duration, Instant};
 
@@ -120,7 +120,7 @@ async fn a_whole_call() {
     let session = api.open_session(&request).await.unwrap().session.id;
 
     // ---- the record of the call, and its way to the relay
-    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), stood_ms: AtomicU64::new(0), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
+    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), looked: Mutex::new(None), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
     let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), link: link.clone(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
@@ -179,8 +179,8 @@ async fn a_whole_call() {
         let (device, packets) = blocking::channel();
         let recorder = Recorder::create(&dir, false).unwrap();
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
-        sound.play(&device, |at_ms, stood_ms| {
-            playing.stood_ms.fetch_add(stood_ms, Ordering::SeqCst);
+        sound.play(&device, |at_ms| {
+            playing.clock();
             for mute in &mutes.mutes {
                 if at_ms == mute.from_ms || at_ms == mute.until_ms {
                     muting.mute(Channel::Mic, at_ms == mute.from_ms);
@@ -245,9 +245,8 @@ struct Tapes {
 
 impl Tapes {
     /// Both sides as a device gives them: each packet when it has been said, not before. `before` hears of each packet
-    /// where it stands in the recording, and for how long the recording stood still. A computer that slept goes on where
-    /// it was: nobody hears what is said meanwhile.
-    fn play(&self, device: &blocking::Sender<AudioChunk>, before: impl Fn(u64, u64)) {
+    /// where it stands in the recording. A computer that slept goes on where it was: nobody hears what is said meanwhile.
+    fn play(&self, device: &blocking::Sender<AudioChunk>, before: impl Fn(u64)) {
         let mut began = Instant::now();
         for (n, (me, them)) in self.me.chunks(SAMPLES).zip(self.them.chunks(SAMPLES)).enumerate() {
             let at = Duration::from_millis(n as u64 * PACKET_MS);
@@ -256,7 +255,7 @@ impl Tapes {
             let late = began.elapsed().saturating_sub(said);
             let stood = if late > ASLEEP { late } else { Duration::ZERO };
             began += stood;
-            before(at.as_millis() as u64, stood.as_millis() as u64);
+            before(at.as_millis() as u64);
             for (channel, samples) in CHANNELS.into_iter().zip([me, them]) {
                 let ts_ns = Some(1_000_000_000 + at.as_nanos() as u64);
                 device.send(AudioChunk { channel, samples: samples.to_vec(), ts_ns, discontinuity: false }).unwrap();
@@ -454,8 +453,8 @@ struct TheApp {
     speaks: String,
     /// When the first sample was said. The recording and the streams count from there.
     began: OnceLock<Instant>,
-    /// For how long it stood still because the computer slept.
-    stood_ms: AtomicU64,
+    /// When somebody last looked at the clock, and for how long the computer has slept since the beginning.
+    looked: Mutex<Option<(Instant, Duration)>>,
     captions: Mutex<HowCaptionsAre>,
     over: OnceLock<()>,
 }
@@ -469,12 +468,30 @@ impl TheApp {
         }
     }
 
+    /// STAND-IN for a computer that sleeps: the whole program was stopped. A Mac's `Instant` stands still in a sleep; here it
+    /// goes on, so the first one to look at it afterwards, whoever that is, takes the sleep out. The tape looks at each packet.
+    /// How long the call lasts, with the sleep; and the clock without it.
+    fn clock(&self) -> (Duration, Instant) {
+        let mut looked = self.looked.lock().unwrap();
+        let now = Instant::now();
+        let Some(began) = self.began.get() else { return (Duration::ZERO, now) };
+        let (last, mut slept) = looked.unwrap_or((now, Duration::ZERO));
+        let gap = now - last;
+        if gap > ASLEEP && self.over.get().is_none() {
+            slept += gap;
+        }
+        *looked = Some((now, slept));
+        (now - *began, now - slept)
+    }
+
     fn elapsed_ms(&self) -> u64 {
-        self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64).saturating_sub(self.stood_ms.load(Ordering::SeqCst))
+        let (_, at) = self.clock();
+        self.began.get().map_or(0, |began| at.saturating_duration_since(*began).as_millis() as u64)
     }
 
     fn time(&self) -> Time {
-        Time { steady_ms: self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64), at: Instant::now() }
+        let (steady, at) = self.clock();
+        Time { steady_ms: steady.as_millis() as u64, at }
     }
 
     fn recorded(&self) -> Option<Recorded> {

@@ -125,7 +125,7 @@ function cardsOf({ call, times: { messages, said }, file }) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, report, server, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear = [], late: may_be_late = [], lost = [], mutes = [], happens = [], starts = 1 } = fault;
+  const { ends_as = {}, one_ear = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
@@ -198,7 +198,10 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
   const clips = requests.filter(({ engine }) => engine === 'groq-whisper').map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
-  const strange = clips.filter(({ line, ms }) => !line || ms < line.ms || ms > line.ms + (line.again ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
+  // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
+  const least = (line) => may_be_late.includes(line.n) ? 0 : line.ms;
+  const most = (line) => line.ms + (line.again ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
+  const strange = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const unheard = ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
   const muted = clips.filter(({ line }) => line?.side === 'me' && mutes.some(({ from_ms, until_ms }) => from_ms < line.end_ms && line.start_ms < until_ms)).map(({ line }) => `line ${line.n} was heard again while our user was muted`);
   const way = wayOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8'));
