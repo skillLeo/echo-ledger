@@ -303,6 +303,23 @@ final class Entitlements
         return $this->allows($workspaceId, $userId, 'platform_transcription') || $this->trialMinutesLeft($workspaceId, $userId) > 0;
     }
 
+    /**
+     * Whether a key of the person's own takes over once the month's minutes are used: on the free plan with
+     * transcription on EchoLedger and minutes a month ("120 minutes a month, then your own Groq key"). A paid plan
+     * never turns to it, and a plan without a limit never needs it.
+     */
+    public function takesOwnKeyAfterMinutes(int $workspaceId, ?int $userId): bool
+    {
+        return $this->plan($workspaceId)->costsNothing() && $this->allows($workspaceId, $userId, 'platform_transcription')
+            && $this->limit($workspaceId, $userId, 'monthly_minutes') > 0;
+    }
+
+    /** Whether it does for this person now: such a plan, and a key saved. */
+    public function goesOnWithOwnKey(int $workspaceId, ?int $userId): bool
+    {
+        return $this->takesOwnKeyAfterMinutes($workspaceId, $userId) && app(TranscriptionKeys::class)->keyFor($userId) !== null;
+    }
+
     /** @return list<string> the engines this person may use now */
     public function engines(int $workspaceId, ?int $userId): array
     {
@@ -357,6 +374,8 @@ final class Entitlements
                 'color' => $plan->colorOrDefault(),
                 'expires_at' => $workspace?->plan_expires_at?->toAtomString(),
                 'trial_minutes_left' => $this->trialMinutesLeft($workspaceId, $user->id),
+                // Since 2.0.0-cw: on the free plan a recording goes on with the person's own key after the month's minutes.
+                'own_key_after_minutes' => $this->takesOwnKeyAfterMinutes($workspaceId, $user->id),
                 // Since PR-H06: the free trial while it runs (`plan` is then the trial's plan), else null.
                 'trial' => ($trialEnd = $this->trialEndsAt($workspaceId)) !== null
                     ? ['ends_at' => $trialEnd->toAtomString(), 'days_left' => Trials::daysLeft($trialEnd), 'after' => $this->paidPlan($workspaceId)->key] : null,
