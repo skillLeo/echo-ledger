@@ -5219,7 +5219,13 @@ html[lang='ur'] .el-auth-btn {
 .el-submission-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
-.el-submission-head .el-row-meta { margin: 0; }
+.el-submission-head .el-row-meta { margin: 0; color: var(--text-muted); }
+/* The card a notice opened (#submission-…): clear of the top bar, and ringed like a focused one. */
+.el-submission { scroll-margin-top: calc(56px + var(--space-4)); }
+.el-submission:target { box-shadow: 0 0 0 2px var(--accent); }
+/* Right to left, each paragraph of a message keeps the side it was written from (dir="auto"), as the sender's page
+   showed it: an English message reads from the left, an Urdu one from the right. */
+html[dir='rtl'] .fi-body .el-message :is(p, li, h2, h3, blockquote, td, th) { text-align: start; }
 .el-message { --el-msg-gray: #6B7280; --el-msg-red: #C0362C; --el-msg-amber: #B25E09; --el-msg-green: #1F7A4D; --el-msg-blue: #1F5FBF; --el-msg-purple: #7A3FB8;
     font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .dark .el-message { --el-msg-gray: #A1A1AA; --el-msg-red: #F97066; --el-msg-amber: #FDB022; --el-msg-green: #4ADE80; --el-msg-blue: #7CB4FF; --el-msg-purple: #C4A2F5; }

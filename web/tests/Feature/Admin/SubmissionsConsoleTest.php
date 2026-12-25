@@ -108,6 +108,19 @@ it('keeps the Library\'s Submissions in the Library: its rail place and panel, t
     }
 });
 
+it('shows a part\'s name in its own direction, the card\'s line muted, and a message from the side it was written', function () {
+    consoleSubmission($this, $this->project);
+
+    // "Message from احمد رضا.txt" in an Urdu console: isolated, so ".txt" stays at the end of its own words.
+    expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
+        ->toContain('<span class="el-row-title" dir="auto">&lt;b&gt;shot&lt;/b&gt;.png</span>');
+    $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($css)->toContain('.el-submission-head .el-row-meta { margin: 0; color: var(--text-muted); }')
+        ->toContain("html[dir='rtl'] .fi-body .el-message :is(p, li, h2, h3, blockquote, td, th) { text-align: start; }")
+        ->toContain('.el-submission:target { box-shadow: 0 0 0 2px var(--accent); }')
+        ->toContain('.el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
+});
+
 it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {
     consoleSubmission($this, $this->project, '<p>Hi <span data-color="red">there</span></p><img src="x" onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">go</a>');
 
