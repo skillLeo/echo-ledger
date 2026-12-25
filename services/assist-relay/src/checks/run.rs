@@ -253,11 +253,17 @@ pub(crate) struct CallChecks {
 
 /// What the checks have of the file that our user picked, and which one that is.
 #[derive(Clone, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
 pub struct FileState {
     pub file_id: Option<String>,
     /// `reading`, `ready` or `none`.
     pub state: &'static str,
+}
+
+/// Without whose file it is.
+impl fmt::Debug for FileState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileState").field("state", &self.state).finish_non_exhaustive()
+    }
 }
 
 /// The way of the pack of the open file.
