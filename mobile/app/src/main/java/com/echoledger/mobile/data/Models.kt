@@ -342,8 +342,9 @@ data class AudioSpec(
 )
 
 /**
- * One stream of a speech token. Its address holds the provider's token and its init messages may hold a key (Soniox's
- * configuration): neither is ever printed ([toString]), as [AssistRelayDto]'s token isn't.
+ * One stream of a speech token. Its address holds the provider's token, [apiKey] Soniox's key (API 2.0.0-ck, sent with
+ * the connection) and, from an older server, its init messages may hold that key (Soniox's configuration): none is ever
+ * printed ([toString]), as [AssistRelayDto]'s token isn't.
  */
 @Serializable
 data class Grant(
@@ -353,7 +354,9 @@ data class Grant(
     @SerialName("ws_url") val wsUrl: String? = null,
     @SerialName("max_session_seconds") val maxSessionSeconds: Long? = null,
     val audio: AudioSpec? = null,
-    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList()
+    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
+    /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
+    @SerialName("api_key") val apiKey: String? = null
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }
@@ -1603,7 +1606,10 @@ data class ClientsResponse(
     @kotlinx.serialization.Transient val archiveKnown: Boolean = false
 )
 
-/** `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. */
+/**
+ * `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. Printed
+ * without the key.
+ */
 @Serializable
 data class LiveTranslateToken(
     val provider: String,
@@ -1617,7 +1623,9 @@ data class LiveTranslateToken(
     @SerialName("grant_id") val grantId: String? = null,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
-)
+) {
+    override fun toString(): String = "LiveTranslateToken($provider, $model, expires $expiresAt, grant $grantId)"
+}
 
 @Serializable
 data class LiveTranslation(val type: String, @SerialName("target_language") val targetLanguage: String)
