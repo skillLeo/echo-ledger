@@ -14,7 +14,7 @@ import { fillWidth } from "../../lib/motion";
 import { CheckIcon } from "../../components/ControlIcons";
 import { ActionRow, ConfirmDialog, InfoRow, LinkRow, Section, Tag, rowAttrs } from "./SettingsControls";
 import { confirmAction } from "../../lib/confirm";
-import { t, tc, useLanguage, type Lang } from "../../i18n";
+import { isolate, isRtl, t, tc, useLanguage, withParts, wordsIn, type Lang } from "../../i18n";
 import { openForFeature, PlanBadge, tagWord } from "./PlanBadge";
 
 export { UpgradeSheet } from "./UpgradeFlow";
@@ -210,8 +210,11 @@ export function planHighlights(e: Entitlements, plan: OfferedPlan, below: Offere
   return lines.slice(0, 5);
 }
 
-/** The request's card (stage by stage): what happened, what to do next, its one main button. */
-export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain, onDismiss, inFlow = false }: {
+/**
+ * The request's card (stage by stage): what happened, what to do next, its one main button. In `lang`, as PlanBadge: the
+ * window's language in the upgrade sheet, "en" on classic's Plan & usage, which is still English.
+ */
+export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain, onDismiss, inFlow = false, lang }: {
   e: Entitlements;
   request: UpgradeRequest;
   onOpen?: () => void;
@@ -222,56 +225,69 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
   onDismiss?: () => void;
   /** Inside the request's own status: no "View request". */
   inFlow?: boolean;
+  lang?: Lang;
 }) {
+  useLanguage();
+  const { t } = wordsIn(lang);
   const stage = requestStage(request);
   const name = planName(e.plans.find((p) => p.key === request.plan) ?? { key: request.plan, name: "" });
-  const amount = request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due ?? null;
+  const amount = (request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due ?? null) ?? t("the amount");
   const until = request.approved_until ?? e.plan?.expires_at ?? null;
   const paidAt = request.payment?.paid_at ?? request.timeline?.find((step) => step.step === "receipt_sent")?.at ?? null;
+  const send = request.reference_code
+    ? withParts(t("Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.", { amount }),
+      { reference: <span className="mono" dir="ltr">{request.reference_code}</span> })
+    : t("Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.", { amount });
+  const received = paidAt ? `${t("We got your receipt on :date at :time.", { date: rowDate(paidAt), time: formatTime(new Date(paidAt), lang) })} ` : "";
+  // The server's sentence about when receipts are checked, as Plan & usage in the new look says it: in the window's
+  // language when the catalogue knows it, else as it came, in its own isolate.
+  const hours = request.payment?.review_hours;
+  const review = hours == null ? t("We check receipts every day.") : lang !== "en" && isRtl() && t(hours) === hours ? isolate(hours) : t(hours);
   type Card = { title: string; tag: string; tone?: "warning" | "success"; body: ReactNode; primary?: [string, (() => void) | undefined]; secondary?: [string, (() => void) | undefined, boolean?] };
   const cards: Record<string, Card> = {
     awaiting_payment: {
-      title: `${name} requested`, tag: "Waiting for payment",
-      body: <p>Send {amount ?? "the amount"} to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono" dir="ltr">{request.reference_code}</span>.</> : ""}</p>,
-      primary: ["Payment details", onPay], secondary: ["Cancel request", onCancel, true],
+      title: t(":plan requested", { plan: name }), tag: t("Waiting for payment"),
+      body: <p>{send}</p>,
+      primary: [t("Payment details"), onPay], secondary: [t("Cancel request"), onCancel, true],
     },
     in_review: {
-      title: "Checking your payment", tag: "In review",
-      body: <p>{paidAt ? `We got your receipt on ${rowDate(paidAt)} at ${formatTime(new Date(paidAt), "en")}. ` : ""}{request.payment?.review_hours ?? "We check receipts every day."}</p>,
-      primary: inFlow ? undefined : ["View request", onOpen],
+      title: t("Checking your payment"), tag: t("In review"),
+      body: <p>{received}{review}</p>,
+      primary: inFlow ? undefined : [t("View request"), onOpen],
     },
     needs_receipt: {
-      title: "We need another receipt", tag: "Action needed", tone: "warning",
-      body: <>{request.payment?.proof_request?.note && <p className="pre-line">{request.payment.proof_request.note}</p>}<p>Your request is still open. You don't need to pay again.</p></>,
-      primary: ["Add receipt", onReceipt], secondary: ["Payment details", onPay],
+      title: t("We need another receipt"), tag: t("Action needed"), tone: "warning",
+      body: <>{request.payment?.proof_request?.note && <p className="pre-line" dir="auto">{request.payment.proof_request.note}</p>}<p>{t("Your request is still open. You don't need to pay again.")}</p></>,
+      primary: [t("Add receipt"), onReceipt], secondary: [t("Payment details"), onPay],
     },
     declined: {
-      title: "We couldn't confirm your payment", tag: "Not approved",
-      body: <>{request.reply && <p className="pre-line">{request.reply}</p>}<p>If you've paid, reply to our email with your transaction ID and we'll look again.</p></>,
-      primary: onAgain ? ["Request again", onAgain] : undefined, secondary: onDismiss ? ["Dismiss", onDismiss] : undefined,
+      title: t("We couldn't confirm your payment"), tag: t("Not approved"),
+      body: <>{request.reply && <p className="pre-line" dir="auto">{request.reply}</p>}<p>{t("If you've paid, reply to our email with your transaction ID and we'll look again.")}</p></>,
+      primary: onAgain ? [t("Request again"), onAgain] : undefined, secondary: onDismiss ? [t("Dismiss"), onDismiss] : undefined,
     },
     approved: {
-      title: `You're on ${name}`, tag: "Approved", tone: "success",
-      body: <p>Thank you. {name} is on{until ? ` until ${sentenceDate(until)}` : ""}.</p>,
-      secondary: onDismiss ? ["Dismiss", onDismiss] : undefined,
+      title: t("You're on :plan", { plan: name }), tag: t("Approved"), tone: "success",
+      body: <p>{until ? t("Thank you. :plan is on until :date.", { plan: name, date: sentenceDate(until) }) : t("Thank you. :plan is on.", { plan: name })}</p>,
+      secondary: onDismiss ? [t("Dismiss"), onDismiss] : undefined,
     },
   };
   // A plan change waiting to start, or cancelled before it did (2.0.0-ap): the web's words, not a payment's.
   if (planMoveWaiting(request) && request.starts_at) {
-    cards.approved = { ...cards.approved, title: `You move to ${name} on ${sentenceDate(request.starts_at)}`, body: <p>Your plan stays as it is until then. Nothing is deleted.</p> };
+    cards.approved = { ...cards.approved, title: t("You move to :plan on :date", { plan: name, date: sentenceDate(request.starts_at) }), body: <p>{t("Your plan stays as it is until then. Nothing is deleted.")}</p> };
   }
   const moveCancelled = planMoveCancelled(request);
   const staffReply = request.reply && request.reply !== "Cancelled by you" ? request.reply : null;
   const card = moveCancelled
-    ? { title: `Your move to ${name} is cancelled`, tag: "Cancelled", body: <p className="pre-line">{staffReply ?? "You stay on your plan. Nothing is deleted."}</p>,
-      secondary: onDismiss ? ["Dismiss", onDismiss] : undefined } as Card
+    ? { title: t("Your move to :plan is cancelled", { plan: name }), tag: t("Cancelled"),
+      body: staffReply ? <p className="pre-line" dir="auto">{staffReply}</p> : <p className="pre-line">{t("You stay on your plan. Nothing is deleted.")}</p>,
+      secondary: onDismiss ? [t("Dismiss"), onDismiss] : undefined } as Card
     : stage ? cards[stage] : undefined;
   if (!card) return null;
   return (
     <div className="set-section request-card" data-testid="upgrade-request" data-stage={stage}>
       <div className="set-group set-card" role="status">
         {onOpen && !inFlow ? (
-          <button type="button" className="request-head as-link" onClick={onOpen} aria-label={`${card.title}, ${card.tag}. Opens the request`}>
+          <button type="button" className="request-head as-link" onClick={onOpen} aria-label={t(":title, :status. Opens the request", { title: card.title, status: card.tag })}>
             <span className="request-title">{card.title}</span><Tag tone={card.tone}>{card.tag}</Tag>
           </button>
         ) : (
@@ -432,7 +448,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
       </div>
       {request && requestShown(request) && (
         <div {...rowAttrs("plan.request")}>
-          <RequestCard e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
+          <RequestCard lang="en" e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
             onAgain={allowed && above.length > 0 ? () => flow(request.plan) : undefined}
             onDismiss={() => { dismissRequest(request.id); rerender((n) => n + 1); }} />
         </div>
