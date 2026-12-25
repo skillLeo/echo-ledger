@@ -3,6 +3,12 @@
   "needs_native_check": true,
   "needs_native_check_note": "Every ar and ur text waits for a native speaker's check before release.",
   "words": {
+    "brand.assistant": {
+      "en": "Madad",
+      "ar": "Madad",
+      "ur": "Madad",
+      "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
+    },
     "L.win": {
       "en": "Call window",
       "ar": "نافذة المكالمة",

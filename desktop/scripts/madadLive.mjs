@@ -29,10 +29,10 @@ const story = async (name) => readCall(await readFile(join(desktop, `../tools/ma
 const made = (name) => readCall(makeCall(name, { seed: 0 }));
 
 /** The core's side of a call, on this computer: it goes on by its own clock, whoever reads it, and gives a reader what the
- *  core would. `at`: the call has come so far (ms) when the core starts. */
-async function pretendCore(messages, { at = 0, speed = 1 } = {}) {
-  const started = performance.now();
-  const passed = () => messages[0].at + at + (performance.now() - started) * speed;
+ *  core would. `at`: the call has come so far (ms) when the core starts, or with `waits` when its first reader comes. */
+async function pretendCore(messages, { at = 0, speed = 1, waits = false } = {}) {
+  let started = waits ? undefined : performance.now();
+  const passed = () => messages[0].at + at + (performance.now() - (started ??= performance.now())) * speed;
   const next = () => messages.find((message) => message.at > passed())?.seq ?? messages.at(-1).seq + 1;
   const last = messages.at(-1);
   // Nobody asks a core again after the end: it gives the call as it stood.
@@ -119,7 +119,7 @@ async function strip(browser, engine) {
       if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
       for (const [moment, at] of moments) {
         const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
-        const core = await pretendCore(all, { at });
+        const core = await pretendCore(all, { at, waits: true });
         const view = await open(browser, core.address, { width, height, theme, lang, platform });
         const picture = `strip-${name}-${moment}-${width}x${height}-${theme}-${engine}.png`;
         try {

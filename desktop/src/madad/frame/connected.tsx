@@ -48,7 +48,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   return (
     <LiveCall>
       {({ call, fact, lineStart, captionLang, actions, onLevel, send: _, ...live }) => (
-        <FrameView {...live} lang={lang} assistant="EchoLedger" file={null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+        <FrameView {...live} lang={lang} assistant={word("brand.assistant", lang)} file={null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           onAction={act} works={WORKS} ownButtons={drawsButtons()} panel={() => null} panelShown={choices.panel}
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           stripOpen={!call.state || stripOpen(call, choices)}
