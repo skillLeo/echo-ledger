@@ -4,7 +4,8 @@
 //!
 //! - a fact is `[kind, value, unit, start, end, text, also, two_meanings, soft]`
 //! - a doubt is `[kind, first fact or null, second fact or null, reason]`
-//! - settle gives `{"shown", "came_from", "doubts", "word", "quiet", "clear", "note"}`
+//! - settle gives `{"shown", "came_from", "doubts", "word", "quiet", "clear", "note", "facts"}`, one of `facts` is `[state, ear 1's
+//!   fact or null, ear 2's fact or null, place in the shown line]`
 //! - a found name is `[text, ids, start, end, how]`; `said_numbers` is a sorted list
 //!
 //! A whole number is printed without ".0". A panic is caught and printed as `{"panic": "<file:line>: <message>"}`; it
@@ -21,7 +22,7 @@ use std::panic::{self, AssertUnwindSafe};
 
 use madad_core::key_facts::{self, Doubt, Fact};
 use madad_core::names::{Found, NameIn, NameList};
-use madad_core::settle::{self, Settled};
+use madad_core::settle::{self, Settled, Stood};
 use madad_core::value::Value;
 use serde_json::{Value as J, json};
 
@@ -74,6 +75,10 @@ fn found(f: &Found) -> J {
     json!([f.text, f.ids, f.start, f.end, f.how])
 }
 
+fn stood(s: &Stood) -> J {
+    json!([format!("{:?}", s.state).to_lowercase(), s.ear1.as_ref().map(fact), s.ear2.as_ref().map(fact), s.in_shown])
+}
+
 fn settled(s: &Settled) -> J {
     json!({
         "shown": s.shown,
@@ -83,6 +88,7 @@ fn settled(s: &Settled) -> J {
         "quiet": facts(&s.quiet),
         "clear": facts(&s.clear),
         "note": s.note,
+        "facts": s.facts.iter().map(stood).collect::<Vec<J>>(),
     })
 }
 
@@ -154,7 +160,7 @@ fn run(o: &J, names: &Result<NameList, String>) -> J {
                 (true, Ok(list)) => Some(list),
                 (true, Err(e)) => return json!({ "panic": e }),
             };
-            let s = settle::settle(text(o, "ear1"), maybe(o, "ear2"), lang.unwrap_or(""), &confidence(o), None, list);
+            let s = settle::settle(text(o, "ear1"), maybe(o, "ear2"), lang.unwrap_or(""), &confidence(o), maybe(o, "show_from"), list);
             settled(&s)
         }
         op => json!({ "panic": format!("unknown op {op:?}") }),
@@ -190,6 +196,7 @@ fn main() -> io::Result<()> {
             Err(e) => json!({ "panic": format!("bad input line: {e}") }),
         };
         writeln!(out, "{}", json!({ "i": i, "out": got }))?;
+        out.flush()?; // one running process can answer line by line
     }
     out.flush()
 }
