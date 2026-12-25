@@ -187,6 +187,12 @@ return [
     'MM-15' => [
     ],
 
+    // Try a sentence (App\Services\Madad\TrySentence): tries of one person, on all their devices together.
+    'MM-15b' => [
+        'an_hour' => 20,
+        'a_day' => 100,
+    ],
+
     // Change the file in the call.
     'MM-16' => [
     ],

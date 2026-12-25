@@ -12,14 +12,15 @@ export interface GoalCore {
 
 export function useGoal(core: GoalCore) {
   const [goal, setGoal] = useState("");
-  const now = useRef({ core, text: "", kept: "", typed: false });
+  /** `kept` is null for as long as nobody knows what the core has. */
+  const now = useRef<{ core: GoalCore; text: string; kept: string | null; typed: boolean }>({ core, text: "", kept: null, typed: false });
   now.current.core = core;
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Before the call starts, so that it goes with it. A text that could not be kept is tried again the next time. */
   const keep = useCallback(async () => {
     clearTimeout(pause.current);
-    const { core: at, text, kept } = now.current;
-    if (text === kept) return;
+    const { core: at, text, kept, typed } = now.current;
+    if (!typed || text === kept) return;
     now.current.kept = text;
     try {
       await at.write(text);
@@ -30,10 +31,9 @@ export function useGoal(core: GoalCore) {
   useEffect(() => {
     let here = true;
     now.current.core.read().then((text) => {
-      if (!here) return;
+      // Somebody who types already is not interrupted by what stood there before, and what they typed is newer than this answer.
+      if (!here || now.current.typed) return;
       now.current.kept = text;
-      // Somebody who types already is not interrupted by what stood there before.
-      if (now.current.typed) return;
       now.current.text = text;
       setGoal(text);
     }, () => undefined);
