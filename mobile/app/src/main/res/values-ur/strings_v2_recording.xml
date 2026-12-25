@@ -77,6 +77,7 @@
     <string name="v2_rec_view_roman">رومن اردو</string>
     <string name="v2_rec_view_urdu">اردو</string>
     <string name="v2_rec_view_english">انگریزی</string>
+    <string name="v2_rec_view_arabic">عربی</string>
     <string name="v2_rec_view_label">ویو</string>
     <string name="v2_rec_view_ready">%1$s ویو۔ اصل ٹرانسکرپٹ نہیں بدلا۔</string>
     <string name="v2_rec_view_making">%1$s ویو لکھا جا رہا ہے… اس میں ایک دو منٹ لگتے ہیں۔</string>
