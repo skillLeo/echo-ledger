@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::look::{Answer, Looked};
 use crate::said::Said;
+use crate::soft_yes::NoDay;
 use crate::value::{is_day, is_number};
 use crate::words::{self, List};
 
@@ -30,6 +31,8 @@ pub(crate) struct Seen {
     pub is_checked: bool,
     /// What was given out for it.
     pub said: Vec<Said>,
+    /// The soft yes without a day that was given out for it.
+    pub no_day: Option<NoDay>,
     /// The rules that kept something of it back.
     pub kept_quiet: Vec<&'static str>,
     /// The rules of section 8 that kept a card of it back, each once.
@@ -104,6 +107,7 @@ impl Seen {
             look: Looked::NotAsked,
             is_checked: false,
             said: Vec::new(),
+            no_day: None,
             kept_quiet: Vec::new(),
             held_back: Vec::new(),
             cards: 0,
@@ -185,6 +189,19 @@ impl Seen {
 
     pub fn sentence_of(&self, word: usize) -> Option<&Sentence> {
         self.sentences.iter().find(|sentence| sentence.words.contains(&word))
+    }
+
+    /// The words around these ones, up to the next sign on both sides.
+    pub fn part_of(&self, at: &Range<usize>) -> Range<usize> {
+        let is_sign = |word: usize| self.has_sign_before(word, &COMMAS) || self.has_sign_before(word, &ENDS);
+        let start = (0..=at.start).rev().find(|word| *word == 0 || is_sign(*word)).unwrap_or(0);
+        let end = (at.end..self.words.len()).find(|word| is_sign(*word)).unwrap_or(self.words.len());
+        start..end
+    }
+
+    /// Their sentence asks something.
+    pub fn is_in_a_question(&self, words: &Range<usize>) -> bool {
+        self.sentence_of(words.start).is_some_and(|sentence| sentence.has_question_mark() || self.begins_a_question(sentence))
     }
 
     /// The signs between two words that follow each other: what stands before word `at`.

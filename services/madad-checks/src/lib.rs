@@ -11,6 +11,7 @@
 //! - `said`: which number counts, and what a side said for a topic with it.
 //! - `card`: a card, which cannot be built without a proof that opens.
 //! - `days`, `promises`, `rules`: checks 4 to 6 and 8, one module each. `quiet`: when a card stays away although it is right.
+//! - `soft_yes`: "inshallah", "we will see": a yes that names no day. No card, only that our user needs the question for one.
 //!
 //! Nothing that holds words, names or values can be printed, so none of it reaches a log or a panic message by accident:
 //!
@@ -59,6 +60,7 @@ mod promises;
 mod quiet;
 mod rules;
 mod said;
+mod soft_yes;
 mod value;
 mod words;
 

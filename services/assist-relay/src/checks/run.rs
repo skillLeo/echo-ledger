@@ -841,6 +841,8 @@ impl CallChecks {
                 Out::Gone(Away { id, reason }) => self.goes(id, reason),
                 Out::Said(said) => self.news.push(News::Said(said)),
                 Out::Unsaid(line_id) => self.news.push(News::Unsaid(line_id)),
+                // The question for a day has no card to stand on, so nothing shows it yet.
+                Out::NoDay { .. } | Out::NoDayGone(_) => {}
             }
         }
         if let Some(looks) = &mut self.looks {

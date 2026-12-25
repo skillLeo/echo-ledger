@@ -431,6 +431,7 @@ impl Facts {
                 }
             }
             Out::Unsaid(line_id) => self.said.retain(|said| said.line_id != *line_id),
+            Out::NoDay { .. } | Out::NoDayGone(_) => {}
         }
     }
 

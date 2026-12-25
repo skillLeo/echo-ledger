@@ -23,6 +23,7 @@ use crate::promises::Promises;
 use crate::quiet::{self, Quiet, quiet_when};
 use crate::rules::Rules;
 use crate::said::{self, Counted, Said};
+use crate::soft_yes::{self, NoDay, SoftYes};
 
 /// The checks of one call.
 #[derive(Default)]
@@ -32,6 +33,7 @@ pub struct Checks {
     days: Days,
     promises: Promises,
     rules: Rules,
+    soft_yes: SoftYes,
     quiet: Quiet,
     /// Given out and not taken back.
     cards: Vec<Open>,
@@ -60,7 +62,17 @@ pub enum Out {
     Gone(Away),
     /// What a side said for a topic.
     Said(Said),
-    /// Nothing of the line with this id counts any more.
+    /// They said a soft yes ("inshallah", "we will see") and no day: our user needs the question for one, whoever they are. It has
+    /// no card. `topic` is the id of what it is for, when that is known.
+    NoDay {
+        line_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// The soft yes of the line with this id asks for no day any more. What the line said for its topics stays as it is, and is
+    /// not said again: an old price must never come back as the newest one.
+    NoDayGone(String),
+    /// Nothing of the line with this id counts any more: what it said, and its soft yes.
     Unsaid(String),
 }
 
@@ -142,6 +154,7 @@ impl Checks {
             self.days.forget();
             self.promises.forget();
             self.rules.forget();
+            self.soft_yes.forget();
             self.quiet.forget();
             self.close(Reason::FileChanged, None, |_| true, &mut out);
         }
@@ -206,6 +219,7 @@ impl Checks {
         let step = match self.take_line(line, &mut out) {
             Some(at) => {
                 self.check_the_question_before(at);
+                self.check_the_soft_yes(at);
                 self.ask(at)
             }
             None => Step::Quiet,
@@ -235,6 +249,13 @@ impl Checks {
         let is_open = |seen: &Seen| self.cards.iter().any(|open| open.line_id == seen.line.id && self.came_by_our_yes(open));
         let questions: Vec<String> = spoken.filter(|seen| seen.kept_quiet.contains(&ONLY_ASKED) || is_open(seen)).map(|seen| seen.line.id.clone()).collect();
         questions.iter().for_each(|id| self.known.check_again(id));
+    }
+
+    /// Line `at` names a day: a soft yes that was still without one may have it now.
+    fn check_the_soft_yes(&mut self, at: usize) {
+        if soft_yes::names_a_day(&self.known.lines[at]) {
+            self.known.lines.iter_mut().filter(|seen| seen.no_day.is_some()).for_each(|seen| seen.is_checked = false);
+        }
     }
 
     /// They only asked for the value of this card, and our user said yes to it.
@@ -278,6 +299,7 @@ impl Checks {
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
             seen.is_checked = old.is_checked && !is_changed;
             seen.said = std::mem::take(&mut old.said);
+            seen.no_day = old.no_day.take();
             seen.kept_quiet = std::mem::take(&mut old.kept_quiet);
             seen.held_back = std::mem::take(&mut old.held_back);
         }
@@ -409,6 +431,7 @@ impl Checks {
         let (numbers, mut kept_quiet) = said::counted(known, at);
         let said = said::said(known, at, &numbers);
         let (mut findings, mut answered) = (Vec::new(), Vec::new());
+        let mut no_day = None;
         // An answer that does not fit its question: the whole line stays quiet.
         if known.may_speak() && !matches!(known.lines[at].look, Looked::Lies) {
             let case = Case { known, at, seen: &known.lines[at], numbers: &numbers, cards: &self.cards };
@@ -417,6 +440,7 @@ impl Checks {
                 answered.extend(found.answered);
                 kept_quiet.extend(found.kept_quiet);
             }
+            no_day = self.soft_yes.check(&case, &mut kept_quiet);
         }
         // Right, but nobody has said it.
         findings.retain(|finding| {
@@ -430,26 +454,33 @@ impl Checks {
             seen.kept_quiet = kept_quiet;
         }
         if !self.known.is_off() {
-            self.tell(at, said, out);
+            self.tell(at, said, no_day, out);
         }
         self.close(Reason::Answered, Some(at), |open| answered.contains(&open.id), out);
         self.show(at, findings, out);
     }
 
     /// Gives out what the line says for its topics. The lines behind it are checked again: a bare number of theirs may mean
-    /// something else now.
-    fn tell(&mut self, at: usize, said: Vec<Said>, out: &mut Vec<Out>) {
+    /// something else now. Its soft yes goes the same way, and means nothing to any other line.
+    fn tell(&mut self, at: usize, said: Vec<Said>, no_day: Option<NoDay>, out: &mut Vec<Out>) {
         let seen = &mut self.known.lines[at];
-        if seen.said == said {
-            return;
-        }
+        let is_other = seen.said != said;
         if seen.said.iter().any(|old| !said.contains(old)) {
             seen.said.clear();
+            seen.no_day = None;
             out.push(Out::Unsaid(seen.line.id.clone()));
+        } else if seen.no_day.is_some() && seen.no_day != no_day {
+            seen.no_day = None;
+            out.push(Out::NoDayGone(seen.line.id.clone()));
         }
         out.extend(said.iter().filter(|new| !seen.said.contains(new)).cloned().map(Out::Said));
-        seen.said = said;
-        self.known.check_again_after(at);
+        if let Some(NoDay { topic }) = no_day.as_ref().filter(|_| seen.no_day.is_none()) {
+            out.push(Out::NoDay { line_id: seen.line.id.clone(), topic: topic.clone() });
+        }
+        (seen.said, seen.no_day) = (said, no_day);
+        if is_other {
+            self.known.check_again_after(at);
+        }
     }
 
     /// Gives out the cards of the line, and takes back those of it that are not right any more.
@@ -495,10 +526,13 @@ impl Checks {
         self.close(reason, None, |open| open.stands_on.contains(&id) && is_on(open), out);
         let seen = &mut self.known.lines[at];
         seen.is_checked = false;
+        let had_no_day = seen.no_day.take().is_some();
         if !seen.said.is_empty() {
             seen.said.clear();
             out.push(Out::Unsaid(id));
             self.known.check_again_after(at);
+        } else if had_no_day {
+            out.push(Out::NoDayGone(id));
         }
     }
 

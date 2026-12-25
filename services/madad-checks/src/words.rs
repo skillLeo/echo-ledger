@@ -172,7 +172,7 @@ impl List {
 }
 
 /// How something is written. Urdu keeps its آ when words are compared, so its lines have an index of their own.
-const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+pub(crate) const WRITINGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
 
 /// Folded phrases, found by their first word.
 pub(crate) struct Phrases<T> {
