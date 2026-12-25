@@ -366,6 +366,26 @@ async fn a_point_from_before_can_be_taken_out() {
     assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
 }
 
+/// He takes it out while a new yes still waits to be sent, and then the new one as well. The first is told all the same.
+#[tokio::test]
+async fn a_point_from_before_that_goes_beside_a_new_yes_is_told_too() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    agree_on(&relay, &mut app, HOSTING).await;
+    assert_eq!(points(&app).len(), 2);
+    for left in [1, 0] {
+        let id = item_id(&app);
+        app.command("agreed.remove", json!({"item_id": id})).await;
+        app.pass(300).await;
+        assert_eq!(points(&app).len(), left);
+    }
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
+}
+
 #[tokio::test]
 async fn the_end_of_the_call_sends_it_at_once() {
     let (relay, server) = world().await;

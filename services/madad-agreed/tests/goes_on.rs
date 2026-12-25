@@ -163,6 +163,76 @@ fn a_yes_by_hand_that_happened_without_the_relay_ends_its_read_back() {
     assert!(item.version == 1 && item.deal.is_none() && call.offer("t-website") == Some(4_000.0));
 }
 
+/// The server has the older value of it. Nothing agreed there is better than a wrong number.
+#[test]
+fn a_newer_deal_that_was_made_without_the_relay_is_not_kept_with_its_old_value() {
+    let mut call = Call::new("en");
+    call.read_out("The website is 5,000 riyals.");
+    call.them(YES);
+    assert_eq!(call.seen.here, ["ag-1"]);
+    let points = vec![known("ag-1", 2, topic("t-website"))];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert!(call.seen.here.is_empty() && call.seen.before.is_empty());
+    assert!(call.seen.keeps == ["ag-1"] && call.item("t-website").is_none());
+    // From the next yes on it is one of ours again.
+    call.read_out("The website is 4,000 riyals.");
+    call.them(YES);
+    let item = call.item("t-website").expect("the point");
+    assert!(item.version == 3 && call.deal("t-website") == Some(4_000.0));
+    assert!(call.seen.here == ["ag-1"] && call.seen.keeps.is_empty());
+
+    // The same for one that was agreed before this relay was there.
+    let mut call = second();
+    let points = vec![known("ag-2", 3, topic("t-website"))];
+    call.act(|deals, now| deals.goes_on(now, points));
+    assert_eq!(call.seen.before, ["t-app"]);
+    assert_eq!(call.seen.keeps, ["ag-2", "ag-4"]);
+}
+
+#[test]
+fn a_topic_of_the_call_that_turns_out_to_be_one_from_before_keeps_its_new_yes() {
+    let mut call = goes_on(vec![known("ag-4", 3, named("t-hosting", "Hosting"))]);
+    let price = |line_id: &str, topic: Topic| {
+        News::Said(Said {
+            line_id: line_id.to_string(),
+            fact_id: None,
+            side: Side::Them,
+            speaker: None,
+            topic,
+            value: common::from(json!({"kind": "amount", "value": 300, "unit": "SAR"})),
+            asked: false,
+        })
+    };
+    // The simple checks of these tests know no server, so the lines go in without them.
+    let say = |call: &mut Call, side: Side, text: &str| {
+        let id = call.next_id(side);
+        let at = [call.ms + 600, call.ms + 2_600];
+        let line = common::line(&id, side, at, text, "en", common::WELL);
+        call.ms = at[1];
+        call.act(|deals, now| deals.line(now, &line));
+        id
+    };
+    let pick = call.deals.pick();
+    let id = say(&mut call, Side::Them, "The server is 300 riyals.");
+    let news = vec![price(&id, named("c-1", "Server"))];
+    call.act(|deals, now| deals.said(now, pick, news));
+    assert_eq!(call.item("c-1").expect("a new point").id, "ag-5");
+    call.act(|deals, now| deals.read_back(now));
+    say(&mut call, Side::Me, "The server is 300 riyals.");
+    say(&mut call, Side::Them, YES);
+    assert_eq!(call.item("c-1").expect("the point").version, 1);
+
+    // The checks find that it is the topic of the file, which has both names.
+    let hosting = common::from(
+        json!({"id": "t-hosting", "names": {"en": "Server", "ar": "Hosting", "ur": ""}}),
+    );
+    let id = say(&mut call, Side::Them, "It is 300 riyals, as I said.");
+    call.act(|deals, now| deals.said(now, pick, vec![price(&id, hosting)]));
+    let item = call.item("t-hosting").expect("the same point");
+    assert!(item.id == "ag-4" && item.version == 4 && item.deal.is_some());
+    assert!(call.seen.keeps.is_empty() && call.seen.before.is_empty());
+}
+
 #[test]
 fn our_user_takes_out_a_point_that_was_agreed_before() {
     let mut call = second();

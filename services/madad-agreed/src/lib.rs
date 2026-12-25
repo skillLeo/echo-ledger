@@ -97,7 +97,8 @@ pub struct Changed {
     pub deal: FromDeal,
     /// The ids of the points with an agreement of this call that was made here.
     pub made_here: Vec<String>,
-    /// What both sides agreed on in this call, and not here ([`Deals::goes_on`]). Nobody knows here what it was.
+    /// What both sides agreed on in this call, and not here ([`Deals::goes_on`]). Nobody knows here what it was. A topic that
+    /// the server has with an older value than the app is not among them: better nothing agreed there than a wrong number.
     pub before: Vec<Topic>,
 }
 

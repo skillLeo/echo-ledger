@@ -124,8 +124,9 @@ async fn run(
         };
         let (order, given) = order.map_or((None, 0), |(order, given)| (Some(order), given));
         match order {
-            Some(Order::Now(agreement)) => {
-                waits = None;
+            Some(Order::Now(mut agreement)) => {
+                // What still waits may take a point out that the server has from another relay. That is told in any case.
+                agreement.is_less |= waits.take().is_some_and(|(_, waiting, _)| waiting.is_less);
                 // Said again before it left, or back to what the server has: there is nothing to tell.
                 let is_there = |(items, keeps): &There| {
                     *items == agreement.items && (items.is_empty() || *keeps == agreement.keeps)

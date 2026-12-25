@@ -99,6 +99,9 @@ struct Point {
     known_ms: Option<u64>,
 }
 
+/// The deal as the readers have it, which points they keep, and which topics the server keeps.
+type Sent = (Agreed, Vec<String>, Vec<Topic>);
+
 struct Made {
     round: u32,
     /// What was said before this moment is history.
@@ -184,12 +187,13 @@ pub struct Deals {
     points: Vec<Point>,
     /// The points of the deal as the app has it that are not from here ([`Deals::goes_on`]).
     known: Vec<KnownPoint>,
+    /// Those of them that the server has with an older value: our user confirmed a newer one by hand while this relay was away.
+    outdated: BTreeSet<String>,
     open: Option<Round>,
     closed: Vec<Closed>,
     last_point: u32,
     last_round: u32,
-    /// The deal as the readers have it, and which points they keep.
-    sent: (Agreed, Vec<String>),
+    sent: Sent,
     /// The green card that is out.
     green: Option<String>,
 }
@@ -216,6 +220,7 @@ impl Deals {
             said: BTreeMap::new(),
             points: Vec::new(),
             known: Vec::new(),
+            outdated: BTreeSet::new(),
             open: None,
             closed: Vec::new(),
             last_point: 0,
@@ -227,6 +232,7 @@ impl Deals {
                     file_id: None,
                     items: Vec::new(),
                 },
+                Vec::new(),
                 Vec::new(),
             ),
             green: None,
@@ -252,6 +258,7 @@ impl Deals {
                 self.said.clear();
                 self.points.clear();
                 self.known.clear();
+                self.outdated.clear();
                 self.closed.clear();
                 self.go(Event::OtherFile, Reason::FileChanged, &mut out);
             }
@@ -328,6 +335,7 @@ impl Deals {
             let is_later = known.version > old.version;
             if is_later {
                 old.version = known.version;
+                self.outdated.insert(known.id.clone());
                 let point = self.points.iter_mut().find(|point| point.id == known.id);
                 if let Some(point) = point {
                     (point.version, point.known_ms) = (known.version, Some(now.ms));
@@ -370,7 +378,9 @@ impl Deals {
             let point = &mut self.points[k];
             (point.id, point.version) = (known.id.clone(), known.version);
             (point.file_deal, point.file_offer, point.shown) = (None, None, None);
-            point.made.clear();
+            if !std::mem::take(&mut point.made).is_empty() {
+                self.outdated.insert(known.id.clone());
+            }
             point.known_ms = Some(now.ms);
         }
         self.known.push(known);
@@ -695,11 +705,16 @@ impl Deals {
         };
         let k = self.points.iter().position(is_it)?;
         let mut known = self.known.iter();
-        let known = known.find(|known| is_same_topic(&known.topic, topic));
+        let known = known.position(|known| is_same_topic(&known.topic, topic));
         let point = &mut self.points[k];
         point.topic = topic.clone();
-        if let Some(known) = known {
-            (point.id, point.version) = (known.id.clone(), known.version);
+        if let Some(j) = known {
+            (point.id, point.version) = (self.known[j].id.clone(), self.known[j].version);
+            // Agreed on here since: that is newer than what the app had when this relay began.
+            if !point.made.is_empty() {
+                point.version += 1;
+                self.known.remove(j);
+            }
         }
         Some(k)
     }
@@ -1055,15 +1070,19 @@ impl Deals {
             self.take_card(reason, out);
         }
         let keeps: Vec<String> = self.known.iter().map(|known| known.id.clone()).collect();
-        let is_empty = |(deal, keeps): &(Agreed, Vec<String>)| {
+        let is_there =
+            |known: &&KnownPoint| known.version > 0 && !self.outdated.contains(&known.id);
+        let before = self.known.iter().filter(is_there);
+        let before: Vec<Topic> = before.map(|known| known.topic.clone()).collect();
+        let is_empty = |(deal, keeps, _): &Sent| {
             deal.state == State::None && deal.items.is_empty() && keeps.is_empty()
         };
-        let whole = (item, keeps);
+        let whole = (item, keeps, before);
         if whole == self.sent || (is_empty(&whole) && is_empty(&self.sent)) {
             return;
         }
         self.sent = whole.clone();
-        let (item, keeps) = whole;
+        let (item, keeps, before) = whole;
         let proof = item.items.iter().flat_map(|item| {
             item.deal
                 .iter()
@@ -1072,10 +1091,9 @@ impl Deals {
         });
         let made_from = self.made_from(proof);
         let made = self.points.iter().filter(|point| !point.made.is_empty());
-        let before = self.known.iter().filter(|known| known.version > 0);
         out.push(Out::Changed(Changed {
             made_here: made.map(|point| point.id.clone()).collect(),
-            before: before.map(|known| known.topic.clone()).collect(),
+            before,
             deal: FromDeal {
                 made_from,
                 item,
