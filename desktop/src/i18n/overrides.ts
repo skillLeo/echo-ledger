@@ -39,7 +39,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
   "Apply": PHONE_UPGRADE,
   "Pay for :plan": PHONE_UPGRADE,
   "Paid? Add a screenshot of the receipt so we can check it.": PHONE_UPGRADE,
-  "I'll pay later": PHONE_UPGRADE,
   "Send exactly this amount. A different amount can slow down your upgrade.": PHONE_UPGRADE,
   "You can add up to 3 files at a time. Remove one to add another.": PHONE_UPGRADE,
   "On your receipt as Transaction ID, TID or Reference no.": PHONE_UPGRADE,
