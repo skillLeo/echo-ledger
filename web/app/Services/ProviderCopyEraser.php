@@ -44,11 +44,11 @@ final class ProviderCopyEraser
     /** Every transcript of $session that still has a copy at the provider. */
     public function eraseFor(CaptureSession $session): void
     {
-        $session->allTranscripts()
-            ->whereNotNull('provider_job_id')
-            ->whereNull('provider_deleted_at')
-            ->get()
-            ->each(fn (Transcript $transcript): bool => $this->erase($transcript));
+        // Every one of them, also after one that failed: each() would stop there, and the rows that name the other copies
+        // may be deleted right after this.
+        foreach ($session->allTranscripts()->whereNotNull('provider_job_id')->whereNull('provider_deleted_at')->get() as $transcript) {
+            $this->erase($transcript);
+        }
     }
 
     /** Deletes one provider copy now; on failure queues a retry. Returns whether the provider confirmed. */
