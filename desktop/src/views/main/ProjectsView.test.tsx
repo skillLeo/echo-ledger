@@ -338,12 +338,12 @@ describe("the project menu", () => {
   });
 
   it("shows the server's refusal of a move in plain words and keeps the dialog open", async () => {
-    fail("client_update", "Projects can be nested 4 levels deep at most. Pick a folder higher up.");
+    fail("client_update", "A project can be nested 4 levels deep at most. Pick a folder higher up.");
     await renderProjects({ open: "c3" });
     menu("Move…");
     fireEvent.click(screen.getByRole("radio", { name: /Top level/ }));
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("Projects can be nested 4 levels deep at most. Pick a folder higher up.", true));
+    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("A project can be nested 4 levels deep at most. Pick a folder higher up.", true));
     expect(screen.getByRole("dialog", { name: "Move Invoices" })).toBeInTheDocument();
   });
 
