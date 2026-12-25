@@ -15,6 +15,7 @@ use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\Device;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectOverview;
@@ -23,6 +24,7 @@ use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 /**
@@ -59,8 +61,13 @@ final class ClientWorkspaceController extends Controller
     public function overview(Request $request, string $id, ProjectOverview $overview): JsonResponse
     {
         $client = $this->client($request, $id);
+        $device = $this->device($request);
+        // A first brief is a change to the project: only for a token that may write, from someone who may still make or
+        // change their own projects in its workspace (a viewer may not, as POST brief/refresh refuses them).
+        $workspace = Workspace::query()->find($client->workspace_id);
+        $mayWrite = $device->tokenCan('sessions:write') && $workspace instanceof Workspace && Gate::forUser($device->user)->allows('ownContent', $workspace);
 
-        return response()->json(['data' => $overview->payload($client, $this->device($request)->tokenCan('sessions:write'))]);
+        return response()->json(['data' => $overview->payload($client, $mayWrite)]);
     }
 
     /** PUT /api/clients/{id}/brief — a person's edit; the brief is then never rewritten by itself. */

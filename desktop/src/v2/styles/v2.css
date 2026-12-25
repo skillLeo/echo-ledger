@@ -3306,6 +3306,85 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* The open menu's 2 px accent ring, after the hover's tint: it stays while the pointer is on the avatar. */
 .el-rail__me .el-rail__item[aria-expanded="true"] .el-avatar { box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-default); }
 .el-rail__me .el-button.el-rail__item > span, .el-rail__more .el-button.el-rail__item > span { display: contents; }
+/* ---- The person's own sidebar (contract 2.0.0-cg) ------------------------------------------------------------------
+   An item new since the person last looked: the accent's dot, once. Customize mode (SidebarCustomize.tsx): the rail
+   tinted with the accent; each item with a handle at its start and an eye on its pill's corner (a lock on Record,
+   Settings and the account); a hidden item dimmed but still there; the selected one ringed. A drag lifts the item
+   (it follows the pointer), the others slide to make room (150 ms) and a 2 px accent line shows where it goes. The
+   places scroll here instead of going into More, so every item can be reached. No motion with reduced motion. */
+.el-rail__dot--new { background: var(--el-role-accent-default); }
+.el-rail--customizing { background: color-mix(in srgb, var(--el-role-accent-default) 6%, var(--el-role-bg-panel)); }
+.el-rail__places--edit { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.el-rail__edit { position: relative; display: flex; flex-direction: column; align-items: center; inline-size: 100%; }
+.el-rail__item--edit { position: relative; cursor: grab; touch-action: none; transition: transform var(--el-motion-fast) var(--el-motion-ease-out); }
+.el-rail__item--edit .el-rail__icon { border: var(--el-border-hairline) dashed color-mix(in srgb, var(--el-role-accent-default) 45%, transparent); }
+.el-rail__item--edit:hover .el-rail__icon { background: var(--el-role-state-selected); }
+.el-rail__item--chosen .el-rail__icon { border-style: solid; border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+.el-rail__item--off .el-rail__icon > .el-icon, .el-rail__item--off .el-rail__label { opacity: 0.45; }
+.el-rail__item--lifted { z-index: var(--el-layer-sticky); cursor: grabbing; transition: none; }
+.el-rail__item--lifted .el-rail__icon { background: var(--el-role-bg-surface); box-shadow: var(--el-shadow-2); }
+.el-rail__grip {
+  position: absolute; inset-inline-start: var(--el-space-2); inset-block-start: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--el-role-text-secondary); opacity: 0.6;
+}
+.el-rail__item--edit:hover .el-rail__grip, .el-rail__item--chosen .el-rail__grip { opacity: 1; }
+.el-rail__eye, .el-rail__lock {
+  position: absolute; inset-block-start: calc(var(--el-space-4) * -1); inset-inline-end: calc(var(--el-space-4) * -1);
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  inline-size: var(--el-space-20); block-size: var(--el-space-20); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface); color: var(--el-role-text-secondary); box-shadow: var(--el-shadow-1);
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+.el-rail__eye { cursor: pointer; }
+.el-rail__eye:hover { color: var(--el-role-text-primary); border-color: var(--el-role-accent-default); }
+.el-rail__eye--off { color: var(--el-role-text-disabled); }
+.el-rail__eye .el-icon svg, .el-rail__lock .el-icon svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
+/* Record's lock sits on its pill's corner. */
+.el-record__button { position: relative; }
+.el-record__button .el-rail__lock { inset-block-start: calc(var(--el-space-8) * -1); inset-inline-end: calc(var(--el-space-8) * -1); }
+.el-rail__drop {
+  position: absolute; inset-inline: var(--el-space-8); block-size: var(--el-focus-width); transform: translateY(-50%);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default); pointer-events: none;
+}
+/* The floating bar, at the window's foot in the middle (clear of the panel's own foot, either direction):
+   Customize sidebar · ↑ · ↓ | Reset · Done. */
+.el-customize-bar {
+  position: fixed; z-index: var(--el-layer-dock); inset-block-end: var(--el-space-16);
+  inset-inline: 0; margin-inline: auto; inline-size: max-content;
+  display: flex; align-items: center; gap: var(--el-space-4); padding-block: var(--el-space-4); padding-inline: var(--el-space-16) var(--el-space-4);
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-full);
+  box-shadow: var(--el-shadow-2); animation: el-customize-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+.el-customize-bar__title { margin-inline-end: var(--el-space-8); white-space: nowrap; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-primary); }
+.el-customize-bar__line { inline-size: var(--el-border-hairline); block-size: var(--el-space-20); margin-inline: var(--el-space-4); background: var(--el-role-border-default); }
+@keyframes el-customize-in { from { opacity: 0; transform: translateY(var(--el-space-8)); } }
+@media (prefers-reduced-motion: reduce) {
+  .el-customize-bar { animation: none; }
+  .el-rail__item--edit { transition: none; }
+}
+/* Settings › Appearance › Sidebar: the same items as rows with a handle, Move up and Move down and a switch. */
+.el-sidebar-list__wrap { list-style: none; }
+/* Settings and the account close the list with the same line as its rows. */
+.el-sidebar-list__wrap ~ li { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: 0; }
+.el-sidebar-list { position: relative; }
+.el-sidebar-list__row {
+  position: relative; display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--el-space-48);
+  padding-inline: var(--el-space-8) var(--el-space-16); background: var(--el-role-bg-surface);
+  border-block-start: var(--el-border-hairline) solid var(--el-role-border-default);
+  transition: transform var(--el-motion-fast) var(--el-motion-ease-out);
+}
+.el-sidebar-list__grip { display: inline-flex; padding: var(--el-space-4); color: var(--el-role-text-secondary); cursor: grab; touch-action: none; }
+.el-sidebar-list__name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-role-text-primary); }
+.el-sidebar-list__row--off .el-sidebar-list__name { color: var(--el-role-text-secondary); }
+.el-sidebar-list__row .el-toggle { margin-inline-start: var(--el-space-8); }
+.el-sidebar-list__row--lifted { z-index: var(--el-layer-sticky); box-shadow: var(--el-shadow-2); transition: none; }
+.el-sidebar-list__row--lifted .el-sidebar-list__grip { cursor: grabbing; }
+.el-sidebar-list__drop {
+  position: absolute; inset-inline: var(--el-space-8); block-size: var(--el-focus-width); transform: translateY(-50%);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default); pointer-events: none;
+}
+.el-sidebar-list__lock { display: inline-flex; color: var(--el-role-text-secondary); }
+@media (prefers-reduced-motion: reduce) { .el-sidebar-list__row { transition: none; } }
 /* The account menu's head: the 40 px avatar, the name, the email, the plan. */
 .el-menu__header { list-style: none; padding: var(--el-space-8) var(--el-space-12) var(--el-space-12); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-account-head { display: flex; align-items: center; gap: var(--el-space-12); min-inline-size: calc(var(--el-space-64) * 4); }

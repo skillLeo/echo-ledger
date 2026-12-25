@@ -182,6 +182,25 @@ final class SidebarLayout
         return [self::FIRST, ...$middle, ...self::LAST];
     }
 
+    /**
+     * [$order] with the items a console drew ([$drawn], in their new order) in the slots drawn items had: the others
+     * (an item that console doesn't draw) keep theirs, as the apps' Customize mode does.
+     *
+     * @param  list<string>  $order
+     * @param  list<string>  $drawn
+     * @return list<string>
+     */
+    public static function withDrawnOrder(array $order, array $drawn): array
+    {
+        $next = $drawn;
+        $out = [];
+        foreach ($order as $id) {
+            $out[] = in_array($id, $drawn, true) ? (string) array_shift($next) : $id;
+        }
+
+        return $out;
+    }
+
     /** The stored row, or null when there is none or it cannot be read (then logged, by the person's id only). @return array<string, mixed>|null */
     private function stored(User $user): ?array
     {
