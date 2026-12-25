@@ -72,7 +72,9 @@
 /* After */
 .mdp--after .mdp-side { gap: var(--el-space-12); }
 .mdp-wanted { display: flex; flex: none; flex-direction: column; padding-block-end: var(--el-space-12); border-block-end: var(--mdf-line); overflow-wrap: anywhere; }
-.mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); cursor: pointer; }
+.mdp-step { min-block-size: calc(var(--el-space-48) + var(--el-space-12)); }
+label.mdp-step { cursor: pointer; }
+.mdp-step > .mdf-icon { color: var(--el-role-text-secondary); }
 .mdp-step > input { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); margin: 0; accent-color: var(--el-role-accent-default); }
 .mdp-step[data-done] .mdp-value { color: var(--el-role-text-secondary); text-decoration: line-through; }
 .mdp-open { flex-wrap: wrap; border-color: var(--mdp-care); background: var(--el-role-warning-soft); }
@@ -101,7 +103,7 @@
 .mdp-act--outlined { border-color: var(--el-role-border-strong); background: var(--el-role-bg-surface); }
 .mdp-act--quiet { color: var(--el-role-text-secondary); }
 .mdp-act--main:hover { background: var(--el-role-accent-hover); }
-.mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, .mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
+.mdp-act:is(.mdp-act--outlined, .mdp-act--quiet):hover, .mdp-check:hover, label.mdp-step:hover, .mdp-person:hover { background: var(--el-role-state-hover); }
 .mdp-act[aria-pressed="true"]:not(.mdp-act--tint) { border-color: var(--el-role-accent-default); color: var(--el-role-accent-text); }
 .mdp-act[aria-disabled="true"] { border-color: var(--el-role-border-default); background: transparent; color: var(--el-role-text-secondary); cursor: default; }
 

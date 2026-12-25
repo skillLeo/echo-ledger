@@ -9,6 +9,7 @@ export { FilePicker, type FilePickerProps } from "./FilePicker";
 export { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
 export type { LearnedAnswer } from "./LearnedCards";
 export { beforeFrom, findPlaces, whereAnswer, type BeforeAnswer, type Choices } from "./beforeAnswer";
+export { afterFrom, type AfterAnswer } from "./afterAnswer";
 export { useAfter, useAnswers, type AfterCore } from "./useAfter";
 export { useGoal, type GoalCore } from "./useGoal";
 export type * from "./data";

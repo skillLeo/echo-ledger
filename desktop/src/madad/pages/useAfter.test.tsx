@@ -70,4 +70,33 @@ describe("the page after a call", () => {
     await act(() => result.current.onAnswer("l0", { answer: "right" }));
     expect([first().text, first().answer, first().failed]).toEqual([before, "right", undefined]);
   });
+
+  it("says what is missing in a correction, and shows the value as the server has read it", async () => {
+    const page_ = after("en", "agreed");
+    const load = vi.fn<AfterCore["load"]>().mockResolvedValue(page_);
+    const answer = vi.fn<AfterCore["answer"]>().mockRejectedValueOnce({ code: "fix_needs_value" }).mockRejectedValueOnce({ code: "fix_needs_day" }).mockResolvedValue(undefined);
+    const { result } = page({ load, answer });
+    await wait();
+    const first = () => result.current.data!.learned[0];
+    const fix = (text: string) => act(() => result.current.onAnswer("l0", { answer: "fix", text }));
+    await fix("about 4,500");
+    expect(first().failed).toEqual({ typed: "about 4,500", why: "value" });
+    await fix("soon");
+    expect(first().failed).toEqual({ typed: "soon", why: "day" });
+    expect(load).toHaveBeenCalledTimes(1);
+    load.mockResolvedValue({ ...page_, learned: page_.learned.map((one, n) => (n ? one : { ...one, text: "4,500 SAR", answer: "fixed" as const })) });
+    await fix("4,500");
+    await wait();
+    expect([load.mock.calls.length, first().text, first().answer, first().failed]).toEqual([2, "4,500 SAR", "fixed", undefined]);
+  });
+
+  it("looks again when the fact was changed somewhere else meanwhile", async () => {
+    const page_ = after("en", "agreed");
+    const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, learned: page_.learned.slice(1) });
+    const { result } = page({ load, answer: async () => { throw { code: "fact_changed" }; } });
+    await wait();
+    await act(() => result.current.onAnswer("l0", { answer: "right" }));
+    await wait();
+    expect([load.mock.calls.length, result.current.data!.learned.map(({ id }) => id)]).toEqual([2, page_.learned.slice(1).map(({ id }) => id)]);
+  });
 });

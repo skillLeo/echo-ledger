@@ -1427,6 +1427,18 @@
       "ur": "محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔",
       "note": "New text, not in the design"
     },
+    "after.needsValue": {
+      "en": "Please type one clear number, for example 4,500.",
+      "ar": "اكتب رقمًا واحدًا واضحًا، مثل 4,500.",
+      "ur": "ایک واضح رقم لکھیں، جیسے 4,500۔",
+      "note": "New text, not in the design"
+    },
+    "after.needsDay": {
+      "en": "Please type the exact day, for example 27 December.",
+      "ar": "اكتب اليوم بالتحديد، مثل 27 ديسمبر.",
+      "ur": "پوری تاریخ لکھیں، جیسے 27 دسمبر۔",
+      "note": "New text, not in the design"
+    },
     "after.keptNothing": {
       "en": "This call was read only. {assistant} kept nothing from it.",
       "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",

@@ -84,8 +84,8 @@ export interface CardSide {
 export interface Learned extends Known {
   topic: string;
   answer?: "right" | "fixed" | "not_important";
-  /** The answer did not reach the server: the card asks again, and Fix begins with what was typed. */
-  failed?: { typed?: string };
+  /** The answer was not saved: the card asks again, and Fix begins with what was typed. `why`: it arrived, but no clear number or day was in it. */
+  failed?: { typed?: string; why?: "value" | "day" };
 }
 
 export interface AfterData {
