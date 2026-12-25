@@ -47,7 +47,7 @@ struct Side {
 }
 
 impl Side {
-    fn from_ms(&self) -> u64 {
+    fn starts_ms(&self) -> u64 {
         self.from as u64 / BYTES_PER_MS
     }
 
@@ -150,7 +150,7 @@ impl Kept {
             let _ = to.send(chunk.clone());
         }
         side.to = Some(to);
-        side.from_ms()
+        side.starts_ms()
     }
 
     /// The runs end: their sound ends here, and what comes waits for the next.
