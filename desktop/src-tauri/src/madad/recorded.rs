@@ -6,9 +6,6 @@ use std::time::Instant;
 use madad_record::record::{CallState, Captions, Checks, Level, Moment, SideOf, Sides};
 use serde_json::{Map, Value};
 
-/// The version of docs/MADAD_CONTRACT.md the messages follow.
-const CONTRACT: &str = "1.3.0";
-
 /// One moment on both clocks.
 #[derive(Clone, Copy, Debug)]
 pub struct Time {
@@ -49,7 +46,7 @@ impl Recorded {
             city: None,
         };
         CallState {
-            contract: CONTRACT.to_string(),
+            contract: madad_record::CONTRACT.to_string(),
             state: if self.paused {
                 Moment::Paused
             } else {

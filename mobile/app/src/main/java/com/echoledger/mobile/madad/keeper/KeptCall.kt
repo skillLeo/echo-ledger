@@ -464,7 +464,7 @@ internal class KeptCall(
         private const val TAG = "KeptCall"
 
         /** The version of docs/MADAD_CONTRACT.md the messages follow. */
-        private const val CONTRACT = "1.3.0"
+        private const val CONTRACT = "1.7.0"
         private const val AWAY = """{"in":"relay","data":"away"}"""
         private val FROM_OTHERS = setOf("level", "file_id", "pack")
 

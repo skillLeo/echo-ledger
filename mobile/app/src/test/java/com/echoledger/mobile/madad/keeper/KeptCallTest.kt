@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.keeper
 
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -149,6 +150,15 @@ class KeptCallTest {
         call.heard(61, words(61))
         until("one more") { late.got.size == 22 }
         assertEquals(61, first.got.size)
+    }
+
+    @Test
+    fun `a call says which contract its messages follow`() {
+        val title = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }
+        val screen = Screen()
+        start(Rules()).follow(screen)
+        until("the first message") { screen.got.isNotEmpty() }
+        assertEquals(title.substringAfterLast(" version "), screen.last("contract"))
     }
 
     @Test

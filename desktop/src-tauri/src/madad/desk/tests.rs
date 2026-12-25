@@ -432,7 +432,7 @@ fn a_call_from_its_first_message_to_its_last() {
         (&json!(1), &json!(FIRST_NEWS), &json!(1))
     );
     let sides = json!({"me": {"lang": "ar"}, "them": {"lang": "en"}});
-    let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
+    let state = json!({"contract": madad_record::CONTRACT, "state": "live", "captions": "on", "checks": "on", "wall": wall(), "level": "needed", "sides": sides, "app": "Zoom"});
     assert_eq!(first["data"], state);
 
     rig.line(1_100, "Good morning to all of you");
@@ -911,7 +911,7 @@ fn keeps(rig: Rig) -> (Rig, Kept) {
     let kept = Kept::default();
     let to = kept.clone();
     let keep = move |last: Last| {
-        assert_eq!(last.contract, "1.3.0");
+        assert_eq!(last.contract, madad_record::CONTRACT);
         let window = Window::default();
         assert!(last.parts.iter().all(|part| window.give(part)));
         lock(&to).push((last.recording.to_string(), window.lines()));
