@@ -349,15 +349,20 @@ final class LanguageRouter
         };
     }
 
-    /** An engine that needs the per-channel files cannot take a stereo recording that has none. */
+    /** Whether the plan of [$session]'s person lets [$key] transcribe it: since v1.6 ElevenLabs and Gemini need `premium_engines`. */
+    public function planAllowsFinal(SttProviderKey $key, CaptureSession $session): bool
+    {
+        return ! in_array($key->value, Features::PREMIUM_ENGINES, true)
+            || app(PlanLimits::class)->allows((int) $session->workspace_id, 'premium_engines', (int) $session->user_id);
+    }
+
+    /** The plan allows the engine, and one that needs the per-channel files cannot take a stereo recording that has none. */
     private function fits(SttProviderKey $key, ?CaptureSession $session): bool
     {
         if ($session === null) {
             return true;
         }
-        // Since v1.6 ElevenLabs and Gemini are premium engines: only for plans with `premium_engines`.
-        if (in_array($key->value, Features::PREMIUM_ENGINES, true)
-            && ! app(PlanLimits::class)->allows((int) $session->workspace_id, 'premium_engines', (int) $session->user_id)) {
+        if (! $this->planAllowsFinal($key, $session)) {
             return false;
         }
         $caps = app(SttManager::class)->driver($key)->capabilities();
