@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cm (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cs (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-ck (proposed 2026-12-25, accepted when merged; built on 2.0.0-cj): Soniox's key goes with the connection. From 15 January 2027 Soniox refuses a real-time stream whose key comes only in its first message (`api_key`, an `unauthenticated` error once the socket opens); the key must come with the connection. Apps that send it as `Authorization: Bearer <key>` on the WebSocket upgrade, and never in a message, list `soniox_rt_header` in `protocols` of `POST /api/stt/token` (with `soniox_rt`, for older servers) and of `POST /api/live-translate/token` (which now takes `protocols`, at most 8 names of 32 characters). A Soniox grant for such an app has `protocol: "soniox_rt_header"` and the key in its own `api_key` field; its `init_messages` configuration has no `api_key`. Before the cutoff (`ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL`, `2027-01-15T00:00:00Z` by default) nothing changes for other apps. From it, an app that lists only `soniox_rt` (or asks with `fallback: "soniox"` without `soniox_rt_header`) gets no Soniox grant (its start waits as every older app's does, `429 streaming_busy`), and `POST /api/live-translate/token` without `soniox_rt_header` answers `403 app_update_required` ("Live Translate needs the latest version of the app.", in the person's language). **Clients** (Mac, Windows and Android): list `soniox_rt_header`, send the key of a Soniox grant (its `api_key`, else the one an older server put in `init_messages`) and Live Translate's key as `Authorization: Bearer`, and strip `api_key` from every frame; these apps ship in the release before the cutoff. Additions only, besides the refusals from the cutoff.
@@ -3066,7 +3067,8 @@ whitespace runs collapse) → `200` transcript. `422 segment_not_found` for an i
 
 - **Since v1.4:** for a recording filed under a client the answer also carries top-level `"learn": [{"from": "la
   ravel", "to": "Laravel", "client_id": "01JB…", "client_name": "Acme"}]`: the words the edit changed (1–4 words, not
-  just punctuation, at most 3, none the client already has a rule for). Apps ask "Always write *la ravel* as
+  just punctuation, at most 3, none the client already has a rule for, and since 2.0.0-cs none that changes a number, an
+  amount, a percent, a date or a time). Apps ask "Always write *la ravel* as
   *Laravel* for Acme?" and, on yes, send `POST /api/vocabulary/replacements` with that `client_id`. Empty for other
   recordings.
 
@@ -3440,7 +3442,9 @@ duplicate is not added twice). Terms are at most 50 characters and 5 words; 200 
 
 ### `POST /api/vocabulary/replacements` — `sessions:write` (since v1.1)
 `{"from": "acme limited", "to": "Acme Ltd", "match_case": false, "whole_word": true, "client_id": "optional"}` →
-`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each.
+`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each. Since 2.0.0-cs
+`422 number_rule` for a rule that changes a number, an amount, a percent, a date or a time, in digits or in words: it is
+right in the line that was corrected, and as a rule it would change every later recording.
 
 ### Retention and the undo bin (since v1.1)
 Recordings older than their retention (the client's `retention_days`, else the general setting: 7, 14, 30 or a custom

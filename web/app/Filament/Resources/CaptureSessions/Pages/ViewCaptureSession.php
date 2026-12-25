@@ -68,6 +68,7 @@ use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
 use App\Support\Limits;
+use App\Support\NumberWords;
 use App\Support\Translation\IsolatingTranslator;
 use App\Support\UnsureMarkers;
 use Filament\Actions\Action;
@@ -374,6 +375,9 @@ class ViewCaptureSession extends ViewRecord
         $rule = TextReplacements::rules([['from' => $from, 'to' => $to, 'match_case' => false, 'whole_word' => true]]);
         if ($rule === []) {
             return ['error' => __('Type the words to replace and what to write instead.')];
+        }
+        if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
+            return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
         }
         $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
         // The project's corrections are in its settings.
