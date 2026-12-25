@@ -113,6 +113,14 @@ return [
 
     // Teach Madad: add, check, try.
     'MM-15' => [
+        // The newest calls and files a project's list of sources holds.
+        'sources' => 200,
+        // Letters of one pasted text, as many as the instructions of a project take.
+        'letters' => 100_000,
+        // How long the same text sent again is the same source: an answer that was lost, a button pressed twice.
+        'same_minutes' => 10,
+        // Pasted texts from one app, a minute.
+        'a_minute' => 20,
     ],
 
     // "Your rules" of a file.

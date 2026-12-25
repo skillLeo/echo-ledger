@@ -496,7 +496,32 @@ No address yet.
 
 ## MM-15
 
-No address yet.
+"Teach Madad": what a file was taught from, and pasted text as one more source, behind `md_window`. Only the person who made
+the file gets them, in the file's workspace; for everybody else, a teammate and a shared project too, both are a 404. Reading
+needs `library:read`. Adding needs `sessions:write` and a role that may change its own content, and takes 20 texts a minute
+from one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/sources` | The newest 200 calls, voice notes, documents and pasted texts, newest first. `meta.total` says how many there are |
+| `POST /api/madad/projects/{project}/sources/text` | Keeps `text` (at most 100,000 letters) as a source: `201` with it. `name` is what the person calls it (one line, at most 200 letters); without one it is the first line |
+
+```json
+{"id": "01KDB2", "name": "WhatsApp chat with James", "kind": "text", "pages": null, "messages": null,
+ "at": "2026-12-25T15:20:00+00:00", "ms": null, "state": "reading"}
+```
+
+- **`kind`:** `call`, `voice_note`, `document` or `text` (pasted). `pages` is there for a document that has them, `ms` for a
+  call and a voice note. `messages` is `null` for now.
+- **`state`:** `read`, `reading` (also while a call is still sent or written down) or `unread` (it could not be read: no words,
+  sound only, a file that does not open, a picture). `null` when nobody has begun to read it: show no word for it, never "Read".
+- A call that still runs, one in Trash and the project's own instructions are no sources and are not in the list.
+- **Pasted text is somebody's words, often the other side's.** It is stored as a document of the file, sealed like the others,
+  and takes the person's storage (`507 storage_full`). It makes no rule, no deal and no instruction, and nothing read in it is
+  "agreed" by itself. An app never puts it into the field of a rule.
+- The same text again within 10 minutes is the same source (`200`), so an app may send it once more when an answer was lost.
+  While the first is still being saved the answer is `409 busy`: try again in a moment.
+- A source is taken away as today: `DELETE /api/clients/{id}/files/{file}` for a document or a pasted text, and moving the call.
 
 ## MM-15a
 

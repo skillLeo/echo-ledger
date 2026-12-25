@@ -783,6 +783,22 @@ final class ProjectFacts
     }
 
     /**
+     * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
+     * the transcript that was read and a document by its file. One that is not here was never given to a reader.
+     *
+     * @return array{transcripts: array<string, string>, files: array<string, string>}
+     */
+    public function sourceStates(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state']);
+
+        return [
+            'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
+            'files' => $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id')->all(),
+        ];
+    }
+
+    /**
      * How much is known, for a screen that shows numbers only.
      *
      * @return array{topics: int, facts: int, to_confirm: int, rules: int, agreements: int, sources: int, sources_read: int}
