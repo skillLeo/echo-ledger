@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds poppler's pdftotext, pdftoppm and pdftohtml as they are released, no line changed, as programs that need no
+# Builds poppler's pdftotext, pdftoppm, pdftohtml and pdfinfo as they are released, no line changed, as programs that need no
 # library of the server (static, x86_64), for docs/DEPLOY_VPS.md "Software". Run as root in the image sources.env names;
 # .github/workflows/poppler-static.yml does it:
 #   docker run --rm -v "$PWD/deploy/poppler:/src:ro" -v "$PWD/out:/out" "$BUILD_IMAGE" sh /src/build.sh /out
@@ -12,7 +12,7 @@ out=${1:?"where to write"}
 name="poppler-$POPPLER_VERSION-$(uname -m)"
 work=$(mktemp -d)
 
-apk add --no-cache build-base cmake samurai pkgconf curl xz boost-dev \
+apk add --no-cache build-base cmake samurai pkgconf curl tar xz boost-dev \
   freetype-dev freetype-static fontconfig-dev fontconfig-static expat-dev expat-static libpng-dev libpng-static \
   zlib-dev zlib-static bzip2-dev bzip2-static brotli-dev brotli-static libjpeg-turbo-dev libjpeg-turbo-static \
   font-liberation font-noto-arabic
@@ -46,11 +46,11 @@ cmake -G Ninja -S "$work/poppler" -B "$work/poppler/build" -DCMAKE_BUILD_TYPE=Re
   -DENABLE_CPP=OFF -DENABLE_GLIB=OFF -DENABLE_GOBJECT_INTROSPECTION=OFF -DENABLE_QT5=OFF -DENABLE_QT6=OFF \
   -DENABLE_LCMS=OFF -DENABLE_LIBCURL=OFF -DENABLE_LIBTIFF=OFF -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF -DENABLE_HARFBUZZ=OFF \
   -DBUILD_MANUAL_TESTS=OFF -DRUN_GPERF_IF_PRESENT=OFF
-cmake --build "$work/poppler/build" --target pdftotext pdftoppm pdftohtml
+cmake --build "$work/poppler/build" --target pdftotext pdftoppm pdftohtml pdfinfo
 
 rm -rf "${out:?}/$name"
 mkdir -p "$out/$name/bin" "$out/$name/fonts" "$out/$name/licences"
-for program in pdftotext pdftoppm pdftohtml; do
+for program in pdftotext pdftoppm pdftohtml pdfinfo; do
   strip -o "$out/$name/bin/$program" "$work/poppler/build/utils/$program"
   # A program that still asks for a library would not start on the server.
   if readelf -d "$out/$name/bin/$program" | grep -q NEEDED; then echo "$program is not static" >&2; exit 1; fi
