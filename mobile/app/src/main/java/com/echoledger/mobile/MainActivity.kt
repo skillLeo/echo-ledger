@@ -440,6 +440,15 @@ class MainActivity : FragmentActivity() {
                 tab = TAB_YOU
                 shellShortcut = ShellOpen(it, shellShortcut.serial + 1)
             }
+            // API 2.0.0-ch: See plans beside captions or a dictation the plan refused. The new design opens the upgrade at
+            // that plan over Plan; classic opens Plan.
+            open?.takeIf { it.startsWith(OPEN_UPGRADE_PREFIX) }?.let {
+                showItem(null)
+                showSetup = false
+                settingsPage = "plan"
+                tab = TAB_YOU
+                shellShortcut = ShellOpen(it, shellShortcut.serial + 1)
+            }
             if (open == OPEN_READY) {
                 showReady = true
                 readyFix = intent?.getStringExtra(EXTRA_FIX)?.let { f -> ReadyFix.entries.firstOrNull { it.name == f } }
@@ -1139,6 +1148,9 @@ class MainActivity : FragmentActivity() {
 
         /** Since v1.8 (0.3): "settings:<page>" opens that Settings page. */
         const val OPEN_SETTINGS_PREFIX = "settings:"
+
+        /** "upgrade:<plan>" opens Settings › Plan with the upgrade at that plan (See plans, API 2.0.0-ch). */
+        const val OPEN_UPGRADE_PREFIX = "upgrade:"
 
         /** The package of the app a voice note was shared from (since v1.5): "Back to WhatsApp" on its page. */
         const val EXTRA_SOURCE_APP = "source_app"

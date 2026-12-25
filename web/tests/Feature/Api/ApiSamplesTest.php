@@ -138,7 +138,8 @@ function cleanSample(mixed $value, ?string $key = null): mixed
         return array_map(fn (mixed $item): mixed => $key === 'recovery_codes' ? 'sample-recovery-code' : cleanSample($item), $value);
     }
     if (is_string($value)) {
-        if ($key !== null && preg_match('/token|secret|password|signature|hash/i', $key) === 1) {
+        // Since 2.0.0-cd a project's `color_token` names a colour: no secret.
+        if ($key !== null && $key !== 'color_token' && preg_match('/token|secret|password|signature|hash/i', $key) === 1) {
             return 'sample-'.$key;
         }
 
@@ -289,8 +290,10 @@ it('keeps the shape of every answer the apps read', function () {
     $record('session_update', $api()->patchJson("/api/sessions/{$session->id}", ['title' => 'Retainer check-in, renamed', 'tags' => ['follow-up']]));
     $record('sessions_bulk', $api()->postJson('/api/sessions/bulk', ['ids' => [$session->id], 'action' => 'label', 'label' => 'Sample']));
     $record('library_views', $api()->getJson('/api/library/views'));
-    // Since 2.0.0-m: lists (the label "Sample" above is one already).
-    $record('list_create', $api()->postJson('/api/lists', ['name' => 'Clients', 'color' => '#e15f56']));
+    // Since 2.0.0-m: lists (the label "Sample" above is one already). Since 2.0.0-ce a list has an icon, and while
+    // labels_v2 is on for the person a delete is kept a minute for Undo (`restore_until`).
+    app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, false, 0, [], [$me->id]);
+    $record('list_create', $api()->postJson('/api/lists', ['name' => 'Clients', 'color' => '#e15f56', 'icon' => 'briefcase']));
     $record('list_update', $api()->patchJson('/api/lists/clients', ['name' => 'Customers', 'color' => '#458cde']));
     $record('lists', $api()->getJson('/api/lists'));
     $record('list_order', $api()->putJson('/api/lists/order', ['keys' => ['customers', 'sample']]));
@@ -355,7 +358,8 @@ it('keeps the shape of every answer the apps read', function () {
     $record('transcript_in_progress', $api()->getJson("/api/transcripts/{$making->id}"));
 
     // Projects.
-    $project = $record('client_create', $api()->postJson('/api/clients', ['name' => 'Sample project', 'color' => '#8B5CF6']));
+    // Since 2.0.0-cd with its icon, colour token and description.
+    $project = $record('client_create', $api()->postJson('/api/clients', ['name' => 'Sample project', 'color' => '#8B5CF6', 'icon' => 'briefcase', 'color_token' => 'purple', 'description' => 'Spare parts shop, phase one']));
     $projectId = $project['data']['id'];
     $record('client_update', $api()->patchJson("/api/clients/{$projectId}", ['name' => 'Sample project, renamed']));
     $record('client_rule_create', $api()->postJson("/api/clients/{$projectId}/rules", ['kind' => 'contact', 'value' => '+923001234567']));
@@ -366,6 +370,8 @@ it('keeps the shape of every answer the apps read', function () {
     $record('client_file', $api()->post("/api/clients/{$projectId}/files", ['file' => UploadedFile::fake()->createWithContent('notes.txt', 'Some notes.')]));
     $api()->patchJson("/api/sessions/{$session->id}", ['client_id' => $projectId])->assertSuccessful();
     $record('client_workspace', $api()->getJson("/api/clients/{$projectId}/workspace"));
+    // Since 2.0.0-cd: its Overview, the summary read from the brief and memory above.
+    $record('client_overview', $api()->getJson("/api/clients/{$projectId}/overview"));
     $record('client_ask', $api()->postJson("/api/clients/{$projectId}/ask", ['question' => 'What did they choose?', 'language' => 'en']));
     // Since 2.0.0-o: Ask about one recording, and across the person's recordings.
     $record('session_ask', $api()->postJson("/api/sessions/{$session->id}/ask", ['question' => 'What did they choose?', 'language' => 'en']));

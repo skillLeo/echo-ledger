@@ -106,6 +106,9 @@ function abilityRoutes(): array
         'order lists' => ['PUT', '/api/lists/order', 'sessions:write'],
         'change list' => ['PATCH', "/api/lists/{$id}", 'sessions:write'],
         'delete list' => ['DELETE', "/api/lists/{$id}", 'sessions:write'],
+        // Since 2.0.0-ce: the default labels, and Undo of a delete.
+        'add default lists' => ['POST', '/api/lists/defaults', 'sessions:write'],
+        'restore list' => ['POST', "/api/lists/{$id}/restore", 'sessions:write'],
         // Since 2.0.0-p: saved views and the filter panel's counts.
         'views' => ['GET', '/api/views', 'library:read'],
         'make view' => ['POST', '/api/views', 'sessions:write'],
@@ -126,6 +129,8 @@ function abilityRoutes(): array
         'add filing rule' => ['POST', "/api/clients/{$id}/rules", 'sessions:write'],
         'delete filing rule' => ['DELETE', "/api/clients/{$id}/rules/{$id}", 'sessions:write'],
         'client workspace' => ['GET', "/api/clients/{$id}/workspace", 'library:read'],
+        // Since 2.0.0-cd: a project's Overview.
+        'project overview' => ['GET', "/api/clients/{$id}/overview", 'library:read'],
         'copy for AI bundle' => ['GET', "/api/clients/{$id}/bundle", 'library:read'],
         'edit brief' => ['PUT', "/api/clients/{$id}/brief", 'sessions:write'],
         'refresh brief' => ['POST', "/api/clients/{$id}/brief/refresh", 'sessions:write'],
@@ -202,6 +207,9 @@ function abilityRoutes(): array
         'retention, read' => ['GET', '/api/settings/retention', 'config:read'],
         'retention preview' => ['GET', '/api/settings/retention/preview', 'config:read'],
         'retention, change' => ['PUT', '/api/settings/retention', 'sessions:write'],
+        // Since 2.0.0-cg: the person's sidebar.
+        'sidebar, read' => ['GET', '/api/settings/sidebar', 'config:read'],
+        'sidebar, change' => ['PUT', '/api/settings/sidebar', 'sessions:write'],
         'post account/avatar' => ['POST', '/api/account/avatar', 'sessions:write'],
         'delete account/avatar' => ['DELETE', '/api/account/avatar', 'sessions:write'],
         'post account/email' => ['POST', '/api/account/email', 'sessions:write'],

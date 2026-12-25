@@ -422,6 +422,32 @@ Server settings (`.env`):
   their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
   the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
   today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
+- **Customize the sidebar**: **Interface flags › Apps and console: hide, show and reorder the sidebar's items and
+  choose the phone's bottom-bar tabs, kept for the person** (`sidebar_custom`) is off until you turn it on. With it,
+  people can hide, show and reorder the sidebar of the Mac and Windows apps and the web console, show it as icons only,
+  and pick the phone's bottom-bar tabs; Reset to default puts it back. It is kept for the person on the server, so it
+  is the same on every device. Off, the sidebar is as before and nothing a person chose is lost: it comes back when the
+  flag is on again. Try it on your lists first; "Switch back to classic" leaves it as it is.
+- **The redesigned Projects**: **Interface flags › Apps and console: the redesigned Projects (the sidebar list, All
+  projects, the project page and the New project dialog)** (`projects_v2`) is off until you turn it on. With it, the
+  apps and the web console show projects in the sidebar with each project's newest items, an All projects page of
+  cards, a project page with Overview, Recordings, Files and Settings, and a simpler New project dialog. Until the
+  server keeps each project's icon, colour and description, a project shows its initials on a colour picked from its
+  name. Off keeps today's Projects. Try it on your lists first; "Switch back to classic" leaves it as it is.
+- **Labels v2** (since 2.0.0-ce): **Interface flags › Labels: suggested labels, the label editor with icons and more
+  colours, at most 100 labels, and Undo after a delete** (`labels_v2`) is off until you turn it on. With it, the apps
+  offer five suggested labels (Urgent, Pending, In progress, Follow up and Done, in the person's language), a new label
+  name is at most 30 characters (longer names made before stay), a person has at most 100 labels in a workspace
+  (someone with more keeps them all and can add none), and a deleted label can be brought back with **Undo** for a
+  minute, from any of their devices. Labels take an icon and any colour whatever the flag. Off keeps today's labels.
+  Try it on your lists first, then set it to **Everyone**: from then on every new account starts with the five
+  suggested labels. "Switch back to classic" leaves it as it is.
+  - **The suggested labels for the accounts there are:** once it is on for everyone, run
+    `php artisan echoledger:default-labels --dry-run` on the server to see how many people would get them, then
+    `php artisan echoledger:default-labels`. People with no labels at all get the five, in their language, in every
+    workspace they belong to; people with labels are left as they are. Each account is looked at once, so running it
+    again changes nothing for them. It is never part of an update, and it refuses to run (except `--dry-run`) until the
+    flag is on for everyone.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -429,7 +455,8 @@ Server settings (`.env`):
     Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
     language); and `call_rules` (After each call, and the rules per contact and app);
   - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
-    `ca_privacy_v2`, and `v21_win_titlebar` (the desktop's own title row on Windows);
+    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), `sidebar_custom` (customize the
+    sidebar) and `projects_v2` (the redesigned Projects);
   - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
@@ -873,6 +900,9 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan model:prune --model="App\Models\AiFeedback"` daily at 04:15: deletes ratings and reports of AI answers
   90 days after they arrived (see "Reported answers").
+- `php artisan echoledger:default-labels`, by hand, once, when `labels_v2` goes on for everyone (since 2.0.0-ce): gives
+  the five suggested labels to people with no labels at all (see "Labels v2" under Interface flags). `--dry-run` only
+  counts. Deleted labels kept for **Undo** are removed by the daily `model:prune` once their minute is over.
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
 - `php artisan recordings:retention` daily at 03:00 Pakistan time: recordings past their **Keep recordings for** go to

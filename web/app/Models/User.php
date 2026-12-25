@@ -64,6 +64,9 @@ use Laravel\Passport\HasApiTokens;
  * @property int|null $retention_days Settings › Storage › Keep recordings for (STO-A): 1-3650 days, 0 = Never delete; null = never chose
  * @property string|null $retention_scope Settings › Storage › What to delete (STO-A): audio | all; null = audio
  * @property array<string, mixed>|null $call_settings After each call, When to ask, short calls, the rules' version (since 2.0.0-w)
+ * @property string|null $sidebar the person's own sidebar, JSON text read by SidebarLayout (since 2.0.0-cg)
+ * @property int $sidebar_version one higher with every change to it (since 2.0.0-cg)
+ * @property Carbon|null $sidebar_updated_at
  * @property array{features?: array<string, bool>, limits?: array<string, int|float|null>}|null $entitlement_overrides the super admin's own settings for this person (since v1.6)
  * @property string|null $transcription_key the person's own Groq key, encrypted (since v1.6; never sent back)
  * @property string|null $transcription_key_provider
@@ -90,6 +93,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $student_pending_email the university address whose link we sent and wait for
  * @property Carbon|null $student_sent_at when that link was sent (it works for StudentOffer::LINK_HOURS)
  * @property Carbon|null $student_verified_at when the university address was confirmed (the offer lasts StudentOffer::months() from then)
+ * @property Carbon|null $default_labels_at since 2.0.0-ce: when the default labels were settled for the account (given, or left out as it had labels); null = not yet
  * @property Carbon|null $created_at
  * @property-read Workspace|null $currentWorkspace
  * @property-read StaffRole|null $staffRole
@@ -295,6 +299,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'avatar_version' => 'integer',
             'avatar_color' => 'integer',
             'retention_days' => 'integer',
+            // Since 2.0.0-cg: the person's own sidebar (SidebarLayout); its text is read there, a broken row included.
+            'sidebar_version' => 'integer',
+            'sidebar_updated_at' => 'datetime',
             'email_restore' => 'encrypted:array',
             'email_restore_until' => 'datetime',
             'recovery_codes_generated_at' => 'datetime',
@@ -306,6 +313,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'support_access_until' => 'datetime',
             'student_sent_at' => 'datetime',
             'student_verified_at' => 'datetime',
+            'default_labels_at' => 'datetime',
             'used_bytes' => 'integer',
             'storage_counted_at' => 'datetime',
             'alert_sent_at' => 'array',

@@ -14,6 +14,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
 use App\Models\SavedView;
@@ -31,6 +32,7 @@ use App\Models\WorkspaceInviteLink;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
+use App\Services\Lists\LabelLists;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageMeter;
@@ -85,6 +87,8 @@ const ISO_WEB_BYPASS = [
     'request.files.store' => 'public request link: the token is the only key',
     'request.files.chunk' => 'public request link: the token is the only key',
     'request.files.complete' => 'public request link: the token is the only key',
+    'request.sends' => 'public request link: the token is the only key (2.0.0-cc, then the send token)',
+    'request.submissions' => 'public request link: the token is the only key (2.0.0-cc, with the send token)',
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
     'passkey-origins' => 'WebAuthn related origins: the names this server answers to, no workspace data',
     'site.home' => 'public landing page: no workspace data',
@@ -182,6 +186,11 @@ function isoWorld(bool $sameWorkspace = false): array
     $transcript = Fx::transcript($session, 'BOBSECRETTRANSCRIPT spoken here');
     $marker = SessionMarker::query()->create(['capture_session_id' => $session->id, 'at_ms' => 1000, 'note' => 'BOBSECRETNOTE', 'source' => 'device']);
     SessionLabel::query()->create(['capture_session_id' => $session->id, 'label' => 'bobsecretlabel']);
+    // Since 2.0.0-ce: labels v2 on for everyone, and a list Bob deleted a moment ago, his alone to bring back.
+    app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, true, 0, [], []);
+    $bobUndo = LabelListUndo::query()->create(['workspace_id' => $session->workspace_id, 'user_id' => $bob->id, 'label_key' => 'bobsecretlabel deleted',
+        'name' => 'bobsecretlabel deleted', 'color' => '#e15f56', 'icon' => 'flame', 'position' => 0, 'labels' => ['bobsecretlabel deleted' => [$session->id]],
+        'restore_until' => now()->addMinute()]);
     // Since 2.0.0-p: Bob's saved view, its name and search his own.
     $bobView = app(SavedViews::class)->create((int) $session->workspace_id, $bob->id, ['name' => 'BOB-SECRET-TITLE view', 'search' => 'BOBSECRETTRANSCRIPT',
         'filters' => ['labels' => ['op' => 'is', 'values' => ['bobsecretlabel']]]])['view'];
@@ -227,6 +236,9 @@ function isoWorld(bool $sameWorkspace = false): array
         'created_by' => $bob->id, 'expires_at' => now()->addDay()]);
     // Since 2.0.0-l: a passkey of Bob's (account and security from the apps).
     $bobPasskey = Passkey::query()->create(['user_id' => $bob->id, 'name' => 'BOB-SECRET-DEVICE passkey', 'credential_id' => 'bob-credential', 'credential' => '{}']);
+    // Since 2.0.0-cg: the sidebar's own routes on for everyone, and Bob's layout (Help hidden), his alone.
+    app(InterfaceFlags::class)->set(InterfaceFlags::SIDEBAR_CUSTOM, true, 0, [], []);
+    $bob->forceFill(['sidebar' => json_encode(['hidden' => ['help']]), 'sidebar_version' => 1])->save();
     // Since 2.0.0-w: call rules on for everyone, and a rule of Bob's naming a person he calls.
     app(InterfaceFlags::class)->set(InterfaceFlags::CALL_RULES, true, 0, [], []);
     $bobRule = CallRule::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'match_key' => '+923009990001', 'number' => '+923009990001',
@@ -240,7 +252,7 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'bobUndo', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
@@ -311,6 +323,14 @@ function isoApiCases(array $b): array
         'api.lists.destroy' => ['DELETE', '/api/lists/bobsecretlabel', [], 404],
         'api.lists.order' => ['PUT', '/api/lists/order', ['keys' => ['bobsecretlabel']], fn (TestResponse $r): bool => $r->status() === 422
             && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->doesntExist() || LabelList::query()->where('user_id', $b['bob']->id)->pluck('position')->all() === [0])],
+        // Since 2.0.0-ce: the default labels go to this person's own lists only, and the list Bob deleted is his alone to
+        // bring back: to anybody else it is gone (410), and his recording, his lists and his Undo stay as they were.
+        'api.lists.defaults' => ['POST', '/api/lists/defaults', [], fn (TestResponse $r): bool => $r->status() === 200 && count((array) $r->json('added')) === 5
+            && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->whereIn('label_key', array_keys(LabelLists::DEFAULTS))->doesntExist())],
+        'api.lists.restore' => ['POST', '/api/lists/'.rawurlencode('bobsecretlabel deleted').'/restore', [], fn (TestResponse $r): bool => $r->status() === 410
+            && $r->json('code') === 'restore_expired' && unscoped(fn (): bool => LabelListUndo::query()->whereKey($b['bobUndo']->id)->exists()
+                && LabelList::query()->where('label_key', 'bobsecretlabel deleted')->doesntExist()
+                && SessionLabel::query()->where('capture_session_id', $b['session']->id)->pluck('label')->all() === ['bobsecretlabel'])],
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
@@ -321,6 +341,7 @@ function isoApiCases(array $b): array
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
         'api.clients.workspace' => ['GET', "/api/clients/{$b['client']->id}/workspace", [], 404],
+        'api.clients.overview' => ['GET', "/api/clients/{$b['client']->id}/overview", [], 404],
         'api.clients.bundle' => ['GET', "/api/clients/{$b['client']->id}/bundle", [], 404],
         'api.clients.brief.update' => ['PUT', "/api/clients/{$b['client']->id}/brief", ['sections' => ['goal' => 'hijacked']], 404],
         'api.clients.brief.refresh' => ['POST', "/api/clients/{$b['client']->id}/brief/refresh", [], 404],
@@ -472,6 +493,9 @@ function isoApiCases(array $b): array
         'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
         'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
         'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],
+        // Since 2.0.0-cg: the asking person's own sidebar, never Bob's (his hides Help).
+        'api.settings.sidebar' => ['GET', '/api/settings/sidebar', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('hidden') === []],
+        'api.settings.sidebar.update' => ['PUT', '/api/settings/sidebar', ['names' => false], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('names') === false && $r->json('hidden') === []],
         // Since 2.0.0-w: call rules are the calling person's own, account-wide. Bob's rule is never listed, changed or
         // removed; a rule for the same number is the caller's own new one.
         'api.call-rules' => ['GET', '/api/call-rules', [], 'list'],

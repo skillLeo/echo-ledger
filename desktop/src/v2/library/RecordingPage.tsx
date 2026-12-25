@@ -28,7 +28,7 @@ import { needsPlayableCopy, playbackUrlNow, retryPlayback } from "../../lib/play
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
-import { LockedChip, needsKeyText } from "../../views/main/Upgrade";
+import { LockedChip, needsKeyText } from "../../views/main/PlanBadge";
 import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
 import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
@@ -43,7 +43,7 @@ import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
 import { rowState, STATE_WORDS } from "./model";
 import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
-import type { RecordingMenuParts } from "./LibraryV2";
+import type { RecordingMenuParts } from "./recordingMenuParts";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
 
 type Tab = "transcript" | "notes" | "details";
@@ -88,6 +88,8 @@ export type RecordingPageProps = {
   /** Open at a moment (a transcript match, a link): the player goes there and its line is shown. */
   startAt?: { ms: number; seq: number } | null;
   onBack: () => void;
+  /** Shown in a window of its own (views/recording): no Library to go back to, so no Back; the window's own close. */
+  alone?: boolean;
   /** One message at a time, with at most one action (the Library's Toast). */
   /** Says something in the Library's toast (a problem through sayProblem). */
   onMessage: Say;
@@ -134,7 +136,7 @@ type ShowAs = "original" | TranscriptView;
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('[role="dialog"]:not(.el-drawer), [role="alertdialog"], [role="menu"], [role="listbox"]'));
 
-export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane, takeFocus = false }: RecordingPageProps) {
+export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane, takeFocus = false, alone = false }: RecordingPageProps) {
   const { t, tc, rtl, lang } = useT();
   const [sharing, setSharing] = useState(false);
   // Rename by pressing the title (a click, a tap, or Enter on it): the Rename dialog, as the Library's Rename… and the
@@ -1030,7 +1032,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   if (detail.state === "error" && transcript.state !== "ready") {
     return (
       <div className="el-page">
-        {!inPane && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>}
+        {!inPane && !alone && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>}
         <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("This recording didn't open")} body={detail.message}
           action={<Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>} />
       </div>
@@ -1042,7 +1044,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       {inPane ? (
         <Button variant="quiet" size="sm" icon={Icons.OpenFullIcon} className="el-page__back el-pane__open" onClick={() => inPane.onOpenFull(Math.round(position * 1000))}
           aria-keyshortcuts="Enter" title={t("Open full page (Enter or double-click the row)")}>{t("Open full page")}</Button>
-      ) : (
+      ) : alone ? null : (
         <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
       )}
       <header className="el-page__head el-page__head--top">

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Account\AccountProfileController;
 use App\Http\Controllers\Api\Account\AccountSecurityController;
 use App\Http\Controllers\Api\Account\AvatarController;
 use App\Http\Controllers\Api\Account\RetentionController;
+use App\Http\Controllers\Api\Account\SidebarController;
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiFeedbackController;
@@ -71,6 +72,7 @@ use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\EnsureLiveAssist;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
+use App\Http\Middleware\EnsureSidebarCustom;
 use App\Http\Middleware\LogLiveTokenAnswer;
 use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\TouchDevice;
@@ -144,6 +146,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         // Since 2.0.0-am (STO-A, docs/API.md "Keeping recordings"): the person's "Keep recordings for" and "What to delete".
         Route::get('settings/retention', [RetentionController::class, 'show'])->middleware('abilities:config:read')->name('api.settings.retention');
         Route::get('settings/retention/preview', [RetentionController::class, 'preview'])->middleware('abilities:config:read')->name('api.settings.retention.preview');
+        // Since 2.0.0-cg (docs/API.md "Customizing the sidebar"): the person's own sidebar, only while sidebar_custom is on.
+        Route::get('settings/sidebar', [SidebarController::class, 'show'])->middleware(['abilities:config:read', EnsureSidebarCustom::class])->name('api.settings.sidebar');
         // Since 2.0.0-w (B5, docs/API.md "Call rules"): the person's call rules, only while the call_rules flag is on.
         Route::get('call-rules', [CallRulesController::class, 'index'])->middleware(['abilities:config:read', EnsureCallRules::class])->name('api.call-rules');
         // Entitlements (v1.6): the plan, features, limits and engines of this device's person; the apps show only this.
@@ -206,6 +210,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-m: lists. A rename or delete changes every recording of the person in it, in one transaction.
             Route::post('lists', [ListController::class, 'store'])->middleware($own)->name('api.lists.store');
             Route::put('lists/order', [ListController::class, 'order'])->middleware($own)->name('api.lists.order');
+            // Since 2.0.0-ce, while labels_v2 is on for the person (else 404): the default labels, and Undo of a delete.
+            Route::post('lists/defaults', [ListController::class, 'defaults'])->middleware($own)->name('api.lists.defaults');
+            Route::post('lists/{key}/restore', [ListController::class, 'restore'])->middleware($own)->where('key', '.+')->name('api.lists.restore');
             Route::patch('lists/{key}', [ListController::class, 'update'])->middleware($own)->where('key', '.+')->name('api.lists.update');
             Route::delete('lists/{key}', [ListController::class, 'destroy'])->middleware($own)->where('key', '.+')->name('api.lists.destroy');
             // Since 2.0.0-p: saved views (My views). Any role keeps their own: a view changes nothing of the workspace.
@@ -272,6 +279,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-l (docs/API.md "Account and security from the apps"): the person's own account only.
             Route::post('account/proof-code', [AccountProfileController::class, 'proofCode'])->middleware('throttle:account-proof-code')->name('api.account.proof-code');
             Route::put('settings/retention', [RetentionController::class, 'update'])->name('api.settings.retention.update');
+            // Since 2.0.0-cg: changing it, only while sidebar_custom is on; 60 a minute per person.
+            Route::put('settings/sidebar', [SidebarController::class, 'update'])->middleware([EnsureSidebarCustom::class, 'throttle:sidebar'])->name('api.settings.sidebar.update');
             Route::patch('account', [AccountProfileController::class, 'update'])->middleware('throttle:account-name')->name('api.account.update');
             Route::post('account/avatar', [AvatarController::class, 'store'])->middleware('throttle:account-avatar')->name('api.account.avatar.store');
             Route::delete('account/avatar', [AvatarController::class, 'destroy'])->middleware('throttle:account-avatar')->name('api.account.avatar.destroy');
@@ -378,6 +387,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');
             Route::get('clients/{id}/workspace', [ClientWorkspaceController::class, 'show'])->name('api.clients.workspace');
+            // Since 2.0.0-cd: a project's Overview tab (a first brief only for a token that may also write).
+            Route::get('clients/{id}/overview', [ClientWorkspaceController::class, 'overview'])->name('api.clients.overview');
             Route::get('clients/{id}/bundle', [ClientWorkspaceController::class, 'bundle'])->name('api.clients.bundle');
             Route::get('clients/{id}/rules', [FilingRuleController::class, 'index'])->name('api.clients.rules');
             // Since 2.0.0-bp: who can open the project, its folders' sends and links included (ProjectMembers).

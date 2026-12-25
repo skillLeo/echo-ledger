@@ -9,6 +9,7 @@ use App\Filament\Pages\Activity;
 use App\Filament\Pages\Ask;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\GetTheApps;
+use App\Filament\Pages\Help;
 use App\Filament\Pages\Live;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
@@ -19,8 +20,10 @@ use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Models\User;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\OnboardingChecklist;
+use App\Services\Sidebar\SidebarLayout;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
@@ -127,7 +130,10 @@ final class NavFrame
      * console can't open shows with its reason (as the sidebar did). Settings has the dot while something needs setting
      * up (DES-07: Setup & health is in Settings).
      *
-     * @return array{places: list<array<string, mixed>>, here: string|null}
+     * With the person's own sidebar (sidebar_custom, 2.0.0-cg) `sidebar` says how they keep it: the items in their
+     * order (Help among them), the hidden ones (in More), names under icons or not, and what is new to them.
+     *
+     * @return array{places: list<array<string, mixed>>, here: string|null, sidebar: array{middle: list<string>, shown: list<string>, more: list<string>, order: list<string>, hidden: list<string>, names: bool, new: list<string>, is_default: bool}|null}
      */
     public static function rail(): array
     {
@@ -153,7 +159,65 @@ final class NavFrame
                 'dot' => $key === 'settings' && self::needsSetup() && self::setupTabs() !== []];
         }
 
-        return ['places' => $places, 'here' => $here];
+        $layout = self::sidebar();
+        if ($layout === null) {
+            return ['places' => $places, 'here' => $here, 'sidebar' => null];
+        }
+        if (Help::canAccess()) {
+            $places[] = ['key' => 'help', 'label' => __('Help'), 'icon' => 'help', 'url' => Help::getUrl(), 'reason' => null, 'badge' => null, 'shortcut' => null,
+                'active' => false, 'dot' => false];
+        }
+        // What this console draws, in the person's order (an item it has but the order lacks is put back by the server).
+        $drawn = array_values(array_intersect($layout['order'], array_column($places, 'key')));
+        $middle = array_values(array_diff($drawn, SidebarLayout::LOCKED));
+        $hidden = array_values(array_intersect($middle, $layout['hidden']));
+
+        return ['places' => $places, 'here' => $here, 'sidebar' => [
+            'middle' => $middle, 'shown' => array_values(array_diff($middle, $hidden)), 'more' => $hidden, 'order' => $layout['order'], 'hidden' => $layout['hidden'],
+            'names' => $layout['names'], 'new' => array_values(array_intersect($layout['new'], $middle)), 'is_default' => $layout['is_default'],
+        ]];
+    }
+
+    /**
+     * The person's own sidebar (sidebar_custom, 2.0.0-cg), read once per request: null while the flag is off for them.
+     * The place they are in is no longer new to them (its dot goes, on every device: one change, as the apps send it).
+     *
+     * @return array{order: list<string>, hidden: list<string>, names: bool, seen: list<string>, new: list<string>, phone_tabs: list<string>, is_default: bool, version: int, updated_at: string|null, default: array<string, mixed>}|null
+     */
+    public static function sidebar(): ?array
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return null;
+        }
+        $key = 'el.nav.sidebar.'.$user->id;
+        if (request()->attributes->has($key)) {
+            /** @var array{order: list<string>, hidden: list<string>, names: bool, seen: list<string>, new: list<string>, phone_tabs: list<string>, is_default: bool, version: int, updated_at: string|null, default: array<string, mixed>}|null */
+            return request()->attributes->get($key);
+        }
+        $workspace = CurrentWorkspace::id();
+        $layout = null;
+        if (app(InterfaceFlags::class)->active(InterfaceFlags::SIDEBAR_CUSTOM, $user, $workspace)) {
+            $sidebar = app(SidebarLayout::class);
+            $layout = $sidebar->payload($user, $workspace);
+            $here = self::place();
+            if ($here !== null && in_array($here, $layout['new'], true)) {
+                $sidebar->update($user, $workspace, ['seen' => [$here]]);
+                $layout = $sidebar->payload($user, $workspace);
+            }
+        }
+        request()->attributes->set($key, $layout);
+
+        return $layout;
+    }
+
+    /** Forget the person's sidebar read for this request (after a change from the console, so the rail is drawn anew). */
+    public static function forgetSidebar(): void
+    {
+        $user = auth()->user();
+        if ($user instanceof User) {
+            request()->attributes->remove('el.nav.sidebar.'.$user->id);
+        }
     }
 
     /**

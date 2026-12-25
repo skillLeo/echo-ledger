@@ -58,6 +58,7 @@ function secDeviceGuardedRoutes(): array
         'POST clients/{id}/rules' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/rules', 'sessions:write'],
         'DELETE clients/{id}/rules/{rule}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID.'/rules/1', 'sessions:write'],
         'GET clients/{id}/workspace' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/workspace', 'library:read'],
+        'GET clients/{id}/overview' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/overview', 'library:read'],
         'GET clients/{id}/bundle' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/bundle', 'library:read'],
         'PUT clients/{id}/brief' => ['PUT', '/api/clients/'.Fx::MISSING_ID.'/brief', 'sessions:write'],
         'POST clients/{id}/brief/refresh' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/brief/refresh', 'sessions:write'],
@@ -98,6 +99,9 @@ function secDeviceGuardedRoutes(): array
         'PUT lists/order' => ['PUT', '/api/lists/order', 'sessions:write'],
         'PATCH lists/{key}' => ['PATCH', '/api/lists/'.Fx::MISSING_ID, 'sessions:write'],
         'DELETE lists/{key}' => ['DELETE', '/api/lists/'.Fx::MISSING_ID, 'sessions:write'],
+        // Since 2.0.0-ce: the default labels, and Undo of a delete.
+        'POST lists/defaults' => ['POST', '/api/lists/defaults', 'sessions:write'],
+        'POST lists/{key}/restore' => ['POST', '/api/lists/'.Fx::MISSING_ID.'/restore', 'sessions:write'],
         // Since 2.0.0-p: saved views and the filter panel's counts.
         'GET views' => ['GET', '/api/views', 'library:read'],
         'POST views' => ['POST', '/api/views', 'sessions:write'],
@@ -170,6 +174,9 @@ function secDeviceGuardedRoutes(): array
         'PATCH call-rules/preferences' => ['PATCH', '/api/call-rules/preferences', 'sessions:write'],
         'POST call-rules/declined' => ['POST', '/api/call-rules/declined', 'sessions:write'],
         'DELETE call-rules/declined' => ['DELETE', '/api/call-rules/declined', 'sessions:write'],
+        // Since 2.0.0-cg: the person's sidebar (404 while the sidebar_custom flag is off, after the token and its ability).
+        'GET settings/sidebar' => ['GET', '/api/settings/sidebar', 'config:read'],
+        'PUT settings/sidebar' => ['PUT', '/api/settings/sidebar', 'sessions:write'],
         'DELETE account' => ['DELETE', '/api/account', 'sessions:write'],
         'POST account/export' => ['POST', '/api/account/export', 'library:read'],
         'GET account/export/{id}' => ['GET', '/api/account/export/'.Fx::MISSING_ID, 'library:read'],
@@ -325,8 +332,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
     // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project; 2.0.0-cc: a request
-    // link's settings.
-    expect($guarded)->toBe(227);
+    // link's settings; 2.0.0-cd: a project's Overview; 2.0.0-cg: the sidebar (read, change); 2.0.0-ce: the default
+    // labels and Undo of a list's delete.
+    expect($guarded)->toBe(232);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {
