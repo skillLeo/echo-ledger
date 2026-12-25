@@ -308,7 +308,11 @@ it('stands in the menu of its recording exactly when it opens', function (): voi
 });
 
 it('changes nothing: the records and the transcript are as they were', function (): void {
-    $before = fn (): array => [DB::table('transcript_line_records')->get()->toArray(), Transcript::query()->orderBy('id')->get()->map->getRawOriginal()->all()];
+    // One thing alone is kept by looking: the places to check, beside the words and without one of them. The recording itself
+    // stays as it was, so the apps do not fetch it again.
+    $kept = fn (array $words): array => [...$words, 'updated_at' => null, 'meta' => array_diff_key((array) json_decode($words['meta'] ?? '[]', true), ['to_confirm' => true])];
+    $before = fn (): array => [DB::table('transcript_line_records')->get()->toArray(), DB::table('capture_sessions')->orderBy('id')->get()->toArray(),
+        Transcript::query()->orderBy('id')->get()->map->getRawOriginal()->map($kept)->all()];
     $was = $before();
     $this->actingAs($this->person, 'web');
     Livewire::test(OnTheScreen::class, ['recording' => $this->call->id])->call('show', true)->call('more');
