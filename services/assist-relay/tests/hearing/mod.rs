@@ -454,7 +454,8 @@ pub enum Says {
 pub struct Server {
     at: (Method, &'static str),
     says: Arc<Mutex<Says>>,
-    asked: Arc<Mutex<Vec<Bytes>>>,
+    /// When it was asked, on the test's clock, and what.
+    asked: Arc<Mutex<Vec<(Instant, Bytes)>>>,
 }
 
 impl Server {
@@ -507,7 +508,7 @@ impl Server {
         ) {
             return (StatusCode::UNAUTHORIZED, String::new());
         }
-        self.asked.lock().unwrap().push(body);
+        self.asked.lock().unwrap().push((Instant::now(), body));
         let says = self.says.lock().unwrap().clone();
         match says {
             Says::Answer(answer) => (StatusCode::OK, answer.to_string()),
@@ -530,13 +531,29 @@ impl Server {
         let asked = std::mem::take(&mut *self.asked.lock().unwrap());
         asked
             .iter()
-            .map(|body| serde_json::from_slice(body).expect("JSON"))
+            .map(|(_, body)| serde_json::from_slice(body).expect("JSON"))
             .collect()
     }
 
     /// Waits until it was asked `count` times since [`Server::questions`], however busy this machine is.
     pub async fn is_asked(&self, count: usize) {
         until("the question", || self.asked() >= count).await;
+    }
+
+    /// Lets `long` go by, and then a second at a time, until the relay asks once more. Gives how long after its last question
+    /// that is. The relay asks again only when it is done with the answer before, and waits from then on: however long a busy
+    /// machine takes for that, two questions are never closer to each other than the relay has to wait.
+    pub async fn asks_again(&self, long: Duration) -> Duration {
+        let before = self.asked();
+        self.after(long).await;
+        let until = std::time::Instant::now() + SECOND * 20;
+        while self.asked() == before {
+            assert!(std::time::Instant::now() < until, "it does not ask again");
+            self.after(SECOND).await;
+        }
+        let asked = self.asked.lock().unwrap();
+        assert_eq!(asked.len(), before + 1, "one question");
+        asked[before].0 - asked[before - 1].0
     }
 
     /// Lets `long` go by on the test's clock, and gives a request that starts then the time it really needs.
