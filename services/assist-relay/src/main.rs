@@ -93,6 +93,10 @@ async fn run(settings: Settings) -> ExitCode {
     if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
         let api = Arc::new(api);
         state.calls.fetch_keys(api.clone());
+        // The website is where the server is: its page of a call reads along here.
+        if let Some(address) = &settings.server_url {
+            state.calls.for_website(address);
+        }
         state.calls.fetch_engine_rows(api.clone());
         state.calls.fetch_engine_keys(api.clone());
         state.calls.fetch_packs(api.clone());
