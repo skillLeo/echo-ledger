@@ -42,7 +42,7 @@
 .mdf-rule { flex: none; inline-size: var(--el-border-hairline); block-size: var(--el-space-24); background: var(--el-role-border-default); }
 .mdf-file-place { display: flex; min-inline-size: 0; max-inline-size: 100%; }
 .mdf-file { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; block-size: var(--el-space-48); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); }
-.mdf-file-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mdf-file-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); }
 .mdf-file-words { display: flex; flex-direction: column; min-inline-size: 0; }
 .mdf-file-name, .mdf-file-about { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mdf-file-name { display: flex; font-weight: 600; }
