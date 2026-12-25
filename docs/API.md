@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cl (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cq (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cq (proposed 2026-12-25, accepted when merged; BW-123, built on 2.0.0-cl; see "`PUT /api/sessions/{id}/speakers`"): a speaker whose name is `null` keeps the name it has; only an empty name removes it. The desktop up to 2.2.0 sends `null` for every blank field, also when it had not read the names yet, and took them away. No field changes.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
@@ -2740,7 +2741,8 @@ that was never edited is returned unchanged.
 
 ### `PUT /api/sessions/{id}/speakers` — `sessions:write` (since v1.1)
 `{"names": {"Client": "Jane (Acme)", "Me": "Sam"}, "remember_for_client": true}` (1–20 names, ≤ 60 characters;
-an empty name removes the rename) → `200 {"speaker_names": {…}}` (the effective names). With
+an empty name removes the rename, `null` leaves that speaker as it is since 2.0.0-cq) → `200 {"speaker_names": {…}}` (the
+effective names). With
 `remember_for_client` the names also become the defaults for the session's client.
 
 ### `GET /api/transcripts/{id}/export` — `library:read` (since v1.1)
