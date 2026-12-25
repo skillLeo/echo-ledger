@@ -134,7 +134,13 @@ class LibraryOnPhoneTest {
         Log.i("LibraryOnPhone", "the call ran without the library")
     }
 
-    private fun loaded() = File("/proc/self/maps").readLines().any { "libmadad_phone" in it }
+    /** Asked by a call that does nothing. Android loads the library out of base.apk, so /proc/self/maps never names it. */
+    private fun loaded() = try {
+        KeeperLibrary.close(0)
+        true
+    } catch (missing: LinkageError) {
+        false
+    }
 
     private companion object {
         /** Nowhere else in the app: the phone's log is searched for it. */
