@@ -286,6 +286,33 @@ public static class TrayLook {
         return "not open" + (others.Count > 0 ? " (open menus of others: " + string.Join(", ", others) + ")" : "");
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint thread);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+
+    /// The thread that owns the app's tray window: its main thread, which every wake-up here is about.
+    public static uint MainThread(string process) {
+        uint owner; IntPtr window = AppWindow(process, out owner);
+        return window == IntPtr.Zero ? 0 : GetWindowThreadProcessId(window, out owner);
+    }
+    /// The processor cycles a thread has used so far.
+    public static ulong Cycles(uint thread) {
+        IntPtr handle = OpenThread(0x0800, false, thread); ulong cycles = 0;
+        if (handle == IntPtr.Zero) return 0;
+        QueryThreadCycleTime(handle, out cycles); CloseHandle(handle);
+        return cycles;
+    }
+    /// The pointer moved over the app's icon as a hand does it: in from above, a few small moves on the icon, and out again.
+    public static string Hover(string process) {
+        uint owner; IntPtr window = AppWindow(process, out owner);
+        string where, tray, overflow; Icon icon;
+        if (!Find(window.ToInt64(), 0, out where, out icon, out tray, out overflow) || !icon.HasRect) return "no place to move to: " + where;
+        int x = (icon.Rect.Left + icon.Rect.Right) / 2, y = (icon.Rect.Top + icon.Rect.Bottom) / 2;
+        for (int i = 12; i > 0; i--) { SetCursorPos(x, y - i * 6); Thread.Sleep(8); }
+        for (int i = 0; i < 20; i++) { SetCursorPos(x + i % 5, y + i % 3); Thread.Sleep(8); }
+        for (int i = 1; i <= 40; i++) { SetCursorPos(x, y - i * 6); Thread.Sleep(8); }
+        return where + ", over it at (" + x + ", " + y + ") and away";
+    }
+
     /// The windows of the app a person can see: their titles and places.
     public static string Windows(string process) {
         IntPtr window = IntPtr.Zero; var found = new List<string>();

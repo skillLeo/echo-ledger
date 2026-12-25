@@ -1,6 +1,7 @@
-# Finding out why Windows Server 2022 sometimes "knows no place" for the tray icon in the MSIX check
-# (desktop/scripts/tray-look.ps1): the package run 51737826940 built, installed and started on five fresh machines and
-# looked at from outside. Runs only for a push to ci/tray-2022, holds no secret, only reads; never merged.
+# Finding out why Windows Server 2022 sometimes "knows no place" for the tray icon in the MSIX check, second part: run
+# 51751041369 showed the icon behind the small arrow, where Windows answers S_FALSE. Here the repaired check's own code asks
+# Windows about an icon in every state (desktop/scripts/tray-look), and the app's Rust tests and lints run on Windows.
+# Runs only for a push to ci/tray-2022, holds no secret, only reads; never merged.
 name: Tray icon on Server 2022
 
 on:
@@ -16,55 +17,81 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
-    name: Look ${{ matrix.machine }}
-    runs-on: windows-2022
+  states:
+    name: Every state, ${{ matrix.machine }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5]
+        include:
+          - { runner: windows-2022, machine: Server 2022 a }
+          - { runner: windows-2022, machine: Server 2022 b }
+          - { runner: windows-2022, machine: Server 2022 c }
+          - { runner: windows-2025, machine: Server 2025 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: desktop/scripts
+          sparse-checkout: |
+            desktop/scripts
+            desktop/src-tauri/src
           persist-credentials: false
 
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1-x86_64-pc-windows-msvc
+
+      - name: The check's own code, asked about an icon in every state
+        shell: pwsh
+        working-directory: desktop/scripts/tray-look
+        run: |
+          python take.py ../../src-tauri/src/package_check.rs src/from_the_app.rs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo build --quiet
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./target/debug/tray-look.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: always()
         with:
           name: EchoLedger-windows-x64-msix
           path: msix
           run-id: 51737826940
           github-token: ${{ github.token }}
 
-      # Not read here: fetched because the check's job fetches it, so the machine is as old and as busy as there.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: EchoLedger-windows-x64-pdb
-          path: pdb
-          run-id: 51737826940
-          github-token: ${{ github.token }}
-
-      - name: A virtual sound card (VB-Cable), as in the check
-        id: sound
+      - name: The app's main thread before and after the pointer was on its icon
+        if: always()
         shell: pwsh
-        run: ./desktop/scripts/install-test-audio.ps1
-
-      - name: Install the package as the check does and look at its tray icon
-        shell: pwsh
-        env:
-          SOUND: ${{ steps.sound.outputs.sound }}
         run: |
           $msix = Get-ChildItem msix -Filter 'EchoLedger-test-x64.msix' -Recurse | Select-Object -First 1
           $cert = Get-ChildItem msix -Filter 'EchoLedger-test.cer' -Recurse | Select-Object -First 1
-          if (-not $msix -or -not $cert) { throw 'No test MSIX or certificate in the artifact.' }
-          ./desktop/scripts/tray-look.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test -Sound:($env:SOUND -eq 'true')
+          ./desktop/scripts/tray-hover.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test
 
-      - name: Keep what was seen
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+  rust:
+    name: Rust tests and clippy (Windows code)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          name: tray-look-${{ matrix.machine }}
-          path: ${{ runner.temp }}/tray-look
-          if-no-files-found: ignore
-          retention-days: 14
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1-x86_64-pc-windows-msvc
+          components: clippy
+
+      - name: The core's tests and clippy, as Desktop (Windows) runs them
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          $failed = $false
+          cargo test --lib --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          cargo clippy --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }

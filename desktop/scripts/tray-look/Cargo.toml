@@ -1,0 +1,12 @@
+# A tiny program that asks Windows about a tray icon with the MSIX check's own code (branch ci/tray-2022 only, never merged).
+[package]
+name = "tray-look"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tray-icon = "=0.25.1"
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[workspace]
