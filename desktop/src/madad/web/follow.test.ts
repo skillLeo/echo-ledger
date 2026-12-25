@@ -281,6 +281,13 @@ describe("a rule in other places", () => {
     expect(follower.store().last()).toBe(3);
   });
 
+  it("takes a sentence that came without anything in it for none: it only takes the one before it away", () => {
+    give([CALL[0], message(2, "say.text", clean)]);
+    expect(known().say?.id).toBe("say-0");
+    give([message(3, "say.text", {})]);
+    expect(known().say).toBeUndefined();
+  });
+
   it("keeps an agreed point without its rule", () => {
     give([CALL[0], message(2, "agreed.changed", agreed)]);
     expect(known().agreed?.items[0].deal?.proof).toEqual([heard]);

@@ -13,8 +13,8 @@ export function cutCard(card: CheckCard | HiddenCard): CheckCard | HiddenCard {
 
 const isRule = (proof: Proof | undefined) => proof?.kind === "rule";
 const hasRule = (proof: unknown) => Array.isArray(proof) && proof.some(isRule);
-/** A sentence that leans on a rule may say it in its own words: it does not come at all. */
-const cutSay = (say: Say | undefined) => (hasRule(say?.sources) ? undefined : say);
+/** A sentence that leans on a rule may say it in its own words: it does not come at all. The relay sends an empty one in its place. */
+const cutSay = (say: Say | undefined) => (say?.id && !hasRule(say.sources) ? say : undefined);
 /** What was agreed or offered stays without the rule. Was the rule all that stood behind it, then the value is the rule's own
  *  number and goes too, and with the last value the whole point. */
 const cutAgreed = (agreed: Agreed | undefined): Agreed | undefined => {
