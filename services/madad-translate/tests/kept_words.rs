@@ -8,7 +8,8 @@ use common::{DIRECTIONS, names, shared_cases, table, text, texts};
 use madad_core::names::{NameIn, NameList};
 use madad_translate::{believable, certain, fault, may_say, says, suspicion};
 
-/// `check` of a wrong row is what must be found; a row with only `doubts` is found by madad-record, by its numbers.
+/// `check` of a wrong row is what both steps must find, and `asks` what only the first one must find. A row with only `doubts` is found
+/// by madad-record, by its numbers.
 #[test]
 fn every_row_of_the_table() {
     let table = table("translation_cases.json");
@@ -21,14 +22,21 @@ fn every_row_of_the_table() {
             wrong.push(format!("{}: {found:?} and not {}", row["id"], row["check"]));
         }
         assert_eq!(believable(line, None, answer, from, to, &list), found.is_none());
+        let first = suspicion(line, None, answer, from, to, &list);
+        assert_eq!(certain(line, None, answer, from, to, &list), first.is_none());
         if row["check"].is_string() {
-            assert!(!certain(line, None, answer, from, to, &list), "{}: a fault is a suspicion too", row["id"]);
+            assert!(first.is_some(), "{}: a fault is a suspicion too", row["id"]);
+        } else if row["asks"].is_string() {
+            if first != row["asks"].as_str() {
+                wrong.push(format!("{}: asks because of {first:?} and not of {}", row["id"], row["asks"]));
+            }
         } else if row["doubts"].as_array().unwrap().is_empty() {
             right += 1;
             marked += usize::from(found.is_some());
-            asked += usize::from(suspicion(line, None, answer, from, to, &list).is_some());
+            asked += usize::from(first.is_some());
         }
     }
+    println!("{right} right ones, {marked} marked, {asked} ask a second engine");
     assert!(wrong.is_empty(), "{} rows:\n{}", wrong.len(), wrong.join("\n"));
     assert!(marked * 100 <= right * 3, "{marked} of {right} right translations get a mark");
     assert!(asked * 100 <= right * 5, "{asked} of {right} right translations ask a second engine");
@@ -62,7 +70,7 @@ fn the_table_has_every_direction_and_a_third_is_wrong() {
     for row in table["cases"].as_array().unwrap() {
         lines.entry((text(row, "lang"), text(row, "to"))).or_default().insert(text(row, "source"));
         all += 1;
-        wrong += usize::from(row["check"].is_string() || !row["doubts"].as_array().unwrap().is_empty());
+        wrong += usize::from(row["check"].is_string() || row["asks"].is_string() || !row["doubts"].as_array().unwrap().is_empty());
     }
     assert!(lines.values().map(|l| l.len()).sum::<usize>() >= 100);
     assert!(wrong * 3 >= all, "{wrong} of {all}");
@@ -168,7 +176,7 @@ fn a_joined_word_never_takes_the_word_after_it_along() {
 fn every_way_to_say_a_not_in_every_direction() {
     let table = table("not_family.json");
     let none = NameList::new(&[]);
-    let (mut same, mut opposite, mut asked, mut bad) = (0, 0, 0, Vec::new());
+    let (mut same, mut opposite, mut asked, mut times, mut bad) = (0, 0, 0, 0, Vec::new());
     for row in table["rows"].as_array().unwrap() {
         for (from, to) in DIRECTIONS {
             for (side, other) in [("no", "no"), ("yes", "yes"), ("no", "yes"), ("yes", "no")] {
@@ -182,8 +190,12 @@ fn every_way_to_say_a_not_in_every_direction() {
                         continue;
                     }
                     same += 1;
+                    let is_later = |text: &str| texts(&row["later"]).contains(&text);
                     if let Some(what) = found {
                         bad.push(format!("marked as {what}: {line} | {answer}"));
+                    } else if is_later(line) != is_later(answer) && suspicion(line, None, answer, from, to, &none) == Some("wish") {
+                        // "He will pay" is no "he paid"
+                        times += 1;
                     } else if !certain(line, None, answer, from, to, &none) {
                         // "No, I don't agree" has two: a second engine is asked, because one of them could be the lost one
                         asked += 1;
@@ -195,8 +207,8 @@ fn every_way_to_say_a_not_in_every_direction() {
             }
         }
     }
-    println!("{same} right pairs, {asked} of them ask a second engine; {opposite} opposites");
-    assert!(same > 3_000 && opposite > 2_000);
+    println!("{same} right pairs, {asked} of them ask a second engine and {times} are of another time; {opposite} opposites");
+    assert!(same > 3_000 && opposite > 2_000 && times > 40);
     assert!(bad.is_empty(), "{} pairs:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
 }
 

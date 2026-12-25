@@ -160,7 +160,12 @@ impl Case {
     }
 
     pub fn is_right(&self) -> bool {
-        self.row["doubts"].as_array().is_some_and(Vec::is_empty) && self.row["check"].is_null()
+        self.row["doubts"].as_array().is_some_and(Vec::is_empty) && self.row["check"].is_null() && !self.only_asks()
+    }
+
+    /// A wrong one that only looks different: it asks a second engine, and what two engines say alike is believed.
+    pub fn only_asks(&self) -> bool {
+        self.row["asks"].is_string() && self.row["doubts"].as_array().is_some_and(Vec::is_empty)
     }
 }
 

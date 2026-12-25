@@ -25,6 +25,11 @@ const WAYS: [Way; 4] = [Way::Twice, Way::Early, Way::Once, Way::Alone];
 /// The whole call: both ears hear the line alike, and every job for a translation gets this answer. It comes also when nobody
 /// asked for it: with `live` a model is asked only in some calls.
 fn play(row: &Row, live: Option<&str>, answer: &str, way: Way) -> Call {
+    play_two(row, live, [answer, answer], way)
+}
+
+/// The same with two engines that do not agree.
+fn play_two(row: &Row, live: Option<&str>, [answer, second]: [&str; 2], way: Way) -> Call {
     let mut call = Call::new(row.from, row.to, &row.names);
     if live.is_some() {
         call.live(row.line, live);
@@ -42,7 +47,7 @@ fn play(row: &Row, live: Option<&str>, answer: &str, way: Way) -> Call {
         call.answer(3_000, &made_from, answer);
     }
     if matches!(way, Way::Twice | Way::Early) {
-        call.answer(3_300, &made_from, answer);
+        call.answer(3_300, &made_from, second);
     }
     call.until(20_000);
     assert_eq!(call.now()["translation"]["state"], "settled", "{}", row.line);
@@ -55,19 +60,25 @@ const READ_TOO_STRICTLY: [&str; 4] = ["O05", "O08", "O45", "O48"];
 
 /// Plays every row of a table in every way, without a live translation and with a right one.
 fn every_row(name: &str, table: &str) {
-    let (mut good, mut wrong, mut marked, mut through) = (0, 0, Vec::new(), Vec::new());
+    let (mut good, mut wrong, mut marked, mut through, mut lost) = (0, 0, Vec::new(), Vec::new(), Vec::new());
     for case in cases(table) {
         let (of, answer) = (case.of(), case.translation());
         // Somebody else's right translation of the same line is what ear 1 wrote.
         let live = case.other.as_deref();
         for live in [None, live].into_iter().take(1 + usize::from(live.is_some())) {
             for way in WAYS {
-                let call = play(&of, live, answer, way);
                 let name = format!("{} {way:?}{}", case.id(), if live.is_some() { " with live" } else { "" });
+                // Two engines that both write it are believed. So the second one has the right one here, and that stands at the end.
+                let second = if case.only_asks() { case.other.as_deref().expect("a right translation of the same line") } else { answer };
+                let call = play_two(&of, live, [answer, second], way);
                 if case.is_right() {
                     good += 1;
                     marked.extend(is_marked(call.now()).then_some(name));
                 } else {
+                    let (text, _, is_whole) = stands(&call);
+                    if case.only_asks() && matches!(way, Way::Twice | Way::Early) && (text != second || is_whole) {
+                        lost.push(format!("{name}: {}", call.now()["translation"]));
+                    }
                     wrong += 1;
                     through.extend(came_through(&call, answer).then_some(name));
                 }
@@ -77,6 +88,7 @@ fn every_row(name: &str, table: &str) {
     println!("{name}: {} of {wrong} wrong ones without a mark, {} of {good} right ones with one: {marked:?}", through.len(), marked.len());
     assert!(wrong > 400 && good > 300, "{wrong} wrong and {good} right");
     assert!(through.is_empty(), "{} came through: {through:?}", through.len());
+    assert!(lost.is_empty(), "the right one of the second engine does not stand there {} times:\n{}", lost.len(), lost.join("\n"));
     assert!(marked.len() * 100 <= good * 3, "{} of {good}: {marked:?}", marked.len());
 }
 

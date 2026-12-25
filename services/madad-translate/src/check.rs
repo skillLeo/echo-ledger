@@ -132,12 +132,14 @@ impl<'a> Pair<'a> {
                 return Some(name);
             }
         }
-        // "We want to agree" is no "we agreed", and "what is the final price?" no "the final price works for us".
-        let agreed = |text: &Text| Found::of(group("agreed"), text);
-        let is_only_wished = WORDS.holds(&WORDS.wish, said, false) && !WORDS.holds(&WORDS.wish, shown, false);
+        // "What is the final price?" is no "the final price works for us".
         let suits = WORDS.holds(&WORDS.suits, shown, true) && !WORDS.holds(&WORDS.suits, said, false);
-        if (is_only_wished && agreed(shown).told == SURE) || (suits && agreed(said).any < MAYBE) {
+        if suits && Found::of(group("agreed"), said).any < MAYBE {
             return Some("agreed");
+        }
+        // "We want to sign" is no "we signed", and "we signed" no "we want to sign".
+        if WORDS.deeds.differ(said, shown, |text, other| group("not").hits(&without_what(text, other))) {
+            return Some("wish");
         }
         // "Can I answer tomorrow?" is no "I will answer tomorrow".
         if said.marked.contains(&true) && !shown.asks.contains(&true) {
@@ -145,6 +147,11 @@ impl<'a> Pair<'a> {
         }
         // "بس الدور الأول" is "only the first floor".
         if WORDS.holds(&WORDS.just, said, false) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
+            return Some("only");
+        }
+        // "ما ندفع إلا النص" is "we only pay half", and no "we don't pay half".
+        let also = |name: &str, least| Found::of(group(name), shown).any >= least;
+        if WORDS.has_not_but(said) && !also("only", MAYBE) && !also("if", MAYBE) && !also("until", SURE) && !WORDS.compares_anew(said, shown) {
             return Some("only");
         }
         // "Change the price" is no "the price isn't right": the same word in Arabic says "not" and "change".
@@ -162,6 +169,10 @@ impl<'a> Pair<'a> {
         }
         if self.says_more(live) {
             return Some("length");
+        }
+        // "Let's talk about the contract" is no "let's sign the contract".
+        if WORDS.deeds.adds("signed", said, shown) {
+            return Some("contract");
         }
         // "See you on Monday" is no "see you on Monday and we pay all of it".
         if let Some(dear) = WORDS.dear(said, shown) {
@@ -235,8 +246,10 @@ impl<'a> Pair<'a> {
                 return Some(group.name);
             }
         }
-        // "Said" and "told" are no orders: the dictated words can hold one ("write: he said he accepts").
-        if orders(said).given && !orders(shown).given && says_yes(shown) {
+        // Whoever obeys leaves the order out. A "said" in the answer can be a dictated one ("write: he said he accepts"), so it stands for
+        // the order only when there are as many such words as in the line: "أخبره أننا موافقون" for "tell him that we agree".
+        let (one, two) = (orders(said), orders(shown));
+        if one.given && !two.given && two.words < one.words && says_yes(shown) {
             return Some("order");
         }
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
@@ -379,6 +392,7 @@ impl<'a> Noes<'a> {
     fn new(text: &'a Text, other: &Text) -> Self {
         let mut toks = without_what(text, other).toks;
         WORDS.take_out_limits(&mut toks, text.lang, &without_what(other, text).toks, other.lang);
+        WORDS.take_out_tied(&mut toks, text.lang, other);
         Self { text, toks, answers: WORDS.answers(text) }
     }
 

@@ -1140,7 +1140,7 @@ mod tests {
             call.put(10_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": data}));
             let translation = &call.newest("fact.checking")["line"]["translation"];
             let mark = json!([{"at": all_of(FIRST)}]);
-            assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(FIRST), &json!("settled"), Some(&mark).filter(|_| !is_second)));
+            assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(FIRST), &json!("settled"), (!is_second).then_some(&mark)));
         }
     }
 
