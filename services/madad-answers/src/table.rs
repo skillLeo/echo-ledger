@@ -44,6 +44,16 @@ pub(crate) struct On {
 }
 
 #[derive(Deserialize)]
+pub(crate) struct Known {
+    /// Before everything else: it is no answer.
+    pub lead: Tri,
+    pub file: Tri,
+    pub call: Tri,
+    /// The day is not known.
+    pub bare: Tri,
+}
+
+#[derive(Deserialize)]
 pub(crate) struct Row {
     pub key: String,
     pub needs_native_check: String,
@@ -64,6 +74,7 @@ struct File {
     set: Count,
     told: Count,
     passed: Tri,
+    known: Known,
     say: Vec<Row>,
     note: Vec<Row>,
     words: WordLists,
@@ -76,6 +87,8 @@ pub(crate) struct Table {
     pub told: Count,
     /// Only for our user, after an answer with a day that is over.
     pub passed: Tri,
+    /// Only for our user, before what is known about a thing in a question that was not understood.
+    pub known: Known,
     say: Vec<Row>,
     note: Vec<Row>,
     phrases: Vec<Phrase>,
@@ -101,7 +114,7 @@ pub(crate) fn table() -> &'static Table {
                 if *open { stems.push((word.clone(), n)) } else { begins.entry(word.clone()).or_default().push(n) }
             }
         }
-        Table { on: f.on, has: f.has, set: f.set, told: f.told, passed: f.passed, say: f.say, note: f.note, phrases, begins, stems }
+        Table { on: f.on, has: f.has, set: f.set, told: f.told, passed: f.passed, known: f.known, say: f.say, note: f.note, phrases, begins, stems }
     })
 }
 
@@ -284,7 +297,7 @@ mod tests {
             assert!(r.needs_native_check.split_whitespace().all(|l| ["ar", "ur"].contains(&l)), "{}", r.key);
         }
         assert!([Lang::En, Lang::Ar, Lang::Ur].iter().all(|l| !t.passed.get(*l).is_empty()));
-        let lists = ["limit", "offer", "tax", "recall", "include", "when", "how_long", "how_much"];
+        let lists = ["limit", "offer", "tax", "recall", "include", "when", "how_long", "how_much", "asking"];
         for name in lists {
             assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.phrases.iter().any(|p| p.list == name && p.lang == *l)), "{name}");
         }

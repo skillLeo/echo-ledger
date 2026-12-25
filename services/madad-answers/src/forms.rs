@@ -67,6 +67,8 @@ pub(crate) struct Meaning {
     pub value: Option<Sort>,
     /// One or two of the things that were given to [`read`].
     pub things: [Option<usize>; 2],
+    /// The thing whose price the other one may be part of, when the question names it.
+    pub whole: Option<usize>,
 }
 
 // ---------------------------------------------------------------- the file
@@ -429,7 +431,7 @@ impl Grammar {
                 for e in self.reach(text, ends, &self.tail, true).into_iter().filter(|e| e.at == text.ids.len()) {
                     // A question for a month needs its month, and nobody asks for a day or a length "a month".
                     let per = if form.per { e.per.is_some() } else { e.per.is_none() || matches!(form.want, Want::Any | Want::Price) };
-                    let m = Meaning { want: form.want, past: form.past, who: form.who.or(e.who), time: e.time, per: e.per, value: e.value, things: e.things };
+                    let m = Meaning { want: form.want, past: form.past, who: form.who.or(e.who), time: e.time, per: e.per, value: e.value, things: e.things, whole: e.whole };
                     if per && !out.contains(&m) {
                         out.push(m);
                     }

@@ -13,7 +13,13 @@
   "has": {"one": "has its own price", "many": "have their own price"},
   "set": {"one": "طے ہوا تھا", "many": "طے ہوئے تھے"},
   "told": {"one": "بتایا تھا", "many": "بتائے تھے"},
-  "passed": {"en": "This day has passed.", "ar": "هذا اليوم مضى.", "ur": "یہ دن گزر چکا ہے۔"},
+  "passed": {"en": "This day has passed.", "ar": "هذا اليوم مضى.", "ur": "یہ دن گزر گیا۔"},
+  "known": {
+    "lead": {"en": "Not sure.", "ar": "تحتاج إلى تأكيد.", "ur": "یقین نہیں۔"},
+    "file": {"en": "In the file, {date}:", "ar": "في الملف، {date}:", "ur": "فائل، {date}:"},
+    "call": {"en": "In this call:", "ar": "في هذه المكالمة:", "ur": "اسی کال میں:"},
+    "bare": {"en": "In the file:", "ar": "في الملف:", "ur": "فائل میں:"}
+  },
   "say": [
     {
       "key": "deal.count",
@@ -138,10 +144,21 @@
       "ur-Latn": ["kam se kam", "zyada se zyada", "sab se kam", "akhri|aakhri|final price|rate|qeemat", "kam _ kar*|ho*|sakt*", "discount|riayat|budget|limit|gunjaish|sasta|sasti|had", "neeche|niche", "final price|rate|qeemat|offer|raqam|kitna|kitni|kya|hai|bata*|de*|kar*|laga*", "mol tol", "ghata*"]
     },
     "offer": {
-      "en": ["can|could|would|will|shall|should you|we|i|it _ do|make|take|accept|give|agree|settle|have|pay|start|finish|deliver|move|add|be", "what if", "let us|lets do|make|take|say|start|go|add", "are|would you|we _ okay|ok|fine|happy|good", "is|would that|it|this|be _ okay|ok|fine|possible|enough", "would _ work|suit", "do we have a deal", "can|could|would|will|shall|should you|we|i|it _ include|throw|put|do|go", "meet you|me|us _ middle|half", "call it|that", "done|deal|agreed", "split the difference", "throw _ in", "should i|we take|accept|hold"],
+      "en": ["can|could|would|will|shall|should you|we|i|it _ do|make|take|accept|give|agree|settle|have|pay|start|finish|deliver|move|add|be", "what if", "let us|lets do|make|take|say|start|go|add", "are|would you|we _ okay|ok|fine|happy|good", "is|would that|it|this|be _ okay|ok|fine|possible|enough", "would _ work|suit", "do we have a deal", "can|could|would|will|shall|should you|we|i|it _ include|throw|put|do|go", "meet you|me|us _ middle|half", "call it|that", "split the difference", "throw _ in", "should i|we take|accept|hold"],
       "ar": ["ممكن|تقدر|تقدرون|نقدر|يمكن|تستطيع|تستطيعون _ تسوي*|تسوون*|تخلي*|تخلون*|نخلي*|تاخذ*|تأخذ*|تعطي*|تعطون*|تضيف*|نضيف*|تبدأ*|نبدأ*|تسلم*|نسوي*|يكون", "وش|ايش|إيش|شو رأيك|رايك|رأيكم|رايكم", "ما رأيك|رايك|رأيكم", "تقبل*|توافق*|تناسبك|يناسبك|يناسبكم", "خلها|خلنا|خلينا|نخليها", "هل توافق*|تقبل*", "نقول|نخليها|خليها|خلنا نقول", "ممكن|تقدر|تقدرون|يمكن _ تشمل*|تدخل*|تحط*", "اتفقنا؟", "نقسم|نتقاسم الفرق", "يجي|تجي|يصير|تصير هدية|هديه|مجاني|مجانا|ببلاش", "ممكن|تقدر|تقدرون _ تخلص*"],
-      "ur": ["کر|دے|لے|رکھ|بنا|آ|ہو سکتے|سکتی|سکتا|دیں|لیں", "کیا خیال", "کیسا رہے|رہےگا", "منظور|قبول", "مان جائیں|لیں|جاؤ", "کر دو|دیں|لیں", "ٹھیک رہے|رہےگا", "چلیں|چلو", "ڈن", "ٹھیک رہے|رہیں|رہیگا", "چھوڑ دوں|دیں|دو", "فرق آدھا", "اس کے بدلے"],
-      "ur-Latn": ["kar|de|le|rakh|bana sakt*|dein|lein|do", "kya khayal", "manzoor|qabool", "chalega|chalegi", "chalein|chalo", "done", "lete|dete|karte hain", "chhor|chor|chod dun|doon|dein|do", "is ke badle"]
+      "ur": ["کر|دے|لے|رکھ|بنا|آ|ہو سکتے|سکتی|سکتا|دیں|لیں", "کیا خیال", "کیسا رہے|رہےگا", "منظور|قبول", "مان جائیں|لیں|جاؤ", "کر دو|دیں|لیں", "ٹھیک رہے|رہےگا", "چلیں|چلو", "ٹھیک رہے|رہیں|رہیگا", "چھوڑ دوں|دیں|دو", "فرق آدھا", "اس کے بدلے"],
+      "ur-Latn": ["kar|de|le|rakh|bana sakt*|dein|lein|do", "kya khayal", "manzoor|qabool", "chalega|chalegi", "chalein|chalo", "lete|dete|karte hain", "chhor|chor|chod dun|doon|dein|do", "is ke badle"]
+    },
+    "closing": {
+      "en": ["done|deal|agreed"],
+      "ur": ["ڈن"],
+      "ur-Latn": ["done"]
+    },
+    "asking": {
+      "en": ["how much|many|long", "when", "what|which was|were|is|did|have|had|price|date|day|rate"],
+      "ar": ["كم|بكم", "متى"],
+      "ur": ["کتنا|کتنی|کتنے", "کب"],
+      "ur-Latn": ["kitna|kitni|kitne", "kab"]
     },
     "recall": {
       "en": ["agree|agreed|agreement|said|say|told|was|were|did|mentioned|discussed|settled|decided|planned|promised|fixed|remember|again", "last|other time|week|month|call|meeting|day", "a second|moment|minute", "how much|many|long", "first place"],

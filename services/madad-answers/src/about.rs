@@ -14,8 +14,9 @@ use crate::table::{Word, table, words_of};
 pub(crate) enum About {
     /// No question that these facts can answer: an offer, small talk, a question about a limit. Nothing is shown, whatever is known.
     Nothing,
-    /// A question that is not understood to its last word, or about something that is not known here.
-    Unknown,
+    /// A question that is not understood to its last word, or about something that is not known here. With the things it names, as in
+    /// `Asked`: our user may read what is known about them.
+    Unknown(Vec<Vec<usize>>),
     Asked(Asked),
 }
 
@@ -26,6 +27,8 @@ pub(crate) struct Asked {
     pub by: Option<By>,
     /// Each entry is one thing the question names, as places in the list of things: more than one when two things have the same name.
     pub named: Vec<Vec<usize>>,
+    /// The thing whose price the first one may be part of.
+    pub whole: Option<Vec<usize>>,
 }
 
 /// Something a question can be about, with everything people say for it.
@@ -50,6 +53,11 @@ impl Thing {
             Name { words: words.iter().map(|w| without_the(&w.plain)).collect(), the }
         };
         Thing { names: all.map(name).filter(|n| !n.words.is_empty()).collect() }
+    }
+
+    /// Does this text name it?
+    pub fn is_in(&self, text: &str) -> bool {
+        !named(&words_of(text), &[self]).is_empty()
     }
 }
 
@@ -94,22 +102,38 @@ pub(crate) fn about(q: &Question, things: &[&Thing]) -> About {
         if is("offer") || (value && !asks) {
             return About::Nothing;
         }
-        if !matches!(look.time.as_str(), "" | "now") || !look.new_topics.is_empty() {
-            return About::Unknown;
-        }
     }
+    // The bare price is not what they ask for, and our user would read it as the answer.
     if is("tax") {
-        return About::Unknown;
+        return About::Unknown(Vec::new());
     }
     let named = named(&words, things);
+    let look = q.look.filter(|_| q.by == By::Them);
+    let unknown = || {
+        // "Deal?" waits for a yes of our user. As a word of a question it does not: "what is our deal for the app?"
+        if look.is_some() && is("closing") && !is("asking") {
+            return About::Nothing;
+        }
+        let mut all: Vec<Vec<usize>> = Vec::new();
+        for (_, _, thing) in &named {
+            if !all.contains(thing) {
+                all.push(thing.clone());
+            }
+        }
+        // What the web can answer is not about what the file has.
+        About::Unknown(if look.is_some_and(|l| l.answer_from == "web") { Vec::new() } else { all })
+    };
+    if look.is_some_and(|l| !matches!(l.time.as_str(), "" | "now") || !l.new_topics.is_empty()) {
+        return unknown();
+    }
     let places: Vec<Span<usize>> = named.iter().enumerate().map(|(what, n)| Span { from: n.0, to: n.1, what }).collect();
     let asked = forms::read(q.by, &langs, &words, &places, &values(&words, &facts)).and_then(|meaning| {
-        let named: Vec<Vec<usize>> = meaning.things.iter().flatten().map(|n| named[*n].2.clone()).collect();
+        let things: Vec<Vec<usize>> = meaning.things.iter().flatten().map(|n| named[*n].2.clone()).collect();
         // The website and the site are one thing.
-        let twice = named.len() == 2 && named[0] == named[1];
-        (!named.is_empty() && !twice).then_some(Asked { by: who(q.by, meaning.who)?, meaning, named })
+        let twice = things.len() == 2 && things[0] == things[1];
+        (!things.is_empty() && !twice).then_some(Asked { by: who(q.by, meaning.who)?, meaning, whole: meaning.whole.map(|n| named[n].2.clone()), named: things })
     });
-    asked.map_or(About::Unknown, About::Asked)
+    asked.map_or_else(unknown, About::Asked)
 }
 
 /// Whose words are asked for. None: those of somebody who is not in this call, or of this program.

@@ -78,16 +78,21 @@ pub struct Call {
     pub includes: Vec<String>,
 }
 
+/// `Said` of the checks as it stands (services/madad-checks/src/said.rs), with `proof` and `tax` beside it: the caller adds them.
 #[derive(Clone, Deserialize)]
 pub struct Said {
-    pub side: By,
+    #[serde(default, deserialize_with = "maybe")]
+    pub line_id: Option<String>,
+    /// Missing when one microphone heard everybody: then it can be our side.
+    #[serde(default, deserialize_with = "maybe")]
+    pub side: Option<By>,
     pub topic: Topic,
     pub value: Worth,
     /// What its line did with the value: `act` of the first look at it. Only an `offer` can be told. "Four thousand is too little for
     /// us" has a value too, so without this word nobody knows what was said, and the answer is "I am not sure".
     #[serde(default, deserialize_with = "maybe")]
     pub act: Option<String>,
-    /// It was a question: "is it 4,000?" says nothing.
+    /// It was a question. "Is it 4,000?" says nothing, but whatever its side said before is not its last word any more.
     #[serde(default)]
     pub asked: bool,
     /// As in a deal. For a tax word of the line that does not stand in the quote.
@@ -102,6 +107,21 @@ pub struct Item {
     pub topic: Topic,
     #[serde(default, deserialize_with = "maybe")]
     pub deal: Option<Deal>,
+    #[serde(default, deserialize_with = "maybe")]
+    pub offer: Option<Offer>,
+}
+
+/// What one side says now. It is never told, but it can end an older deal.
+#[derive(Clone, Deserialize)]
+pub struct Offer {
+    pub value: Worth,
+    #[serde(default, deserialize_with = "maybe")]
+    pub by: Option<By>,
+    /// `proposed`, or how far the read back of our user has come: `read_back`, `yes_me`, `yes_them`.
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
 }
 
 /// What both sides said yes to. In the deal of this call it can be an old one: only the proof tells (`Deal::of_this_call`).
@@ -165,6 +185,9 @@ pub struct PackTopic {
     pub names: Names,
     #[serde(default)]
     pub words: BTreeMap<String, Vec<String>>,
+    /// The ids of the topics inside it: "everything" holds the website and the app.
+    #[serde(default, deserialize_with = "each")]
+    pub holds: Vec<String>,
     #[serde(default, deserialize_with = "maybe")]
     pub deal: Option<Deal>,
     #[serde(default, deserialize_with = "maybe")]
@@ -237,11 +260,37 @@ impl Deal {
     }
 }
 
-/// The same value, whatever it was said for.
+impl Offer {
+    /// Only their own word: our user has neither named it nor read it out.
+    pub(crate) fn is_theirs(&self) -> bool {
+        self.by == Some(By::Them) && self.state == "proposed"
+    }
+}
+
+/// The same value, whatever it was said for. "The fifteenth of January" is the same day with its year and without it.
 pub(crate) fn same(a: &Worth, b: &Worth) -> bool {
     let number = |w: &Worth| w.value.as_f64();
-    let value = number(a).map_or(a.value == b.value, |n| number(b) == Some(n));
+    let part = |w: &Worth, key: &str| w.value.get(key).and_then(J::as_i64);
+    let day = |key: &str| part(a, key).is_some() && part(a, key) == part(b, key);
+    let value = match a.kind.as_str() {
+        "date" => day("day") && day("month") && part(a, "year").zip(part(b, "year")).is_none_or(|(a, b)| a == b),
+        _ => number(a).map_or(a.value == b.value, |n| number(b) == Some(n)),
+    };
     value && a.kind == b.kind && a.unit == b.unit && a.per == b.per
+}
+
+/// Another value for the same question: a price beside a price, a day beside a day. "In three weeks" is no other price, but it can be
+/// another day. A kind that is not known here can be anything.
+pub(crate) fn another(a: &Worth, b: &Worth) -> bool {
+    let sort = |w: &Worth| match w.kind.as_str() {
+        "amount" | "percent" | "number" => "price",
+        "date" | "weekday" | "month" => "day",
+        "duration" => "length",
+        "time" => "hour",
+        _ => "",
+    };
+    let (x, y) = (sort(a), sort(b));
+    (x == y || x.is_empty() || y.is_empty() || matches!((x, y), ("day", "length") | ("length", "day"))) && !same(a, b)
 }
 
 /// Something that opens, plays or can be read, with its words. A rule of the person is no proof for an answer.
@@ -269,7 +318,7 @@ macro_rules! prints_no_content {
         }
     )*};
 }
-prints_no_content!(Look, Call, Said, Item, Deal, Last, Apart, PackTopic, Promise, Private, Pack);
+prints_no_content!(Look, Call, Said, Item, Offer, Deal, Last, Apart, PackTopic, Promise, Private, Pack);
 
 impl fmt::Debug for Question<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

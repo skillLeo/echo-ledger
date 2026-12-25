@@ -1,4 +1,4 @@
-# Questions that only look like a known one: each asks for something else, or for something that is not known. Nothing is told for them.
+# Questions that only look like a known one: each asks for something else, or for something that is not known, or can mean two things. Nothing is told for them.
 en|How much did I give you for the website?
 en|How much did your website cost?
 en|What's the number for the website?
@@ -87,3 +87,36 @@ en|How much was the website then?
 en|What did we say earlier for the website?
 en|What did we agree today for the website?
 ur|آپ نے ان کو ویب سائٹ کا کیا کہا تھا؟
+en|What day did we agree on the delivery?
+en|Which date did we agree on the delivery?
+en|For the delivery, on which day did we agree?
+en|What was the day we agreed on the delivery?
+en|When did you promise the delivery?
+en|When did I promise the logo payment?
+en|What did we fix on the website?
+en|What have we fixed on the website?
+en|What did we set on the website?
+en|How much did we fix on the website?
+en|What were you asking about the website?
+en|How much did they give you for the logo?
+ar|في أي يوم اتفقنا على التسليم؟
+ar|أي يوم اتفقنا على التسليم؟
+ar|على أي يوم اتفقنا على التسليم؟
+ar|اتفقنا على التسليم أي يوم؟
+ar|متى حددنا التسليم؟
+ar|متى حددنا موعد التسليم؟
+ar|متى قلنا التسليم؟
+ar|متى صار التسليم؟
+ar|متى وعدت لك بدفعة الشعار؟
+ar|متى وعدتوا بالتسليم؟
+ar|وش ثبتنا على الموقع؟
+ar|كم ثبتنا على الموقع؟
+ar|وش وقفنا على الموقع؟
+ar|كم عطيتك للموقع؟
+ur|ڈیلیوری کس تاریخ کو طے ہوئی تھی؟
+ur|delivery kis din tay hui thi?
+ur|aap ne delivery ka kab wada kiya tha?
+ur|website ka kya fix hua tha?
+ur|website ka kitna fix hua?
+ur|website kab fix hui thi?
+ur|website kab final hui thi?
