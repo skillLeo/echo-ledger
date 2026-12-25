@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callsOf, Channel, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
 import { KEPT_KEY } from "../adjust/choices";
@@ -136,5 +136,19 @@ describe("the call that this computer records", () => {
     await hear([next(3, "check.gone", { card_id: "card-1", reason: "closed" })]);
     expect(cards()).toContain(word("strip.noChecks", "en"));
     said.mockRestore();
+
+    // The sign says how the window is now. What is only for the user needs a window that stays so.
+    const riyals = (value: number) => ({ kind: "amount", value, unit: "SAR" });
+    await hear([next(4, "check.card", { card: { ...cardOf("card-2", "amber", "me-1"), vars: { agreed: riyals(5000), now: riyals(4000) }, proof: [{ kind: "rule", rule_id: "r-1", text: "Never under 4,500" }] } })]);
+    for (const staysPrivate of [false, true]) {
+      cleanup();
+      respondAll({ call_facts: { side: false, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate } });
+      render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+      await flushAsync();
+      await hear([]);
+      expect(screen.getAllByText("Only you can see this").length).toBeGreaterThan(0);
+      expect(cards()).not.toBe("");
+      expect(/5,?000|4,?500/.test(cards()!), `${staysPrivate}: ${cards()}`).toBe(staysPrivate);
+    }
   });
 });
