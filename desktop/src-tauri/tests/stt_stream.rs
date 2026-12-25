@@ -1458,6 +1458,40 @@ async fn a_line_of_a_stream_that_opened_late_has_the_time_it_was_said() {
     client.finish(Duration::from_secs(5)).await.unwrap();
 }
 
+/// An ElevenLabs stand-in that times a word by all it was sent, silence too: one word for each second of sound.
+async fn hearing_elevenlabs(mut ws: Ws, log: Log) {
+    ws.send(Message::text(json!({"message_type": "session_started"}).to_string())).await.unwrap();
+    let (mut heard, mut word_from) = (0, None);
+    while let Some(Ok(msg)) = ws.next().await {
+        let Message::Text(text) = msg else { return };
+        let frame: Value = serde_json::from_str(text.as_str()).unwrap();
+        let sound = base64::engine::general_purpose::STANDARD.decode(frame["audio_base_64"].as_str().unwrap()).unwrap();
+        let from = *word_from.get_or_insert(heard);
+        heard += sound.len();
+        log.lock().unwrap().push(Frame::Text(text.to_string()));
+        if sound.iter().all(|byte| *byte == 0) {
+            word_from = None;
+        } else if heard - from == 32_000 {
+            let words = json!([{ "text": "five", "start": from as f64 / 32_000.0, "end": heard as f64 / 32_000.0 }]);
+            let line = json!({ "message_type": "committed_transcript_with_timestamps", "text": "five", "words": words });
+            ws.send(Message::text(line.to_string())).await.unwrap();
+            word_from = None;
+        }
+    }
+}
+
+#[tokio::test]
+async fn silence_that_keeps_the_session_open_moves_no_line() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| hearing_elevenlabs(ws, server_log)).await;
+    let client = start_client(grant("elevenlabs_realtime", port, 100, vec![]));
+    wait_for("the silence", Duration::from_secs(5), || !log.lock().unwrap().is_empty()).await;
+    client.pcm.send(pcm_bytes(32_000, 7)).unwrap();
+    wait_for("the line", Duration::from_secs(5), || line_times(&client).len() == 1).await;
+    assert_eq!(line_times(&client), [(0, 1_000)]);
+}
+
 /// A provider that refuses the session as AssemblyAI does when too many start in a minute: an Error message, then a
 /// close with code 1008 (`reason` as the close reason).
 async fn refusing_assemblyai(mut ws: Ws, error: Option<String>, code: u16, reason: &'static str) {
