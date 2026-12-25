@@ -436,8 +436,8 @@ final class ProjectTree
      */
     public function payloads(int $workspaceId, ?int $userId = null, bool $archived = false): array
     {
-        $clients = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
-            ->withCount(['keyterms', 'captureSessions'])->orderByDesc('pinned')->orderBy('name')->get();
+        $clients = ProjectLooks::withActivity(Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
+            ->withCount(['keyterms', 'captureSessions']))->orderByDesc('pinned')->orderBy('name')->get();
         $listed = $archived ? $clients : $clients->filter(fn (Client $c): bool => $c->archived_at === null);
 
         return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $listed->all()));
@@ -450,9 +450,9 @@ final class ProjectTree
      */
     public function payload(Client $client): array
     {
-        $clients = Client::acrossPeople()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)
-            ->withCount(['keyterms', 'captureSessions'])->get();
-        $fresh = $clients->firstWhere('id', $client->id) ?? $client->loadCount('keyterms', 'captureSessions');
+        $clients = ProjectLooks::withActivity(Client::acrossPeople()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)
+            ->withCount(['keyterms', 'captureSessions']))->get();
+        $fresh = $clients->firstWhere('id', $client->id) ?? ProjectLooks::loadActivity($client->loadCount('keyterms', 'captureSessions'));
 
         return self::payloadIn($fresh, $clients);
     }

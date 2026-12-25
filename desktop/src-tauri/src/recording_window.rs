@@ -65,12 +65,27 @@ pub async fn recording_window_open(app: AppHandle, id: String) -> AppResult<()> 
     let existing = app.get_webview_window(&label);
     match what_to_do(existing.is_some(), open_labels(&app).len()) {
         Open::Front => {
-            if let Some(window) = existing {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+            let Some(window) = existing else { return Ok(()) };
+            // On the main thread, as privacy::reconcile, so a share that starts meanwhile never falls between the question
+            // and the show. A window a reason keeps off the screen stays off (privacy brings it back when the reason
+            // ends); the page says why.
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let handle = app.clone();
+            app.run_on_main_thread(move || {
+                let off = crate::privacy::off_now(&handle, window.label());
+                if !off {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                let _ = tx.send(off);
+            })
+            .map_err(|e| AppError::msg(format!("The window did not come to the front: {e}")))?;
+            if rx.await.unwrap_or(false) {
+                Err(kept_off(&app))
+            } else {
+                Ok(())
             }
-            Ok(())
         }
         Open::Full => Err(AppError::coded(
             "recording_windows_full",
@@ -78,10 +93,34 @@ pub async fn recording_window_open(app: AppHandle, id: String) -> AppResult<()> 
         )),
         Open::Build => {
             // On a blocking thread, as the main window's build (lifecycle::spawn_build): it waits for the main thread.
-            let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || build(&handle, &label)).await.map_err(|e| AppError::msg(format!("The window did not open: {e}")))?
+            let (handle, built) = (app.clone(), label.clone());
+            tauri::async_runtime::spawn_blocking(move || build(&handle, &built)).await.map_err(|e| AppError::msg(format!("The window did not open: {e}")))??;
+            // Built while a reason keeps it off the screen, privacy put it away at once (privacy::built): the page says why.
+            if crate::privacy::off_now(&app, &label) {
+                Err(kept_off(&app))
+            } else {
+                Ok(())
+            }
         }
     }
+}
+
+/// Why a recording's window stays off the screen, for the page: EchoLedger's windows hidden by the person, else a
+/// whole-screen share.
+fn kept_off(app: &AppHandle) -> AppError {
+    let hidden = app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.reasons().contains(&crate::privacy::HideReason::Person));
+    away_notice(hidden)
+}
+
+/// The notice for a recording's window kept off the screen (pure): `why` is "hidden" (the person's Hide EchoLedger
+/// windows) or "share" (a whole-screen share); the page words it from that.
+pub fn away_notice(hidden: bool) -> AppError {
+    let (why, text) = if hidden {
+        ("hidden", "EchoLedger's windows are hidden. This recording's window comes back when you show them.")
+    } else {
+        ("share", "This recording's window stays off the screen while you share your whole screen. It comes back when the share ends.")
+    };
+    AppError::coded("recording_window_away", serde_json::json!({ "text": text, "why": why }))
 }
 
 fn build(app: &AppHandle, label: &str) -> AppResult<()> {
@@ -224,11 +263,53 @@ mod tests {
         assert!(!away(Kind::Main, &share, &Choice { main_hidden: false, ..choice }, asked_for("recording-abc", false)));
         // Every place that decides "away" for a window by its label asks for that label.
         let privacy = include_str!("privacy/mod.rs");
-        for (start, end) in [("pub fn keeps_off(", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("pub async fn window_share_now<", "\n}\n")] {
+        for (start, end) in [("pub fn off_now(&self", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("pub async fn window_share_now<", "\n}\n")] {
             let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
             let body = &body[..body.find(end).unwrap()];
             assert!(body.contains("asked_for("), "{start} asks for the window's own label");
         }
+    }
+
+    #[test]
+    fn a_window_kept_off_the_screen_is_never_brought_to_the_front_and_the_page_hears_why() {
+        let open = source_of_open();
+        let front = &open[open.find("Open::Front =>").unwrap()..open.find("Open::Full =>").unwrap()];
+        let asked = front.find("crate::privacy::off_now(&handle, window.label())").expect("privacy is asked first");
+        assert!(front.contains("app.run_on_main_thread(") && front.contains("if !off {") && asked < front.find("window.show()").unwrap(), "{front}");
+        assert!(front.contains("Err(kept_off(&app))"), "{front}");
+        // A window built during the share was put away at once (privacy::built): the page hears why nothing came up.
+        let build = &open[open.find("Open::Build =>").unwrap()..];
+        assert!(build.contains("crate::privacy::off_now(&app, &label)") && build.contains("Err(kept_off(&app))"), "{build}");
+        // keeps_off counts a window as put away; asking that before a show would leave a shown window counted as away.
+        assert!(!open.contains("keeps_off"), "{open}");
+        for (hidden, why) in [(true, "hidden"), (false, "share")] {
+            let notice = serde_json::to_value(away_notice(hidden)).unwrap();
+            assert_eq!(notice["code"], "recording_window_away");
+            assert_eq!(notice["why"], why);
+            assert!(notice["message"].as_str().unwrap().contains("comes back"), "{notice}");
+        }
+    }
+
+    #[test]
+    fn the_main_window_s_hide_choice_holds_while_a_recording_s_window_is_open() {
+        use crate::privacy::{own_ends, share::Pinned};
+        // The main window closes with a recording's window still open: the choice that window follows holds.
+        assert!(!own_ends(Pinned::Main, "main", ["main", "recording-a", "pill"]));
+        assert!(!own_ends(Pinned::Main, "recording-a", ["recording-a", "recording-b"]));
+        assert!(!own_ends(Pinned::Main, "recording-a", ["main", "recording-a"]));
+        // It ends with the last of them, whichever that is.
+        assert!(own_ends(Pinned::Main, "recording-a", ["recording-a", "pill"]));
+        assert!(own_ends(Pinned::Main, "main", ["main"]));
+        assert!(own_ends(Pinned::Main, "main", Vec::<&str>::new()));
+        // The other windows' choices end with their own window, as before.
+        assert!(own_ends(Pinned::Pill, "pill", ["pill", "recording-a", "main"]));
+        assert!(own_ends(Pinned::Captions, "overlay", ["main"]));
+        // privacy::destroyed asks it, and a recording's window counts as the main window's.
+        let privacy = include_str!("privacy/mod.rs");
+        let destroyed = &privacy[privacy.find("pub fn destroyed<").unwrap()..];
+        let destroyed = &destroyed[..destroyed.find("\n}\n").unwrap()];
+        assert!(destroyed.contains("own_ends(which, label, open.keys().map(String::as_str))"), "{destroyed}");
+        assert!(destroyed.contains("is_label(label).then_some(share::Pinned::Main)"), "{destroyed}");
     }
 
     #[test]

@@ -62,6 +62,9 @@ export const UI_FLAG_NAMES = [
   // Labels v2 (contract 2.0.0-ce): a label's icon, the row menu's searchable Labels list with Create label, L on a row,
   // labels on many in selection mode, and a row's labels as chips (icon and name), dots when the list is narrow.
   "labels_v2",
+  // R3 (contract 2.0.0-cc): a request link's message page. Request files shows the link's message settings, and the
+  // project (or Library's Submissions) the messages people sent.
+  "request_messages",
   // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
   "sidebar_custom",
 ] as const;
