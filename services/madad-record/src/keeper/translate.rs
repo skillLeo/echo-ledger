@@ -398,6 +398,21 @@ impl Keeper {
         }
     }
 
+    /// Nobody translates this line: what waits for it ends now, and not at its limit.
+    pub(super) fn not_translated(&mut self, line_id: &str) {
+        let now = self.now.steady_ms;
+        let work = self.by_id.get(line_id).copied().and_then(|i| self.lines[i].work.as_mut());
+        let Some(translating) = work.map(|work| &mut work.translating).filter(|translating| translating.asked.is_some()) else {
+            self.counts.late += 1;
+            return;
+        };
+        translating.asked = None;
+        translating.until = translating.until.map(|until| until.min(now));
+        if let Some(pending) = &mut translating.pending {
+            pending.until = now;
+        }
+    }
+
     fn finished_translation(&mut self, i: usize, text: &str, made_from: &str, by: Translator) {
         let text = tidy(text);
         let entry = &self.lines[i];
@@ -536,10 +551,10 @@ impl Keeper {
             translating.start_again();
         }
         translating.until = Some(now + limit::TRANSLATED_AGAIN);
-        if let Some((text, by)) = text {
-            if self.offer(i, line, asked, &text, by) {
-                return;
-            }
+        if let Some((text, by)) = text
+            && self.offer(i, line, asked, &text, by)
+        {
+            return;
         }
         let fit = self.compare(&Entry::plain_line(line, asked), &old, &before.lang);
         let is_right = fit.doubts.is_empty() && before.state == TranslationState::Settled;
