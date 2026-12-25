@@ -14,9 +14,10 @@ export const OUTPUTS = {
   web: 'web/resources/css/tokens.css',
   desktop: 'desktop/src/tokens.css',
   android: 'mobile/app/src/main/java/com/echoledger/mobile/ui/v2/tokens/EchoTokens.kt',
-  // The label and project icons (icons/labels.json), copied as they are: the desktop app bundles its copy. The web and
-  // the phone read the same file and add their copies here when their pickers land.
+  // The label and project icons (icons/labels.json), copied as they are: the desktop app bundles its copy and the phone
+  // reads its copy from the app's assets. The web reads the same file and adds its copy here when its picker lands.
   desktopLabelIcons: 'desktop/src/v2/labels/iconList.json',
+  androidLabelIcons: 'mobile/app/src/main/assets/label_icons.json',
 };
 
 async function tokensFor(theme) {
@@ -178,11 +179,13 @@ ${labels}
 
 export async function render() {
   const [light, dark] = await Promise.all([tokensFor('light'), tokensFor('dark')]);
+  const icons = readFileSync(resolve(here, 'icons/labels.json'), 'utf8');
   return {
     [OUTPUTS.web]: css(light, dark, { tailwind: true }),
     [OUTPUTS.desktop]: css(light, dark, { tailwind: false }),
     [OUTPUTS.android]: kotlin(light, dark),
-    [OUTPUTS.desktopLabelIcons]: readFileSync(resolve(here, 'icons/labels.json'), 'utf8'),
+    [OUTPUTS.desktopLabelIcons]: icons,
+    [OUTPUTS.androidLabelIcons]: icons,
   };
 }
 

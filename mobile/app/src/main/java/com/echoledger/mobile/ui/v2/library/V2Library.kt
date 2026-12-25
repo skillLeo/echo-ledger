@@ -1713,7 +1713,9 @@ private fun LibraryRow(
             } else {
                 emptyList()
             },
-            labelIcons = labelIcons?.let { LibraryModel.rowIcons(row.item, it) }.orEmpty(),
+            labelIcons = labelIcons?.let { icons ->
+                LibraryModel.rowIcons(row.item, icons, com.echoledger.mobile.ui.v2.components.LabelIcons.current::vector)
+            }.orEmpty(),
             unreadWord = stringResource(R.string.v2_lib_not_opened),
             pinnedWord = pinned,
             importantWord = important
