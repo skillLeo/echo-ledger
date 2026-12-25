@@ -380,6 +380,11 @@ class LiveTranslateTest {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     replies.forEach { webSocket.send(it) }
                 }
+
+                // As the engine does. A stream that only one side closed stays open here, and the stand-in waits for it at the end.
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                }
             }).build()
         )
     }
