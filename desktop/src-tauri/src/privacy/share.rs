@@ -283,7 +283,8 @@ impl Pinned {
             crate::lifecycle::MAIN => Some(Pinned::Main),
             crate::overlay::PILL => Some(Pinned::Pill),
             super::ASSIST => Some(Pinned::Card),
-            crate::overlay::OVERLAY => Some(Pinned::Captions),
+            // The call window and its small bar show the captions and more: one switch for all, never two that disagree.
+            crate::overlay::OVERLAY | crate::overlay::call::CALL | crate::overlay::call::BAR => Some(Pinned::Captions),
             _ => None,
         }
     }
@@ -407,7 +408,8 @@ pub fn reach(supported: bool, remote: bool, mac: bool, last_check: Option<bool>)
 /// recordings can see of it now (CA-A4's words). "Private" whenever EchoLedger hides the window (its flag held, or it
 /// stepped the window off the screen for a whole-screen share); a caution only where EchoLedger detects or measured
 /// that it can't cover it, or a Mac never checked; "Visible" when the window is shown (docs/capture-matrix.md "The line").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+// In the order of what is said when two windows share one line: the later, the more must be said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareLine {
     /// Green: "Private · only you can see this".

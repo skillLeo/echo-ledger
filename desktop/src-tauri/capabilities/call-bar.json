@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "call-bar",
+  "description": "The call window's small bar: events, dragging and its own commands",
+  "windows": ["call-bar"],
+  "platforms": ["windows", "macOS"],
+  "permissions": [
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-start-dragging",
+    "window-call-bar"
+  ]
+}
