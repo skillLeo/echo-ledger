@@ -965,6 +965,8 @@ pub fn run() {
             madad::filing::madad_filing,
             madad::filing::madad_file_now,
             madad::madad_hears_older,
+            madad::languages::madad_languages,
+            madad::languages::madad_languages_set,
             madad::hear::madad_hear_ready,
             madad::hear::madad_hear,
             madad::hear::madad_hear_stop,
