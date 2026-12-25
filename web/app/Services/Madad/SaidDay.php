@@ -164,7 +164,12 @@ final class SaidDay
         };
     }
 
-    /** "In two weeks", "within ten days", "two days ago". @return list<array{0: int, 1: int, 2: int}>|null */
+    /**
+     * "In two weeks", "within ten days", "two days ago".
+     *
+     * @param  array{0: int, 1: string}  $n
+     * @return list<array{0: int, 1: int, 2: int}>|null
+     */
     private function counted(array $n, ?string $rel): ?array
     {
         [$count, $unit] = $n;
@@ -187,7 +192,11 @@ final class SaidDay
         };
     }
 
-    /** @param  list<array{0: int, 1: int, 2: int}>  $spans  @return list<array{0: int, 1: int, 2: int}> "two days after Eid", counted from its first or its last day */
+    /**
+     * @param  list<array{0: int, 1: int, 2: int}>  $spans
+     * @param  array{0: int, 1: string}  $n
+     * @return list<array{0: int, 1: int, 2: int}> "two days after Eid", counted from its first or its last day
+     */
     private function shifted(array $spans, array $n, int $sign): array
     {
         return array_map(function (array $s) use ($n, $sign): array {
@@ -197,7 +206,10 @@ final class SaidDay
         }, $spans);
     }
 
-    /** @return list<array{0: int, 1: int, 2: int}>|null */
+    /**
+     * @param  array<string, mixed>  $m
+     * @return list<array{0: int, 1: int, 2: int}>|null
+     */
     private function dates(array $m): ?array
     {
         [$day, $month, $year] = $m['date'];
@@ -251,7 +263,10 @@ final class SaidDay
         return $days === [] ? null : array_map(self::one(...), array_values(array_unique($days)));
     }
 
-    /** @return list<array{0: int, 1: int, 2: int}>|null */
+    /**
+     * @param  array<string, mixed>  $m
+     * @return list<array{0: int, 1: int, 2: int}>|null
+     */
     private function months(array $m): ?array
     {
         [$month, $year] = $m['month'];
@@ -303,7 +318,11 @@ final class SaidDay
         return $starts === [] ? null : array_map(static fn (int $s): array => [$s, $s + $length - 1, $s + $later], array_values(array_unique($starts)));
     }
 
-    /** A week, a month or a year, or its start, middle or end. @return list<array{0: int, 1: int, 2: int}>|null */
+    /**
+     * A week, a month or a year, or its start, middle or end.
+     *
+     * @return list<array{0: int, 1: int, 2: int}>|null
+     */
     private function period(string $unit, ?string $mod, ?string $part, bool $lastDay): ?array
     {
         if ($unit === 'week' && $lastDay) {
@@ -356,7 +375,11 @@ final class SaidDay
         return self::table()['weeks'][$this->country] ?? self::table()['weeks']['other'];
     }
 
-    /** A month or a year, or a part of it. @return array{0: int, 1: int, 2: int} */
+    /**
+     * A month or a year, or a part of it.
+     *
+     * @return array{0: int, 1: int, 2: int}
+     */
     private function part(string $unit, ?string $part, bool $lastDay, int $year, int $month = 1): array
     {
         $lines = $part === null ? null : self::table()['parts'][$unit][$part];
@@ -400,7 +423,12 @@ final class SaidDay
         return $past !== null && $this->on - $past[1] < $next[0] - $this->on ? [$past, $next] : [$next];
     }
 
-    /** Readings with the same last day are one. @param  list<array<int, int>>  $spans  @return list<array<int, int>> */
+    /**
+     * Readings with the same last day are one.
+     *
+     * @param  list<array<int, int>>  $spans
+     * @return list<array<int, int>>
+     */
     private static function merged(array $spans): array
     {
         $out = [];

@@ -59,7 +59,11 @@ final class SaidWords
         return $out;
     }
 
-    /** One kept fact (contract 4.3). @return array<string, mixed>|null */
+    /**
+     * One kept fact (contract 4.3).
+     *
+     * @return array<string, mixed>|null
+     */
     public static function fact(string $kind, mixed $value, ?string $unit, ?string $which = null): ?array
     {
         $m = ['anchored' => true] + self::NOTHING;
@@ -91,7 +95,11 @@ final class SaidWords
         return null;
     }
 
-    /** Whether a line of the past ("Monday ko bhej diya tha") leaves this day open: not "kal", "last Monday" or "two days ago". @param  array<string, mixed>  $m */
+    /**
+     * Whether a line of the past ("Monday ko bhej diya tha") leaves this day open: not "kal", "last Monday" or "two days ago".
+     *
+     * @param  array<string, mixed>  $m
+     */
     private static function over(array $m, ?string $which): bool
     {
         return $which === 'yesterday' && $m['day'] === null && $m['mod'] !== 'past' && ($m['anchored'] || $m['rel'] !== 'before');
@@ -186,6 +194,9 @@ final class SaidWords
      * The longest phrase of the table that starts here. One word never wins over a fact, two or more do ("اسی ہفتے" is
      * this week, not 80 of them), and none may cut a fact in two.
      *
+     * @param  list<array{0: string, 1: int, 2: int, 3: int}>  $tokens
+     * @param  array<int, Fact|null>  $cover
+     * @param  array<string, array{0: list<string>, 1: bool}>  $words
      * @return array{0: list<array{0: string, 1: bool}>, 1: int}|null tags, and how many words they took
      */
     private static function phrase(array $tokens, array $cover, int $i, array $words, string $lang): ?array
@@ -287,7 +298,7 @@ final class SaidWords
         $joins = false;
         foreach ($groups as [$group, $comma]) {
             $last = array_key_last($out);
-            if ($joins && $last !== null) {
+            if ($joins) {
                 $here = $names($group);
                 $there = $names($out[$last]);
                 if (count($here) === 1 && in_array($here[0], ['weekday', 'date', 'day'], true) && ! in_array($here[0], $there, true) && array_intersect($there, ['weekday', 'date', 'day']) !== []) {
@@ -494,7 +505,12 @@ final class SaidWords
         return $unclear || ! self::fits($m, array_values(array_unique($named)), $period) ? null : $m;
     }
 
-    /** Which names of a day may stand together. @param  list<string>  $named */
+    /**
+     * Which names of a day may stand together.
+     *
+     * @param  array<string, mixed>  $m
+     * @param  list<string>  $named
+     */
     private static function fits(array $m, array $named, bool $period): bool
     {
         sort($named);
