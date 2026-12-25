@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_pj_title">Projects</string>
+    <string name="v2_pj_intro">Keep each client\'s calls, voice notes and files in one place.</string>
+    <string name="v2_pj_tab_yours">Your projects</string>
+    <string name="v2_pj_tab_shared">Shared with me</string>
+    <string name="v2_pj_sort_activity">Last activity</string>
+    <string name="v2_pj_sort_created">Created</string>
+    <plurals name="v2_pj_files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="v2_pj_last">Last activity %1$s</string>
+    <string name="v2_pj_archived_empty_title">No archived projects</string>
+    <string name="v2_pj_archived_empty_body">Projects you archive move here, with everything in them.</string>
+    <string name="v2_pj_first_title">What is a project?</string>
+    <string name="v2_pj_first_1">One place for each client or job</string>
+    <string name="v2_pj_first_2">Calls, voice notes and files go in by themselves with filing rules</string>
+    <string name="v2_pj_first_3">Ask about everything in it at once</string>
+    <string name="v2_pj_first_make">Create your first project</string>
+    <string name="v2_pj_change_icon">Change icon…</string>
+    <string name="v2_pj_colour">Colour</string>
+    <string name="v2_pj_colour_auto">Automatic</string>
+    <string name="v2_pj_icon">Icon</string>
+    <string name="v2_pj_icon_initials">Initials</string>
+    <string name="v2_pj_description">What is this project? (optional)</string>
+    <!-- The redesigned New project (projects_v2): the desktop's and the website's words. -->
+    <string name="v2_pj_name_needed">Give the project a name.</string>
+    <string name="v2_pj_what">What is this project?</string>
+    <string name="v2_pj_one_line">One line, if you like.</string>
+    <string name="v2_pj_auto_file">Auto-file calls from</string>
+    <string name="v2_pj_auto_file_hint">A contact\'s number or email: their calls go into this project by themselves.</string>
+    <string name="v2_pj_create">Create project</string>
+    <string name="v2_pj_c_indigo">Indigo</string>
+    <string name="v2_pj_c_purple">Purple</string>
+</resources>

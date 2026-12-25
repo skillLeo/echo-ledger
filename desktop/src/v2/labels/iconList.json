@@ -1,0 +1,2052 @@
+{
+ "source": "docs/API.md \"Icons and colours\" (contract 2.0.0-ce)",
+ "groups": [
+  {
+   "name": "Status",
+   "icons": [
+    {
+     "name": "flame",
+     "en": [
+      "urgent",
+      "hot",
+      "fire"
+     ],
+     "ur": [
+      "فوری",
+      "آگ"
+     ]
+    },
+    {
+     "name": "clock-hour-4",
+     "en": [
+      "pending",
+      "waiting"
+     ],
+     "ur": [
+      "زیر التوا",
+      "انتظار"
+     ]
+    },
+    {
+     "name": "progress",
+     "en": [
+      "in progress",
+      "ongoing"
+     ],
+     "ur": [
+      "جاری",
+      "پیش رفت"
+     ]
+    },
+    {
+     "name": "arrow-back-up",
+     "en": [
+      "follow up",
+      "reply"
+     ],
+     "ur": [
+      "فالو اپ",
+      "جواب"
+     ]
+    },
+    {
+     "name": "circle-check",
+     "en": [
+      "done",
+      "complete"
+     ],
+     "ur": [
+      "مکمل",
+      "ہو گیا"
+     ]
+    },
+    {
+     "name": "circle-x",
+     "en": [
+      "cancelled",
+      "failed"
+     ],
+     "ur": [
+      "منسوخ",
+      "ناکام"
+     ]
+    },
+    {
+     "name": "alert-triangle",
+     "en": [
+      "warning",
+      "risk"
+     ],
+     "ur": [
+      "انتباہ",
+      "خطرہ"
+     ]
+    },
+    {
+     "name": "alert-circle",
+     "en": [
+      "problem",
+      "issue"
+     ],
+     "ur": [
+      "مسئلہ"
+     ]
+    },
+    {
+     "name": "info-circle",
+     "en": [
+      "info",
+      "note"
+     ],
+     "ur": [
+      "معلومات"
+     ]
+    },
+    {
+     "name": "flag",
+     "en": [
+      "flag",
+      "mark"
+     ],
+     "ur": [
+      "جھنڈا",
+      "نشان"
+     ]
+    },
+    {
+     "name": "bookmark",
+     "en": [
+      "saved",
+      "bookmark"
+     ],
+     "ur": [
+      "محفوظ"
+     ]
+    },
+    {
+     "name": "star",
+     "en": [
+      "favourite",
+      "star"
+     ],
+     "ur": [
+      "پسندیدہ",
+      "ستارہ"
+     ]
+    },
+    {
+     "name": "pin",
+     "en": [
+      "pinned",
+      "keep"
+     ],
+     "ur": [
+      "پن"
+     ]
+    },
+    {
+     "name": "lock",
+     "en": [
+      "private",
+      "locked"
+     ],
+     "ur": [
+      "نجی",
+      "تالا"
+     ]
+    },
+    {
+     "name": "eye",
+     "en": [
+      "review",
+      "watch"
+     ],
+     "ur": [
+      "جائزہ",
+      "دیکھیں"
+     ]
+    },
+    {
+     "name": "bell",
+     "en": [
+      "reminder",
+      "alert"
+     ],
+     "ur": [
+      "یاد دہانی",
+      "گھنٹی"
+     ]
+    },
+    {
+     "name": "hourglass",
+     "en": [
+      "waiting",
+      "later"
+     ],
+     "ur": [
+      "انتظار",
+      "بعد میں"
+     ]
+    },
+    {
+     "name": "ban",
+     "en": [
+      "blocked",
+      "stop"
+     ],
+     "ur": [
+      "رکاوٹ",
+      "بند"
+     ]
+    },
+    {
+     "name": "player-pause",
+     "en": [
+      "on hold",
+      "paused"
+     ],
+     "ur": [
+      "روکا ہوا"
+     ]
+    },
+    {
+     "name": "rotate",
+     "en": [
+      "redo",
+      "again"
+     ],
+     "ur": [
+      "دوبارہ"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Work",
+   "icons": [
+    {
+     "name": "briefcase",
+     "en": [
+      "work",
+      "job",
+      "office"
+     ],
+     "ur": [
+      "کام",
+      "دفتر"
+     ]
+    },
+    {
+     "name": "building",
+     "en": [
+      "company",
+      "office"
+     ],
+     "ur": [
+      "کمپنی",
+      "عمارت"
+     ]
+    },
+    {
+     "name": "building-store",
+     "en": [
+      "shop",
+      "store"
+     ],
+     "ur": [
+      "دکان"
+     ]
+    },
+    {
+     "name": "folder",
+     "en": [
+      "folder"
+     ],
+     "ur": [
+      "فولڈر"
+     ]
+    },
+    {
+     "name": "clipboard-list",
+     "en": [
+      "tasks",
+      "list"
+     ],
+     "ur": [
+      "کاموں کی فہرست"
+     ]
+    },
+    {
+     "name": "checklist",
+     "en": [
+      "checklist",
+      "to do"
+     ],
+     "ur": [
+      "فہرست"
+     ]
+    },
+    {
+     "name": "presentation",
+     "en": [
+      "meeting",
+      "presentation"
+     ],
+     "ur": [
+      "میٹنگ",
+      "پریزنٹیشن"
+     ]
+    },
+    {
+     "name": "target",
+     "en": [
+      "goal",
+      "target"
+     ],
+     "ur": [
+      "ہدف"
+     ]
+    },
+    {
+     "name": "trophy",
+     "en": [
+      "win",
+      "success"
+     ],
+     "ur": [
+      "کامیابی"
+     ]
+    },
+    {
+     "name": "chart-bar",
+     "en": [
+      "report",
+      "figures"
+     ],
+     "ur": [
+      "رپورٹ",
+      "اعداد"
+     ]
+    },
+    {
+     "name": "chart-line",
+     "en": [
+      "growth",
+      "trend"
+     ],
+     "ur": [
+      "ترقی"
+     ]
+    },
+    {
+     "name": "rocket",
+     "en": [
+      "launch",
+      "start"
+     ],
+     "ur": [
+      "آغاز"
+     ]
+    },
+    {
+     "name": "bulb",
+     "en": [
+      "idea"
+     ],
+     "ur": [
+      "خیال"
+     ]
+    },
+    {
+     "name": "tool",
+     "en": [
+      "repair",
+      "tools"
+     ],
+     "ur": [
+      "مرمت",
+      "اوزار"
+     ]
+    },
+    {
+     "name": "hammer",
+     "en": [
+      "build",
+      "construction"
+     ],
+     "ur": [
+      "تعمیر"
+     ]
+    },
+    {
+     "name": "package",
+     "en": [
+      "package",
+      "parcel"
+     ],
+     "ur": [
+      "پارسل"
+     ]
+    },
+    {
+     "name": "truck",
+     "en": [
+      "delivery",
+      "transport"
+     ],
+     "ur": [
+      "ترسیل",
+      "ٹرک"
+     ]
+    },
+    {
+     "name": "certificate",
+     "en": [
+      "certificate",
+      "licence"
+     ],
+     "ur": [
+      "سند"
+     ]
+    },
+    {
+     "name": "signature",
+     "en": [
+      "sign",
+      "contract"
+     ],
+     "ur": [
+      "دستخط",
+      "معاہدہ"
+     ]
+    },
+    {
+     "name": "school",
+     "en": [
+      "school",
+      "training"
+     ],
+     "ur": [
+      "اسکول",
+      "تربیت"
+     ]
+    },
+    {
+     "name": "scale",
+     "en": [
+      "legal",
+      "law"
+     ],
+     "ur": [
+      "قانونی",
+      "قانون"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "People",
+   "icons": [
+    {
+     "name": "user",
+     "en": [
+      "person",
+      "client"
+     ],
+     "ur": [
+      "شخص",
+      "کلائنٹ"
+     ]
+    },
+    {
+     "name": "users",
+     "en": [
+      "team",
+      "group"
+     ],
+     "ur": [
+      "ٹیم",
+      "گروپ"
+     ]
+    },
+    {
+     "name": "users-group",
+     "en": [
+      "community",
+      "group"
+     ],
+     "ur": [
+      "برادری",
+      "گروہ"
+     ]
+    },
+    {
+     "name": "user-plus",
+     "en": [
+      "new client",
+      "add"
+     ],
+     "ur": [
+      "نیا کلائنٹ"
+     ]
+    },
+    {
+     "name": "user-check",
+     "en": [
+      "approved",
+      "verified"
+     ],
+     "ur": [
+      "تصدیق شدہ"
+     ]
+    },
+    {
+     "name": "user-star",
+     "en": [
+      "VIP",
+      "key person"
+     ],
+     "ur": [
+      "اہم شخص"
+     ]
+    },
+    {
+     "name": "user-question",
+     "en": [
+      "lead",
+      "prospect"
+     ],
+     "ur": [
+      "ممکنہ کلائنٹ"
+     ]
+    },
+    {
+     "name": "user-x",
+     "en": [
+      "former client"
+     ],
+     "ur": [
+      "سابق کلائنٹ"
+     ]
+    },
+    {
+     "name": "friends",
+     "en": [
+      "friends"
+     ],
+     "ur": [
+      "دوست"
+     ]
+    },
+    {
+     "name": "baby-carriage",
+     "en": [
+      "baby",
+      "children"
+     ],
+     "ur": [
+      "بچہ",
+      "بچے"
+     ]
+    },
+    {
+     "name": "man",
+     "en": [
+      "man"
+     ],
+     "ur": [
+      "مرد"
+     ]
+    },
+    {
+     "name": "woman",
+     "en": [
+      "woman"
+     ],
+     "ur": [
+      "عورت"
+     ]
+    },
+    {
+     "name": "id",
+     "en": [
+      "ID",
+      "identity"
+     ],
+     "ur": [
+      "شناخت"
+     ]
+    },
+    {
+     "name": "address-book",
+     "en": [
+      "contacts"
+     ],
+     "ur": [
+      "رابطے"
+     ]
+    },
+    {
+     "name": "heart-handshake",
+     "en": [
+      "partner",
+      "deal"
+     ],
+     "ur": [
+      "شراکت",
+      "سودا"
+     ]
+    },
+    {
+     "name": "mood-smile",
+     "en": [
+      "happy",
+      "good"
+     ],
+     "ur": [
+      "خوش"
+     ]
+    },
+    {
+     "name": "mood-sad",
+     "en": [
+      "unhappy",
+      "complaint"
+     ],
+     "ur": [
+      "ناخوش",
+      "شکایت"
+     ]
+    },
+    {
+     "name": "crown",
+     "en": [
+      "owner",
+      "boss"
+     ],
+     "ur": [
+      "مالک",
+      "باس"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Calls & chat",
+   "icons": [
+    {
+     "name": "phone",
+     "en": [
+      "call",
+      "phone"
+     ],
+     "ur": [
+      "کال",
+      "فون"
+     ]
+    },
+    {
+     "name": "phone-incoming",
+     "en": [
+      "incoming call"
+     ],
+     "ur": [
+      "آنے والی کال"
+     ]
+    },
+    {
+     "name": "phone-outgoing",
+     "en": [
+      "outgoing call"
+     ],
+     "ur": [
+      "جانے والی کال"
+     ]
+    },
+    {
+     "name": "phone-call",
+     "en": [
+      "calling"
+     ],
+     "ur": [
+      "کال جاری"
+     ]
+    },
+    {
+     "name": "phone-off",
+     "en": [
+      "missed call"
+     ],
+     "ur": [
+      "چھوٹی ہوئی کال"
+     ]
+    },
+    {
+     "name": "device-mobile",
+     "en": [
+      "mobile"
+     ],
+     "ur": [
+      "موبائل"
+     ]
+    },
+    {
+     "name": "message",
+     "en": [
+      "message"
+     ],
+     "ur": [
+      "پیغام"
+     ]
+    },
+    {
+     "name": "messages",
+     "en": [
+      "conversation"
+     ],
+     "ur": [
+      "گفتگو"
+     ]
+    },
+    {
+     "name": "message-circle",
+     "en": [
+      "chat"
+     ],
+     "ur": [
+      "چیٹ"
+     ]
+    },
+    {
+     "name": "brand-whatsapp",
+     "en": [
+      "WhatsApp"
+     ],
+     "ur": [
+      "واٹس ایپ"
+     ]
+    },
+    {
+     "name": "brand-zoom",
+     "en": [
+      "Zoom"
+     ],
+     "ur": [
+      "زوم"
+     ]
+    },
+    {
+     "name": "video",
+     "en": [
+      "video call"
+     ],
+     "ur": [
+      "ویڈیو کال"
+     ]
+    },
+    {
+     "name": "microphone",
+     "en": [
+      "voice",
+      "record"
+     ],
+     "ur": [
+      "آواز",
+      "ریکارڈ"
+     ]
+    },
+    {
+     "name": "headset",
+     "en": [
+      "support"
+     ],
+     "ur": [
+      "سپورٹ"
+     ]
+    },
+    {
+     "name": "mail",
+     "en": [
+      "email"
+     ],
+     "ur": [
+      "ای میل"
+     ]
+    },
+    {
+     "name": "send",
+     "en": [
+      "send"
+     ],
+     "ur": [
+      "بھیجیں"
+     ]
+    },
+    {
+     "name": "at",
+     "en": [
+      "email address",
+      "mention"
+     ],
+     "ur": [
+      "ای میل پتہ"
+     ]
+    },
+    {
+     "name": "speakerphone",
+     "en": [
+      "announcement"
+     ],
+     "ur": [
+      "اعلان"
+     ]
+    },
+    {
+     "name": "broadcast",
+     "en": [
+      "broadcast",
+      "live"
+     ],
+     "ur": [
+      "براہ راست"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Money",
+   "icons": [
+    {
+     "name": "cash",
+     "en": [
+      "cash",
+      "money"
+     ],
+     "ur": [
+      "نقد",
+      "پیسے"
+     ]
+    },
+    {
+     "name": "coin",
+     "en": [
+      "coin",
+      "payment"
+     ],
+     "ur": [
+      "سکہ",
+      "ادائیگی"
+     ]
+    },
+    {
+     "name": "coins",
+     "en": [
+      "coins"
+     ],
+     "ur": [
+      "سکے"
+     ]
+    },
+    {
+     "name": "credit-card",
+     "en": [
+      "card",
+      "payment"
+     ],
+     "ur": [
+      "کارڈ"
+     ]
+    },
+    {
+     "name": "wallet",
+     "en": [
+      "wallet"
+     ],
+     "ur": [
+      "بٹوہ"
+     ]
+    },
+    {
+     "name": "receipt",
+     "en": [
+      "receipt",
+      "bill"
+     ],
+     "ur": [
+      "رسید",
+      "بل"
+     ]
+    },
+    {
+     "name": "file-invoice",
+     "en": [
+      "invoice"
+     ],
+     "ur": [
+      "انوائس"
+     ]
+    },
+    {
+     "name": "report-money",
+     "en": [
+      "finance report"
+     ],
+     "ur": [
+      "مالی رپورٹ"
+     ]
+    },
+    {
+     "name": "pig-money",
+     "en": [
+      "savings"
+     ],
+     "ur": [
+      "بچت",
+      "گولک"
+     ]
+    },
+    {
+     "name": "building-bank",
+     "en": [
+      "bank"
+     ],
+     "ur": [
+      "بینک"
+     ]
+    },
+    {
+     "name": "currency-dollar",
+     "en": [
+      "dollar"
+     ],
+     "ur": [
+      "ڈالر"
+     ]
+    },
+    {
+     "name": "currency-rupee",
+     "en": [
+      "rupee"
+     ],
+     "ur": [
+      "روپیہ"
+     ]
+    },
+    {
+     "name": "percentage",
+     "en": [
+      "percent"
+     ],
+     "ur": [
+      "فیصد"
+     ]
+    },
+    {
+     "name": "discount",
+     "en": [
+      "offer",
+      "discount"
+     ],
+     "ur": [
+      "آفر",
+      "رعایت"
+     ]
+    },
+    {
+     "name": "shopping-cart",
+     "en": [
+      "order",
+      "purchase"
+     ],
+     "ur": [
+      "آرڈر",
+      "خریداری"
+     ]
+    },
+    {
+     "name": "basket",
+     "en": [
+      "shopping"
+     ],
+     "ur": [
+      "خریداری",
+      "ٹوکری"
+     ]
+    },
+    {
+     "name": "tag",
+     "en": [
+      "price",
+      "tag"
+     ],
+     "ur": [
+      "قیمت"
+     ]
+    },
+    {
+     "name": "calculator",
+     "en": [
+      "accounts",
+      "calculate"
+     ],
+     "ur": [
+      "حساب"
+     ]
+    },
+    {
+     "name": "moneybag",
+     "en": [
+      "budget"
+     ],
+     "ur": [
+      "بجٹ"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Time",
+   "icons": [
+    {
+     "name": "clock",
+     "en": [
+      "time"
+     ],
+     "ur": [
+      "وقت"
+     ]
+    },
+    {
+     "name": "calendar",
+     "en": [
+      "date",
+      "calendar"
+     ],
+     "ur": [
+      "تاریخ",
+      "کیلنڈر"
+     ]
+    },
+    {
+     "name": "calendar-event",
+     "en": [
+      "event",
+      "appointment"
+     ],
+     "ur": [
+      "ملاقات"
+     ]
+    },
+    {
+     "name": "calendar-due",
+     "en": [
+      "due date",
+      "deadline"
+     ],
+     "ur": [
+      "آخری تاریخ"
+     ]
+    },
+    {
+     "name": "calendar-time",
+     "en": [
+      "schedule"
+     ],
+     "ur": [
+      "شیڈول"
+     ]
+    },
+    {
+     "name": "calendar-plus",
+     "en": [
+      "new appointment"
+     ],
+     "ur": [
+      "نئی ملاقات"
+     ]
+    },
+    {
+     "name": "calendar-week",
+     "en": [
+      "weekly"
+     ],
+     "ur": [
+      "ہفتہ وار"
+     ]
+    },
+    {
+     "name": "calendar-month",
+     "en": [
+      "monthly"
+     ],
+     "ur": [
+      "ماہانہ"
+     ]
+    },
+    {
+     "name": "alarm",
+     "en": [
+      "alarm"
+     ],
+     "ur": [
+      "الارم"
+     ]
+    },
+    {
+     "name": "bell-ringing",
+     "en": [
+      "ringing reminder"
+     ],
+     "ur": [
+      "بجتی گھنٹی"
+     ]
+    },
+    {
+     "name": "history",
+     "en": [
+      "history",
+      "past"
+     ],
+     "ur": [
+      "تاریخچہ",
+      "ماضی"
+     ]
+    },
+    {
+     "name": "repeat",
+     "en": [
+      "recurring",
+      "repeat"
+     ],
+     "ur": [
+      "بار بار"
+     ]
+    },
+    {
+     "name": "stopwatch",
+     "en": [
+      "timer"
+     ],
+     "ur": [
+      "ٹائمر"
+     ]
+    },
+    {
+     "name": "sun",
+     "en": [
+      "day",
+      "morning"
+     ],
+     "ur": [
+      "دن",
+      "صبح"
+     ]
+    },
+    {
+     "name": "moon",
+     "en": [
+      "night",
+      "evening"
+     ],
+     "ur": [
+      "رات",
+      "شام"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Places",
+   "icons": [
+    {
+     "name": "home",
+     "en": [
+      "home"
+     ],
+     "ur": [
+      "گھر"
+     ]
+    },
+    {
+     "name": "map-pin",
+     "en": [
+      "location",
+      "place"
+     ],
+     "ur": [
+      "جگہ",
+      "مقام"
+     ]
+    },
+    {
+     "name": "map",
+     "en": [
+      "map",
+      "route"
+     ],
+     "ur": [
+      "نقشہ"
+     ]
+    },
+    {
+     "name": "world",
+     "en": [
+      "world",
+      "international"
+     ],
+     "ur": [
+      "دنیا",
+      "بین الاقوامی"
+     ]
+    },
+    {
+     "name": "compass",
+     "en": [
+      "direction"
+     ],
+     "ur": [
+      "سمت"
+     ]
+    },
+    {
+     "name": "road",
+     "en": [
+      "road",
+      "trip"
+     ],
+     "ur": [
+      "سڑک",
+      "سفر"
+     ]
+    },
+    {
+     "name": "building-skyscraper",
+     "en": [
+      "city",
+      "tower"
+     ],
+     "ur": [
+      "شہر"
+     ]
+    },
+    {
+     "name": "building-factory",
+     "en": [
+      "factory"
+     ],
+     "ur": [
+      "فیکٹری"
+     ]
+    },
+    {
+     "name": "building-hospital",
+     "en": [
+      "hospital"
+     ],
+     "ur": [
+      "ہسپتال"
+     ]
+    },
+    {
+     "name": "building-mosque",
+     "en": [
+      "mosque"
+     ],
+     "ur": [
+      "مسجد"
+     ]
+    },
+    {
+     "name": "plane",
+     "en": [
+      "travel",
+      "flight"
+     ],
+     "ur": [
+      "سفر",
+      "پرواز"
+     ]
+    },
+    {
+     "name": "car",
+     "en": [
+      "car",
+      "drive"
+     ],
+     "ur": [
+      "گاڑی"
+     ]
+    },
+    {
+     "name": "bus",
+     "en": [
+      "bus"
+     ],
+     "ur": [
+      "بس"
+     ]
+    },
+    {
+     "name": "train",
+     "en": [
+      "train"
+     ],
+     "ur": [
+      "ٹرین"
+     ]
+    },
+    {
+     "name": "bike",
+     "en": [
+      "bicycle"
+     ],
+     "ur": [
+      "سائیکل"
+     ]
+    },
+    {
+     "name": "tent",
+     "en": [
+      "camp",
+      "outdoors"
+     ],
+     "ur": [
+      "خیمہ"
+     ]
+    },
+    {
+     "name": "beach",
+     "en": [
+      "holiday",
+      "beach"
+     ],
+     "ur": [
+      "چھٹی",
+      "ساحل"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Files",
+   "icons": [
+    {
+     "name": "file",
+     "en": [
+      "file",
+      "document"
+     ],
+     "ur": [
+      "فائل",
+      "دستاویز"
+     ]
+    },
+    {
+     "name": "file-text",
+     "en": [
+      "document",
+      "text"
+     ],
+     "ur": [
+      "دستاویز",
+      "تحریر"
+     ]
+    },
+    {
+     "name": "files",
+     "en": [
+      "files"
+     ],
+     "ur": [
+      "فائلیں"
+     ]
+    },
+    {
+     "name": "file-description",
+     "en": [
+      "description",
+      "notes"
+     ],
+     "ur": [
+      "تفصیل"
+     ]
+    },
+    {
+     "name": "file-spreadsheet",
+     "en": [
+      "spreadsheet"
+     ],
+     "ur": [
+      "اسپریڈ شیٹ"
+     ]
+    },
+    {
+     "name": "file-type-pdf",
+     "en": [
+      "PDF"
+     ],
+     "ur": [
+      "پی ڈی ایف"
+     ]
+    },
+    {
+     "name": "file-music",
+     "en": [
+      "audio file"
+     ],
+     "ur": [
+      "آڈیو فائل"
+     ]
+    },
+    {
+     "name": "photo",
+     "en": [
+      "photo",
+      "image"
+     ],
+     "ur": [
+      "تصویر"
+     ]
+    },
+    {
+     "name": "camera",
+     "en": [
+      "camera",
+      "picture"
+     ],
+     "ur": [
+      "کیمرہ"
+     ]
+    },
+    {
+     "name": "folder-open",
+     "en": [
+      "open folder"
+     ],
+     "ur": [
+      "کھلا فولڈر"
+     ]
+    },
+    {
+     "name": "archive",
+     "en": [
+      "archive"
+     ],
+     "ur": [
+      "آرکائیو"
+     ]
+    },
+    {
+     "name": "paperclip",
+     "en": [
+      "attachment"
+     ],
+     "ur": [
+      "منسلکہ"
+     ]
+    },
+    {
+     "name": "notes",
+     "en": [
+      "notes"
+     ],
+     "ur": [
+      "نوٹس"
+     ]
+    },
+    {
+     "name": "book",
+     "en": [
+      "book",
+      "guide"
+     ],
+     "ur": [
+      "کتاب",
+      "رہنما"
+     ]
+    },
+    {
+     "name": "books",
+     "en": [
+      "library",
+      "reading"
+     ],
+     "ur": [
+      "کتابیں"
+     ]
+    },
+    {
+     "name": "clipboard",
+     "en": [
+      "clipboard"
+     ],
+     "ur": [
+      "کلپ بورڈ"
+     ]
+    },
+    {
+     "name": "download",
+     "en": [
+      "download"
+     ],
+     "ur": [
+      "ڈاؤن لوڈ"
+     ]
+    },
+    {
+     "name": "upload",
+     "en": [
+      "upload"
+     ],
+     "ur": [
+      "اپ لوڈ"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tech",
+   "icons": [
+    {
+     "name": "code",
+     "en": [
+      "code",
+      "developer"
+     ],
+     "ur": [
+      "کوڈ",
+      "ڈویلپر"
+     ]
+    },
+    {
+     "name": "device-laptop",
+     "en": [
+      "laptop"
+     ],
+     "ur": [
+      "لیپ ٹاپ"
+     ]
+    },
+    {
+     "name": "device-desktop",
+     "en": [
+      "computer"
+     ],
+     "ur": [
+      "کمپیوٹر"
+     ]
+    },
+    {
+     "name": "device-tablet",
+     "en": [
+      "tablet"
+     ],
+     "ur": [
+      "ٹیبلٹ"
+     ]
+    },
+    {
+     "name": "server",
+     "en": [
+      "server"
+     ],
+     "ur": [
+      "سرور"
+     ]
+    },
+    {
+     "name": "database",
+     "en": [
+      "database",
+      "data"
+     ],
+     "ur": [
+      "ڈیٹا بیس"
+     ]
+    },
+    {
+     "name": "cloud",
+     "en": [
+      "cloud"
+     ],
+     "ur": [
+      "کلاؤڈ"
+     ]
+    },
+    {
+     "name": "wifi",
+     "en": [
+      "internet",
+      "wifi"
+     ],
+     "ur": [
+      "انٹرنیٹ"
+     ]
+    },
+    {
+     "name": "bug",
+     "en": [
+      "bug",
+      "fault"
+     ],
+     "ur": [
+      "خرابی"
+     ]
+    },
+    {
+     "name": "settings",
+     "en": [
+      "settings"
+     ],
+     "ur": [
+      "ترتیبات"
+     ]
+    },
+    {
+     "name": "robot",
+     "en": [
+      "AI",
+      "robot"
+     ],
+     "ur": [
+      "روبوٹ"
+     ]
+    },
+    {
+     "name": "api",
+     "en": [
+      "API"
+     ],
+     "ur": [
+      "اے پی آئی"
+     ]
+    },
+    {
+     "name": "shield",
+     "en": [
+      "security"
+     ],
+     "ur": [
+      "سیکیورٹی",
+      "حفاظت"
+     ]
+    },
+    {
+     "name": "key",
+     "en": [
+      "password",
+      "access"
+     ],
+     "ur": [
+      "چابی",
+      "رسائی"
+     ]
+    },
+    {
+     "name": "world-www",
+     "en": [
+      "website"
+     ],
+     "ur": [
+      "ویب سائٹ"
+     ]
+    },
+    {
+     "name": "cpu",
+     "en": [
+      "hardware"
+     ],
+     "ur": [
+      "ہارڈ ویئر"
+     ]
+    },
+    {
+     "name": "printer",
+     "en": [
+      "print"
+     ],
+     "ur": [
+      "پرنٹ"
+     ]
+    },
+    {
+     "name": "link",
+     "en": [
+      "link"
+     ],
+     "ur": [
+      "لنک"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Health",
+   "icons": [
+    {
+     "name": "heartbeat",
+     "en": [
+      "health",
+      "pulse"
+     ],
+     "ur": [
+      "صحت",
+      "دھڑکن"
+     ]
+    },
+    {
+     "name": "stethoscope",
+     "en": [
+      "doctor"
+     ],
+     "ur": [
+      "ڈاکٹر"
+     ]
+    },
+    {
+     "name": "pill",
+     "en": [
+      "medicine"
+     ],
+     "ur": [
+      "دوا"
+     ]
+    },
+    {
+     "name": "first-aid-kit",
+     "en": [
+      "first aid"
+     ],
+     "ur": [
+      "ابتدائی طبی امداد"
+     ]
+    },
+    {
+     "name": "medical-cross",
+     "en": [
+      "medical"
+     ],
+     "ur": [
+      "طبی"
+     ]
+    },
+    {
+     "name": "vaccine",
+     "en": [
+      "vaccine"
+     ],
+     "ur": [
+      "ویکسین"
+     ]
+    },
+    {
+     "name": "dental",
+     "en": [
+      "dentist",
+      "teeth"
+     ],
+     "ur": [
+      "دانت"
+     ]
+    },
+    {
+     "name": "brain",
+     "en": [
+      "mind",
+      "mental health"
+     ],
+     "ur": [
+      "ذہن",
+      "دماغ"
+     ]
+    },
+    {
+     "name": "temperature",
+     "en": [
+      "fever",
+      "temperature"
+     ],
+     "ur": [
+      "بخار",
+      "درجہ حرارت"
+     ]
+    },
+    {
+     "name": "run",
+     "en": [
+      "exercise",
+      "fitness"
+     ],
+     "ur": [
+      "ورزش"
+     ]
+    },
+    {
+     "name": "barbell",
+     "en": [
+      "gym"
+     ],
+     "ur": [
+      "جم"
+     ]
+    },
+    {
+     "name": "apple",
+     "en": [
+      "food",
+      "diet"
+     ],
+     "ur": [
+      "خوراک"
+     ]
+    },
+    {
+     "name": "bed",
+     "en": [
+      "rest",
+      "sleep"
+     ],
+     "ur": [
+      "آرام",
+      "نیند"
+     ]
+    },
+    {
+     "name": "wheelchair",
+     "en": [
+      "accessibility"
+     ],
+     "ur": [
+      "وہیل چیئر"
+     ]
+    },
+    {
+     "name": "eyeglass",
+     "en": [
+      "eyes",
+      "glasses"
+     ],
+     "ur": [
+      "عینک"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Symbols",
+   "icons": [
+    {
+     "name": "heart",
+     "en": [
+      "love",
+      "care"
+     ],
+     "ur": [
+      "محبت",
+      "خیال"
+     ]
+    },
+    {
+     "name": "thumb-up",
+     "en": [
+      "good",
+      "like"
+     ],
+     "ur": [
+      "اچھا",
+      "پسند"
+     ]
+    },
+    {
+     "name": "thumb-down",
+     "en": [
+      "bad",
+      "dislike"
+     ],
+     "ur": [
+      "برا",
+      "ناپسند"
+     ]
+    },
+    {
+     "name": "bolt",
+     "en": [
+      "fast",
+      "energy"
+     ],
+     "ur": [
+      "تیز",
+      "توانائی"
+     ]
+    },
+    {
+     "name": "diamond",
+     "en": [
+      "premium",
+      "valuable"
+     ],
+     "ur": [
+      "قیمتی"
+     ]
+    },
+    {
+     "name": "gift",
+     "en": [
+      "gift"
+     ],
+     "ur": [
+      "تحفہ"
+     ]
+    },
+    {
+     "name": "sparkles",
+     "en": [
+      "new",
+      "special"
+     ],
+     "ur": [
+      "نیا",
+      "خاص"
+     ]
+    },
+    {
+     "name": "confetti",
+     "en": [
+      "celebration"
+     ],
+     "ur": [
+      "جشن"
+     ]
+    },
+    {
+     "name": "music",
+     "en": [
+      "music"
+     ],
+     "ur": [
+      "موسیقی"
+     ]
+    },
+    {
+     "name": "palette",
+     "en": [
+      "design",
+      "art"
+     ],
+     "ur": [
+      "ڈیزائن",
+      "فن"
+     ]
+    },
+    {
+     "name": "leaf",
+     "en": [
+      "nature",
+      "green"
+     ],
+     "ur": [
+      "قدرت",
+      "سبز"
+     ]
+    },
+    {
+     "name": "paw",
+     "en": [
+      "pet",
+      "animal"
+     ],
+     "ur": [
+      "پالتو جانور"
+     ]
+    },
+    {
+     "name": "puzzle",
+     "en": [
+      "puzzle",
+      "solving"
+     ],
+     "ur": [
+      "پہیلی"
+     ]
+    },
+    {
+     "name": "infinity",
+     "en": [
+      "always",
+      "unlimited"
+     ],
+     "ur": [
+      "ہمیشہ"
+     ]
+    },
+    {
+     "name": "hash",
+     "en": [
+      "number",
+      "tag"
+     ],
+     "ur": [
+      "نمبر"
+     ]
+    },
+    {
+     "name": "question-mark",
+     "en": [
+      "question"
+     ],
+     "ur": [
+      "سوال"
+     ]
+    },
+    {
+     "name": "exclamation-mark",
+     "en": [
+      "important"
+     ],
+     "ur": [
+      "اہم"
+     ]
+    },
+    {
+     "name": "coffee",
+     "en": [
+      "break",
+      "coffee"
+     ],
+     "ur": [
+      "وقفہ",
+      "چائے"
+     ]
+    },
+    {
+     "name": "circle",
+     "en": [
+      "dot",
+      "general"
+     ],
+     "ur": [
+      "دائرہ"
+     ]
+    },
+    {
+     "name": "square",
+     "en": [
+      "square"
+     ],
+     "ur": [
+      "مربع"
+     ]
+    },
+    {
+     "name": "triangle",
+     "en": [
+      "triangle"
+     ],
+     "ur": [
+      "تکون"
+     ]
+    }
+   ]
+  }
+ ]
+}

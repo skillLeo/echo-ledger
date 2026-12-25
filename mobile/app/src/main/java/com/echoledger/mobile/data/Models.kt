@@ -1262,8 +1262,26 @@ data class ClientDto(
     /** Since 2.0.0-ai (UX-09): when it was archived (ISO-8601), or null while it is not (and on an older server). */
     @SerialName("archived_at") val archivedAt: String? = null,
     /** Since 2.0.0-am (STO-A): its recordings are never deleted by retention. */
-    @SerialName("keep_forever") val keepForever: Boolean = false
+    @SerialName("keep_forever") val keepForever: Boolean = false,
+    /** Since 2.0.0-cd (projects_v2): one of the 30 project icon names, or null for its initials. */
+    val icon: String? = null,
+    /** Since 2.0.0-cd: one of the 8 colour names, the name's default when none was chosen; null from an older server. */
+    @SerialName("color_token") val colorToken: String? = null,
+    /** Since 2.0.0-cd: the person picked [colorToken] (it no longer follows the name). */
+    @SerialName("color_token_chosen") val colorTokenChosen: Boolean = false,
+    /** Since 2.0.0-cd: one line, at most 140 characters, or null. */
+    val description: String? = null,
+    /** Since 2.0.0-cd: its documents, images and pasted instructions. */
+    @SerialName("file_count") val fileCount: Int = 0,
+    /** Since 2.0.0-cd: the newest recording, file or submission in it (ISO-8601), or null; Last activity sorts by it. */
+    @SerialName("last_activity_at") val lastActivityAt: String? = null
 )
+
+/**
+ * A project's look as the picker sets it (2.0.0-cd): [icon] null is its initials, [colorToken] null goes back to the
+ * name's default, [description] empty or null is none. All three are sent, so what the sheet shows is what is kept.
+ */
+data class ProjectLookEdit(val icon: String?, val colorToken: String?, val description: String?)
 
 /** A filing rule of a project (since v1.5): "title" contains, "app" (a source_app), or a "contact". */
 @Serializable
@@ -1858,10 +1876,18 @@ data class LibraryViewsDto(val folders: Map<String, Int>? = null)
 
 /**
  * One of the person's lists (contract 2.0.0-m): a label with its name, colour and place in the Library's chip row.
- * [key] is the name in lower case and names it in `/api/lists/{key}`; [color] is `#rrggbb` or null (made by labelling).
+ * [key] is the name in lower case and names it in `/api/lists/{key}`; [color] is `#rrggbb` or null (made by labelling);
+ * [icon] (2.0.0-ce) one of the shared icon names, or null for a coloured dot.
  */
 @Serializable
-data class ListDto(val key: String, val name: String, val color: String? = null, val position: Int = 0, val count: Int = 0)
+data class ListDto(
+    val key: String,
+    val name: String,
+    val color: String? = null,
+    val position: Int = 0,
+    val count: Int = 0,
+    val icon: String? = null
+)
 
 /** `GET /api/lists` and `PUT /api/lists/order`: the lists in their order. */
 @Serializable
@@ -1871,9 +1897,23 @@ data class ListsResponse(val data: List<ListDto> = emptyList())
 @Serializable
 data class ListResponse(val data: ListDto)
 
-/** `DELETE /api/lists/{key}`: the list gone and how many recordings lost its label. */
+/**
+ * `DELETE /api/lists/{key}`: the list gone and how many recordings lost its label; since 2.0.0-ce until when
+ * `POST /api/lists/{key}/restore` brings it back ([restoreUntil], a minute later).
+ */
 @Serializable
-data class ListDeletedAnswer(val key: String, val changed: Int = 0)
+data class ListDeletedAnswer(val key: String, val changed: Int = 0, @SerialName("restore_until") val restoreUntil: String? = null)
+
+/** `POST /api/lists/defaults` (2.0.0-ce): the whole row and the keys of the defaults it added. */
+@Serializable
+data class ListDefaultsAnswer(val data: List<ListDto> = emptyList(), val added: List<String> = emptyList())
+
+/** `POST /api/lists/{key}/restore` (2.0.0-ce): the list back in its place, and how many recordings got its label again. */
+@Serializable
+data class ListRestoredAnswer(val data: ListDto, val changed: Int = 0)
+
+/** A list's icon to set (2.0.0-ce): a shared icon's [name], or null to take it off (a coloured dot). */
+data class ListIcon(val name: String?)
 
 /**
  * Improve a transcript (contract 2.0.0-ac, RTX-01): one job per recording. `status` is waiting, running, done, failed or

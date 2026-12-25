@@ -15,7 +15,7 @@
             <div class="v2-ps-row">
                 <x-el.v2.project-icon :project="$client" size="lg" />
                 <div class="v2-ps-text">
-                    <span class="v2-ps-value" dir="auto"><bdi>{{ $client->name }}</bdi></span>
+                    <span class="v2-ps-value" dir="auto">{{ $client->name }}</span>
                     @if (filled($client->description))
                         <span class="v2-po-muted" dir="auto">{{ $client->description }}</span>
                     @endif

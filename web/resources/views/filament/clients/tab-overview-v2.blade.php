@@ -87,7 +87,7 @@
                     <li>
                         <a class="v2-po-rec" href="{{ $item['url'] }}" data-recent="{{ $item['id'] }}">
                             <x-el.v2.icon :name="$item['icon']" />
-                            <span class="v2-po-rec-title" dir="auto"><bdi>{{ $item['title'] }}</bdi></span>
+                            <span class="v2-po-rec-title" dir="auto">{{ $item['title'] }}</span>
                             <time class="v2-po-muted" datetime="{{ $item['iso'] }}">{{ $item['when'] }}</time>
                         </a>
                     </li>

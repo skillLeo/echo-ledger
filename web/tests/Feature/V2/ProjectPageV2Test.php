@@ -104,7 +104,7 @@ it('has the apps\' seven tabs, Overview, Recordings, Files, Ask, Memory & instru
 it('lists the five newest recordings, its folder\'s included, with View all, and the Ask box', function () {
     $html = ($this->page)('/app/clients/'.$this->acme->id);
 
-    preg_match_all('~data-recent="[^"]+">.*?<bdi>(.*?)</bdi>~s', $html, $m);
+    preg_match_all('~data-recent="[^"]+">.*?<span class="v2-po-rec-title" dir="auto">(.*?)</span>~s', $html, $m);
     expect($m[1])->toBe(['Invoice call', 'Acme call 1', 'Acme call 2', 'Acme call 3', 'Acme call 4'])
         ->and($html)->toContain('View all 7')->toContain('data-project-ask')->toContain('placeholder="Ask anything about this project"')
         ->not->toContain('data-project-steps')

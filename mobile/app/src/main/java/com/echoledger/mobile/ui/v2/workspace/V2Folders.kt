@@ -200,6 +200,52 @@ fun V2FolderPage(vm: MainViewModel, folder: SmartFolder, onBack: () -> Unit, onO
     }
 }
 
+/**
+ * All projects' Shared with me tab (projects_v2): what teammates sent, as the folder page lists it, with Open, Save to my
+ * library and Remove; loading, empty and could-not-load each say so.
+ */
+@Composable
+internal fun SharedWithMeTab(vm: MainViewModel, onOpenRecording: (LibraryItem) -> Unit) {
+    var shared by remember { mutableStateOf<List<SharedItemDto>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(reload) {
+        failed = false
+        vm.sharedWithMe().let {
+            shared = it ?: shared
+            failed = it == null && shared == null
+        }
+    }
+    val list = shared
+    val name = folderName(SmartFolder.SHARED)
+    when {
+        failed -> EchoErrorState(
+            stringResource(R.string.v2_fold_failed_title, name),
+            stringResource(R.string.v2_fold_failed_body),
+            actionLabel = stringResource(R.string.v2_fold_retry),
+            onAction = { reload++ }
+        )
+
+        list == null -> EchoSkeletonList(3)
+
+        list.isEmpty() -> EchoEmptyState(
+            stringResource(R.string.v2_fold_shared_empty_title),
+            stringResource(R.string.v2_fold_shared_empty_body),
+            icon = EchoIcons.SharedWithMe
+        )
+
+        else -> list.forEach { item ->
+            SharedRow(
+                item,
+                onOpen = onOpenRecording,
+                onSave = { scope.launch { if (vm.saveShared(item.id)) reload++ } },
+                onRemove = { scope.launch { if (vm.removeShared(item.id)) reload++ } }
+            )
+        }
+    }
+}
+
 @Composable
 private fun RecordingRows(items: List<LibraryItem>, onOpen: (LibraryItem) -> Unit) {
     val text = v2Text
