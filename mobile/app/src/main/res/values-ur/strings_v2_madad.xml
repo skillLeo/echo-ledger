@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Madad (MM-17): the recording notice. The same Urdu as the computer's (desktop/src/i18n/ur.json). -->
+<!-- Madad (MM-17): the recording notice. The same Urdu as the computer's (desktop/src/v2/madad/noticeText.ts). -->
 <resources>
     <string name="md_notice_label">کال سے پہلے یہ بھیجیں</string>
     <string name="md_notice_language">ان کی زبان</string>

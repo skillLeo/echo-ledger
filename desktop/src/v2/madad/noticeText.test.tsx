@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { NEEDS_NATIVE_CHECK, NOTICE_LANGUAGES, RECORDING_NOTICE, noticeLanguage } from "./noticeText";
+import { NEEDS_NATIVE_CHECK, NOTICE_LANGUAGES, NOTICE_WORDS_UR, RECORDING_NOTICE, noticeLanguage } from "./noticeText";
 import { RecordingNotice } from "./RecordingNotice";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
@@ -81,12 +81,26 @@ describe("the recording notice", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy. Select the text and copy it.");
   });
 
-  it("speaks Urdu in an Urdu app, and every word it shows is in the catalogue", async () => {
-    const words = ["Send this before the call", "Their language", "Copy", "Copied. Paste it into your chat with them.", "Couldn't copy. Select the text and copy it."];
-    for (const w of words) expect((ur as Record<string, string>)[w], w).toBeTruthy();
+  it("speaks Urdu in an Urdu app: every word around the notice, before and after a copy", async () => {
     await act(async () => setLanguage("ur", { root: false }));
     const { container } = render(<RecordingNotice theirLanguage="en" />);
-    expect(stripIsolates(container.textContent ?? "")).toContain((ur as Record<string, string>)["Send this before the call"]);
+    const shown = () => stripIsolates(container.textContent ?? "");
+    const copy = (ur as Record<string, string>)["Copy"];
+    expect(copy).toBeTruthy();
+    expect(shown()).toContain(NOTICE_WORDS_UR["Send this before the call"]);
+    expect(screen.getByRole("group", { name: NOTICE_WORDS_UR["Send this before the call"] })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: NOTICE_WORDS_UR["Their language"] })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: copy }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(NOTICE_WORDS_UR["Copied. Paste it into your chat with them."]);
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: copy }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(NOTICE_WORDS_UR["Couldn't copy. Select the text and copy it."]);
+    // None of its own words is left in English in an Urdu app.
+    for (const word of Object.keys(NOTICE_WORDS_UR)) expect(shown()).not.toContain(word);
     // The notice itself is for the other person: English stays English in an Urdu app.
     expect(screen.getByText(EN)).toHaveAttribute("dir", "ltr");
   });

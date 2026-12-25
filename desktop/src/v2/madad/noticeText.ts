@@ -20,6 +20,20 @@ export const NEEDS_NATIVE_CHECK: readonly NoticeLanguage[] = ["ar", "ur"];
 /** Each language's own name, in its own script, for the choice. */
 export const NOTICE_LANGUAGE_NAMES: Readonly<Record<NoticeLanguage, string>> = { ar: "العربية", ur: "اردو", en: "English" };
 
+/** The words around the notice and their Urdu. They live here until Madad's own language file exists, which takes them
+ *  over; "Copy" is in the app's catalogue already. */
+export const NOTICE_WORDS_UR = {
+  "Send this before the call": "کال سے پہلے یہ بھیجیں",
+  "Their language": "ان کی زبان",
+  "Copied. Paste it into your chat with them.": "کاپی ہو گیا۔ اسے ان کے ساتھ اپنی چیٹ میں پیسٹ کریں۔",
+  "Couldn't copy. Select the text and copy it.": "کاپی نہیں ہو سکا۔ متن منتخب کر کے کاپی کریں۔",
+} as const;
+
+/** One of those words in the app's language. */
+export function noticeWord(word: keyof typeof NOTICE_WORDS_UR, app: string): string {
+  return app === "ur" ? NOTICE_WORDS_UR[word] : word;
+}
+
 /** The notice's language for the language the other person speaks (a code such as "ar-SA", or a name such as "urdu"):
  *  Arabic or Urdu when it is one of them, English for any other language and while it is not known. */
 export function noticeLanguage(their: string | null | undefined): NoticeLanguage {

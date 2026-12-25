@@ -107,7 +107,7 @@ class RecordingNoticeTest {
             assertNotEquals(context.getString(id), urdu.getString(id))
         }
         // The same Urdu as the computer's for the same English.
-        val computer = java.io.File("../../desktop/src/i18n/ur.json").readText()
+        val computer = java.io.File("../../desktop/src/v2/madad/noticeText.ts").readText()
         for (id in listOf(R.string.md_notice_label, R.string.md_notice_language, R.string.md_notice_copied, R.string.md_notice_copy_failed)) {
             assert(computer.contains("\"${context.getString(id)}\": \"${urdu.getString(id)}\"")) { context.getString(id) }
         }
