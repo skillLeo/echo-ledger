@@ -27,10 +27,13 @@ final class CheckMarks
 
     private const PDI = "\u{2069}";
 
-    /** The mark's own letters, also behind a line set in an Urdu or Arabic face, and the original's by language. */
-    public const FACE = 'system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Nastaliq Urdu",sans-serif';
+    /**
+     * The mark's own letters, also behind a line set in an Urdu or Arabic face, and the original's by language. In Urdu the
+     * face a page sends, then the computer's own: an exported file sends none.
+     */
+    public const FACE = 'system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","EL Nastaliq","Noto Nastaliq Urdu",sans-serif';
 
-    private const FACES = ['ur' => '"Noto Nastaliq Urdu","Noto Naskh Arabic",serif', 'ar' => '"Noto Naskh Arabic","Geeza Pro","Segoe UI",Tahoma,serif'];
+    private const FACES = ['ur' => '"EL Nastaliq","Noto Nastaliq Urdu","Noto Naskh Arabic",serif', 'ar' => '"Noto Naskh Arabic","Geeza Pro","Segoe UI",Tahoma,serif'];
 
     /** Two private-use characters that stand at a place in a line while it is rewritten (placed). */
     private const OPEN = "\u{E000}";

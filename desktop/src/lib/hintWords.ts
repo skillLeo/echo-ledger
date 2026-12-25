@@ -1,10 +1,22 @@
 import { t } from "../i18n/locale.ts";
 
 /*
- * No number is ever suggested to a speech engine: the server takes every word with a digit out of a name before an engine
- * gets it (KeytermPolicy::forEngines). Where a name is typed, a quiet line says what is listened for. The name is saved as
- * it was typed. The web (HintLine.php) and the phone (HintWords.kt) say the same.
+ * While `gt_numbers` is on, no number is suggested to a speech engine: the server takes every word with a digit out of a
+ * name before an engine gets it (KeytermPolicy::toSend). Where a name is typed, a quiet line says what is listened for. The
+ * name is saved as it was typed. The web (HintLine.php) and the phone (HintWords.kt) say the same. While it is off the
+ * engines get the names as they are, and nothing is said.
  */
+let kept = false;
+
+/** `gt_numbers` from the window's flags, from now on (the window sets it before its page draws). */
+export function setNumbersKept(value: boolean): void {
+  kept = value;
+}
+
+/** The server keeps numbers from the speech engines. */
+export function numbersKept(): boolean {
+  return kept;
+}
 
 /** A digit of any script (½ and Ⅷ too), a percent sign or a currency sign. */
 const NUMBER = "\\p{N}%٪‰％﹪\\p{Sc}";
@@ -26,9 +38,9 @@ export function withoutNumbers(typed: string): string {
   return /\p{L}[\p{L}\p{M}'’]/u.test(left) ? left : "";
 }
 
-/** The quiet line under a name that carries a number; null for any other name. Information, never an error. */
+/** The quiet line under a name that carries a number; null for any other name, and while the engines get it. Information, never an error. */
 export function hintLine(typed: string): string | null {
-  if (!carriesNumber(typed)) return null;
+  if (!kept || !carriesNumber(typed)) return null;
   const name = withoutNumbers(typed);
   if (!name) return t("Numbers are never suggested to the engine. This is saved, but not used for listening.");
   // Too long for every engine: it is not listened for either, but not because of its number.

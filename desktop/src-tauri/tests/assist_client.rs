@@ -124,7 +124,7 @@ fn refresher(url: &str) -> (Refresh, Arc<Mutex<u32>>) {
 }
 
 fn quick() -> Policy {
-    Policy { backoff: vec![Duration::from_millis(20), Duration::from_millis(40)], give_up_after: Duration::from_secs(5), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5) }
+    Policy { backoff: vec![Duration::from_millis(20), Duration::from_millis(40)], give_up_after: Duration::from_secs(5), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5), good_after: Duration::ZERO }
 }
 
 #[derive(Clone, Default)]
@@ -569,7 +569,7 @@ async fn a_new_token_rejected_three_times_is_fetched_again_after_growing_waits()
     .await;
     let (refresh, calls) = refresher(&relay.url);
     let events = Events::default();
-    let policy = Policy { backoff: vec![Duration::from_millis(100), Duration::from_millis(300)], give_up_after: Duration::from_millis(900), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5) };
+    let policy = Policy { backoff: vec![Duration::from_millis(100), Duration::from_millis(300)], give_up_after: Duration::from_millis(900), refresh_early: Duration::from_secs(120), refresh_retry: Duration::from_millis(50), connect_within: Duration::from_secs(5), good_after: Duration::ZERO };
     // Due for a refresh at once: the token expires inside the 2 minutes.
     let _session = client::spawn(grant(&relay.url, "t1", chrono::Duration::seconds(60)), refresh, policy, events.sink());
     events.wait_for("the end", |e| matches!(e, AssistEvent::Ended(_))).await;
@@ -602,6 +602,44 @@ async fn a_token_refused_again_and_again_waits_like_any_reconnect() {
     let tries = relay.connections().len();
     assert!((3..=12).contains(&tries), "{tries} connections");
     assert!(*calls.lock().unwrap() as usize <= tries);
+}
+
+#[tokio::test]
+async fn a_relay_that_says_ready_and_closes_at_once_is_asked_less_and_less_often() {
+    const LONG: Duration = Duration::from_secs(60);
+    // The close code, how long a good connection lasts, how many pauses are short, and the tries that follow: 0 is at once,
+    // then the first pause, … The pause of the third try is longer than the test: a session that gets there waits in it.
+    for (code, good_after, short, expected) in [
+        (4401, LONG, 1, [0, 1, 2]),
+        (1012, LONG, 2, [1, 2, 3]),
+        // A connection that was a good one starts them again.
+        (4401, Duration::ZERO, 1, [0, 0, 0]),
+        (1012, Duration::ZERO, 1, [1, 1, 1]),
+    ] {
+        let relay = Relay::start(never, move |index, mut ws: Ws| async move {
+            let _ = ws.send(ready(index > 0)).await;
+            close_with(&mut ws, code).await;
+        })
+        .await;
+        let (refresh, calls) = refresher(&relay.url);
+        let events = Events::default();
+        let backoff = [vec![Duration::from_millis(10); short], vec![LONG]].concat();
+        let policy = Policy { backoff, good_after, ..quick() };
+        let session = client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, policy, events.sink());
+        let tries = || -> Vec<u32> { events.all().iter().filter_map(|e| if let AssistEvent::Reconnecting { attempt, .. } = e { Some(*attempt) } else { None }).take(3).collect() };
+        for _ in 0..500 {
+            if tries().len() == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(tries(), expected, "close {code}, good after {good_after:?}");
+        if (code, good_after) == (4401, LONG) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(*calls.lock().unwrap(), 3, "one new token for each close, and no more while it waits");
+        }
+        session.stop();
+    }
 }
 
 #[tokio::test]

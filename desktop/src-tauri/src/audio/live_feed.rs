@@ -97,7 +97,10 @@ impl LiveFeed {
     }
 
     /// The recorder wrote `sound` at frame `start` of this side. Sound is never cut: one that comes later than
-    /// [`BEHIND`] goes behind the silence already given, and the next quiet moment is shorter by as much.
+    /// [`BEHIND`] goes behind the silence already given. The next moment in which this side sends nothing is shorter by
+    /// as much; until then its words stand that much later. A packet of quiet sound is sound here too. One that came
+    /// without a time (Windows, now and then) after such a moment is late in the same way: the file has it at the end of
+    /// what this side had written, the captions behind the silence, which is about when it was said.
     pub fn sound(&mut self, channel: Channel, start: u64, sound: &[f32]) {
         let side = channel.index();
         let missing = self.streams[side].as_ref().map_or(0, |s| start.saturating_sub(s.given));

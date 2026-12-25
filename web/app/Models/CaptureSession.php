@@ -22,6 +22,7 @@ use App\Services\ProviderCopyEraser;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Titles\GenericTitles;
+use App\Services\Usage\UsageLedger;
 use Database\Factories\CaptureSessionFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -446,6 +447,7 @@ class CaptureSession extends Model
     /** End of the undo bin: the audio, text and screens go for good; the tombstone stays for syncing. */
     public function purgeMedia(): void
     {
+        $this->countRunning();
         $recordings = $this->recordings()->get();
         // The voice note of a received message it was made from, which knows its recording only until that goes.
         $parts = $this->origin === self::ORIGIN_REQUESTED ? RequestUpload::query()->whereIn('recording_id', $recordings->modelKeys())->get() : [];
@@ -486,12 +488,24 @@ class CaptureSession extends Model
      */
     public function eraseMedia(): void
     {
+        $this->countRunning();
         app(ProviderCopyEraser::class)->eraseFor($this);
         $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
         $this->engineRuns()->delete();
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
+    }
+
+    /**
+     * What an engine still works on when the recording goes for good is charged all the same, and its answer finds no
+     * transcript any more: its cost is counted while the files that say how long it is are still there. Counting never
+     * stops an erasure.
+     */
+    private function countRunning(): void
+    {
+        $this->allTranscripts()->where('status', TranscriptStatus::Submitted->value)->get()
+            ->each(fn (Transcript $run) => rescue(fn () => app(UsageLedger::class)->recordStopped($run)));
     }
 
     protected static function booted(): void
