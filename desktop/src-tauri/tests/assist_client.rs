@@ -607,13 +607,14 @@ async fn a_token_refused_again_and_again_waits_like_any_reconnect() {
 #[tokio::test]
 async fn a_relay_that_says_ready_and_closes_at_once_is_asked_less_and_less_often() {
     const LONG: Duration = Duration::from_secs(60);
-    // The close code, how long a good connection lasts, and the tries that follow: 0 is at once, then the first pause, …
-    for (code, good_after, expected) in [
-        (4401, LONG, [0, 1, 2]),
-        (1012, LONG, [1, 2, 3]),
+    // The close code, how long a good connection lasts, how many pauses are short, and the tries that follow: 0 is at once,
+    // then the first pause, … The pause of the third try is longer than the test: a session that gets there waits in it.
+    for (code, good_after, short, expected) in [
+        (4401, LONG, 1, [0, 1, 2]),
+        (1012, LONG, 2, [1, 2, 3]),
         // A connection that was a good one starts them again.
-        (4401, Duration::ZERO, [0, 0, 0]),
-        (1012, Duration::ZERO, [1, 1, 1]),
+        (4401, Duration::ZERO, 1, [0, 0, 0]),
+        (1012, Duration::ZERO, 1, [1, 1, 1]),
     ] {
         let relay = Relay::start(never, move |index, mut ws: Ws| async move {
             let _ = ws.send(ready(index > 0)).await;
@@ -622,8 +623,8 @@ async fn a_relay_that_says_ready_and_closes_at_once_is_asked_less_and_less_often
         .await;
         let (refresh, calls) = refresher(&relay.url);
         let events = Events::default();
-        // The third pause is longer than the test: a session that gets there waits in it.
-        let policy = Policy { backoff: vec![Duration::from_millis(10), Duration::from_millis(20), LONG], good_after, ..quick() };
+        let backoff = [vec![Duration::from_millis(10); short], vec![LONG]].concat();
+        let policy = Policy { backoff, good_after, ..quick() };
         let session = client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, policy, events.sink());
         let tries = || -> Vec<u32> { events.all().iter().filter_map(|e| if let AssistEvent::Reconnecting { attempt, .. } = e { Some(*attempt) } else { None }).take(3).collect() };
         for _ in 0..500 {
