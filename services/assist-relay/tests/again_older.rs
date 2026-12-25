@@ -6,6 +6,7 @@ mod stage;
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use madad_record::input::Input;
@@ -13,7 +14,7 @@ use madad_record::output::{Job, Out};
 use madad_sound::frame::{write, write_piece};
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 
 use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_with, says, voice};
@@ -141,6 +142,22 @@ impl App {
     async fn binary(&mut self, bytes: Vec<u8>) {
         let sent = self.socket.send(Message::Binary(bytes.into())).await;
         sent.expect("sent");
+    }
+
+    /// What the relay says of facts in this time, without giving it to the app's record.
+    async fn news(&mut self, ms: u64) -> Vec<Value> {
+        let until = Instant::now() + Duration::from_millis(ms);
+        let mut news = Vec::new();
+        while let Ok(Some(Ok(message))) = timeout_at(until, self.socket.next()).await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if message["type"] == "result" {
+                news.push(message["data"].clone());
+            }
+        }
+        news
     }
 
     async fn hands_over(&mut self, sound: Sound) {
@@ -547,8 +564,8 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
     }
 }
 
-/// The app's record gives a job six seconds. The relay does not count on that: ten seconds after the first message everything
-/// is gone, and whoever sends slowly leaves less time to listen.
+/// The app's record gives a job six seconds and then says stop. The relay does not count on that: ten seconds after the
+/// first message everything is gone, and whoever sends slowly leaves less time to listen.
 #[tokio::test(start_paused = true)]
 async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
     let relay = relay();
@@ -558,24 +575,21 @@ async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
     let sound = line.sound();
     app.announces(&line, sound).await;
     let held = relay.calls.held_bytes();
+    // From here on the app's record is not asked, so nobody says stop.
     app.frame(sound.side, sound.start_ms).await;
-    app.stands_still(9_000).await;
+    assert_eq!(app.news(9_600).await, Vec::<Value>::new());
     for n in 1..sound.frames {
         app.frame(sound.side, sound.start_ms + n * 100).await;
     }
-    app.stands_still(900).await;
-    assert_eq!(app.no_clip, Vec::<String>::new());
+    let before = app.news(300).await;
     assert!(!relay.stage.who().is_empty(), "it is being heard");
-    app.stands_still(200).await;
-    assert_eq!(app.no_clip, ["no_ear"], "the sound was there");
-    assert_eq!(app.state_of(&line).await["state"], "not_checked");
+    assert!(before.iter().all(|news| news["no_clip"].is_null()));
+    let last = app.news(200).await;
+    assert_eq!(last.len(), 1, "{last:?}");
+    assert_eq!(last[0]["no_clip"], "no_ear", "the sound was there");
+    assert_eq!(last[0]["fact"]["state"], "ask", "the question to our user");
     assert!(relay.calls.held_bytes() <= held);
-    app.pass(5_000).await;
-    assert_eq!(
-        app.state_of(&line).await["state"],
-        "not_checked",
-        "nothing more comes"
-    );
+    assert_eq!(app.news(5_000).await, Vec::<Value>::new());
 }
 
 // ---- Limits ----
