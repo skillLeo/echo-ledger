@@ -35,7 +35,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
-    'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/Saver.php',
+    'app/Services/Madad/Reading/CallReader.php', 'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php',
+    'app/Services/Madad/Reading/ReadForFacts.php', 'app/Services/Madad/Reading/Saver.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
 ];
