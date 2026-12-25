@@ -8,8 +8,8 @@ use App\Stt\KeytermPolicy;
 
 /*
  * A word hint pulls the engine toward hearing exactly that word, so a number among the hints could decide which price,
- * share or date was "heard". No hint with a word that is a number, in any script, goes to an engine; a name with a digit
- * inside still does. All numbers are invented.
+ * share or date was "heard". No digit of any script, percent sign or currency sign goes to an engine: the word that has
+ * one is taken out, and the rest goes when there is a name in it. All numbers are invented.
  */
 
 /** $latin written with Arabic-Indic digits (٠-٩), or with the Extended ones Urdu and Persian use (۰-۹). */
@@ -24,7 +24,7 @@ dataset('digit scripts', [
     'Extended Arabic-Indic digits' => [0x06F0],
 ]);
 
-it('leaves out a hint in which a word is a number', function (string $term, int $zero) {
+it('sends nothing of a hint that is only a number', function (string $term, int $zero) {
     expect(KeytermPolicy::forEngines(['Farah Khan', hintDigits($term, $zero)]))->toBe(['Farah Khan']);
 })->with([
     'a number' => ['5000'],
@@ -62,28 +62,83 @@ it('leaves out a hint in which a word is a number', function (string $term, int 
     'an ordinal' => ['3rd'],
     'an ordinal in Urdu' => ['5واں'],
     'a word and a year' => ['Q3 2027'],
-    'a name and a number' => ['Tower 12'],
-    'an Urdu word and a number' => ['فلیٹ 12'],
-    'a word and a number joined by a sign' => ['Price:5000'],
-    'a number and a word joined by a sign' => ['5000/month'],
-    'a number in brackets' => ['Phase (2)'],
+    'a number and a unit joined by a sign' => ['5000/month'],
+    'a percent glued to a word' => ['VAT15%'],
+    'a word glued to a percent' => ['15%off'],
+    'a percent glued to an Arabic word' => ['خصم15٪'],
+    'a percent glued to an Urdu word' => ['رعایت15٪'],
+    'a percent in letters' => ['15percent'],
+    'a percent in letters, apart' => ['15 pct'],
+    'a percent in Urdu letters' => ['15فیصد'],
+    'a percent in Arabic letters' => ['15 بالمئة'],
+    'a currency sign with its country' => ['A$500'],
+    'a currency sign glued to a word' => ['Fee$500'],
+    'a currency sign apart' => ['€ 500'],
+    'the Arabic "the"' => ['ال5000'],
+    'the Arabic "the" and a currency' => ['ال5000 درهم'],
+    'the Arabic "with the"' => ['بال5000'],
+    'the Arabic "for the"' => ['لل5000'],
+    'a day with the Arabic "the"' => ['يوم الـ15'],
+    'months' => ['6months'],
+    'years, apart' => ['5 years'],
+    'months in Urdu' => ['3ماہ'],
+    'months in Arabic' => ['3أشهر'],
+    'years in Arabic, apart' => ['5 سنوات'],
+    'a date in Urdu' => ['15 تاریخ'],
+    'the Egyptian pound' => ['EGP50'],
+    'the Swiss franc' => ['CHF5000'],
+    'fils' => ['5000fils'],
+    'dirham in Arabic with its ending' => ['5000درهما'],
+    'a quarter' => ['Q3'],
+    'a money year' => ['FY2027'],
+    'a year and its quarter' => ['2027Q1'],
+    'twice' => ['2x'],
+    'an ordinal glued to its month' => ['15thJan'],
+    'a million' => ['5 million'],
+    'a number word beside digits' => ['5 ہزار'],
+    'an account number' => ['AE070331234567890123456'],
+    'an order number' => ['Order2041'],
+    'a name whose one word has a digit' => ['10Pearls'],
+    'a short name with a digit' => ['G42'],
+    'one letter and a number' => ['F-16'],
+    'an Urdu name with a digit' => ['کےٹو2بیس'],
 ])->with('digit scripts');
 
-it('keeps a name with a digit inside', function (string $term, int $zero) {
-    $name = hintDigits($term, $zero);
-
-    expect(KeytermPolicy::forEngines([$name]))->toBe([$name]);
+it('sends the name without the number beside it', function (string $term, string $name, int $zero) {
+    expect(KeytermPolicy::forEngines([hintDigits($term, $zero)]))->toBe([$name]);
 })->with([
-    '10Pearls' => ['10Pearls'],
-    'i2c Inc' => ['i2c Inc'],
-    'Zong 4G' => ['Zong 4G'],
-    'a 5G router' => ['5G Router'],
-    'B2B' => ['B2B'],
-    'O2' => ['O2'],
-    'a model' => ['Model X200'],
-    'a hyphen and a digit' => ['F-16'],
-    'an Urdu name' => ['کےٹو2بیس'],
+    'a contact with a phone number' => ['Omar 0500000000', 'Omar'],
+    'a second contact' => ['Bilal Office 2', 'Bilal Office'],
+    'a number in brackets' => ['Khalid (2)', 'Khalid'],
+    'a place' => ['Studio 54', 'Studio'],
+    'a channel' => ['Channel 4', 'Channel'],
+    'a tower' => ['Tower 12', 'Tower'],
+    'an Urdu word' => ['فلیٹ 12', 'فلیٹ'],
+    'an Arabic word' => ['مبلغ ال5000', 'مبلغ'],
+    'a network' => ['Zong 4G', 'Zong'],
+    'a product' => ['5G Router', 'Router'],
+    'a car' => ['BMW 3 Series', 'BMW Series'],
+    'a company' => ['21st Century Fox', 'Century Fox'],
+    'a gym' => ['24/7 Fitness', 'Fitness'],
+    'an invoice' => ['INV-2041', 'INV'],
+    'a colon' => ['Price:5000', 'Price'],
+    'a number inside a hyphened name' => ['Al-Noor-5 Trading', 'Al-Noor Trading'],
+    'the signs of the name stay' => ['Khan & Sons 5', 'Khan & Sons'],
 ])->with('digit scripts');
+
+it('lets no digit out, whatever its script or form', function (string $term) {
+    foreach (KeytermPolicy::forEngines([$term, "Omar {$term}", "{$term} Omar", "Omar-{$term}"]) as $sent) {
+        expect($sent)->toBe('Omar');
+    }
+})->with([
+    'Hindi' => ['५०००'], 'Bengali' => ['৫০০০'], 'Thai' => ['๕๐๐๐'], 'full width' => ['５０００'], 'a half' => ['½'], 'squared' => ['m²'],
+    'a Roman number as one sign' => ['Ⅷ'], 'in a circle' => ['①'], 'a hidden joiner inside' => ["50\u{200C}00"], 'a hidden space inside' => ["50\u{200B}00"],
+    'a thin space inside' => ["5\u{202F}000"], 'the per mille sign beside digits' => ['5‰'], 'a full width percent' => ['％'],
+]);
+
+it('sends two hints that become the same only once', function () {
+    expect(KeytermPolicy::forEngines(['Tower 12', 'tower', 'Tower 5', 'Tower B']))->toBe(['Tower', 'Tower B']);
+});
 
 it('keeps names and terms written with letters, in every script', function (string $term) {
     expect(KeytermPolicy::forEngines([$term]))->toBe([$term]);
@@ -97,16 +152,19 @@ it('keeps names and terms written with letters, in every script', function (stri
     'a slash' => ['AC/DC'],
     'a currency code without an amount' => ['SAR'],
     'a currency word without an amount' => ['درهم'],
-    // Number words wait for the shared number reader, so they are still sent.
+    'a month that is a name' => ['May'],
+    'a number word that is a name' => ['One'],
+    'a language' => ['C++'],
+    // Number words without digits are not taken out yet.
     'a number in words' => ['five thousand'],
 ]);
 
 it('leaves the same hints out of what a provider gets, before its limits are counted', function () {
     $caps = new ProviderCapabilities(CompletionMode::AsyncWebhook, 'cloud', true, false, [], 2, 50, 6, 2, 50);
-    $terms = ['SAR 4,000', '10Pearls', '۱۵٪', 'Farah Khan'];
+    $terms = ['SAR 4,000', 'Tower 12', '۱۵٪', 'Tower 5', 'Farah Khan'];
 
-    expect(KeytermPolicy::forProvider($terms, $caps, true))->toBe(['10Pearls', 'Farah Khan'])
-        ->and(KeytermPolicy::forProvider($terms, $caps, false))->toBe(['10Pearls', 'Farah Khan']);
+    expect(KeytermPolicy::forProvider($terms, $caps, true))->toBe(['Tower', 'Farah Khan'])
+        ->and(KeytermPolicy::forProvider($terms, $caps, false))->toBe(['Tower', 'Farah Khan']);
 });
 
 it('still stores every word people wrote', function () {

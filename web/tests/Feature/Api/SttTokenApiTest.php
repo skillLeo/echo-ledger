@@ -278,7 +278,7 @@ describe('ElevenLabs', function () {
     it('applies the stricter realtime keyterm limits of this provider', function () {
         $terms = ['short term', 'this one is longer than twenty characters'];
         foreach (range(1, 80) as $i) {
-            $terms[] = "T{$i}";
+            $terms[] = 'T'.strtr((string) $i, '0123456789', 'abcdefghij');
         }
         $client = clientWithTerms($this, $terms);
 

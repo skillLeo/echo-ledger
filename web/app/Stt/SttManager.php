@@ -51,8 +51,8 @@ final class SttManager
 
     /**
      * The client's keyterms, then the global vocabulary (duplicates dropped). Each provider trims the list to what it
-     * accepts, so the client's terms are kept first. Without the terms that carry a number (KeytermPolicy::forEngines());
-     * how many were left out is logged, never which.
+     * accepts, so the client's terms are kept first. No number is among them (KeytermPolicy::forEngines()); how many terms
+     * had one is logged, never which.
      *
      * @return list<string>
      */
@@ -63,12 +63,12 @@ final class SttManager
             ...($client !== null ? self::learnedTerms($client) : []),
             ...app(SettingsRepository::class)->globalKeyterms(),
         ]);
-        $sent = KeytermPolicy::forEngines($terms);
-        if (count($sent) < count($terms)) {
-            Log::info('Word hints with a number left out', ['count' => count($terms) - count($sent)]);
+        $numbered = count(array_filter($terms, KeytermPolicy::carriesNumber(...)));
+        if ($numbered > 0) {
+            Log::info('Numbers taken out of word hints', ['count' => $numbered]);
         }
 
-        return $sent;
+        return KeytermPolicy::forEngines($terms);
     }
 
     /**
