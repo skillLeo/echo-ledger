@@ -19,6 +19,9 @@ final readonly class Offer
 
     private const DAYS = ['date', 'weekday', 'day', 'month', 'time'];
 
+    /** People who haggle stay within this many times the price. */
+    private const HAGGLED = 4;
+
     /** A shorter word tells too little about what an answer is for. */
     private const LETTERS = 3;
 
@@ -85,7 +88,7 @@ final readonly class Offer
      */
     public function again(string $text, string $lang): array
     {
-        $spans = [...Words::places($this->topicWords, $text, $lang), ...$this->said($text, $lang)];
+        $spans = [...Words::places($this->topicWords, $text, $lang), ...($this->value?->fact === null ? $this->touched($text, $lang) : $this->said($text, $lang))];
         foreach (KeyFacts::read($text, $lang) as $fact) {
             if ($fact->kind === 'per' && $this->value?->per !== null && $fact->value === $this->value->per) {
                 $spans[] = [$fact->start, $fact->end];
@@ -117,8 +120,13 @@ final readonly class Offer
             default => [$this->value->kind],
         };
 
-        return in_array($fact->kind, $kinds, true) && ! $this->isIt($fact) && ! $this->isSameDay($fact)
-            && ($fact->kind !== 'number' || ! self::isCount($line, $fact->end));
+        if (! in_array($fact->kind, $kinds, true) || $this->isIt($fact) || $this->isSameDay($fact)) {
+            return false;
+        }
+        // "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it.
+        $isNear = $this->isMoney() && is_numeric($fact->value) && is_numeric($this->value?->value) && $fact->value >= $this->value->value / self::HAGGLED && $fact->value <= $this->value->value * self::HAGGLED;
+
+        return $fact->kind !== 'number' || $isNear || ! self::isCount($line, $fact->end);
     }
 
     /** The value itself. */

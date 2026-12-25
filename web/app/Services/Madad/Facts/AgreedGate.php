@@ -104,7 +104,8 @@ final class AgreedGate
             return Refusal::Doubt;
         }
         $answer = new Answer($line->text, $line->lang(), $offer, [$yes->from, $yes->to]);
-        $isNamed = $answer->isNamed() || ($answer->isForTopic() && self::isLastPrice($lines, $at, $yesAt, $offer));
+        // One word of a condition says too little to look past other answers: "the papers are in the car".
+        $isNamed = ($answer->isNamed() && $offer->value?->fact !== null) || ($answer->isForTopic() && self::isLastPrice($lines, $at, $yesAt, $offer));
         $between = $isNamed ? self::isTooFar($lines, $at, $yesAt, $answer) : self::cameFirst($lines, $at, $yesAt, $offer);
         if ($between !== null) {
             return $between;
@@ -159,13 +160,23 @@ final class AgreedGate
     }
 
     /**
-     * A yes that says the value again is for it, also when it comes after some haggling. From far away it must close the deal
-     * by itself, and the side that offers may not have said the value again nearer to it.
+     * A yes that says the value again is for it, also when it comes after some haggling, unless the offer was taken back
+     * meanwhile. From far away it must close the deal by itself, and the side that offers may not have said the value again
+     * nearer to it.
      *
      * @param  list<Line>  $lines
      */
     private static function isTooFar(array $lines, int $at, int $yesAt, Answer $answer): ?Refusal
     {
+        for ($i = $at + 1; $i < $yesAt; $i++) {
+            $between = $lines[$i];
+            if (! $between->clear || $between->side === null) {
+                return Refusal::Unclear;
+            }
+            if ($between->side === $lines[$at]->side && (AfterYes::isReplaced($between, $answer->offer, $lines[$i - 1]) || AfterYes::isCalledOff($between->text, $between->lang(), $answer->offer))) {
+                return Refusal::Later;
+            }
+        }
         $isNear = $yesAt - $at <= self::NAMED_LINES && (int) $lines[$yesAt]->startMs - (int) $lines[$at]->endMs <= self::NAMED_MS;
         if ($isNear) {
             return null;

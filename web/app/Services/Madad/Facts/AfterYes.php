@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\KeyFacts\Token;
 
@@ -148,10 +149,25 @@ final class AfterYes
             return true;
         }
         $start = Nearby::start($line);
-        $isReplaced = Nearby::startsAt('take_back', $line, $start) || Nearby::startsAt('gives_way', $line, $start);
         $isMore = $isFirm && ($offer->value?->fact === null || Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()));
 
-        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || ($isReplaced && self::isOther($line->facts(), $offer, 'amount'));
+        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isReplaced($line, $offer);
+    }
+
+    /**
+     * "Sorry, ten thousand.", "for you 8,500": the side that offers puts another value in its place. In "no, on Monday we are
+     * full" the other day is the one they were asked for in the line [$before].
+     */
+    public static function isReplaced(Line $line, Offer $offer, ?Line $before = null): bool
+    {
+        $start = Nearby::start($line);
+        if (! Nearby::startsAt('take_back', $line, $start) && ! Nearby::startsAt('gives_way', $line, $start)) {
+            return false;
+        }
+        $asked = $before === null || $before->side === $line->side ? [] : $before->facts();
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => ! array_any($asked, static fn (Fact $other): bool => KeyFacts::same($fact, $other))));
+
+        return self::isOther($facts, $offer, 'amount') || array_any($facts, static fn (Fact $fact): bool => $offer->isRival($line, $fact));
     }
 
     /**

@@ -87,8 +87,13 @@ final class Answer
         if (Nearby::free('never_yes', $line) !== [] || in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
             return false;
         }
-        if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm)
+        if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm || ! $this->offer->isMoney())
             || Answers::isSpoiled($this->cut($to, $end), $this->lang, $this->offer, self::SPOILS, $isFirm) || Answers::isSpoiled($this->cut($start, $from), $this->lang, $this->offer, self::SPOILS_BEFORE, $isFirm)) {
+            return false;
+        }
+        // "I can pay seven thousand. Agreed.": the yes is for their own price then.
+        $before = $this->cut(0, $start);
+        if ($isNamed ? AfterYes::isCalledOff($before, $this->lang, $this->offer) : (Answers::isSpoiled($before, $this->lang, $this->offer, self::SPOILS_BEFORE) || Answers::isDenied($before, $this->lang, $this->offer))) {
             return false;
         }
         if ($isNamed) {
@@ -100,7 +105,8 @@ final class Answer
             return $this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to);
         }
         // Nobody hides behind a polite "okay" when it is about a day or a condition: there it is enough that it comes first.
-        if (! $this->offer->isMoney() && Text::tokens(mb_substr($this->text, 0, $from, 'UTF-8'), $this->lang) === []) {
+        // "Yes, hosting too" asks for more than was offered.
+        if (! $this->offer->isMoney() && $this->offer->value?->kind !== 'scope' && Text::tokens(mb_substr($this->text, 0, $from, 'UTF-8'), $this->lang) === []) {
             return $this->isWhole($to);
         }
 

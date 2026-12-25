@@ -44,7 +44,7 @@ function talkMiss(array $row): ?string
         default => $facts === $row['x'],
     };
 
-    return $isRight ? null : "row {$row['n']}: ".implode(' / ', $row['t'])." → {$outcome}, not {$row['x']}";
+    return $isRight ? null : "row {$row['n']}: ".implode(' / ', array_map(fn (string|array $line): string => is_array($line) ? $line[0] : $line, $row['t']))." → {$outcome}, not {$row['x']}";
 }
 
 it('hears what people mean', function (string $what) {
