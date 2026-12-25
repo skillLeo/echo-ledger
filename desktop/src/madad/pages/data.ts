@@ -30,11 +30,21 @@ export interface Sentence {
   meaning?: Said;
 }
 
+export interface Place {
+  id: string;
+  /** With its country, as it is read in the window's language: "Karachi, Pakistan". */
+  name: string;
+}
+/** Where the other side is. Known is only what our user said with a tap; a guess is a question. */
+export type Where = { state: "known"; /** "Karachi" */ place: string; tz: string } | { state: "ask"; guess?: Place };
+
 export interface BeforeData {
   me: { initial: string };
   checks: Check[];
   /** Nobody picked: null. */
   them: { name: string; initial: string } | null;
+  /** Left out: not known, and not to be asked (again). */
+  where?: Where;
   /** How much of the file is read. What is read already can be used. */
   file: { state: "reading" | "ready"; read: number; of: number };
   lastAgreed: Known | null;

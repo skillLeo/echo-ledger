@@ -45,14 +45,20 @@ const CARD: Record<"en" | "ar" | "ur", CardSide> = {
 };
 const HELLO = { ar: "مرحبًا جيمس. هذا ما اتفقنا عليه اليوم. افتح البطاقة واضغط «نعم، هذا صحيح».", ur: "ہیلو جیمز۔ یہ وہ باتیں ہیں جو آج طے ہوئیں۔ کارڈ کھول کر «ہاں، یہ درست ہے» دبا دیں۔" };
 
-/** `state`: everything there · the file half read · nobody picked · a microphone without sound. */
-export function before(lang: WindowLang, state: "ready" | "reading" | "nobody" | "no-sound"): BeforeData {
+const PLACES: Record<WindowLang, [known: string, guess: string, ...found: string[]]> = {
+  en: ["London", "London, United Kingdom", "Dubai, United Arab Emirates", "Karachi, Pakistan"], ar: ["لندن", "لندن، المملكة المتحدة", "دبي، الإمارات", "كراتشي، باكستان"], ur: ["لندن", "لندن، برطانیہ", "دبئی، متحدہ عرب امارات", "کراچی، پاکستان"],
+};
+export const places = (lang: WindowLang) => PLACES[lang].slice(1).map((name, n) => ({ id: ["london", "dubai", "karachi"][n], name }));
+
+/** `state`: everything there · the file half read · nobody picked · a microphone without sound · asked where they are, with a guess and
+ *  without one. */
+export function before(lang: WindowLang, state: "ready" | "reading" | "nobody" | "no-sound" | "where" | "where-none"): BeforeData {
   const w = W[lang];
   const kinds = ["my_voice", "their_voice", "my_language", "their_language"] as const;
   const mine = lang === "ur" ? 2 : 1;
   const half = state === "reading";
   return {
-    me: { initial: w.me }, them: state === "nobody" ? null : { name: w.them, initial: w.initial }, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
+    me: { initial: w.me }, them: state === "nobody" ? null : { name: w.them, initial: w.initial }, where: state === "where" ? { state: "ask", guess: places(lang)[0] } : state === "where-none" ? { state: "ask" } : state === "ready" ? { state: "known", place: PLACES[lang][0], tz: "Europe/London" } : undefined, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
     checks: kinds.map((kind, n) => (n === 0 && state === "no-sound" ? { kind, value: w.checks[n], state: "wrong", help: w.noSound } : { kind, value: w.checks[n], state: "ok" })),
     lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [{ id: "o1", text: w.open[0], from: w.open[1] }],
     sentences: half ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] } })),

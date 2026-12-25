@@ -1103,6 +1103,60 @@
       "ur": "شخص یا پروجیکٹ چنیں",
       "note": "New text, not in the design"
     },
+    "before.there": {
+      "en": "{place}, {time} there",
+      "ar": "{place}، الساعة هناك {time}",
+      "ur": "{place}، وہاں {time}",
+      "note": "New text, not in the design"
+    },
+    "before.whereIs": {
+      "en": "Is {name} in {place}?",
+      "ar": "هل {name} في {place}؟",
+      "ur": "کیا {name} {place} میں ہیں؟",
+      "note": "New text, not in the design"
+    },
+    "before.whereAny": {
+      "en": "Where is {name}?",
+      "ar": "أين {name} الآن؟",
+      "ur": "{name} کہاں ہیں؟",
+      "note": "New text, not in the design"
+    },
+    "before.whereWhy": {
+      "en": "Then days off and times are right for both of you.",
+      "ar": "حتى تكون أيام العطل والأوقات صحيحة للطرفين.",
+      "ur": "تاکہ چھٹیاں اور وقت دونوں کے لیے درست ہوں۔",
+      "note": "New text, not in the design"
+    },
+    "before.whereYes": {
+      "en": "Yes",
+      "ar": "نعم",
+      "ur": "ہاں",
+      "note": "New text, not in the design"
+    },
+    "before.whereOther": {
+      "en": "Another place",
+      "ar": "مكان آخر",
+      "ur": "کوئی اور جگہ",
+      "note": "New text, not in the design"
+    },
+    "before.whereSkip": {
+      "en": "Skip",
+      "ar": "تخطي",
+      "ur": "رہنے دیں",
+      "note": "New text, not in the design"
+    },
+    "before.whereFind": {
+      "en": "Search for a city",
+      "ar": "ابحث عن مدينة",
+      "ur": "شہر تلاش کریں",
+      "note": "New text, not in the design"
+    },
+    "before.whereNone": {
+      "en": "No city found for “{name}”. Try a bigger one nearby.",
+      "ar": "لا توجد مدينة باسم «{name}». جرّب مدينة أكبر قريبة.",
+      "ur": "”{name}“ نام کا شہر نہیں ملا۔ قریب کا بڑا شہر آزمائیں۔",
+      "note": "New text, not in the design"
+    },
     "before.stop": {
       "en": "Stop",
       "ar": "إيقاف",
