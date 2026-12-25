@@ -9,6 +9,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsagePeriod;
+use App\Stt\SonioxFallback;
 
 /**
  * Live Translate's own monthly budget in each workspace (plan B1): what this month's Game and Watch translate cost so
