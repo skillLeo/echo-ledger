@@ -267,7 +267,8 @@ final class ProjectFacts
     /**
      * The person taps "Fix" and types what is right. That is a new fact by their own hand, about the same thing and of the
      * same moment, and it stands at once: a deal in place of a deal or of a yes that waited, and still an offer in place of
-     * an offer. The old one stays readable with the value it had.
+     * an offer. The old one stays readable with the value it had. It goes with the call or the paper the old one is from:
+     * a call that was in the wrong file leaves nothing behind.
      *
      * @param  string  $text  what the person typed
      * @param  array<string, mixed>|null  $value  what the number reader found in it
@@ -294,7 +295,7 @@ final class ProjectFacts
             $this->settle($new);
 
             return $new->id;
-        });
+        }, $this->sourceOf($factId));
     }
 
     /**
@@ -327,10 +328,7 @@ final class ProjectFacts
      */
     public function choose(string $topicId, string $factId): ?string
     {
-        // A fact is of the same recording or paper for ever, so what is locked above the project can be read before.
-        $from = $this->rows(ClientFact::class)->whereKey($factId)->first(['capture_session_id', 'client_file_id'])?->only(['capture_session_id', 'client_file_id']) ?? [];
-
-        return $this->saving(function () use ($topicId, $factId, $from): ?string {
+        return $this->saving(function () use ($topicId, $factId): ?string {
             if ($this->one(ClientFact::class, $factId, lock: true)->topic_id !== $this->one(ClientTopic::class, $topicId, lock: true)->id) {
                 throw new LogicException('This fact is about another topic.');
             }
@@ -349,7 +347,7 @@ final class ProjectFacts
                 $picked->update([...$right, ...($picked->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
                 $stands = $picked;
             } else {
-                $stands = $this->ownEntry($picked, 'agreed', [...$picked->only(['quote', 'value', 'language', 'reader']), ...$from]);
+                $stands = $this->ownEntry($picked, 'agreed', $picked->only(['quote', 'value', 'language', 'reader']));
                 $picked->update([...$right, 'replaced_at' => now(), 'replaced_by' => $stands->id]);
             }
             $this->answered($stands);
@@ -361,7 +359,7 @@ final class ProjectFacts
             }
 
             return $stands->id;
-        }, $from);
+        }, $this->sourceOf($factId));
     }
 
     /** The person answers "Later" when they are asked which of two values is right: `asked_at` says when. */
@@ -393,14 +391,24 @@ final class ProjectFacts
     }
 
     /**
-     * What the person says themselves, about the same thing as [$of] and of the same moment.
+     * What the person says themselves, about the same thing as [$of], of the same moment and from the same call or paper.
      *
-     * @param  array<string, mixed>  $words  quote, value, language and reader, and the call or the paper they were picked from
+     * @param  array<string, mixed>  $words  quote, value, language and reader
      */
     private function ownEntry(ClientFact $of, string $status, array $words): ClientFact
     {
-        return ClientFact::query()->create([...$words, ...$of->only(['topic_id', 'kind', 'said_by', 'happened_at']), ...$this->keys(), 'status' => $status,
+        return ClientFact::query()->create([...$words, ...$of->only(['topic_id', 'kind', 'said_by', 'happened_at', 'capture_session_id', 'client_file_id']), ...$this->keys(), 'status' => $status,
             'closed_by' => $status === 'agreed' ? 'user' : null, 'source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now()]);
+    }
+
+    /**
+     * The call or paper of a fact, to be locked above the project: it is of the same one for ever, so it can be read before.
+     *
+     * @return array<string, string|null>
+     */
+    private function sourceOf(string $factId): array
+    {
+        return $this->rows(ClientFact::class)->whereKey($factId)->first(['capture_session_id', 'client_file_id'])?->only(['capture_session_id', 'client_file_id']) ?? [];
     }
 
     /** The person says what is right about what somebody said yes to: from now on nothing they knew changes it by itself. */
@@ -421,11 +429,10 @@ final class ProjectFacts
      */
     private function keepTheirWord(ClientFact $new): ?ClientFact
     {
-        $away = static fn (ClientFact $old): float => abs($old->happened_at?->diffInSeconds($new->happened_at) ?? 0);
         $was = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
             ->where(fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at'))->orderByDesc('id')->lockForUpdate()->get()
             ->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new))->sortBy([
-                fn (ClientFact $a, ClientFact $b): int => $away($a) <=> $away($b),
+                fn (ClientFact $a, ClientFact $b): int => self::apart($a, $new) <=> self::apart($b, $new),
                 fn (ClientFact $a, ClientFact $b): int => ($a->verdict === null) <=> ($b->verdict === null),
             ])->first();
         $new->fill(match ($was?->verdict) {
@@ -471,12 +478,21 @@ final class ProjectFacts
 
     /**
      * The same statement in other words of the same call: the same value, and a yes to it or none. Without a value or a
-     * topic only the same words are the same.
+     * topic only the same words are the same. Another line of the very same words is another statement.
      */
     private function saysTheSame(ClientFact $old, ClientFact $new): bool
     {
+        if ($new->transcript_id !== null && $new->transcript_id === $old->transcript_id && self::apart($old, $new) > self::SAME_MOMENT_SECONDS) {
+            return false;
+        }
+
         return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
             && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
+    }
+
+    private static function apart(ClientFact $one, ClientFact $other): float
+    {
+        return abs($one->happened_at?->diffInSeconds($other->happened_at) ?? 0);
     }
 
     /**
