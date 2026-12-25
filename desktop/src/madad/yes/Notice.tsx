@@ -33,7 +33,7 @@ export function Notice({ lang, kind, theirLanguage }: NoticeProps) {
   };
   return (
     <div className="mdy-notice" role="group" aria-labelledby={title}>
-      <h3 id={title}>{word("yes.send", lang)}</h3>
+      <h4 id={title}>{word("yes.send", lang)}</h4>
       <p className="mdy-say" {...langProps(their)}>{text}</p>
       {their !== lang && <p className="mdy-meaning" {...langProps(lang)}>{noticeFor(kind, lang)}</p>}
       <div className="mdy-acts">

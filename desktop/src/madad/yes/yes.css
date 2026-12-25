@@ -1,20 +1,21 @@
-/* The step before a call and its sign during the call. Every colour and size is a token (yes.test.tsx reads this file). */
+/* The step before a call and its sign during the call. Every colour and size is a token (yes.test.tsx reads this file).
+   The step takes the width it is given: its two parts stand beside each other where both fit, else under each other. */
 
-.mdy-page { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
-.mdy { display: flex; flex: none; flex-direction: column; gap: var(--el-space-12); margin: var(--el-space-12) var(--el-space-24) 0; padding: var(--el-space-12) var(--el-space-20) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-accent-default) 50%, transparent); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+.mdy { display: flex; flex: none; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-accent-default) 50%, transparent); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdy[data-refused] { border-color: var(--el-role-border-strong); }
-:where(.mdy, .mdy-about) :where(h2, h3, p) { margin: 0; padding: 0; font: inherit; }
-:is(.mdy, .mdy-about) :is(h2, h3) { font-family: inherit; font-weight: 600; }
+:where(.mdy, .mdy-about) :where(h3, h4, p) { margin: 0; padding: 0; font: inherit; }
+:is(.mdy, .mdy-about) :is(h3, h4) { font-family: inherit; font-weight: 600; }
 .mdy-quiet, .mdy-meaning { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 
 .mdy-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-8); }
-.mdy-head > .mdf-icon { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); color: var(--el-role-text-secondary); }
-.mdy-head > h2 { font-size: var(--el-desktop-text-panel-title-size); line-height: var(--el-desktop-text-panel-title-line); }
-.mdy-head > h2:focus { outline: none; }
-.mdy-parts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--el-space-12) var(--el-space-24); }
-.mdy h3 { color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); }
+.mdy-head > .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); }
+.mdy-head > h3:focus { outline: none; }
+.mdy-parts { display: flex; flex-wrap: wrap; gap: var(--el-space-12) var(--el-space-16); }
 
+/* What is sent: it looks like the message it will be. */
 .mdy-notice, .mdy-ask, .mdy-question { display: flex; flex-direction: column; gap: var(--el-space-8); min-inline-size: 0; }
+.mdy-notice { flex: 3 1 calc(var(--el-space-64) * 4); padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-canvas); }
+.mdy-notice > h4 { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
 .mdy-say { font-weight: 600; overflow-wrap: anywhere; user-select: text; }
 /* Their own direction, but on the side where the window's reading starts. */
 [dir="ltr"] :is(.mdy-say, .mdy-meaning) { text-align: left; }
@@ -22,12 +23,12 @@
 :is(.mdy-say, .mdy-meaning)[data-face="ur"] { line-height: var(--el-call-caption-urdu-line); }
 .mdy-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .mdy-notice > .mdy-acts { margin-block-start: auto; }
-.mdy-languages { display: flex; flex: none; padding: var(--el-space-2); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
-.mdy-languages > button { min-block-size: calc(var(--mdf-press) - var(--el-space-4)); padding-inline: var(--el-space-12); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+.mdy-languages { display: flex; flex: none; border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
+.mdy-languages > button { min-block-size: calc(var(--mdf-press) - var(--el-space-2)); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
 .mdy-languages > button:hover { background: var(--el-role-state-hover); }
 .mdy-languages > button[aria-pressed="true"] { background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font-weight: 600; }
 
-.mdy-ask { gap: var(--el-space-12); padding-inline-start: var(--el-space-24); border-inline-start: var(--mdf-line); }
+.mdy-ask { flex: 2 1 calc(var(--el-space-64) * 3); gap: var(--el-space-12); padding-block: var(--el-space-12); }
 .mdy-question > .mdf-holder > .mdp-act { inline-size: 100%; }
 .mdy-others { margin-block-start: auto; }
 .mdy-others > .mdf-holder { flex: 1 1 auto; }
@@ -35,17 +36,10 @@
 
 /* During the call */
 .mdf-sign.mdy-sign { border-style: solid; border-color: var(--el-role-border-default); color: var(--el-role-text-secondary); }
-.mdf-about.mdy-about { gap: var(--el-space-12); inline-size: calc(var(--el-space-64) * 6); }
-.mdf-about.mdy-about span:not(.mdy-quiet) { color: inherit; }
-.mdy-about .mdy-notice { gap: var(--el-space-4) var(--el-space-8); }
+.mdf-about.mdy-about { gap: var(--el-space-12); inline-size: calc(var(--el-space-64) * 6); max-inline-size: calc(100vw - var(--el-space-32)); }
+/* The frame greys every plain word of its pop-ups; here they are the words of buttons. */
+.mdf-about.mdy-about :where(span) { color: inherit; }
+.mdy-about .mdy-quiet { color: var(--el-role-text-secondary); }
 .mdy-about .mdy-end { padding-block-start: var(--el-space-12); border-block-start: var(--mdf-line); }
 .mdy-danger .mdp-act { border-color: color-mix(in srgb, var(--el-role-danger-default) 50%, transparent); color: var(--el-role-danger-default); }
-
-/* Small windows: the notice above the question, and the step scrolls with the page. */
-.mdf:is([data-stacked], [data-side]) .mdy-page { overflow: hidden auto; }
-.mdf:is([data-stacked], [data-side]) .mdy-page > .mdp { flex: none; overflow: visible; }
-.mdf:is([data-stacked], [data-side]) .mdy { margin-inline: var(--el-space-16); padding-inline: var(--el-space-16); }
-.mdf:is([data-stacked], [data-side]) .mdy-parts { grid-template-columns: minmax(0, 1fr); }
-.mdf:is([data-stacked], [data-side]) .mdy-ask { padding: var(--el-space-12) 0 0; border-inline-start: 0; border-block-start: var(--mdf-line); }
 .mdf:is([data-stacked], [data-side]) .mdy-sign > span { display: none; }
-.mdf:is([data-stacked], [data-side]) .mdy-about { max-inline-size: calc(100vw - var(--el-space-32)); }

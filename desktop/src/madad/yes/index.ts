@@ -4,5 +4,5 @@ import "../pages/pages.css";
 import "./yes.css";
 
 export { TheirYes, type TheirYesProps } from "./TheirYes";
-export { WithYesStep, YesStep, type YesStepProps } from "./YesStep";
+export { YesStep, type YesStepProps } from "./YesStep";
 export { startWhy, type YesKind, type YesQuestion, type YesStepState } from "./said";

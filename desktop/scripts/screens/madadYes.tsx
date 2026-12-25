@@ -1,14 +1,16 @@
 // "Everybody said yes" in the call window (flag md_window), for its pictures.
 //   madadYes.html?show=ask|refused|two|read-only|live&lang=en|ar|ur&theme=dark|light&platform=macos|windows&their=en|ar|ur
-// Before a call the step stands above the page of picture 02; during a call its sign stands beside the privacy sign. A press
-// changes the step as the core would, so the keyboard walk of the picture script goes through all of it.
-import React, { useState } from "react";
+// Before a call the step stands in picture 02, above what the page says about the other person; during a call its sign stands
+// beside the privacy sign. A press changes the step as the core would, so the keyboard walk of the picture script goes
+// through all of it.
+import React, { useLayoutEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import { FrameView } from "../../src/madad/frame";
 import { Before, BeforeStrip } from "../../src/madad/pages";
 import type { WindowLang } from "../../src/madad/words";
-import { TheirYes, WithYesStep, YesStep, type YesStepState } from "../../src/madad/yes";
+import { TheirYes, YesStep, type YesStepState } from "../../src/madad/yes";
 import * as sample from "./madadPagesData";
 
 const params = new URLSearchParams(location.search);
@@ -30,6 +32,18 @@ const FIRST: YesStepState = {
 /** What was pressed, for the keyboard walk. */
 const pressed: string[] = ((window as unknown as { __pressed: string[] }).__pressed = []);
 
+/** The place the page gives the step: under the heading of the other person's side, over its whole width. */
+function InTheirSide({ children }: { children: ReactNode }) {
+  const [place, setPlace] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const own = document.createElement("div");
+    document.querySelector(".mdp-side:not(.mdp-side--me) > .mdp-head")?.after(own);
+    setPlace(own);
+    return () => own.remove();
+  }, []);
+  return place && createPortal(children, place);
+}
+
 function Board() {
   const [step, setStep] = useState(FIRST);
   const note = (what: string) => void pressed.push(what);
@@ -40,14 +54,15 @@ function Board() {
       signs={live ? <TheirYes lang={lang} kind="recording" pressed={new Date(2026, 11, 28, 16, 20)} theirLanguage={their} onNo={() => note("stop_and_delete")} /> : undefined}
       strip={live ? undefined : (as) => <BeforeStrip lang={lang} as={as} onPractice={() => {}} />}>
       {live ? <div data-testid="middle" /> : (
-        <WithYesStep step={(
-          <YesStep lang={lang} step={step} theirLanguage={their} onNotYet={() => note("not_yet")}
-            onYes={(q) => { note(`yes:${q}`); setStep({ ...step, answers: step.answers.map((a) => (a.question === q ? { ...a, yes: true } : a)) }); }}
-            onNo={() => { note("no"); setStep({ ...step, refused: true }); }}
-            onAskAgain={() => { note("again"); setStep({ ...step, refused: false, answers: step.answers.map((a) => ({ ...a, yes: false })) }); }} />
-        )}>
+        <>
           <Before lang={lang} assistant="Madad" data={sample.before(lang, "ready")} goal={sample.goal(lang)} onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} />
-        </WithYesStep>
+          <InTheirSide>
+            <YesStep lang={lang} step={step} theirLanguage={their} onNotYet={() => note("not_yet")}
+              onYes={(q) => { note(`yes:${q}`); setStep({ ...step, answers: step.answers.map((a) => (a.question === q ? { ...a, yes: true } : a)) }); }}
+              onNo={() => { note("no"); setStep({ ...step, refused: true }); }}
+              onAskAgain={() => { note("again"); setStep({ ...step, refused: false, answers: step.answers.map((a) => ({ ...a, yes: false })) }); }} />
+          </InTheirSide>
+        </>
       )}
     </FrameView>
   );
