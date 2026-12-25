@@ -124,7 +124,7 @@ describe("D3c's words, in English as before and in Urdu", () => {
     // Each name in its own isolate, the run right to left (an RLM first), so they read in order from the right.
     expect(nameList(["Zoom", "Teams", "Slack"])).toBe(`${iso(`\u200F${iso("Zoom")}، ${iso("Teams")}`)} اور ${iso("Slack")}`);
     expect(updateLine({ phase: "downloading", version: "2.1.0", progress: 45 } as never)).toBe(`EchoLedger ${iso("2.1.0")} ڈاؤن لوڈ ہو رہا ہے · ${iso(45)}%`);
-    // priceText stays the server's English (classic's upgrade sheet); Plan & usage says its own (planPrice).
+    // priceText stays the server's English; Plan & usage and the upgrade sheet say the app's own (monthlyPrice).
     expect(priceText(pro)).toBe("Rs 2,999 a month");
   });
 
@@ -143,7 +143,7 @@ describe("D3c's words, in English as before and in Urdu", () => {
     expect(mainShareValue(hide({ kind: "at", at_ms: at(14, 30, 3) }, "until Sat 29 14:30"), NOW)).toBe(`${iso("29 نومبر")} کو ${iso(time(14, 30, 3))} تک چھپا ہوا`);
   });
 
-  it("classic's lists stay English in an Urdu window: Help's keys and the upgrade sheet's plans; Settings' own are Urdu", async () => {
+  it("classic's list of Help's keys stays English in an Urdu window; Settings' own keys and the upgrade sheet's plans are Urdu", async () => {
     await urdu();
     const help = windowKeys("windows", true).map(([, what]) => what);
     expect(help).toContain("Hide or show the panel");
@@ -153,7 +153,9 @@ describe("D3c's words, in English as before and in Urdu", () => {
     respond("upgrade_request_latest", null);
     render(<UpgradeSheet />);
     act(() => openUpgradeSheet(null, {}));
-    expect(screen.getByRole("radio", { name: /^Pro, Rs 2,999 a month/ })).toBeInTheDocument();
+    const price = iso(`${iso("Rs 2,999")} ماہانہ`);
+    expect(screen.getByRole("radio", { name: `${iso("Pro")}، ${price}، منتخب` })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: `${iso("Business")}، ${iso(`${iso("Rs 12,499")} ماہانہ`)}` })).toBeInTheDocument();
     act(() => closeUpgradeSheet());
   });
 });

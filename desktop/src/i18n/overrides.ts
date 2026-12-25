@@ -3,6 +3,9 @@
 // control, a term decided before the web has it). i18n.test.tsx lets exactly these differ from the web's, and fails
 // once one no longer does (drop it then); scripts/i18nExtract.mjs --seed=web keeps them. The UX terms (Trash ردی,
 // Organise منظم کریں, layout انداز) are the web's since fix/W-urdu-terms.
+const PHONE_UPGRADE =
+  "The upgrade sheet's words are the phone's on both apps (mobile's values-ur/strings_v2_upgrade.xml, the same English), where the web's page words it otherwise.";
+
 export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
   "You'll be signed out on every phone, computer and browser, including this one.":
     "This computer, not this browser: in the app \"this one\" is the computer it runs on (اس کمپیوٹر سے بھی), where the web's line says this browser (اس براؤزر سے بھی).",
@@ -32,4 +35,20 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
   "Try:":
     "A tip to try here (a practice answer's feedback: یہ آزمائیں), where the web's Try: is a phrasing to say (the report's better answer: یوں کہیں).",
+  "You'll see our payment details on the next screen.": PHONE_UPGRADE,
+  "Apply": PHONE_UPGRADE,
+  "Pay for :plan": PHONE_UPGRADE,
+  "Paid? Add a screenshot of the receipt so we can check it.": PHONE_UPGRADE,
+  "I'll pay later": PHONE_UPGRADE,
+  "Send exactly this amount. A different amount can slow down your upgrade.": PHONE_UPGRADE,
+  "You can add up to 3 files at a time. Remove one to add another.": PHONE_UPGRADE,
+  "On your receipt as Transaction ID, TID or Reference no.": PHONE_UPGRADE,
+  "Paid from (optional)": PHONE_UPGRADE,
+  "The name on the account you paid from, if it isn't yours.": PHONE_UPGRADE,
+  "Only our payments team sees your receipt. We delete it 90 days after we decide.": PHONE_UPGRADE,
+  "Receipt sent": PHONE_UPGRADE,
+  "Sent :date": "A receipt's day here (رسید, so بھیجی), as the phone says it, where the web's is said of anything sent (بھیجا گیا).",
+  "Checked by our team": PHONE_UPGRADE,
+  "This file is over 5 MB. Try a screenshot instead.":
+    "The size sits in an isolate, so right to left it reads 5 MB, never MB 5; the web's line has none.",
 };

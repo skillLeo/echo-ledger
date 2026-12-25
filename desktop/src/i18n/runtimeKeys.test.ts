@@ -9,6 +9,7 @@ import ur from "./ur.json";
 import { SETTINGS_LABEL } from "../lib/controls";
 import { BLUETOOTH_NOTE } from "../lib/microphone";
 import { TRANSLATE_TARGETS } from "../lib/translate";
+import * as receipts from "../lib/receipts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const catalogue = ur as Record<string, string>;
@@ -42,6 +43,17 @@ describe("the words screens get at run time have their Urdu", () => {
       "The microphone is off for EchoLedger. Allow it in your computer's privacy settings.",
       "Dictation is busy right now. Try again in a minute.", "Dictation isn't available right now.", "Dictation lost its connection. Try again.",
     ]);
+    expect(lines.filter((l) => !catalogue[l])).toEqual([]);
+  });
+
+  it("the upgrade sheet's sentences about a receipt or a request: the core's own, word for word", () => {
+    const rust = readFileSync(join(here, "..", "..", "src-tauri", "src", "receipts.rs"), "utf8");
+    const core = Object.fromEntries([...rust.matchAll(/pub const ([A-Z_]+): &str = "([^"]+)";/g)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(core).length).toBeGreaterThan(14);
+    expect(receipts).toMatchObject({
+      TOO_LARGE: core.TOO_LARGE, WRONG_TYPE: core.FILE_TYPE, ROUND_FULL: core.TOO_MANY_ROUND, NO_PROOF: core.PROOF_REQUIRED, REFERENCE_SHAPE: core.REFERENCE_SHAPE,
+    });
+    const lines = [...Object.values(core), "Too many tries today. Please try again later.", "That file could not be opened. Choose it again."];
     expect(lines.filter((l) => !catalogue[l])).toEqual([]);
   });
 
