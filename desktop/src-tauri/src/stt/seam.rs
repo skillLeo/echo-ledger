@@ -10,11 +10,15 @@
 //! The old run's finals that come after its audio moved are its words up to the switch: the last of them is the cut
 //! half (one before it had ended before the switch, and is kept as it is). A dictation joins its words itself and holds
 //! nothing. The decisions are pure ([`Seam`]); [`Seams`] carries them out for a chain's channels.
+//!
+//! With the call's record on (`heard`) a final carries what the engine sent about each of its words and its own
+//! translation ([`Part`]): a turn joined from two halves keeps both, in the order said.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::captions::CaptionEvent;
+use super::heard::Part;
 use crate::audio::types::Channel;
 
 /// How long a cut half waits for the rest of its turn after the last new words (and how long after a switch the next
@@ -26,17 +30,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A final turn's words on the recording's timeline (ms).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Words {
     pub text: String,
     pub start_ms: u64,
     pub end_ms: u64,
+    /// The lines it was heard as, word by word, in the order said (none with the call's record off).
+    pub parts: Vec<Part>,
 }
 
 impl Words {
     /// These words and `rest`, the turn's words after them, as one turn.
     pub fn then(&self, rest: &Words) -> Words {
-        Words { text: join(&self.text, &rest.text), start_ms: self.start_ms.min(rest.start_ms), end_ms: self.end_ms.max(rest.end_ms) }
+        let parts = self.parts.iter().chain(&rest.parts).cloned().collect();
+        Words { text: join(&self.text, &rest.text), start_ms: self.start_ms.min(rest.start_ms), end_ms: self.end_ms.max(rest.end_ms), parts }
     }
 }
 
@@ -50,7 +57,7 @@ pub fn join(first: &str, rest: &str) -> String {
 }
 
 /// A provider's words as the seam sees them: an in-progress line, or a final turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Said {
     Partial(String),
     Final(Words),
@@ -61,9 +68,17 @@ impl Said {
     pub fn of(caption: &CaptionEvent) -> Option<Self> {
         match caption {
             CaptionEvent::Partial { text, .. } => Some(Self::Partial(text.clone())),
-            CaptionEvent::Final { text, start_ms, end_ms, .. } => Some(Self::Final(Words { text: text.clone(), start_ms: *start_ms, end_ms: *end_ms })),
+            CaptionEvent::Final { text, start_ms, end_ms, .. } => Some(Self::Final(Words { text: text.clone(), start_ms: *start_ms, end_ms: *end_ms, parts: vec![] })),
             _ => None,
         }
+    }
+
+    /// The same with what the engine sent about its words (a final's; an in-progress line is only its text here).
+    pub fn with(mut self, part: Option<&Part>) -> Self {
+        if let (Self::Final(words), Some(part)) = (&mut self, part) {
+            words.parts = vec![part.clone()];
+        }
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -84,7 +99,7 @@ pub enum Side {
 }
 
 /// What happens to a caption at a seam. The windows always show it as it came.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Treat {
     /// Kept as it came.
     Whole,
@@ -365,7 +380,7 @@ mod tests {
     use super::*;
 
     fn words(text: &str, start_ms: u64, end_ms: u64) -> Words {
-        Words { text: text.into(), start_ms, end_ms }
+        Words { text: text.into(), start_ms, end_ms, parts: vec![] }
     }
 
     fn fin(text: &str, start_ms: u64, end_ms: u64) -> Said {

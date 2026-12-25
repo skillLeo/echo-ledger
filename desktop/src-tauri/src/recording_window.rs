@@ -252,7 +252,7 @@ mod tests {
     fn opening_the_main_window_during_a_share_leaves_recordings_windows_put_away() {
         use crate::privacy::{asked_for, away, kind_for, Choice, HideReason, Kind};
         use std::collections::BTreeSet;
-        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false };
+        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false, call: None };
         let share = BTreeSet::from([HideReason::Share]);
         assert_eq!(kind_for("recording-abc"), Kind::Main, "the main window's kind");
         // The person opened the main window during the share: it comes back, the recordings' windows stay away.
@@ -263,10 +263,15 @@ mod tests {
         assert!(!away(Kind::Main, &share, &Choice { main_hidden: false, ..choice }, asked_for("recording-abc", false)));
         // Every place that decides "away" for a window by its label asks for that label.
         let privacy = include_str!("privacy/mod.rs");
-        for (start, end) in [("pub fn off_now(&self", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("pub async fn window_share_now<", "\n}\n")] {
+        for (start, end) in [("pub fn off_now(&self", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("async fn read_back<", "\n}\n")] {
             let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
             let body = &body[..body.find(end).unwrap()];
             assert!(body.contains("asked_for("), "{start} asks for the window's own label");
+        }
+        // What a window's own switch says about it is read there, for every kind of window.
+        for start in ["pub async fn window_share_now<", "pub async fn call_window_share<"] {
+            let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            assert!(body[..body.find("\n}\n").unwrap()].contains("read_back(app, "), "{start} reads the window back");
         }
     }
 

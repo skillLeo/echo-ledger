@@ -28,6 +28,7 @@ pub mod identity;
 pub mod lifecycle;
 pub mod lock;
 pub mod mac_check;
+pub mod madad;
 mod main_thread;
 pub mod material;
 pub mod native_feel;
@@ -706,6 +707,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A test build says which switches it has on by itself, first of all; any other build says nothing.
+    if let Some(line) = ui_flags::test_build_line(ui_flags::TEST_BUILD) {
+        eprintln!("[echoledger] {line}");
+    }
     // Explicit crypto provider before any TLS use (reqwest/websocket would otherwise disagree).
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -770,6 +775,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
+                } else if smoke::tests_call_window() {
+                    overlay::call::follow_flag(&handle, false);
+                    smoke::drive_call_window(handle);
                 } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
                     // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
                     package_check::drive(handle, out);
@@ -807,6 +815,8 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            // The call window, when it is on at the start already (a test build); the server's flags follow (`ui_flags::announce`).
+            overlay::call::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(overlay::call::FLAG));
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
             // Nor a call's toast in the Action Centre that nothing answers now (Windows).
@@ -847,6 +857,8 @@ pub fn run() {
             privacy::spawn_call_watch(handle.clone());
             assist::stop::spawn_watch(handle.clone());
             assist::spawn_speech(handle.clone());
+            // The record of the call for the new call window follows its switch from here on (madad).
+            madad::follow_flag(&handle, ui_flags::cached(&app.state::<AppState>()).is_on(madad::FLAG));
             // Newer sharing-bar patterns, when the server has them: in a task of their own, once a day.
             privacy::bars::spawn_refresh(handle.clone());
             detect::web_calls::spawn_refresh(handle.clone());
@@ -896,6 +908,11 @@ pub fn run() {
         // The smoke test's trail (`stall`): each command, the thread that received it and when it returned there.
         .invoke_handler(stall::traced(tauri::generate_handler![
             commands::app_status,
+            overlay::call::call_window,
+            overlay::call::call_facts,
+            overlay::call::call_goal,
+            overlay::call::call_goal_set,
+            overlay::call::call_share,
             commands::privacy_status,
             commands::share_check_run,
             commands::share_check_drawn,
@@ -928,6 +945,8 @@ pub fn run() {
             commands::translate_start,
             commands::translate_stop,
             commands::translate_toggle_lock,
+            madad::madad_follow,
+            madad::madad_command,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
@@ -1375,6 +1394,7 @@ pub fn run() {
 
 /// What the windows' events do (`on_window_event`).
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    overlay::call::window_event(window, event);
     match event {
         // C9: closing the main window destroys it (the app keeps running: in the Dock and the menu bar of a Mac, the
         // notification area of Windows, see `ExitRequested`); the next open builds a new one on the same page

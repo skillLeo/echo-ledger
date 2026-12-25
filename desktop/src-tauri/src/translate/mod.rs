@@ -652,6 +652,8 @@ async fn run_session<F, Fut>(
         let mut key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
         // A key that ran out before its stream opened (a slow network) is asked for again once, before anything is said.
         let mut asked_again = false;
+        // Soniox refused the stream, or closed it before its first reply.
+        let mut refused = false;
         'key: loop {
             // The key goes with the connection, never in a message (MA-01). An address that can't be opened fails as a
             // connect does.
@@ -700,7 +702,6 @@ async fn run_session<F, Fut>(
                 }
                 continue 'outer;
             };
-            attempt = 0;
             // Stopped while it connected: nothing captured before Stop goes out after it, not even the stream's config.
             if stop.load(Ordering::SeqCst) {
                 break 'outer;
@@ -713,7 +714,8 @@ async fn run_session<F, Fut>(
                 .await
                 .is_err()
             {
-                continue 'outer;
+                refused = true;
+                break 'key;
             }
             if let Some(mut f) = feed_while_live(&feed, &stop) {
                 f.notice = None;
@@ -755,7 +757,17 @@ async fn run_session<F, Fut>(
                         }
                     }
                     reply = stream.next() => {
-                        let Some(Ok(Message::Text(text))) = reply else { break 'key };
+                        let text = match reply {
+                            Some(Ok(Message::Text(text))) => text,
+                            // A ping (answered as the stream is read on), its answer or an empty frame says nothing and ends
+                            // nothing.
+                            Some(Ok(other)) if other.is_ping() || other.is_pong() || other.is_binary() && other.is_empty() => continue,
+                            // Closed, broken off, or something Soniox never sends.
+                            _ => {
+                                refused = !answered;
+                                break 'key;
+                            }
+                        };
                         let r = protocol::parse(&text);
                         if let Some(code) = r.error_code {
                             // Its key ran out before Soniox took the stream: a new one, once, its first words sent again,
@@ -775,11 +787,15 @@ async fn run_session<F, Fut>(
                             }
                             if let Some(mut f) = feed_while_live(&feed, &stop) {
                                 f.notice = Some(if code == 402 { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
+                                f.status = "reconnecting".into();
                                 emit(&f);
                             }
+                            refused = true;
                             break 'key;
                         }
                         answered = true;
+                        // Only a reply says that Soniox takes the key: a stream that opens can still be refused.
+                        attempt = 0;
                         if let Some(mut f) = feed_while_live(&feed, &stop) {
                             f.text = tail(&(f.text.clone() + &r.final_translation));
                             f.partial = r.partial_translation;
@@ -794,6 +810,15 @@ async fn run_session<F, Fut>(
                 }
             }
         }
+        if refused {
+            // A new key at once would be refused like this one: each wait is longer until a reply comes. The key's own
+            // report goes before the wait.
+            drop(key);
+            attempt += 1;
+            if unless_stopped(&stop, &wake, tokio::time::sleep(refusal_wait(attempt))).await.is_none() {
+                break 'outer;
+            }
+        }
     }
     stop.store(true, Ordering::SeqCst);
 }
@@ -804,7 +829,13 @@ fn key_ran_out(token: &LiveTranslateToken) -> bool {
     crate::stt::stream::ran_out(Some(&token.expires_at), chrono::Utc::now())
 }
 
-/// The wait before another try (pure): 2 s after the first failure, doubling, at most 30 s.
+/// The wait before a new key is asked for after Soniox refused one (pure): 1, 2, 4 and so on to 60 s.
+fn refusal_wait(attempt: u32) -> Duration {
+    Duration::from_secs((1u64 << attempt.saturating_sub(1).min(6)).min(60))
+}
+
+/// The wait after a key or a connection could not be had at all (pure): 2 s after the first failure, doubling, at most
+/// 30 s, so that a network that is back is found soon.
 fn back_off(attempt: u32) -> Duration {
     Duration::from_millis((1_000u64 << attempt.min(5)).min(30_000))
 }
@@ -1149,8 +1180,9 @@ mod tests {
         let frames = &frames[..frames.find("\n}").unwrap()];
         assert!(frames.contains("tx.try_send(frame)") && !frames.contains("blocking_send"), "{frames}");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
-        assert_eq!(session.matches("tokio::time::sleep(").count(), session.matches("unless_stopped(&stop, &wake, tokio::time::sleep(back_off(attempt)))").count());
-        assert_eq!(session.matches("tokio::time::sleep(").count(), 2, "both back-offs");
+        let waits = ["back_off", "refusal_wait"].map(|wait| session.matches(&format!("unless_stopped(&stop, &wake, tokio::time::sleep({wait}(attempt)))")).count());
+        assert_eq!(session.matches("tokio::time::sleep(").count(), waits.iter().sum::<usize>());
+        assert_eq!(session.matches("tokio::time::sleep(").count(), 3, "every back-off");
         assert!(session.contains("unless_stopped(&stop, &wake, fetch_token())") && session.matches("fetch_token()").count() == session.matches("unless_stopped(&stop, &wake, fetch_token())").count());
         assert!(session.contains("unless_stopped(&stop, &wake, connect)"));
         // Nothing captured before Stop goes out after it: stop is read after the connect, before the config, before
@@ -1269,6 +1301,79 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), (Some("Bearer snx_temp_live".to_string()), None), "the key with the connection, one way only");
         let Some(Message::Text(config)) = first else { panic!("the config first: {first:?}") };
         assert!(!config.contains("api_key") && !config.contains("snx_temp_live"), "no frame carries the key: {config}");
+    }
+
+    /// Soniox refuses a key only after the stream opened (an error frame): the next key is asked for after a wait that
+    /// grows each time, and only a reply, not an open stream, starts the waits again. A ping or an empty frame before the
+    /// first reply ends nothing: a stream it ended would count as refused, and the third wait would be the longest.
+    #[test]
+    fn after_a_refusal_on_an_open_stream_each_wait_is_longer_until_a_reply_comes() {
+        let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(Notify::new());
+        let feed: Arc<Mutex<Feed>> = Arc::default();
+        *running().lock().unwrap() = Some(Running { stop: stop.clone(), wake: wake.clone(), feed: feed.clone(), window: 1 });
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (opened_tx, mut opened) = mpsc::unbounded_channel::<Instant>();
+        let server = runtime.spawn(async move {
+            const REFUSED: &str = r#"{"error_code":401,"error_message":"unauthenticated"}"#;
+            const REPLY: &str = r#"{"tokens":[{"text":"Hello","is_final":true,"translation_status":"translation"}]}"#;
+            for replies in [vec![REFUSED], vec![REFUSED], vec![REPLY, REFUSED], vec![]] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+                let _ = opened_tx.send(Instant::now());
+                // The configuration first, as Soniox reads it.
+                let _ = ws.next().await;
+                for nothing in [Message::Ping("still there".into()), Message::Pong(Vec::new().into()), Message::Binary(Vec::new().into())] {
+                    let _ = ws.send(nothing).await;
+                }
+                for reply in replies {
+                    let _ = ws.send(Message::Text(reply.into())).await;
+                }
+                while let Some(Ok(_)) = ws.next().await {}
+            }
+        });
+        let token = LiveTranslateToken {
+            api_key: "test".into(),
+            expires_at: "2099-01-01T00:00:00Z".into(),
+            websocket_url: url,
+            model: "stt-rt".into(),
+            translation: protocol::TranslationConfig { kind: "one_way".into(), target_language: "en".into() },
+            language_hints: Vec::new(),
+            grant_id: None,
+        };
+        let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
+        let (talking, talk) = (stop.clone(), tx.clone());
+        let speaker = std::thread::spawn(move || {
+            while !talking.load(Ordering::SeqCst) {
+                let _ = talk.try_send(speech());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let (usage, _kept) = kept_usage(Duration::from_secs(60));
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            let token = token.clone();
+            async move { Ok(token) }
+        }, usage, crate::owner::SignIn::default()));
+        let mut at = Vec::new();
+        for _ in 0..4 {
+            at.push(runtime.block_on(async { tokio::time::timeout(Duration::from_secs(15), opened.recv()).await }).expect("the next stream opens").unwrap());
+        }
+        stop_session();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), session).await }).expect("the session ended").unwrap();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), server).await }).expect("the stream closed").unwrap();
+        speaker.join().unwrap();
+        drop(tx);
+        *running().lock().unwrap() = None;
+        let waits: Vec<Duration> = at.windows(2).map(|two| two[1] - two[0]).collect();
+        assert!(waits[0] >= refusal_wait(1) && waits[1] >= refusal_wait(2), "each refusal waits longer: {waits:?}");
+        assert!(waits[2] >= refusal_wait(1) && waits[2] < refusal_wait(2), "a reply came in between: the waits start again: {waits:?}");
+        assert_eq!(asked.load(Ordering::SeqCst), 4, "one key for each stream");
     }
 
     /// A Soniox stand-in on this computer: runs a session against it until Stop, and gives what the session sent it after
@@ -1715,6 +1820,7 @@ mod tests {
         assert_eq!(runtime.block_on(unless_stopped(&stop, &wake, async { 1 })), None, "stopped: nothing more starts");
         assert_eq!(back_off(1), Duration::from_secs(2));
         assert_eq!(back_off(9), Duration::from_secs(30));
+        assert_eq!([1, 2, 3, 4, 5, 6, 7, 40].map(|attempt| refusal_wait(attempt).as_secs()), [1, 2, 4, 8, 16, 32, 60, 60]);
     }
 
     #[test]
