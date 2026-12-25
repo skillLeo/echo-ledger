@@ -118,7 +118,8 @@ data class LocalRecording(
 
 /**
  * Encrypted recordings live in `noBackupFilesDir/recordings/<id>.elr` (Tink streaming AEAD) with a JSON metadata file.
- * Never a shared folder. Plaintext only exists transiently in the app's private cache while encoding.
+ * Never a shared folder. Plain sound exists only while it is recorded and until it is saved here, in the app's own
+ * no-backup folder ([UnfinishedRecordings]).
  */
 class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     private val dir = File(context.noBackupFilesDir, "recordings").apply { mkdirs() }

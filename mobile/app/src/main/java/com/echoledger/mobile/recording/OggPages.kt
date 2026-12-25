@@ -43,9 +43,13 @@ object OggPages {
         return Whole(end, channels, samples / SAMPLES_PER_MS)
     }
 
-    /** [whole], with whatever follows the last whole page cut off the file. */
+    /** [whole], with whatever follows the last whole page cut off the file. Its time stays: that is when the sound ended. */
     fun trim(file: File): Whole? = whole(file)?.also { whole ->
-        if (whole.bytes < file.length()) RandomAccessFile(file, "rw").use { it.setLength(whole.bytes) }
+        if (whole.bytes < file.length()) {
+            val ended = file.lastModified()
+            RandomAccessFile(file, "rw").use { it.setLength(whole.bytes) }
+            file.setLastModified(ended)
+        }
     }
 
     /** The checksum of a page whose own checksum field reads as zero (Ogg's CRC-32: 0x04c11db7, from the top bit). */

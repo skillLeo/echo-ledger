@@ -1247,8 +1247,13 @@ class RecordingService : LifecycleService() {
                         Pcm.CAPTURE_RATE
                     ).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
                 )
+                // Room for a second of sound: the file is written through to the storage every two seconds, and a slow
+                // phone may hold the reader up while it does.
                 .setBufferSizeInBytes(
-                    AudioRecord.getMinBufferSize(Pcm.CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4
+                    maxOf(
+                        AudioRecord.getMinBufferSize(Pcm.CAPTURE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4,
+                        Pcm.CAPTURE_RATE * 2
+                    )
                 )
                 .build()
         }.getOrElse { failure ->
@@ -2327,7 +2332,7 @@ class RecordingService : LifecycleService() {
             // Not saved (a full phone): the sound stays and is tried again, unless the call was to be deleted or skipped.
             val later = stored == null && deleteAtMs == null && skip == null &&
                 UnfinishedRecordings.saveLater(this, session.note(), asStored)
-            if (!later) UnfinishedRecordings.forget(this, session.id)
+            if (stored == null && !later) UnfinishedRecordings.forget(this, session.id)
             // A recording that captured no sound (0 ms, or every side digital silence) has nothing to keep or transcribe:
             // say why instead of asking, and never upload it (a provider fails it with "no spoken audio"). A call that
             // was never answered is not a capture problem: it is skipped like the short ones.
@@ -2472,6 +2477,11 @@ class RecordingService : LifecycleService() {
                     } else if (!isCall) {
                         UploadWorker.enqueue(this, stored.id)
                     }
+                }
+                // Saved: its note goes last, now that its upload is asked for too. An app that closes before this goes on
+                // with it at its next start.
+                if (stored != null) {
+                    graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { UnfinishedRecordings.forget(applicationContext, session.id) }
                 }
                 finalizing--
                 if (!destroyed) lifecycleScope.launch { WidgetStateStore.refresh(this@RecordingService) }

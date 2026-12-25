@@ -99,6 +99,7 @@ fun WaitingSummaryCard(waiting: List<LocalRecording>, onReview: () -> Unit, modi
  */
 @Composable
 fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val pending by vm.pending.collectAsState()
     val clients by vm.clients.collectAsState()
     val learn by vm.learn.collectAsState()

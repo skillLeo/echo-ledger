@@ -251,6 +251,35 @@ class UnfinishedRecordingsTest : AppTest() {
         assertNothingLeft()
     }
 
+    /** Stop writes what became of a call into the journal before it asks for the upload: the app may close in between. */
+    @Test
+    fun `one saved and settled whose upload was not asked for yet goes on`() {
+        for ((id, state, result) in listOf(
+            Triple("kept", "queued", CallJournal.Result.KEPT),
+            Triple("asks", "pending_decision", CallJournal.Result.KEPT),
+            Triple("skipped", SkippedCalls.STATE, CallJournal.Result.SKIPPED)
+        )) {
+            CallJournal.seen(app, id, "whatsapp", CallJournal.Seen.HELPER)
+            CallJournal.finish(app, id, result)
+            cutOff(note(id, "whatsapp", fromCall = true))
+            store.importPlainFile(meta(id).copy(sourceApp = "whatsapp", state = state), File(now, "$id.ogg"))
+        }
+        // Sent and gone from this phone since: only its note stayed.
+        CallJournal.seen(app, "sent", "whatsapp", CallJournal.Seen.HELPER)
+        CallJournal.finish(app, "sent", CallJournal.Result.KEPT)
+        cutOff(note("sent", "whatsapp", fromCall = true))
+
+        assertTrue(keepAll())
+
+        assertEquals(setOf("kept", "asks", "skipped"), store.all().map { it.id }.toSet())
+        assertEquals("sent", 1, uploads("kept").size)
+        assertTrue("it waits for its choice", uploads("asks").isEmpty())
+        val timeout = com.echoledger.mobile.calls.DecisionTimeoutWorker.workName("asks")
+        assertEquals(1, WorkManager.getInstance(app).getWorkInfosForUniqueWork(timeout).get().size)
+        assertTrue("never sent", uploads("skipped").isEmpty())
+        assertNothingLeft()
+    }
+
     /** Stop had saved it only to be deleted, and the app closed before that was written: never sent by itself. */
     @Test
     fun `one saved only to be deleted waits for the person when the app closed before its delete`() {
@@ -323,6 +352,24 @@ class UnfinishedRecordingsTest : AppTest() {
         assertFalse("the app was not closed in it", SavedAfterClose.has(app, "r1"))
         assertEquals(1, uploads("r1").size)
         assertNothingLeft()
+    }
+
+    /** The file's time says when the sound ended: cutting its torn page off must not move that to the hour of the try. */
+    @Test
+    fun `a call that is saved only at a later try still ends when it ended`() {
+        settings { it.copy(afterEachCall = CallChoice.AUDIO) }
+        seenCall("call")
+        cutOff(note("call", "whatsapp", fromCall = true))
+        whileFull {
+            repeat(2) { assertFalse("still full", keepAll()) }
+            val span = UnfinishedRecordings.spans(app).single()
+            assertEquals("no later call is taken for this one", begun + 30_000, span.endMs)
+        }
+
+        assertTrue(keepAll())
+
+        assertEquals("2026-12-20T12:00:30Z", store.get("call")!!.endedAt)
+        assertTrue(SavedAfterClose.has(app, "call"))
     }
 
     @Test
@@ -472,7 +519,18 @@ class UnfinishedRecordingsTest : AppTest() {
             pumpUntil("the notice") {
                 shadowOf(manager).allNotifications.any { it.extras.getString(Notification.EXTRA_TITLE) == "Recording not saved yet" }
             }
-            assertEquals(1, WorkManager.getInstance(app).getWorkInfosForUniqueWork(SaveAgainWorker.WORK).get().size)
+            val tries = { WorkManager.getInstance(app).getWorkInfosForUniqueWork(SaveAgainWorker.WORK).get().map { it.id } }
+            val waiting = tries()
+            assertEquals(1, waiting.size)
+            // The next try may be what starts the app: it is not called off for a new one, and the person, who has put the
+            // notice away, is not told again.
+            manager.cancelAll()
+            val before = CaptureLog.lines(app).count { "still not saved" in it }
+            app.keepUnfinished()
+            pumpUntil("the next start's try") { CaptureLog.lines(app).count { "still not saved" in it } > before }
+            Thread.sleep(300)
+            assertEquals(waiting, tries())
+            assertEquals(0, shadowOf(manager).size())
         }
         assertTrue(keepAll())
         assertTrue("it says why it ends there, however late it is saved", SavedAfterClose.has(app, store.all().single().id))

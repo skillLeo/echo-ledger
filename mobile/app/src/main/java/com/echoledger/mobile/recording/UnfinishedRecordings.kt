@@ -249,24 +249,23 @@ object UnfinishedRecordings {
 
     private suspend fun keep(context: Context, graph: AppGraph, settings: AppSettings, left: Left): Boolean {
         val known = CallJournal.book(context).call(left.id)
-        // Thrown away, or saved and settled before: only the files stayed.
-        if (left.leaving || CallJournal.Result.of(known?.result) in SETTLED) {
+        val result = CallJournal.Result.of(known?.result)
+        // Thrown away: only the files stayed.
+        if (left.leaving || result == CallJournal.Result.DISCARDED) {
             forget(context, left.id)
             return true
         }
-        // Saved, and the app closed before anything came after it.
+        // Saved, and the app closed before all that comes after it was asked for (its upload is the last).
         graph.recordings.get(left.id)?.let { saved ->
             // Being deleted as it was saved: its Undo is gone, so it waits for the person and is never sent by itself.
             if (left.note?.deleting == true && !saved.restoredDelete) Decisions.chooseAgain(context, left.id)
+            afterSaving(context, graph, graph.recordings.get(left.id) ?: saved, null)
             forget(context, left.id)
-            val skipped = saved.state == SkippedCalls.STATE
-            CallJournal.finish(
-                context,
-                left.id,
-                if (skipped) CallJournal.Result.SKIPPED else CallJournal.Result.KEPT,
-                keptMs = saved.durationMs
-            )
-            graph.recordings.get(left.id)?.takeIf { it.state in GOES_ON && !it.restoredDelete }?.let { PostCallPrompt.quietly(context, it) }
+            return true
+        }
+        // Saved and settled, and no longer on this phone (sent, or deleted since).
+        if (result == CallJournal.Result.KEPT || result == CallJournal.Result.SKIPPED) {
+            forget(context, left.id)
             return true
         }
         val stopped = left.note?.stopped?.copy(owner = madeUnder(context, left.note.owner, left.note.startedAtMs, account(settings)))
@@ -278,6 +277,8 @@ object UnfinishedRecordings {
             CaptureLog.add(context, "recording cut short", "no sound to save")
             return true
         }
+        // One being deleted says that instead ("Deleted just before EchoLedger closed. Choose again.").
+        if (cut != null && left.note?.deleting != true) SavedAfterClose.mark(context, left.id)
         val stored = try {
             graph.recordings.importPlainFile(meta, left.sound)
         } catch (failure: Exception) {
@@ -292,12 +293,11 @@ object UnfinishedRecordings {
             val owner = madeUnder(context, left.note?.owner, startedAtMs, account)
             graph.recordings.update(stored.id) { if (it.owner == null) it.copy(owner = owner) else it }
         }
-        // One being deleted says that instead ("Deleted just before EchoLedger closed. Choose again.").
-        if (cut != null && left.note?.deleting != true) SavedAfterClose.mark(context, stored.id)
-        forget(context, stored.id)
         val seconds = stored.durationMs / 1000
         CaptureLog.add(context, "recording cut short", "saved at the next ${if (cut != null) "start" else "try"}: $seconds s")
         afterSaving(context, graph, stored, cut)
+        // Its note goes last: an app that closes again before this goes on with it at the start after that.
+        forget(context, stored.id)
         return true
     }
 
@@ -436,13 +436,12 @@ object UnfinishedRecordings {
         }
         // One left to the person waits for them, a held one for its copy; the rest goes on as after every call.
         val waits = stored.restoredDelete || cut?.held == true
-        if (!skipped && !waits) PostCallPrompt.quietly(context, stored)
+        if (stored.state in GOES_ON && !waits) PostCallPrompt.quietly(context, stored)
     }
 
     private const val WAITING = "pending_decision"
     private const val KEPT = "queued"
     private val GOES_ON = setOf(WAITING, KEPT)
-    private val SETTLED = setOf(CallJournal.Result.KEPT, CallJournal.Result.SKIPPED, CallJournal.Result.DISCARDED)
 
     /** Tests only: the process that recorded [id] is gone. */
     @androidx.annotation.VisibleForTesting

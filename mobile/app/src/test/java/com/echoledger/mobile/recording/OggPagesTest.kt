@@ -74,8 +74,10 @@ class OggPagesTest {
     fun `what follows the last whole page is cut off, and nothing else changes`() {
         val all = OggFile.bytes(5_000)
         file.writeBytes(all + OggFile.pages(20).last().copyOf(40))
+        file.setLastModified(1_766_232_030_000)
         assertEquals(5_000L, OggPages.trim(file)!!.soundMs)
         assertArrayEquals(all, file.readBytes())
+        assertEquals("its time is when the sound ended", 1_766_232_030_000, file.lastModified())
         // A file that is whole is left alone.
         assertEquals(5_000L, OggPages.trim(file)!!.soundMs)
         assertArrayEquals(all, file.readBytes())
