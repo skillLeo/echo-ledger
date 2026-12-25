@@ -259,9 +259,14 @@ impl Money {
         }
     }
 
-    /// It never will.
-    pub(super) fn not_booked(&self, number: u32) {
-        self.purse().numbers.answered(number);
+    /// The server does not take this part as it is ([`Numbers::refused`]). The money that is lost for good.
+    pub(super) fn refused(&self, number: u32) -> u64 {
+        self.purse().numbers.refused(number)
+    }
+
+    /// The server does not know the call any more. The money of this part, which nobody books.
+    pub(super) fn gone(&self, number: u32) -> u64 {
+        self.purse().numbers.answered(number)
     }
 }
 
@@ -540,7 +545,7 @@ mod tests {
         let money = Money::of(50);
         money.hold(ROW, 300_000).expect("it fits").answered(300_000);
         let (number, _) = money.part("c-1", 1_000, false).expect("there is something");
-        money.not_booked(number);
+        assert_eq!(money.gone(number), 300_000);
         assert!(money.part("c-1", 2_000, true).is_none(), "it is given up");
         money.ticket(Some(20), 5_000);
         assert!(money.hold(ROW, 1).is_none());

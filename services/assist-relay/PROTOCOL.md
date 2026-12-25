@@ -1183,8 +1183,11 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
   off too: what was spent before is still to be booked.
 - **A part counts once.** It keeps its number and its counts until the server has answered; what is counted meanwhile waits
   for the next one. The numbers only go up, and not one by one: they come from the clock, so a relay that has started anew
-  in the middle of a call does not use one again. A part that the server can never take (`400`, `404`, `413`, `422`) is given
-  up and logged without its content.
+  in the middle of a call does not use one again.
+- **A part the server refuses** (`400`, `413`, `422`): its rows go again, each alone, so that one the server cannot read takes
+  no other with it. A row that is refused alone goes once more as nothing but its money, with the language `other`. After
+  that it is given up, and so is every part of a call the server does not know any more (`404`). The log then says how much
+  money is in nobody's month (`lost_micro_usd`), never what was in the part.
 - **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. When the
   server has booked a part, a ticket it gives out more than 30 seconds later has that taken off already: its `cents` are for
   what comes after. The whole call never costs more than the highest `cents` one of its tickets gave.

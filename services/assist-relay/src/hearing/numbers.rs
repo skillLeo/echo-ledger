@@ -164,12 +164,30 @@ impl Counts {
 }
 
 /// One row as the server reads it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 struct Line {
     #[serde(flatten)]
     row: Row,
     #[serde(flatten)]
     counts: Counts,
+}
+
+impl Line {
+    /// Its money, without what the server may not know: the language, and how well it was heard.
+    fn only_money(&self) -> Line {
+        Line {
+            row: Row {
+                language: OTHER,
+                ..self.row
+            },
+            counts: Counts {
+                tries: self.counts.tries,
+                sound_ms: self.counts.sound_ms,
+                cost_micro_usd: self.counts.cost_micro_usd,
+                ..Counts::default()
+            },
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -191,6 +209,8 @@ struct Part {
 pub(super) struct Numbers {
     rows: BTreeMap<Row, Counts>,
     part: Option<Part>,
+    /// Rows of a part the server refused: each goes alone now.
+    alone: Vec<Line>,
     /// The number of the last part.
     last: u32,
     /// Facts of lines that were heard twice, each time with the second since which they wait for a loop.
@@ -308,12 +328,13 @@ impl Numbers {
     /// The part to send now, with its number. `None`: the server knows everything. `is_over`: no loop runs any more.
     pub(super) fn part(&mut self, call: &str, now: i64, is_over: bool) -> Option<(u32, Vec<u8>)> {
         self.waited(if is_over { i64::MAX } else { now });
-        if self.part.is_none() && !self.rows.is_empty() {
+        if self.part.is_none() && !(self.rows.is_empty() && self.alone.is_empty()) {
             let step = now.div_euclid(PART_SECS).rem_euclid(PART_TIMES) + 1;
             let step = u32::try_from(step).unwrap_or(1);
             self.last = step.max(self.last + 1).min(MAX_PART);
-            let mut rows = Vec::new();
-            while rows.len() < MAX_ROWS
+            let mut rows: Vec<Line> = self.alone.pop().into_iter().collect();
+            let most = if rows.is_empty() { MAX_ROWS } else { 1 };
+            while rows.len() < most
                 && let Some((row, counts)) = self.rows.pop_first()
             {
                 rows.push(Line { row, counts });
@@ -332,7 +353,32 @@ impl Numbers {
         Some((part.number, serde_json::to_vec(&body).ok()?))
     }
 
-    /// The server has this part, or will never take it. What it cost.
+    /// The server does not take this part as it is. One row it cannot read must not take the money of the others with it:
+    /// each goes alone the next time, and one that is refused alone goes once more as nothing but its money. The money that
+    /// is lost for good is the answer.
+    pub(super) fn refused(&mut self, number: u32) -> u64 {
+        let Some(part) = self.part.take_if(|part| part.number == number) else {
+            return 0;
+        };
+        let is_one = part.rows.len() == 1;
+        let mut lost = 0;
+        for line in part.rows {
+            if !is_one {
+                self.alone.push(line);
+                continue;
+            }
+            let cost = line.counts.cost_micro_usd;
+            let bare = line.only_money();
+            if cost > 0 && bare != line {
+                self.alone.push(bare);
+            } else {
+                lost += cost;
+            }
+        }
+        lost
+    }
+
+    /// The server has this part, or the call is gone there. What it cost.
     pub(super) fn answered(&mut self, number: u32) -> u64 {
         let part = self.part.take_if(|part| part.number == number);
         let rows = part.iter().flat_map(|part| &part.rows);
@@ -394,14 +440,15 @@ async fn send(parts: Vec<(Money, u32, Vec<u8>)>, server: &impl Takes) {
     let sent = |(money, number, body): (Money, u32, Vec<u8>)| async move {
         match server.take(body).await {
             Ok(()) => money.booked(number, unix_now()),
-            // It can never be taken: the call is gone there, or this relay counts something the server does not know.
-            Err(InternalError::Status(status @ (400 | 404 | 413 | 422))) => {
-                money.not_booked(number);
-                if status == 404 {
-                    tracing::warn!(event = "call_numbers_too_late");
-                } else {
-                    tracing::error!(event = "call_numbers_refused", status);
-                }
+            // The call is gone there, and its money is in nobody's month.
+            Err(InternalError::Status(404)) => {
+                let lost_micro_usd = money.gone(number);
+                tracing::error!(event = "call_numbers_too_late", lost_micro_usd);
+            }
+            // This relay counts something the server does not know.
+            Err(InternalError::Status(status @ (400 | 413 | 422))) => {
+                let lost_micro_usd = money.refused(number);
+                tracing::error!(event = "call_numbers_refused", status, lost_micro_usd);
             }
             Err(error) => tracing::warn!(event = "call_numbers_not_sent", reason = %error),
         }
@@ -514,6 +561,51 @@ mod tests {
         let second = part(&mut numbers, NOW + 60, false).unwrap();
         assert_eq!(second["rows"][0]["no_timeout"], 1);
         assert_eq!(second["rows"][0]["within_6000"], 0);
+    }
+
+    /// What the server cannot read in one row takes neither the other rows nor the row's money with it.
+    #[test]
+    fn a_refused_part_comes_again_row_by_row_and_at_last_as_money() {
+        let mut numbers = Numbers::default();
+        let judge = Row {
+            job: Job::Judge,
+            engine: "gemini-3.8-flash",
+            ..ROW
+        };
+        numbers.tried(ROW, End::Answer(900), 2_500, 450);
+        numbers.tried(judge, End::None("timeout"), 3_000, 34_150);
+        let number = |part: &Value| u32::try_from(part["part"].as_u64().unwrap()).unwrap();
+        let seen = |part: &Value| -> Vec<(String, u64, u64)> {
+            let rows = part["rows"].as_array().unwrap().iter();
+            rows.map(|row| {
+                let count = |name: &str| row[name].as_u64().unwrap();
+                let language = row["language"].as_str().unwrap().to_owned();
+                (language, count("cost_micro_usd"), count("no_timeout"))
+            })
+            .collect()
+        };
+        let both = part(&mut numbers, NOW, false).unwrap();
+        assert_eq!(seen(&both).len(), 2);
+        assert_eq!(
+            numbers.refused(number(&both) + 1),
+            0,
+            "another one's answer"
+        );
+        assert_eq!(part(&mut numbers, NOW + 60, false).unwrap(), both);
+        assert_eq!(numbers.refused(number(&both)), 0, "nothing is lost yet");
+
+        let one = part(&mut numbers, NOW + 60, true).unwrap();
+        assert_eq!(seen(&one), [("en".to_owned(), 34_150, 1)]);
+        assert!(number(&one) > number(&both), "a new number");
+        assert_eq!(numbers.refused(number(&one)), 0);
+        let bare = part(&mut numbers, NOW + 120, true).unwrap();
+        assert_eq!(seen(&bare), [("other".to_owned(), 34_150, 0)]);
+        assert_eq!(numbers.refused(number(&bare)), 34_150, "said aloud");
+
+        let other = part(&mut numbers, NOW + 180, true).unwrap();
+        assert_eq!(seen(&other), [("en".to_owned(), 450, 0)]);
+        assert_eq!(numbers.answered(number(&other)), 450);
+        assert_eq!(part(&mut numbers, NOW + 240, true), None);
     }
 
     #[test]

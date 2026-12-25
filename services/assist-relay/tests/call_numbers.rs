@@ -345,25 +345,34 @@ async fn a_part_that_did_not_get_through_comes_again_as_it_was() {
 
 #[tokio::test(start_paused = true)]
 async fn a_part_the_server_never_takes_is_not_sent_for_ever() {
-    for status in [404, 422] {
+    // Of a call that is gone there, no part comes again. One it cannot read comes once more, as nothing but its money.
+    for (status, comes) in [(404, 1), (422, 2)] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(300, FOUR));
-        let server = Server::that_says(&[Err(InternalError::Status(status))]);
+        let server = Server::that_says(&vec![Err(InternalError::Status(status)); comes]);
         let mut app = App::new(&relay, EAR2).await;
         app.line(FOUR, "en", "").await;
         app.pass(2_000).await;
-        server.asks(&relay).await;
-        server.asks(&relay).await;
-        assert_eq!(server.parts().len(), 1, "{status}");
+        for _ in 0..4 {
+            server.asks(&relay).await;
+        }
+        let parts = server.parts();
+        assert_eq!(parts.len(), comes, "{status}");
+        if let [first, money] = &parts[..] {
+            let row = &money["rows"][0];
+            assert_eq!(
+                [&row["language"], &row["within_6000"]],
+                [&json!("other"), &json!(0)]
+            );
+            assert_eq!(row["cost_micro_usd"], first["rows"][0]["cost_micro_usd"]);
+        }
         app.line(FOUR, "en", "").await;
         app.pass(2_000).await;
         server.asks(&relay).await;
         let parts = server.parts();
-        assert_eq!(parts.len(), 2, "{status}");
-        assert!(
-            parts[1]["part"].as_u64() > parts[0]["part"].as_u64(),
-            "{status}"
-        );
+        assert_eq!(parts.len(), comes + 1, "{status}");
+        let numbers = parts.iter().map(|part| part["part"].as_u64());
+        assert!(numbers.is_sorted_by(|one, next| one < next), "{status}");
     }
 }
 
