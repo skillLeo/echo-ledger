@@ -223,10 +223,10 @@ parts), `mobile/app/src/full/AndroidManifest.xml` (adds the updater), and the me
 |---|---|---|---|---|
 | `RECORD_AUDIO` | Yes | Yes | The Record button, the voice keyboard, live captions | None (runtime permission) |
 | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE` (RecordingService, type `microphone`) | Yes | Yes | A recording the person starts | Foreground service declaration and video (2.7) |
-| `FOREGROUND_SERVICE_MEDIA_PROJECTION` (LiveTranslateService and ScreenshotService, type `mediaProjection`) | Yes | Yes | Live Translate subtitles from Android's screen-audio capture; one screenshot when the person taps Take a screenshot on the recording pill | Foreground service declaration and video (2.7) |
+| `FOREGROUND_SERVICE_MEDIA_PROJECTION` (LiveTranslateService and ScreenshotService, type `mediaProjection`) | Yes | Yes | Live Translate subtitles from Android's screen-audio capture; one picture of the screen when the person taps Look at screen on the Call Assistant's card; in the website build also one screenshot with Take a screenshot on the recording pill | Foreground service declaration and video (2.7) |
 | `FOREGROUND_SERVICE_SPECIAL_USE` (both services, with a special-use subtype) | Yes | **Removed** | Keeps the call pipeline ready for the capture helper | Would need a declaration; not in the Play build |
 | `POST_NOTIFICATIONS` | Yes | Yes | The recording notification with Stop | None |
-| `SYSTEM_ALERT_WINDOW` | Yes | Yes | The caption bubble and the Live Translate subtitle window | None; the person allows "display over other apps" in Android settings ([reference](https://developer.android.com/reference/android/Manifest.permission#SYSTEM_ALERT_WINDOW)) |
+| `SYSTEM_ALERT_WINDOW` | Yes | Yes | The recording pill, the caption bubble, the Call Assistant's card and the Live Translate subtitle window | None; the person allows "display over other apps" in Android settings ([reference](https://developer.android.com/reference/android/Manifest.permission#SYSTEM_ALERT_WINDOW)) |
 | `DETECT_SCREEN_RECORDING` (Android 15+) | Yes | Yes | Shrinks the app's own floating window to a dot while it appears in a screen recording or share | None; protection level "normal" ([reference](https://developer.android.com/reference/android/Manifest.permission#DETECT_SCREEN_RECORDING), [Android 15 features](https://developer.android.com/about/versions/15/features)) |
 | `RECEIVE_BOOT_COMPLETED` | Yes | Yes | Turns auto-record back on after a restart or update | None; protection level "normal" |
 | `CAMERA` | Yes | Yes | Scanning the pairing QR code only (processed on the phone) | None |
@@ -263,18 +263,27 @@ Device and Network Abuse policy also asks that foreground services be started by
 |---|---|---|---|---|
 | `microphone` (RecordingService) | Records a voice note or an in-person meeting that the person starts with the Record button. A notification with Stop is shown for the whole recording. *Draft — Hassam confirms.* | The start of what the person says is not recorded. *Draft.* | The rest of the meeting is not recorded. *Draft.* | Audio recording started by the user. *Draft.* |
 | `mediaProjection` (LiveTranslateService) | Live Translate shows translated subtitles of another app's audio (a video, a game's voice chat) in a floating window. The audio comes from Android's screen-audio capture after the person agrees on Android's prompt. A notification with Stop is shown while it runs. *Draft — Hassam confirms.* | The first sentences are not translated. *Draft.* | Subtitles stop in the middle of the video or conversation. *Draft.* | Capturing another app's audio for live subtitles. *Draft.* |
-| `mediaProjection` (ScreenshotService) | During a recording, the person taps Take a screenshot on the recording pill. After they agree on Android's prompt, the app takes one picture of the screen, saves it to Pictures/Screenshots like the phone's own screenshots, notes it for that recording and stops at once. A notification shows while the picture is taken. *Draft — Hassam confirms.* | The picture shows the screen a moment later than the tap. *Draft.* | No picture is saved; the pill says so and nothing else changes. *Draft.* | A screenshot the user asks for during their own recording. *Draft.* |
+| `mediaProjection` (ScreenshotService) | During a recording, the person turns on screen help on the Call Assistant's card and taps Look at screen. After they agree on Android's prompt, which asks every time, the app takes one picture of the screen, sends it to get an answer about it and stops at once. A notification shows while the picture is taken. The app saves the picture only if the person taps Keep. *Draft — the owner confirms.* | The picture shows the screen a moment later than the tap. *Draft.* | No picture is taken; the card says so and the recording goes on. *Draft.* | One picture of the screen for an answer the user asks for. *Draft.* |
 
-**Videos to record** (on a phone with the Play build from the internal test track, 30–60 seconds each):
+Look at screen is declared because screen help goes on for everyone at launch, once the new privacy page is live
+([LAUNCH_DAY.md, step 4](runbooks/LAUNCH_DAY.md#step-4-the-flags-admin--interface-flags-last)). If it is still off at a
+submission, leave out its row and video 3. **Take a screenshot** uses the same service but is not declared: the
+recording pill offers it only while both sides of a call are recorded (`PillState.inCall`), which the Play build never
+does.
+
+**Videos to record** (on a phone with the Play build from the internal test track, 30–60 seconds each; 2 and 3 one after
+the other, as the one video for media projection):
 
 1. *Microphone:* open the app → Record tab → tap Record → allow the microphone the first time → show the notification
    with Stop → go to the home screen and show the recording continuing → return and tap Stop → Keep → the recording in
    the Library.
 2. *Media projection:* open Live Translate → pick a video app → Start → accept Android's screen-capture prompt → play a
    video and show the subtitle window and the notification → stop from the notification.
-3. *Media projection (screenshot):* start a recording → open the pill → tap Take a screenshot → accept Android's
-   screen-capture prompt → show "Screenshot saved" on the pill and the picture in the gallery's Screenshots → stop the
-   recording.
+3. *Media projection (Look at screen):* first turn on `ca_card_v2` and `ca_screen_help` for the test account, and allow
+   EchoLedger to display over other apps. Tap Record → open the notification and tap **Captions** → in the app,
+   **Assistant** → **Get help on this call** → on the card, ⋯ → **Screen help** → **Turn on** → open a page with sample
+   content → **Look at screen** → accept Android's screen-capture prompt → **Send anyway** → show the answer and "Looked
+   at the screen · … · Not kept" → stop the recording. A practice can't show it: Look at screen needs a recording.
 
 Google's page sets no hosting rule; use a link the reviewer can open without signing in (an unlisted YouTube video is
 the usual choice).
@@ -343,7 +352,7 @@ and the company that rents us the Call Assistant server. Share links and "Send t
 | App info and performance → Diagnostics | Yes | No | No | Optional | App functionality | The device check, sent only when the person taps "Send to my admin" (`ApiClient.reportDevice`): brand, model, Android and app version, check results; error reports the server sends to Sentry (EU) when a request fails, with the account number only, scrubbed of content, name, email and IP; the phone's own error reports (see Crash logs) | Draft — Hassam confirms |
 | App info and performance → Other app performance data | Yes | No | No | Required | App functionality, Analytics | The Call Assistant's render time and time to answer for each answer, with the account | Draft — Hassam confirms |
 | App info and performance → Crash logs | Yes | No: Sentry (EU) processes them for us | No | Optional: Settings › Privacy & data › Send error reports, on by default | Analytics | Crashes and errors: the error's type and where in our code, the app version, the phone's maker and model, the Android version. Never the error's text, transcripts, audio, names, emails, phone numbers, IPs, the device name, screenshots or the view hierarchy (`reports/ErrorScrub.kt`); not used for tracking or ads. Answers for the form: docs/store/error-reports.md | Ready — Hassam updates Play Console (owner/MY_CLICKS.md) |
-| Photos and videos → Photos | Yes | No | No | Optional | App functionality, Account management | A profile picture the person picks (`ApiClient.uploadAvatar`, from `ui/v2/account/ProfilePages.kt`), screenshots the person adds to a recording with the photo picker or the in-app capture (`calls/AddScreenshotsWorker.kt` → `ScreenUpload.add`), a photo given to "Get ready", and screen help: the one picture sent when the person taps Look at screen, passed through the Call Assistant server to Anthropic and kept only in memory for that answer (the only ephemeral part, so the row stays No) | Draft — Hassam confirms |
+| Photos and videos → Photos | Yes | No | No | Optional | App functionality, Account management | A profile picture the person picks (`ApiClient.uploadAvatar`, from `ui/v2/account/ProfilePages.kt`), screenshots the person adds to a recording with the photo picker or the in-app capture (`calls/AddScreenshotsWorker.kt` → `ScreenUpload.add`), a photo given to "Get ready", and screen help: the one picture sent when the person taps Look at screen (`assist/ScreenLooks.kt`). Our Call Assistant server keeps it only in memory while the answer is written (`services/assist-relay/src/session/screen.rs`) and passes it to Anthropic, which normally deletes it within 30 days (docs/research/anthropic-data-use.md), so it is not ephemeral either. The phone keeps it in memory for 5 minutes at most after it was sent; Keep saves it in the phone's Screenshots folder, not on our server | Draft — Hassam confirms |
 | Device or other IDs | Yes | No | No | Required | App functionality, Account management, Fraud prevention, security, and compliance | A random install id (`core/InstallId.kt`), the device name (maker and model) and versions sent at sign-in | Draft — Hassam confirms |
 | Contacts, Phone number, Videos, Financial info, Calendar, Health, Precise location, Web browsing | No | — | — | — | — | Not read or sent by the Play build | Draft — Hassam confirms |
 
