@@ -14,7 +14,7 @@ describe("the face for pictures", () => {
   it("stands in each face of a row, before the browser starts to search", () => {
     const rows = [...css.matchAll(/--mdw-face-(\w+): ([^;]+);/g)];
     expect(rows.map(([, name]) => name)).toEqual(["latin", "ar", "ur"]);
-    for (const [, name, fonts] of rows) expect(fonts, name).toMatch(/^Inter, "[^"]+", "Madad Pictures", (system-ui|serif)/);
+    for (const [, name, fonts] of rows) expect(fonts, name).toMatch(/^Inter, "[^"]+", "Madad Pictures", "Madad Signs", (system-ui|serif)/);
   });
 
   it("is the computer's own on a Mac, on Windows and on Linux, and is never made bold", () => {

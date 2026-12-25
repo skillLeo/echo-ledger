@@ -128,6 +128,20 @@ describe("the two rows", () => {
     expect(paintLine(theirs({}, { gone: true }), ar).gone).toBe(true);
     expect(paintLine(theirs(), { ...ar, old: true }).old).toBe(true);
   });
+
+  it("an older line keeps a number and its words in one row; in the newest line no number moves because its unit came", () => {
+    const said = "Pay 5,000 riyals now, 50% of it before 5:10 PM on Thursday, January 14.";
+    const meant = "ادفع 5,000 ريال الآن قبل 5:10 م يوم الخميس 14 يناير.";
+    const facts = [["5,000 riyals", "5,000 ريال"], ["50%", "الآن"], ["5:10 PM", "5:10 م"], ["Thursday, January 14", "الخميس 14 يناير"]].map(([shown, translated], k) =>
+      fact("clear", { id: `them-1/f${k}`, in_shown: range(said, shown), in_translation: range(meant, translated) }));
+    const line = theirs({ shown: { text: said, from: "ear1" }, translation: settled(meant), facts });
+    const older = paintLine(line, { ...ar, old: true });
+    expect(textOf(older.small)).toBe("Pay 5,000\u00A0riyals now, 50% of it before 5:10\u00A0PM on Thursday, January\u00A014.");
+    expect(textOf(older.big)).toBe("ادفع 5,000\u00A0ريال الآن قبل 5:10\u00A0م يوم الخميس\u00A014\u00A0يناير.");
+    expect(worn(older.big)?.map(([text]) => text)).toEqual(["5,000\u00A0ريال", "الآن", "5:10\u00A0م", "الخميس\u00A014\u00A0يناير"]);
+    const newest = paintLine(line, ar);
+    expect([textOf(newest.small), textOf(newest.big)]).toEqual([said, meant]);
+  });
 });
 
 describe("how the words look", () => {
