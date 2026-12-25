@@ -23,8 +23,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -162,8 +164,11 @@ fun EchoSearchField(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
                 Icon(EchoIcons.Search, null, Modifier.size(EchoTokens.Icon.lg), tint = c.textSecondary)
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(placeholder, style = type.body, color = c.textSecondary, maxLines = 1)
+                Box(Modifier.weight(1f), contentAlignment = if (query.isEmpty()) Alignment.TopStart else Alignment.CenterStart) {
+                    // With the largest letters the hint takes a second row and is read whole. Its room stays when something is
+                    // typed, so nothing under the field moves with the first letter.
+                    val hint = if (query.isEmpty()) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}
+                    Text(placeholder, hint, style = type.body, color = c.textSecondary)
                     inner()
                 }
                 if (query.isNotEmpty()) {
