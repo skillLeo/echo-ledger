@@ -51,6 +51,18 @@ function cycleArtisan(string $command, array $options = []): void
     expect($code)->toBe(0, Artisan::output());
 }
 
+/**
+ * How many steps back it is to before [$migration]: the file itself and every newer one. Counted in the files, so a new
+ * migration changes no line of this test; name the first migration a test rolls back.
+ */
+function cycleStepsFrom(string $migration): int
+{
+    $all = array_keys(app('migrator')->getMigrationFiles([database_path('migrations'), ...app('migrator')->paths()]));
+    $at = array_search($migration, $all, true);
+
+    return $at === false ? throw new LogicException("There is no migration {$migration}.") : count($all) - $at;
+}
+
 /** Three users (two super admins, one plain user), each with a small library. Returns the ids per user. */
 function seedPreWorkspaceLibrary(Connection $db): array
 {
@@ -131,14 +143,22 @@ function assertBackfilled(Connection $db, array $owned): void
     }
 }
 
-/** The three B20 migrations, and how many migrations came after them (rolled back first, migrated again after). */
-const WORKSPACE_STEPS = 3;
-const LATER_MIGRATIONS = 120;
+it('counts the steps back in the migration files, never by hand', function () {
+    $all = array_map(fn (string $file): string => basename($file, '.php'), glob(database_path('migrations/*.php')));
+
+    expect(cycleStepsFrom(end($all)))->toBe(1)->and(cycleStepsFrom($all[0]))->toBe(count($all))
+        ->and(fn () => cycleStepsFrom('2026_01_01_000001_no_such_migration'))->toThrow(LogicException::class)
+        // A number in place of a name would have to be raised with every new migration, and two branches would raise it to the same one.
+        ->and(preg_match_all('/^const \w+ = \d+;|--step\W+\d{2}/m', (string) file_get_contents(__FILE__)))->toBe(0);
+});
+
+/** The three B20 migrations: the workspaces, their backfill, then no row without one. */
+const CYCLE_WORKSPACES = '2026_11_01_000001_create_workspaces_tables';
 
 it('runs the workspace migrations up, down and up again without losing or mixing data', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => WORKSPACE_STEPS + LATER_MIGRATIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_WORKSPACES)]);
     expect($db->getSchemaBuilder()->hasTable('workspaces'))->toBeFalse();
 
     $owned = seedPreWorkspaceLibrary($db);
@@ -154,7 +174,7 @@ it('runs the workspace migrations up, down and up again without losing or mixing
     expect(fn () => $db->table('clients')->insert(['id' => (string) Str::ulid(), 'user_id' => array_key_first($owned), 'workspace_id' => 999999, 'name' => 'Ghost', 'created_at' => now(), 'updated_at' => now()]))
         ->toThrow(QueryException::class);
 
-    cycleArtisan('migrate:rollback', ['--step' => WORKSPACE_STEPS + LATER_MIGRATIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_WORKSPACES)]);
     $schema = $db->getSchemaBuilder();
     expect($schema->hasTable('workspaces'))->toBeFalse()
         ->and($schema->hasTable('plans'))->toBeFalse()
@@ -189,7 +209,7 @@ it('runs the workspace migrations up, down and up again without losing or mixing
 it('refuses step 3 while a row has no workspace and changes nothing', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + LATER_MIGRATIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_WORKSPACES) - 2]);
     $now = now();
     $userId = $db->table('users')->insertGetId(['name' => 'Late', 'email' => 'late@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     $db->table('clients')->insert(['id' => (string) Str::ulid(), 'user_id' => $userId, 'name' => 'Orphan', 'created_at' => $now, 'updated_at' => $now]);
@@ -206,10 +226,7 @@ it('refuses step 3 while a row has no workspace and changes nothing', function (
 });
 
 /** The v1.5 Phase 2 migrations (projects, filing rules, share audiences, sent items, request links). */
-const PHASE2_STEPS = 5;
-
-/** Migrations that came after them (rolled back first); add yours here as for LATER_MIGRATIONS. */
-const AFTER_PHASE2 = 105;
+const CYCLE_PHASE2 = '2026_11_14_000001_add_projects_to_clients';
 
 /** A workspace's library as v1.5 Phase 2 leaves it: subfolders, filing, rules, project and people links, a send, a request link. */
 function seedPhase2Library(Connection $db): array
@@ -247,7 +264,7 @@ it('runs the v1.5 Phase 2 migrations down and up again on a library that uses th
     cycleArtisan('migrate:fresh');
     $seeded = seedPhase2Library($db);
 
-    cycleArtisan('migrate:rollback', ['--step' => PHASE2_STEPS + AFTER_PHASE2]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHASE2)]);
     $schema = $db->getSchemaBuilder();
     expect($schema->hasColumn('clients', 'parent_id'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'filed_by'))->toBeFalse()
@@ -291,7 +308,7 @@ it('refuses to roll projects back while one person has two projects of the same 
     $now = now();
     // "Website" twice: once under Acme (seeded), once at the top. The old unique index could not hold both.
     $db->table('clients')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $db->table('clients')->value('workspace_id'), 'user_id' => $seeded['user'], 'name' => 'Website', 'created_at' => $now, 'updated_at' => $now]);
-    cycleArtisan('migrate:rollback', ['--step' => PHASE2_STEPS - 1 + AFTER_PHASE2]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHASE2) - 1]);
 
     expect(fn () => Artisan::call('migrate:rollback', ['--database' => 'cycle', '--force' => true, '--step' => 1]))
         ->toThrow(RuntimeException::class, 'rename one of them before rolling back');
@@ -304,10 +321,8 @@ it('refuses to roll projects back while one person has two projects of the same 
     }
 });
 
-/** The v1.5 Phase 3 migration (screen moments), and how many came after it (rolled back first). */
-const PHASE3_STEPS = 1;
-
-const AFTER_PHASE3 = 103;
+/** The v1.5 Phase 3 migration (screen moments). */
+const CYCLE_PHASE3 = '2026_11_20_000001_add_screen_moments';
 
 it('runs the v1.5 Phase 3 migration down and up again on a library with screen moments', function () {
     $db = cycleConnection();
@@ -323,7 +338,7 @@ it('runs the v1.5 Phase 3 migration down and up again on a library with screen m
         'created_at' => $now, 'updated_at' => $now]);
     $db->table('clients')->where('id', $seeded['site'])->update(['screens' => false]);
 
-    cycleArtisan('migrate:rollback', ['--step' => PHASE3_STEPS + AFTER_PHASE3]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHASE3)]);
     $schema = $db->getSchemaBuilder();
     expect($schema->hasTable('screens'))->toBeFalse()
         ->and($schema->hasColumn('clients', 'screens'))->toBeFalse()
@@ -351,10 +366,8 @@ it('runs the v1.5 Phase 3 migration down and up again on a library with screen m
     }
 });
 
-/** The v1.5 account migrations (accounts, data exports), and how many came after them (rolled back first). */
-const ACCOUNT_STEPS = 2;
-
-const AFTER_ACCOUNTS = 101;
+/** The v1.5 account migrations (accounts, data exports). */
+const CYCLE_ACCOUNTS = '2026_11_21_000001_add_accounts';
 
 it('runs the v1.5 account migrations down and up again without touching the library', function () {
     $db = cycleConnection();
@@ -370,7 +383,7 @@ it('runs the v1.5 account migrations down and up again without touching the libr
         'invited_by' => $seeded['user'], 'expires_at' => $now->copy()->addDays(7), 'created_at' => $now, 'updated_at' => $now]);
     $db->table('account_exports')->insert(['id' => (string) Str::ulid(), 'user_id' => $seeded['user'], 'status' => 'ready', 'path' => 'exports/x.zip.elr', 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => ACCOUNT_STEPS + AFTER_ACCOUNTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ACCOUNTS)]);
     $schema = $db->getSchemaBuilder();
     foreach (['device_sign_in_codes', 'known_browsers', 'workspace_invitations', 'account_exports'] as $table) {
         expect($schema->hasTable($table))->toBeFalse($table);
@@ -409,13 +422,11 @@ it('runs the v1.5 account migrations down and up again without touching the libr
     }
 });
 
-/** The v1.5 plans, roles and privacy migration; add later ones to the count as for LATER_MIGRATIONS. */
-const AFTER_PLANS = 100;
+/** The v1.5 plans, roles and privacy migration. */
+const CYCLE_PLANS = '2026_11_22_000001_add_plan_features_and_roles';
 
-/** Passport's four tables and Connected apps (v1.5, the Claude and ChatGPT connector); add later ones as for LATER_MIGRATIONS. */
-const CONNECTOR_STEPS = 5;
-
-const AFTER_CONNECTOR = 93;
+/** Passport's four tables and Connected apps (v1.5, the Claude and ChatGPT connector). */
+const CYCLE_CONNECTOR = '2026_11_23_000001_create_oauth_auth_codes_table';
 
 const CONNECTOR_TABLES = ['oauth_auth_codes', 'oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_clients', 'connected_apps'];
 
@@ -434,7 +445,7 @@ it('runs the v1.5 connector migrations down and up again without touching the li
     // One row per person and app.
     expect(fn () => $db->table('connected_apps')->insert(['user_id' => $seeded['user'], 'client_id' => $client]))->toThrow(QueryException::class);
 
-    cycleArtisan('migrate:rollback', ['--step' => CONNECTOR_STEPS + AFTER_CONNECTOR]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CONNECTOR)]);
     $schema = $db->getSchemaBuilder();
     foreach (CONNECTOR_TABLES as $table) {
         expect($schema->hasTable($table))->toBeFalse($table);
@@ -485,7 +496,7 @@ it('runs the v1.5 plans and roles migration down and up again without touching t
     $db->table('screens')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $workspace, 'capture_session_id' => $seeded['session'], 'at_ms' => 1, 'width' => 1, 'height' => 1,
         'trigger' => 'manual', 'sha256' => str_repeat('e', 64), 'mime' => 'image/png', 'bytes' => 10, 'stored_bytes' => 40, 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLANS)]);
     $schema = $db->getSchemaBuilder();
     foreach (['price_usd', 'retention_days', 'seats', 'ai_credits_usd', 'features'] as $column) {
         expect($schema->hasColumn('plans', $column))->toBeFalse($column);
@@ -514,7 +525,7 @@ it('runs the v1.5 plans and roles migration down and up again without touching t
         ->and(fn () => $db->table('filing_rules')->insert([...$rule, 'user_id' => $seeded['user']]))->toThrow(QueryException::class);
     // Another person may have the same rule; then the rollback refuses to pick one of them and changes nothing.
     $db->table('filing_rules')->insert([...$rule, 'user_id' => $viewer]);
-    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PLANS]))->toThrow(RuntimeException::class, 'remove one of them');
+    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLANS)]))->toThrow(RuntimeException::class, 'remove one of them');
     expect($schema->hasColumn('filing_rules', 'user_id'))->toBeTrue();
 })->after(function () {
     if (config('database.connections.cycle.driver') === 'sqlite') {
@@ -527,7 +538,7 @@ it('gives each person a project of their own for what they filed or nested in so
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $seeded = seedPhase2Library($db);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLANS)]);
     $now = now();
     $owner = $seeded['user'];
     $friend = (int) $db->table('users')->where('email', 'friend@example.test')->value('id');
@@ -597,7 +608,7 @@ it('gives each person a project of their own for what they filed or nested in so
         ->and($db->table('capture_sessions as s')->join('clients as c', 'c.id', '=', 's.client_id')->whereColumn('s.user_id', '!=', 'c.user_id')->count())->toBe(0);
 
     // The rollback keeps the copies and what is in them.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLANS)]);
     expect($db->table('clients')->count())->toBe($before['clients'] + 3)
         ->and($db->table('capture_sessions')->where('id', $filed)->value('client_id'))->toBe($friendAcme->id);
     cycleArtisan('migrate');
@@ -609,14 +620,14 @@ it('gives each person a project of their own for what they filed or nested in so
     }
 });
 
-/** Migrations after the sent items' one (rolled back first): the title and preferences ones and the cheapest-first engine routes; add later ones here. */
-const AFTER_SENT_ITEMS = 91;
+/** What a sent project held (sent_items.session_ids). */
+const CYCLE_SENT_ITEMS = '2026_11_25_000001_add_session_ids_to_sent_items';
 
 it('fills what a project sent before this release holds, keeps every row and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    // The session_ids migration and the ones after it (AFTER_SENT_ITEMS); add later ones to the count.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SENT_ITEMS]);
+    // The session_ids migration and the ones after it.
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SENT_ITEMS)]);
     expect($db->getSchemaBuilder()->hasColumn('sent_items', 'session_ids'))->toBeFalse();
 
     $now = now();
@@ -668,20 +679,20 @@ it('fills what a project sent before this release holds, keeps every row and can
         ->and($db->table('sent_items')->where('id', $sessionItem)->value('session_ids'))->toBeNull()
         ->and($db->table('sent_items')->count())->toBe(3);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SENT_ITEMS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SENT_ITEMS)]);
     expect($db->getSchemaBuilder()->hasColumn('sent_items', 'session_ids'))->toBeFalse()
         ->and($db->table('sent_items')->count())->toBe(3);
     cycleArtisan('migrate', ['--step' => 1]);
     expect(collect($held($projectItem))->sort()->values()->all())->toBe(collect([$inTop, $inSub, $inBelow])->sort()->values()->all());
 });
 
-/** Migrations after the automatic titles' one (rolled back first); add later ones here. */
-const AFTER_TITLE_AUTO = 90;
+/** Automatic titles (capture_sessions.title_auto). */
+const CYCLE_TITLE_AUTO = '2026_11_26_000001_add_title_auto_to_capture_sessions';
 
 it('marks automatic titles with a flag that starts false for every recording and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TITLE_AUTO]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TITLE_AUTO)]);
     expect($db->getSchemaBuilder()->hasColumn('capture_sessions', 'title_auto'))->toBeFalse();
 
     $now = now();
@@ -697,40 +708,40 @@ it('marks automatic titles with a flag that starts false for every recording and
     expect($db->table('capture_sessions')->where('title_auto', false)->count())->toBe(2)
         ->and($db->table('capture_sessions')->whereNotNull('title')->value('title'))->toBe('Budget review');
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TITLE_AUTO]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TITLE_AUTO)]);
     expect($db->getSchemaBuilder()->hasColumn('capture_sessions', 'title_auto'))->toBeFalse()
         ->and($db->table('capture_sessions')->count())->toBe(2);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumn('capture_sessions', 'title_auto'))->toBeTrue();
 });
 
-/** Migrations after the preferences one (the cheapest-first engine routes); add later ones here. */
-const AFTER_PREFERENCES = 89;
+/** The email and Library choices (users.preferences). */
+const CYCLE_PREFERENCES = '2026_11_26_000002_add_preferences_to_users';
 
 it('adds the email and Library choices empty for everyone and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PREFERENCES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PREFERENCES)]);
     $now = now();
     $db->table('users')->insert(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
 
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->table('users')->whereNull('email_preferences')->whereNull('console_preferences')->count())->toBe(1);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PREFERENCES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PREFERENCES)]);
     expect($db->getSchemaBuilder()->hasColumns('users', ['email_preferences']))->toBeFalse()
         ->and($db->table('users')->count())->toBe(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumns('users', ['email_preferences', 'console_preferences']))->toBeTrue();
 });
 
-/** Migrations after v1.6's email codes (P1.1); add later ones here. */
-const AFTER_EMAIL_CODES = 87;
+/** v1.6's email codes (P1.1). */
+const CYCLE_EMAIL_CODES = '2026_11_28_000001_add_email_codes';
 
 it('adds the email codes and keeps every older account\'s password, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_EMAIL_CODES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_EMAIL_CODES)]);
     expect($db->getSchemaBuilder()->hasTable('email_codes'))->toBeFalse();
     $now = now();
     $db->table('users')->insert(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -739,7 +750,7 @@ it('adds the email codes and keeps every older account\'s password, and can go b
     expect($db->table('users')->where('has_password', true)->whereNull('terms_accepted_at')->count())->toBe(1);
     $db->table('email_codes')->insert(['email' => 'a@example.test', 'purpose' => 'sign_in', 'code_hash' => str_repeat('a', 64), 'expires_at' => $now, 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_EMAIL_CODES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_EMAIL_CODES)]);
     expect($db->getSchemaBuilder()->hasTable('email_codes'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('users', 'has_password'))->toBeFalse()
         ->and($db->table('users')->count())->toBe(1);
@@ -747,13 +758,13 @@ it('adds the email codes and keeps every older account\'s password, and can go b
     expect($db->getSchemaBuilder()->hasColumns('users', ['has_password', 'terms_accepted_at']))->toBeTrue();
 });
 
-/** Migrations after v1.6's entitlements (P1.2); add later ones here. */
-const AFTER_ENTITLEMENTS = 86;
+/** v1.6's entitlements (P1.2). */
+const CYCLE_ENTITLEMENTS = '2026_11_28_000002_add_entitlements';
 
 it('adds what plans show and limit, plan end dates and a person\'s overrides, changing no workspace, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ENTITLEMENTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ENTITLEMENTS)]);
     expect($db->getSchemaBuilder()->hasColumn('plans', 'badge'))->toBeFalse();
     $now = now();
     // A plan the admin made: the later default plans' migration leaves its workspaces where they are.
@@ -772,7 +783,7 @@ it('adds what plans show and limit, plan end dates and a person\'s overrides, ch
     $db->table('users')->update(['entitlement_overrides' => json_encode(['limits' => ['devices' => 9]])]);
     $db->table('workspaces')->update(['plan_expires_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ENTITLEMENTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ENTITLEMENTS)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'entitlement_overrides'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('workspaces', 'plan_expires_at'))->toBeFalse()
         ->and($db->table('workspaces')->where('id', $workspace)->exists())->toBeTrue();
@@ -780,13 +791,13 @@ it('adds what plans show and limit, plan end dates and a person\'s overrides, ch
     expect($db->getSchemaBuilder()->hasColumns('plans', ['badge', 'color', 'engines', 'retention_from']))->toBeTrue();
 });
 
-/** Migrations after v1.6's own transcription keys (P1.3); add later ones here. */
-const AFTER_TRANSCRIPTION_KEYS = 85;
+/** v1.6's own transcription keys (P1.3). */
+const CYCLE_TRANSCRIPTION_KEYS = '2026_11_28_000003_add_transcription_keys';
 
 it('adds a person\'s own transcription key, empty for everyone, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TRANSCRIPTION_KEYS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TRANSCRIPTION_KEYS)]);
     $now = now();
     $db->table('users')->insert(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
 
@@ -794,19 +805,19 @@ it('adds a person\'s own transcription key, empty for everyone, and can go back'
     expect($db->table('users')->whereNull('transcription_key')->whereNull('transcription_key_last4')->count())->toBe(1);
     $db->table('users')->update(['transcription_key' => 'encrypted-value', 'transcription_key_provider' => 'groq', 'transcription_key_last4' => 'ab12']);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TRANSCRIPTION_KEYS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TRANSCRIPTION_KEYS)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'transcription_key'))->toBeFalse()->and($db->table('users')->count())->toBe(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumns('users', ['transcription_key', 'transcription_key_provider', 'transcription_key_last4', 'transcription_key_checked_at']))->toBeTrue();
 });
 
-/** Migrations after v1.6's default plans (P1.3); add later ones here. */
-const AFTER_DEFAULT_PLANS = 84;
+/** v1.6's default plans (P1.3). */
+const CYCLE_DEFAULT_PLANS = '2026_11_28_000004_default_plans';
 
 it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Business, frees the super admins, and puts it all back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_DEFAULT_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DEFAULT_PLANS)]);
     $now = now();
     $personal = (int) $db->table('plans')->where('key', 'personal')->value('id');
     $oldFree = (int) $db->table('plans')->where('key', 'free')->value('id');
@@ -851,7 +862,7 @@ it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Bus
         // The two-year-old recording is untouched.
         ->and($db->table('capture_sessions')->where('id', $session)->whereNull('deleted_at')->exists())->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_DEFAULT_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DEFAULT_PLANS)]);
     expect((int) $db->table('workspaces')->where('id', $workspaces['admin'])->value('plan_id'))->toBe($personal)
         ->and((int) $db->table('workspaces')->where('id', $workspaces['friend'])->value('plan_id'))->toBe($oldFree)
         ->and((int) $db->table('plans')->where('key', 'free')->value('max_devices'))->toBe(3)
@@ -863,8 +874,8 @@ it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Bus
     expect($db->table('plans')->whereIn('key', ['free', 'pro', 'business'])->count())->toBe(3);
 });
 
-/** Migrations after v1.6's upgrade requests (P1.4); add later ones here. */
-const AFTER_UPGRADE_REQUESTS = 83;
+/** v1.6's upgrade requests (P1.4). */
+const CYCLE_UPGRADE_REQUESTS = '2026_11_28_000005_create_upgrade_requests_table';
 
 it('adds the upgrade requests, and can go back', function () {
     $db = cycleConnection();
@@ -874,7 +885,7 @@ it('adds the upgrade requests, and can go back', function () {
     $workspace = $db->table('workspaces')->insertGetId(['name' => 'A', 'plan_id' => $db->table('plans')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
     $db->table('upgrade_requests')->insert(['id' => (string) Str::ulid(), 'user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'pro', 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_UPGRADE_REQUESTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_UPGRADE_REQUESTS)]);
     expect($db->getSchemaBuilder()->hasTable('upgrade_requests'))->toBeFalse()->and($db->table('users')->count())->toBe(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasTable('upgrade_requests'))->toBeTrue();
@@ -884,30 +895,30 @@ it('adds the upgrade requests, and can go back', function () {
     expect($db->table('upgrade_requests')->count())->toBe(0);
 });
 
-/** Migrations after v1.6's suspend switch (P1.5); add later ones here. */
-const AFTER_SUSPENSION = 82;
+/** v1.6's suspend switch (P1.5). */
+const CYCLE_SUSPENSION = '2026_11_28_000006_add_suspension_to_users';
 
 it('adds the suspend switch, off for everyone, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SUSPENSION]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SUSPENSION)]);
     $now = now();
     $db->table('users')->insert(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->table('users')->whereNull('suspended_at')->count())->toBe(1);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SUSPENSION]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SUSPENSION)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'suspended_at'))->toBeFalse()->and($db->table('users')->count())->toBe(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumns('users', ['suspended_at', 'suspended_reason']))->toBeTrue();
 });
 
-/** Migrations after v1.6's device identity (P3); add later ones here. */
-const AFTER_DEVICE_IDENTITY = 81;
+/** v1.6's device identity (P3). */
+const CYCLE_DEVICE_IDENTITY = '2026_11_28_000007_add_device_identity';
 
 it('merges one person\'s duplicate devices into the newest, moving what they hold, and puts them back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_DEVICE_IDENTITY]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DEVICE_IDENTITY)]);
     $now = now();
     $plan = $db->table('plans')->value('id');
     $workspace = $db->table('workspaces')->insertGetId(['name' => 'A', 'plan_id' => $plan, 'created_at' => $now, 'updated_at' => $now]);
@@ -936,7 +947,7 @@ it('merges one person\'s duplicate devices into the newest, moving what they hol
         ->and($db->table('personal_access_tokens')->where('tokenable_id', $newest)->count())->toBe(1)
         ->and($db->table('device_merges')->count())->toBe(1);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_DEVICE_IDENTITY]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DEVICE_IDENTITY)]);
     expect($db->table('devices')->where('id', $old)->exists())->toBeTrue()
         ->and($db->table('capture_sessions')->where('id', $session)->value('device_id'))->toBe($old)
         ->and($db->getSchemaBuilder()->hasColumn('devices', 'install_id'))->toBeFalse()
@@ -945,20 +956,20 @@ it('merges one person\'s duplicate devices into the newest, moving what they hol
     expect($db->getSchemaBuilder()->hasColumns('devices', ['install_id', 'name_chosen', 'signed_out_at', 'signed_out_by']))->toBeTrue();
 });
 
-/** Migrations after v1.6's staff notes and Support access (P2.2); add later ones here. */
-const AFTER_ADMIN_NOTES = 80;
+/** v1.6's staff notes and Support access (P2.2). */
+const CYCLE_ADMIN_NOTES = '2026_11_29_000001_add_admin_notes_and_support_access';
 
 it('adds staff notes and the Support access switch, off for everyone, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ADMIN_NOTES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADMIN_NOTES)]);
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->table('users')->whereNull('support_access_until')->count())->toBe(1)->and($db->table('admin_notes')->count())->toBe(0);
     $db->table('admin_notes')->insert(['user_id' => $user, 'author_id' => null, 'body' => 'Note', 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ADMIN_NOTES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADMIN_NOTES)]);
     expect($db->getSchemaBuilder()->hasTable('admin_notes'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('users', 'support_access_until'))->toBeFalse()
         ->and($db->table('users')->count())->toBe(1);
@@ -970,14 +981,14 @@ it('adds staff notes and the Support access switch, off for everyone, and can go
     expect($db->table('admin_notes')->count())->toBe(0);
 });
 
-/** Migrations after v1.6's plan archive and currency (P2.3); add later ones here. */
-const AFTER_PLAN_ARCHIVE = 79;
+/** v1.6's plan archive and currency (P2.3). */
+const CYCLE_PLAN_ARCHIVE = '2026_11_29_000002_add_archive_and_currency_to_plans';
 
 it('adds the plan archive and the display price in a currency, empty for every plan, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $plans = $db->table('plans')->orderBy('id')->get()->map(fn ($p) => (array) $p)->all();
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PLAN_ARCHIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLAN_ARCHIVE)]);
     expect($db->getSchemaBuilder()->hasColumns('plans', ['archived_at', 'price_amount', 'currency']))->toBeFalse()
         ->and($db->table('plans')->count())->toBe(count($plans));
     cycleArtisan('migrate', ['--step' => 1]);
@@ -985,13 +996,13 @@ it('adds the plan archive and the display price in a currency, empty for every p
         ->and($db->table('plans')->orderBy('id')->get()->map(fn ($p) => (array) $p)->all())->toBe($plans);
 });
 
-/** Migrations after v1.6's staff roles (P2.5); add later ones here. */
-const AFTER_STAFF_ROLES = 78;
+/** v1.6's staff roles (P2.5). */
+const CYCLE_STAFF_ROLES = '2026_11_29_000003_create_staff_roles';
 
 it('adds the four staff roles, gives nobody one, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STAFF_ROLES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STAFF_ROLES)]);
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'is_super_admin' => true, 'created_at' => $now, 'updated_at' => $now]);
     cycleArtisan('migrate', ['--step' => 1]);
@@ -1001,7 +1012,7 @@ it('adds the four staff roles, gives nobody one, and can go back', function () {
         ->and((bool) $db->table('users')->where('id', $user)->value('is_super_admin'))->toBeTrue();
     $db->table('users')->where('id', $user)->update(['staff_role_id' => $db->table('staff_roles')->where('key', 'support')->value('id')]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STAFF_ROLES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STAFF_ROLES)]);
     expect($db->getSchemaBuilder()->hasTable('staff_roles'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('users', 'staff_role_id'))->toBeFalse()
         ->and($db->table('users')->count())->toBe(1);
@@ -1014,13 +1025,13 @@ it('adds the four staff roles, gives nobody one, and can go back', function () {
     expect($db->table('users')->where('id', $user)->value('staff_role_id'))->toBeNull();
 });
 
-/** Migrations after v1.6's bound pairing codes (P3 Sign in again); add later ones here. */
-const AFTER_BOUND_CODES = 77;
+/** v1.6's bound pairing codes (P3 Sign in again). */
+const CYCLE_BOUND_CODES = '2026_11_29_000004_add_bound_device_to_pairing_codes';
 
 it('adds the device a pairing code signs in again, empty for every code, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_BOUND_CODES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_BOUND_CODES)]);
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     $workspace = $db->table('workspaces')->insertGetId(['name' => 'A', 'plan_id' => $db->table('plans')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
@@ -1034,19 +1045,19 @@ it('adds the device a pairing code signs in again, empty for every code, and can
     $db->table('devices')->where('id', $device)->delete();
     expect($db->table('device_pairing_codes')->count())->toBe(1);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_BOUND_CODES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_BOUND_CODES)]);
     expect($db->getSchemaBuilder()->hasColumn('device_pairing_codes', 'bound_device_id'))->toBeFalse()->and($db->table('device_pairing_codes')->count())->toBe(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumn('device_pairing_codes', 'bound_device_id'))->toBeTrue();
 });
 
-/** Migrations after v1.8.1's Share Check results; add later ones here. */
-const AFTER_SHARE_CHECKS = 74;
+/** v1.8.1's Share Check results. */
+const CYCLE_SHARE_CHECKS = '2026_12_02_000001_create_share_check_results_table';
 
 it('adds the Share Check results, keeps them when their device goes and drops them with their person, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARE_CHECKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARE_CHECKS)]);
     expect($db->getSchemaBuilder()->hasTable('share_check_results'))->toBeFalse();
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -1064,7 +1075,7 @@ it('adds the Share Check results, keeps them when their device goes and drops th
     $db->table('devices')->where('id', $device)->delete();
     expect($db->table('share_check_results')->count())->toBe(2)->and($db->table('share_check_results')->whereNotNull('device_id')->count())->toBe(0);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARE_CHECKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARE_CHECKS)]);
     expect($db->getSchemaBuilder()->hasTable('share_check_results'))->toBeFalse()->and($db->table('users')->count())->toBe(1)->and($db->table('devices')->count())->toBe($devices - 1);
     cycleArtisan('migrate', ['--step' => 1]);
     $db->table('share_check_results')->insert(['device_id' => null] + $row);
@@ -1072,13 +1083,13 @@ it('adds the Share Check results, keeps them when their device goes and drops th
     expect($db->table('share_check_results')->count())->toBe(0);
 });
 
-/** Migrations after v1.8's missed recordings (P0 0.2); add later ones here. */
-const AFTER_MISSED_RECORDINGS = 73;
+/** v1.8's missed recordings (P0 0.2). */
+const CYCLE_MISSED_RECORDINGS = '2026_12_03_000001_create_missed_recordings_table';
 
 it('adds the missed recordings, one row per event of a device, kept when the device goes and dropped with the person or workspace, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_MISSED_RECORDINGS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MISSED_RECORDINGS)]);
     expect($db->getSchemaBuilder()->hasTable('missed_recordings'))->toBeFalse();
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -1106,7 +1117,7 @@ it('adds the missed recordings, one row per event of a device, kept when the dev
     $db->table('devices')->where('id', $phone)->delete();
     expect($db->table('missed_recordings')->count())->toBe(3)->and($db->table('missed_recordings')->whereNull('device_id')->count())->toBe(2);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_MISSED_RECORDINGS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MISSED_RECORDINGS)]);
     expect($db->getSchemaBuilder()->hasTable('missed_recordings'))->toBeFalse()
         ->and($db->table('users')->count())->toBe(1)->and($db->table('devices')->count())->toBe($devices - 1);
     cycleArtisan('migrate', ['--step' => 1]);
@@ -1119,13 +1130,13 @@ it('adds the missed recordings, one row per event of a device, kept when the dev
     expect($db->table('missed_recordings')->count())->toBe(0);
 });
 
-/** Migrations after the v1.8.1 audit's index on the Share Check results (R26); add later ones here. */
-const AFTER_SHARE_CHECK_INDEX = 72;
+/** The v1.8.1 audit's index on the Share Check results (R26). */
+const CYCLE_SHARE_CHECK_INDEX = '2026_12_04_000001_add_matrix_index_to_share_check_results';
 
 it('adds one index on what the screen-share matrix groups by, keeps every result, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARE_CHECK_INDEX]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARE_CHECK_INDEX)]);
     $indexes = fn (): array => array_column($db->getSchemaBuilder()->getIndexes('share_check_results'), 'name');
     expect($db->getSchemaBuilder()->hasTable('share_check_results'))->toBeTrue()->and($indexes())->not->toContain('share_check_results_group_index');
     $now = now();
@@ -1160,15 +1171,15 @@ it('adds one index on what the screen-share matrix groups by, keeps every result
         ->and($indexes())->toContain('share_check_results_created_at_index')
         ->and($rows())->toBe($before);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARE_CHECK_INDEX]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARE_CHECK_INDEX)]);
     expect($indexes())->not->toContain('share_check_results_group_index')->and($rows())->toBe($before);
     $asMade();
     cycleArtisan('migrate', ['--step' => 1]);
     expect($indexes())->toContain('share_check_results_group_index')->and(array_intersect($indexes(), $narrow))->toBe([]);
 });
 
-/** Migrations after v1.8.1's plain words in the Pro plan's description (D-129); add later ones here. */
-const AFTER_PRO_PLAIN_WORDS = 71;
+/** v1.8.1's plain words in the Pro plan's description (D-129). */
+const CYCLE_PRO_PLAIN_WORDS = '2026_12_05_000001_plain_words_in_the_pro_plan_description';
 
 it('says the Pro plan in plain words where its description is still v1.6\'s, leaves one the operator edited, and can go back', function () {
     $db = cycleConnection();
@@ -1188,30 +1199,30 @@ it('says the Pro plan in plain words where its description is still v1.6\'s, lea
     expect($description('pro'))->toBe($plain);
     $before = [$others(), $rest()];
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PRO_PLAIN_WORDS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PRO_PLAIN_WORDS)]);
     expect($description('pro'))->toBe($v16)->and([$others(), $rest()])->toBe($before);
     sleep(1);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($description('pro'))->toBe($plain)->and([$others(), $rest()])->toBe($before);
 
     // A description the operator wrote on the Plans page is theirs: neither way changes it.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PRO_PLAIN_WORDS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PRO_PLAIN_WORDS)]);
     $edited = 'Everything in Free, and transcripts made for you. Ask Claude about your calls.';
     $db->table('plans')->where('key', 'pro')->update(['description' => $edited]);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($description('pro'))->toBe($edited);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PRO_PLAIN_WORDS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PRO_PLAIN_WORDS)]);
     expect($description('pro'))->toBe($edited);
     cycleArtisan('migrate', ['--step' => 1]);
 });
 
-/** Migrations after v1.8.1's plain words in the "Transcription failed" notifications already sent (D-131); add later ones here. */
-const AFTER_FAILED_WORDS = 70;
+/** v1.8.1's plain words in the "Transcription failed" notifications already sent (D-131). */
+const CYCLE_FAILED_WORDS = '2026_12_05_000002_plain_words_in_transcription_failed_notifications';
 
 it('rewrites the "Transcription failed" notifications already sent in plain words, leaves the others, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FAILED_WORDS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FAILED_WORDS)]);
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     $notification = fn (string $id, string $kind, string $body) => $db->table('notifications')->insert(['id' => $id, 'type' => 'Filament\\Notifications\\DatabaseNotification',
@@ -1226,18 +1237,18 @@ it('rewrites the "Transcription failed" notifications already sent in plain word
     expect($body('00000000-0000-4000-8000-000000000001'))->toBe(e(TranscriptErrorCode::plainWords(null)))
         ->and($body('00000000-0000-4000-8000-000000000002'))->toBe('Call');
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FAILED_WORDS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FAILED_WORDS)]);
     expect($body('00000000-0000-4000-8000-000000000001'))->not->toContain('Gemini')->and($db->table('notifications')->count())->toBe(2);
     cycleArtisan('migrate', ['--step' => 1]);
 });
 
-/** Migrations after v1.8.1's plain words in the AI's stored reasons; add later ones here. */
-const AFTER_AI_REASONS = 69;
+/** v1.8.1's plain words in the AI's stored reasons. */
+const CYCLE_AI_REASONS = '2026_12_05_000003_plain_words_in_stored_ai_errors';
 
 it('says the AI\'s stored reasons that name a provider in plain words, leaves plain ones, and can go back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_REASONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_REASONS)]);
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
     $workspace = $db->table('workspaces')->insertGetId(['name' => 'A', 'plan_id' => $db->table('plans')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
@@ -1278,19 +1289,19 @@ it('says the AI\'s stored reasons that name a provider in plain words, leaves pl
         ->and(json_decode((string) $db->table('transcripts')->where('id', $declined)->value('meta'), true)['model'])->toBe('x');
 
     // down() leaves them plain; up() again changes nothing.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_REASONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_REASONS)]);
     expect($error('call_notes', $named))->toBe($unavailable);
     cycleArtisan('migrate', ['--step' => 1]);
     expect($error('call_notes', $named))->toBe($unavailable)->and($viewsError($declined))->toBe($unavailable);
 });
 
-/** Migrations after 2.0.0-a's interface flags; add later ones here. */
-const AFTER_INTERFACE_FLAGS = 68;
+/** 2.0.0-a's interface flags. */
+const CYCLE_INTERFACE_FLAGS = '2026_12_10_000001_create_interface_flags_table';
 
 it('adds the interface flags and Switch back to classic, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_INTERFACE_FLAGS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_INTERFACE_FLAGS)]);
     expect($db->getSchemaBuilder()->hasTable('interface_flags'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('users', 'ui_classic'))->toBeFalse();
 
@@ -1301,7 +1312,7 @@ it('adds the interface flags and Switch back to classic, and takes them away aga
     $db->table('interface_flags')->updateOrInsert(['flag' => 'ui_v2.home'], ['everyone' => true, 'percent' => 0, 'created_at' => now(), 'updated_at' => now()]);
 
     // `migrate --step` runs every pending migration, each in its own batch: the later ones go back first.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_INTERFACE_FLAGS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_INTERFACE_FLAGS)]);
     expect($db->getSchemaBuilder()->hasTable('interface_flags'))->toBeFalse();
     cycleArtisan('migrate', ['--step' => 1]);
     // Only the design switch's opt-in rows: the one saved before is gone with its table.
@@ -1309,14 +1320,14 @@ it('adds the interface flags and Switch back to classic, and takes them away aga
         ->and($db->table('interface_flags')->count())->toBe(11);
 });
 
-/** Migrations after Live Assist's tables (v1.9 L1); add later ones here. */
-const AFTER_ASSIST = 67;
+/** Live Assist's tables (v1.9 L1). */
+const CYCLE_ASSIST = '2026_12_10_000002_create_assist_tables';
 
 it('adds Live Assist\'s tables and takes them away again', function () {
     $db = cycleConnection();
     $tables = ['assist_preps', 'assist_prep_documents', 'assist_sessions', 'assist_turns', 'assist_suggestions', 'assist_usage'];
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST)]);
     foreach ($tables as $table) {
         expect($db->getSchemaBuilder()->hasTable($table))->toBeFalse($table);
     }
@@ -1326,13 +1337,13 @@ it('adds Live Assist\'s tables and takes them away again', function () {
     }
 });
 
-/** Migrations after Live Assist's report columns (v1.9 L7); add later ones here. */
-const AFTER_ASSIST_REPORTS = 66;
+/** Live Assist's report columns (v1.9 L7). */
+const CYCLE_ASSIST_REPORTS = '2026_12_10_000003_assist_reports';
 
 it('adds the memory lines\' link to a Live Assist report and the plans its numbers ran on, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST_REPORTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST_REPORTS)]);
     expect($db->getSchemaBuilder()->hasColumn('client_memory_items', 'assist_session_id'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('assist_sessions', 'plan'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('assist_usage', 'plan'))->toBeFalse()
@@ -1344,47 +1355,47 @@ it('adds the memory lines\' link to a Live Assist report and the plans its numbe
         ->and($db->getSchemaBuilder()->hasColumn('assist_usage', 'plan'))->toBeTrue();
 });
 
-/** Migrations after Live Assist's settings (v1.9 L8); add later ones here. */
-const AFTER_ASSIST_SETTINGS = 65;
+/** Live Assist's settings (v1.9 L8). */
+const CYCLE_ASSIST_SETTINGS = '2026_12_10_000004_add_assist_settings_to_users';
 
 it('adds Live Assist\'s settings to people, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST_SETTINGS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST_SETTINGS)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'assist_settings'))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'assist_settings'))->toBeTrue();
 });
 
-/** Migrations after Live Assist's claims (v1.9); add later ones here. */
-const AFTER_ASSIST_CLAIMS = 64;
+/** Live Assist's claims (v1.9). */
+const CYCLE_ASSIST_CLAIMS = '2026_12_10_000005_add_claims_to_assist_sessions';
 
 it('adds the relay\'s claims and the report\'s requeue to Live Assist sessions, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST_CLAIMS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST_CLAIMS)]);
     expect($db->getSchemaBuilder()->hasColumns('assist_sessions', ['claimed_cents', 'claimed_at', 'report_requeued_at']))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumns('assist_sessions', ['claimed_cents', 'claimed_at', 'report_requeued_at']))->toBeTrue();
 });
 
-/** Migrations after the invite links (v1.8 P6.3); add later ones here. */
-const AFTER_INVITE_LINKS = 63;
+/** Invite links (v1.8 P6.3). */
+const CYCLE_INVITE_LINKS = '2026_12_10_000006_create_workspace_invite_links';
 
 it('adds the invite links, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_INVITE_LINKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_INVITE_LINKS)]);
     expect($db->getSchemaBuilder()->hasTable('workspace_invite_links'))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasTable('workspace_invite_links'))->toBeTrue();
 });
 
-/** Migrations after Live Assist's limits on the plans (v2.0). */
-const AFTER_ASSIST_PLAN_LIMITS = 62;
+/** Live Assist's limits on the plans (v2.0). */
+const CYCLE_ASSIST_PLAN_LIMITS = '2026_12_17_000001_add_live_assist_limits_to_plans';
 
 it('adds Live Assist\'s limits to the plans with the owner\'s values, and takes them away again', function () {
     $db = cycleConnection();
@@ -1393,7 +1404,7 @@ it('adds Live Assist\'s limits to the plans with the owner\'s values, and takes 
         // Business's seeded $60 is $3 since the 16 Dec values (2027_01_15_000001, checked at the end of this file).
         ->and((float) $db->table('plans')->where('key', 'business')->value('assist_usd'))->toBe(3.0)
         ->and((int) $db->table('plans')->where('key', 'free')->value('practice_minutes'))->toBe(30);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST_PLAN_LIMITS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST_PLAN_LIMITS)]);
     expect($db->getSchemaBuilder()->hasColumns('plans', ['assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd']))->toBeFalse()
         ->and($db->table('plans')->where('key', 'pro')->exists())->toBeTrue();
 
@@ -1401,13 +1412,13 @@ it('adds Live Assist\'s limits to the plans with the owner\'s values, and takes 
     expect($db->getSchemaBuilder()->hasColumns('plans', ['assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd']))->toBeTrue();
 });
 
-/** Migrations after Live Assist's transport on the sessions (1.9.0-q): the design switch's two. */
-const AFTER_ASSIST_TRANSPORT = 61;
+/** Live Assist's transport on the sessions (1.9.0-q). */
+const CYCLE_ASSIST_TRANSPORT = '2026_12_18_000001_add_transport_to_assist_sessions';
 
 it('adds the transport to Live Assist sessions as the relay\'s for those before, and takes it away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ASSIST_TRANSPORT]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ASSIST_TRANSPORT)]);
     expect($db->getSchemaBuilder()->hasColumn('assist_sessions', 'transport'))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
@@ -1415,9 +1426,8 @@ it('adds the transport to Live Assist sessions as the relay\'s for those before,
     expect($transport)->not->toBeNull()->and((string) $transport['default'])->toContain('relay');
 });
 
-/** Migrations after the design switch (2.0.0-g); add later ones here. */
-/** The design switch is two migrations (columns, then values): roll both back with 2 + this. */
-const AFTER_DESIGN_SWITCH = 59;
+/** The design switch (2.0.0-g): two migrations, the columns, then their values. */
+const CYCLE_DESIGN_SWITCH = '2026_12_19_000001_add_design_switch_columns';
 
 /** Runs the design switch's two migrations' up() again on the cycle database, as a deploy that stopped half-way would. */
 function rerunDesignSwitch(): void
@@ -1435,7 +1445,7 @@ function rerunDesignSwitch(): void
 it('maps classic to the design choice, opens the new screens on opt-in, and goes back', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 2 + AFTER_DESIGN_SWITCH]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DESIGN_SWITCH)]);
     $db->table('interface_flags')->delete(); // the rows the fresh migrate made: start from a 2.0.0-a server's own
     $now = now();
     $classic = $db->table('users')->insertGetId(['name' => 'Classic', 'email' => 'classic@example.test', 'password' => 'x', 'ui_classic' => true, 'created_at' => $now, 'updated_at' => $now]);
@@ -1480,7 +1490,7 @@ it('maps classic to the design choice, opens the new screens on opt-in, and goes
         ->and($availability('ui_v2.shell'))->toBe('off')->and($availability('ui_v2.settings'))->toBe('everyone')
         ->and($db->table('users')->where('id', $plain)->value('ui_design'))->toBe('v2');
 
-    cycleArtisan('migrate:rollback', ['--step' => 2 + AFTER_DESIGN_SWITCH]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_DESIGN_SWITCH)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'ui_design'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('interface_flags', 'availability'))->toBeFalse()
         ->and((bool) $db->table('users')->where('id', $classic)->value('ui_classic'))->toBeTrue()
@@ -1491,13 +1501,13 @@ it('maps classic to the design choice, opens the new screens on opt-in, and goes
     expect($db->getSchemaBuilder()->hasColumn('users', 'ui_design'))->toBeTrue();
 });
 
-/** Migrations after the initials' colour (BE-06, 2.0.0-r §6): 2027_01_03_000001 (call rules, 2.0.0-w). */
-const AFTER_AVATAR_COLOR = 47;
+/** The initials' colour (BE-06, 2.0.0-r §6). */
+const CYCLE_AVATAR_COLOR = '2027_01_02_000001_add_avatar_color_to_users';
 
 it('adds the initials\' colour with every earlier person left null and coloured by their id, and takes it away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AVATAR_COLOR]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AVATAR_COLOR)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'avatar_color'))->toBeFalse();
     $now = now();
     $ids = collect(range(1, 9))->map(fn (int $i): int => (int) $db->table('users')->insertGetId(['name' => "Person {$i}", 'email' => "person{$i}@example.test", 'password' => 'x',
@@ -1513,20 +1523,20 @@ it('adds the initials\' colour with every earlier person left null and coloured 
     }
 
     // Down drops the column; up again brings it back, empty.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AVATAR_COLOR]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AVATAR_COLOR)]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'avatar_color'))->toBeFalse();
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasColumn('users', 'avatar_color'))->toBeTrue()
         ->and($db->table('users')->whereNotNull('avatar_color')->count())->toBe(0);
 });
 
-/** Migrations after the call rules (B5, 2.0.0-w); add later ones here. */
-const AFTER_CALL_RULES = 46;
+/** Call rules (B5, 2.0.0-w). */
+const CYCLE_CALL_RULES = '2027_01_03_000001_create_call_rules';
 
 it('adds the call rules table and the settings column empty, and takes both away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CALL_RULES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CALL_RULES)]);
     expect($db->getSchemaBuilder()->hasTable('call_rules'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasColumn('users', 'call_settings'))->toBeFalse();
     $now = now();
@@ -1538,14 +1548,14 @@ it('adds the call rules table and the settings column empty, and takes both away
         ->and($db->table('users')->where('id', $id)->value('call_settings'))->toBeNull()
         ->and($db->table('call_rules')->count())->toBe(0);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CALL_RULES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CALL_RULES)]);
     expect($db->getSchemaBuilder()->hasTable('call_rules'))->toBeFalse()
         ->and($db->getSchemaBuilder()->hasTable('call_declined_offers'))->toBeFalse()
         ->and($db->table('users')->where('id', $id)->value('name'))->toBe('Person');
 });
 
-/** Migrations after Improve's jobs (RTX-01, 2.0.0-ab); add later ones here. */
-const AFTER_RETRANSCRIBE_JOBS = 45;
+/** Improve's jobs (RTX-01, 2.0.0-ab). */
+const CYCLE_RETRANSCRIBE_JOBS = '2027_01_04_000001_create_retranscribe_jobs';
 
 it('takes Improve\'s jobs away again, and leaves no earlier version the release before cannot read', function () {
     $db = cycleConnection();
@@ -1586,7 +1596,7 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
     $db->table('retranscribe_jobs')->insert(['id' => (string) Str::ulid(), 'capture_session_id' => $twice, 'user_id' => $user, 'transcript_id' => $final,
         'status' => 'done', 'progress' => 100, 'minutes' => 2, 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_RETRANSCRIBE_JOBS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_RETRANSCRIBE_JOBS)]);
     $kind = fn (string $id): ?string => $db->table('transcripts')->where('id', $id)->value('kind');
     expect($db->getSchemaBuilder()->hasTable('retranscribe_jobs'))->toBeFalse()
         ->and($db->table('transcripts')->where('kind', 'previous')->count())->toBe(0)
@@ -1607,13 +1617,13 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
         ->and($db->table('transcripts')->where('capture_session_id', $twice)->count())->toBe(2);
 });
 
-/** Migrations after the refused live sessions' counts (ADM-01, 2.0.0-ad); add later ones here. */
-const AFTER_STT_REFUSALS = 44;
+/** Refused live sessions' counts (ADM-01, 2.0.0-ad). */
+const CYCLE_STT_REFUSALS = '2027_01_05_000001_create_stt_refusals';
 
 it('adds the refused live sessions\' counts empty, and takes them away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STT_REFUSALS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STT_REFUSALS)]);
     expect($db->getSchemaBuilder()->hasTable('stt_refusals'))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
@@ -1622,17 +1632,17 @@ it('adds the refused live sessions\' counts empty, and takes them away again', f
     $db->table('stt_refusals')->insert(['day' => now()->toDateString(), 'kind' => 'no_credit', 'source' => 'captions', 'reporter' => 'app', 'total' => 1,
         'last_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STT_REFUSALS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STT_REFUSALS)]);
     expect($db->getSchemaBuilder()->hasTable('stt_refusals'))->toBeFalse();
 });
 
-/** Migrations after when a project was archived (UX-09, 2.0.0-ai): a recording's mode (REC-02), an import's file name (LIST-07); add later ones here. */
-const AFTER_PROJECT_ARCHIVE = 43;
+/** When a project was archived (UX-09, 2.0.0-ai). */
+const CYCLE_PROJECT_ARCHIVE = '2027_01_06_000001_add_archived_at_to_clients';
 
 it('adds when a project was archived, empty for every project, and takes it away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PROJECT_ARCHIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PROJECT_ARCHIVE)]);
     expect($db->getSchemaBuilder()->hasColumn('clients', 'archived_at'))->toBeFalse();
     $now = now();
     $user = (int) $db->table('users')->insertGetId(['name' => 'Person', 'email' => 'person@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -1645,7 +1655,7 @@ it('adds when a project was archived, empty for every project, and takes it away
     $db->table('clients')->update(['archived_at' => $now]);
 
     // Going back shows the project again, as the release before lists every project.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PROJECT_ARCHIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PROJECT_ARCHIVE)]);
     expect($db->getSchemaBuilder()->hasColumn('clients', 'archived_at'))->toBeFalse()
         ->and($db->table('clients')->value('name'))->toBe('Acme');
 })->after(function () {
@@ -1655,15 +1665,15 @@ it('adds when a project was archived, empty for every project, and takes it away
     }
 });
 
-/** Migrations after a recording's mode (REC-02, 2.0.0-ag); add later ones here. */
-const AFTER_RECORDING_MODE = 42;
+/** A recording's mode (REC-02, 2.0.0-ag). */
+const CYCLE_RECORDING_MODE = '2027_01_07_000001_add_recording_mode_to_capture_sessions';
 
 it('adds a recording\'s mode empty, and takes it away again', function () {
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     expect($db->getSchemaBuilder()->hasColumn('capture_sessions', 'recording_mode'))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_RECORDING_MODE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_RECORDING_MODE)]);
     expect($db->getSchemaBuilder()->hasColumn('capture_sessions', 'recording_mode'))->toBeFalse();
 
     cycleArtisan('migrate', ['--step' => 1]);
@@ -1671,10 +1681,7 @@ it('adds a recording\'s mode empty, and takes it away again', function () {
 });
 
 /** The storage limits migrations (STO-B): the audio's own Trash time, the counters, the alert level, the plans' storage fields and bonus storage. */
-const STORAGE_STEPS = 5;
-
-/** Migrations after the storage ones (rolled back first): For AI exports and Keep recordings for; add later ones here. */
-const AFTER_STORAGE = 36;
+const CYCLE_STORAGE = '2027_01_09_000001_add_audio_deleted_at_to_capture_sessions';
 
 it('adds storage counting, alerts, plan storage and bonus storage, keeps every row, and puts the plans back', function () {
     $db = cycleConnection();
@@ -1691,7 +1698,7 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
         ->and((int) $db->table('plans')->where('key', 'pro')->value('full_device_days'))->toBe(7)
         ->and((int) $db->table('plans')->where('key', 'business')->value('storage_bytes'))->toBe(100 * 1024 ** 3);
 
-    cycleArtisan('migrate:rollback', ['--step' => STORAGE_STEPS + AFTER_STORAGE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STORAGE)]);
     expect($schema->hasColumn('users', 'used_bytes'))->toBeFalse()
         ->and($schema->hasColumn('users', 'alert_level'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'size_bytes'))->toBeFalse()
@@ -1722,19 +1729,19 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
         ->and((int) $db->table('plans')->where('key', 'pro')->value('storage_bytes'))->toBe(30 * 1024 ** 3);
 
     // The retention work made audio_deleted_at first: these migrations leave it, and its data, on the way back.
-    cycleArtisan('migrate:rollback', ['--step' => STORAGE_STEPS + AFTER_STORAGE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STORAGE)]);
     $schema->table('capture_sessions', fn (Blueprint $table) => $table->timestamp('audio_deleted_at')->nullable());
     $db->table('capture_sessions')->where('id', $session)->update(['audio_deleted_at' => $now]);
     cycleArtisan('migrate');
-    cycleArtisan('migrate:rollback', ['--step' => STORAGE_STEPS + AFTER_STORAGE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STORAGE)]);
     expect($schema->hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
         ->and($db->table('capture_sessions')->where('id', $session)->value('audio_deleted_at'))->not->toBeNull()
         ->and($schema->hasColumn('capture_sessions', 'size_bytes'))->toBeFalse();
     cycleArtisan('migrate');
 });
 
-/** Migrations after For AI exports (Keep recordings for); add later ones here. */
-const AFTER_AI_EXPORTS = 35;
+/** For AI exports, and a screen's app and window (AIX-01). */
+const CYCLE_AI_EXPORTS = '2027_01_10_000001_add_ai_exports';
 
 it('adds For AI exports and a screen\'s app and window empty, and takes them away again (AIX-01)', function () {
     $db = cycleConnection();
@@ -1744,7 +1751,7 @@ it('adds For AI exports and a screen\'s app and window empty, and takes them awa
         ->and($schema->hasColumn('screens', 'app'))->toBeTrue()
         ->and($schema->hasColumn('screens', 'window_title'))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_EXPORTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_EXPORTS)]);
     expect($schema->hasTable('ai_exports'))->toBeFalse()
         ->and($schema->hasColumn('screens', 'app'))->toBeFalse()
         ->and($schema->hasColumn('screens', 'window_title'))->toBeFalse();
@@ -1753,8 +1760,8 @@ it('adds For AI exports and a screen\'s app and window empty, and takes them awa
     expect($schema->hasTable('ai_exports'))->toBeTrue()->and($schema->hasColumn('screens', 'window_title'))->toBeTrue();
 });
 
-/** Migrations after Keep recordings for (STO-A, 2.0.0-am); add later ones here. */
-const AFTER_RETENTION_CHOICE = 34;
+/** Keep recordings for (STO-A, 2.0.0-am). */
+const CYCLE_RETENTION_CHOICE = '2027_01_10_000002_add_retention_choice';
 
 it('adds Keep recordings for empty, takes it away again, and never touches the audio\'s Trash time', function () {
     $db = cycleConnection();
@@ -1777,7 +1784,7 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
     $db->table('capture_sessions')->insert(['id' => $session, 'workspace_id' => $workspace, 'user_id' => $user, 'client_ref' => 'r1', 'source_device' => 'phone',
         'source_app' => 'whatsapp', 'started_at' => $now, 'status' => 'completed', 'audio_deleted_at' => $now, 'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_RETENTION_CHOICE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_RETENTION_CHOICE)]);
     expect($schema->hasColumn('users', 'retention_days'))->toBeFalse()
         ->and($schema->hasColumn('users', 'retention_scope'))->toBeFalse()
         ->and($schema->hasColumn('clients', 'keep_forever'))->toBeFalse()
@@ -1797,10 +1804,7 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
 });
 
 /** The storage add-on migrations (STO-D): the packs, what each person bought, and the storage fields on upgrade requests. */
-const ADDON_STEPS = 2;
-
-/** Migrations after the add-ons (rolled back first); add yours here as for LATER_MIGRATIONS. */
-const AFTER_ADDONS = 31;
+const CYCLE_ADDONS = '2027_01_11_000001_create_storage_addons';
 
 it('adds storage add-ons and storage requests, keeps every upgrade request, and takes them away again (STO-D)', function () {
     $db = cycleConnection();
@@ -1810,7 +1814,7 @@ it('adds storage add-ons and storage requests, keeps every upgrade request, and 
         ->and($schema->hasTable('user_addons'))->toBeTrue()
         ->and($schema->hasColumns('upgrade_requests', ['kind', 'storage_addon_id', 'addon_bytes', 'addon_period']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => ADDON_STEPS + AFTER_ADDONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADDONS)]);
     expect($schema->hasTable('storage_addons'))->toBeFalse()
         ->and($schema->hasTable('user_addons'))->toBeFalse()
         ->and($schema->hasColumn('upgrade_requests', 'kind'))->toBeFalse()
@@ -1837,7 +1841,7 @@ it('adds storage add-ons and storage requests, keeps every upgrade request, and 
         $db->table('upgrade_requests')->insert(['id' => $id, 'user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'pro', 'kind' => 'storage', 'addon_bytes' => 5 * 1024 ** 3,
             'addon_period' => 'month', 'currency' => 'PKR', 'status' => $status, 'created_at' => $now, 'updated_at' => $now]);
     }
-    cycleArtisan('migrate:rollback', ['--step' => ADDON_STEPS + AFTER_ADDONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ADDONS)]);
     $rows = $db->table('upgrade_requests')->get()->keyBy('id');
     expect($rows)->toHaveCount(3)
         ->and($rows[$waiting]->status)->toBe('declined')->and($rows[$waiting]->cancelled_at)->not->toBeNull()
@@ -1846,8 +1850,8 @@ it('adds storage add-ons and storage requests, keeps every upgrade request, and 
     cycleArtisan('migrate');
 });
 
-/** Migrations after the shared files' one (STO-E); add later ones here. */
-const AFTER_SHARED_FILE = 30;
+/** A stored copy that several recordings of one person read (STO-E). */
+const CYCLE_SHARED_FILE = '2027_01_12_000001_add_shared_file_to_recordings';
 
 it('lets recordings read the same person\'s stored copy of a file, and refuses to go back while one does (STO-E)', function () {
     $db = cycleConnection();
@@ -1855,7 +1859,7 @@ it('lets recordings read the same person\'s stored copy of a file, and refuses t
     $schema = $db->getSchemaBuilder();
     expect($schema->hasColumn('recordings', 'shared_file_of'))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARED_FILE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARED_FILE)]);
     expect($schema->hasColumn('recordings', 'shared_file_of'))->toBeFalse();
     cycleArtisan('migrate');
     expect($schema->hasColumn('recordings', 'shared_file_of'))->toBeTrue();
@@ -1871,15 +1875,12 @@ it('lets recordings read the same person\'s stored copy of a file, and refuses t
         'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 10, 'total_chunks' => 1, 'received_chunks' => '[0]', 'upload_status' => 'ready', 'stored_path' => 'files/a.elr',
         'stored_size_bytes' => 0, 'shared_file_of' => (string) Str::ulid(), 'created_at' => $now, 'updated_at' => $now]);
     // The answer tells the operator what to run first.
-    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHARED_FILE]))->toThrow(RuntimeException::class, 'php artisan recordings:unshare');
+    expect(fn () => cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHARED_FILE)]))->toThrow(RuntimeException::class, 'php artisan recordings:unshare');
     expect($schema->hasColumn('recordings', 'shared_file_of'))->toBeTrue();
 });
 
 /** The plan change migration (2.0.0-ap): which way a plan request went, and when an approved lower plan starts. */
-const PLAN_CHANGE_STEPS = 1;
-
-/** Migrations after it; add yours here as for LATER_MIGRATIONS. */
-const AFTER_PLAN_CHANGE = 29;
+const CYCLE_PLAN_CHANGE = '2027_01_12_000002_add_plan_change_to_upgrade_requests';
 
 it('adds the plan change fields, keeps every request, and on the way back keeps a waiting lower plan\'s time (2.0.0-ap)', function () {
     $db = cycleConnection();
@@ -1908,7 +1909,7 @@ it('adds the plan change fields, keeps every request, and on the way back keeps 
         'approved_until' => null, 'direction' => 'lower', 'starts_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
 
     // Back: the waiting lower plan can't be kept, so the workspace keeps its plan until the end of the time paid for.
-    cycleArtisan('migrate:rollback', ['--step' => PLAN_CHANGE_STEPS + AFTER_PLAN_CHANGE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PLAN_CHANGE)]);
     expect($schema->hasColumn('upgrade_requests', 'direction'))->toBeFalse()
         ->and($schema->hasColumn('upgrade_requests', 'starts_at'))->toBeFalse()
         ->and($db->table('upgrade_requests')->count())->toBe(4)
@@ -1922,8 +1923,8 @@ it('adds the plan change fields, keeps every request, and on the way back keeps 
         ->and($db->table('upgrade_requests')->whereNull('direction')->count())->toBe(4);
 });
 
-/** Free's live Live Assist session (the owner's decision of 2026-12-16); migrations after it: add yours here. */
-const AFTER_FREE_LIVE = 28;
+/** Free's live Live Assist session (the owner's decision of 2026-12-16). */
+const CYCLE_FREE_LIVE = '2027_01_13_000001_give_free_a_live_assist_session';
 
 it('gives Free its 15 live minutes and $0.25 where it still had none, leaves values an admin chose, and can go back', function () {
     $db = cycleConnection();
@@ -1934,7 +1935,7 @@ it('gives Free its 15 live minutes and $0.25 where it still had none, leaves val
     $stamp = $db->table('plans')->where('key', 'free')->value('updated_at');
     expect($free())->toBe(['assist_minutes' => 15.0, 'assist_usd' => 0.25, 'practice_minutes' => 30.0, 'practice_usd' => 1.0]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FREE_LIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FREE_LIVE)]);
     expect($free())->toBe(['assist_minutes' => 0.0, 'assist_usd' => 0.0, 'practice_minutes' => 30.0, 'practice_usd' => 1.0])
         ->and($schema->hasTable('free_live_assist_given'))->toBeFalse();
     cycleArtisan('migrate');
@@ -1944,23 +1945,23 @@ it('gives Free its 15 live minutes and $0.25 where it still had none, leaves val
 
     // Changed in Admin › Plans since: the way back leaves it.
     $db->table('plans')->where('key', 'free')->update(['assist_minutes' => 20]);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FREE_LIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FREE_LIVE)]);
     expect($free())->toMatchArray(['assist_minutes' => 20.0, 'assist_usd' => 0.25]);
     cycleArtisan('migrate');
     expect($free())->toMatchArray(['assist_minutes' => 20.0, 'assist_usd' => 0.25]);
 
     // A server whose admin had set them already (the production server had 15 and $0.25): nothing changes either way.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FREE_LIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FREE_LIVE)]);
     $db->table('plans')->where('key', 'free')->update(['assist_minutes' => 15, 'assist_usd' => 0.25]);
     cycleArtisan('migrate');
     expect($schema->hasTable('free_live_assist_given'))->toBeFalse();
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_FREE_LIVE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FREE_LIVE)]);
     expect($free())->toMatchArray(['assist_minutes' => 15.0, 'assist_usd' => 0.25]);
     cycleArtisan('migrate');
 });
 
-/** PR-H08: ratings and reports of AI answers; migrations after it: add yours here. */
-const AFTER_AI_FEEDBACK = 27;
+/** PR-H08: ratings and reports of AI answers. */
+const CYCLE_AI_FEEDBACK = '2027_01_14_000001_create_ai_feedback';
 
 it('makes the AI answer reports table and takes it away again', function () {
     $db = cycleConnection();
@@ -1968,14 +1969,14 @@ it('makes the AI answer reports table and takes it away again', function () {
     cycleArtisan('migrate:fresh');
     expect($schema->hasColumns('ai_feedback', ['id', 'user_id', 'surface', 'rating', 'reason', 'note', 'answer_excerpt', 'client', 'reviewed_at', 'reviewed_by', 'created_at']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_FEEDBACK]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_FEEDBACK)]);
     expect($schema->hasTable('ai_feedback'))->toBeFalse();
     cycleArtisan('migrate');
     expect($schema->hasTable('ai_feedback'))->toBeTrue();
 });
 
-/** Live Assist's 16 Dec values on plans still at the seeded ones; migrations after it: add yours here. */
-const AFTER_LAUNCH_VALUES = 26;
+/** Live Assist's 16 Dec values on plans still at the seeded ones. */
+const CYCLE_LAUNCH_VALUES = '2027_01_15_000001_live_assist_launch_values_on_plans';
 
 it('moves Pro and Business at the seeded values to the 16 Dec Live Assist values and back', function () {
     $db = cycleConnection();
@@ -1985,7 +1986,7 @@ it('moves Pro and Business at the seeded values to the 16 Dec Live Assist values
     expect($row('pro'))->toBe(['assist_minutes' => 300.0, 'assist_usd' => 3.0, 'practice_minutes' => 300.0, 'practice_usd' => 1.0])
         ->and($row('business'))->toBe(['assist_minutes' => 180.0, 'assist_usd' => 3.0, 'practice_minutes' => 600.0, 'practice_usd' => 1.0]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_LAUNCH_VALUES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LAUNCH_VALUES)]);
     expect($row('pro'))->toBe(['assist_minutes' => 300.0, 'assist_usd' => 15.0, 'practice_minutes' => 300.0, 'practice_usd' => 5.0])
         ->and($row('business'))->toBe(['assist_minutes' => 600.0, 'assist_usd' => 60.0, 'practice_minutes' => 600.0, 'practice_usd' => 10.0]);
 
@@ -1996,8 +1997,8 @@ it('moves Pro and Business at the seeded values to the 16 Dec Live Assist values
         ->and($row('business'))->toMatchArray(['assist_minutes' => 180.0, 'assist_usd' => 3.0]);
 });
 
-/** The free Pro trial (PR-H06); migrations after it: add yours here. */
-const AFTER_PRO_TRIALS = 25;
+/** The free Pro trial (PR-H06). */
+const CYCLE_PRO_TRIALS = '2027_01_23_000031_create_pro_trials';
 
 it('adds the free trial to workspaces and its claims, empty for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -2013,7 +2014,7 @@ it('adds the free trial to workspaces and its claims, empty for everyone, and ca
     $db->table('trial_claims')->insert(['kind' => 'email', 'digest' => str_repeat('a', 64), 'created_at' => $now]);
 
     // Back: the trial ends, the workspace stays on its own plan.
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PRO_TRIALS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PRO_TRIALS)]);
     expect($schema->hasColumn('workspaces', 'trial_ends_at'))->toBeFalse()
         ->and($schema->hasTable('trial_claims'))->toBeFalse()
         ->and((int) $db->table('workspaces')->where('id', $workspace)->value('plan_id'))->toBe($free);
@@ -2023,8 +2024,8 @@ it('adds the free trial to workspaces and its claims, empty for everyone, and ca
         ->and($db->table('trial_claims')->count())->toBe(0);
 });
 
-/** The student offer (PR-H06); migrations after it: add yours here. */
-const AFTER_STUDENT_OFFER = 24;
+/** The student offer (PR-H06). */
+const CYCLE_STUDENT_OFFER = '2027_01_23_000032_add_student_offer';
 
 it('adds the student offer to people and requests, empty for everyone, and can go back', function () {
     $db = cycleConnection();
@@ -2037,7 +2038,7 @@ it('adds the student offer to people and requests, empty for everyone, and can g
     $user = $db->table('users')->insertGetId(['name' => 'S', 'email' => 's@example.test', 'password' => 'x', 'student_email' => 's@mit.edu', 'student_verified_at' => $now,
         'created_at' => $now, 'updated_at' => $now]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STUDENT_OFFER]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STUDENT_OFFER)]);
     expect($schema->hasColumn('users', 'student_email'))->toBeFalse()
         ->and($schema->hasColumn('upgrade_requests', 'offer'))->toBeFalse()
         ->and($db->table('users')->where('id', $user)->value('email'))->toBe('s@example.test');
@@ -2046,8 +2047,8 @@ it('adds the student offer to people and requests, empty for everyone, and can g
     expect($db->table('users')->where('id', $user)->value('student_email'))->toBeNull();
 });
 
-/** PR-H09: Send feedback; migrations after it: add yours here. */
-const AFTER_APP_FEEDBACK = 23;
+/** PR-H09: Send feedback. */
+const CYCLE_APP_FEEDBACK = '2027_01_23_000033_create_app_feedback';
 
 it('makes the feedback table and takes it away again', function () {
     $db = cycleConnection();
@@ -2055,14 +2056,14 @@ it('makes the feedback table and takes it away again', function () {
     cycleArtisan('migrate:fresh');
     expect($schema->hasColumns('app_feedback', ['id', 'user_id', 'workspace_id', 'device_id', 'platform', 'app_version', 'kind', 'message', 'read_at', 'created_at', 'updated_at']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_APP_FEEDBACK]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_APP_FEEDBACK)]);
     expect($schema->hasTable('app_feedback'))->toBeFalse()->and($schema->hasColumn('users', 'student_email'))->toBeTrue();
     cycleArtisan('migrate');
     expect($schema->hasTable('app_feedback'))->toBeTrue();
 });
 
 /** CA-A10: screen help's looks a month on the plans. */
-const AFTER_SCREEN_LOOKS = 22;
+const CYCLE_SCREEN_LOOKS = '2027_01_24_000001_add_screen_looks_to_plans';
 
 it('adds screen help\'s looks to the plans with the defaults, Free 5, Pro 60 and Business 200, and takes them away again', function () {
     $db = cycleConnection();
@@ -2073,7 +2074,7 @@ it('adds screen help\'s looks to the plans with the defaults, Free 5, Pro 60 and
     $stamp = $db->table('plans')->where('key', 'pro')->value('updated_at');
     $plans = $db->table('plans')->count();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SCREEN_LOOKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SCREEN_LOOKS)]);
     expect($schema->hasColumn('plans', 'screen_looks'))->toBeFalse()
         ->and($db->table('plans')->count())->toBe($plans)
         ->and($schema->hasTable('app_feedback'))->toBeTrue();
@@ -2083,8 +2084,8 @@ it('adds screen help\'s looks to the plans with the defaults, Free 5, Pro 60 and
         ->and($db->table('plans')->where('key', 'pro')->value('updated_at'))->toBe($stamp);
 });
 
-/** V23-14: Get ready's bubbles, saved CVs, the preparation on the prep, prep usage; migrations after it: add yours here. */
-const AFTER_PREP_ITEMS = 21;
+/** V23-14: Get ready's bubbles, saved CVs, the preparation on the prep, prep usage. */
+const CYCLE_PREP_ITEMS = '2027_01_25_000001_call_assistant_prep_items';
 
 it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and takes them away again', function () {
     $db = cycleConnection();
@@ -2094,7 +2095,7 @@ it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and 
         ->and($schema->hasColumns('assist_preps', ['my_name', 'prep_status', 'prep_result', 'prep_pack', 'keep', 'delete_after', 'corrections_used']))->toBeTrue()
         ->and($schema->hasColumn('assist_usage', 'assist_prep_id'))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PREP_ITEMS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PREP_ITEMS)]);
     expect($schema->hasTable('assist_prep_items'))->toBeFalse()->and($schema->hasTable('assist_library_files'))->toBeFalse()
         ->and($schema->hasColumn('assist_preps', 'prep_result'))->toBeFalse()->and($schema->hasColumn('assist_usage', 'assist_prep_id'))->toBeFalse()
         ->and($schema->hasColumn('plans', 'screen_looks'))->toBeTrue();
@@ -2103,8 +2104,8 @@ it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and 
     expect($schema->hasTable('assist_prep_items'))->toBeTrue()->and($schema->hasColumn('assist_usage', 'assist_prep_id'))->toBeTrue();
 });
 
-/** V23-15: Call Assistant's counts on the plans, the usage records' grace and the seconds not charged; migrations after it: add yours here. */
-const AFTER_CALL_ASSISTANT_COUNTS = 18;
+/** V23-15: Call Assistant's counts on the plans, the usage records' grace and the seconds not charged. */
+const CYCLE_CALL_ASSISTANT_COUNTS = '2027_01_27_000001_add_call_assistant_counts_to_plans';
 
 it('adds the counts to the plans with the defaults, the usage records\' grace and the uncharged seconds, and takes them away again', function () {
     $db = cycleConnection();
@@ -2119,7 +2120,7 @@ it('adds the counts to the plans with the defaults, the usage records\' grace an
     $stamp = $db->table('plans')->where('key', 'pro')->value('updated_at');
     $plans = $db->table('plans')->count();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CALL_ASSISTANT_COUNTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CALL_ASSISTANT_COUNTS)]);
     expect($schema->hasColumn('plans', 'prep_builds'))->toBeFalse()->and($schema->hasColumn('assist_usage', 'grace'))->toBeFalse()
         ->and($schema->hasTable('assist_uncharged'))->toBeFalse()->and($db->table('plans')->count())->toBe($plans)
         ->and($schema->hasColumn('plans', 'screen_looks'))->toBeTrue()
@@ -2131,8 +2132,8 @@ it('adds the counts to the plans with the defaults, the usage records\' grace an
         ->and($db->table('plans')->where('key', 'pro')->value('updated_at'))->toBe($stamp);
 });
 
-/** V23-08: a practice's speech grants; migrations after it: add yours here. */
-const AFTER_PRACTICE_SPEECH_GRANTS = 17;
+/** V23-08: a practice's speech grants. */
+const CYCLE_PRACTICE_SPEECH_GRANTS = '2027_01_27_000002_create_practice_speech_grants';
 
 it('adds the practice speech grants and takes them away again', function () {
     $db = cycleConnection();
@@ -2140,15 +2141,15 @@ it('adds the practice speech grants and takes them away again', function () {
     cycleArtisan('migrate:fresh');
     expect($schema->hasColumns('practice_speech_grants', ['id', 'user_id', 'device_id', 'assist_session_id', 'provider', 'minted_at', 'lifetime_ms', 'open_until', 'used_ms']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PRACTICE_SPEECH_GRANTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PRACTICE_SPEECH_GRANTS)]);
     expect($schema->hasTable('practice_speech_grants'))->toBeFalse()->and($schema->hasColumn('plans', 'prep_builds'))->toBeTrue();
 
     cycleArtisan('migrate');
     expect($schema->hasTable('practice_speech_grants'))->toBeTrue();
 });
 
-/** The index of the shown prepared answers and openings; migrations after it: add yours here. */
-const AFTER_SHOWN_INDEX = 16;
+/** The index of the shown prepared answers and openings. */
+const CYCLE_SHOWN_INDEX = '2027_01_28_000001_add_shown_index_to_assist_suggestions';
 
 it('adds the index of the shown prepared answers and openings and takes it away again', function () {
     $db = cycleConnection();
@@ -2156,15 +2157,15 @@ it('adds the index of the shown prepared answers and openings and takes it away 
     cycleArtisan('migrate:fresh');
     expect($schema->hasIndex('assist_suggestions', ['model', 'kind', 'shown_at']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SHOWN_INDEX]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SHOWN_INDEX)]);
     expect($schema->hasIndex('assist_suggestions', ['model', 'kind', 'shown_at']))->toBeFalse()->and($schema->hasTable('practice_speech_grants'))->toBeTrue();
 
     cycleArtisan('migrate');
     expect($schema->hasIndex('assist_suggestions', ['model', 'kind', 'shown_at']))->toBeTrue();
 });
 
-/** The launch's plans on a fresh install, then Free's description; migrations after them: add yours here. */
-const AFTER_FRESH_INSTALL_PLANS = 14;
+/** The launch's plans on a fresh install, then Free's description. */
+const CYCLE_FRESH_INSTALL_PLANS = '2027_01_29_000001_launch_plan_values_on_a_fresh_install';
 
 it('gives a fresh install the launch\'s Free and Business and Free\'s new description, and takes them back', function () {
     $db = cycleConnection();
@@ -2173,7 +2174,7 @@ it('gives a fresh install the launch\'s Free and Business and Free\'s new descri
     expect($free())->toMatchArray(['monthly_minutes' => 120, 'engines' => '["own_groq","on_device","groq"]', 'description' => 'Record, organise, search and share. Transcription on {brand}: 120 minutes a month.'])
         ->and((int) $db->table('plans')->where('key', 'business')->value('seats'))->toBe(5);
 
-    cycleArtisan('migrate:rollback', ['--step' => 2 + AFTER_FRESH_INSTALL_PLANS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FRESH_INSTALL_PLANS)]);
     expect($free())->toMatchArray(['monthly_minutes' => 0, 'engines' => '["own_groq","on_device"]', 'description' => 'Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.'])
         ->and((int) $db->table('plans')->where('key', 'business')->value('seats'))->toBe(10)
         ->and($db->getSchemaBuilder()->hasIndex('assist_suggestions', ['model', 'kind', 'shown_at']))->toBeTrue();
@@ -2183,8 +2184,8 @@ it('gives a fresh install the launch\'s Free and Business and Free\'s new descri
         ->and((int) $db->table('plans')->where('key', 'business')->value('seats'))->toBe(5);
 });
 
-/** The live sessions' grants (their lengths, reports and charges); the anti-bot mark on email codes after them. */
-const AFTER_STT_GRANTS = 13;
+/** The live sessions' grants (their lengths, reports and charges). */
+const CYCLE_STT_GRANTS = '2027_01_30_000001_create_stt_grants';
 
 it('adds the live sessions\' grants and takes them away again', function () {
     $db = cycleConnection();
@@ -2193,7 +2194,7 @@ it('adds the live sessions\' grants and takes them away again', function () {
     expect($schema->hasColumns('stt_grants', ['id', 'user_id', 'workspace_id', 'device_id', 'kind', 'use_case', 'provider', 'channels', 'length_seconds', 'minted_at', 'open_until', 'reported_at', 'reported_ms', 'charged_at', 'charged_ms']))->toBeTrue()
         ->and($schema->hasIndex('stt_grants', ['user_id', 'open_until']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STT_GRANTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STT_GRANTS)]);
     expect($schema->hasTable('stt_grants'))->toBeFalse()
         // The launch's Free stays as the migration before left it.
         ->and((int) $db->table('plans')->where('key', 'free')->value('monthly_minutes'))->toBe(120);
@@ -2202,8 +2203,8 @@ it('adds the live sessions\' grants and takes them away again', function () {
     expect($schema->hasTable('stt_grants'))->toBeTrue()->and($schema->hasIndex('stt_grants', ['device_id', 'kind', 'minted_at']))->toBeTrue();
 });
 
-/** The pre-launch audit: an email code remembers whether its sign-up passed the anti-bot check; the AI apps switch and a person's time zone after it. */
-const AFTER_ANTI_BOT_CHECK = 12;
+/** The pre-launch audit: an email code remembers whether its sign-up passed the anti-bot check. */
+const CYCLE_ANTI_BOT_CHECK = '2027_01_30_000002_email_codes_remember_the_anti_bot_check';
 
 it('remembers on each email code whether its sign-up passed the anti-bot check, and forgets it again keeping the codes', function () {
     $db = cycleConnection();
@@ -2213,7 +2214,7 @@ it('remembers on each email code whether its sign-up passed the anti-bot check, 
     $db->table('email_codes')->insert(['email' => 'new.person@example.test', 'purpose' => 'sign_up', 'code_hash' => str_repeat('a', 64), 'attempts' => 0,
         'expires_at' => now()->addMinutes(10), 'ip' => '203.0.113.7', 'human_checked_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_ANTI_BOT_CHECK]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_ANTI_BOT_CHECK)]);
     expect($schema->hasColumn('email_codes', 'human_checked_at'))->toBeFalse()
         ->and($db->table('email_codes')->where('email', 'new.person@example.test')->value('ip'))->toBe('203.0.113.7')
         ->and($db->table('plans')->where('key', 'free')->value('monthly_minutes'))->toBe(120);
@@ -2223,14 +2224,14 @@ it('remembers on each email code whether its sign-up passed the anti-bot check, 
         ->and($db->table('email_codes')->where('email', 'new.person@example.test')->value('human_checked_at'))->toBeNull();
 });
 
-/** A workspace's owner can turn AI apps off for the others; a person's time zone after it. */
-const AFTER_AI_APPS = 11;
+/** A workspace's owner can turn AI apps off for the others. */
+const CYCLE_AI_APPS = '2027_01_31_000001_workspaces_can_turn_off_ai_apps';
 
 it('adds the AI apps switch on for every workspace, and takes it away again keeping the workspaces', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_APPS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_APPS)]);
     expect($schema->hasColumn('workspaces', 'ai_apps'))->toBeFalse();
     $planId = $db->table('plans')->where('key', 'free')->value('id');
     $workspaceId = $db->table('workspaces')->insertGetId(['name' => 'Qureshi Textiles', 'plan_id' => $planId, 'created_at' => now(), 'updated_at' => now()]);
@@ -2240,19 +2241,19 @@ it('adds the AI apps switch on for every workspace, and takes it away again keep
         ->and((bool) $db->table('workspaces')->where('id', $workspaceId)->value('ai_apps'))->toBeTrue();
 
     $db->table('workspaces')->where('id', $workspaceId)->update(['ai_apps' => false]);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_AI_APPS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AI_APPS)]);
     expect($schema->hasColumn('workspaces', 'ai_apps'))->toBeFalse()
         ->and($db->table('workspaces')->where('id', $workspaceId)->value('name'))->toBe('Qureshi Textiles');
 });
 
-/** A person's own time zone; the grants' reports_all and the two card payment migrations after it. */
-const AFTER_PERSON_TIMEZONE = 10;
+/** A person's own time zone. */
+const CYCLE_PERSON_TIMEZONE = '2027_02_01_000001_users_have_a_time_zone';
 
 it('adds a person\'s time zone, empty for everyone, and takes it away again keeping the people', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PERSON_TIMEZONE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PERSON_TIMEZONE)]);
     expect($schema->hasColumn('users', 'timezone'))->toBeFalse();
     $userId = $db->table('users')->insertGetId(['name' => 'Ayesha Malik', 'email' => 'ayesha@example.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
 
@@ -2261,13 +2262,13 @@ it('adds a person\'s time zone, empty for everyone, and takes it away again keep
         ->and($db->table('users')->where('id', $userId)->value('timezone'))->toBeNull();
 
     $db->table('users')->where('id', $userId)->update(['timezone' => 'Asia/Karachi']);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PERSON_TIMEZONE]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PERSON_TIMEZONE)]);
     expect($schema->hasColumn('users', 'timezone'))->toBeFalse()
         ->and($db->table('users')->where('id', $userId)->value('email'))->toBe('ayesha@example.test');
 });
 
-/** Since 2.0.0-bx: whether the app that asked for a live grant reports every grant, and the hourly index; the two card payment migrations after it. */
-const AFTER_STT_REPORTS_ALL = 9;
+/** Since 2.0.0-bx: whether the app that asked for a live grant reports every grant, and the hourly index. */
+const CYCLE_STT_REPORTS_ALL = '2027_02_01_000002_stt_grants_know_apps_that_report_all';
 
 it('adds reports_all to the live grants, off for those already given, and takes it away again keeping the grants', function () {
     $db = cycleConnection();
@@ -2276,7 +2277,7 @@ it('adds reports_all to the live grants, off for those already given, and takes 
     expect($schema->hasColumn('stt_grants', 'reports_all'))->toBeTrue()
         ->and($schema->hasIndex('stt_grants', ['user_id', 'minted_at']))->toBeTrue();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STT_REPORTS_ALL]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STT_REPORTS_ALL)]);
     expect($schema->hasColumn('stt_grants', 'reports_all'))->toBeFalse()
         ->and($schema->hasIndex('stt_grants', ['user_id', 'minted_at']))->toBeFalse();
     $userId = $db->table('users')->insertGetId(['name' => 'Ayesha Malik', 'email' => 'ayesha@example.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
@@ -2291,19 +2292,19 @@ it('adds reports_all to the live grants, off for those already given, and takes 
         ->and((bool) $db->table('stt_grants')->where('id', $grantId)->value('reports_all'))->toBeFalse();
 
     $db->table('stt_grants')->where('id', $grantId)->update(['reports_all' => true]);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_STT_REPORTS_ALL]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_STT_REPORTS_ALL)]);
     expect($schema->hasColumn('stt_grants', 'reports_all'))->toBeFalse()
         ->and((int) $db->table('stt_grants')->where('id', $grantId)->value('length_seconds'))->toBe(900);
 });
 
-/** Card payments: what a plan request remembers of its card checkout, and how many came after it (rolled back first). */
-const AFTER_CARD_CHECKOUT = 8;
+/** Card payments: what a plan request remembers of its card checkout. */
+const CYCLE_CARD_CHECKOUT = '2027_02_04_000001_upgrade_requests_remember_card_checkout';
 
 it('adds the card checkout of a plan request, empty for every request, and takes it away again keeping the requests', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_CHECKOUT]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CARD_CHECKOUT)]);
     expect($schema->hasColumn('upgrade_requests', 'card_plan_id'))->toBeFalse();
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -2317,20 +2318,20 @@ it('adds the card checkout of a plan request, empty for every request, and takes
         ->and((bool) $db->table('upgrade_requests')->where('id', $id)->value('card_sandbox'))->toBeFalse();
 
     $db->table('upgrade_requests')->where('id', $id)->update(['card_plan_id' => '31001', 'card_started_at' => $now]);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_CHECKOUT]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CARD_CHECKOUT)]);
     expect($schema->hasColumn('upgrade_requests', 'card_plan_id'))->toBeFalse()->and($schema->hasColumn('upgrade_requests', 'card_started_at'))->toBeFalse()
         ->and($schema->hasColumn('upgrade_requests', 'card_sandbox'))->toBeFalse()
         ->and($db->table('upgrade_requests')->where('id', $id)->value('plan'))->toBe('pro');
 });
 
-/** Card payments: the Freemius licenses paid by card, and how many came after it (rolled back first). */
-const AFTER_CARD_LICENSES = 7;
+/** Card payments: the Freemius licenses paid by card. */
+const CYCLE_CARD_LICENSES = '2027_02_04_000002_create_freemius_licenses';
 
 it('adds the card licenses, which go with their account, and takes them away again keeping the requests', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_LICENSES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CARD_LICENSES)]);
     expect($schema->hasTable('freemius_licenses'))->toBeFalse();
 
     cycleArtisan('migrate');
@@ -2350,18 +2351,18 @@ it('adds the card licenses, which go with their account, and takes them away aga
     $db->table('freemius_licenses')->insert(['fs_license_id' => '5002', 'ended_at' => $now, 'created_at' => $now, 'updated_at' => $now]);
     expect($db->table('freemius_licenses')->where('fs_license_id', '5002')->value('user_id'))->toBeNull();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_LICENSES]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CARD_LICENSES)]);
     expect($schema->hasTable('freemius_licenses'))->toBeFalse()->and($db->table('upgrade_requests')->where('id', $request)->value('plan'))->toBe('pro');
 });
 
-/** Release-day monitoring: the answers to live sessions' keys, and how many came after it (rolled back first). */
-const AFTER_LIVE_TOKEN_ANSWERS = 6;
+/** Release-day monitoring: the answers to live sessions' keys. */
+const CYCLE_LIVE_TOKEN_ANSWERS = '2027_02_05_000001_create_live_token_answers';
 
 it('adds the answers to live sessions\' keys, with no person in them, and takes them away again', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_LIVE_TOKEN_ANSWERS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LIVE_TOKEN_ANSWERS)]);
     expect($schema->hasTable('live_token_answers'))->toBeFalse()->and($schema->hasTable('stt_grants'))->toBeTrue();
 
     cycleArtisan('migrate');
@@ -2369,18 +2370,18 @@ it('adds the answers to live sessions\' keys, with no person in them, and takes 
     $db->table('live_token_answers')->insert(['answered_at' => now(), 'kind' => 'captions', 'outcome' => 'granted', 'account' => str_repeat('a', 16)]);
     expect((bool) $db->table('live_token_answers')->value('paid'))->toBeFalse()->and($db->table('live_token_answers')->value('app_version'))->toBeNull();
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_LIVE_TOKEN_ANSWERS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LIVE_TOKEN_ANSWERS)]);
     expect($schema->hasTable('live_token_answers'))->toBeFalse();
 });
 
-/** Request messages (2.0.0-cc): sends, submissions and the link's message settings, and how many came after it (rolled back first). */
-const AFTER_REQUEST_SUBMISSIONS = 4;
+/** Request messages (2.0.0-cc): sends, submissions and the link's message settings. */
+const CYCLE_REQUEST_SUBMISSIONS = '2027_02_07_000001_create_request_submissions';
 
 it('adds request messages to the links there are, and takes them away again without losing a link or an upload', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_REQUEST_SUBMISSIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_REQUEST_SUBMISSIONS)]);
     expect($schema->hasTable('request_submissions'))->toBeFalse()->and($schema->hasColumn('request_links', 'message_max_chars'))->toBeFalse();
     $now = now();
     $userId = $db->table('users')->insertGetId(['name' => 'Owner', 'email' => 'owner@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -2404,7 +2405,7 @@ it('adds request messages to the links there are, and takes them away again with
     expect(fn () => $db->table('request_submissions')->insert(['id' => (string) Str::ulid(), 'request_link_id' => $link, 'request_send_id' => $send,
         'workspace_id' => $workspace, 'user_id' => $userId, 'created_at' => $now, 'updated_at' => $now]))->toThrow(QueryException::class);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_REQUEST_SUBMISSIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_REQUEST_SUBMISSIONS)]);
     expect($schema->hasTable('request_submissions'))->toBeFalse()->and($schema->hasTable('request_sends'))->toBeFalse()
         ->and($schema->hasColumn('request_links', 'submissions'))->toBeFalse()->and($schema->hasColumn('request_uploads', 'part'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'request_submission_id'))->toBeFalse()->and($schema->hasColumn('client_files', 'request_submission_id'))->toBeFalse()
@@ -2412,14 +2413,14 @@ it('adds request messages to the links there are, and takes them away again with
         ->and($db->table('request_uploads')->where('id', $upload)->value('status'))->toBe('ready');
 });
 
-/** Customizing the sidebar: what each person keeps of it; the project looks after it. */
-const AFTER_SIDEBAR = 3;
+/** Customizing the sidebar: what each person keeps of it. */
+const CYCLE_SIDEBAR = '2027_02_07_000002_users_keep_their_sidebar';
 
 it('adds the sidebar each person keeps, empty for everyone, and takes it away again keeping the people', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SIDEBAR]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIDEBAR)]);
     expect($schema->hasColumn('users', 'sidebar'))->toBeFalse();
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -2431,20 +2432,20 @@ it('adds the sidebar each person keeps, empty for everyone, and takes it away ag
         ->and($db->table('users')->where('id', $user)->value('sidebar_updated_at'))->toBeNull();
 
     $db->table('users')->where('id', $user)->update(['sidebar' => json_encode(['hidden' => ['help']]), 'sidebar_version' => 1, 'sidebar_updated_at' => $now]);
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_SIDEBAR]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIDEBAR)]);
     expect($schema->hasColumn('users', 'sidebar'))->toBeFalse()->and($schema->hasColumn('users', 'sidebar_version'))->toBeFalse()
         ->and($schema->hasColumn('users', 'sidebar_updated_at'))->toBeFalse()
         ->and($db->table('users')->where('id', $user)->value('email'))->toBe('nida@example.test');
 });
 
-/** A project's look: its icon, colour token and description; Translated captions in the plans and the facts with proof after it. */
-const AFTER_PROJECT_LOOKS = 2;
+/** A project's look: its icon, colour token and description. */
+const CYCLE_PROJECT_LOOKS = '2027_02_08_000001_projects_keep_their_looks';
 
 it('adds a project\'s icon, colour and description, empty for every project, and takes them away again keeping the projects', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PROJECT_LOOKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PROJECT_LOOKS)]);
     expect($schema->hasColumns('clients', ['icon', 'color_token', 'description']))->toBeFalse();
     $now = now();
     $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
@@ -2457,13 +2458,13 @@ it('adds a project\'s icon, colour and description, empty for every project, and
     expect($row->icon)->toBeNull()->and($row->color_token)->toBeNull()->and($row->description)->toBeNull();
     $db->table('clients')->where('id', $project)->update(['icon' => 'building-store', 'color_token' => 'teal', 'description' => str_repeat('a', 140)]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_PROJECT_LOOKS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PROJECT_LOOKS)]);
     expect($schema->hasColumn('clients', 'icon'))->toBeFalse()->and($schema->hasColumn('clients', 'color_token'))->toBeFalse()
         ->and($schema->hasColumn('clients', 'description'))->toBeFalse()->and($db->table('clients')->where('id', $project)->value('name'))->toBe('Acme Holdings');
 });
 
-/** The paid feature Translated captions named in the plans (Madad); the facts with proof after it. */
-const AFTER_TRANSLATED_CAPTIONS = 1;
+/** The paid feature Translated captions named in the plans (Madad). */
+const CYCLE_TRANSLATED_CAPTIONS = '2027_02_11_000001_plans_name_translated_captions';
 
 it('names Translated captions in the plans, on for Pro and Business and off for Free, and takes only that away again', function () {
     $db = cycleConnection();
@@ -2471,7 +2472,7 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
     $features = fn (): array => $db->table('plans')->orderBy('id')->pluck('features', 'key')->map(fn (?string $f): mixed => json_decode((string) $f, true))->all();
     $rest = fn (): array => $db->table('plans')->orderBy('id')->get()->map(fn (object $row): array => array_diff_key((array) $row, ['features' => 1]))->all();
     $plans = $rest();
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_TRANSLATED_CAPTIONS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_TRANSLATED_CAPTIONS)]);
     $before = $features();
     expect(array_filter($before, fn (mixed $f): bool => is_array($f) && array_key_exists('call_translate', $f)))->toBe([]);
 
@@ -2483,15 +2484,15 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
         ->and($rest())->toBe($plans);
 });
 
-/** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind; nothing after it yet. */
-const AFTER_CLIENT_FACTS = 0;
+/** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind. */
+const CYCLE_CLIENT_FACTS = '2027_03_01_000001_create_client_facts_tables';
 
 it('adds the facts with proof of a project, empty for every project, and takes them away again keeping the project and its calls', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     $tables = ['client_topics', 'client_topic_covers', 'client_facts', 'client_fact_sources', 'client_rules', 'client_agreements'];
     cycleArtisan('migrate:fresh');
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CLIENT_FACTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_FACTS)]);
     foreach ($tables as $table) {
         expect($schema->hasTable($table))->toBeFalse($table);
     }
@@ -2574,7 +2575,7 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         ->and($db->table('client_agreements')->count())->toBe(2);
     $db->table('capture_sessions')->where('id', $call)->update(['client_id' => $project]);
 
-    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CLIENT_FACTS]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_FACTS)]);
     foreach ($tables as $table) {
         expect($schema->hasTable($table))->toBeFalse($table);
     }
