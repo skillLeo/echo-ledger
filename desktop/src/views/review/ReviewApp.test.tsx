@@ -385,7 +385,32 @@ describe("ask chip, its first look (ca_mic_prompt_v2 off)", () => {
     expect(askChip()).not.toHaveTextContent("protected");
   });
 
+  it("a refused Record keeps the chip its whole time again, however late it came", async () => {
+    let refuse: (why: string) => void = () => undefined;
+    respondWith("ask_answer", () => new Promise((_, reject) => { refuse = reject; }));
+    await renderWindow();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await emitEvent("ask:show", makeAskPayload());
+      await pass(7_000);
+      fireEvent.click(button("Record"));
+      await pass(5_000);
+      expect(askChip()).toBeInTheDocument();
+      await act(async () => { refuse("Not recorded: your storage is full. Free up space to record calls again."); await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Not recorded: your storage is full.");
+      await pass(7_000);
+      expect(askChip()).toBeInTheDocument();
+      await pass(1_100);
+      expect(askChip()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the chip and shows the message when the answer fails", async () => {
+    // The core is a stand-in here: that it leaves the prompt up until the start was tried, and opens the main window with the
+    // same reason, is not proven here but by its own tests (src-tauri: detect/outcome.rs, detect/mod.rs, refusal.rs).
     fail("ask_answer", "Not paired");
     await renderWindow();
     await emitEvent("ask:show", makeAskPayload());

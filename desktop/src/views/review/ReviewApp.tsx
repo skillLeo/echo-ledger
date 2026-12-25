@@ -291,20 +291,26 @@ function CallGroupLine({ group, busy, error, onReview, onClose, onUndo, onTransc
   );
 }
 
-/** The unknown-app chip (A1.5): Record / Ignore / Always ignore, gone after `seconds` (8) without an answer. */
+/**
+ * The unknown-app chip (A1.5): Record / Ignore / Always ignore, gone after `seconds` (8) without an answer. It stays while
+ * an answer is tried, and its whole time again with the reason when that failed.
+ */
 function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => void }) {
   const seconds = askSeconds(ask);
   const [error, setError] = useState<string | null>(null);
+  const [trying, setTrying] = useState(false);
   const busy = useRef(false);
 
   useEffect(() => {
+    if (trying) return;
     const timer = window.setTimeout(() => onClose(ask.id), seconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [ask.id, seconds, onClose]);
+  }, [ask.id, seconds, onClose, trying]);
 
   const answer = async (value: AskAnswer) => {
     if (busy.current) return;
     busy.current = true;
+    setTrying(true);
     setError(null);
     try {
       await api.askAnswer(ask.id, value);
@@ -313,6 +319,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
       setError(errorMessage(e));
     } finally {
       busy.current = false;
+      setTrying(false);
     }
   };
 
@@ -333,7 +340,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
         {/* The line above names the app or site, so the button says only "Always ignore"; its name and tip say which. */}
         {ignore && <button type="button" className="ctl-btn" aria-label={ignore} title={ignore} onClick={() => answer("always_ignore")}>Always ignore</button>}
       </div>
-      <div className="ask-progress" aria-hidden="true"><span style={{ animationDuration: `${seconds}s` }} /></div>
+      <div className="ask-progress" aria-hidden="true"><span key={error ? "again" : "first"} style={{ animationDuration: `${seconds}s`, animationPlayState: trying ? "paused" : undefined }} /></div>
     </section>
   );
 }

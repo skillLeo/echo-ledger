@@ -3720,6 +3720,8 @@
   "chip_context.record": "ریکارڈ کریں",
   ":name won't be asked about again.": ":name کے بارے میں دوبارہ نہیں پوچھا جائے گا۔",
   "Couldn't save that. :name may be asked about again.": "یہ محفوظ نہیں ہو سکا۔ :name کے بارے میں دوبارہ پوچھا جا سکتا ہے۔",
+  "This call is recording. “Always record” couldn't be saved, so you may be asked again next time.": "یہ کال ریکارڈ ہو رہی ہے۔ “ہمیشہ ریکارڈ کریں” محفوظ نہیں ہو سکا، اس لیے اگلی بار آپ سے دوبارہ پوچھا جا سکتا ہے۔",
+  "This computer is not signed in to an EchoLedger server yet.": "یہ کمپیوٹر ابھی کسی EchoLedger سرور میں سائن اِن نہیں ہے۔",
   "Show this window in screen shares": "یہ ونڈو اسکرین شیئرز میں دکھائیں",
   "Hide this window from screen shares": "یہ ونڈو اسکرین شیئرز سے چھپائیں",
   "Show the controls in screen shares": "کنٹرولز اسکرین شیئرز میں دکھائیں",
