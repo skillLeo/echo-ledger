@@ -1627,6 +1627,8 @@ private fun LibraryRow(
     val context = androidx.compose.ui.platform.LocalContext.current
     val quiet = row.status == RowStatus.Untranscribed &&
         androidx.compose.runtime.remember(row.id) { com.echoledger.mobile.calls.QuietSaved.has(context, row.item.id, row.item.clientRef) }
+    // EchoLedger was closed in the middle of it: what was recorded until then was saved at its next start.
+    val afterClose = savedAfterClose(row.item)
     val important = stringResource(R.string.v2_lib_important_mark)
     val talkBack = rowActions(row, onMenu, onAction)
     EchoListRow(
@@ -1647,6 +1649,7 @@ private fun LibraryRow(
             problem != null -> null
             conversion != null -> conversion
             transcribing != null -> transcribing
+            afterClose -> stringResource(R.string.v2_rec_saved_after_close)
             quiet -> stringResource(R.string.cc_quiet_saved)
             row.status != RowStatus.Done -> row.item.client?.name?.takeIf { it.isNotBlank() }
             else -> row.meta

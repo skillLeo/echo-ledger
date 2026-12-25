@@ -2,6 +2,7 @@ package com.echoledger.mobile.data
 
 import android.content.Context
 import com.echoledger.mobile.recording.RecordingShots
+import com.echoledger.mobile.recording.UnfinishedRecordings
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -82,7 +83,8 @@ data class LocalRecording(
     /**
      * Since 2.0.5: waiting for the person, never kept or sent by itself ("Choose again"): back because its Delete was due
      * after the process with its Undo had gone ("Deleted just before EchoLedger closed."), or, with [notDeletedYet], a
-     * Delete that could not be shown with an Undo while EchoLedger kept running ("Not deleted yet.").
+     * Delete that could not be shown with an Undo while EchoLedger kept running ("Not deleted yet."). So is a recording
+     * found with nothing that says what it was ([UnfinishedRecordings]).
      */
     val restoredDelete: Boolean = false,
     val notDeletedYet: Boolean = false,
@@ -116,7 +118,8 @@ data class LocalRecording(
 
 /**
  * Encrypted recordings live in `noBackupFilesDir/recordings/<id>.elr` (Tink streaming AEAD) with a JSON metadata file.
- * Never a shared folder. Plaintext only exists transiently in the app's private cache while encoding.
+ * Never a shared folder. Plain sound exists only while it is recorded and until it is saved here, in the app's own
+ * no-backup folder ([UnfinishedRecordings]).
  */
 class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     private val dir = File(context.noBackupFilesDir, "recordings").apply { mkdirs() }
@@ -132,7 +135,10 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
 
     private fun metaFile(id: String) = File(dir, "$id.json")
 
-    /** Encrypts [plain] into storage, computing size + SHA-256 of the plaintext on the way. Deletes [plain] afterwards. */
+    /**
+     * Encrypts [plain] into storage, computing size + SHA-256 of the plaintext on the way. [plain] is deleted last, once
+     * the encrypted copy is on the storage itself and listed: whenever the app or the phone stops, one of the two is there.
+     */
     fun importPlainFile(meta: LocalRecording, plain: File): LocalRecording {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
@@ -150,9 +156,14 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
                 }
             }
         }
-        plain.delete()
+        UnfinishedRecordings.settle(encryptedFile(meta.id))
         val stored = meta.copy(plainSize = size, sha256 = digest.digest().joinToString("") { "%02x".format(it) })
-        save(stored)
+        encryptOrClean(meta.id) {
+            save(stored)
+            UnfinishedRecordings.settle(metaFile(meta.id))
+            if (get(meta.id) == null) throw java.io.IOException("the recording could not be listed")
+        }
+        plain.delete()
         return stored
     }
 
@@ -179,7 +190,7 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
         return stored
     }
 
-    /** Runs [write]; when it fails, the half-written encrypted file is removed so no orphan is left behind. */
+    /** Runs [write]; when it fails, the encrypted file (half-written, or never listed) goes, so no orphan is left behind. */
     private inline fun encryptOrClean(id: String, write: () -> Unit) {
         try {
             write()
