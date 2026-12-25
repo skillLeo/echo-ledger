@@ -1226,6 +1226,10 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
             500,
             command(&first, "k-1", "level.set", json!({"level": "every_line"})),
         );
+        rig.put(
+            600,
+            command(&first, "k-2", "file.pick", json!({"file_id": "p_1"})),
+        );
         rig.line(1_100, "Good morning");
         lock(&rig.far).breaks_on = Some(("Poison".into(), u32::MAX));
         // Our user talks at the same time. Their line had begun too.
@@ -1247,6 +1251,7 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
             (&state["state"], &state["captions"], &state["level"]),
             (&json!("live"), &json!("on"), &json!("every_line"))
         );
+        assert_eq!(state["file_id"], "p_1", "the same person as before");
         rig.hear(5_000, "r1", mine(&["One", "two"]));
         rig.line(6_100, "And we go on");
         let lines = window.lines();
