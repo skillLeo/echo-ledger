@@ -212,8 +212,7 @@ private fun OnBarRows(onBar: List<V2Tab>, words: Map<V2Tab, String>, onChoose: (
     var dragBy by remember { mutableFloatStateOf(0f) }
     var rowHeight by remember { mutableIntStateOf(0) }
     val from = dragged?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }
-    val to = from?.let { (it + (dragBy / rowHeight.coerceAtLeast(1)).roundToInt()).coerceIn(0, tabs.lastIndex) }
-    val target by rememberUpdatedState(to)
+    val to = from?.let { landing(it, dragBy, rowHeight, tabs.lastIndex) }
     val lift = with(LocalDensity.current) { EchoTokens.Space.s8.toPx() }
     val moveUp = stringResource(R.string.v2_lf_move_up)
     val moveDown = stringResource(R.string.v2_lf_move_down)
@@ -266,11 +265,12 @@ private fun OnBarRows(onBar: List<V2Tab>, words: Map<V2Tab, String>, onChoose: (
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         },
                         onDragEnd = {
+                            // Worked out here, not read from what is drawn: a quick drop can come before the next frame.
                             val start = now.indexOf(tab.id)
-                            val end = target
+                            val end = if (start < 0) start else landing(start, dragBy, rowHeight, now.lastIndex)
                             dragged = null
                             dragBy = 0f
-                            if (start >= 0 && end != null && end != start) chooseNow(BottomBar.moved(now, start, end))
+                            if (end != start) chooseNow(BottomBar.moved(now, start, end))
                         },
                         onDragCancel = {
                             dragged = null
@@ -294,6 +294,10 @@ private fun OnBarRows(onBar: List<V2Tab>, words: Map<V2Tab, String>, onChoose: (
         }
     }
 }
+
+/** The place a row lands on when it is let go [dragBy] pixels from its own place, [start], kept inside the list. */
+private fun landing(start: Int, dragBy: Float, rowHeight: Int, last: Int): Int =
+    (start + (dragBy / rowHeight.coerceAtLeast(1)).roundToInt()).coerceIn(0, last)
 
 /**
  * One tab's row: the handle (on the bar only), its icon and name, and one button at the end. [described] is what
