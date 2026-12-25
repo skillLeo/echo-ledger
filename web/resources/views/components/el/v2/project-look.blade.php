@@ -30,15 +30,19 @@
     $mark = fn (): string => $iconShown !== null ? $glyphs[$iconShown] : '<span class="v2-project-icon-letters" dir="auto">'.e($initials).'</span>';
     $iconsLabel = 'project-icons-'.md5((string) $iconModel);
 @endphp
-{{-- Drawn again from the start when the name gives another default or other initials (its wire:key changes). --}}
-<div {{ $attributes->class(['v2-project-look', 'v2-project-look--icons' => $withIcon]) }} wire:key="project-look-{{ $fallback }}-{{ md5($initials) }}" data-project-look
+{{-- One picker for as long as the form is open: the name may change while someone types in Search icons (BW-119). Alpine
+     draws what follows a choice, so the server's answer leaves those parts alone (wire:ignore); the initials and the
+     default colour of a name come in with the hidden part only, drawn again when they change (its own wire:key). Never
+     in x-data: Alpine starts the whole picker again when that attribute changes. --}}
+<div {{ $attributes->class(['v2-project-look', 'v2-project-look--icons' => $withIcon]) }} wire:key="project-look-{{ md5((string) $model) }}" data-project-look
     x-data="{
         value: $wire.$entangle(@js($model)),
         icon: {{ $withIcon ? '$wire.$entangle('.\Illuminate\Support\Js::from($iconModel).')' : 'null' }},
         glyphs: @js($glyphs),
         words: @js(collect($choices)->mapWithKeys(fn (array $c): array => [$c['name'] => $c['words']])->all()),
         query: '',
-        fallback: @js($fallback),
+        fallback: '',
+        initials: '',
         tokens: @js($looks::COLOR_TOKENS),
         drawnAs: @js($looks::DRAWN_AS),
         pickable: @js(array_keys($looks::PICKABLE)),
@@ -46,6 +50,14 @@
         drawn() { return this.drawnAs[this.shown()] ?? this.shown() },
         at() { return this.pickable.indexOf(this.drawn()) },
         glyph() { return this.glyphs[this.icon] ?? null },
+        // The project's initials as the mark draws them; a name is text, never markup.
+        letters() {
+            const letters = document.createElement('span');
+            letters.className = 'v2-project-icon-letters';
+            letters.dir = 'auto';
+            letters.textContent = this.initials;
+            return letters.outerHTML;
+        },
         pick(colour) { this.value = colour },
         move(e) {
             const group = e.currentTarget;
@@ -87,24 +99,21 @@
             all[Math.min(all.length - 1, Math.max(0, to))]?.focus();
         },
     }">
-    <span @class(['v2-project-icon', 'v2-project-icon--lg', 'v2-project-icon--'.$looks::drawn($shown)]) aria-hidden="true" data-project-look-mark
-        x-bind:class="{ @foreach ($drawnColours as $colour)'v2-project-icon--{{ $colour }}': drawn() === @js($colour), @endforeach }">@if ($withIcon)<span class="v2-project-icon-face" x-html="glyph() ?? @js('<span class="v2-project-icon-letters" dir="auto">'.e($initials).'</span>')">{!! $mark() !!}</span>@else<span class="v2-project-icon-letters" dir="auto">{{ $initials }}</span>@endif</span>
-    <div class="v2-project-colours" role="radiogroup" aria-label="{{ $label ?? __('Colour') }}" x-on:keydown="move($event)">
+    <span hidden wire:key="project-look-name-{{ $fallback }}-{{ md5($initials) }}" x-init="fallback = @js($fallback); initials = @js($initials)"></span>
+    <span wire:ignore @class(['v2-project-icon', 'v2-project-icon--lg', 'v2-project-icon--'.$looks::drawn($shown)]) aria-hidden="true" data-project-look-mark
+        x-bind:class="{ @foreach ($drawnColours as $colour)'v2-project-icon--{{ $colour }}': drawn() === @js($colour), @endforeach }"><span class="v2-project-icon-face" x-html="glyph() ?? letters()">{!! $mark() !!}</span></span>
+    <div class="v2-project-colours" wire:ignore role="radiogroup" aria-label="{{ $label ?? __('Colour') }}" x-on:keydown="move($event)">
         @foreach ($looks::PICKABLE as $colour => $colourName)
             <button type="button" role="radio" class="v2-project-colour" aria-label="{{ __($colourName) }}" title="{{ __($colourName) }}"
                 aria-checked="{{ $looks::drawn($shown) === $colour ? 'true' : 'false' }}" tabindex="{{ $looks::drawn($shown) === $colour || ($loop->first && ! isset($looks::PICKABLE[$looks::drawn($shown)])) ? '0' : '-1' }}"
                 x-bind:aria-checked="drawn() === @js($colour) ? 'true' : 'false'" x-bind:tabindex="drawn() === @js($colour) || (at() < 0 && {{ $loop->first ? 'true' : 'false' }}) ? 0 : -1"
                 x-on:click="pick(@js($colour))" data-project-colour="{{ $colour }}">
-                @if ($withIcon)
-                    <span class="v2-project-icon v2-project-icon--md v2-project-icon--{{ $colour }}" aria-hidden="true" data-project-color="{{ $colour }}"><span class="v2-project-icon-face" x-html="glyph() ?? @js('<span class="v2-project-icon-letters" dir="auto">'.e($initials).'</span>')">{!! $mark() !!}</span></span>
-                @else
-                    <x-el.v2.project-icon :looks="['color' => $colour, 'drawn' => $colour, 'initials' => $initials, 'icon' => null]" size="md" />
-                @endif
+                <span class="v2-project-icon v2-project-icon--md v2-project-icon--{{ $colour }}" aria-hidden="true" data-project-color="{{ $colour }}"><span class="v2-project-icon-face" x-html="glyph() ?? letters()">{!! $mark() !!}</span></span>
             </button>
         @endforeach
     </div>
     @if ($withIcon)
-        <div class="v2-project-icons" data-project-icons>
+        <div class="v2-project-icons" wire:ignore data-project-icons>
             <span class="v2-project-icons-label" id="{{ $iconsLabel }}">{{ __('Icon') }}</span>
             <div class="v2-panel-search v2-project-icons-search">
                 <x-el.v2.icon name="search" />
@@ -116,7 +125,7 @@
                     tabindex="{{ $iconShown === null ? '0' : '-1' }}" x-bind:tabindex="tabStop(null) ? 0 : -1"
                     x-on:click="icon = ''" x-on:keydown="moveIcon($event)" aria-label="{{ __('No icon') }}">
                     <span class="v2-project-icon v2-project-icon--sm v2-project-icon--{{ $looks::drawn($shown) }}" aria-hidden="true"
-                        x-bind:class="{ @foreach ($drawnColours as $colour)'v2-project-icon--{{ $colour }}': drawn() === @js($colour), @endforeach }"><span class="v2-project-icon-letters" dir="auto">{{ $initials }}</span></span>
+                        x-bind:class="{ @foreach ($drawnColours as $colour)'v2-project-icon--{{ $colour }}': drawn() === @js($colour), @endforeach }"><span class="v2-project-icon-letters" dir="auto" x-text="initials">{{ $initials }}</span></span>
                     <span>{{ __('No icon') }}</span>
                 </button>
                 <p class="v2-project-icons-title" x-show="searching()" x-cloak>{{ __('Matches') }}</p>

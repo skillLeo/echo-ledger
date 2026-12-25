@@ -2808,17 +2808,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Moves on with each request the server answered (asked for, sent, cancelled): see [loadUpgradeRequest]. */
+    private val requestAnswers = java.util.concurrent.atomic.AtomicLong()
+
     private suspend fun storeRequest(request: com.echoledger.mobile.data.UpgradeRequestDto?) {
+        requestAnswers.incrementAndGet()
         graph.settings.update { it.copy(plan = it.plan.copy(upgrade = request)) }
     }
 
-    /** The newest upgrade request in full (Plan & usage and Request status read it when they open). */
+    /**
+     * The newest upgrade request in full (Plan & usage and Request status read it when they open). A read begun before the
+     * person asked, sent a receipt or cancelled can answer after it: it is older, so it changes nothing.
+     */
     suspend fun loadUpgradeRequest(): com.echoledger.mobile.data.UpgradeRequestDto? {
+        val answers = requestAnswers.get()
         val latest = runCatching { withContext(Dispatchers.IO) { graph.api()?.latestUpgradeRequest() } }.getOrElse {
             return graph.settings.current().plan.upgrade
         }
-        storeRequest(latest)
-        return latest
+        graph.settings.update { if (requestAnswers.get() == answers) it.copy(plan = it.plan.copy(upgrade = latest)) else it }
+        return if (requestAnswers.get() == answers) latest else graph.settings.current().plan.upgrade
     }
 
     /**

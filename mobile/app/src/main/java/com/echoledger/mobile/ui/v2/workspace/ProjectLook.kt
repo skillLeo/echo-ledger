@@ -47,9 +47,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.shadeEnd
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.text.BreakIterator
 import java.util.Locale
 import java.util.zip.CRC32
@@ -67,16 +68,19 @@ object ProjectLook {
     /** The colours in the contract's order (the default's index is CRC-32 modulo 8 into this list). */
     val COLOURS: List<String> = listOf("teal", "blue", "indigo", "purple", "pink", "red", "amber", "green")
 
-    /** The presets' values ("Icons and colours", 2.0.0-ce): the base each theme draws its shades from. */
+    /**
+     * The presets' values ("Icons and colours", 2.0.0-ce), which the light theme's label dots are as they are: the base
+     * each theme draws its shades from.
+     */
     private val BASE: Map<String, Color> = mapOf(
-        "teal" to Color(0xFF26978F),
-        "blue" to Color(0xFF458CDE),
-        "indigo" to Color(0xFF5F6BD9),
-        "purple" to Color(0xFF9159D6),
-        "pink" to Color(0xFFD7609C),
-        "red" to Color(0xFFE15F56),
-        "amber" to Color(0xFFB3820F),
-        "green" to Color(0xFF2D9A63)
+        "teal" to EchoTokens.Light.labelTealDot,
+        "blue" to EchoTokens.Light.labelBlueDot,
+        "indigo" to EchoTokens.Light.labelIndigoDot,
+        "purple" to EchoTokens.Light.labelPurpleDot,
+        "pink" to EchoTokens.Light.labelPinkDot,
+        "red" to EchoTokens.Light.labelRedDot,
+        "amber" to EchoTokens.Light.labelAmberDot,
+        "green" to EchoTokens.Light.labelGreenDot
     )
 
     /** The 30 icons by their contract (Tabler) name, in the picker's order, as the closest Material icon. */
@@ -165,7 +169,7 @@ object ProjectLook {
     fun tile(colour: String, dark: Boolean, page: Color): ProjectTileColours {
         val base = BASE[colour] ?: BASE.getValue(COLOURS[0])
         val fill = base.copy(alpha = if (dark) 0.26f else 0.16f).compositeOver(page)
-        val toward = if (dark) Color.White else Color.Black
+        val toward = shadeEnd(dark)
         var t = 0f
         var content = base
         while (contrast(content, fill) < AA && t < 1f) {
@@ -185,9 +189,15 @@ object ProjectLook {
     private const val AA = 4.5f
 }
 
+/** A project's tile on its card (44 dp). */
+internal val PROJECT_TILE_CARD: Dp = EchoTokens.Space.s40 + EchoTokens.Space.s4
+
+/** A project's tile as the preview over the look picker (56 dp). */
+internal val PROJECT_TILE_PREVIEW: Dp = EchoTokens.Space.s48 + EchoTokens.Space.s8
+
 /** A project's tile: its icon, or its initials, on its colour (the name beside it says what it is, so no label here). */
 @Composable
-fun ProjectTile(project: ClientDto, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+fun ProjectTile(project: ClientDto, modifier: Modifier = Modifier, size: Dp = EchoTokens.Component.avatarSize) {
     val c = EchoV2.colors
     val look = ProjectLook.tile(ProjectLook.colourOf(project), c.isDark, c.bgCanvas)
     Box(
