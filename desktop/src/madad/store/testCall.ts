@@ -17,7 +17,7 @@ export const LINE_WORDS = 12;
 export const CALL = "call-1";
 
 export const callState: CallState = {
-  contract: "1.1.0", state: "live", captions: "on", checks: "on", wall: "2026-12-25T11:00:00+03:00", level: "needed",
+  contract: "1.3.0", state: "live", captions: "on", checks: "on", wall: "2026-12-25T11:00:00+03:00", level: "needed",
   sides: { me: { lang: "en" }, them: { lang: "ar" } },
 };
 

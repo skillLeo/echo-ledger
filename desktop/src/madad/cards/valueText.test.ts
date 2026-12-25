@@ -20,6 +20,7 @@ const SAID: Record<string, readonly (readonly (string | undefined)[])[]> = {
   day: [["yesterday or tomorrow", "أمس أو غدًا", "کل (گزرا ہوا یا آنے والا)"]],
   duration: [["2 weeks", "أسبوعان", "2 ہفتے"]],
   event: [["after Eid", "بعد العيد", "عید کے بعد"]],
+  "event-quarter": [["before Q3", "قبل الربع الثالث", "تیسری سہ ماہی سے پہلے"]],
   month: [["December", "ديسمبر", "دسمبر"]],
   name: [["Khalid", "Khalid", "Khalid"]],
   not: [["not", "لا", "نہیں"], ["Sunday", "الأحد", "اتوار"]],

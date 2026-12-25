@@ -100,9 +100,9 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
       </Coming>
     );
   }
-  if (state && state.checks !== "on") return <Hold icon="warn" title={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
+  if (state && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
   // Before the file is read nobody can say that nothing is wrong.
-  if (state?.pack?.state !== "ready") return <Hold icon="warn" title={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
+  if (state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
   return (
     <section className="mds-good">
       <h3><FrameIcon name="check" />{word("L.okQuiet", lang)}</h3>

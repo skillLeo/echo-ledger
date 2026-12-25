@@ -21,6 +21,7 @@ import "./madadWeb.css";
 const params = new URLSearchParams(location.search);
 const pick = <T extends string>(name: string, all: readonly T[]): T => all.find((v) => v === params.get(name)) ?? all[0];
 const lang = pick<WindowLang>("lang", ["en", "ar", "ur"]);
+const board = pick("board", ["cards", "page", "state"] as const);
 const theme = pick("theme", ["dark", "light"] as const);
 const place = pick("place", ["strip", "side", "row"] as const);
 const digits = pick("digits", ["latin", "local"] as const);

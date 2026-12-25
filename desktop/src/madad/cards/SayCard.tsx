@@ -5,14 +5,14 @@ import { langProps } from "../bidi";
 import type { Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon } from "./CardIcon";
-import { pointFrom, pointsOf, type Missed } from "./cardText";
+import { pointFrom, pointsOf } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
 import "../styles";
 import "./cards.css";
 
 export interface SayCardProps {
-  say: Say | Missed;
+  say: Say;
   lang: WindowLang;
   digits?: Digits;
   /** The other side's name, and when a line began: a point says whose line it is from. */
@@ -28,11 +28,10 @@ export interface SayCardProps {
   };
 }
 
-export function SayCard({ say: given, lang, digits, name, lineStart, row = false, actions }: SayCardProps) {
-  const points = pointsOf(given);
-  const say = given as Say;
+export function SayCard({ say, lang, digits, name, lineStart, row = false, actions }: SayCardProps) {
+  const points = pointsOf(say);
   // The sentence itself is read aloud as it stands: its digits are its own.
-  const main = points ? { lang: (given as Missed).lang, text: points[points.length - 1].text } : say.text === undefined ? say.note : say;
+  const main = say.purpose === "missed" ? points && { lang: say.lang, text: points[points.length - 1].text } : say.text === undefined ? say.note : say;
   if (!main?.text) return null;
   const Row = row ? "span" : "div";
   const head = (
@@ -45,12 +44,12 @@ export function SayCard({ say: given, lang, digits, name, lineStart, row = false
   );
   const box = { className: "mdc mdc--say", "data-long": main.text.length > 96 ? "" : undefined, ...langProps(lang) };
   if (row) return <span {...box} data-row="">{head}</span>;
-  if (points) {
+  if (say.purpose === "missed") {
     return (
       <div {...box} data-points="">
         {head}
         <ol className="mdc-points">
-          {points.map(({ line_id, text }, n) => (
+          {points?.map(({ line_id, text }, n) => (
             <li key={n} className="mdc-point">
               <span className="mdc-point-text">
                 <Said className="mdc-point-says" text={text} lang={main.lang} digits={digits} />
