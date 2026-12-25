@@ -191,10 +191,13 @@ final class ProviderCopyEraser
      */
     public function settleEarlyCallbacks(int $limit = 50): void
     {
-        WebhookEvent::query()->whereIn('provider', array_map(fn (SttProviderKey $key): string => $key->value, WebhookJob::COMPANIES))
+        $early = WebhookEvent::query()->whereIn('provider', array_map(fn (SttProviderKey $key): string => $key->value, WebhookJob::COMPANIES))
             ->whereNull('processed_at')->where('created_at', '<', now()->subMinutes(self::EARLY_CALLBACK_MINUTES))
-            ->orderBy('id')->limit($limit)->get()
-            ->each(fn (WebhookEvent $event): mixed => rescue(fn (): bool => $this->settle($event)));
+            ->orderBy('id')->limit($limit)->get();
+        // Not each(): it ends at the first false, and one that is still waited for must not hold up the others.
+        foreach ($early as $event) {
+            rescue(fn (): bool => $this->settle($event));
+        }
     }
 
     /** @return list<string> the jobs a transcript names (Soniox: one per channel, with commas) */

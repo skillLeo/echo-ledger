@@ -20,6 +20,7 @@ use App\Stt\Drivers\SonioxDriver;
 use App\Stt\LanguageRouter;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
@@ -155,6 +156,21 @@ describe('a job whose start was answered too late', function () use ($companies)
         expect(($this->queued)())->toBe([[$company->value, 'job_1', null]])->and(($this->clean)())->toBe([strayAddress($company)])
             ->and(WebhookEvent::query()->sole()->status)->toBe('processed')->and(WebhookEvent::query()->sole()->payload)->toBeNull();
     })->with(['AssemblyAI' => [SttProviderKey::AssemblyAi], 'Soniox' => [SttProviderKey::Soniox]]);
+
+    it('is found behind a callback whose recording still waits, and behind one that cannot be read', function () {
+        $waiting = ($this->transcript)(SttProviderKey::AssemblyAi, TranscriptStatus::Submitted, ['provider_job_id' => 'job_7', 'submitted_at' => now()]);
+        $given = ($this->transcript)(SttProviderKey::Soniox, TranscriptStatus::Completed);
+        $event = fn (string $company, string $key, Transcript $transcript, array $payload): WebhookEvent => WebhookEvent::query()->create(['provider' => $company, 'idempotency_key' => $key,
+            'transcript_id' => $transcript->id, 'status' => 'received', 'payload' => $payload]);
+        $first = $event('assemblyai', 'k1', $waiting, ['transcript_id' => 'job_7', 'status' => 'completed']);
+        DB::table('webhook_events')->where('id', $event('soniox', 'k2', $given, ['id' => 'job_8'])->id)->update(['payload' => 'not encrypted']);
+        $event('assemblyai', 'k3', $given, ['transcript_id' => 'job_1', 'status' => 'completed']);
+        $this->travel(ProviderCopyEraser::EARLY_CALLBACK_MINUTES + 1)->minutes();
+
+        app(ProviderCopyEraser::class)->settleEarlyCallbacks();
+
+        expect(($this->queued)())->toBe([['assemblyai', 'job_1', null]])->and($first->refresh()->processed_at)->toBeNull('its result is still wanted');
+    });
 
     it('is not read into a recording that another engine has by the time the callback is worked on', function () {
         $transcript = ($this->transcript)(SttProviderKey::ElevenLabs, TranscriptStatus::Processing);
