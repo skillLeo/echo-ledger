@@ -2,7 +2,7 @@
 //! link ([`Calls::links`]); with it come the ticket, the connection, the sound of both sides beside the recording, and the
 //! two languages for the live engine. They all end together:
 //!
-//! - with the last message of the record,
+//! - with the last message of the record, or when the window's switch goes off,
 //! - when another record takes its place: a new call, or the same one after a fault in its record,
 //! - when the recording is over and the record never said so ([`FORGOTTEN`]). A record that broke in a release build keeps
 //!   its link for good (`super::apart`), so nothing here waits for a link to be dropped.
@@ -102,6 +102,14 @@ impl Calls {
     pub fn names(&self, names: Vec<Name>) {
         if let Some(run) = &*self.lock() {
             run.way.names(names);
+        }
+    }
+
+    /// The switch went off: at once, whatever the record of the call still has to say.
+    pub fn end_all(&self) {
+        let run = self.lock().clone();
+        if let Some(run) = run {
+            self.end(&run);
         }
     }
 
