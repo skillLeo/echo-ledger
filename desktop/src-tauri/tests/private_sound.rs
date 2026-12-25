@@ -8,7 +8,6 @@
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -529,9 +528,9 @@ fn while_proofs_are_off_nothing_plays_and_a_recording_opens_as_it_always_did() {
 
     let said = Arc::new(Mutex::new(Vec::new()));
     let hears = said.clone();
-    play::play(clip(), move |end| hears.lock().unwrap().push(end));
+    play::play(clip(), Answers::default(), move |end| hears.lock().unwrap().push(end));
     assert_eq!(*said.lock().unwrap(), [End::TextOnly(Why::Off)], "answered at once, without a thread or a device");
-    assert_eq!(play::could_play(), Err(Why::Off));
+    assert_eq!(play::could_play(Answers::default()), Err(Why::Off));
 }
 
 // ---- Levels --------------------------------------------------------------------------------------------------------
@@ -602,6 +601,7 @@ fn a_tone_is_told_from_silence_and_from_another_tone() {
 mod measure {
     use super::*;
     use std::process::Command;
+    use std::sync::mpsc::{Receiver, channel};
 
     use desktop_lib::audio::platform::{self, CaptureBackend, Streams};
     use desktop_lib::audio::recorder::Recorder;
