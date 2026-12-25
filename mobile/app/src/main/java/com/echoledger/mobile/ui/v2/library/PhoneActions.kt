@@ -84,6 +84,9 @@ enum class PhoneAction(
     Share("file.share", R.string.v2_lib_share, desktopIcon = "ShareIcon"),
 
     SelectAll("edit.selectAll", R.string.v2_lib_select_all, phoneIcon = { EchoIcons.SelectAll }),
+
+    // The row menu's Select (row_menu_v2): choosing starts with this row, a tick on every row.
+    Select("recording.select", R.string.v2_lib_select, desktopIcon = "SelectIcon"),
     MoveToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash_ask, asksFirst = true, desktopIcon = "TrashIcon"),
     SwipeToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash, desktopIcon = "TrashIcon"),
 
@@ -164,6 +167,7 @@ object DesktopIcons {
         "KeepOffIcon" -> EchoIcons.KeepOff
         "MailIcon" -> EchoIcons.Unread
         "MailOpenIcon" -> EchoIcons.Read
+        "SelectIcon" -> EchoIcons.SelectAll
         else -> null
     }
 }

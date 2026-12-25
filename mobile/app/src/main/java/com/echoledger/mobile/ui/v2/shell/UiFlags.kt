@@ -62,6 +62,12 @@ data class UiFlags(
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"
 
+        /**
+         * The rows' one menu (owner, 24 Dec 2026; plans/ROW_MENU.md): a long press opens it where the finger is, the
+         * rows show their state (pin, unread, star, label dots) and Select starts choosing several. Off by default.
+         */
+        const val ROW_MENU_V2 = "row_menu_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

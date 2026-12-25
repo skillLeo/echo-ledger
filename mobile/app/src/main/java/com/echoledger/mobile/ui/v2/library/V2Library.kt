@@ -1,7 +1,10 @@
 package com.echoledger.mobile.ui.v2.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +34,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -40,6 +46,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -479,6 +487,9 @@ fun V2LibraryScreen(
     }
     var rowMenu by remember { mutableStateOf<V2Row?>(null) }
     var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
+    // The row menu (row_menu_v2), opened by a long press where it was: the row and that place.
+    val rowMenuOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
+    var rowPopup by remember { mutableStateOf<Pair<V2Row, IntOffset>?>(null) }
 
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
     fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
@@ -551,6 +562,24 @@ fun V2LibraryScreen(
                     action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
             if (!keepsSelection) picked = emptySet()
         }
+    }
+    rowPopup?.let { (row, at) ->
+        RowPopupMenu(
+            row.item,
+            at,
+            folders,
+            labels,
+            onOpen = { onOpen(row.item) },
+            onAction = { act(it, listOf(row.id), listOf(row.item)) },
+            // New label…, New project… and Rename…: the ⋮'s own sheets, at that step.
+            onSheet = { page ->
+                rowMenuPage = page
+                rowMenu = row
+            },
+            onSelect = { pick(listOf(row.id)) },
+            onTrash = { deleteRows(listOf(row.item)) },
+            onDismiss = { rowPopup = null }
+        )
     }
     rowMenu?.let { row ->
         RowMenuSheet(
@@ -728,7 +757,8 @@ fun V2LibraryScreen(
                     choices = OrganiseChoices.of(visible.filter { it.id in ticked }),
                     reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
-                    canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) }
+                    canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) },
+                    rowMenu = rowMenuOn
                 )
             },
             filterRow = {
@@ -801,7 +831,8 @@ fun V2LibraryScreen(
                 } else {
                     act(action, listOf(row.id), listOf(row.item))
                 }
-            }
+            },
+            onRowMenu = if (rowMenuOn) ({ row, at -> rowPopup = row to at }) else null
         )
     )
     if (menuOpen) {
@@ -992,7 +1023,12 @@ class LibraryTools(
     /** A row's ⋮ (UX-23): the one-recording menu; null: rows have none. */
     val onMenu: ((V2Row) -> Unit)? = null,
     /** The menu's on/off lines and Delete as a row's TalkBack actions (UX-23). */
-    val onRowAction: ((V2Row, SelectionAction) -> Unit)? = null
+    val onRowAction: ((V2Row, SelectionAction) -> Unit)? = null,
+    /**
+     * The row menu (row_menu_v2): a long press opens it at the press, in window pixels, instead of starting to choose;
+     * null: a long press ticks the row, as before.
+     */
+    val onRowMenu: ((V2Row, IntOffset) -> Unit)? = null
 )
 
 /** LibraryGrouping's fixed English names in the screen's language. */
@@ -1073,6 +1109,25 @@ fun V2LibraryContent(
     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) listState.animateScrollToItem(0) }
     val text = v2Text
     var actionsFor by remember { mutableStateOf<V2Row?>(null) }
+    // Where the last press on the list was, in window pixels: the row menu opens there (row_menu_v2). Watched, never
+    // taken, so taps, long presses and scrolling work as before; null between presses (TalkBack's long press).
+    var listAt by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    var pressAt by remember { mutableStateOf<IntOffset?>(null) }
+    val watchPress = if (tools?.onRowMenu == null) {
+        Modifier
+    } else {
+        Modifier.onGloballyPositioned { listAt = it }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pressAt = listAt?.takeIf { it.isAttached }?.localToWindow(down.position)?.round()
+                waitForUpOrCancellation(PointerEventPass.Initial)
+                pressAt = null
+            }
+        }
+    }
+    fun menuAt(): IntOffset = pressAt ?: listAt?.takeIf { it.isAttached }?.let { l ->
+        l.localToWindow(androidx.compose.ui.geometry.Offset(l.size.width / 2f, l.size.height / 2f)).round()
+    } ?: IntOffset.Zero
     var uploadMenu by remember { mutableStateOf<UploadRow?>(null) }
     var deletingUpload by remember { mutableStateOf<UploadRow?>(null) }
     val selecting = tools != null && tools.selected.isNotEmpty()
@@ -1209,7 +1264,7 @@ fun V2LibraryContent(
                         )
                     }
                 ) {
-                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    LazyColumn(Modifier.fillMaxSize().then(watchPress), state = listState) {
                         if (extras != null && !selecting) item(key = "extras-top") { extras.top() }
                         val recent = tools?.recent.orEmpty()
                         if (searchFocused && query.isEmpty() && recent.isNotEmpty()) {
@@ -1308,7 +1363,10 @@ fun V2LibraryContent(
                                                 selected = if (selecting) row.id in tools.selected else null,
                                                 compact = tools.compact,
                                                 onOpen = { openRow(row) },
-                                                onLongClick = { tools.onToggle(row) },
+                                                onLongClick = {
+                                                    val menu = tools.onRowMenu?.takeIf { !selecting }
+                                                    if (menu != null) menu(row, menuAt()) else tools.onToggle(row)
+                                                },
                                                 onMenu = tools.onMenu?.takeIf { !selecting }?.let { menu -> { menu(row) } },
                                                 onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
                                                 underPinned = g.key == PINNED_GROUP,
