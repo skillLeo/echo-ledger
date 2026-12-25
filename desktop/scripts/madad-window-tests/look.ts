@@ -63,7 +63,7 @@ export function problemsNow(lang: WindowLang): string[] {
     const under = [".mdf-strip", ".mdf-bottom"].map((name) => document.querySelector(name)?.getBoundingClientRect()).find((next) => next && next.height > 0 && next.top > own.top)?.top ?? innerHeight;
     if (under - own.bottom > AROUND) out.push(`${Math.round(under - own.bottom)} px under the captions are empty`);
     const lines = [...box.querySelectorAll<HTMLElement>(".mdw-line:not([data-gone])")];
-    const newest = lines.at(-1);
+    const newest = lines[lines.length - 1];
     if (newest) {
       const { top, bottom } = newest.getBoundingClientRect();
       if (bottom > own.bottom + NOTHING && !box.querySelector('[style*="translate"]')) out.push(`the newest line leaves its box below: ${idOf(newest)}`);
