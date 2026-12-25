@@ -17,6 +17,7 @@ use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Where;
@@ -25,7 +26,6 @@ use App\Services\Usage\PaidCall;
 use Closure;
 use DateTimeZone;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -37,7 +37,7 @@ use Throwable;
  *
  * @phpstan-import-type Taken from ProjectFacts
  *
- * @phpstan-type Going array{taken: Taken, part: int, key: string, again?: int}
+ * @phpstan-type Going array{taken: Taken, key: string}
  */
 final class CallReader
 {
@@ -49,7 +49,7 @@ final class CallReader
 
     public const COMMON = 20;
 
-    /** What was busy, or whose job never came back, is tried so often; after that somebody has to ask for it. */
+    /** What was busy is tried so often; after that somebody has to ask for it. */
     private const TRIES = 3;
 
     public function __construct(
@@ -68,30 +68,22 @@ final class CallReader
         $segments = $transcript->segments ?? [];
         $hash = self::hash($segments);
         $source = self::source($session, $transcript);
-        $part = $going['part'] ?? 0;
-        $taken = $going === null ? $door->takeToRead($source, ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => $this->model->version()]) : $going['taken'];
-        if ($taken === null || $taken['text_hash'] !== $hash) {
-            return null;
+        $taken = $going === null ? $door->takeToRead($source, ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => $this->model->version()])
+            : $door->takePart($going['taken'], ReadForFactsJob::SECONDS);
+        if ($taken === null) {
+            return null; // Another worker has it.
         }
+        $part = $taken['part'];
         $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part): string {
             $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0);
 
             return $why;
         };
-        // The first part is taken once (takeToRead); the job of another one may come twice.
-        $isFirst = $going === null || Cache::add('madad-read:'.$going['key'], now()->getTimestamp(), now()->addDay());
-        if (! $isFirst && now()->getTimestamp() - (int) Cache::get('madad-read:'.$going['key']) <= ReadForFactsJob::SECONDS) {
-            return null; // Another worker has it.
+        // Its worker died with this very question, maybe because of it, and it is paid: nobody asks it once more by himself.
+        if ($taken['lost']) {
+            return $over('failed', 'lost');
         }
         try {
-            // Its worker died with this very question, maybe because of it: never asked, and paid, over and over.
-            if (! $isFirst || $taken['try'] > self::TRIES) {
-                return $over('failed', 'lost');
-            }
-            // Taken anew while this part stood in the queue: asking it would be paid for nothing.
-            if ($going !== null && ! $door->isBeingRead($taken)) {
-                return null;
-            }
             $lines = Lines::ofCall($segments, $taken['my_speaker']);
             if (array_filter($lines, static fn (Line $line): bool => $line->clear) === []) {
                 return $over('skipped', 'empty');
@@ -100,25 +92,24 @@ final class CallReader
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(),
                 fn (array $worst, Closure $call): array => $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => $session->id], 'call_facts', $worst, $call)));
-            $claims = self::ofPart($claims, array_slice($lines, $from, self::PART), $part === 0, $isLast)->where($lines);
-            $on = $this->day($session, $person);
-            $passed = Gates::run($source['source_type'], $lines, $claims->claims, $on);
-            $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => $taken, 'part' => $part + 1, 'key' => (string) Str::ulid()]);
-
-            $this->saver->save($door, $taken, $claims, $passed, $this->columns($file, $person, $session, $transcript), self::same($transcript, $hash), $part === 0, $isLast,
-                $isLast ? null : $next, $isLast && $taken['my_speaker'] === null && self::voices($segments) !== [] ? 'who' : null);
+            $claims = $claims->where($lines);
+            // The gates see all it said about these lines, also about those of the part before or after: a price that is put
+            // right behind the cut falls as in the middle of a call.
+            $passed = self::ofPart(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person)), array_slice($lines, $from, self::PART), $part === 0, $isLast);
+            $then = static function () use ($door, $file, $taken, $source, $isLast, $transcript): void {
+                // In the same transaction, when nobody can change the words any more. A line that was corrected since the call
+                // was taken is looked at by code, for nothing: this answer is paid, and it is not asked for again.
+                $now = self::now($transcript);
+                $now === $taken['text_hash'] && ! $isLast ? null : $door->wordsChanged($source['capture_session_id'], $source['transcript_id'], $now);
+                $isLast ? null : ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $taken['part'] + 1], 'key' => (string) Str::ulid()]);
+            };
+            $this->saver->save($door, $taken, $claims, $passed, $this->columns($file, $person, $session, $transcript), first: $part === 0, last: $isLast, then: $then,
+                reason: $isLast && $taken['my_speaker'] === null && self::voices($segments) !== [] ? 'who' : null);
 
             return null;
         } catch (NotRead $e) {
-            if ($going !== null && $e->later && ($going['again'] ?? 0) + 1 < self::TRIES && $door->isBeingRead($taken)) {
-                // The parts before it are read and paid: only this one is asked again.
-                ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, [...$going, 'again' => ($going['again'] ?? 0) + 1, 'key' => (string) Str::ulid()])
-                    ->delay(now()->addMinutes(ReadForFacts::BUSY_MINUTES));
-
-                return $e->why;
-            }
-
-            return $over($going === null && $e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
+            // The parts before it are read and paid: only this one is asked again.
+            return $over($e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
         } catch (ApiError $e) {
             // Nothing was asked: no key, turned off, or the money of the month is used up. It waits for better days.
             return $over('waiting', $e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', asked: false);
@@ -131,7 +122,7 @@ final class CallReader
 
     /**
      * Words of a call that was read were corrected: the gates run once more on what was found there, by code and for nothing.
-     * First on the words as they were quoted, then on the whole line, which may say another value now.
+     * What a corrected sentence can still prove, and about what, says Corrected.
      */
     public function lookAgain(ProjectFacts $door, Client $file, User $person, CaptureSession $session, Transcript $transcript): bool
     {
@@ -140,23 +131,21 @@ final class CallReader
         $lines = Lines::ofCall($segments, $me);
         $type = self::source($session, $transcript)['source_type'];
         $on = $this->day($session, $person);
-        $words = array_map(static fn (array $topic): array => array_values(array_unique([...array_values($topic['names']), ...array_merge([], ...array_values($topic['words']))])), array_column($door->topics(), null, 'id'));
+        $corrected = new Corrected(array_map(NamedTopic::known(...), array_column($door->topics(), null, 'id')));
         $columns = $this->columns($file, $person, $session, $transcript);
         $now = [];
         foreach ($door->toLookAt($session->id, $transcript->id) as $fact) {
-            $line = $lines[$fact['source']['line']] ?? null;
-            $found = null;
-            foreach ($line === null ? [] : array_unique([$fact['quote'], $line->text]) as $quote) {
-                $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
-                $claim = new Claim($line->ref, $quote, $fact['kind'], $fact['status'] === 'said' ? 'said' : 'offered', topic: $fact['topic_id'], topicWords: $words[$fact['topic_id'] ?? ''] ?? [],
-                    yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
-                $found ??= Gates::run($type, $lines, [$claim], $on)->facts[0] ?? null;
-            }
-            $now[$fact['id']] = $found === null ? null : [...$found->columns(), ...$columns($found)];
+            $yes = $lines[$fact['answer']['segment_index'] ?? -1] ?? null;
+            $now[$fact['id']] = $corrected->read($fact, $lines[$fact['source']['line']] ?? null, static function (Claim $claim) use ($type, $lines, $on, $columns, $fact, $yes): ?array {
+                $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
+                $found = Gates::run($type, $lines, [$claim], $on)->facts[0] ?? null;
+
+                return $found === null ? null : [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic];
+            });
         }
 
         return $door->lookedAgain($session->id, $transcript->id, $now, ['text_hash' => self::hash($segments), 'reason' => $me === null && self::voices($segments) !== [] ? 'who' : null],
-            self::same($transcript, self::hash($segments)));
+            static fn (): bool => self::now($transcript) === self::hash($segments));
     }
 
     /**
@@ -185,13 +174,13 @@ final class CallReader
     }
 
     /** @param  list<Line>  $lines  those of this part */
-    private static function ofPart(Claims $claims, array $lines, bool $isFirst, bool $isLast): Claims
+    private static function ofPart(Passed $passed, array $lines, bool $isFirst, bool $isLast): Passed
     {
         $half = intdiv(self::COMMON, 2);
         $own = array_slice($lines, $isFirst ? 0 : $half, $isLast ? null : count($lines) - $half - ($isFirst ? 0 : $half));
         $refs = array_flip(array_map(static fn (Line $line): string => $line->ref, $own));
 
-        return new Claims(array_values(array_filter($claims->claims, static fn (Claim $claim): bool => isset($refs[$claim->ref]))), $claims->topics);
+        return new Passed(array_values(array_filter($passed->facts, static fn (Found $found): bool => isset($refs[$found->quote->line->ref]))), $passed->dropped);
     }
 
     /** @return Closure(Found): array<string, mixed> the columns of a fact that come from the call's own row */
@@ -225,14 +214,14 @@ final class CallReader
         return $session->started_at->copy()->addMilliseconds($ms + $paused);
     }
 
-    /** @return Closure(): bool the words are still these; asked when nobody can change them any more */
-    private static function same(Transcript $transcript, string $hash): Closure
+    /** The words as they are in the database now; asked when nobody can change them any more. */
+    private static function now(Transcript $transcript): string
     {
-        return static fn (): bool => self::hash(Transcript::query()->whereKey($transcript->id)->first(['id', 'segments'])->segments ?? []) === $hash;
+        return self::hash(Transcript::query()->whereKey($transcript->id)->first(['id', 'segments'])->segments ?? []);
     }
 
     /** @param  array<int, array<string, mixed>>  $segments */
-    private static function hash(array $segments): string
+    public static function hash(array $segments): string
     {
         return hash_hmac('sha256', (string) json_encode($segments, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), 'client-fact-sources|'.config('app.key'));
     }

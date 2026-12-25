@@ -142,12 +142,12 @@ it('saves nothing of a call that went while it was read, and the question is pai
     'to the Inbox' => [fn (array $w) => $w['session']->update(['client_id' => null])],
 ]);
 
-it('reads the new words when a line is corrected while the model reads the old ones', function () {
+it('shows the new words when a line is corrected while the model reads the old ones, and pays for one question', function () {
     $w = readJobCall(readJobFile());
     $this->model->during = fn (int $question) => $question === 1 ? app(TranscriptEditor::class)->replace($w['transcript'], 'five', 'six') : null;
     readJobRun();
 
-    expect($this->model->asked)->toBe(2)->and(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and(readJobSource($w)->state)->toBe('read');
+    expect($this->model->asked)->toBe(1)->and(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null]);
 });
 
 it('says a fixed word when the model gives nothing, keeps no fact, and reads the next call as if nothing was', function (string $why, bool $later, string $state) {
@@ -184,26 +184,26 @@ it('gives up a call that is busy three times', function () {
     expect($this->model->asked)->toBe(3)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'busy']);
 });
 
-it('does not ask the same question over and over when its worker dies with it', function () {
+it('does not ask the same question once more by itself when its worker died with it', function () {
     $w = readJobCall(readJobFile());
     // A worker that is killed says nothing any more: the call stays taken.
     $door = readJobDoor($w);
-    $hash = (new ReflectionMethod(CallReader::class, 'hash'))->invoke(null, $w['transcript']->segments);
-    foreach ([1, 2, 3] as $try) {
-        expect($door->takeToRead(CallReader::source($w['session'], $w['transcript']), ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => 'p-test']))->toMatchArray(['try' => $try]);
-        readJobNext($w);
-        expect(readJobSource($w)->state)->toBe('reading')->and($this->model->asked)->toBe(0);
-        $this->travel(31)->minutes();
-    }
+    $hash = CallReader::hash($w['transcript']->segments);
+    expect($door->takeToRead(CallReader::source($w['session'], $w['transcript']), ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => 'p-test']))->toMatchArray(['try' => 1, 'part' => 0, 'lost' => false]);
     readJobNext($w);
-    expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'lost'])->and($this->model->asked)->toBe(0);
+    expect(readJobSource($w)->state)->toBe('reading')->and($this->model->asked)->toBe(0);
+    $this->travel(31)->minutes();
+    readJobNext($w);
+    expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'lost'])->and($this->model->asked)->toBe(0)
+        // Its question may be paid: the person sees what it costs, and asks for it.
+        ->and($door->unreadCalls())->toHaveCount(1);
 });
 
 it('asks about one part once, also when the queue gives its job a second time', function () {
     $w = readJobCall(readJobFile(), [...READ_CALL_JOB, ...array_fill(0, CallReader::PART, ['Client', 'Good.'])]);
     readJobNext($w);
     $second = Queue::pushed(ReadForFactsJob::class)->last();
-    expect($second->going['part'])->toBe(1)->and($second->uniqueId())->not->toBe($w['client']->id);
+    expect($second->going['taken']['part'])->toBe(1)->and($second->uniqueId())->not->toBe($w['client']->id);
     $again = fn () => app(ReadForFacts::class)->next($second->clientId, $second->workspaceId, $second->userId, $second->going);
     $this->model->during = $again;
     $again();
@@ -214,10 +214,16 @@ it('gives up a call whose worker died with one of its parts', function () {
     $w = readJobCall(readJobFile(), [...READ_CALL_JOB, ...array_fill(0, CallReader::PART, ['Client', 'Good.'])]);
     readJobNext($w);
     $second = Queue::pushed(ReadForFactsJob::class)->last();
+    expect(readJobFacts($w))->toHaveCount(2);
     // Asked, and then nothing was heard of it any more; the queue gives the job to another worker.
-    Cache::put('madad-read:'.$second->going['key'], now()->subMinutes(8)->getTimestamp());
-    app(ReadForFacts::class)->next($second->clientId, $second->workspaceId, $second->userId, $second->going);
-    expect($this->model->asked)->toBe(1)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'lost']);
+    expect(readJobDoor($w)->takePart($second->going['taken'], ReadForFactsJob::SECONDS))->toMatchArray(['part' => 1, 'lost' => false]);
+    foreach ([['reading', 1], ['failed', 8]] as [$state, $minutes]) {
+        $this->travel($minutes)->minutes();
+        app(ReadForFacts::class)->next($second->clientId, $second->workspaceId, $second->userId, $second->going);
+        expect(readJobSource($w)->state)->toBe($state)->and($this->model->asked)->toBe(1);
+    }
+    // Half of a call is not shown as if it were all of it.
+    expect(readJobSource($w)->only(['reason', 'parts']))->toBe(['reason' => 'lost', 'parts' => 0])->and(readJobFacts($w))->toBe([]);
 });
 
 it('waits for the money of the next month, and for a key, without asking', function (Closure $shut, Closure $open, string $why) {
@@ -279,13 +285,13 @@ it('takes a corrected number at once out of the file, and puts the new one in wi
     expect(readJobFacts($w))->toBe([])->and(readJobDoor($w)->reading())->toMatchArray(['done' => 0, 'of' => 1])->and(readJobSource($w)->reason)->toBe('edited');
     readJobRun();
     expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null])
-        ->and($this->model->asked)->toBe(1)->and(ClientFact::query()->count())->toBe(2);
+        ->and($this->model->asked)->toBe(1)->and(ClientFact::query()->withOpenProof()->count())->toBe(2);
 
     // Words around it: the same fact, with its proof as the line is now.
-    $id = ClientFact::query()->where('status', 'accepted')->sole()->id;
+    $id = ClientFact::query()->withOpenProof()->where('status', 'accepted')->sole()->id;
     app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The website is', 'Fine, the website is');
     readJobRun();
-    $fact = ClientFact::query()->where('status', 'accepted')->sole();
+    $fact = ClientFact::query()->withOpenProof()->where('status', 'accepted')->sole();
     expect($fact->id)->toBe($id)->and($fact->quote)->toStartWith('Fine, the website')->and($fact->proof_state)->toBe('ok')
         ->and(mb_substr($w['transcript']->refresh()->segments[0]['text'], $fact->quote_start, $fact->quote_end - $fact->quote_start))->toBe($fact->quote);
 
@@ -293,6 +299,11 @@ it('takes a corrected number at once out of the file, and puts the new one in wi
     app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'six thousand riyals', 'nice');
     readJobRun();
     expect(readJobFacts($w))->toBe(['app-price 3000 offered'])->and($this->model->asked)->toBe(1);
+
+    // And it is put back as it was when it was read: so is what it said, and nobody is asked again.
+    app(TranscriptEditor::class)->restoreOriginal($w['transcript']->refresh());
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 accepted'])->and($this->model->asked)->toBe(1);
 });
 
 it('keeps what the person said is right about words that were corrected later, but without a proof', function () {
@@ -316,6 +327,24 @@ it('keeps what the person said is right about words that were corrected later, b
     readJobRun();
     expect(array_values(array_map(fn (array $fact): int => $fact['value']['value'], readJobDoor($w)->deal())))->toBe([5000])->and(ClientFact::query()->where('status', 'agreed')->sole()->id)->toBe($deal)->and($this->model->asked)->toBe(1);
 });
+
+it('gives a deal back when the yes to it was changed by mistake and is put back', function (bool $isRight) {
+    $w = readJobCall(readJobFile());
+    readJobRun();
+    $deal = ClientFact::query()->where('status', 'accepted')->sole()->id;
+    $isRight ? readJobDoor($w)->confirm($deal) : null;
+    // Twice, because the offer that stands in for the deal is there already the second time.
+    foreach ([1, 2] as $time) {
+        app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'Okay, agreed', 'Okay, wait');
+        readJobRun();
+        expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 offered'], "gone, time $time");
+        app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'Okay, wait', 'Okay, agreed');
+        readJobRun();
+        expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 '.($isRight ? 'agreed' : 'accepted')], "back, time $time")
+            ->and(ClientFact::query()->withOpenProof()->whereNotNull('answer')->sole()->id)->toBe($deal);
+    }
+    expect($this->model->asked)->toBe(1)->and(ClientFact::query()->count())->toBe(3);
+})->with(['nobody looked at it yet' => [false], 'the person said it is right' => [true]]);
 
 it('reads a call anew when it shows another version of its words', function () {
     $w = readJobCall(readJobFile());
@@ -540,7 +569,7 @@ it('a part whose call was taken anew meanwhile is not asked, and not paid', func
     $w = readJobCall(readJobFile(), [['A', 'The website is five thousand riyals.'], ['B', 'Okay, agreed.'], ...array_fill(0, CallReader::PART, ['B', 'Good.'])]);
     readJobNext($w);
     $second = Queue::pushed(ReadForFactsJob::class)->last();
-    expect($second->going['part'])->toBe(1)->and($this->model->asked)->toBe(1);
+    expect($second->going['taken']['part'])->toBe(1)->and($this->model->asked)->toBe(1);
     $anew($w);
     $asked = $this->model->asked;
     app(ReadForFacts::class)->next($second->clientId, $second->workspaceId, $second->userId, $second->going);
@@ -645,4 +674,202 @@ it('finds a call at night that no reader was told about, and only that one', fun
     app(ReadForFacts::class)->nightly();
     readJobRun();
     expect($this->model->asked)->toBe(2)->and(ProjectFacts::missed(now()->subDays(2), now()->subHour(), 10))->toBe([])->and(readJobSource($known)->state)->toBe('read');
+});
+
+/** A call of three parts: a price of the website in the first, of the app in the second, a promise in the last. */
+function readJobLong(array $w): array
+{
+    $said = array_fill(0, 2 * CallReader::PART, ['Client', 'Good.']);
+    $said[3] = ['Me', 'The website is five thousand riyals.'];
+    $said[CallReader::PART + 100] = ['Me', 'The app is three thousand riyals.'];
+    $said[2 * CallReader::PART - 1] = ['Me', 'I will send the contract.'];
+
+    return readJobCall($w, $said);
+}
+
+it('goes on after the part that was paid last, whatever came between', function (Closure $stops, Closure $again, array $state) {
+    $w = readJobLong(readJobFile());
+    $this->model->during = fn (int $question) => $question === 2 ? $stops($w) : null;
+    readJobRun();
+    expect(readJobSource($w)->only(['state', 'reason', 'parts']))->toBe([...$state, 'parts' => 2])->and($this->model->asked)->toBe(2);
+
+    $again();
+    $this->travel(1)->days();
+    Cache::flush();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect($this->model->lines)->toBe([450, 450, 40])->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 5000 offered'])
+        ->and(readJobSource($w)->only(['state', 'parts']))->toBe(['state' => 'read', 'parts' => 0]);
+})->with([
+    'the money of the month is used up' => [fn (array $w) => app(SettingsRepository::class)->set('client_ai.monthly_usd', 0), fn () => app(SettingsRepository::class)->set('client_ai.monthly_usd', 5), ['state' => 'waiting', 'reason' => 'money']],
+    'the page is switched off' => [fn (array $w) => app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], [], 'off'), fn () => app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone'), ['state' => 'reading', 'reason' => 'next']],
+    'the notes of the file are off' => [fn (array $w) => $w['client']->update(['ai_notes' => false]), fn () => Client::query()->update(['ai_notes' => true]), ['state' => 'reading', 'reason' => 'next']],
+]);
+
+it('pays for each part once when a line is corrected between two of them, and shows the line as it is', function () {
+    $w = readJobLong(readJobFile());
+    $this->model->during = fn (int $question) => $question === 2 ? app(TranscriptEditor::class)->replace($w['transcript'], 'five', 'six') : null;
+    readJobRun();
+    expect($this->model->asked)->toBe(3)->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 6000 offered'])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null]);
+});
+
+it('shows the first part of a long call again when a line was changed and put back while the next one was read', function () {
+    $w = readJobLong(readJobFile());
+    $this->model->during = function (int $question) use ($w): void {
+        $words = [2 => ['five', 'six'], 3 => ['six', 'five']][$question] ?? null;
+        $words === null ? null : app(TranscriptEditor::class)->replace($w['transcript']->refresh(), ...$words);
+    };
+    readJobRun();
+    expect($this->model->asked)->toBe(3)->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 5000 offered'])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null]);
+});
+
+it('looks at words that were saved right before the call was taken with the old ones', function () {
+    $w = readJobCall(readJobFile());
+    // The worker has the words in its hand when the correction is saved, and takes the call after that.
+    $door = readJobDoor($w);
+    $old = $w['transcript']->fresh();
+    app(TranscriptEditor::class)->replace($w['transcript'], 'five', 'six');
+    app(CallReader::class)->read($door, $w['client'], $w['user'], $w['session'], $old, null);
+    expect(readJobFacts($w))->toBe([])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'edited']);
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and($this->model->asked)->toBe(1);
+});
+
+it('lets the last of two prices stand also when the cut between two parts is right behind the first', function () {
+    foreach ([20, CallReader::PART - CallReader::COMMON / 2 - 2] as $at) {
+        $said = array_fill(0, CallReader::PART + 100, ['Client', 'Good.']);
+        $said[$at] = ['Me', 'The website is five thousand riyals.'];
+        $said[$at + 2] = ['Me', 'The website is four thousand riyals.'];
+        $w = readJobCall(readJobFile(), $said);
+        readJobRun();
+        expect(readJobFacts($w))->toBe(['website-price 4000 offered'], "line $at");
+    }
+});
+
+it('finds at night what was corrected or moved while the page was switched off', function () {
+    $w = readJobCall(readJobFile());
+    $moves = readJobCall($w, [['Me', 'The app is nine thousand riyals.'], ['Client', 'Good.']]);
+    readJobRun();
+    $other = [...$w, 'client' => Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id])];
+    $this->travel(5)->minutes();
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], [], 'off');
+    app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'five', 'six');
+    $moves['session']->refresh()->update(['client_id' => $other['client']->id]);
+    readJobRun();
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+
+    $this->travel(5)->minutes();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and(readJobFacts($other))->toBe(['app-price 9000 offered'])
+        ->and(ClientFact::query()->where(['client_id' => $w['client']->id, 'capture_session_id' => $moves['session']->id])->count())->toBe(0)
+        // Paid again only for the call that is in another file now.
+        ->and($this->model->asked)->toBe(3)->and(ProjectFacts::changed(10))->toBe([]);
+});
+
+it('leaves no half of a call behind when a part was lost with its job, whoever finds that out', function (bool $edited) {
+    $w = readJobLong(readJobFile());
+    readJobNext($w);
+    readJobDoor($w)->takePart(Queue::pushed(ReadForFactsJob::class)->last()->going['taken'], ReadForFactsJob::SECONDS);
+    $edited ? app(TranscriptEditor::class)->replace($w['transcript'], 'five', 'six') : null;
+    expect(ClientFact::query()->count())->toBe(1);
+
+    Queue::fake(); // The queue has lost the job as well.
+    $this->travel(1)->days();
+    Cache::flush();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobSource($w)->only(['state', 'reason', 'parts']))->toBe(['state' => 'failed', 'reason' => 'lost', 'parts' => 0])->and(ClientFact::query()->count())->toBe(0)->and($this->model->asked)->toBe(1);
+})->with(['the words are the same' => [false], 'a line was corrected since' => [true]]);
+
+it('takes the old price away at once also while this person does not have the page', function () {
+    $w = readJobCall(readJobFile());
+    readJobRun();
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], [User::factory()->create()->id], 'off');
+    app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'five', 'six');
+    expect(readJobFacts($w))->toBe([])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'edited']);
+
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    $this->travel(1)->days();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 6000 accepted'])->and($this->model->asked)->toBe(1);
+});
+
+it('hides nothing at night when only the notes of a transcript were saved', function () {
+    $w = readJobCall(readJobFile());
+    readJobRun();
+    $this->travel(5)->minutes();
+    $w['transcript']->refresh()->update(['meta' => ['summary' => 'x']]);
+    expect(ProjectFacts::changed(10))->toBe([['recording' => $w['session']->id, 'client' => $w['client']->id]]);
+    app(ReadForFacts::class)->nightly();
+    expect(readJobFacts($w))->toHaveCount(2)->and(readJobSource($w)->state)->toBe('read')->and(ProjectFacts::changed(10))->toBe([]);
+});
+
+it('reads a call whose every line was unsure once a person put its words right', function (int $days, int $asked) {
+    $w = readJobFile();
+    $session = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'started_at' => now()->subMinutes(12), 'ended_at' => now()->subMinutes(2)]);
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'x', 'completed_at' => now()->subHour(),
+        'segments' => array_map(fn (array $line): array => [...$line, 'uncertain' => true], readJobLines(READ_CALL_JOB))]);
+    readJobRun();
+    expect($this->model->asked)->toBe(0)->and(ClientFactSource::query()->sole()->only(['state', 'reason']))->toBe(['state' => 'skipped', 'reason' => 'empty']);
+
+    $this->travel($days)->days();
+    app(TranscriptEditor::class)->edit($transcript->refresh(), [0 => 'The website is five thousand riyals now.', 1 => 'Okay, agreed.']);
+    readJobRun();
+    // By itself while it is new; later the person sees the price first.
+    expect($this->model->asked)->toBe($asked)->and(readJobDoor($w)->unreadCalls())->toHaveCount(1 - $asked);
+})->with(['the same day' => [0, 1], 'a month later' => [31, 0]]);
+
+it('takes the names a call gave to things with it when it is deleted for good', function () {
+    $w = readJobCall(readJobFile());
+    $stays = readJobCall($w, [['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.']]);
+    readJobRun();
+    expect(array_column(readJobDoor($w)->topics(), 'slug'))->toEqualCanonicalizing(['website-price', 'app-price']);
+    $w['session']->refresh()->delete();
+    expect(ClientTopic::query()->count())->toBe(2); // It can still come back out of Trash.
+    $w['session']->forceDelete();
+    expect(ClientTopic::query()->pluck('slug')->all())->toBe(['website-price'])->and(readJobFacts($stays))->toBe(['website-price 9000 offered']);
+    // With its file there is nothing left to do.
+    $stays['client']->forceDelete();
+    expect(ClientTopic::query()->count())->toBe(0);
+});
+
+it('gives the deal back its place when the call that had taken it belongs to somebody else', function () {
+    $w = readJobCall(readJobFile(), [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.']], ['started_at' => now()->subHours(5), 'ended_at' => now()->subHours(4)]);
+    readJobRun();
+    $prices = fn (): array => array_values(array_map(fn (array $fact): int => $fact['value']['value'], readJobDoor($w)->deal()));
+    $yes = fn () => readJobDoor($w)->confirm(array_values(readJobDoor($w)->waiting())[0]['id']);
+    $yes();
+    $wrong = readJobCall($w, [['Me', 'The website is six thousand riyals.'], ['Client', 'Okay, agreed.']]);
+    readJobRun();
+    $yes();
+    expect($prices())->toBe([6000]);
+    $wrong['session']->refresh()->update(['client_id' => null]);
+    readJobRun();
+    expect($prices())->toBe([5000]);
+});
+
+it('never says too small a sum: a short note carries the whole instruction, and a call nobody measured its real length', function () {
+    $w = readJobFile();
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], [], 'off');
+    $old = ['started_at' => now()->subDays(40), 'ended_at' => now()->subDays(40)->addMinutes(90)];
+    foreach (range(1, 10) as $n) {
+        readJobCall($w, call: [...$old, 'duration_ms' => 20_000]);
+    }
+    app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
+    expect(app(ReadForFacts::class)->priceOf($w['client']))->toBe(['calls' => 10, 'minutes' => 4, 'usd' => 0.3]);
+    CaptureSession::query()->update(['duration_ms' => null]);
+    expect(app(ReadForFacts::class)->priceOf($w['client']))->toBe(['calls' => 10, 'minutes' => 900, 'usd' => 6.0]);
+    CaptureSession::query()->update(['ended_at' => null]);
+    expect(app(ReadForFacts::class)->priceOf($w['client'])['usd'])->toBe(4.0);
+});
+
+it('looks at the facts of a call again when its words are written down anew in the same place', function () {
+    $w = readJobCall(readJobFile());
+    readJobRun();
+    $w['transcript']->refresh()->update(['status' => TranscriptStatus::Processing]);
+    $w['transcript']->update(['status' => TranscriptStatus::Completed, 'segments' => readJobLines([['Me', 'The website is nine thousand riyals.'], ['Client', 'Good.'], ['Me', 'The app is three thousand riyals.']])]);
+    readJobRun();
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 9000 offered'])->and($this->model->asked)->toBe(1);
 });

@@ -243,7 +243,7 @@ final readonly class OldCalls
     /** What it costs to read [$recording] once more. */
     private static function again(CaptureSession $recording): float
     {
-        return ReadForFacts::priceFor([(int) $recording->duration_ms])['usd'];
+        return ReadForFacts::priceFor([ProjectFacts::length($recording)])['usd'];
     }
 
     /**
