@@ -189,10 +189,18 @@ impl Started {
     }
 }
 
-/// "Khalid" and خالد sound the same, "Robert" and "Bob" do not.
-fn sound_the_same(one: &str, two: &str) -> bool {
-    let (one, two) = (sounds(one), sounds(two));
-    one.len() == two.len() && one.iter().zip(&two).all(|(one, two)| one.chars().any(|sound| two.contains(sound)))
+/// The forms of a name that sound the same, by their numbers: "Khalid" and خالد are one name in two spellings, "Robert" and "Bob" are two.
+fn spellings(forms: &[String]) -> Vec<Vec<usize>> {
+    let heard: Vec<Vec<String>> = forms.iter().map(|form| sounds(form)).collect();
+    let is_same = |one: &[String], two: &[String]| one.len() == two.len() && one.iter().zip(two).all(|(one, two)| one.chars().any(|sound| two.contains(sound)));
+    let mut called: Vec<Vec<usize>> = Vec::new();
+    for (n, form) in heard.iter().enumerate() {
+        match called.iter_mut().find(|one| is_same(&heard[one[0]], form)) {
+            Some(one) => one.push(n),
+            None => called.push(vec![n]),
+        }
+    }
+    called
 }
 
 /// The names of a call as the app gives them: people, companies, places and products. For most calls there are none.
@@ -200,6 +208,8 @@ pub struct Names {
     list: NameList,
     /// The likeliest name first.
     rows: Vec<NameIn>,
+    /// Which forms of each name sound the same: they are one name in several spellings. Compared once, not for every line.
+    called: Vec<Vec<Vec<usize>>>,
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
     held: Hold,
 }
@@ -219,6 +229,7 @@ impl Names {
             .collect();
         Names {
             list: NameList::new(&rows),
+            called: rows.iter().map(|name| spellings(&name.forms)).collect(),
             rows,
             held,
         }
@@ -240,15 +251,9 @@ impl Names {
         let lang = language(&speech.language);
         let own = |form: &str| compare::is_latin_text(form) == speech.latin;
         let [mut first, mut foreign, mut second, mut english]: [Vec<String>; 4] = Default::default();
-        for name in &self.rows {
-            // The forms that sound the same are one name in several spellings.
-            let mut called: Vec<Vec<&String>> = Vec::new();
-            for form in &name.forms {
-                match called.iter_mut().find(|one| sound_the_same(one[0], form)) {
-                    Some(one) => one.push(form),
-                    None => called.push(vec![form]),
-                }
-            }
+        for (name, spellings) in self.rows.iter().zip(&self.called) {
+            let forms = |one: &Vec<usize>| one.iter().map(|n| &name.forms[*n]).collect::<Vec<&String>>();
+            let mut called: Vec<Vec<&String>> = spellings.iter().map(forms).collect();
             called.sort_by_key(|one| !one.iter().any(|form| own(form)));
             for (n, one) in called.into_iter().enumerate() {
                 let mine = || one.iter().filter(|form| own(form));
