@@ -1,0 +1,31 @@
+/* What the web page has beside the call window's own parts. Every colour and size is a token's. */
+.mdww-follows { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-desktop-control-height); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 500; white-space: nowrap; }
+.mdww-follows:last-child { margin-inline-end: var(--el-space-8); }
+.mdww-follows .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+/* No room for its words beside the others: the picture stays, and a screen reader still says them. */
+.mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+.mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows { padding-inline: var(--el-space-8); }
+
+.mdww-middle { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; min-block-size: 0; }
+.mdww-middle > .mdb { flex: 1; min-block-size: 0; }
+.mdww-quiet { margin: auto; max-inline-size: 60%; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-page-title-size); line-height: 1.6; text-align: center; text-wrap: balance; }
+
+.mdww-level { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); white-space: nowrap; }
+/* Both cards are as high as the higher one. */
+.mdww-card { display: flex; flex: 1; min-inline-size: 0; container: mdc-place / inline-size; }
+.mdww-card > .mdc { flex: 1; block-size: auto; }
+.mdww-card--check { flex: 1.32; }
+.mdf[data-strip="row"] .mdww-card > .mdc { min-block-size: var(--el-space-32); }
+.mdf[data-strip="stack"] .mdww-card { flex: none; inline-size: 100%; }
+
+.mdww-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--el-space-8) var(--el-space-16); }
+.mdww-foot-words { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-body-size); text-align: center; }
+.mdww-foot-words[data-lost] { color: var(--el-role-warning-default); font-weight: 600; }
+.mdww-away { display: grid; place-items: center; min-block-size: var(--el-space-40); padding-inline: var(--el-space-20); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: none; color: var(--el-role-text-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+.mdww-away:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
+.mdww-away:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.mdww-away[data-wide] { inline-size: 100%; margin-block-start: auto; }
+.mdww-file { display: flex; flex-direction: column; gap: var(--el-space-12); min-block-size: 100%; }
+
+.mdww-only { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-16); min-block-size: 100vh; padding: var(--el-space-24); background: var(--el-role-bg-canvas); text-align: center; }
+.mdww-only > p { margin: 0; max-inline-size: calc(var(--el-call-window-side-panel) * 1.5); font-size: var(--el-desktop-text-page-title-size); line-height: 1.6; }
