@@ -477,7 +477,8 @@ class UsageAndCaptionsTest : AppTest() {
         val bodies = server.requestsTo("POST", "/api/stt/token").map { kotlinx.serialization.json.Json.parseToJsonElement(it.bodyText()) }
         assertTrue(
             bodies.all {
-                it.toString().contains("\"fallback\":\"soniox\"") && it.toString().contains("\"protocols\":[\"soniox_rt_header\",\"soniox_rt\"]")
+                it.toString().contains("\"fallback\":\"soniox\"") &&
+                    it.toString().contains("\"protocols\":[\"soniox_rt_header\",\"soniox_rt\"]")
             }
         )
     }

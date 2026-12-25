@@ -214,7 +214,10 @@ class ApiClientEndpointsTest {
         val soniox = client().sttToken("dictation", listOf("me"), null, fallback = true)
 
         val bodies = server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() }
-        for (body in bodies) assertEquals(listOf("soniox_rt_header", "soniox_rt"), body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content })
+        for (body in bodies) {
+            val protocols = body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(listOf("soniox_rt_header", "soniox_rt"), protocols)
+        }
         assertEquals(null, bodies[0]["fallback"])
         assertEquals("soniox", bodies[1]["fallback"]!!.jsonPrimitive.content)
 

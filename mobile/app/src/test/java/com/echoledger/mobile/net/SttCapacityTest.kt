@@ -276,11 +276,13 @@ class SttCapacityTest {
             Grant(channel = "me", transport = "websocket", protocol = protocol, initMessages = init, apiKey = key)
 
         // A grant of API 2.0.0-ck: its key, and frames as they are.
-        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX_HEADER, listOf(without), "snx_temp_a")))
+        val current = grant(SttCapacity.SONIOX_HEADER, listOf(without), "snx_temp_a")
+        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(current))
         // An older server's: the key out of its first message.
         assertEquals("temp:old" to listOf(without), SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX, listOf(withKey))))
         // Both: the grant's own key, and still none in a frame.
-        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX_HEADER, listOf(withKey), "snx_temp_a")))
+        val both = grant(SttCapacity.SONIOX_HEADER, listOf(withKey), "snx_temp_a")
+        assertEquals("snx_temp_a" to listOf(without), SttCapacity.sonioxOpening(both))
         // Neither: no key to send.
         val (none, frames) = SttCapacity.sonioxOpening(grant(SttCapacity.SONIOX, listOf(without)))
         assertNull(none)
