@@ -615,6 +615,8 @@ class ApiClient(
             put("language_hints", buildJsonArray { languageHints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
             put("reports_all", true)
+            // API 2.0.0-ck: the key goes with the connection (SttCapacity.SONIOX_HEADER).
+            put("protocols", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(SttCapacity.SONIOX_HEADER)) })
         }.toString().toRequestBody(jsonType)
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }

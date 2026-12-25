@@ -382,6 +382,11 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'app_update_required':
+            // An app that puts the live key in its first message, from the day the engine refuses that (2.0.0-ck).
+            config(['echoledger.soniox_key_in_message_until' => now()->subMinute()->toIso8601String()]);
+
+            return $test->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'protocols' => ['soniox_rt']]);
         case 'turned_off':
             $test->configureAssemblyAi();
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
