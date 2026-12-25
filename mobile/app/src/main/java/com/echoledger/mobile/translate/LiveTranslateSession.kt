@@ -108,6 +108,8 @@ class LiveTranslateSession(
     private val now: () -> Instant = Instant::now,
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
     private val backoffMs: (Int) -> Long = { attempt -> minOf(30_000L, 1_000L shl attempt.coerceAtMost(5)) },
+    /** The same after Soniox refused a key: up to a minute, as the next one is most likely refused too. */
+    private val refusedMs: (Int) -> Long = { attempt -> minOf(60_000L, 1_000L shl attempt.coerceAtMost(6)) },
     private val onSentence: (TranslatedSentence) -> Unit = {},
     /** Each stream's open time (what Soniox bills) and each key no stream used, under the key's grant (API 2.0.0-bx). */
     private val usage: TranslateUsageSink = TranslateUsageSink.NONE
@@ -293,13 +295,13 @@ class LiveTranslateSession(
     private fun expiresInMs(t: LiveTranslateToken): Long =
         runCatching { Instant.parse(t.expiresAt).toEpochMilli() - now().toEpochMilli() }.getOrDefault(0L)
 
-    private fun retryLater(problem: Throwable?) {
+    private fun retryLater(problem: Throwable?, refused: Boolean = false) {
         val first: Boolean
         val wait: Long
         synchronized(lock) {
             if (stopped || !wanted) return
             first = attempt == 0
-            wait = backoffMs(attempt++)
+            wait = (if (refused) refusedMs else backoffMs)(attempt++)
         }
         val words = (problem as? TokenUnavailable)?.message?.takeIf { it.isNotBlank() }
         // No credit, no key, the budget used up, not paired: retrying cannot help, so Live Translate ends and the
@@ -321,8 +323,11 @@ class LiveTranslateSession(
                 status = TranslateFeed.Status.RECONNECTING,
                 notice = when {
                     words != null -> words
+
                     first -> NO_CONNECTION
-                    else -> it.notice
+
+                    // A stream that opened in between took the words away.
+                    else -> it.notice ?: NO_CONNECTION
                 },
                 reconnects = it.reconnects + 1
             )
@@ -340,7 +345,6 @@ class LiveTranslateSession(
             if (ws !== socket) return
             ws.send(SonioxProtocol.config(key, speed))
             live = true
-            attempt = 0
             openedAt = elapsed()
             // Its stream's report names the key from here on, checkpointed while it is open (API 2.0.0-bx).
             unreported.remove(key)
@@ -397,11 +401,14 @@ class LiveTranslateSession(
             }
             runCatching { ws.close(NORMAL_CLOSURE, "error") }
             val problem = if (reply.errorCode == 402) TokenUnavailable(NO_CREDIT, permanent = true) else null
-            retryLater(problem)
+            retryLater(problem, refused = true)
             return
         }
         val t = elapsed()
         val latency = synchronized(lock) {
+            // Only a reply says that Soniox takes the key: a stream that opens can still be refused, and each wait is
+            // longer until one comes.
+            attempt = 0
             if (reply.finalTranslation.isNotBlank() && speechEndAt != null) {
                 (t - speechEndAt!!).also { speechEndAt = null }
             } else {
@@ -462,7 +469,11 @@ class LiveTranslateSession(
             val again = synchronized(lock) {
                 if (webSocket !== socket) return
                 // Since the key goes with the connection (MA-01) Soniox may refuse it at the handshake: drop it, as onReply does.
-                if (response?.code == 401 || response?.code == 403) token = null
+                // No stream opened with it, so it is reported at 0 ms now, not when the call ends.
+                if (response?.code == 401 || response?.code == 403) {
+                    token = null
+                    if (unreported.remove(key)) runCatching { usage.unused(key) }
+                }
                 socket = null
                 live = false
                 countOpenTime()
