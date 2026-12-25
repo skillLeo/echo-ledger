@@ -60,6 +60,8 @@
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text { flex-direction: row; align-items: baseline; gap: var(--el-space-8); }
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > * { min-inline-size: 0; }
 :is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-small:not(:only-child) { flex: 1 1 0; }
+/* The minute never leaves the row, so the quote ends in "…" before it. */
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-source:not(:only-child) { min-inline-size: calc(var(--el-space-64) + var(--el-space-32)); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-points { gap: var(--el-space-2); }
 .mds-in[data-fit="scroll"] .mdc { overflow: hidden auto; }
 .mds-in[data-fit="scroll"] :is(.mdc-body, .mdc-main, .mdc-proofs, .mdc-points) { flex: none; min-block-size: auto; }
