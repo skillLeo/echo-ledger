@@ -30,6 +30,21 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("says why the call cannot start, before it says that a press does nothing yet, and starts nothing", () => {
+    const onAction = vi.fn();
+    const start = () => button("Start");
+    const { rerender } = draw({ moment: "before", onAction, startReason: "Works when everybody said yes" });
+    fireEvent.click(start());
+    expect(start().getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(start().getAttribute("aria-describedby")!)!.textContent).toBe("Works when everybody said yes");
+    rerender(<FrameView {...base} moment="before" onAction={onAction} works={["mark"]} startReason="Works when everybody said yes" />);
+    expect(document.getElementById(start().getAttribute("aria-describedby")!)!.textContent).toBe("Works when everybody said yes");
+    expect(onAction).not.toHaveBeenCalled();
+    rerender(<FrameView {...base} moment="before" onAction={onAction} startReason={null} />);
+    fireEvent.click(start());
+    expect(onAction.mock.calls).toEqual([["start"]]);
+  });
+
   it("has the bottom bar of each moment, and never the parts that are not built", () => {
     const bar = () => within(screen.getByRole("contentinfo")).getAllByRole("button").map((b) => b.textContent);
     const during = ["Your voice", "Their voice", "Languages", "Captions", "Look at screen", "Mark", "Read back"];

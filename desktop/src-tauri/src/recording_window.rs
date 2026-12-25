@@ -252,7 +252,7 @@ mod tests {
     fn opening_the_main_window_during_a_share_leaves_recordings_windows_put_away() {
         use crate::privacy::{asked_for, away, kind_for, Choice, HideReason, Kind};
         use std::collections::BTreeSet;
-        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false };
+        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false, call: None };
         let share = BTreeSet::from([HideReason::Share]);
         assert_eq!(kind_for("recording-abc"), Kind::Main, "the main window's kind");
         // The person opened the main window during the share: it comes back, the recordings' windows stay away.

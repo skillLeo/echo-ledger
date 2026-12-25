@@ -74,7 +74,7 @@ function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layo
   };
   return (
     <div className="story-middle" data-testid="middle">
-      <CaptionBox layout={stacked && layout === "split" ? "column" : layout} uiLang={lang} letters={letters} digits={digits} original={original} translation={translation} split={split}
+      <CaptionBox layout={stacked && layout === "split" ? "column" : layout} uiLang={lang} myName={me} letters={letters} digits={digits} original={original} translation={translation} split={split}
         divider={<DragLine label={word("adjust.line", lang)} split={split} onMove={onSplit} onLetGo={onSplit} />} heads={heads} />
     </div>
   );

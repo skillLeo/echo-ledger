@@ -153,6 +153,12 @@ function measure() {
   }
   const scrolls = [...document.querySelectorAll(".mdf-strip-cards, .mds-in[data-fit=scroll] .mdc")].map((el) => el.scrollHeight - el.clientHeight).filter((by) => by > 1);
   const strip = document.querySelector(".mdf-strip")?.getBoundingClientRect().height ?? null;
+  // The minute or page of a source is what a person looks for: all of it has to stand in its row.
+  for (const el of [...document.querySelectorAll(".mdc-source-place")].filter(seen)) {
+    const own = el.getBoundingClientRect(), row = el.closest(".mdc-proof-text").getBoundingClientRect();
+    const out = Math.max(row.left - own.left, own.right - row.right);
+    if (out > 1) problems.push(`"${el.textContent.replace(/^[ ·]+/, "")}" leaves its row by ${Math.round(out)}`);
+  }
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle, .mdb") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
   const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
   if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
