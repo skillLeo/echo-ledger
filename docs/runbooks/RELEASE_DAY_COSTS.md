@@ -31,7 +31,7 @@ The **Owner** releases the apps to users. Do not start until all of these are tr
 | Check | Done when |
 |---|---|
 | The Mac and Windows update manifest offers `<desktop version>` (desktop/RELEASE.md) | The post-deploy check's manifest line names it |
-| The phone's `<phone version>` is live in the Play Store (mobile/RELEASE.md) | The store page shows it |
+| The phone's `<phone version>` is out (mobile/RELEASE.md) | The website's downloads page shows it, and the Play Store once the app is there |
 | Most active devices already run the new versions (query below) | The old versions' share is small enough for the owner to accept |
 
 Active devices by version in the last 7 days:

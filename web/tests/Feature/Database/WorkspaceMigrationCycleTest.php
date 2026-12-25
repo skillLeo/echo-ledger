@@ -2520,3 +2520,20 @@ it('names Translated captions in the plans, on for Pro and Business and off for 
         ->and($after['free'])->toBe([...$before['free'], 'call_translate' => false])
         ->and($rest())->toBe($plans);
 });
+
+/** The calls that got a ticket (Madad). */
+const CYCLE_MADAD_CALLS = '2027_03_02_000001_create_madad_calls';
+
+it('adds the table of calls with a ticket, and takes only that away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $all = $tables();
+    expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
+    expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($all);
+});
