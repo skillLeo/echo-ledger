@@ -15,8 +15,7 @@
         </section>
     @endif
 
-    {{-- projects_v2: one row, as the apps' Recordings tab: the search takes the room, the sort and the folders' switch their own width. --}}
-    <div @class(['v2-pp-tools' => \App\Filament\Support\ConsoleV2::projectsV2()]) style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center">
+    <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center">
         <label class="el-sr" for="project-search">{{ __('Search in this project') }}</label>
         <input id="project-search" type="search" class="el-field-input" style="flex: 1 1 14rem" placeholder="{{ __('Search in :name', ['name' => $client->name]) }}"
             wire:model.live.debounce.400ms="search">

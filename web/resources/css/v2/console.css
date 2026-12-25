@@ -3440,12 +3440,25 @@ button.v2-pp-name:hover {
     gap: var(--el-space-2);
 }
 
-/* The Recordings tab's search, sort and folders' switch on one row (the field's own width is the whole row). */
-.v2-pp-tools > select.el-field-input {
+/* The Recordings tab's search, sort and folders' switch on one row, as the apps' (the field's own width is the whole row). */
+.v2-pp-page select#project-sort {
     inline-size: auto;
 }
-.v2-pp-tools > .el-include-folders {
+
+.v2-pp-page .el-include-folders {
     white-space: nowrap;
+}
+
+/* projects_v2: an empty state in a project's tabs (no rules yet, no recordings yet) on the Urdu lines, so its words never
+   run into each other. */
+html[lang='ur'] .v2-pp-page .el-empty-title {
+    font-size: var(--el-text-urdu-title-s-size);
+    line-height: var(--el-text-urdu-title-s-line);
+}
+
+html[lang='ur'] .v2-pp-page .el-empty-text {
+    font-size: var(--el-text-urdu-body-size);
+    line-height: var(--el-text-urdu-body-line);
 }
 
 .v2-pp-desc {

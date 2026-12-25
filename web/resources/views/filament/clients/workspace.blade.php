@@ -3,7 +3,7 @@
     made (the brief, a file being read, call notes being written), and follows the Library live (filament.v2.live-watch):
     its recordings, files, header and counts change as they change elsewhere.
 --}}
-<div class="el-workspace" @if ($pending) wire:poll.{{ $poll }}="refreshWorkspace" @endif>
+<div @class(['el-workspace', 'v2-pp-page' => \App\Filament\Support\ConsoleV2::projectsV2()]) @if ($pending) wire:poll.{{ $poll }}="refreshWorkspace" @endif>
     @include('filament.v2.live-watch')
     <nav class="el-tabbar" role="tablist" aria-label="{{ $client->name }}">
         @foreach ($tabs as $key => $label)
