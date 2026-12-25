@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Documents;
 
+use App\Services\Entitlements\PaymentProofs;
+use App\Support\PictureMetadata;
 use Closure;
 use RuntimeException;
 use ZipArchive;
@@ -38,6 +40,10 @@ final class DocumentText
     public const MAX_WORD_BODY_BYTES = 20 * 1024 * 1024;
 
     public const WORD_TOO_LARGE = 'This Word file is too large to read.';
+
+    public const PHOTO_TOO_LARGE = 'This picture is too large to read.';
+
+    private const PHOTO_BROKEN = 'This picture could not be opened.';
 
     /** A photo's long edge before it is read (config assist_prep.photo_edge_px). */
     public const PHOTO_EDGE_PX = 1568;
@@ -168,21 +174,21 @@ final class DocumentText
         return is_array($size) && $size[0] > 0 && $size[1] > 0 ? $size[0] * $size[1] : null;
     }
 
-    /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size). */
+    /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size), upright as its camera says. */
     public static function scaledPhoto(string $bytes, ?int $edge = null): string
     {
         $edge ??= (int) config('assist_prep.photo_edge_px', self::PHOTO_EDGE_PX);
         // The size is read from the header first: a picture too large to open is refused before it is decoded.
         $pixels = self::photoPixels($bytes);
         if ($pixels === null) {
-            throw new RuntimeException('This picture could not be opened.');
+            throw new RuntimeException(self::PHOTO_BROKEN);
         }
         if ($pixels > (int) config('assist_prep.photo_max_pixels', self::MAX_PHOTO_PIXELS)) {
-            throw new RuntimeException('This picture is too large to read.');
+            throw new RuntimeException(self::PHOTO_TOO_LARGE);
         }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
-            throw new RuntimeException('This picture could not be opened.');
+            throw new RuntimeException(self::PHOTO_BROKEN);
         }
         $width = imagesx($image);
         $height = imagesy($image);
@@ -195,6 +201,8 @@ final class DocumentText
         imagealphablending($canvas, true);
         imagecopyresampled($canvas, $image, 0, 0, 0, 0, $w, $h, $width, $height);
         imagedestroy($image);
+        // Turned only now: the small one takes a small part of the memory.
+        $canvas = PaymentProofs::upright($canvas, PictureMetadata::orientationOf($bytes));
         ob_start();
         imagejpeg($canvas, null, 85);
         imagedestroy($canvas);

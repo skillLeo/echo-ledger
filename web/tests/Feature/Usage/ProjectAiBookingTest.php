@@ -87,6 +87,13 @@ final class BookingFakeAi implements ClientAi
         return ['text' => 'Scope', 'pages' => 1, 'input_tokens' => $this->pdfInput, 'output_tokens' => 400, 'model' => ClaudeClientAi::CHEAP_MODEL];
     }
 
+    public function photoText(string $jpeg, string $name): array
+    {
+        $this->sent();
+
+        return ['text' => 'Offer', 'input_tokens' => 2_000, 'output_tokens' => 60, 'model' => ClaudeClientAi::CHEAP_MODEL];
+    }
+
     public function ask(string $clientName, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
     {
         $this->sent();

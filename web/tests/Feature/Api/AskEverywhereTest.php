@@ -108,6 +108,11 @@ function failingClientAi(): void
             return $this->inner->pdfText($pdf, $name);
         }
 
+        public function photoText(string $jpeg, string $name): array
+        {
+            return $this->inner->photoText($jpeg, $name);
+        }
+
         public function ask(string $clientName, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
         {
             throw new RuntimeException('upstream 529 with sk-ant-secret-in-the-message');
