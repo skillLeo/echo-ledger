@@ -1606,7 +1606,10 @@ data class ClientsResponse(
     @kotlinx.serialization.Transient val archiveKnown: Boolean = false
 )
 
-/** `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. */
+/**
+ * `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. Printed
+ * without the key.
+ */
 @Serializable
 data class LiveTranslateToken(
     val provider: String,
@@ -1620,7 +1623,9 @@ data class LiveTranslateToken(
     @SerialName("grant_id") val grantId: String? = null,
     /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
     @kotlinx.serialization.Transient val account: UsageAccount? = null
-)
+) {
+    override fun toString(): String = "LiveTranslateToken($provider, $model, expires $expiresAt, grant $grantId)"
+}
 
 @Serializable
 data class LiveTranslation(val type: String, @SerialName("target_language") val targetLanguage: String)

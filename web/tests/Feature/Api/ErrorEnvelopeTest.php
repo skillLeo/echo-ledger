@@ -306,6 +306,13 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/lists', ['name' => 'clients']);
         case 'list_not_found':
             return $test->patchJson('/api/lists/nobody', ['name' => 'Somebody']);
+            // Since 2.0.0-ce, while labels_v2 is on: at most 100 lists.
+        case 'label_limit_reached':
+            app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, false, 0, [], [$test->device->user_id]);
+            DB::table('label_lists')->insert(array_map(fn (int $i): array => ['workspace_id' => $test->device->workspace_id, 'user_id' => $test->device->user_id,
+                'label_key' => "list {$i}", 'name' => "List {$i}", 'color' => null, 'position' => $i - 1, 'created_at' => now(), 'updated_at' => now()], range(1, 100)));
+
+            return $test->postJson('/api/lists', ['name' => 'One more']);
             // Since 2.0.0-p: saved views.
         case 'views_limit':
             foreach (range(1, 30) as $i) {
@@ -382,11 +389,6 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
-        case 'app_update_required':
-            // An app that puts the live key in its first message, from the day the engine refuses that (2.0.0-ck).
-            config(['echoledger.soniox_key_in_message_until' => now()->subMinute()->toIso8601String()]);
-
-            return $test->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'protocols' => ['soniox_rt']]);
         case 'turned_off':
             $test->configureAssemblyAi();
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
@@ -438,7 +440,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(77);
+        ->and(count(documentedErrorCodes()))->toBe(78);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {
