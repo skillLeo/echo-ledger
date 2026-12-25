@@ -537,7 +537,7 @@
 .el-toast .el-button--quiet:hover { background: color-mix(in srgb, var(--el-role-bg-surface) 14%, transparent); }
 .el-toast__action.el-button--quiet { color: var(--el-role-accent-soft); }
 /* Nastaliq has no bold to tell the action from the message: in Urdu it is drawn as the toast's link. */
-:lang(ur) .el-toast__action.el-button--quiet { text-decoration: underline; text-decoration-thickness: var(--el-border-hairline); text-underline-offset: 0.4em; }
+:lang(ur) .el-toast__action.el-button--quiet { text-decoration: underline; text-decoration-thickness: var(--el-border-hairline); text-underline-offset: var(--el-space-4); }
 .el-toast :focus-visible { outline-color: var(--el-role-bg-surface); }
 
 /* ---- Dialog and Sheet --------------------------------------------------------------------------------------- */
