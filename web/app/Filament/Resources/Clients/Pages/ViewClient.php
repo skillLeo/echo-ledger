@@ -140,12 +140,17 @@ class ViewClient extends ViewRecord
     /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
     public bool $withFolders = false;
 
-    /** projects_v2 Settings, as the desktop's: the project's name, its line and its colour ('' = the one its name gives). */
+    /**
+     * projects_v2 Settings, as the desktop's: the project's name, its line, its colour ('' = the one its name gives) and
+     * its icon ('' = its initials).
+     */
     public string $settingsName = '';
 
     public string $settingsDescription = '';
 
     public string $settingsColour = '';
+
+    public string $settingsIcon = '';
 
     /**
      * The rows the Recordings or Files tab drew last, by that list's shape (tab, search, order, folders): a row that is
@@ -297,13 +302,15 @@ class ViewClient extends ViewRecord
                     ->tooltip(__('The brief, the memory and the latest call notes, to paste into a chat.'))
                     ->alpineClickHandler('(async () => { let ok = true; try { await navigator.clipboard.writeText(await $wire.bundle()) } catch (e) { ok = false } $wire.copiedForAi(ok) })()')
                     ->extraAttributes(['data-project-copy-ai' => true]),
-                // Its mark's colour (the 6 the apps draw); the icons come with the shared icon list, in every app at once.
+                // Its mark: the colour (the 6 the apps draw) and the icon (the 30 of the shared list, or its initials).
                 Action::make('changeLook')->label(__('Change icon'))->icon(Heroicon::OutlinedSwatch)
                     ->modalHeading(__('Change icon'))->modalWidth('md')
-                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null])
-                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->projectName(fn (): string => (string) $this->client()->name)])
+                    ->fillForm(fn (): array => ['color_token' => in_array($this->client()->color_token, Looks::COLOR_TOKENS, true) ? $this->client()->color_token : null,
+                        'icon' => in_array($this->client()->icon, Looks::ICONS, true) ? $this->client()->icon : null])
+                    ->schema([ProjectLookField::make('color_token')->label(__('Colour'))->iconField('icon')->projectName(fn (): string => (string) $this->client()->name),
+                        ProjectLookField::icon()])
                     ->modalSubmitActionLabel(__('Save'))
-                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null))
+                    ->action(fn (array $data) => $this->saveLook($data['color_token'] ?? null, $data['icon'] ?? null))
                     ->visible($open)->extraAttributes(['data-project-change-look' => true]),
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
@@ -357,11 +364,12 @@ class ViewClient extends ViewRecord
         $this->settingsName = (string) $client->name;
         $this->settingsDescription = (string) $client->description;
         $this->settingsColour = in_array($client->color_token, Looks::COLOR_TOKENS, true) ? (string) $client->color_token : '';
-        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour']);
+        $this->settingsIcon = in_array($client->icon, Looks::ICONS, true) ? (string) $client->icon : '';
+        $this->resetValidation(['settingsName', 'settingsDescription', 'settingsColour', 'settingsIcon']);
     }
 
     /**
-     * projects_v2 Settings, as the desktop's: the name, the line and the colour in one change. An empty name says so
+     * projects_v2 Settings, as the desktop's: the name, the line, the colour and the icon in one change. An empty name says so
      * under it; a name another of the person's projects there has too, the same. A colour never chosen stays unchosen,
      * so it still follows the name.
      */
@@ -374,9 +382,11 @@ class ViewClient extends ViewRecord
             'settingsName' => ['required', 'string', 'max:120'],
             'settingsDescription' => Looks::descriptionRules(),
             'settingsColour' => ['nullable', 'string', 'in:'.implode(',', Looks::COLOR_TOKENS)],
-        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour']));
+            'settingsIcon' => ['nullable', 'string', 'in:'.implode(',', Looks::ICONS)],
+        ], [], self::fieldNames(['settingsName' => 'name', 'settingsDescription' => 'description', 'settingsColour' => 'colour', 'settingsIcon' => 'icon']));
         $name = trim($this->settingsName);
-        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null];
+        $changes = ['name' => $name, 'description' => Looks::description($this->settingsDescription), 'color_token' => $this->settingsColour !== '' ? $this->settingsColour : null,
+            'icon' => $this->settingsIcon !== '' ? $this->settingsIcon : null];
         if (! $this->placeProject($changes, 'settingsName')) {
             return;
         }
@@ -384,13 +394,14 @@ class ViewClient extends ViewRecord
         Notification::make()->title(__('Saved'))->success()->send();
     }
 
-    /** projects_v2: the menu's Change icon, its colour alone; null is the one its name gives. */
-    public function saveLook(?string $token): void
+    /** projects_v2: the menu's Change icon, its colour (null: the one its name gives) and its icon (null: its initials). */
+    public function saveLook(?string $token, ?string $icon = null): void
     {
-        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))) {
+        if (ConsoleAccess::readOnly() || ! ConsoleV2::projectsV2() || ($token !== null && ! in_array($token, Looks::COLOR_TOKENS, true))
+            || ($icon !== null && ! in_array($icon, Looks::ICONS, true))) {
             return;
         }
-        if ($this->placeProject(['color_token' => $token], null)) {
+        if ($this->placeProject(['color_token' => $token, 'icon' => $icon], null)) {
             $this->fillSettings();
             Notification::make()->title(__('Saved'))->success()->send();
         }
