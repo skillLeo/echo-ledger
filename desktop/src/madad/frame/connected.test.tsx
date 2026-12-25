@@ -406,3 +406,28 @@ describe("the deal in the call", () => {
     view.unmount();
   }, 30_000);
 });
+
+describe("the two buttons after a call", () => {
+  it("open its recording in the main window, and close this one; a call of which nothing is kept has no recording to open", async () => {
+    const answer = { kept: true, state: "ready", file: null, steps: [], open: [], learned: [] };
+    respondAll({ madad_after: answer, madad_filing: null, madad_people: [], call_goal: "", madad_open_recording: undefined });
+    const onClose = vi.fn();
+    const [first] = fastCall({ minutes: 1, facts: true });
+    render(<CallFrame onClose={onClose} onEnlarge={() => {}} />);
+    const over = (call: string, seq: number) => act(async () => {
+      theLine()!.onmessage({ ...first, call, seq, data: { ...first.data, state: "after" } });
+      await new Promise((done) => setTimeout(done, 200));
+    });
+    await over("c_over", 1);
+    fireEvent.click(button("Open recording"));
+    expect(callsOf("madad_open_recording")).toEqual([{ call: "c_over" }]);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(button("Done"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    respondAll({ madad_after: { ...answer, kept: false } });
+    await over("c_read", 1);
+    expect(screen.queryByRole("button", { name: "Open recording" })).toBeNull();
+    expect(button("Done")).toBeTruthy();
+  });
+});

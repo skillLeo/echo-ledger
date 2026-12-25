@@ -7,7 +7,7 @@ const names = (en: string, ar: string, ur: string) => ({ en, ar, ur });
 const topic = (id: string, kind: string, ...[en, ar, ur]: [string, string, string]) => ({ id, kind, names: names(en, ar, ur) });
 const LOGO = topic("logo", "price", "Logo", "الشعار", "لوگو");
 const HOSTING = topic("hosting", "price", "Hosting for a year", "الاستضافة لسنة", "ایک سال کی ہوسٹنگ");
-const WEBSITE = topic("website", "price", "Website", "الموقع", "ویب سائٹ");
+const SUPPORT = topic("support", "price", "Support for a month", "الدعم لشهر", "ایک ماہ کی سپورٹ");
 const DELIVERY = topic("delivery", "date", "Delivery", "التسليم", "ڈیلیوری");
 const CONTRACT = topic("contract", "other", "Contract", "العقد", "معاہدہ");
 const SAID: Record<"yes" | "logo" | "send" | "site" | "days", Record<Lang, string>> = {
@@ -55,7 +55,7 @@ export function around(has: string[], spoken: Lang, change: (file: string | unde
       if (has.includes("nothing")) return { kept: false, state: "ready", file: null, steps: [], open: [], learned: [] };
       if (!has.includes("reading") && !has.includes("read")) return refuse("not_yet");
       const learned = [
-        { id: "f_site", topic: WEBSITE, kind: "price", by: "me", yes_by: "them", value: sar(5000), status: "accepted", proof: proof("site", "them", DEC22, 302_000) },
+        { id: "f_support", topic: SUPPORT, kind: "price", by: "me", yes_by: "them", value: sar(300), status: "accepted", proof: proof("support", "them", DEC22, 302_000) },
         { id: "f_days", topic: DELIVERY, kind: "date", by: "me", yes_by: "them", value: { kind: "date", value: { day: 10, month: 1, year: 2027 } }, status: "accepted", proof: proof("days", "them", DEC22, 411_000) },
       ].map((one) => ({ ...one, answer: answered[one.id] }));
       return {
@@ -66,6 +66,7 @@ export function around(has: string[], spoken: Lang, change: (file: string | unde
       };
     },
     madad_filing: () => (shared ? { id: 1, file: james.id, was: null, people: 3, link: false } : null),
+    madad_open_recording: () => undefined,
     madad_file_now: () => { shared = false; return true; },
   };
 }
