@@ -5,7 +5,8 @@
 # "Transcribe with EchoLedger" each starting the packaged app with what they carry, Open with listing it, the smoke test
 # and the Share Check (a protected window measured in a real capture) run as the packaged app, and the uninstall.
 # The package check starts once this session's taskbar answers (Explorer started when none runs here): a session with
-# no taskbar at all makes the tray icon's row info; a taskbar that has no place for the icon fails it.
+# no taskbar at all makes the tray icon's row info; an icon that is neither in the notification area nor in its hidden
+# part, behind the small arrow, fails it.
 # Writes a table of pass and FAIL rows to the job's summary and to -Report, and fails when any required row failed.
 #   pwsh -File desktop/scripts/msix-check.ps1 -Msix EchoLedger-x64.msix -Cert EchoLedger-test.cer -IdentityName EchoLedger.Test [-Sound]
 param(
@@ -94,10 +95,9 @@ if ($Sound) {
 }
 
 # ---- The taskbar, where the tray icon goes. -------------------------------------------------------------------------
-# The app adds its tray icon to the taskbar's notification area as it starts. A runner's Explorer can still be starting
-# then, or busy with the package and the sound card just installed (Server 2022, run 51688051029: "Windows knows no place
-# for it", while the next build passed): the check starts once the taskbar answers, within 60 s, Explorer started first
-# when none runs in this session.
+# The app adds its tray icon to the taskbar's notification area as it starts, so there must be one: the check starts once
+# the taskbar answers, within 60 s, Explorer started first when none runs in this session. Windows then shows the icon or
+# puts it behind the small arrow, as it likes: the app's row says which.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -192,7 +192,7 @@ if ($results) {
     } elseif ($check.name -eq 'tray icon' -and -not $check.pass) {
       # No taskbar in the app's session through its own wait, none here before the check (after the wait above, which
       # starts Explorer when none runs) and none after it: the runner has nothing an icon could be placed in, which the
-      # row says. A taskbar that is there with no place for the icon fails, as does any other mix.
+      # row says. A taskbar that is there without the icon, shown or behind the small arrow, fails, as does any other mix.
       $after = [TrayHost]::State(1000)
       $seen = "before the check: $trayHost; after it, taskbar: $after"
       if ($check.detail -like 'no tray host*' -and $taskbar -eq 'none' -and $after -eq 'none') {
