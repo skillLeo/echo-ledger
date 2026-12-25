@@ -43,7 +43,7 @@ final class ReadForFacts
     public const BUSY_MINUTES = 10;
 
     /** A call that is taken out of the Inbox so soon is a new one; an older one the person asks for. */
-    private const NEW_DAYS = 7;
+    public const NEW_DAYS = 7;
 
     /** So many files the nightly look starts. The next night goes on after the last of them. */
     private const A_NIGHT = 200;

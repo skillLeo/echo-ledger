@@ -10,7 +10,7 @@
     $sum = fn (float $usd): string => '$'.number_format($usd, 2);
     $dir = fn (string $words): string => TranscriptExporter::isRtl($words) ? 'rtl' : 'ltr';
     $calls = fn (int $count): string => trans_choice(':count call|:count calls', $count, ['count' => number_format($count)]);
-    $isOpen = $price['calls'] > 0 || $waiting > 0 || $failed !== [] || $questions !== [] || $notice !== null || $followed;
+    $isOpen = $price['calls'] > 0 || $asked || $failed !== [] || $questions !== [] || $notice !== null || $followed;
     $zone = app(\App\Services\SettingsRepository::class)->consoleTimezone();
 @endphp
 <div @if ($waiting > 0) wire:poll.visible.5s @endif>
@@ -47,7 +47,7 @@
     </style>
     <div class="el-old" data-old-calls>
         <section aria-label="{{ __('Earlier calls') }}">
-            @if ($waiting > 0 && $offer === null)
+            @if ($asked)
                 <div class="el-old-line">
                     <div role="status">
                         <h3 class="el-old-title">{{ __('Reading earlier calls') }}</h3>
@@ -90,7 +90,7 @@
                 @endif
             @elseif ($followed || $failed !== [])
                 <h3 class="el-old-title">{{ __('Earlier calls') }}</h3>
-                <p class="el-old-muted" role="status">{{ trans_choice(':count call is read.|:count calls are read.', $done, ['count' => number_format($done)]) }}</p>
+                <p class="el-old-muted" role="status">{{ trans_choice(':count call is read.|:count calls are read.', $done, ['count' => number_format($done)]) }}{{ $waiting > 0 ? ' '.trans_choice(':count more is being read.|:count more are being read.', $waiting, ['count' => number_format($waiting)]) : '' }}</p>
             @endif
             @foreach ($failed as $one)
                 <p class="el-old-muted" data-old-failed="{{ $one['why'] }}">

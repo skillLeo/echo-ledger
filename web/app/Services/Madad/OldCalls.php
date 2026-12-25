@@ -17,6 +17,7 @@ use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -30,7 +31,7 @@ use Illuminate\Support\Str;
  * @phpstan-type Price array{calls: int, minutes: int, usd: float}
  * @phpstan-type Said array{text: string, language: string|null, at_ms: int}
  * @phpstan-type Question array{recording_id: string, name: string, at: string, usd: float, voices: list<array{voice: string, lines: list<Said>}>}
- * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, done: int, waiting: int, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
+ * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, done: int, waiting: int, asked: bool, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
  */
 final readonly class OldCalls
 {
@@ -73,14 +74,16 @@ final readonly class OldCalls
         $refusal = $this->refusal();
         $unread = array_column($this->door->unreadCalls(), 'ms');
         $left = $this->left();
+        $asked = $this->asksAlready();
 
         return [
             'price' => ReadForFacts::priceFor($unread),
-            'offer' => $refusal !== null || $this->asksAlready() ? null : self::offer($unread, $left),
+            'offer' => $refusal !== null || $asked ? null : self::offer($unread, $left),
             'credits_left_usd' => $left,
             'left_out' => $this->leftOut(),
             'done' => $done,
             'waiting' => $waiting,
+            'asked' => $asked,
             'failed' => array_map(static fn (string $why, int $calls): array => ['why' => $why, 'calls' => $calls], array_keys($failed), array_values($failed)),
             'waits_for' => $waitsFor,
             'questions' => $this->questions(),
@@ -123,13 +126,18 @@ final readonly class OldCalls
     /** Old calls wait that somebody said yes to. A call that ended just now waits too, and nobody was asked about it. */
     private function asksAlready(): bool
     {
-        return array_any($this->door->howFar(), static fn (array $row): bool => $row['state'] === 'waiting' && $row['reason'] === 'asked');
+        return $this->door->asksForOld(self::old());
     }
 
     /** Those that wait do so no more. What was read stays, and the one that is read now is finished. */
     public function stop(): void
     {
-        $this->door->stopWaiting();
+        $this->door->stopWaiting(self::old());
+    }
+
+    private static function old(): Carbon
+    {
+        return now()->subDays(ReadForFacts::NEW_DAYS);
     }
 
     /**

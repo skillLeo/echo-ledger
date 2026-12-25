@@ -1218,7 +1218,7 @@ Every answer is the whole state, so an app draws the screen from the last one:
 ```json
 {"data": {
   "price": {"calls": 14, "minutes": 420, "usd": 2.8}, "offer": {"calls": 12, "minutes": 360, "usd": 2.4}, "credits_left_usd": 2.41,
-  "left_out": 1, "done": 3, "waiting": 0, "failed": [{"why": "try_again", "calls": 1}], "waits_for": null,
+  "left_out": 1, "done": 3, "waiting": 0, "asked": false, "failed": [{"why": "try_again", "calls": 1}], "waits_for": null,
   "questions": [{"recording_id": "01KDB2", "name": "Budget call", "at": "2026-11-25T10:00:00+00:00", "usd": 0,
     "voices": [{"voice": "Speaker 1", "lines": [{"text": "I can send the offer tomorrow.", "language": "en", "at_ms": 4200}]},
                {"voice": "Speaker 2", "lines": [{"text": "We need it before the end of the month.", "language": "en", "at_ms": 9100}]}]}],
@@ -1234,6 +1234,8 @@ Every answer is the whole state, so an app draws the screen from the last one:
 - **Two devices** that say yes read once and pay once: the second one gets the same `202`.
 - **`failed`:** `try_again` (they are in `price` again) or `refused` (the AI did not accept the words; asking again seldom helps).
   Calls that were stopped are in `price` and not in `failed`.
+- **`asked`:** calls wait that the person said yes to. Only then say "Reading earlier calls" and offer Stop: a call that ended just
+  now is in `waiting` too, is read by itself, and is not stopped.
 - **`waits_for`:** `credits` (they go on when there are new ones) or `ai` (it cannot be reached or is switched off); else `null`.
 - **`left_out`:** recordings that were uploaded or came through a link. Nobody knows their day, so they are not read.
 - **`questions`**, three at most: recordings with one channel and two voices. Until it is answered nothing in that call counts as

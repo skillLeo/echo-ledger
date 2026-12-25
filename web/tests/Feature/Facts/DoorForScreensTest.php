@@ -708,7 +708,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         'couldNotLook' => fn () => $door->couldNotLook($w['session']->id, $w['transcript']->id),
         'iAm' => fn () => $door->iAm($w['session']->id, $w['transcript']->id, 'A'),
         'cannotSay' => fn () => $door->cannotSay($w['session']->id, $w['transcript']->id),
-        'stopWaiting' => fn () => $door->stopWaiting(),
+        'stopWaiting' => fn () => $door->stopWaiting(now()),
         'forgetCall' => fn () => $door->forgetCall($w['session']->id),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
         'isBeingRead' => fn () => $door->isBeingRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])]),
@@ -716,7 +716,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other.
     $reads = ['topics', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall',
-        'nextToRead', 'whereCallsWait', 'missed', 'knows', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho', 'howFar', 'askedNext'];
+        'nextToRead', 'whereCallsWait', 'missed', 'knows', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho', 'howFar', 'askedNext', 'asksForOld'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 

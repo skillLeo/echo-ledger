@@ -211,10 +211,31 @@ it('reads once and pays once when two devices say yes', function () {
 it('does not lose a yes because a call ended just now', function () {
     $w = oldCallsFile();
     readJobCall($w);
-    oldCallsAsk($w)->assertJson(['data' => ['waiting' => 1, 'offer' => ['calls' => 3, 'usd' => 0.6]]]);
-    oldCallsAsk($w, '/read', ['calls' => 3, 'usd' => 0.6])->assertStatus(202)->assertJson(['data' => ['waiting' => 4, 'offer' => null]]);
+    oldCallsAsk($w)->assertJson(['data' => ['waiting' => 1, 'asked' => false, 'offer' => ['calls' => 3, 'usd' => 0.6]]]);
+    oldCallsAsk($w, '/read', ['calls' => 3, 'usd' => 0.6])->assertStatus(202)->assertJson(['data' => ['waiting' => 4, 'asked' => true, 'offer' => null]]);
     readJobRun();
     expect($this->model->asked)->toBe(4);
+});
+
+it('never says that a new call was asked for, and does not stop it, also when nothing can be offered', function () {
+    $w = oldCallsFile(2);
+    $new = readJobCall($w);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
+    readJobRun();
+    // The new one waits for money by now, as the old ones would.
+    expect(readJobSource($new)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'money']);
+    oldCallsAsk($w)->assertJson(['data' => ['waiting' => 1, 'asked' => false, 'offer' => null, 'price' => ['calls' => 2]]]);
+    oldCallsAsk($w, '/stop', [])->assertJson(['data' => ['waiting' => 1]]);
+    expect(readJobSource($new)->state)->toBe('waiting');
+
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 5);
+    oldCallsAsk($w, '/read', ['calls' => 2, 'usd' => 0.4])->assertStatus(202);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
+    ClientFactSource::query()->where('reason', 'asked')->update(['reason' => 'money']);
+    // The old ones wait for money too: they were asked for, and stop.
+    oldCallsAsk($w)->assertJson(['data' => ['waiting' => 3, 'asked' => true]]);
+    oldCallsAsk($w, '/stop', [])->assertJson(['data' => ['waiting' => 1, 'asked' => false]]);
+    expect(readJobSource($new)->state)->toBe('waiting');
 });
 
 it('takes no second yes while the first one is still being written down', function () {

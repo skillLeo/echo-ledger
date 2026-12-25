@@ -1170,12 +1170,30 @@ final class ProjectFacts
      * The person wants no more old calls read. The one that is read now is finished, for it is paid; those that only wait do
      * so no more. A call that ended just now, corrected words and an answered question are not what they stopped.
      *
+     * @param  Carbon  $before  a call from before then is an old one
      * @return int how many do not wait any more
      */
-    public function stopWaiting(): int
+    public function stopWaiting(Carbon $before): int
     {
-        return $this->saving(fn (): int => $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where('state', 'waiting')
-            ->whereNotIn('reason', ['edited', 'who'])->update(['state' => 'failed', 'reason' => 'stopped']));
+        return $this->saving(fn (): int => $this->askedFor($before)->update(['state' => 'failed', 'reason' => 'stopped']));
+    }
+
+    /** Whether calls wait that the person said yes to, and that Stop would stop. */
+    public function asksForOld(Carbon $before): bool
+    {
+        return $this->askedFor($before)->exists();
+    }
+
+    /**
+     * The calls that wait because the person asked. One that was tried says only why it waits (`busy`, `money`, `key`): an old
+     * one was asked for, a new one is read by itself.
+     *
+     * @return Builder<ClientFactSource>
+     */
+    private function askedFor(Carbon $before): Builder
+    {
+        return $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where('state', 'waiting')
+            ->where(fn (Builder $why) => $why->where('reason', 'asked')->orWhere(fn (Builder $late) => $late->whereNotIn('reason', ['asked', 'edited', 'who'])->where('happened_at', '<', $before)));
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Livewire\Madad\OldCalls;
 use App\Models\ClientFactSource;
 use App\Services\CredentialVault;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Queue;
@@ -99,6 +100,15 @@ it('asks which voice is theirs with what each one said, and takes the answer', f
     expect(oldPageWords($page->call('$refresh')->html()))->toContain('With your answer it is read once more, for $0.20.');
     $page->call('voice', $read['session']->id, null, 0);
     expect(oldPageWords($page->html()))->not->toContain('Which one is you?')->and($this->model->asked)->toBe(2);
+});
+
+it('says nothing about a new call that is read by itself, and offers no Stop for it', function () {
+    readJobCall($this->w);
+    $page = Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id]);
+    expect(oldPageWords($page->html()))->toBe('');
+    oldPageCall($this->w, 1);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
+    expect(oldPageWords($page->call('$refresh')->html()))->toContain('Read earlier calls')->toContain('That is not enough')->not->toContain('Stop')->not->toContain('Reading earlier calls');
 });
 
 it('says why nothing can be read', function () {
