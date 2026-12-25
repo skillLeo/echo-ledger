@@ -2241,7 +2241,7 @@ pub async fn transcript_views_make(app: AppHandle, id: String) -> AppResult<serd
 }
 
 /// The Show as views a transcript export can be made in (`view` of `GET /api/transcripts/{id}/export`).
-pub const EXPORT_VIEWS: [&str; 3] = ["roman", "english", "urdu"];
+pub const EXPORT_VIEWS: [&str; 4] = ["roman", "english", "urdu", "arabic"];
 
 /// Saves a transcript where the person chooses (the dialog offers the server's file name in Downloads) and returns
 /// the path, or `None` when they cancel. The print page (`html`) opens in the browser instead: its "Save as PDF"

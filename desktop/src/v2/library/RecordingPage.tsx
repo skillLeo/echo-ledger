@@ -131,9 +131,9 @@ export type PaneHandle = {
 };
 
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
-/** Show as: the views in classic's order, the original words last, and their names (Urdu's in its own letters). */
-const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english"];
-const viewLabel = (view: TranscriptView) => (view === "urdu" ? "اردو" : viewName(view));
+/** Show as: the views in classic's order, the original words last, and their names (Urdu's and Arabic's in their own letters). */
+const VIEW_ORDER: TranscriptView[] = ["roman", "urdu", "english", "arabic"];
+const viewLabel = (view: TranscriptView) => (view === "urdu" ? "اردو" : view === "arabic" ? "العربية" : viewName(view));
 const VIEWS_POLL_MS = 5_000;
 type ShowAs = "original" | TranscriptView;
 
@@ -1226,7 +1226,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               )}
               <Transcript label={t("Transcript")} grouped segments={segments} renderText={renderText} activeIndex={active >= 0 ? active : undefined} onPlayLine={canPlay ? playLine : undefined}
                 onMenu={transcriptMenu}
-                lang={showAs === "urdu" ? "ur" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
+                lang={showAs === "urdu" ? "ur" : showAs === "arabic" ? "ar" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
                 note={(i) => parts[i]?.note} lineTitle={(i) => parts[i]?.title} after={(i) => parts[i]?.after} />
               {/* The selected words' bar, right after the transcript (Tab reaches it from the words). */}
               {picked && pickedItems.length > 0 && (

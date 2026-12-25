@@ -13,7 +13,7 @@ export type StepState = "done" | "active" | "waiting" | "failed";
 /** A view's name, in `lang`'s words (the window's by default). */
 export function viewName(view: TranscriptView, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  return view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : t("Urdu");
+  return view === "roman" ? t("Roman Urdu") : view === "english" ? t("English") : view === "arabic" ? t("Arabic") : t("Urdu");
 }
 
 /** The views' names, in the window's language whenever one is read. */
@@ -26,6 +26,9 @@ export const VIEW_NAMES: Readonly<Record<TranscriptView, string>> = {
   },
   get urdu() {
     return viewName("urdu");
+  },
+  get arabic() {
+    return viewName("arabic");
   },
 };
 
