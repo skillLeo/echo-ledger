@@ -115,6 +115,14 @@ impl Way {
         self.lock().counts()
     }
 
+    /// What the rules make of a message of the relay.
+    fn tell_all(&self, message: &str) {
+        let all = self.lock().heard(message);
+        for says in all {
+            self.tell(says);
+        }
+    }
+
     fn tell(&self, says: Says) {
         let says = match says {
             Says::Is(relay) => FromRelay::Is(relay),
@@ -156,19 +164,13 @@ impl Talk for Way {
         let says = self.lock().ready(self.steady_ms(), message);
         self.older.told(self.steady_ms(), message);
         self.tell(says);
-        // Whether anybody can write a sentence stands in the same message.
-        let says = self.lock().heard(message);
-        if let Some(says) = says {
-            self.tell(says);
-        }
+        // Whether anybody can write a sentence, and what the checks have of the file, stand in the same message.
+        self.tell_all(message);
     }
 
     fn heard(&self, message: &str) {
-        let says = self.lock().heard(message);
+        self.tell_all(message);
         self.older.told(self.steady_ms(), message);
-        if let Some(says) = says {
-            self.tell(says);
-        }
         self.news.notify_one();
     }
 

@@ -157,16 +157,13 @@ describe('the prep\'s key terms', function () {
             ."Skills: ES6, Vue3, Web3, HTML5, Java17, Win10\nHandles: Ali786, Pak123\n"
             .'The key is AKIAIOSFODNN7EXAMPLE and the password is Passw0rdX for AyeshaMalik92 on Supercalifragilisticexpialidocious.']);
 
-        $found = PrepKeyTerms::candidates((string) $prep->items()->withoutGlobalScopes()->value('text'));
+        $terms = app(PrepKeyTerms::class)->forPrep($prep);
 
-        expect($found)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'HTML5', 'Java17', 'Win10')
-            ->and($found)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Ali786', 'Pak123', 'Supercalifragilisticexpialidocious');
-        foreach ($found as $term) {
+        expect($terms)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'HTML5', 'Java17', 'Win10')
+            ->and($terms)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Ali786', 'Pak123', 'Supercalifragilisticexpialidocious');
+        foreach ($terms as $term) {
             expect($term)->not->toMatch('/\p{L}*\d\p{L}+\d*|\S{21,}/u');
         }
-        // An engine gets none of those with a digit.
-        $sent = app(PrepKeyTerms::class)->forPrep($prep);
-        expect($sent)->toContain('AWS')->and(implode(' ', $sent))->not->toMatch('/\d/');
     });
 
     it('takes no person from the files: a referee or a colleague on a CV goes only when the person typed the name too', function () {
@@ -190,11 +187,11 @@ describe('the prep\'s key terms', function () {
         $device = assistPerson('pro');
         $names = fn (array $fields, array $result = []): array => app(PrepKeyTerms::class)->forPrep(keytermPrep($device, $fields, $result));
 
-        // A typed name goes without its number, and a name whose only word has a digit does not go.
-        expect($names(['company' => '10Pearls', 'counterpart' => 'Sara Khan']))->toBe(['Sara Khan'])
-            ->and($names(['company' => 'Zong 4G', 'counterpart' => 'Nadia']))->toBe(['Zong', 'Nadia'])
-            ->and($names(['company' => 'Channel 4']))->toBe(['Channel'])
-            ->and($names(['company' => 'Supercalifragilisticexpialidocious']))->toBe(['Supercalifragilisticexpialidocious']);
+        // A typed name keeps its digits and long words: big employers' names have them.
+        expect($names(['company' => '10Pearls', 'counterpart' => 'Sara Khan']))->toBe(['10Pearls', 'Sara Khan'])
+            ->and($names(['company' => 'i2c Inc']))->toBe(['i2c Inc'])
+            ->and($names(['company' => 'Zong 4G', 'counterpart' => 'Nadia']))->toBe(['Zong 4G', 'Nadia'])
+            ->and($names(['company' => 'Channel 4']))->toBe(['Channel 4']);
         expect($names(['company' => 'Procter & Gamble', 'counterpart' => 'Sara Khan & Ali Raza']))->toBe(['Procter & Gamble', 'Sara Khan', 'Ali Raza'])
             ->and($names(['company' => 'AT&T', 'counterpart' => 'Nadia or Bilal']))->toBe(['AT&T', 'Nadia', 'Bilal'])
             ->and($names(['company' => '(Marks and Spencer)'], ['company' => 'Marks and Spencer', 'counterpart' => 'Farah and Omar']))->toBe(['Marks and Spencer', 'Farah', 'Omar'])
@@ -419,7 +416,38 @@ describe('the session\'s captions block', function () {
             ->assertJsonPath('captions.keyterms', $withProject['keyterms'])->assertJsonPath('captions.assemblyai', $withProject['assemblyai']);
     });
 
+    it('finds the same words while numbers are kept from the engines, and sends none with a digit', function () {
+        checkNumbers();
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, [], [], ["We deploy on AWS with S3 and EC2 at our office in London SW1A 1AA.\n"
+            ."Skills: ES6, Vue3, Web3, HTML5, Java17, Win10\nHandles: Ali786, Pak123\n"
+            .'The key is AKIAIOSFODNN7EXAMPLE and the password is Passw0rdX for AyeshaMalik92 on Supercalifragilisticexpialidocious.']);
+
+        $found = PrepKeyTerms::candidates((string) $prep->items()->withoutGlobalScopes()->value('text'));
+
+        expect($found)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'HTML5', 'Java17', 'Win10')
+            ->and($found)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Ali786', 'Pak123', 'Supercalifragilisticexpialidocious');
+        foreach ($found as $term) {
+            expect($term)->not->toMatch('/\p{L}*\d\p{L}+\d*|\S{21,}/u');
+        }
+        // An engine gets none of those with a digit.
+        $sent = app(PrepKeyTerms::class)->forPrep($prep);
+        expect($sent)->toContain('AWS')->and(implode(' ', $sent))->not->toMatch('/\d/');
+    });
+
+    it('sends a typed name without its number, and no name whose only word has a digit, while numbers are kept from the engines', function () {
+        checkNumbers();
+        $device = assistPerson('pro');
+        $names = fn (array $fields): array => app(PrepKeyTerms::class)->forPrep(keytermPrep($device, $fields));
+
+        expect($names(['company' => '10Pearls', 'counterpart' => 'Sara Khan']))->toBe(['Sara Khan'])
+            ->and($names(['company' => 'Zong 4G', 'counterpart' => 'Nadia']))->toBe(['Zong', 'Nadia'])
+            ->and($names(['company' => 'Channel 4']))->toBe(['Channel'])
+            ->and($names(['company' => 'Supercalifragilisticexpialidocious']))->toBe(['Supercalifragilisticexpialidocious']);
+    });
+
     it('gives the engines no number from the prep\'s files, its typed names or the project', function () {
+        checkNumbers();
         $device = assistPerson('pro');
         $recording = keytermRecording($device);
         keytermProject($device, $recording)->keyterms()->create(['term' => 'SAR 9,750']);

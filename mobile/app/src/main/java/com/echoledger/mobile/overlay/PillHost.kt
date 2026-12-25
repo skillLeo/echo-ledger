@@ -20,6 +20,10 @@ import com.echoledger.mobile.ui.DroppedTapNotice
  * target of a different uid) and keeps it for our own windows, so a touch in the pill's own menu can be told apart.
  *
  * Without [drag] it only reports outside touches (the More menu's window).
+ *
+ * It is as wide as its content on every phone: Android offers a window that wraps its content 320 dp first, and on a phone
+ * of 360 dp then 340 (ViewRootImpl.measureHierarchy, made for dialogs), so the open controls (348 dp) lost a part of their
+ * last button.
  */
 @SuppressLint("ViewConstructor")
 internal class PillHost(
@@ -50,6 +54,12 @@ internal class PillHost(
     /** A drag is under way: the content got a cancel and the window follows the finger. */
     var dragging = false
         private set
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val screen = resources.displayMetrics.widthPixels
+        val narrower = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST && MeasureSpec.getSize(widthMeasureSpec) < screen
+        super.onMeasure(if (narrower) MeasureSpec.makeMeasureSpec(screen, MeasureSpec.AT_MOST) else widthMeasureSpec, heightMeasureSpec)
+    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {

@@ -145,7 +145,7 @@ describe('a text that is cut', function () {
 it('has a style of its own: font lists a browser accepts, and a class no style sheet of the site uses', function () {
     // "inherit" inside a list of fonts makes a browser drop the whole rule.
     expect(CheckMarks::css('red'))->not->toContain('inherit')->toContain('.el-check-mark bdi:lang(ar){font-family:"Noto Naskh Arabic",')
-        ->toContain('.el-check-mark bdi:lang(ur){font-family:"Noto Nastaliq Urdu",');
+        ->toContain('.el-check-mark bdi:lang(ur){font-family:"EL Nastaliq","Noto Nastaliq Urdu",');
 
     foreach (File::allFiles(resource_path('css')) as $sheet) {
         expect($sheet->getContents())->not->toMatch('/\.el-(check-mark|doubt)\b/', $sheet->getFilename());
@@ -273,7 +273,7 @@ describe('the meeting pack, Copy for AI and the AI apps', function () {
 
         expect($page)->toContain('<span class="el-doubt">4:30 pm</span> <bdi class="el-check-mark">[Check time: <bdi dir="auto" lang="ar">الساعة ثلاث ونص العصر</bdi>]</bdi>')
             // The English page carries the Arabic letters of the original's words inside itself.
-            ->toContain('@font-face{font-family:"Noto Naskh Arabic"')->not->toContain('@font-face{font-family:"Noto Nastaliq Urdu"')
+            ->toContain('@font-face{font-family:"Noto Naskh Arabic"')->not->toContain('@font-face{font-family:"EL Nastaliq"')
             ->and($pack('zip'))->toContain('4:30 pm \[Check time: '.heardWords('الساعة ثلاث ونص العصر').'\]')
             // For an AI: without the invisible marks.
             ->and($pack('text'))->toContain('4:30 pm [Check time: الساعة ثلاث ونص العصر]');

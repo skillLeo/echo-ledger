@@ -305,11 +305,10 @@ pub async fn run_session_into(
     let mut sounds = Sounds::new(pcm, options.audio.clone(), options.words);
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let on_event = {
-        let (started, clock) = (started.clone(), options.words.then(|| sounds.clock()));
+        // The engine times its words by the sound it got; they leave here timed by the sound the run was given.
+        let (started, clock) = (started.clone(), sounds.clock());
         move |mut event: SttEvent| {
-            if let Some(clock) = &clock {
-                sounds::place(clock, &mut event);
-            }
+            sounds::place(&clock, &mut event);
             if matches!(event, SttEvent::Started) {
                 started.store(true, std::sync::atomic::Ordering::SeqCst);
             }
@@ -747,6 +746,7 @@ async fn stream_socket(
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
                 if pending.is_empty() {
                     send_audio(&mut tx, protocol, &vec![0u8; frame_bytes]).await?;
+                    sounds.added(frame_bytes);
                 }
             }
         }

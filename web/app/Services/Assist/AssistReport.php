@@ -13,6 +13,7 @@ use App\Models\Client;
 use App\Models\ClientMemoryItem;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\Http\Pricing;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Views\SaidNumbers;
@@ -74,7 +75,7 @@ final class AssistReport
         // Only a new answer writes the project's lines: with the words of the report before, the person may have changed or deleted them since.
         $memory = $isNew ? $this->remember($session, $prep instanceof AssistPrep ? $prep : null, $words['action_items']) : (int) ($previous['memory_added'] ?? 0);
         $ownPrep = $prep instanceof AssistPrep && ! $prep->trashed() ? $prep : null;
-        $sign = self::signer($turns);
+        $sign = NumberChecks::on() ? self::signer($turns) : static fn (string $text): string => $text;
 
         return [
             'version' => self::VERSION,
@@ -107,7 +108,7 @@ final class AssistReport
                 ? PrepCoverage::of(array_values((array) ($ownPrep->prep_result['questions'] ?? [])), array_map(fn (array $row): string => (string) $row['question'], $qa),
                     $suggestions->where('kind', 'prepared')->pluck('text')->filter()->map(fn ($t): string => (string) $t)->values()->all())
                 : null,
-            'facts' => array_map(fn (mixed $fact): string => $sign((string) $fact), $session->facts ?? []),
+            'facts' => array_map(fn (mixed $fact): mixed => is_string($fact) ? $sign($fact) : $fact, $session->facts ?? []),
             'running_summary' => $session->summary === null ? null : $sign($session->summary),
             // Since L1: every suggestion shown and what was done with it.
             'suggestions' => $suggestions->filter(fn (AssistSuggestion $s): bool => $s->text !== null)
@@ -313,7 +314,9 @@ final class AssistReport
         $runs++;
         $this->budget->settle($reservation, $model, $answer['model'], $answer['tokens']);
 
-        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], self::withDoubts(self::clean($answer['data'], $qa, $prep, $session->practice, $input), $turns, $input), true];
+        $words = self::clean($answer['data'], $qa, $prep, $session->practice, $input);
+
+        return [['status' => 'ready', 'reason' => null, 'model' => $answer['model'], 'runs' => $runs], NumberChecks::on() ? self::withDoubts($words, $turns, $input) : $words, true];
     }
 
     /**

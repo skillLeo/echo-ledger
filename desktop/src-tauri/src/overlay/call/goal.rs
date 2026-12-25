@@ -75,6 +75,12 @@ impl Goal {
         }
     }
 
+    /// The sign-in ends: the next account here never sees what was typed for a call to come, nor does a call of its own get
+    /// it. The words of a call that has started stay in its recording's folder.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
+
     /// The window was closed with no call running: the words of the call it showed go from memory. Words typed for a call
     /// that has not started stay for it.
     pub fn window_closed(&mut self) {
@@ -167,6 +173,22 @@ mod tests {
         goal.set(data.path(), NEXT, "For the third");
         goal.window_closed();
         assert_eq!(goal.text(NEXT), "For the third");
+    }
+
+    #[test]
+    fn with_the_sign_in_the_words_go_from_memory_and_a_call_keeps_its_own_in_its_folder() {
+        let data = tempfile::tempdir().unwrap();
+        let one = folder(data.path(), "one");
+        let mut goal = Goal::default();
+        goal.set(data.path(), NEXT, "For a call to come");
+        goal.forget();
+        assert_eq!(goal.text(NEXT), "", "the next account never sees it");
+        goal.starts(data.path(), "one");
+        assert!(goal.text(runs("one")).is_empty() && !one.exists(), "nor does its first call get it");
+        goal.set(data.path(), runs("one"), "For the first call");
+        goal.forget();
+        assert_eq!(goal, Goal::default());
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "For the first call", "it belongs to the recording");
     }
 
     #[test]

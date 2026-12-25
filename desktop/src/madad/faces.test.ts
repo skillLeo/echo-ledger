@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "captions.css"), "utf8") + readFileSync(join(here, "../styles.css"), "utf8");
-const faces = [...css.matchAll(/@font-face \{ font-family: "([^"]+)";[^}]*\}/g)].map(([face, name]) => ({
+const inCss = [...css.matchAll(/@font-face \{ font-family: "([^"]+)";[^}]*\}/g)].map(([face, name]) => ({
   name,
   weights: face.match(/font-weight: ([^;]+);/)?.[1] ?? "",
   ranges: (face.match(/unicode-range: ([^;]+);/)?.[1] ?? "U+0-10FFFF").split(", ").map((range) => range.slice(2).split("-").map((n) => parseInt(n, 16))),
@@ -16,20 +16,23 @@ const has = (ranges: number[][], sign: number) => ranges.some(([from, to = from]
 
 describe("the faces of the call window", () => {
   it("are read when it starts, in every weight that has a file of its own", async () => {
-    const load = vi.fn((_font: string, _letters: string) => Promise.resolve([]));
+    const load = vi.fn((font: string, _letters: string) => (font.includes("Nastaliq") ? Promise.reject(new Error("no such file")) : Promise.resolve([])));
     Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
-    await import("./styles");
-    const isRead = ({ name, weights, ranges }: (typeof faces)[number]) =>
+    const { faces } = await import("./styles");
+    const isRead = ({ name, weights, ranges }: (typeof inCss)[number]) =>
       load.mock.calls.some(([font, letters]) => font === `${weights.includes(" ") ? 400 : weights} 1em "${name}"` && [...letters].every((c) => has(ranges, c.codePointAt(0)!)));
     // The pictures are the computer's own, and the Naskh face belongs to the older windows.
-    const ours = faces.filter((face) => !["Caption Pictures", "Noto Naskh Arabic"].includes(face.name));
+    const ours = inCss.filter((face) => !["Caption Pictures", "Noto Naskh Arabic"].includes(face.name));
     expect(ours.map((face) => `${face.name} ${face.weights}`)).toContain("IBM Plex Sans Arabic 700");
     expect(ours.filter((face) => !isRead(face)).map((face) => `${face.name} ${face.weights}`)).toEqual([]);
+    // Whoever has measured letters hears of each one, also when it never comes.
+    expect(faces).toHaveLength(load.mock.calls.length);
+    await Promise.all(faces);
   });
 });
 
 describe("the face for the signs that nobody sees", () => {
-  const face = faces.find((one) => one.name === "Caption Signs")!;
+  const face = inCss.find((one) => one.name === "Caption Signs")!;
 
   it("has every one that a text can carry, and nothing that is seen", () => {
     // They belong to letters nobody uses here (Hangul, Khmer, Mongolian), to the sign before them, or stand in Inter.

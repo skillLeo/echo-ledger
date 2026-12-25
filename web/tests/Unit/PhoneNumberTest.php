@@ -91,4 +91,35 @@ it('is written to compare with its country, or without one when none is known', 
 
 it('is no phone number when it is too short or none at all', function (?string $text) {
     expect(PhoneNumber::read($text))->toBeNull();
-})->with([null, '', '12', '15', 'Omar', '000000', '+', "\xB1\x31"]);
+})->with([null, '', '12', '15', 'Omar', '000000', '+', 'bytes that are no text' => "\xB1\x31"]); // named: the byte itself would stand in the test's name and break the report of the whole run
+
+it('reads a number that was dialled from America or Australia', function (string $home, string $abroad) {
+    $digits = (string) preg_replace('/\(0\)|\D+/', '', $abroad);
+    expect(sameNumbers('0011 '.$digits, $abroad))->toBeTrue()->and(sameNumbers('0011 '.$digits, $home))->toBeTrue();
+    // From America only where it can't be a number at home.
+    if (strlen($digits) >= 11) {
+        expect(sameNumbers('011 '.$digits, $abroad))->toBeTrue()->and(sameNumbers('011 '.$digits, $home))->toBeTrue()
+            ->and(PhoneNumber::read('011 '.$digits)?->written())->toBe(PhoneNumber::read($abroad)?->written());
+    }
+})->with(HOME_AND_ABROAD);
+
+it('leaves the numbers at home that begin with 011 as they are', function (string $home, string $abroad) {
+    expect(PhoneNumber::read($home)?->country)->toBeNull()->and(sameNumbers($home, $abroad))->toBeTrue();
+})->with([
+    'Riyadh' => ['011 234 5678', '+966 11 234 5678'],
+    'Delhi' => ['011 2345 6789', '+91 11 2345 6789'],
+    'Leeds' => ['0113 496 0123', '+44 113 496 0123'],
+]);
+
+it('compares the last of two numbers that stand in one field, and takes no country from the first', function (string $both, string $last) {
+    expect(PhoneNumber::read($both)?->country)->toBeNull()->and(sameNumbers($both, $last))->toBeTrue();
+})->with([
+    'with their country' => ['+92 300 1234567, +92 321 7654321', '+92 321 7654321'],
+    'one of them abroad' => ['+966 50 123 4567 / 0321 7654321', '0321 7654321'],
+    'after 011' => ['011 234 5678 / 0321 7654321', '+92 321 7654321'],
+    'after 00' => ['0092 300 1234567 0092 321 7654321', '+92 321 7654321'],
+]);
+
+it('takes a country from the longest number there is', function () {
+    expect(PhoneNumber::read('+49 1512 34567890 1')?->country)->toBe('49')->and(PhoneNumber::read('+49 1512 34567890 12')?->country)->toBeNull();
+});

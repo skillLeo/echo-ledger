@@ -1397,6 +1397,24 @@ fn a_recording_s_captions_take_the_stream_from_a_practice() {
 }
 
 #[test]
+fn a_note_is_heard_on_its_one_side_and_a_call_on_the_sides_the_server_allows() {
+    use desktop_lib::audio::RecordingMode;
+    use desktop_lib::audio::types::Channel;
+    use desktop_lib::stt::shared::sides;
+    for policy in ["both", "client_only", "off", ""] {
+        assert_eq!(sides(RecordingMode::MicNote, policy), [Channel::Mic], "{policy}");
+        assert_eq!(sides(RecordingMode::VoiceNote, policy), [Channel::System], "{policy}");
+    }
+    assert_eq!(sides(RecordingMode::Call, "client_only"), [Channel::System]);
+    assert_eq!(sides(RecordingMode::Call, "both"), [Channel::Mic, Channel::System]);
+    // The open asks for these and no others.
+    let shared = include_str!("../src/stt/shared.rs");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    assert!(open.contains("let channels = sides(info.mode, &state.server_caption_channels());"));
+}
+
+#[test]
 fn practice_never_opens_the_recording_s_two_sided_stream() {
     use desktop_lib::stt::shared::{RunKind, run_kind};
     // Nothing records: practice's own run on the microphone alone.
@@ -1852,7 +1870,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     assert!(stt.contains("grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
-    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));"));
+    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));"));
     assert!(shared_start.contains("let granted = spec.grants(fallback).await?;"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.

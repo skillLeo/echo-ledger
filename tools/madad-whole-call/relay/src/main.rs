@@ -67,6 +67,8 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     state.calls.ask_who_must_stop(server.clone());
     state.calls.send_numbers(server);
 
+    // As the real relay does, before it takes a call.
+    assist_relay::hearing::compare::get_ready();
     let listener = tokio::net::TcpListener::bind(settings.bind).await?;
     tracing::info!(event = "listening", addr = %settings.bind);
     server::serve(listener, state, stopped()).await?;

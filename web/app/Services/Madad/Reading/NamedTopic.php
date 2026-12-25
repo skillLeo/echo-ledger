@@ -14,8 +14,8 @@ use App\Services\Madad\ProjectFacts;
 
 /**
  * What a claim is about: a topic the project has, or a new one. The name of a new one is all that is ever kept of a model's
- * own words, so it can only name a thing: a few words, no number, nothing that tells anybody to do something. The words
- * people use for it are cut out of our own lines.
+ * own words, so it can only name a thing: a few words, no number, nothing that tells anybody to do something, and nothing
+ * that says how it stands with it ([Verdicts]). The words people use for it are cut out of our own lines.
  *
  * @phpstan-import-type TopicRow from ProjectFacts
  */
@@ -101,8 +101,8 @@ final readonly class NamedTopic
     }
 
     /**
-     * A few words of letters only, no number, and nothing that tells anybody to do something, in whatever way the joiners
-     * in it are read.
+     * A few words of letters only, no number, nothing that tells anybody to do something and nothing that says a thing is
+     * settled, in whatever way the joiners in it are read.
      */
     private static function isName(string $name, string $script): bool
     {
@@ -111,7 +111,7 @@ final readonly class NamedTopic
         return preg_match('/^(?:'.$script.'|\p{M})+(?:(?:[ \'’&\/-]|'.self::JOINER.')(?:'.$script.'|\p{M})+)*$/u', $name) === 1
             && $readings !== [] && preg_match('/'.Orders::UNSEEN.'/u', $readings[0]) !== 1
             && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $readings[count($readings) - 1]) <= self::MAX_WORDS
-            && array_all($readings, static fn (string $reading): bool => ! Orders::isOne(new Line(ref: '', text: $reading)) && self::hasNoNumber($reading));
+            && array_all($readings, static fn (string $reading): bool => ! Orders::isOne(new Line(ref: '', text: $reading)) && self::hasNoNumber($reading) && ! Verdicts::standIn($reading));
     }
 
     /**

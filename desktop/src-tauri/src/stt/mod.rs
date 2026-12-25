@@ -103,10 +103,10 @@ pub fn usage_report(report_id: &str, use_case: &str, provider: &str, session_id:
     })
 }
 
-/// The 0 ms report of a grant no socket will use (pure apart from its new `report_id`): on its channels, naming its
-/// grant (API 2.0.0-bx), so the server closes it at nothing.
+/// The 0 ms report of a grant no socket will use (pure apart from its new `report_id`): on its channels (one, when none
+/// of them was asked for), naming its grant (API 2.0.0-bx), so the server closes it at nothing.
 fn unopened_report(use_case: &str, session_id: Option<String>, granted: &Granted, ended_at: &str) -> Option<UsageReport> {
-    let sockets = vec![SessionUsage::default(); granted.grants.len()];
+    let sockets = vec![SessionUsage::default(); granted.grants.len().max(1)];
     let provider = granted.provider.clone().unwrap_or_default();
     usage_report(&uuid::Uuid::new_v4().to_string(), use_case, &provider, session_id, granted.grant_id.clone(), &sockets, ended_at)
 }
@@ -295,9 +295,7 @@ struct Granted {
 impl Granted {
     /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
-        let channel = |name: &str| if name == "client" { Channel::System } else { Channel::Mic };
-        let grants = token.grants.into_iter().map(|grant| (channel(&grant.channel), grant)).filter(|(channel, _)| channels.contains(channel)).collect();
-        Self { provider: token.provider, grants, grant_id: token.grant_id, sign_in }
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -1103,14 +1101,31 @@ fn openable(app: &AppHandle, use_case: &str, session_id: Option<String>, granted
         unopened(app, use_case, session_id, &granted);
         return Err(AppError::msg(ACCOUNT_CHANGED));
     }
-    if granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+    if let Some(why) = unusable(&granted) {
         // No socket will use it: a grant the server keeps is settled at nothing (API 2.0.0-bx).
         if granted.grant_id.is_some() {
             unopened(app, use_case, session_id, &granted);
         }
-        return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+        return Err(AppError::msg(why));
     }
     Ok(granted)
+}
+
+/// A token's grants on the sides asked for (pure): one for another side would hear nothing.
+fn grants_on(grants: Vec<crate::net::models::Grant>, channels: &[Channel]) -> Vec<(Channel, crate::net::models::Grant)> {
+    let side = |grant: &crate::net::models::Grant| if grant.channel == "client" { Channel::System } else { Channel::Mic };
+    grants.into_iter().map(|grant| (side(&grant), grant)).filter(|(channel, _)| channels.contains(channel)).collect()
+}
+
+/// Why no socket can open on `granted` (pure): none of its grants is for a side asked for (the admin's "Client only" and
+/// a note on the microphone), or an engine this app does not speak. Final, both: a new token would be the same, and each
+/// one is a grant.
+fn unusable(granted: &Granted) -> Option<&'static str> {
+    if granted.grants.is_empty() {
+        return Some(CAPTIONS_OFF_IN_ADMIN);
+    }
+    let unknown = granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none());
+    unknown.then_some("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions.")
 }
 
 /// Whether a run of `use_case` listens for a Call Assistant session's names (pure): a recording's live captions only.
@@ -1444,6 +1459,30 @@ mod tests {
         let sent = serde_json::to_value(unopened_report("live_captions", Some("s1".into()), &older, at).unwrap()).unwrap();
         assert!(sent.get("grant_id").is_none(), "{sent}");
         assert_eq!(sent["streamed_ms"], 0);
+    }
+
+    #[test]
+    fn a_token_for_the_other_side_alone_is_settled_once_and_never_asked_for_again() {
+        // The admin's "Client only" and a note on the microphone: a server that answers with the client's side only.
+        let token: crate::net::models::SttTokenResponse = serde_json::from_value(serde_json::json!({
+            "provider": "assemblyai", "mode": "cloud", "expires_at": null, "grant_id": "G-CLIENT",
+            "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
+        }))
+        .unwrap();
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default() };
+        let call = on(&[Channel::Mic, Channel::System]);
+        assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
+
+        let note = on(&[Channel::Mic]);
+        assert_eq!(unusable(&note), Some(CAPTIONS_OFF_IN_ADMIN));
+        let report = unopened_report("live_captions", Some("s1".into()), &note, "2026-12-25T17:00:00Z").expect("its 0 ms report");
+        assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 1, Some("G-CLIENT")));
+        assert_eq!(shared::open_failure(&AppError::msg(CAPTIONS_OFF_IN_ADMIN)), shared::OpenFailure::Note(Some(CAPTIONS_OFF_IN_ADMIN.into())), "the plan gives up: no second token");
+        let src = include_str!("mod.rs");
+        let asks = &src[src.find("async fn grants_for(").unwrap()..src.find("fn grants_on(").unwrap()];
+        let refused = &asks[asks.find("if let Some(why) = unusable(&granted) {").expect("asked before a run opens")..];
+        assert!(refused.find("unopened(app, use_case, session_id, &granted);") < refused.find("return Err(AppError::msg(why));"), "{refused}");
+        assert!(refused.find("return Err(AppError::msg(why));") < refused.find("Ok(granted)"), "{refused}");
     }
 
     #[test]

@@ -216,6 +216,37 @@ async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
     }
 }
 
+/// "8-1000 riyals": eight thousand, or 8 to 1,000? Both ears wrote the same, and still nobody has heard a value. To hear the
+/// same words once more settles nothing, so nobody is asked, and the window says that it was not checked.
+#[tokio::test(start_paused = true)]
+async fn the_relay_never_calls_a_number_clear_that_is_written_as_nobody_says_it() {
+    for (line, lang) in [
+        ("It is 8-1000 riyals.", "en"),
+        ("It costs 6-6,000 dollars.", "en"),
+        ("The rent is 3hirtwo thousand riyals.", "en"),
+        ("السعر 8-1000 ريال.", "ar"),
+        ("قیمت 8-1000 ریال ہے۔", "ur"),
+    ] {
+        let relay = relay();
+        for engine in ["mai-2.5", "gpt-transcribe", "sada"] {
+            relay.stage.does(engine, says(600, line));
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(line, lang, "").await;
+        app.pass(10_000).await;
+        let who = relay.stage.who();
+        assert_eq!(who.len(), 1, "{line}: only the second ear, {who:?}");
+        let states = names(&app);
+        assert!(!states.contains(&"clear".to_owned()), "{line}: {states:?}");
+        let shown = app.now_shown();
+        let facts = shown["facts"].as_array().unwrap();
+        assert!(!facts.is_empty(), "{line}: a number stands there");
+        for fact in facts {
+            assert_eq!(fact["state"], "not_checked", "{line}: {fact}");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
     let (permit, payment) = (

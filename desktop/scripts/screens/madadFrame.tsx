@@ -5,7 +5,7 @@
 //             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
-//             &missed=1 (the button "What did I miss?") &again=1 (the button that asks for a line again)
+//             &missed=1 (the button "What did I miss?") or said (its answer) &again=1 (the button that asks for a line again)
 //             &open=<kind of proof> (it stands open in the side panel) &cannot=headphones|computer|no_sound|coming|ask, with a story
 //             &asked=0|rule (the tab Ask: nothing yet, or an answer that leans on a rule)
 //     small:  the small bar in its three states
@@ -32,12 +32,19 @@ import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, type Cannot, type ProofPanelProps } from "../../src/madad/side";
 import * as side from "./madadSideData";
-import type { CallEvent, Proof } from "../../src/madad/store/events";
+import type { CallEvent, CallState, Proof, Say } from "../../src/madad/store/events";
+import missedSample from "../../../docs/madad-samples/say.text-missed.json";
 import { LineStoreProvider, useTalking } from "../../src/madad/store/hooks";
 import { readStory, type Story } from "./madadStory";
 import "./madadFrame.css";
 
 const params = new URLSearchParams(location.search);
+/** The sample's points, from lines of the call that is shown, so that each has its minute. */
+const missed = (story: Story): Say => {
+  const of = (side: "me" | "them", back: number) => story.store.lists[side].ids().filter((id) => story.store.line(id)).at(-back);
+  const lines = [of("them", 2), of("me", 1), of("them", 1)];
+  return { ...missedSample.data, points: missedSample.data.points.map((point, n) => ({ ...point, line_id: lines[n] ?? point.line_id })) } as Say;
+};
 const pick = <T extends string>(name: string, all: readonly T[]): T => all.find((v) => v === params.get(name)) ?? all[0];
 const lang = pick<WindowLang>("lang", ["en", "ar", "ur"]);
 const theme = pick("theme", ["dark", "light"] as const);
@@ -159,7 +166,15 @@ function WindowBoard() {
   const [ask, setAsk] = useState("");
   // The suggested answers of the call are used up: no field and no button asks for one, as stripActions has it.
   const used = params.get("used") === "1" ? { sentences: "off", sentences_why: "used_up" } as const : {};
-  const call = story && { ...story.call, ...("sentences" in used && params.get("say") !== "1" && { say: undefined }), state: { ...story.state, level, ...used } };
+  // What the checks do not have now, with no card open: the strip says it where "Nothing to fix" would stand.
+  const missing = params.has("missing") ? { nobody: { file_id: undefined, pack: undefined }, reading: { pack: { state: "reading" } }, looks: { looks: "off" } }[pick("missing", ["nobody", "reading", "looks"] as const)] as Partial<CallState> : null;
+  const call = story && {
+    ...story.call,
+    ...("sentences" in used && params.get("say") !== "1" && { say: undefined }),
+    ...(params.get("missed") === "said" && { say: missed(story) }),
+    ...(missing && { card: undefined }),
+    state: { ...story.state, level, ...used, ...missing },
+  };
   const [goal, setGoal] = useState(sample.goal(lang));
   const [data, setData] = useState<AfterData>(() => sample.after(lang, pick("page", ["agreed", "reading", "said", "nothing", "kept-nothing"] as const)));
   const [person, setPerson] = useState<string | null>("p0");

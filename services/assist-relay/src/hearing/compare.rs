@@ -8,7 +8,7 @@ use std::future::ready;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
-use madad_core::key_facts::wrong_script;
+use madad_core::key_facts::{said_numbers, wrong_script};
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::language::Language;
@@ -16,11 +16,45 @@ use madad_engines::{Heard, registry};
 use madad_record::facts::{Ear2Words, with_ear2};
 use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
+use madad_record::record::Side;
 use serde_json::Value;
 use tokio::time::Instant;
 
 use super::again::Wrote;
 use super::row::{Question, Row};
+
+/// Builds the tables of words, numbers and names, for all three languages. Each is built when it is first needed, and that was
+/// the first line of the first call: it was over before its second ear was back. So the relay does it before it takes a call.
+pub fn get_ready() {
+    // An engine gets only names that are no number in any language, so each name is read in all of them.
+    madad_engines::terms::holds_a_number("Khalid");
+    for (lang, said) in [
+        ("en", "We agreed on 5,000 riyals on Thursday, not on four."),
+        ("ar", "اتفقنا على خمسة آلاف ريال يوم الخميس، وليس أربعة."),
+        (
+            "ur",
+            "ہم نے جمعرات کو پانچ ہزار ریال پر اتفاق کیا، چار پر نہیں۔",
+        ),
+    ] {
+        let job = SecondEar {
+            line_id: String::new(),
+            side: Side::Them,
+            start_ms: 0,
+            end_ms: 3_000,
+            lang: Some(lang.to_owned()),
+            heard: said.to_owned(),
+            words: Vec::new(),
+            facts: Vec::new(),
+        };
+        let ear2 = Ear2Words {
+            text: said.to_owned(),
+            lang: None,
+            words: Vec::new(),
+            ms: 0,
+        };
+        with_ear2(&job, &ear2, &NameList::new(&[]));
+    }
+}
 
 /// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
 /// to say; dropping it stops them. `own`: what ear 1 wrote there, empty while nobody knows it yet.
@@ -151,11 +185,11 @@ fn of_the_line(
         .count();
     let mut own = plain(own.split_whitespace(), lang);
     let mut said = plain(heard.words.iter().map(|word| word.text.as_str()), lang);
-    let before = before - too_many(&said[..heard.words.len() - after], before, &own);
+    let before = before - too_many(&said[..heard.words.len() - after], before, &own, lang);
     // The same from the other end.
     said.reverse();
     own.reverse();
-    let after = after - too_many(&said[..heard.words.len() - before], after, &own);
+    let after = after - too_many(&said[..heard.words.len() - before], after, &own, lang);
     let kept = &heard.words[before..heard.words.len() - after];
     let words = kept
         .iter()
@@ -187,8 +221,10 @@ fn plain<'w>(words: impl Iterator<Item = &'w str>, lang: &str) -> Vec<String> {
 
 /// How many of the first `cut` words of `said` are the line's own after all: they are the words `own` begins with, and after
 /// them both go on alike. One word that was heard differently may stand between. A line before this one that ends with the
-/// same word is no reason: then the line's own word stands behind it.
-fn too_many(said: &[String], cut: usize, own: &[String]) -> usize {
+/// same word is no reason: then the line's own word stands behind it, or the whole number that it is a part of ("nine", and
+/// then "9,000" for "nine thousand").
+fn too_many(said: &[String], cut: usize, own: &[String], lang: &str) -> usize {
+    let is_number = |word: &String| !said_numbers(word, Some(lang)).is_empty();
     let goes_on = |many: usize| {
         let (rest, own_rest) = (&said[cut..], &own[many..]);
         let same = |n: usize| {
@@ -197,7 +233,8 @@ fn too_many(said: &[String], cut: usize, own: &[String]) -> usize {
         };
         match own_rest {
             [] => rest.first() != own.first(),
-            _ => rest.is_empty() || same(0) || same(1),
+            _ if rest.is_empty() || same(0) => true,
+            _ => same(1) && !(is_number(&own[many - 1]) && rest.first().is_some_and(is_number)),
         }
     };
     (1..=cut.min(own.len()))
@@ -432,6 +469,16 @@ mod tests {
                 "five hundred",
             ),
             ("Yes.", &[("yes", 0, 280), ("yes", 310, 600)][..], "yes"),
+            // The number behind it is the whole one: the "nine" before is another line's price.
+            (
+                "Nine thousand riyals.",
+                &[
+                    ("nine", 0, 280),
+                    ("9,000", 310, 900),
+                    ("riyals", 920, 1_400),
+                ][..],
+                "9,000 riyals",
+            ),
             // Behind the line the next one begins with the word this one ends with.
             (
                 "I said fifty.",

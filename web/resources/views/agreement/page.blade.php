@@ -26,7 +26,7 @@
     <link rel="icon" href="data:,">
     <style>
         @if ($language === 'ur')
-        @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
+        @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
         @endif
         :root { --page: #F6F5F2; --card: #FFFFFF; --raised: #EFEDE8; --line: #1A1A1C1C; --line2: #1A1A1C80; --text: #19191B; --t2: #5B5B62; --acc: #0C6B63; --on: #FFFFFF; --ok: #14693A; --okb: #E9F6EE; --warn: #8A4B08; --warnb: #FFF5E1; }
         @media (prefers-color-scheme: dark) {
@@ -34,7 +34,7 @@
         }
         * { box-sizing: border-box; }
         body { margin: 0; background: var(--page); color: var(--text); font: 15px/23px system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", sans-serif; -webkit-text-size-adjust: 100%; }
-        [lang="ur"] body { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 2.1; }
+        [lang="ur"] body { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.1; }
         .p { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; max-width: 480px; margin: 0 auto; padding: 16px; }
         header { display: flex; flex-wrap: wrap; align-items: center; row-gap: 8px; margin-bottom: 20px; }
         .mark { flex: none; width: 30px; height: 30px; margin-inline-end: 10px; border-radius: 9px; background: var(--acc); color: var(--on); }

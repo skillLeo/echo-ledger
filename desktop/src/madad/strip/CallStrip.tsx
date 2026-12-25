@@ -3,7 +3,7 @@
 // the core's; the two switches and the digits are the user's.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CallChoices } from "../adjust/choices";
-import { CheckCardView, SayCard, sentenceOf, titleOf } from "../cards";
+import { CheckCardView, pointFrom, SayCard, sentenceOf, titleOf } from "../cards";
 import { FrameIcon } from "../frame/icons";
 import { Hold } from "../frame/FrameView";
 import { PopUp } from "../frame/PopUp";
@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, isOver, notChecked, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -107,9 +107,9 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
     );
   }
   const over = isOver(state);
-  if (state && !over && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
-  // Before the file is read nobody can say that nothing is wrong.
-  if (!over && state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
+  // While something is not checked nobody can say that nothing is wrong.
+  const missing = over ? null : notChecked(state);
+  if (missing) return <Hold icon="warn" name={word("switch.check", lang)} about={word(missing, lang)} />;
   return (
     <section className="mds-good">
       {/* After the call only the deal stands here: "nothing to fix" would say more than anybody checked. */}
@@ -171,7 +171,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   const id = useId();
   const over = isOver(state);
   // After the call the tick is the yes of both sides, and a deal without it only waits.
-  const good = over ? agreed?.state === "agreed" : state?.checks === "on" && state.pack?.state === "ready";
+  const good = over ? agreed?.state === "agreed" : !notChecked(state);
   const calm = over ? "L.deal" : good ? "L.okQuiet" : "switch.check";
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.
@@ -209,7 +209,7 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
-  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : "", places.say && call.state && usedUp(call.state) ? word("strip.usedUp", lang) : ""];
+  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "", places.say && call.state && usedUp(call.state) ? word("strip.usedUp", lang) : ""];
   return (
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (

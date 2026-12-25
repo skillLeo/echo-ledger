@@ -702,7 +702,8 @@ describe("the three languages", () => {
 
   it("uses no em dash and no word that promises a perfect result", () => {
     for (const text of [...Object.values(ALL_LINES).flat(), ...Object.values(ALL_COUNTS).flatMap((c) => c.flatMap((f) => Object.values(f)))]) {
-      expect(text).not.toMatch(/—|100%|99%|\bAI\b/);
+      // "AI notes" and "AI credits" are names of the app itself (a switch, what a plan holds): a sentence about them calls them so.
+      expect(text.replace(/AI (notes|credits|کریڈٹس)/g, "")).not.toMatch(/—|100%|99%|\bAI\b/);
     }
   });
 });

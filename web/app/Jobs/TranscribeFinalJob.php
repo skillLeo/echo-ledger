@@ -256,8 +256,17 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             $provider = $transcript->providerKey();
-            if ($provider !== null && ($result->jobId ?? '') !== '' && Transcript::query()->whereKey($transcript->id)->value('provider_job_id') !== $result->jobId) {
-                app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            $now = Transcript::query()->find($transcript->id);
+            if ($provider === null || ($result->jobId ?? '') === '' || $now?->provider_job_id === $result->jobId) {
+                return;
+            }
+            app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            // Another run has the recording and nobody gets this one's words, but the company charges for them. Not for a
+            // job it has already said no to: then the transcript has failed, or the next engine has it.
+            $tried = $now?->meta['route']['tried'] ?? null;
+            $refused = $now?->status === TranscriptStatus::Failed || (is_array($tried) && in_array($provider->value, array_column($tried, 'engine'), true));
+            if (! $refused) {
+                rescue(fn () => app(UsageLedger::class)->recordStopped((clone $transcript)->forceFill(['provider_job_id' => $result->jobId])));
             }
         });
     }
@@ -374,13 +383,18 @@ final class TranscribeFinalJob implements ShouldQueue
     }
 
     /**
-     * The session was deleted while the provider worked: erase the provider's copy (or queue it), and keep the
-     * provider minutes of a finished job in the usage ledger, since they were billed.
+     * The run was stopped, or its recording erased, while the provider worked: erase the provider's copy (or queue it).
+     * What a finished job cost stays in the usage ledger. A person whose recording is gone got no transcript from it, so it
+     * takes none of the plan's minutes; an Improve that was stopped takes the minutes its sheet named.
      */
     private function orphaned(Transcript $transcript, SubmitResult $result): void
     {
+        $transcript->forceFill(['provider_job_id' => $result->jobId ?: null]);
         if ($result->state === 'completed' && $result->result !== null) {
-            app(UsageLedger::class)->recordFinal($transcript->forceFill(['provider_job_id' => $result->jobId ?: null]), $result->result);
+            app(UsageLedger::class)->recordFinal($transcript, $result->result, kept: $transcript->kind !== TranscriptKind::Final);
+        } elseif ($result->state === 'submitted') {
+            // The engine took it in the same moment and answers later: nobody asks for that answer any more.
+            app(UsageLedger::class)->recordStopped($transcript);
         }
         if ($result->jobId !== null && $result->jobId !== '') {
             app(ProviderCopyEraser::class)->erase($transcript->forceFill([
