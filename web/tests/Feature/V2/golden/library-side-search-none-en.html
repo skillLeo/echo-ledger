@@ -2814,6 +2814,14 @@
         const registerToggle = () => window.Alpine.store('elPanel', { show: false, expanded: null, label: null });
         if (window.Alpine) { registerToggle(); register(); } else document.addEventListener('alpine:init', () => { registerToggle(); register(); });
 
+        // BW-173: an answer that comes after its page was left (wire:navigate) is not drawn. Livewire would still draw it
+        // into the page that is gone, whose Alpine state is gone too, and every binding there would end in an error
+        // ("isHidden is not defined"). The rest of the answer goes on as before (a download, say).
+        const onlyOnThePage = () => window.Livewire.interceptMessage(({ message, onSuccess }) => onSuccess(({ payload }) => {
+            if (! message.component.el.isConnected) delete payload.effects.html;
+        }));
+        if (window.Livewire) onlyOnThePage(); else document.addEventListener('livewire:init', onlyOnThePage, { once: true });
+
         // The frame's keys, on every page (ElFrameCore.frameKey).
         const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
         // A dialog in front (Filament's, Help & shortcuts, an image viewer, the filters as a drawer): none of the keys.
