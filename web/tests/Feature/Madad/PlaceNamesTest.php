@@ -116,6 +116,21 @@ describe('the name', function () {
 });
 
 describe('on the console', function () {
+    it('says "People" on the rail and the phone\'s bar, with the whole name for screen readers and in the tooltip', function () {
+        webParityDesign(true);
+        foreach (['en' => ['Projects', 'People', 'People & projects'], 'ur' => ['پروجیکٹس', 'لوگ', 'لوگ اور پروجیکٹ']] as $language => [$old, $short, $whole]) {
+            peopleAndProjects($this->person, false);
+            $page = placePage($this, '/app/clients', $language);
+            expect($page)->toMatch('~<span class="v2-rail-label">'.$old.'~u')->toMatch('~data-bottom="projects">.*?<span>'.$old.'</span>~su');
+
+            peopleAndProjects($this->person);
+            $page = placePage($this, '/app/clients', $language);
+            $both = '<span aria-hidden="true">'.$short.'</span><span class="v2-sr">'.e($whole).'</span>';
+            expect($page)->toContain('<span class="v2-rail-label">'.$both)->toContain('<span>'.$both.'</span>')
+                ->toMatch('~title="'.preg_quote(e($whole), '~').' \(~u');
+        }
+    });
+
     it('names the list, in Urdu too in the new design (classic speaks English only)', function (bool $v2) {
         webParityDesign($v2);
         $names = ['en' => ['Projects', 'People & projects'], ...($v2 ? ['ur' => ['پروجیکٹس', 'لوگ اور پروجیکٹ']] : [])];

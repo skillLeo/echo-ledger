@@ -102,8 +102,8 @@ impl ApiUsage {
         Usage {
             input_tokens: self.prompt_tokens - cached,
             cached_input_tokens: cached,
-            cache_write_tokens: 0,
             output_tokens: self.completion_tokens,
+            ..Usage::default()
         }
     }
 }
@@ -228,7 +228,7 @@ mod tests {
         assert!(done.finished && done.items.is_empty());
         assert_eq!(
             decoder.finish(),
-            Some(StreamEvent::Usage(Usage { input_tokens: 100, cached_input_tokens: 800, cache_write_tokens: 0, output_tokens: 20 }))
+            Some(StreamEvent::Usage(Usage { input_tokens: 100, cached_input_tokens: 800, output_tokens: 20, ..Usage::default() }))
         );
 
         let mut openai = ChatDecoder::default();

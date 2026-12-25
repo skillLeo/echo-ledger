@@ -6,7 +6,8 @@ mod common;
 use std::time::Instant;
 
 use common::{one_side, voice};
-use madad_sound::{Encoder, Format, Side};
+use madad_sound::frame::{PACKETS, read, write};
+use madad_sound::{Encoder, Format, Loudness, Packet, Side};
 
 #[test]
 #[ignore = "run in a release build"]
@@ -37,4 +38,22 @@ fn a_clip_of_4_seconds_takes_under_10_ms() {
     println!("a clip of 4 s: {:.2} ms in the middle, {:.2} ms for 95 of 100, {:.2} ms at worst", took[100], took[189], took[199]);
     println!("packing one side takes {pack:.2}% of one core");
     assert!(took[189] < 10.0);
+}
+
+/// The relay looks at every packet of the other side to find the pauses: with 1,000 calls, one side each.
+#[test]
+#[ignore = "run in a release build"]
+fn the_loudness_of_one_side_takes_under_one_percent_of_a_core() {
+    let mut encoder = Encoder::new(Format::Opus).unwrap();
+    let said = voice(30, 90_000);
+    let packets: Vec<Packet> = said.as_chunks().0.iter().map(|part| encoder.encode(part).unwrap()).collect();
+    let messages: Vec<_> = packets.as_chunks::<PACKETS>().0.iter().map(|five| read(write(Side::Them, 0, five).unwrap().as_ref()).unwrap()).collect();
+    let start = Instant::now();
+    let mut loudness = Loudness::new();
+    for message in &messages {
+        assert_eq!(loudness.of(message).unwrap().len(), PACKETS);
+    }
+    let part = start.elapsed().as_secs_f64() / 90.0 * 100.0;
+    println!("the loudness of one side takes {part:.3}% of one core");
+    assert!(part < 1.0);
 }

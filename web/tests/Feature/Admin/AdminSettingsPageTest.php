@@ -498,8 +498,8 @@ it('shows no monthly limit, an 80 % warning and the default price table when not
         'warn_percent' => 80,
         'price__assemblyai__live_captions' => 0.45,
         'price__assemblyai__final_transcript' => 0.26,
-        'price__elevenlabs__dictation' => 0.47,
-        'price__elevenlabs__voice_note' => 0.27,
+        'price__elevenlabs__dictation' => 0.27,
+        'price__elevenlabs__voice_note' => 0.25,
         'price__azure_mai__final_transcript' => 0.54,
     ]);
     expect(array_column(Settings::priceFields(), 2))->toContain('AssemblyAI · Live captions', 'ElevenLabs · Final transcript', 'Azure MAI · Voice notes')
