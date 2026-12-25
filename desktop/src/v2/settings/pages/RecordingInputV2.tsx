@@ -39,7 +39,7 @@ function Headsets() {
   };
   return (
     <>
-      <ListRow compact anchor="mic.headsets" title={entry.title} meta={entry.description} metaLines={3} value={answers.length === 0 ? t("Asked when you first use Hear it") : undefined} />
+      <ListRow compact anchor="mic.headsets" title={entry.title} meta={entry.description} metaLines={2} value={answers.length === 0 ? t("Asked when you first use Hear it") : undefined} />
       {answers.map(({ device, headset }) => (
         <ListRow key={device} compact title={device}
           control={<Segmented label={device} value={headset ? "headset" : "speakers"} options={[{ value: "headset", label: t("Headset") }, { value: "speakers", label: t("settings_context.loudspeakers") }]}

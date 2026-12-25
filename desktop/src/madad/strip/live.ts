@@ -21,10 +21,11 @@ export function sender(call: string, tell = (command: Command) => api.madadComma
 const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => undefined);
 
 /** What can be done now. The core itself closes a card and settles a question, for as long as it takes messages. Another day and every new
- *  sentence come from the relay: without it, and after the call, they would be asked for in vain.
+ *  sentence come from the relay: without it, and after the call, they would be asked for in vain. A question needs something that was said:
+ *  before the first settled line (`said`) none is sent.
  *
  *  Not here: a sound (`onHear`, `onHearAgain`) and an opened proof (`onOpen`), which are no commands. */
-export function stripActions(state: CallState | undefined, send: Send | null): StripActions {
+export function stripActions(state: CallState | undefined, send: Send | null, said: boolean): StripActions {
   if (!state || !send || state.state === "ended") return { ...NO_ACTIONS, onCopy: copy };
   const own: StripActions = {
     ...NO_ACTIONS,
@@ -39,8 +40,8 @@ export function stripActions(state: CallState | undefined, send: Send | null): S
     ...checked,
     onAnother: ({ id }) => void send("say.another", { id }),
     // Without words: any good answer to their newest line.
-    onAsk: (text) => void send("say.ask", { text }),
-    onMissed: () => void send("say.missed", {}),
+    onAsk: said ? (text) => void send("say.ask", { text }) : null,
+    onMissed: said ? () => void send("say.missed", {}) : null,
   };
 }
 

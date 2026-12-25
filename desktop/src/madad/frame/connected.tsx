@@ -28,7 +28,6 @@ export interface SmallBarProps {
   onOpen: () => void;
 }
 
-const ASSISTANT = "EchoLedger";
 
 /** What is connected so far. Everything else is grey and says so. */
 const WORKS: readonly FrameAction[] = ["adjust", "small_bar", "bigger", "whole_window", "close"];
@@ -53,10 +52,10 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const privacy = facts?.line ?? "not_checked";
   return (
     <LiveCall waits={yes.step !== null}>
-      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => (
-        <SideOf lang={lang} digits={choices.digits} assistant={ASSISTANT} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
+      {({ call, fact, whose, lineStart, captionLang, actions, onLevel, send, ...live }) => (
+        <SideOf lang={lang} digits={choices.digits} assistant={word("brand.assistant", lang)} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
           ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
-        <FrameView {...live} lang={lang} assistant={ASSISTANT} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
+        <FrameView {...live} lang={lang} assistant={word("brand.assistant", lang)} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
           signs={<LiveTheirYes lang={lang} yes={yes} />} startReason={startWhy(yes.step, lang)}
           onAction={act} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
@@ -64,12 +63,12 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={live.moment === "before" || stripOpen(call, choices)}
-          strip={live.moment === "before" ? undefined : ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
+          strip={live.moment === "before" ? undefined : ((as) => <Guard of={call} instead={null}><CallStrip key={whose} lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
             actions={{ ...actions, onHear: side.hear, onHearAgain: side.again, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}
-          {({ stacked }) => live.moment === "before" ? <LiveBefore lang={lang} assistant={ASSISTANT} oneColumn={stacked} first={yes.step && <LiveYesStep lang={lang} yes={yes} onNotYet={onClose} />} />
+          {({ stacked }) => live.moment === "before" ? <LiveBefore lang={lang} assistant={word("brand.assistant", lang)} oneColumn={stacked} first={yes.step && <LiveYesStep lang={lang} yes={yes} onNotYet={onClose} />} />
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
         )}</SideOf>

@@ -1,17 +1,15 @@
 // The caption box: the middle of the call window (flag md_window), in three layouts. Two sides: yours and theirs, each
 // going its own way. One column: everybody, for a narrow window too. Only the last line: one sentence, big.
 // It takes the lines from the line store around it and fills the element it stands in.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CaptionLine } from "../CaptionLine";
+import { memo, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { langProps } from "../bidi";
-import { useCallState, useLineIds } from "../store/hooks";
+import { useCallState } from "../store/hooks";
 import type { Rows } from "../store/paintLine";
 import { word, type WindowLang } from "../words";
 import "../styles";
 import "./captionBox.css";
-import { Column, usePainted, type BoxView } from "./Column";
-import { Face, nameOf } from "./people";
-import { stayPut, type StayPut } from "./stayPut";
+import { Column, type BoxView } from "./Column";
+import { LastLine } from "./LastLine";
 import { Told } from "./Told";
 
 export interface CaptionBoxProps {
@@ -33,61 +31,14 @@ export interface CaptionBoxProps {
   divider?: ReactNode;
   /** Two sides: what stands above the lines of each and does not move with them. */
   heads?: { me?: ReactNode; them?: ReactNode };
+  /** Only the last line: the user wants to read all of it. The window goes back to its normal layout, and the box opens it at
+   *  this line. */
+  onWholeLine?: () => void;
 }
 
 const rowsOf = (original: boolean, translation: boolean): Rows => (original && translation ? "both" : original ? "spoken" : "yours");
 
-/** Lines that are looked at for the first words of their big row. */
-const LATEST = 3;
-
-/** Only the last line that has something to read: while the translation of a new one is not there yet, the one before it
- *  stays. */
-function LastLine({ view, sizes }: { view: BoxView; sizes: string }) {
-  const ids = useLineIds("all").slice(-LATEST);
-  const [readable, setReadable] = useState<readonly string[]>([]);
-  const shown = [...ids].reverse().find((id) => readable.includes(id)) ?? ids[ids.length - 1];
-  const now = useRef<readonly string[]>([]);
-  const [stay] = useState(() => stayPut({ ids: () => now.current, setHeight: () => {}, forgetHeights: () => {} }, () => {}));
-  const box = useRef<HTMLDivElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => stay.attach(box.current!, page.current!), [stay]);
-  useLayoutEffect(() => {
-    now.current = shown ? [shown] : [];
-    stay.holds({ start: 0, ids: now.current, above: 0, below: 0 });
-  }, [stay, shown]);
-  useLayoutEffect(() => stay.resized(), [stay, sizes]);
-  const hasWords = useCallback((id: string) => setReadable((before) => [...before.slice(1 - LATEST), id]), []);
-  return (
-    <div className="mdb-column" data-list="all">
-      <div ref={box} className="mdb-box mdb-box--last">
-        <div className="mdb-page">
-          <div ref={page} className="mdb-last">
-            {ids.map((id) => <BigLine key={id} id={id} isShown={id === shown} view={view} stay={stay} hasWords={hasWords} />)}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function BigLine({ id, isShown, view, stay, hasWords }: { id: string; isShown: boolean; view: BoxView; stay: StayPut; hasWords: (id: string) => void }) {
-  const { line, painted, ...pointing } = usePainted(id, view, false);
-  const isReadable = painted !== undefined && !painted.gone && painted.big.segments.length > 0;
-  useEffect(() => {
-    if (isReadable) hasWords(id);
-  }, [id, isReadable, hasWords]);
-  const el = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (isShown && painted) stay.drawn(id, el.current, true);
-    return () => stay.drawn(id, null);
-  }, [stay, id, isShown, painted]);
-  const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
-  const dir = painted && langProps(painted.big.lang).dir;
-  const who = useMemo(() => <div className="mdb-who" dir={dir}><Face letter={letter} />{name && <bdi>{name}</bdi>}</div>, [name, letter, dir]);
-  return isShown && painted ? <CaptionLine ref={el} line={painted} who={who} {...pointing} /> : null;
-}
-
-export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, letters, digits, original = true, translation = true, split, divider, heads }: CaptionBoxProps) {
+export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, letters, digits, original = true, translation = true, split, divider, heads, onWholeLine }: CaptionBoxProps) {
   const call = useCallState();
   const rows = rowsOf(original, translation);
   const them = call?.sides.them.name;
@@ -97,7 +48,16 @@ export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, let
   );
 
   const sizes = `${letters} ${rows} ${uiLang}`;
-  const column = (list: "me" | "them" | "all", label: string) => <Column list={list} label={label} view={view} sizes={sizes} />;
+  /** The line the normal layout begins at, only when the user came from it. */
+  const opensAt = useRef<string>(undefined);
+  const openWhole = useMemo(() => onWholeLine && ((id: string) => {
+    opensAt.current = id;
+    onWholeLine();
+  }), [onWholeLine]);
+  useEffect(() => {
+    if (layout !== "focus") opensAt.current = undefined;
+  }, [layout]);
+  const column = (list: "me" | "them" | "all", label: string) => <Column list={list} label={label} view={view} sizes={sizes} opensAt={opensAt} />;
   const you = word("L.you", uiLang);
   return (
     <div className="mdw mdb" {...langProps(uiLang)} data-layout={layout} style={{ "--mdw-size": letters ? `${letters}px` : undefined, "--mdb-split": split } as CSSProperties}>
@@ -115,7 +75,7 @@ export const CaptionBox = memo(function CaptionBox({ layout, uiLang, myName, let
         </>
       )}
       {layout === "column" && column("all", word("bar.3", uiLang))}
-      {layout === "focus" && <LastLine view={view} sizes={sizes} />}
+      {layout === "focus" && <LastLine view={view} sizes={sizes} onOpen={openWhole} />}
       <Told view={view} />
     </div>
   );

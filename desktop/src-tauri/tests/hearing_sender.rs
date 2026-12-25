@@ -2,6 +2,8 @@
 //! the same byte for byte whatever the relay does, what is sent is what is in the file at the same place, a gap stays a
 //! gap, a muted or paused side sends nothing, and a relay that is away is told once and found again.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -208,8 +210,8 @@ async fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// A recorder on its own thread, as in the app. A packet is taken before the next one can be given (`sync_channel(0)`),
-/// so what is changed between two packets counts from the second one on.
+/// A recorder on its own thread, as in the app. A packet is taken before the next one can be given (`sync_channel(0)`), but
+/// the last one given may still be in work: what is changed after it can count for it already ([`Self::is_done`]).
 struct Recording {
     dir: tempfile::TempDir,
     link: RecorderLink,
@@ -233,6 +235,12 @@ impl Recording {
         self.link.live_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Waits until the recorder is done with everything given so far: only then does it take this packet, which holds
+    /// nothing and changes nothing.
+    fn is_done(&self) {
+        self.chunks.send(AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: None, discontinuity: false }).unwrap();
+    }
+
     /// The three files: the microphone, the computer, the upload.
     fn end(self) -> ([Vec<i16>; 2], [Vec<u8>; 3]) {
         drop(self.chunks);
@@ -241,6 +249,28 @@ impl Recording {
         let bytes = |path: &Path| std::fs::read(path).unwrap();
         (wavs.clone().map(|wav| read_mono_i16(&wav).unwrap()), [bytes(&wavs[0]), bytes(&wavs[1]), bytes(&upload)])
     }
+}
+
+/// An Ogg file without what comes from its place on the disk: its stream number is made from its path (`audio::opus`), and
+/// each page's checksum covers that. Everything else of every page stays: its place in time, its packets, their bytes.
+fn without_its_path(ogg: &[u8]) -> Vec<u8> {
+    let mut file = ogg.to_vec();
+    let mut page = 0;
+    while page < file.len() {
+        assert_eq!(&file[page..page + 4], b"OggS", "a page at {page}");
+        file[page + 14..page + 18].fill(0);
+        file[page + 22..page + 26].fill(0);
+        let sizes = usize::from(file[page + 26]);
+        page += 27 + sizes + file[page + 27..page + 27 + sizes].iter().map(|&size| usize::from(size)).sum::<usize>();
+    }
+    assert_eq!(page, file.len(), "whole pages");
+    file
+}
+
+/// Where two files begin to differ, and how long both are.
+fn differ(one: &[u8], two: &[u8]) -> Option<String> {
+    let at = one.iter().zip(two).position(|(a, b)| a != b);
+    (one != two).then(|| format!("{} and {} bytes, the first other one at {at:?}", one.len(), two.len()))
 }
 
 /// 20 seconds of a call as sound cards give it: packets that come a little early or late, a device clock that runs 200
@@ -257,6 +287,20 @@ fn a_call() -> Vec<AudioChunk> {
         }
     }
     chunks
+}
+
+/// Plays the call into a recording, never more than two seconds ahead of what `sender` has sent: its relay listens, and
+/// packing takes long in a test build. A call comes as fast as it is spoken.
+async fn play_with(recording: &Recording, sender: &Sender) {
+    // A side counts what it sent, and what the call itself left out on it.
+    let mut given = [0u64; 2];
+    for (n, chunk) in a_call().into_iter().enumerate() {
+        given[chunk.channel.index()] += PACKET * 1_000 / RATE;
+        recording.chunks.send(chunk).unwrap();
+        if n % 40 == 39 {
+            until("the relay to have the sound", || sender.counts().sent.iter().zip(given).all(|(sent, given)| sent + 2_000 >= given)).await;
+        }
+    }
 }
 
 /// Plays `chunks` into a recording about 20 times faster than a call.
@@ -309,12 +353,25 @@ async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
         let recording = Recording::start();
         let mut relay_got = 0;
         if let Some(does) = does {
+            let first = does[0];
             let relay = Relay::start(does).await;
             let (sender, _events) = sender_to(&relay, Policy::default());
             SIDES.map(|side| recording.listen(side, Some(&sender)));
-            play(&recording, a_call()).await;
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            relay_got = relay.got.lock().unwrap().raw;
+            let got = || relay.got.lock().unwrap().raw;
+            match first {
+                Does::Listens => {
+                    play_with(&recording, &sender).await;
+                    // 20 seconds of one side and 19 of the other, 100 ms in a message.
+                    until("nearly all of the sound", || got() > 370).await;
+                    assert_eq!((sender.counts().thrown, sender.counts().missed), ([0, 0], [0, 0]), "a relay that listens gets it all");
+                }
+                Does::Dies(after) => {
+                    play(&recording, a_call()).await;
+                    until("the sound before it goes", || got() >= after).await;
+                }
+                _ => play(&recording, a_call()).await,
+            }
+            relay_got = got();
         } else {
             play(&recording, a_call()).await;
         }
@@ -328,11 +385,19 @@ async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
         recorded(Some(vec![Does::Dies(30), Does::Away])),
         recorded(Some(vec![Does::Away])),
     );
-    assert!(listens.1 > 200, "the relay that listens got the sound: {}", listens.1);
+    assert!(listens.1 > 370, "the relay that listens got the sound: {}", listens.1);
     assert!(dies.1 >= 30 && away.1 == 0, "{} {}", dies.1, away.1);
     for (what, files) in [("a relay that listens", listens.0), ("one that never reads", sleeps.0), ("one that dies", dies.0), ("none", away.0)] {
-        assert!(files == off, "the recording changed with {what}");
+        for (name, at) in [("the microphone", 0), ("the computer", 1)] {
+            assert_eq!(differ(&files[at], &off[at]), None, "{name} changed with {what}");
+        }
+        assert_eq!(differ(&without_its_path(&files[2]), &without_its_path(&off[2])), None, "the upload changed with {what}");
     }
+    // It would see one sample that is another one, in the files and in the upload.
+    let mut other = off[0].clone();
+    let middle = other.len() / 2;
+    other[middle] ^= 1;
+    assert!(differ(&other, &off[0]).is_some() && differ(&without_its_path(&off[2][..]), &off[2]).is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -436,10 +501,14 @@ async fn a_line_that_is_always_busy_is_not_taken_for_a_dead_one() {
     let relay = Relay::start(vec![Does::Plods]).await;
     let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(1_500), ..quick() };
     let (_sender, events) = sender_with(relay.tickets(), Arc::<Endless>::default(), policy);
-    until("the first texts", || !relay.got.lock().unwrap().all.is_empty()).await;
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    let got = relay.got.lock().unwrap();
-    assert_eq!((got.tickets.len(), got.all.iter().filter(|one| one.is_some()).count() > 500), (1, true), "one connection, and it was busy all the time");
+    let texts = || relay.got.lock().unwrap().all.len();
+    // More than three times as long as a dead line gets, and it moves all the time, however fast this computer is.
+    for _ in 0..10 {
+        let before = texts();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        until("more texts", || texts() > before).await;
+    }
+    assert_eq!(relay.got.lock().unwrap().tickets.len(), 1, "one connection, busy all the time");
     assert!(events.lock().unwrap().is_empty());
 }
 
@@ -520,6 +589,8 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
     recording.chunks.send(pause_marker()).unwrap();
     give(300, 400, SECRET);
+    // In the app no device runs while the call is paused, so nothing of the pause is still in work when it ends.
+    recording.is_done();
     recording.link.resume_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     give(400, 500, 0.2);
     let (files, _) = recording.end();
@@ -692,7 +763,9 @@ async fn sound_and_text_take_turns_and_a_word_for_the_end_waits_for_the_sound_be
     *talk.sound.lock().unwrap() = Sound::Unwanted;
     let before = relay.got.lock().unwrap().raw;
     give(213, 400);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    recording.is_done();
+    let way = sender.sink();
+    until("all of it to be thrown away", || way.capacity() == way.max_capacity()).await;
     *talk.sound.lock().unwrap() = Sound::Goes;
     give(400, 430);
     until("the sound after it", || relay.got.lock().unwrap().raw > before + 1).await;
@@ -744,6 +817,7 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
             tcp.write_all(answer.as_bytes()).await.unwrap();
             String::from_utf8(request).unwrap()
         });
+        common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
         let answer = ticket(&api, "s-1", vec!["pin".into()]).await;
         (served.await.unwrap(), answer)

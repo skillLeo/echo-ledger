@@ -124,7 +124,7 @@ describe("the page after a call", () => {
     expect([them?.name, learned[0].answer, learned[0].failed, first.load.mock.calls.length, second.load.mock.calls.length]).toEqual(["Sara", undefined, undefined, 2, 1]);
   });
 
-  it.each([{ status: 404 }, { status: 403 }, { code: "not_found" }])("stops at a call that is gone or not for this person (%o), and says so", async (error) => {
+  it.each([{ status: 404 }, { status: 403 }, { code: "not_found" }, { code: "not_allowed" }])("stops at a call that is gone or not for this person (%o), and says so", async (error) => {
     const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(after("en", "reading")).mockRejectedValue(error);
     const { result } = page({ load });
     await wait();

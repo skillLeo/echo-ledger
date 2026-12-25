@@ -104,8 +104,9 @@ describe('call notes and memory', function () {
             ->and(ClientMemoryItem::query()->where('kind', 'decision')->count())->toBe(2);
     });
 
-    it('marks a number of the notes that nobody said, in the recording and in the project\'s memory', function () {
+    it('marks a number of the notes that nobody said, in the recording and in the project\'s memory', function (string $name) {
         Queue::fake();
+        $this->client->update(['name' => $name]);
         $session = clientCall($this, $this->client);
         $transcript = Transcript::query()->where('capture_session_id', $session->id)->sole();
         $segments = $transcript->segments;
@@ -117,9 +118,13 @@ describe('call notes and memory', function () {
 
         $decision = collect($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'))->firstWhere('key', 'decisions')['items'][0];
         expect($decision)->toBe(['text' => 'Launch on November 15', 'verify' => true, 'lines' => [3], 'at_ms' => 125_000,
-            'check' => [['kind' => 'date', 'shown' => 'November 15', 'heard' => 'November 5']]])
+            'check' => [['kind' => 'date', 'shown' => 'November 15', 'heard' => 'fifth of November']]])
             ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->text)->toBe('Launch on November 15 (verify)');
-    });
+    })->with([
+        'any project' => 'Acme',
+        // Nobody could tell this name from a date of the notes: it is checked like one.
+        'a project called by nothing but a date' => 'November 15',
+    ]);
 
     it('leaves the notes unmarked where the number is the project\'s name, or the call is in a language the check does not read', function (string $name, string $language) {
         Queue::fake();
@@ -135,7 +140,7 @@ describe('call notes and memory', function () {
         $decision = collect($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'))->firstWhere('key', 'decisions')['items'][0];
         expect($decision)->toBe(['text' => 'Launch on November 15', 'verify' => false, 'lines' => [3], 'at_ms' => 125_000]);
     })->with([
-        'a project called November 15' => ['November 15', 'en'],
+        'a project called Launch on November 15' => ['Launch on November 15', 'en'],
         'a call in French' => ['Acme', 'fr'],
     ]);
 

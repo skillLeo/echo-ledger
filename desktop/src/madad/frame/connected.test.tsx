@@ -220,6 +220,37 @@ describe("the strip in the call", () => {
     expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
   });
 
+  it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, file_id?: string) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", level: "every_line", file_id } }]);
+    const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
+    const write = (value: string) => fireEvent.change(field(), { target: { value } });
+    const asked = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).filter(({ command }) => command === "say.ask").pop();
+
+    await state("c_half_a");
+    write("Half a question about James");
+    await state("c_half_a", "p_james");
+    expect(field().value).toBe("Half a question about James");
+    await state("c_half_a");
+    await state("c_half_a", "p_sara");
+    expect(field().value).toBe("");
+
+    // The first call ends with a deal that still stands there, so the strip is never away between the two.
+    write("Half a question about Sara");
+    await hear([{ ...first, call: "c_half_a", seq: ++seq, type: "agreed.changed", data: story.filter(({ type }) => type === "agreed.changed").pop()!.data }]);
+    seq = 0;
+    await state("c_half_b", "p_sara");
+    expect(field().value).toBe("");
+    // Help is asked for once somebody said something in the new call.
+    await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_half_b", seq: ++seq }]);
+    fireEvent.submit(field().form!);
+    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "" } });
+  });
+
   // D-25 of the security demands: every kind of window, every choice of the person, with and without a refused flag.
   it.each([[1440, 900], [1024, 620], [420, 860]])("shows a rule of the user only where the system left the window out of screen shares, and it stays so (%i x %i)", async (width, height) => {
     const [first] = story;
@@ -314,15 +345,15 @@ describe("the side panel and the page before a call", () => {
     page.unmount();
   }, 30_000);
 
-  it("gives the narrow window's room to the page before a call: two empty places would take half of it", async () => {
-    vi.stubGlobal("innerWidth", 430);
-    for (const side of [true, false]) {
+  it("gives a narrow window's room to the page before a call, in the side view and at large text: two empty places would take half of it", async () => {
+    for (const [width, side, room] of [[430, true, 0], [430, false, 0], [1440, false, 1]] as const) {
+      vi.stubGlobal("innerWidth", width);
       respondAll({ call_facts: { ...facts(true), side }, call_goal: "" });
       const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
       await flushAsync();
-      await hear([{ ...story[0], call: `c_before_${side}`, seq: 1 }]);
+      await hear([{ ...story[0], call: `c_before_${width}_${side}`, seq: 1 }]);
       expect(document.querySelector(".mdp")).toBeTruthy();
-      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(side ? 0 : 1);
+      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(room);
       page.unmount();
     }
   });

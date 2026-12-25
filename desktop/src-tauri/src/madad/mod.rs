@@ -6,10 +6,10 @@
 //! - [`door`]: the queue into it. Nobody who puts something in waits, so the recording never does.
 //! - [`recorded`]: what the app records, as the state of a call.
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
-//! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`last_records`]: the lines of a call that is over, until its recording is on the server and they are too.
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
+//! - [`hear`]: "Hear it", the sound of a proof.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -71,6 +71,7 @@ pub fn is_on() -> bool {
 /// Follows the switch, at the app's start, whenever it changes (`ui_flags::announce`), and when a window asks. This is the
 /// only place where the worker starts.
 pub fn follow_flag(app: &AppHandle, on: bool) {
+    let on = on || crate::smoke::stands::made_up_call_runs();
     let mut runs = runs();
     if on == runs.is_some() {
         return;
@@ -154,9 +155,19 @@ pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
     }
 }
 
+/// A line of the made-up call (`smoke::stands`): the way of ear 1's words.
+pub fn made_up_words(told: Told) {
+    if let Some(runs) = &*runs() {
+        runs.door.put(Order::Heard(told));
+    }
+}
+
 /// The call the app records now, `Some(None)` when it records none; `None` while a voice note is saved because a call
 /// starts. It is what `recording:state` is made of, read again: only what is needed here, and a few short locks.
 fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
+    if let Some(made_up) = crate::smoke::stands::made_up_recording() {
+        return Some(Some(made_up));
+    }
     let state = app.state::<crate::AppState>();
     if state.recording_switch.load(Ordering::SeqCst) {
         return None;

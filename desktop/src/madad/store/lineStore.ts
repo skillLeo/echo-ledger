@@ -115,6 +115,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   let last = 0;
   let newest = 0;
   let skipped = 0;
+  /** One line has settled: before that no window sends a question (docs/MADAD_CONTRACT.md). */
+  let said = false;
   /** Set while a message or the next part of a snapshot is missing. */
   let missing: object | undefined;
   /** A snapshot under way: its number, the part that comes next, and the lines the call has. */
@@ -153,6 +155,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   function put(id: string, line: StoredLine) {
     lines.set(id, line);
     changed.add(id);
+    // A finished line stays "held" until it settles, or a little longer for a quiet check: its message says so then.
+    said ||= line.record.state !== "moving" && line.record.state !== "held";
   }
 
   /** The record replaces mine when its rev is higher. Says if the line is new here. */
@@ -232,7 +236,9 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       case "fact.unsure":
       case "fact.not_checked": {
         const { line } = message.data;
-        if (!take(line, momentsOf(message, lines.get(line.id)?.record))) return;
+        const isNew = take(line, momentsOf(message, lines.get(line.id)?.record));
+        said ||= message.type === "line.settled";
+        if (!isNew) return;
         sweep(line);
         return enter([line]);
       }
@@ -315,6 +321,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     running.clear();
     callId = call;
     last = newest = skipped = 0;
+    said = false;
     missing = snapshot = undefined;
     around({ state: undefined, card: undefined, say: undefined, sayGone: undefined, agreed: undefined, whole: undefined });
   }
@@ -391,6 +398,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     askFrom,
     /** Messages and lines that could not be read. */
     skipped: () => skipped,
+    /** Something was said in this call that settled. It changes only together with a line, or with the call. */
+    said: () => said,
 
     line: (id: string) => lines.get(id),
     lists: lists as Record<ListName, LineList>,

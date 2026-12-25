@@ -3922,5 +3922,12 @@
     "Could not read the Word file.": "یہ Word فائل پڑھی نہیں جا سکی۔",
     "This Word file could not be opened.": "یہ Word فائل نہیں کھل سکی۔",
     "The file could not be read.": "فائل پڑھی نہیں جا سکی۔",
-    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ کسی انجن کا نیا رن اس ریکارڈنگ پر اسی انجن کے پچھلے رن کی جگہ لے لیتا ہے، اس کے متن اور اسکور سمیت، چاہے اس میں دوسرا ماڈل چلا ہو۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔"
+    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ کسی انجن کا نیا رن اس ریکارڈنگ پر اسی انجن کے پچھلے رن کی جگہ لے لیتا ہے، اس کے متن اور اسکور سمیت، چاہے اس میں دوسرا ماڈل چلا ہو۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔",
+    "Left out, because nobody said this in the call:": "یہ شامل نہیں کیا گیا، کیونکہ کال میں یہ کسی نے نہیں کہا:",
+    "Your call": "آپ کی کال",
+    "Opening your call…": "آپ کی کال کھل رہی ہے…",
+    "This page is not ready yet. Follow the call on your computer.": "یہ صفحہ ابھی تیار نہیں۔ کال اپنے کمپیوٹر پر دیکھیں۔",
+    "Turn on JavaScript in your browser to follow the call here.": "کال یہاں دیکھنے کے لیے اپنے براؤزر میں JavaScript آن کریں۔",
+    "A call is running now.": "ایک کال ابھی جاری ہے۔",
+    "Follow the call here": "کال یہاں دیکھیں"
 }
