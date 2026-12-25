@@ -151,10 +151,10 @@ final class Workspaces
         }
         $role = $this->roleOf($actor, $workspaceId);
         throw new ApiError(403, 'not_allowed', match (true) {
-            $role === null => "You are no longer in {$workspace->name}.",
-            $ability === 'ownContent' => "You are a viewer in {$workspace->name}: you can open what is shared with you, not make or change recordings and projects.",
-            default => "You are a viewer in {$workspace->name}: you can open what is shared with you, not record.",
-        });
+            $role === null => 'You are no longer in :workspace.',
+            $ability === 'ownContent' => 'You are a viewer in :workspace: you can open what is shared with you, not make or change recordings and projects.',
+            default => 'You are a viewer in :workspace: you can open what is shared with you, not record.',
+        }, values: ['workspace' => $workspace->name]);
     }
 
     /** `403 not_allowed` for a viewer: they open what is shared with them, they do not record (since v1.5). */
@@ -162,7 +162,7 @@ final class Workspaces
     {
         if ($this->roleOf($actor, $workspaceId) === WorkspaceRole::Viewer) {
             $name = (string) Workspace::query()->whereKey($workspaceId)->value('name');
-            throw new ApiError(403, 'not_allowed', "You are a viewer in {$name}: you can open what is shared with you, not record.");
+            throw new ApiError(403, 'not_allowed', 'You are a viewer in :workspace: you can open what is shared with you, not record.', values: ['workspace' => $name]);
         }
     }
 

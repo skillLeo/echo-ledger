@@ -625,7 +625,7 @@ class ViewClient extends ViewRecord
         ], [], self::fieldNames(['memoryText' => 'line', 'memoryKind' => 'kind']));
         $client = $this->client();
         if (! app(PlanLimits::class)->allows($client->workspace_id, 'ai_notes')) {
-            Notification::make()->title(Entitlements::lockedMessage('ai_notes'))->url(EditProfile::settingsUrl('plan'))->warning()->send();
+            Notification::make()->title(Refusal::words(Entitlements::locked('ai_notes')))->url(EditProfile::settingsUrl('plan'))->warning()->send();
 
             return;
         }

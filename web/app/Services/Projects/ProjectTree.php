@@ -285,7 +285,7 @@ final class ProjectTree
 
     private static function tooDeep(): ApiError
     {
-        return new ApiError(422, 'too_deep', 'Projects nest at most '.Client::MAX_DEPTH.' levels.', ['errors' => ['parent_id' => ['Pick a higher folder.']]]);
+        return new ApiError(422, 'too_deep', 'Projects nest at most :levels levels.', ['errors' => ['parent_id' => ['Pick a higher folder.']]], values: ['levels' => Client::MAX_DEPTH]);
     }
 
     /**

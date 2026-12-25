@@ -157,7 +157,10 @@ describe('a Free recording', function () {
     });
 
     it('uses the server\'s engines on Pro, and the trial minutes the admin gives on Free', function () {
-        Http::fake(['api.assemblyai.com/*' => Http::response(['id' => 'job_1', 'status' => 'queued'], 200)]);
+        Http::fake([
+            'api.assemblyai.com/v2/upload' => Http::response(['upload_url' => 'https://cdn.assemblyai.com/upload/1'], 200),
+            'api.assemblyai.com/*' => Http::response(['id' => 'job_1', 'status' => 'queued'], 200),
+        ]);
         Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::query()->where('key', 'pro')->value('id')]);
         expect(startFinal($this)->provider)->toBe('assemblyai');
 

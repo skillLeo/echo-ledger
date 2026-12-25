@@ -14,9 +14,9 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2RecordingRow;
@@ -209,7 +209,7 @@ class Sidebar extends FilamentSidebar
                 try {
                     app(LabelLists::class)->create((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $data['name'], $data['color'] ?? null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -414,7 +414,7 @@ class Sidebar extends FilamentSidebar
                     app(ProjectTree::class)->assertNameFree((int) $project->workspace_id, $project->parent_id !== null ? (string) $project->parent_id : null,
                         $name, (string) $project->getKey(), (int) $project->user_id);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -443,7 +443,7 @@ class Sidebar extends FilamentSidebar
                 try {
                     $moved = app(ProjectTree::class)->delete($project, $user);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -500,7 +500,7 @@ class Sidebar extends FilamentSidebar
         try {
             $change(app(LabelLists::class));
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
         }
     }
 
@@ -513,7 +513,7 @@ class Sidebar extends FilamentSidebar
         try {
             $change(app(SavedViews::class), (int) $workspace, (int) $user->id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
         }
     }
 
