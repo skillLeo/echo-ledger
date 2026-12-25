@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Madad\CallAgreementController;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
+use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\Device;
 use App\Models\MadadCall;
@@ -233,11 +234,11 @@ it('saves one agreement however often the message comes', function (): void {
     sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:23:00+03:00'))->assertOk()->assertJsonPath('saved', false)->assertJsonPath('version', 2);
     expect(array_column(dealsOf($this->file), 'version'))->toBe([1, 2]);
 
-    // Taken back by the person: the old message does not bring it to life, and a new yes begins a new agreement.
+    // Taken back by the person: the old message does not bring it to life, and a new yes goes on with the version that stands.
     ClientAgreement::query()->withoutGlobalScopes()->where('version', 2)->sole()->update(['status' => 'withdrawn', 'withdrawn_at' => now()]);
     sendDeal($second)->assertOk()->assertJsonPath('saved', false);
     expect(dealsSaved())->toBe(2);
-    sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:24:00+03:00'))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 1);
+    sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:24:00+03:00'))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 3);
 });
 
 it('makes a changed deal version 2 and leaves version 1 as it was', function (): void {
@@ -329,6 +330,261 @@ it('takes back what this call agreed, and only that', function (): void {
     $new = sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:24:00+03:00'))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 1)->json('agreement');
     sendDeal($back)->assertOk()->assertExactJson($answer);
     expect($status())->toEqual([...$after, $new => 'agreed']);
+});
+
+it('goes on with what still stands when the version after it was taken back', function (): void {
+    // One call agreed 5,000. This one agrees 4,500, takes it back, and then agrees 4,300.
+    $first = sendDeal(dealBody(dealCall($this->device, $this->file), [dealItem(5000), dealDeposit()]))->json('agreement');
+    $second = sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:21:00+03:00'))->assertJsonPath('version', 2)->json('agreement');
+    sendDeal(dealBody($this->call, [], '2027-01-05T11:22:00+03:00'))->assertOk()->assertJsonPath('agreement', $second);
+    $third = sendDeal(dealBody($this->call, [dealItem(4300)], '2027-01-05T11:23:00+03:00'))->assertOk()->assertJsonPath('version', 3)->json('agreement');
+
+    [, , $deal] = dealsOf($this->file);
+    expect([$deal['id'], $deal['root_id']])->toBe([$third, $first])->and(DB::table('client_agreements')->where('id', $third)->value('previous_id'))->toBe($first)
+        ->and($deal['shown']['en']['points'])->toBe([['Website', '4,300 SAR'], ['First payment', '50%']])->and(dealsSaved())->toBe(3);
+});
+
+/** A topic as the relay names it when another relay heard the deal: without a value. */
+function dealKept(string $id = 'website', string $name = 'Website'): array
+{
+    return ['id' => $id, 'names' => ['en' => $name, 'ar' => $name, 'ur' => $name]];
+}
+
+describe('a relay that was started again in the call', function (): void {
+    beforeEach(function (): void {
+        ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id)->saveTopic('website', 'price', ['en' => 'Website'], 'code');
+        $this->first = sendDeal(dealBody($this->call, [dealItem(4500)]))->assertJsonPath('version', 1)->json('agreement');
+        $this->shown = fn (): array => dealsOf($this->file)[dealsSaved() - 1]['shown']['en']['points'];
+    });
+
+    it('keeps what was agreed before it was there', function (): void {
+        $answer = sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:21:00+03:00', ['keeps' => [dealKept()]]))->assertOk()->assertJsonPath('version', 2);
+        expect(($this->shown)())->toBe([['Website', '4,500 SAR'], ['First payment', '50%']]);
+        [$before, $after] = dealsOf($this->file);
+        expect($after['lines']['points'][0])->toBe($before['lines']['points'][0], 'with where it was said');
+
+        // The same once more, and a new yes to the same: nothing is written.
+        foreach (['2027-01-05T11:21:00+03:00', '2027-01-05T11:22:00+03:00'] as $at) {
+            sendDeal(dealBody($this->call, [dealDeposit()], $at, ['keeps' => [dealKept()]]))->assertOk()->assertExactJson(['saved' => false, 'agreement' => $answer->json('agreement'), 'version' => 2]);
+        }
+        // What it agrees again itself has the new value, also when it still names it.
+        sendDeal(dealBody($this->call, [dealItem(4300), dealDeposit()], '2027-01-05T11:23:00+03:00', ['keeps' => [dealKept()]]))->assertJsonPath('version', 3);
+        expect(($this->shown)())->toBe([['Website', '4,300 SAR'], ['First payment', '50%']]);
+        // And without its name it goes, as before.
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:24:00+03:00'))->assertJsonPath('version', 4);
+        expect(($this->shown)())->toBe([['First payment', '50%']]);
+    });
+
+    it('makes no deal of a name', function (): void {
+        $kept = [dealKept('logo', 'Logo'), dealKept(), dealKept('hosting', 'Hosting')];
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:21:00+03:00', ['keeps' => $kept]))->assertJsonPath('version', 2);
+        expect(($this->shown)())->toBe([['Website', '4,500 SAR'], ['First payment', '50%']]);
+
+        // Nothing was agreed in this call at all.
+        $call = dealCall($this->device, Fx::client($this->device->user, 'Another of mine'));
+        sendDeal(dealBody($call, [], '2027-01-05T11:21:00+03:00', ['keeps' => $kept]))->assertOk()->assertExactJson(['saved' => false, 'agreement' => null, 'version' => null]);
+        expect(dealsSaved())->toBe(2);
+    });
+
+    it('takes out one point and leaves the other', function (): void {
+        sendDeal(dealBody($this->call, [dealItem(4500), dealDeposit()], '2027-01-05T11:20:30+03:00'))->assertJsonPath('version', 2);
+        $agreed = dealsOf($this->file)[1]['agreed_at'];
+        // Our user takes out the deposit: this relay has agreed nothing itself.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:22:00+03:00', ['keeps' => [dealKept()]]))->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 3);
+        expect(($this->shown)())->toBe([['Website', '4,500 SAR']])->and(dealsOf($this->file)[2]['agreed_at']->equalTo($agreed))->toBeTrue('nobody said yes to anything then');
+        // The other one too: nothing of this call is agreed any more.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:23:00+03:00'))->assertOk()->assertJsonPath('saved', false);
+        expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
+    });
+
+    it('takes the call\'s part back when only the points of another call are left', function (): void {
+        $file = Fx::client($this->device->user, 'Another of mine');
+        $earlier = sendDeal(dealBody(dealCall($this->device, $file), [dealItem(5000), dealDeposit()]))->json('agreement');
+        $call = dealCall($this->device, $file);
+        $here = sendDeal(dealBody($call, [dealItem(4500)], '2027-01-05T11:20:30+03:00'))->assertJsonPath('version', 2)->json('agreement');
+        sendDeal(dealBody($call, [], '2027-01-05T11:22:00+03:00', ['keeps' => [dealKept('logo', 'Logo')]]))->assertOk()->assertExactJson(['saved' => false, 'agreement' => $here, 'version' => 2]);
+        expect(DB::table('client_agreements')->whereIn('id', [$earlier, $here])->whereNull('withdrawn_at')->pluck('id')->all())->toBe([$earlier]);
+    });
+
+    it('takes names only', function (mixed $keeps): void {
+        sendDeal(dealBody($this->call, [dealDeposit()], '2027-01-05T11:21:00+03:00', ['keeps' => $keeps]))->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+        expect(dealsSaved())->toBe(1);
+    })->with([
+        'no list' => ['website'],
+        'not a topic' => [['website']],
+        'with a value' => fn () => [[...dealKept(), 'deal' => dealItem()['deal']]],
+        'a name in one language' => [[['id' => 'website', 'names' => ['en' => 'Website']]]],
+        'too many' => fn () => array_map(static fn (int $n): array => dealKept("t-{$n}", "Point {$n}"), range(1, 65)),
+    ]);
+});
+
+it('takes a point of a moved call out of the agreement of a later call too, and what else that says goes on', function (string $how): void {
+    $door = ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id);
+    $logo = dealItem(700, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo', 'ar' => 'الشعار', 'ur' => 'لوگو']]]);
+    $second = dealCall($this->device, $this->file);
+    $one = sendDeal(dealBody($this->call, [dealItem(5000), $logo]))->assertJsonPath('version', 1)->json('agreement');
+    // The second call agrees a deposit and the logo anew; the website it carries on from the first.
+    $deal = dealBody($second, [dealDeposit(), array_replace_recursive($logo, ['words' => ['en' => '800 SAR', 'ar' => '800 ريال', 'ur' => '800 ریال'],
+        'deal' => ['value' => ['value' => 800], 'proof' => [['quote' => 'Eight hundred riyals.'], ['quote' => '800 ريال']]]])], '2027-01-05T11:20:30+03:00');
+    $two = sendDeal($deal)->assertJsonPath('version', 2)->json('agreement');
+    $door->markSent($two);
+    $recordings = CaptureSession::query()->withoutGlobalScopes()->findMany([$this->call, $second])->keyBy('id');
+    $fact = fn (string $call, string $agreement): ClientFact => factsFact(['client' => $this->file, 'session' => $recordings[$call], 'transcript' => factsTranscript($recordings[$call])],
+        ['agreement_id' => $agreement, 'closed_by' => 'read_back']);
+    [$gone, $stays] = [$fact($this->call, $two), $fact($second, $two)];
+    $before = dealsOf($this->file)[1];
+
+    $take = fn () => $how === 'moved' ? app(LibraryOrganiser::class)->update($recordings[$this->call]->fresh(), ['client_id' => Fx::client($this->device->user, 'Another of mine')->id])
+        : sendDeal(dealBody($this->call, [], '2027-01-05T11:23:00+03:00'))->assertOk()->assertExactJson(['saved' => false, 'agreement' => $one, 'version' => 1]);
+    $take();
+
+    // Its frozen text without the website, in each language and in the same order, with the same yes; nobody was sent anything.
+    $deals = dealsOf($this->file);
+    expect(array_column($deals, 'status'))->toBe(['withdrawn', 'withdrawn', 'agreed'])->and(array_column($deals, 'version'))->toBe([1, 2, 3]);
+    $next = $deals[2];
+    expect($next['shown'])->toBe(array_map(static fn (array $page): array => [...$page, 'points' => array_slice($page['points'], 1)], $before['shown']))
+        ->and($next['shown']['en']['points'])->toBe([['Logo', '800 SAR'], ['First payment', '50%']])->and($next['points'])->toBe(array_slice($before['points'], 1))
+        ->and($next['lines'])->toBe([...$before['lines'], 'points' => array_slice($before['lines']['points'], 1), 'without' => [$this->call]])
+        ->and([$next['root_id'], $next['recording_id'], $next['agreed_at']->toIso8601String(), $next['sent_at']])->toBe([$one, $second, $before['agreed_at']->toIso8601String(), null])
+        ->and(DB::table('client_agreements')->where('id', $next['id'])->value('previous_id'))->toBe($two)
+        ->and(ProjectFacts::onPage($one, $this->file->id, (int) $this->file->workspace_id, (int) $this->file->user_id))->toBeNull()
+        ->and([$gone->fresh()->status, $stays->fresh()->status, $stays->fresh()->agreement_id])->toBe(['accepted', 'agreed', $next['id']]);
+
+    // Once: neither the same again nor the second call's own message makes another one, and it can be sent.
+    if ($how !== 'moved') {
+        $take();
+    }
+    sendDeal($deal)->assertOk()->assertExactJson(['saved' => false, 'agreement' => $next['id'], 'version' => 3]);
+    expect(dealsSaved())->toBe(3)->and($door->markSent($next['id']))->toBeTrue();
+})->with(['moved', 'taken back']);
+
+it('makes no new agreement when nothing of it is left, when an older one says the rest, or when it was agreed anew', function (): void {
+    $status = fn (Client $file): array => array_map(static fn (array $deal): string => $deal['version'].' '.$deal['status'], dealsOf($file));
+    $move = fn (string $call) => app(LibraryOrganiser::class)->update(CaptureSession::query()->withoutGlobalScopes()->findOrFail($call), ['client_id' => Fx::client($this->device->user, "Moved {$call}")->id]);
+
+    // The website and the deposit; the second call changes the website and carries the deposit on. Moved: the first one stands again.
+    $second = dealCall($this->device, $this->file);
+    sendDeal(dealBody($this->call, [dealItem(5000), dealDeposit()]))->assertOk();
+    sendDeal(dealBody($second, [dealItem(4500)], '2027-01-05T11:20:30+03:00'))->assertJsonPath('version', 2);
+    $move($second);
+    expect($status($this->file))->toBe(['1 agreed', '2 withdrawn'])->and(dealsOf($this->file)[1]['recording_id'])->toBeNull()
+        ->and(dealsOf($this->file)[0]['recording_id'])->toBe($this->call);
+
+    // What a later call agreed again itself is its own: only the first one goes.
+    $file = Fx::client($this->device->user, 'Another of mine');
+    [$first, $second] = [dealCall($this->device, $file), dealCall($this->device, $file)];
+    sendDeal(dealBody($first, [dealItem(5000)]))->assertOk();
+    sendDeal(dealBody($second, [dealItem(4500)], '2027-01-05T11:20:30+03:00'))->assertJsonPath('version', 2);
+    $move($first);
+    expect($status($file))->toBe(['1 withdrawn', '2 agreed']);
+
+    // Two calls gone, one after the other: each is named, and the last one leaves nothing.
+    $file = Fx::client($this->device->user, 'A third of mine');
+    $calls = array_map(fn (): string => dealCall($this->device, $file), [1, 2, 3]);
+    $logo = dealItem(700, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo']]]);
+    foreach ([dealItem(5000), dealDeposit(), $logo] as $n => $item) {
+        sendDeal(dealBody($calls[$n], $n === 0 ? [$item] : [$item, ...($n === 1 ? [dealItem(5100)] : [dealItem(5200)])], "2027-01-05T11:2{$n}:30+03:00"))->assertJsonPath('version', $n + 1);
+    }
+    $move($calls[1]);
+    expect($status($file))->toBe(['1 agreed', '2 withdrawn', '3 withdrawn', '4 agreed'])->and(dealsOf($file)[3]['lines']['without'])->toBe([$calls[1]])
+        ->and(array_column(dealsOf($file)[3]['lines']['points'], 'call'))->toBe([$calls[2], $calls[2]]);
+    $move($calls[2]);
+    expect($status($file))->toBe(['1 agreed', '2 withdrawn', '3 withdrawn', '4 withdrawn']);
+});
+
+it('counts on above versions that were taken back, and names each call that is out', function (): void {
+    [$a, $b, $c, $d] = array_map(fn (): string => dealCall($this->device, $this->file), range(1, 4));
+    $about = static fn (string $id): array => dealItem(700, ['topic' => ['id' => $id, 'names' => ['en' => ucfirst($id)]]]);
+    $move = fn (string $call) => app(LibraryOrganiser::class)->update(CaptureSession::query()->withoutGlobalScopes()->findOrFail($call), ['client_id' => null]);
+    $say = fn (string $call, array $items, string $time, int $version) => sendDeal(dealBody($call, $items, "2027-01-05T11:{$time}+03:00"))->assertOk()->assertJsonPath('version', $version);
+    $say($a, [dealItem(5000)], '10:00', 1);
+    $say($b, [dealDeposit(), dealItem(5000)], '11:00', 2); // the same website once more: this call said yes to it itself
+    $say($c, [$about('logo'), dealDeposit(40)], '12:00', 3);
+    $say($d, [$about('hosting'), $about('logo')], '13:00', 4);
+    $say($d, [], '14:00', 4);
+    // The recording of the third one left without telling anybody.
+    DB::table('capture_sessions')->where('id', $c)->update(['client_id' => null]);
+
+    $move($b);
+    [$next] = array_slice(dealsOf($this->file), -1);
+    expect($next['version'])->toBe(5)->and($next['shown']['en']['points'])->toBe([['First payment', '40%'], ['Logo', '700 SAR']])
+        ->and($next['lines']['without'])->toBe([$b])->and($next['recording_id'])->toBeNull();
+    DB::table('capture_sessions')->where('id', $c)->update(['client_id' => $this->file->id]);
+
+    // The first call's website stands in an older version only. A new price for it goes on with this agreement all the same.
+    [$e, $f] = [dealCall($this->device, $this->file), dealCall($this->device, $this->file)];
+    $say($e, [dealItem(4300)], '15:00', 6);
+    $say($f, [$about('logo'), $about('design')], '16:00', 7);
+    $move($c);
+    [$next] = array_slice(dealsOf($this->file), -1);
+    expect($next['version'])->toBe(8)->and($next['shown']['en']['points'])->toBe([['Logo', '700 SAR'], ['Website', '4,300 SAR'], ['Design', '700 SAR']])->and($next['lines']['without'])->toBe([$c]);
+    $move($e);
+    [$next] = array_slice(dealsOf($this->file), -1);
+    expect($next['version'])->toBe(9)->and($next['shown']['en']['points'])->toBe([['Logo', '700 SAR'], ['Design', '700 SAR']])->and($next['lines']['without'])->toBe([$c, $e]);
+    expect(array_column(array_filter(dealsOf($this->file), static fn (array $deal): bool => $deal['status'] === 'agreed'), 'version'))->toBe([1, 9]);
+});
+
+it('leaves a new yes alone when the old taking back comes once more, also where a later call carries it on', function (): void {
+    sendDeal(dealBody($this->call, [dealItem(5000)], '2027-01-05T11:10:00+03:00'))->assertOk();
+    $back = dealBody($this->call, [], '2027-01-05T11:11:00+03:00');
+    sendDeal($back)->assertOk();
+    $logo = static fn (int $price): array => dealItem($price, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo']]]);
+    sendDeal(dealBody($this->call, [dealItem(4800), $logo(700)], '2027-01-05T11:12:00+03:00'))->assertJsonPath('saved', true)->assertJsonPath('version', 1);
+    sendDeal(dealBody(dealCall($this->device, $this->file), [$logo(800)], '2027-01-05T11:13:00+03:00'))->assertJsonPath('version', 2);
+    $rows = DB::table('client_agreements')->orderBy('id')->get()->toArray();
+    sendDeal($back)->assertOk()->assertJsonPath('saved', false);
+    expect(DB::table('client_agreements')->orderBy('id')->get()->toArray())->toEqual($rows);
+});
+
+it('goes on with what an earlier call agreed when it was taken back and agreed again', function (): void {
+    $earlier = sendDeal(dealBody(dealCall($this->device, $this->file), [dealItem(5000)]))->assertJsonPath('version', 1)->json('agreement');
+    sendDeal(dealBody($this->call, [dealItem(4500)]))->assertJsonPath('version', 2);
+    sendDeal(dealBody($this->call, [], '2027-01-05T11:20:30+03:00'))->assertOk();
+    // The same as before is what stands already.
+    sendDeal(dealBody($this->call, [dealItem(5000)], '2027-01-05T11:21:00+03:00'))->assertOk()->assertExactJson(['saved' => false, 'agreement' => $earlier, 'version' => 1]);
+
+    $body = dealBody($this->call, [dealItem(4300)], '2027-01-05T11:22:00+03:00');
+    $again = sendDeal($body)->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 3)->json('agreement');
+    sendDeal($body)->assertOk()->assertExactJson(['saved' => false, 'agreement' => $again, 'version' => 3]);
+    $rows = DB::table('client_agreements')->orderBy('version')->get(['root_id', 'previous_id', 'version', 'status'])->map(fn (object $row): array => array_values((array) $row))->all();
+    expect($rows)->toBe([[null, null, 1, 'agreed'], [$earlier, $earlier, 2, 'withdrawn'], [$earlier, $earlier, 3, 'agreed']]);
+});
+
+it('refuses what comes late for the old file when the call was moved', function (?string $to): void {
+    $other = Fx::client($this->device->user, 'Another of mine');
+    $row = fn (): array => array_values(MadadCall::acrossPeople()->findOrFail($this->call)->only(['client_id', 'file_version']));
+    $move = fn (?Client $file) => app(LibraryOrganiser::class)->update(CaptureSession::query()->withoutGlobalScopes()->findOrFail($this->call), ['client_id' => $file?->id]);
+    sendDeal(dealBody($this->call, [dealItem(5000)]))->assertOk();
+
+    // Filed where it is already, or only renamed: the choice stays the same one.
+    $move($this->file);
+    expect($row())->toBe([$this->file->id, 1]);
+
+    $move($to === null ? null : $other);
+    expect($row())->toBe([$to === null ? null : $other->id, 2]);
+    // The same message once more, and a new yes on its way: for the old file, which the call has left.
+    foreach ([dealBody($this->call, [dealItem(5000)]), dealBody($this->call, [dealItem(4500)], '2027-01-05T11:20:30+03:00')] as $late) {
+        sendDeal($late)->assertStatus(409)->assertJsonPath('code', $to === null ? 'call_without_file' : 'file_changed');
+    }
+    expect(array_column(dealsOf($this->file), 'status'))->toBe(['withdrawn'])->and(dealsOf($other))->toBe([]);
+
+    // A yes under the new choice goes where the call is now, and what is taken back needs no choice.
+    if ($to !== null) {
+        sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:20:40+03:00', ['file_v' => 2]))->assertOk()->assertJsonPath('version', 1);
+        expect(array_column(dealsOf($other), 'status'))->toBe(['agreed'])->and(dealsOf($other)[0]['recording_id'])->toBe($this->call);
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:20:50+03:00'))->assertOk();
+        expect(array_column(dealsOf($other), 'status'))->toBe(['withdrawn']);
+    }
+})->with(['to another person' => 'other', 'out of the project' => null]);
+
+it('takes nothing back in silence with half a recording', function (): void {
+    sendDeal(dealBody($this->call, [dealItem()]))->assertOk();
+    $columns = ['id', 'workspace_id', 'user_id', 'client_id', 'created_at'];
+    foreach ($columns as $missing) {
+        $half = CaptureSession::query()->withoutGlobalScopes()->whereKey($this->call)->first(array_values(array_diff($columns, [$missing])));
+        expect(fn () => ProjectFacts::takeBackOfCall($half))->toThrow(LogicException::class);
+    }
+    expect(dealsOf($this->file)[0]['status'])->toBe('agreed');
 });
 
 it('takes back in every file what the call agreed, whichever is chosen now', function (): void {
@@ -627,8 +883,9 @@ it('never gives an agreement a time outside its call, whatever the clock of the 
     }
 });
 
-it('locks from the top down before it reads what decides', function (): void {
-    sendDeal(dealBody($this->call, [dealItem(5000)]))->assertOk();
+/** @return list<string> what [$do] asks the database, in order: "table lock" for a question, "write table" for a change */
+function dealAsks(Closure $do): array
+{
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     // SQLite has no locks: here it writes each one as a remark, so the order can be read.
@@ -642,14 +899,33 @@ it('locks from the top down before it reads what decides', function (): void {
     $asked = [];
     DB::listen(function (QueryExecuted $query) use (&$asked): void {
         if ($query->connection->transactionLevel() > 1) { // the first one is the test's own
-            $asked[] = (string) preg_replace('/^select .*? from "(\w+)" .*?(?:\/\* (.+) \*\/)?$/', '$1 $2', $query->sql);
+            $asked[] = (string) preg_replace(['/^select .*? from "(\w+)" .*?(?:\/\* (.+) \*\/)?$/', '/^(?:update|insert into) "(\w+)" .*$/'], ['$1 $2', 'write $1'], $query->sql);
         }
     });
     try {
-        sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:21:00+03:00'))->assertOk()->assertJsonPath('version', 2);
+        $do();
     } finally {
         $connection->setQueryGrammar($grammar);
     }
+
+    return $asked;
+}
+
+it('locks from the top down before it reads what decides', function (): void {
+    sendDeal(dealBody($this->call, [dealItem(5000)]))->assertOk();
+    $asked = dealAsks(fn () => sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:21:00+03:00'))->assertOk()->assertJsonPath('version', 2));
     expect(array_slice($asked, 0, 5))->toBe(['workspaces shared', 'users shared', 'capture_sessions shared', 'madad_calls for update', 'clients for update'])
         ->and(array_search('client_agreements ', $asked, true))->toBeGreaterThan(4);
+
+    // A move has no second attempt: the same order, with the call itself and the other calls of the agreement before the file.
+    sendDeal(dealBody(dealCall($this->device, $this->file), [dealDeposit()], '2027-01-05T11:21:30+03:00'))->assertOk();
+    $library = app(LibraryOrganiser::class);
+    $session = CaptureSession::query()->withoutGlobalScopes()->findOrFail($this->call);
+    foreach ([fn () => $library->update($session, ['client_id' => null]), fn () => $library->bulk((int) $session->workspace_id, [$session->id], 'move', $this->file->id)] as $n => $move) {
+        $locks = array_values(array_unique(array_filter(dealAsks($move), static fn (string $one): bool => preg_match('/ shared$| for update$/', $one) === 1)));
+        expect(array_slice($locks, 0, 3))->toBe(['workspaces shared', 'users shared', 'capture_sessions for update']);
+        if ($n === 0) {
+            expect(array_slice($locks, 3))->toBe(['madad_calls for update', 'capture_sessions shared', 'clients for update', 'client_agreements for update', 'client_facts for update']);
+        }
+    }
 });

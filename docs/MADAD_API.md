@@ -856,6 +856,9 @@ the same body until it is answered. The next one goes only after the answer to t
 - `items`: at most 12 points, **only those agreed in this call**, all of them each time. What was agreed in an earlier call the
   server adds from its own rows. An item may be the one of `agreed.changed`; its `id` and `version` are not read. One with an
   `offer` is not agreed and is refused. An empty list takes back ("Taking back").
+- `keeps`, may be missing: at most 64 topics (`id`, `names`), and never a value. A relay that was started again in the call
+  names here what was agreed in this call before it was there. Such a point stays as the server saved it; a topic without a
+  saved point of this call is nothing. A point of this call that is in neither list goes.
 - `words`: the value as the card has it, written by code (tokens/words/values.json), in all three languages, digits 0-9. The
   server refuses words that say another number than `value`, or other money in English. The names and `words` are at most 80 letters.
 - `value`: a kind of the contract (4.3) but `per`, `not`, `yesno` and `word`; or `{"kind": "text", "names": {…}}`.
@@ -867,18 +870,24 @@ the same body until it is answered. The next one goes only after the answer to t
 **Versions.** The text is frozen: from whom (the person's name), when the call was (their time zone), the points. A changed deal
 is a new version of the call's agreement, or, in a later call, of the file's newest agreement about one of these points. The
 earlier version stays as it was. A new yes writes nothing when every point is the same: its topic, its name in each language and
-its value with unit and `per`. After an agreement was taken back, a new yes begins a new one.
+its value with unit and `per`. When a version was taken back, the newest one before it that still stands counts again, and a
+new yes about one of its points goes on with it, one number above all versions there were. With none left it begins a new one.
 
-**Taking back.** `"items": []` says that nothing of this call is agreed any more; `agreed_at` is then that moment, and `langs`
+**Taking back.** `"items": []` without `keeps` says that nothing of this call is agreed any more (with `keeps`: only those points
+are left, in a new version of the same yes, and the rules above count); `agreed_at` is then that moment, and `langs`
 may be missing. `file_v` is not compared: another file may have been chosen since. The server takes back what this call agreed
 until then in every version and in **every file**: `withdrawn`, never deleted, its facts wait for the person again, and its link
-shows nothing. What another call agreed stays. The answer is `"saved": false` with the last agreement that was taken back, the
-same however often it comes, and `null` for both when there was none. Of the refusals below only `404`, `call_over` and `422`
-are possible.
+shows nothing. The answer is `"saved": false` with the last agreement of the call that was taken back, the same however often it
+comes, and `null` for both when there was none. Of the refusals below only `404`, `call_over` and `422` are possible.
 
-**A moved call.** When the person files the call under another person or project later, or takes it out of its project, what it
-agreed there is taken back in the same moment, as its facts leave there. Where it is filed now nothing is agreed by that. A
-contact or a rule that files a call out of the Inbox changes nothing.
+A point goes wherever it stands, so a version of a later call that carried it on is taken back too. What else that one says stays
+agreed: in an older version that says all of it and still stands, or else in a next version, the frozen text without these points.
+Its `lines.without` names the calls whose points are out. It is sent to nobody by itself.
+
+**A moved call.** When the person files the call under another person or project later, or takes it out of its project, all this
+happens in the same moment, as its facts leave there. The move is also a new choice of the file for the call: its row names the
+new project under the next `file_v`, and what still comes for the old one is refused. Where the call is filed now nothing is agreed
+by that. A contact or a rule that files a call out of the Inbox changes nothing.
 
 **Once.** The `agreed_at` of an agreement counts once for each call, in the same minute and at any time later.
 

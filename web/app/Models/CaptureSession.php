@@ -500,15 +500,19 @@ class CaptureSession extends Model
         // What a call agreed is agreed with one person. Filed under another one it is agreed no more: in the same transaction,
         // and at the moment its facts leave the old project, which show only while their call is filed there.
         static::updated(function (CaptureSession $session): void {
-            if (! $session->wasChanged('client_id')) {
-                return;
-            }
             [$from, $to] = [$session->getOriginal('client_id'), $session->client_id];
-            // A contact or a rule files only what is in the Inbox; whose call it is was said by nobody then.
-            if (($to !== null && $session->filed_by !== self::FILED_BY_USER) || ! MadadCall::acrossPeople()->whereKey($session->id)->exists()) {
+            // A contact or a rule files only what is in the Inbox: nobody said then whose call it is.
+            $isMoved = $session->wasChanged('client_id') && ($to === null || $session->filed_by === self::FILED_BY_USER);
+            $call = $isMoved ? MadadCall::acrossPeople()->whereKey($session->id)->lockForUpdate()->first() : null;
+            if ($call === null) {
                 return;
             }
-            ProjectFacts::takeBackOfCall($session, in: static fn (string $file): bool => $to === null ? $file === $from : $file !== $to);
+            $leaves = static fn (string $file): bool => $to === null ? $file === $from : $file !== $to;
+            // The call's own row follows, as another choice of the file: what still comes for the old one is refused.
+            if ($call->client_id !== null && $leaves($call->client_id)) {
+                $call->update(['client_id' => $to, 'file_version' => $call->file_version + 1]);
+            }
+            ProjectFacts::takeBackOfCall($session, in: $leaves);
         });
         // A delete (tombstone) erases the provider's copy at once; our own encrypted copy waits 48 hours in the undo
         // bin (B17), then RetentionPolicy::emptyBin() erases it. Both once the delete is saved: nobody waits at a locked row
