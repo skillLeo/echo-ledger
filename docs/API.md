@@ -3,9 +3,12 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cm (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cq (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cq (proposed 2026-12-25, accepted when merged; BW-123, built on 2.0.0-cl; see "`PUT /api/sessions/{id}/speakers`"): a speaker whose name is `null` keeps the name it has; only an empty name removes it. The desktop up to 2.2.0 sends `null` for every blank field, also when it had not read the names yet, and took them away. No field changes.
+2.0.0-cp (proposed 2026-12-25, accepted when merged; BW-114 and BW-122, built on 2.0.0-cl; cm to co belong to the request links' branches; see "Usage and monthly limit"): every run of a transcript an engine is paid for is in the usage ledger once, also on Azure, Groq and Gemini, which give no job id. A transcript takes the person's monthly minutes once; what the server runs again by itself is counted in the monthly limit's US dollars only. The answered part of a run that fails half way is counted the same way. No endpoint and no field changes.
 2.0.0-cm (proposed 2026-12-25, accepted when merged; built on 2.0.0-cl; see "Request messages (since 2.0.0-cc)", "In the web console"): the web console's Submissions do what the apps do through the same calls, and Download all is `GET /admin-export/submissions/{id}/zip` behind the console's session, the ZIP of `GET /api/request-submissions/{id}/zip` with its one-at-a-time turn. No API call changes; behind the flag `request_messages`.
 2.0.0-cl (proposed 2026-12-25, accepted when merged; SW-47, built on 2.0.0-cj, after 2.0.0-ck; see "Request messages (since 2.0.0-cc)"): a request message is also measured once cleaned. Cleaning can make HTML larger than the page sent (each paragraph's end tag, a table's body and row for a cell), and every view cleans the stored message again, so the cleaned message is at most 1 MB, 10,000 elements and 20,000 tags, else `422 message_too_long` (with `limit`). `GET /api/request-submissions/{id}/zip` makes one ZIP at a time for each person: another asked for while one is being made is `429 rate_limited` with `Retry-After: 30`; a `HEAD` request takes no turn. Refusals only, behind the flag `request_messages`.
+2.0.0-ck (proposed 2026-12-25, accepted when merged; built on 2.0.0-cj): Soniox's key goes with the connection. From 15 January 2027 Soniox refuses a real-time stream whose key comes only in its first message (`api_key`, an `unauthenticated` error once the socket opens); the key must come with the connection. Apps that send it as `Authorization: Bearer <key>` on the WebSocket upgrade, and never in a message, list `soniox_rt_header` in `protocols` of `POST /api/stt/token` (with `soniox_rt`, for older servers) and of `POST /api/live-translate/token` (which now takes `protocols`, at most 8 names of 32 characters). A Soniox grant for such an app has `protocol: "soniox_rt_header"` and the key in its own `api_key` field; its `init_messages` configuration has no `api_key`. Before the cutoff (`ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL`, `2027-01-14T10:00:00Z` by default: Soniox names the day but no time zone, and this is the day's first moment anywhere) nothing changes for other apps. From it, an app that lists only `soniox_rt` (or asks with `fallback: "soniox"` without `soniox_rt_header`) gets no Soniox grant (its start waits as every older app's does, `429 streaming_busy`), and `POST /api/live-translate/token` without `soniox_rt_header` answers `403 not_allowed` ("Live Translate needs the latest version of the app.", in the person's language). **Clients** (Mac, Windows and Android): list `soniox_rt_header`, send the key of a Soniox grant (its `api_key`, else the one an older server put in `init_messages`) and Live Translate's key as `Authorization: Bearer`, and strip `api_key` from every frame; these apps ship in the release before the cutoff. Additions only, besides the refusals from the cutoff.
 2.0.0-cj (proposed 2026-12-25, accepted when merged; built on 2.0.0-ci): `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `projects_v2`, as proposed in 2.0.0-cd: while it is `true`, the apps and the web console show the redesigned Projects (the sidebar's project list, All projects, a project's page and the New project dialog). Off, or everyone, the admin's lists, no `opt_in`, like `row_menu_v2`; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Until the rest of 2.0.0-cd lands with its server part (`icon`, `color_token`, `description`, the Overview), the new Projects draws each project's initials on a colour picked from its name. Additions only.
 2.0.0-ci (proposed 2026-12-24, accepted when merged; built on 2.0.0-ch): the downloads step stores only what installed apps take. `echoledger:publish-release` refuses an APK signed with any key but the release key (`ECHOLEDGER_ANDROID_FINGERPRINTS`), reads the version code and name from the APK (`--code` optional, checked), and refuses a desktop updater signature not made with the apps' key for that file and version. `/downloads/android.json` and `/downloads/desktop.json` keep their shape. Apps: nothing to change.
 2.0.0-cg (proposed 2026-12-24, accepted when merged; built on 2.0.0-cf): customize the sidebar. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `sidebar_custom` (off, or everyone; the admin's lists; no `opt_in`). While it is on for the person, `GET /api/config` gains `sidebar` `{"version"}`, and `GET /api/settings/sidebar` (`config:read`) and `PUT /api/settings/sidebar` (`sessions:write`) keep the person's sidebar on the server: the order of its items by fixed ids, the hidden ones, names under the icons or icons only, the items already seen (a "New" dot once per person) and the phone's bottom-bar tabs. The server normalizes on read and write: unknown ids dropped, missing ones back in their default place, Record first and Settings and the account last and never hidden, a row it cannot read answered as the default and logged. While the flag is off there is no `sidebar` and both routes answer `404 not_found`. See "Customizing the sidebar (since 2.0.0-cg)". Additions only: older apps ignore them.
@@ -162,7 +165,7 @@ Every addition below is marked **(since v1.1)**.
 | 403 | `storage_limit_reached` | Until 2.0.0-al: a new recording would pass the workspace plan's storage (since then `507 storage_full`, which apps before v1.6 still get as this code); since v1.6, to apps older than v1.6, the plan's recordings a day or longest recording (message `Storage limit reached — raise it in Settings`) | Permanent for this upload: keep the recording on the device, show the message |
 | 507 | `storage_full` | Since 2.0.0-al: the person's storage is full or the upload would pass it, counting uploads still under way (message `Storage full: new recordings can't be saved to your account. Free up space or get more storage.`); body as in "Storage (since 2.0.0-al)". Only to apps from 2.2.0 (by the call's `X-App-Version` since 2.0.0-ao, else `app_version`; desktop and phone), browsers, the console and request links: an app before 2.2.0 (every 2.0.x and 2.1.x) gets the same message and fields as `403 limit_reached` (from v1.6) or `403 storage_limit_reached` (before v1.6) | Keep the recording on the device (at most `full_device_days` days), offer Free up space and Get more storage; send it again once `GET /api/v1/storage` shows room |
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
-| 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker) | Permanent; show the message |
+| 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker); since 2.0.0-ck, from Soniox's cutoff (`2027-01-14T10:00:00Z`), `live-translate/token` for an app that does not list `soniox_rt_header`: "Live Translate needs the latest version of the app." | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
 | 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai` | Show the message; try again later, not in a loop |
 | 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
@@ -230,7 +233,7 @@ Every addition below is marked **(since v1.1)**.
 | 422 | `upload_not_finished` | Since 2.0.0-cc on request pages: `complete` of a large file the server could not finish in the queue | Send the file again from chunk 0 |
 | 409 | `label_limit_reached` | Since 2.0.0-ce: a 101st list (label) while `labels_v2` is on | Delete a label first |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
-| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
+| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt_header"]` since 2.0.0-ck; `["soniox_rt"]` or `fallback: "soniox"` alone only until Soniox's cutoff, `2027-01-14T10:00:00Z`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
@@ -1175,7 +1178,8 @@ person who never changed anything gets the default as it is at the time, so it f
   order; each gets a "New" dot (see Clients). A person's first answer has every id of the time in `seen`, so nothing
   is new when the feature starts.
 - `phone_tabs`: the phone's bottom-bar tabs, 1 to 4, in order, from `library`, `projects`, `live`, `coach`, `ask` and
-  `activity`; everything else is under the bar's More. It does not change the rail, and the rail does not change it.
+  `activity`; everything else is under More, the dots at the top of the phone's main screens. It does not change the
+  rail, and the rail does not change it.
 - `is_default`: `order`, `hidden`, `names` and `phone_tabs` are the default's, so Reset to default has nothing to do.
   `default`: the default layout now, for a preview of Reset and for an app that is offline.
 - `version` goes up by one with every change; `updated_at` is when it last changed (`version` 0 and `updated_at`
@@ -1262,6 +1266,12 @@ continue) has less than that left, what is left plus 5 minutes (`expires_at` say
 session (`POST /api/stt/token`'s `429 live_sessions_open` applies, counted with the person's captions and dictation), and
 one with no report is counted at its own lifetime in Live Translate's budget ("Streaming grants" below). Since 2.0.0-by
 Soniox itself ends each stream the key opens at what that budget leaves, plus 5 minutes (at most its 300 minutes).
+**Since 2.0.0-ck** the body takes `protocols` (optional, at most 8 names of 32 characters): `["soniox_rt_header"]` says
+the app sends the key as `Authorization: Bearer <key>` on the WebSocket upgrade, and its first frame (the model, audio
+format, hints and `translation`) carries no `api_key`. From Soniox's cutoff (`2027-01-14T10:00:00Z`, config
+`ECHOLEDGER_SONIOX_KEY_IN_MESSAGE_UNTIL`) Soniox refuses a key sent only in the first message, so an app that does not
+list it gets `403 not_allowed` ("Live Translate needs the latest version of the app.", in the person's
+language) and no key; before the cutoff nothing changes for it. The answer is the same for both.
 
 ### `POST /api/stt/token` — `stt:token`, throttled (30/min/device)
 ```json
@@ -1287,7 +1297,9 @@ Soniox itself ends each stream the key opens at what that budget leaves, plus 5 
   Soniox grant in a busy AssemblyAI's place, has the project's and the server's `keyterms` only.
 - **Since 2.0.0-ba (CA-A9, launch day):** `protocols` (optional, at most 8 names of 32 characters; unknown ones are
   ignored) lists the grant protocols the app speaks besides `assemblyai_v3` and `elevenlabs_realtime`: `soniox_rt`
-  is Soniox's real-time WebSocket. `fallback` (optional, only `"soniox"`; it implies `soniox_rt`) is sent after
+  is Soniox's real-time WebSocket, and since 2.0.0-ck `soniox_rt_header` the same stream with the key sent with the
+  connection (`Authorization: Bearer`), never in a message. From Soniox's cutoff (`2027-01-14T10:00:00Z`) only an app that lists
+  `soniox_rt_header` gets a Soniox grant; one that lists only `soniox_rt`, or asks with `fallback`, waits as older apps do. `fallback` (optional, only `"soniox"`; it implies `soniox_rt`) is sent after
   AssemblyAI refused the app's stream as busy (close 1008, "Too many concurrent sessions") and two quick retries
   with backoff were refused too. AssemblyAI starts only so many new live sessions a minute (Admin › Settings ›
   AssemblyAI › New live sessions per minute, 5 by default, its Free plan; one session per channel), counted for
@@ -1370,6 +1382,10 @@ Soniox itself ends each stream the key opens at what that budget leaves, plus 5 
   an empty frame ends the stream and the last reply has `"finished": true`. It is the stream Live Translate already
   speaks (the desktop's `translate/protocol.rs`, the phone's `translate/`), without `translation`. The app reports
   the stream's time with `POST /api/usage`, `provider: "soniox"`.
+  **Since 2.0.0-ck**, for an app that lists `soniox_rt_header`: `protocol: "soniox_rt_header"`, the temporary key in
+  the grant's own `api_key` (`"api_key": "temp:…"` beside `init_messages`), and the configuration without `api_key`.
+  The app opens the socket with `Authorization: Bearer <api_key>` and sends the configuration as the first frame. An
+  app that gets a `soniox_rt` grant from an older server moves its `api_key` from the configuration to that header.
 - `elevenlabs` → `protocol: "elevenlabs_realtime"`, one single-use token per grant baked into `ws_url`
   (keyterms included as repeated query params), `frame_ms: 50` (100 before 2026-11-18; the apps take 50 to 250), `init_messages: []`.
 - `azure_mai` → `transport: "azure_speech_sdk"`, grant fields `token`, `region`, `expires_in` (600), `refresh_after` (540), `phrases`.
@@ -3077,7 +3093,8 @@ that was never edited is returned unchanged.
 
 ### `PUT /api/sessions/{id}/speakers` — `sessions:write` (since v1.1)
 `{"names": {"Client": "Jane (Acme)", "Me": "Sam"}, "remember_for_client": true}` (1–20 names, ≤ 60 characters;
-an empty name removes the rename) → `200 {"speaker_names": {…}}` (the effective names). With
+an empty name removes the rename, `null` leaves that speaker as it is since 2.0.0-cq) → `200 {"speaker_names": {…}}` (the
+effective names). With
 `remember_for_client` the names also become the defaults for the session's client.
 
 ### `GET /api/transcripts/{id}/export` — `library:read` (since v1.1)
@@ -4368,8 +4385,13 @@ the usage ledger:
 - **Streaming** (`live_captions`, `dictation`): one row per `POST /api/usage` report, as above. Since 2.0.0-ax a
   practice's speech (`practice`) too, with its cost but no billed minutes: Practice's budget counts it, and so does
   the monthly limit's US dollars (never its minutes).
-- **Final transcripts** (`final_transcript`, `voice_note`): one row written by the server when a provider job
-  completes (failed jobs are free and write nothing). Audio duration = the provider's reported duration
+- **Final transcripts** (`final_transcript`, `voice_note`): one row written by the server for each run a provider
+  completes. A transcript takes the person's minutes once: a further run of it (the language forced, the heard
+  language's own engine, a Retry after such a run failed) has its own row with its cost and `billed_ms` 0, and the
+  plan's monthly minutes do not stop it. Improve makes a transcript of its own, with its minutes. A failed run is free and
+  writes nothing, unless the provider had answered a part of it (one side of a stereo recording on Azure
+  MAI-Transcribe-2, some pieces of a long one on Gemini): that part is written with its cost and no billed minutes,
+  so the monthly limit's US dollars count it and nobody's minutes do. Audio duration = the provider's reported duration
   (AssemblyAI `audio_duration`), otherwise the primary recording's `duration_ms`. Billed channels: AssemblyAI the
   reported `audio_channels` (else the recording's channels); ElevenLabs the recording's channels (each channel is
   billed at full duration); Azure MAI-Transcribe-2 two when per-channel files were sent, else one; Azure standard

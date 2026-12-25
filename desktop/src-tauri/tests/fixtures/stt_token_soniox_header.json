@@ -1,0 +1,30 @@
+{
+  "provider": "soniox",
+  "mode": "cloud",
+  "expires_at": "2026-10-24T09:01:00+00:00",
+  "keyterms": ["Acme Holdings"],
+  "grants": [
+    {
+      "channel": "me",
+      "transport": "websocket",
+      "protocol": "soniox_rt_header",
+      "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+      "redeem_by": "2026-10-24T09:01:00+00:00",
+      "max_session_seconds": null,
+      "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1, "frame_ms": 50},
+      "api_key": "temp:key-one",
+      "init_messages": [{"model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"], "context": {"terms": ["Acme Holdings"]}}]
+    },
+    {
+      "channel": "client",
+      "transport": "websocket",
+      "protocol": "soniox_rt_header",
+      "ws_url": "wss://stt-rt.soniox.com/transcribe-websocket",
+      "redeem_by": "2026-10-24T09:01:00+00:00",
+      "max_session_seconds": null,
+      "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1, "frame_ms": 50},
+      "api_key": "temp:key-two",
+      "init_messages": [{"model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"], "context": {"terms": ["Acme Holdings"]}}]
+    }
+  ]
+}
