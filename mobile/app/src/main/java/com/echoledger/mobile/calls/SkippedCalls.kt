@@ -29,11 +29,20 @@ object SkippedCalls {
 
     /**
      * Why a finished recording is skipped, or null to keep it. [answered] is false when the call never showed an
-     * answer; [keptMs] is what the recording holds from the answer on; [speechMs] the speech heard per side.
+     * answer; [keptMs] is what the recording holds from the answer on; [speechMs] the speech heard per side. [brokeOff]:
+     * its sound ended while the call went on, so how much there is says nothing about how long the call was.
      */
-    fun reason(fromCall: Boolean, answered: Boolean, keptMs: Long, shorterThanS: Int, speechMs: List<Long>): Reason? = when {
+    fun reason(
+        fromCall: Boolean,
+        answered: Boolean,
+        keptMs: Long,
+        shorterThanS: Int,
+        speechMs: List<Long>,
+        brokeOff: Boolean = false
+    ): Reason? = when {
         !fromCall -> null
         !answered -> Reason.NOT_ANSWERED
+        brokeOff -> null
         shorterThanS > 0 && keptMs < shorterThanS * 1000L -> Reason.TOO_SHORT
         speechMs.isNotEmpty() && speechMs.all { it < MIN_SPEECH_MS } -> Reason.NO_SPEECH
         else -> null

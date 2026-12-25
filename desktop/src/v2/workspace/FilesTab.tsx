@@ -1,5 +1,6 @@
 // A project's Files in the new look, as today's: Add files (the native picker), files dropped on the window while this
-// tab is open (PDF, Word, text, Markdown), what is uploading and being read, Paste instructions with a name, and Remove
+// tab is open (PDF, Word, Excel, text, Markdown, photos of papers; voice notes and other recordings go to the import
+// sheet with this project chosen, because they are written down, not read), what is uploading and being read, Paste instructions with a name, and Remove
 // with today's "Remove … from this project?" confirmation. Its words are the window's language (D-261); a file's name is
 // its own, and a format's (PDF, Word, Markdown) stays as it is.
 import { useEffect, useRef, useState } from "react";
@@ -7,8 +8,10 @@ import { api, errorMessage, listenForFileDrops, type ClientFile } from "../../li
 import { claimFileDrops } from "../../lib/dropTarget";
 import { confirmAction } from "../../lib/confirm";
 import { fileSize as formatSize } from "../../lib/format";
-import { CLIENT_FILE_TYPES, fileExtension } from "../../views/main/ClientWorkspace";
+import { isImportable } from "../../lib/importFiles";
+import { CLIENT_FILE_TYPES, PHOTO_TYPES, fileExtension } from "../../views/main/ClientWorkspace";
 import { Button, Card, EmptyState, Icons, List, ListRow, TextArea, TextField } from "../components";
+import { ImportSheetV2 } from "../library/ImportSheetV2";
 import { isolate, isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import type { WorkspaceUpdate } from "./WorkspaceV2";
 
@@ -16,7 +19,7 @@ const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 const kindOf = (name: string) => {
   const ext = fileExtension(name);
   // The formats' names are as they are in every language; a plain text file is the window's word (ٹیکسٹ).
-  return ext === "pdf" ? t("PDF") : ext === "docx" ? t("workspace_context.kind_word") : ext === "md" ? t("Markdown") : ext === "txt" ? t("workspace_context.kind_text")
+  return ext === "pdf" ? t("PDF") : ext === "docx" ? t("workspace_context.kind_word") : ext === "xlsx" ? t("Excel") : PHOTO_TYPES.includes(ext) ? t("workspace_context.kind_photo") : ext === "md" ? t("Markdown") : ext === "txt" ? t("workspace_context.kind_text")
     : ext ? ext.toUpperCase() : null;
 };
 
@@ -45,10 +48,13 @@ export function FilesTab({ projectId, files, onChanged, say }: {
   const [pasteText, setPasteText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sounds, setSounds] = useState<string[]>([]);
 
   const upload = async (paths: string[]) => {
     const wanted = paths.filter((p) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(p)));
-    if (wanted.length < paths.length) setError(t("Only PDF, Word (.docx), text and Markdown files can be added."));
+    const heard = paths.filter(isImportable);
+    if (heard.length > 0) setSounds(heard);
+    if (wanted.length + heard.length < paths.length) setError(t("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added."));
     for (const path of wanted) {
       setUploading((list) => [...list, path]);
       try {
@@ -111,7 +117,7 @@ export function FilesTab({ projectId, files, onChanged, say }: {
   return (
     <div className="el-workspace-tab">
       <Card className={`el-drop${over ? " el-drop--over" : ""}`} label={t("Add files")}>
-        <p className="el-secondary" data-testid="file-drop">{t("Drop PDF, Word, text or Markdown files here. EchoLedger reads them for the brief and for Ask.")}</p>
+        <p className="el-secondary" data-testid="file-drop">{t("Drop PDF, Word, Excel, text or Markdown files or photos here. EchoLedger reads them for the brief and for Ask.")}</p>
         <div className="el-page__actions">
           <Button variant="primary" icon={Icons.ShareIcon} onClick={() => void pick()}>{t("Add files")}</Button>
           <Button aria-expanded={pasting} onClick={() => setPasting(!pasting)}>{t("Paste instructions")}</Button>
@@ -129,6 +135,7 @@ export function FilesTab({ projectId, files, onChanged, say }: {
           </form>
         </Card>
       )}
+      {sounds.length > 0 && <ImportSheetV2 paths={sounds} project={projectId} notify={(text, wrong) => (wrong ? setError(text) : say(text))} onClose={() => setSounds([])} />}
       {error && <p className="el-field__error" role="alert" dir={lineDir(error)}>{error}</p>}
       <Card>
         {files.length === 0 && uploading.length === 0 ? (

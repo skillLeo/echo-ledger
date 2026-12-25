@@ -1,0 +1,16 @@
+[package]
+name = "madad-ear"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "The first ear of a call: what a speech engine sends goes in, what the call's record takes comes out. No network, no clock, no threads."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+madad-record = { path = "../madad-record" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

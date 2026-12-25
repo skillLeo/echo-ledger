@@ -7,8 +7,18 @@ import type { Agreed, CallEvent, CallState, CheckCard, HiddenCard, LineRecord, M
 import { createLineList, type LineList } from "./lineList";
 import { newWords } from "./newWords";
 
-/** The shortest time between two paints: five frames of a 60 Hz screen, 12 paints a second. */
-export const PAINT_MS = 83;
+/** At most so many paints in any second. */
+export const PAINTS = 12;
+/** So many go one directly behind the other, so a new word is there with the next frame. What is left of the second is shared
+ *  out evenly, and nothing stands still for long. */
+const AT_ONCE = 6;
+/** When the next paint may be, after these of the last second. */
+function nextPaint(paints: readonly number[]): number {
+  if (paints.length < AT_ONCE) return -Infinity;
+  const left = PAINTS - paints.length;
+  const last = paints[paints.length - 1];
+  return last + (paints[0] + 1000 - last) / (left + 1);
+}
 /** What is still missing after this long is asked for again. */
 export const ASK_AGAIN_MS = 2000;
 /** How long each moment is seen. */
@@ -41,6 +51,8 @@ export interface CallView {
   /** The last sentence that was taken away, and why. The one on the screen may be another by then. */
   sayGone?: Payloads["say.gone"];
   agreed?: Agreed;
+  /** The number of the last whole call taken. It says all there is: what was kept from before, such as earlier answers, is void. */
+  whole?: number;
 }
 
 /** One column with everybody, or two sides. A line of `both` stands in `them`. */
@@ -113,6 +125,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   let last = 0;
   let newest = 0;
   let skipped = 0;
+  /** One line has settled: before that no window sends a question (docs/MADAD_CONTRACT.md). */
+  let said = false;
   /** Set while a message or the next part of a snapshot is missing. */
   let missing: object | undefined;
   /** A snapshot under way: its number, the part that comes next, and the lines the call has. */
@@ -133,7 +147,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   const changed = new Set<string>();
   let viewChanged = false;
   let armed = false;
-  let painted = -Infinity;
+  /** When the page was painted in the last second. */
+  let paints: number[] = [];
 
   /** By line id, and "call". */
   const listeners = new Map<string, Set<() => void>>();
@@ -151,6 +166,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   function put(id: string, line: StoredLine) {
     lines.set(id, line);
     changed.add(id);
+    // A finished line stays "held" until it settles, or a little longer for a quiet check: its message says so then.
+    said ||= line.record.state !== "moving" && line.record.state !== "held";
   }
 
   /** The record replaces mine when its rev is higher. Says if the line is new here. */
@@ -230,7 +247,9 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       case "fact.unsure":
       case "fact.not_checked": {
         const { line } = message.data;
-        if (!take(line, momentsOf(message, lines.get(line.id)?.record))) return;
+        const isNew = take(line, momentsOf(message, lines.get(line.id)?.record));
+        said ||= message.type === "line.settled";
+        if (!isNew) return;
         sweep(line);
         return enter([line]);
       }
@@ -272,7 +291,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       last = seq;
       newest = at_ms;
       snapshot = { seq, next: 1, seen: new Set() };
-      around({ state, agreed, card: known(card), say });
+      around({ state, agreed, card: known(card), say, sayGone: undefined, whole: seq });
     }
     // Not the part that is missing, or one of another snapshot, whose first parts were lost.
     if (part !== snapshot?.next || seq !== snapshot.seq) {
@@ -313,8 +332,9 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     running.clear();
     callId = call;
     last = newest = skipped = 0;
+    said = false;
     missing = snapshot = undefined;
-    around({ state: undefined, card: undefined, say: undefined, sayGone: undefined, agreed: undefined });
+    around({ state: undefined, card: undefined, say: undefined, sayGone: undefined, agreed: undefined, whole: undefined });
   }
 
   /** Ends the moments that were seen long enough. One that was over before it could be painted is never seen: a window
@@ -343,7 +363,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     armed = false;
     fade(now);
     if (!changed.size && !viewChanged) return;
-    painted = now;
+    paints = [...paints.filter((at) => at > now - 1000), now];
     const told = [...changed];
     const tellCall = viewChanged;
     changed.clear();
@@ -358,9 +378,10 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     if (armed) return;
     armed = true;
     const wait = () => {
-      const left = painted + PAINT_MS - clock.now();
+      const next = nextPaint(paints);
+      const left = next - clock.now();
       if (left > FRAME_MS) clock.later(wait, left - FRAME_MS);
-      else clock.frame((now) => (now - painted < PAINT_MS ? wait() : paint(now)));
+      else clock.frame((now) => (now < next ? wait() : paint(now)));
     };
     wait();
   }
@@ -383,10 +404,14 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     },
     /** The number of the newest message taken. */
     last: () => last,
+    /** The call these lines are from. Nothing before its first message. */
+    callId: () => callId,
     /** What to ask for after the connection was lost: messages from this number on, or without a number a snapshot. */
     askFrom,
     /** Messages and lines that could not be read. */
     skipped: () => skipped,
+    /** Something was said in this call that settled. It changes only together with a line, or with the call. */
+    said: () => said,
 
     line: (id: string) => lines.get(id),
     lists: lists as Record<ListName, LineList>,

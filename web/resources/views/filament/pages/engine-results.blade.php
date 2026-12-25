@@ -1,4 +1,5 @@
 @php
+    $pct = fn (?float $v): string => $v === null ? '—' : number_format($v * 100, 1).'%';
     $statusLabels = ['pending' => 'Waiting', 'submitted' => 'Sent', 'processing' => 'Working', 'completed' => 'Done', 'failed' => 'Failed'];
 @endphp
 <div class="el-engines">
@@ -13,7 +14,7 @@
         .el-engines .el-text { white-space: pre-wrap; max-height: 28rem; overflow: auto; line-height: 1.6; unicode-bidi: plaintext; }
         /* The faces come with the page's transcript (filament.infolists.transcript-player). */
         .el-engines .el-text:lang(ar) { font-family: "Noto Naskh Arabic", system-ui, sans-serif; font-size: 1rem; line-height: 1.8; }
-        .el-engines .el-text:lang(ur) { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; line-height: 2.1; }
+        .el-engines .el-text:lang(ur) { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.1; }
         .el-engines .el-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
         .el-engines button { border: 1px solid rgba(15,23,42,.18); border-radius: .5rem; padding: .3rem .65rem; font-weight: 600; }
         .dark .el-engines button { border-color: rgba(255,255,255,.2); }
@@ -24,11 +25,10 @@
         <p class="el-muted">Read the same passage in each column. Pick the most accurate one as the first engine for its language; new recordings in that language then use it, with the model set on Settings.</p>
         <div class="el-cols">
             @foreach ($runs as $run)
-                <section class="el-col" aria-label="{{ $run['label'] }}">
+                <section class="el-col" aria-label="{{ implode(' · ', array_filter([$run['label'], $run['model']])) }}">
                     <div class="el-head">
                         <strong>{{ $run['label'] }}</strong>
-                        @if ($run['model'])<span class="el-muted">{{ $run['model'] }}</span>@endif
-                        <span class="el-muted">· {{ $run['language'] }} · {{ $statusLabels[$run['status']] ?? $run['status'] }}</span>
+                        <span class="el-muted">{{ implode(' · ', array_filter([$run['model'], $run['language'], $statusLabels[$run['status']] ?? $run['status']])) }}</span>
                     </div>
                     <div class="el-muted">
                         @if ($run['cost_usd'] !== null)
@@ -37,6 +37,23 @@
                             Cost: not known yet
                         @endif
                     </div>
+                    @if ($run['waits'])
+                        <div class="el-muted">Starts when the other version of this engine has finished.</div>
+                    @endif
+                    @if ($run['score'] !== null)
+                        <div>
+                            @if ($run['score']['wer'] !== null)
+                                Word error rate {{ $pct($run['score']['wer']) }} · character error rate {{ $pct($run['score']['cer']) }}
+                            @endif
+                            @if ($run['score']['roman_wer'] !== null)
+                                <div>Roman Urdu: word error rate {{ $pct($run['score']['roman_wer']) }} · character error rate {{ $pct($run['score']['roman_cer']) }}</div>
+                            @elseif ($run['score']['roman_pending'])
+                                <div class="el-muted">Roman Urdu being made…</div>
+                            @endif
+                        </div>
+                    @elseif ($run['scoring'])
+                        <div class="el-muted">Scoring…</div>
+                    @endif
                     @if ($run['script_warning'])
                         <div class="el-warn">Wrong script detected: mostly {{ $run['script_warning'] }}</div>
                     @endif

@@ -1,13 +1,14 @@
 {
  "version": 1,
- "about": "Names in a line. never_the_same: names that sound alike and are different people; every string of a row is one name in its spellings, two strings of a row are never the same person, also when only one of them is on the list. A word that stands in two strings is written the same for both. one_name: one name in spellings that the sounds alone would not join. ordinary_words: words that sound like a name, or are written like one (will, noon), and are none unless they have a capital inside a sentence. The code reads these three; the rest are the test lines. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: a list of its own (each name is its own id; several forms of one name stand in brackets): want = [words in the line, ids, same or near], written = the line on the screen. two_ears: a list of its own; doubts = the words of both readings. languages: as two_people, with the language as an engine writes it. ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became].",
+ "about": "Names in a line. never_the_same: names that sound alike and are different people; every string of a row is one name in its spellings, two strings of a row are never the same person, also when only one of them is on the list. A word that stands in two strings is written the same for both. one_name: one name in spellings that the sounds alone would not join. ordinary_words: words that sound like a name, or are written like one (will, noon), and are none unless they have a capital inside a sentence. The code reads these three; the rest are the test lines. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: a list of its own (each name is its own id; several forms of one name stand in brackets): want = [words in the line, ids, same or near], written = the line on the screen. two_ears: a list of its own; doubts = the words of both readings. languages: as two_people, with the language as an engine writes it. ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became]. common_names: first names and places in Arabic letters, for a 'not' that an engine wrote into the word beside it (موكراتشي is مو كراتشي, not Karachi); not_a_not: everyday words that only look like one; perhaps_a_not: the same, unless the rest is a name of the call's list and the word before is a name too (آمنة منورة, 'Amna, not Noura'); glued_to: short words that such a 'not' is written into as well (موألف, 'not a thousand'); a_not_behind: words that have it at their end (هذامو, 'this is not'); a_name_before_ma: names that are everyday words too (هنا is 'here'), names only with a ما at their end and a verb behind it; ends_like_a_not: words that only end like one (الدينمو, مهما); ends_in_m: verbs and nouns whose last letter is the م (كلمو, 'they called'); whole_words: words that look like a short word and a name and are neither (لدينا is 'we have', not 'to Dina'); names_and_words: names that everybody knows and that are everyday words too: two of them are never two people when the call has no list; as_heard: a city as everybody writes it, and behind it how engines write it as they hear it (دوبائی). urdu_names: names in Urdu letters, a word that only sounds like one is written so (تارک is طارق); urdu_words: everyday words that sound like one of them and are none (اجرا); rare_words: words that are taken for the name only when it is on the call's list (سفیہ).",
  "never_the_same": [
   ["Khalid Khaled Khaleed خالد", "Khalida Khaleda Khaleeda خالدة", "Khulood Khulud Kholoud خلود"],
   ["Hassan Hasan حسن", "Hussain Hussein Husain Hussien Hossein Hossain حسين", "Hasna حسناء"],
   ["Salem سالم", "Saleem Selim سليم", "Salim", "Salam سلام", "Sallam سلام"],
   ["Salma Selma سلمى", "Saleema سليمة", "Salima Salimah", "Salama سلامة"],
   ["Amna آمنة", "Ameena أمينة", "Amina"],
-  ["Amer Aamer Aamir عامر", "Ameer أمير", "Amir", "Ammar عمار", "Ammer", "Amar"],
+  ["Amer Aamer Aamir عامر", "Ameer أمير", "Amir", "Ammar عمار", "Ammer", "Amar", "Omar Umar Omer Umer عمر",
+   "Umair Omair Umayr عمير", "Amr عمرو", "Amira Ameera أميرة", "Amara عمارة"],
   ["Samer سامر", "Samir Sameer سمير", "Samar سمر", "Thamer ثامر", "Tamer تامر"],
   ["Shaher شاهر", "Shahir Shaheer شهير"],
   ["Hamid Hamed حامد", "Hameed حميد", "Hamad حمد", "Hammad حماد", "Humaid حميد"],
@@ -15,23 +16,26 @@
   ["Majid Majed ماجد", "Majeed مجيد", "Majd مجد"],
   ["Nasir Nasser Naser ناصر", "Naseer نصير", "Nasr نصر"],
   ["Adil Adel Aadil عادل", "Adeel عديل", "Adell Adelle"],
-  ["Adila Adela Adilah Adilla عادلة", "Adeela عديلة"],
+  ["Adila Adela Adilah Adilla عادلة Aadila", "Adeela عديلة", "Adla عدلة"],
   ["Shahida شاهدة", "Shaheeda شهيدة"],
   ["Wahid Wahed", "Waheed وحيد"],
-  ["Basem Bassem Basim باسم", "Baseem بسيم"],
+  ["Basem Bassem Basim باسم", "Baseem بسيم", "Bassam بسام", "Basma بسمة", "Basima Basema باسمة"],
   ["Hanan حنان", "Hannan حنان"],
   ["Shahid Shahed شاهد", "Shaheed شهيد", "Shahad Shahd شهد"],
   ["Qadir Qader قادر", "Qadeer قدير", "Ghadeer غدير"],
   ["Hafiz Hafez حافظ", "Hafeez حفيظ"],
-  ["Hakim Hakeem حكيم", "Hakem حاكم"],
+  ["Hakim Hakeem حكيم", "Hakem حاكم", "Hakam حكم", "Hakima Hakeema حكيمة", "Hikma Hikmah حكمة"],
   ["Zahir Zaher زاهر", "Zaheer ظهير", "Zuhair Zohair زهير"],
   ["Nazim Nazem ناظم", "Nazeem نظيم", "Nadeem Nadim نديم"],
   ["Nader Nadir نادر", "Nazir Nazeer Nadhir نذير"],
   ["Kazim Kazem Kadhim كاظم", "Qadim قديم"],
   ["Zaki Zaky زكي", "Dhaki ذكي"],
-  ["Said Saeed Saed سعيد", "Saud Saoud سعود", "Saad سعد"],
-  ["Kamal Kemal كمال", "Jamal Jemal Gamal جمال", "Jammal جمال", "Jamil Jameel جميل", "Jamel", "Kamil Kamel كامل"],
-  ["Alia Alya Alyaa Aliaa علياء", "Aliya Aliyah Aaliyah Aaliya عالية"],
+  ["Said Saeed Saed سعيد", "Saud Saoud سعود", "Saad سعد", "Asad Assad أسد", "Asaad Assaad أسعد", "Suad Souad سعاد",
+   "Saeeda Saida سعيدة", "Sada صدى"],
+  ["Kamal Kemal كمال Kamaal", "Jamal Jemal Gamal جمال", "Jammal جمال", "Jamil Jameel جميل", "Jamel",
+   "Kamil Kamel كامل", "Kumail Kumayl كميل"],
+  ["Alia Alya Alyaa Aliaa علياء", "Aliya Aliyah Aaliyah Aaliya عالية", "Ulla", "Ola", "Ali Aly علي", "Ally Allie",
+   "Alaa Ala علاء", "Eli Elie إيلي", "Ayla Aila آيلا"],
   ["Leila Layla Laila ليلى", "Leela Lila", "Lyla", "Lola", "Lula"],
   ["Adam آدم", "Adham", "Azam Azzam عزام"],
   ["Ehsan Ihsan Ehsaan إحسان", "Ahsan أحسن"],
@@ -39,7 +43,7 @@
   ["Haris Harith حارث", "Harris", "Hares حارس", "Hariz"],
   ["Hilal هلال", "Hillel"],
   ["Faez Fayez فائز", "Faiz فيض", "Fayyaz Fayaz فياض"],
-  ["Inas Enas إيناس", "Ines", "Anas أنس"],
+  ["Inas Enas إيناس", "Ines", "Anas أنس", "Anis Anees أنيس"],
   ["Raed Raid رائد", "Reid", "Riad Riyad Reyad رياض"],
   ["Noman Nouman Numan Nauman نعمان", "Naumann"],
   ["Mahra مهرة", "Mehra"],
@@ -56,7 +60,8 @@
   ["Hari", "Harry", "Hurry"],
   ["Sunny Sonny", "Soni"],
   ["Patel", "Patil"],
-  ["Oman عمان", "Amman عمان", "Oommen", "Aman أمان"],
+  ["Oman عمان", "Amman عمان", "Oommen", "Aman أمان", "Iman Eman Imaan إيمان Eiman", "Ayman Aymen أيمن",
+   "Yaman يمان", "Amin Ameen أمين"],
   ["Aaron Aron", "Arun"],
   ["Joan", "Juan", "Juwan"],
   ["Joanna Joana", "Juana"],
@@ -107,7 +112,7 @@
   ["Mary", "Maree Marie", "Maria", "Mariah"],
   ["Maurer", "Morar"],
   ["Micky Mickey", "Mikey", "Miki"],
-  ["Mira", "Myra"],
+  ["Mira Meera ميرا", "Myra", "Marwa Marwah مروة", "Marwan مروان"],
   ["Kira", "Kyra"],
   ["Tira", "Tyra"],
   ["Oran", "Oren"],
@@ -130,7 +135,6 @@
   ["Trey", "Tri"],
   ["Uma", "Oma"],
   ["Una", "Ona"],
-  ["Ulla", "Ola"],
   ["Vong", "Wong"],
   ["Viman", "Wyman"],
   ["Wiley", "Willy Willie Willi"],
@@ -139,7 +143,7 @@
   ["Gareth", "Garrett Garret Garett", "Jarrett Jarret"],
   ["Bart", "Barth"],
   ["Conda", "Kunda", "Konda"],
-  ["Careem كريم", "Karim Kareem كريم"],
+  ["Careem كريم", "Karim Kareem كريم Kerim", "Karam كرم", "Akram أكرم", "Ikram Ikraam إكرام Ekram"],
   ["Doha دوحة", "Duha ضحى"],
   ["Bahari", "Bahri"],
   ["Kasey Casey Kacey Kaci", "Kasi"],
@@ -156,15 +160,13 @@
   ["Noack", "Nowak"],
   ["Opal", "Uppal"],
   ["Tung", "Thung"],
-  ["Marwa Marwah مروة", "Marwan مروان"],
   ["Salwa Salwah سلوى", "Salwan سلوان"],
-  ["Safwa Safwah صفوة", "Safwan صفوان"],
+  ["Safwa Safwah صفوة", "Safwan صفوان", "Safa Safaa صفاء صفا", "Safi صافي", "Saifi سيفي", "Safiyy صفي"],
   ["Zola", "Zula"],
-  ["Ali", "Ally Allie"],
-  ["Hana Hanaa", "Hannah Hanna"],
+  ["Hana Hanaa هناء", "Hannah Hanna", "Hina Heena"],
   ["Jana", "Janna Jannah"],
-  ["Mina", "Minna"],
-  ["Sama", "Samah"],
+  ["Mina Meena مينا", "Minna", "Munira Muneera منيرة", "Manara منارة", "Mona Muna منى"],
+  ["Sama Samaa سما سماء", "Samah سماح", "Samia Samiya سامية", "Sumaya Sumayya Somaya سمية", "Sima Seema سيما"],
   ["Saba", "Sabah"],
   ["Carol", "Carroll"],
   ["Giles", "Gilles"],
@@ -183,20 +185,53 @@
   ["Budi", "Buddy"],
   ["Peri", "Perry"],
   ["Tomi", "Tommy Tommie"],
-  ["Levi", "Levy"]
+  ["Levi", "Levy"],
+  ["Rana رنا رانا", "Rina Reena رينا", "Rayana Rayyana ريانة"],
+  ["Muaz Moaz Muadh معاذ", "Moiz Muizz Moeez Muiz معز"],
+  ["Nada ندى", "Nida Nidaa نداء", "Naeda نائدة"],
+  ["Sara Sarah سارة سارا", "Saira سائرة", "Samira Sameera سميرة", "Samara سمارة"],
+  ["Hala هالة", "Hela Heila هيلة", "Halla حلا"],
+  ["Dana Daana دانة دانا", "Dina Deena دينا", "Dania Daniya دانية دانيا", "Diana ديانا", "Dunya Donia دنيا"],
+  ["Lina Leena لينا لينة", "Lana لانا", "Layana ليانة"],
+  ["Lama لمى", "Lima ليما", "Alma", "Ilma علما"],
+  ["Amal Amel أمل", "Amaal آمال"],
+  ["Jaber جابر", "Jabbar جبار", "Jabr جبر", "Jubair Jubayr جبير"],
+  ["Nabila Nabeela نبيلة", "Nubla نبلة"],
+  ["Salman Salmaan سلمان", "Sulaiman Suleiman Sulayman Soliman سليمان Suliman Suleman"],
+  ["Aslam أسلم", "Islam Eslam إسلام"],
+  ["Zaid Zayd زيد", "Ziad Ziyad زياد", "Zayed زايد"],
+  ["Fahd Fahad فهد", "Fahid Fuhaid فهيد"],
+  ["Fahim Faheem فهيم", "Fahham فهام"],
+  ["Hadia Hadiya هادية", "Hedaya هداية Hidayah", "Hadiyya هدية"],
+  ["Asif آصف", "Yusuf Yousuf Youssef Yousef يوسف"],
+  ["Nour Noor Nur نور", "Nawar نوار", "Noura Nora Nura نورة نورا", "Naira Nayera نائرة"],
+  ["Maram مرام", "Mariam Maryam Miriam مريم"],
+  ["Reem Rim ريم", "Rayyam ريام", "Ram رام", "Rama راما", "Rima Reema ريما"],
+  ["Qasim Qasem Kassem قاسم", "Qassam قسام", "Qaseem قسيم"],
+  ["Kubra كبرى", "Kabira كبيرة"],
+  ["Usama Osama أسامة", "Asma Asmaa أسماء"],
+  ["Yasir Yaser ياسر", "Yasar يسار", "Yaseer يسير", "Yusra يسرى", "Yasira ياسرة"],
+  ["Arif Aref عارف", "Areef عريف"],
+  ["Latif Lateef لطيف", "Lutf لطف"],
+  ["Sharif Shareef شريف Sherif", "Sharaf شرف"],
+  ["Saleh Salih صالح", "Salah صلاح", "Sahla سهلة", "Saliha Saleha صالحة"],
+  ["Jawad Jawwad جواد", "Joud Jood جود"],
+  ["Zahra Zahraa زهراء زهرة", "Zahira زاهرة ظهيرة", "Zuhra Zohra زهرة", "Zara زارا"],
+  ["Hamda حمدة", "Hamida Hameeda حميدة"]
  ],
  "one_name": [
   "Muhammad Mohammed Mohamed Mohammad Mohamad Muhammed محمد",
+  "Abdulrahman Abdurrahman Abdelrahman عبدالرحمن عبدالرحمان",
+  "دبئی دبی",
+  "ڈیوڈ ڈیویڈ",
   "Usman Osman Othman Uthman عثمان",
   "Fatima Fatma Fatema Fatimah فاطمة",
-  "Sulaiman Suleiman Suliman Suleman Soliman سليمان",
   "Ibrahim Ebrahim Ibraheem إبراهيم",
   "Zeeshan Zishan Zeshan ذيشان",
   "Qureshi Quraishi Qureishi قريشي",
   "Bilal Belal بلال",
   "Etihad Ittihad الاتحاد",
   "Jeddah Jiddah Jedda جدة",
-  "Iman Eman Eiman إيمان",
   "Ijaz Ejaz إعجاز",
   "Iqbal Ekbal إقبال",
   "Ilham Elham",
@@ -206,7 +241,6 @@
   "Israa Esraa إسراء",
   "Isa Issa Essa Eisa عيسى",
   "Hiba Heba هبة",
-  "Hidayah Hedaya هداية",
   "Hilmi Helmi Helmy حلمي",
   "Hind Hend هند",
   "Hisham Hesham Hicham هشام",
@@ -217,11 +251,8 @@
   "Rida Reda Redha Ridha رضا",
   "Ridwan Ridhwan Redwan رضوان",
   "Siham Seham سهام",
-  "Sharif Sherif Shareef شريف",
   "Shireen Shereen Shirin شيرين",
   "Ismail Esmail Ismael إسماعيل",
-  "Islam Eslam إسلام",
-  "Ikram Ekram إكرام",
   "Ihab Ehab إيهاب",
   "Idris Edris Idrees إدريس",
   "Feroz Firoz Feroze فيروز",
@@ -236,62 +267,224 @@
   "Kawthar Kausar كوثر",
   "Saqib Thaqib ثاقب",
   "Thabit Sabit ثابت",
-  "Reem Rim ريم",
-  "Noor Nour Nur نور",
   "Nouf Noof نوف",
   "Nooh Nuh",
   "Muath Moath",
-  "Muaz Moaz Muadh معاذ",
   "Fouad Fuad فؤاد",
-  "Souad Suad سعاد",
   "Abdulhamid Abdulhameed عبدالحميد",
   "Abdulmajid Abdulmajeed عبدالمجيد",
   "Abdulrashid Abdulrasheed عبدالرشيد"
  ],
  "ordinary_words": [
   "about", "access", "ace", "alike", "ally", "always", "amber", "an", "analyse", "angel", "angels", "any", "apple",
-  "april", "archer", "areas", "art", "auto", "autumn", "back", "backer", "bags", "baker", "banker", "banks", "bar", "bare",
-  "baron", "bars", "basil", "bay", "bear", "being", "bell", "below", "berry", "best", "bill", "bird", "bishop", "bite",
-  "black", "blank", "bliss", "body", "bolt", "bond", "book", "boot", "box", "boys", "brandy", "bridge", "broke", "brook",
-  "brooks", "brown", "buck", "buddy", "bush", "but", "butler", "buyer", "caller", "calm", "candy", "canvas", "car", "care",
-  "carol", "carpenter", "carry", "cart", "carter", "case", "cash", "ceiling", "cent", "champion", "chance", "channel",
-  "charity", "chase", "check", "cherry", "church", "clay", "cliff", "close", "cloud", "colon", "constant", "cook",
-  "cooper", "copper", "coral", "cotton", "court", "cove", "cross", "crow", "crystal", "cyan", "daisy", "dale", "darling",
-  "data", "dawn", "day", "deacon", "dean", "dear", "deny", "destiny", "diamond", "direct", "don", "done", "dove", "down",
-  "drake", "drew", "drive", "driver", "duke", "eagle", "earl", "early", "edge", "edit", "else", "emerald", "emit", "en",
-  "eve", "excel", "express", "fail", "faith", "falcon", "farmer", "fast", "feel", "fern", "field", "fields", "fill",
-  "finch", "fires", "fisher", "flint", "flow", "for", "ford", "forest", "four", "fox", "frank", "free", "frost", "fun",
-  "fuzzy", "gale", "games", "gap", "gardener", "garnet", "gene", "general", "gentle", "ginger", "glen", "global", "gold",
-  "grace", "grant", "graph", "gray", "green", "grey", "growth", "guy", "hain", "hale", "hall", "hand", "hardy", "harmony",
-  "hart", "has", "haven", "hawk", "hazel", "heater", "heath", "heaven", "hence", "her", "hero", "hidden", "hill", "holes",
-  "holly", "home", "honey", "honor", "honour", "hook", "hope", "hour", "house", "hunter", "in", "inner", "iris", "iron",
-  "ivy", "jack", "jade", "jet", "journey", "joy", "judge", "july", "june", "just", "justice", "keen", "keep", "key",
-  "kilo", "kind", "king", "knight", "lack", "lake", "lamb", "lance", "lane", "late", "law", "lean", "less", "letter",
-  "lily", "line", "linear", "link", "little", "lock", "long", "look", "loop", "love", "lovely", "lucky", "major", "make",
-  "man", "manual", "many", "march", "mark", "marks", "marsh", "mason", "max", "may", "melody", "mercer", "merchant",
-  "mercy", "merge", "merry", "meta", "meter", "miles", "miller", "min", "misty", "mock", "mode", "money", "moody", "moon",
+  "april", "archer", "areas", "art", "auto", "autumn", "back", "backer", "bags", "baker", "banker", "banks", "bar",
+  "bare", "baron", "bars", "basil", "bay", "bear", "being", "bell", "below", "berry", "best", "bill", "bird",
+  "bishop", "bite", "black", "blank", "bliss", "body", "bolt", "bond", "book", "boot", "box", "boys", "brandy",
+  "bridge", "broke", "brook", "brooks", "brown", "buck", "buddy", "bush", "but", "butler", "buyer", "caller", "calm",
+  "candy", "canvas", "car", "care", "carol", "carpenter", "carry", "cart", "carter", "case", "cash", "ceiling",
+  "cent", "champion", "chance", "channel", "charity", "chase", "check", "cherry", "church", "clay", "cliff", "close",
+  "cloud", "colon", "constant", "cook", "cooper", "copper", "coral", "cotton", "court", "cove", "cross", "crow",
+  "crystal", "cyan", "daisy", "dale", "darling", "data", "dawn", "day", "deacon", "dean", "dear", "deny", "destiny",
+  "diamond", "direct", "don", "done", "dove", "down", "drake", "drew", "drive", "driver", "duke", "eagle", "earl",
+  "early", "edge", "edit", "else", "emerald", "emit", "en", "eve", "excel", "express", "fail", "faith", "falcon",
+  "farmer", "fast", "feel", "fern", "field", "fields", "fill", "finch", "fires", "fisher", "flint", "flow", "for",
+  "ford", "forest", "four", "fox", "frank", "free", "frost", "fun", "fuzzy", "gale", "games", "gap", "gardener",
+  "garnet", "gene", "general", "gentle", "ginger", "glen", "global", "gold", "grace", "grant", "graph", "gray",
+  "green", "grey", "growth", "guy", "hain", "hale", "hall", "hand", "hardy", "harmony", "hart", "has", "haven",
+  "hawk", "hazel", "heater", "heath", "heaven", "hence", "her", "hero", "hidden", "hill", "holes", "holly", "home",
+  "honey", "honor", "honour", "hook", "hope", "hour", "house", "hunter", "in", "inner", "iris", "iron", "ivy", "jack",
+  "jade", "jet", "journey", "joy", "judge", "july", "june", "just", "justice", "keen", "keep", "key", "kilo", "kind",
+  "king", "knight", "lack", "lake", "lamb", "lance", "lane", "late", "law", "lean", "less", "letter", "lily", "line",
+  "linear", "link", "little", "lock", "long", "look", "loop", "love", "lovely", "lucky", "major", "make", "man",
+  "manual", "many", "march", "mark", "marks", "marsh", "mason", "max", "may", "melody", "mercer", "merchant", "mercy",
+  "merge", "merry", "meta", "meter", "miles", "miller", "min", "misty", "mock", "mode", "money", "moody", "moon",
   "more", "moss", "mother", "mouse", "next", "nick", "nine", "noble", "node", "non", "noon", "nor", "notion", "oak",
   "offer", "office", "okay", "olive", "on", "opal", "open", "orange", "ours", "out", "outlook", "own", "pack", "page",
-  "pages", "painter", "park", "parker", "parks", "part", "pat", "patience", "paying", "peach", "pearl", "pen", "penny",
-  "pepper", "pick", "pierce", "plumber", "polish", "pope", "port", "porter", "potter", "power", "powers", "price", "prime",
-  "prince", "princess", "queen", "quirk", "radii", "rain", "raven", "ray", "react", "reed", "relay", "rely", "rice",
-  "rich", "rivers", "rob", "robin", "rock", "rocky", "roof", "root", "rose", "rosemary", "rows", "royal", "ruby", "rusty",
-  "sad", "sage", "said", "sailor", "sale", "same", "sandy", "savage", "sawyer", "saying", "seed", "seek", "seem", "seen",
-  "sender", "sent", "sharp", "shell", "shepherd", "sherry", "show", "shown", "sick", "signal", "silk", "silver", "sink",
-  "sketch", "skip", "sky", "slack", "slide", "small", "smart", "smith", "snow", "sole", "son", "soon", "sooner", "sorry",
-  "space", "spring", "square", "star", "stars", "steel", "sterling", "stone", "storm", "stormy", "story", "strawman",
-  "street", "stripe", "strong", "stuck", "sue", "sugar", "summer", "sun", "sunny", "sunshine", "surface", "swan", "sweet",
-  "swift", "tailor", "tall", "tanner", "target", "teams", "temple", "ten", "thank", "thing", "tick", "tink", "tone",
-  "took", "town", "tray", "tree", "trinity", "try", "tune", "turner", "valid", "vector", "victor", "violet", "visa",
-  "wade", "waiting", "walker", "wallet", "ward", "waters", "ways", "weaver", "web", "weeks", "wheat", "white", "why",
-  "will", "willow", "wind", "windows", "winner", "winter", "wise", "wolf", "won", "wood", "woods", "word", "worthy",
-  "wren", "young", "zoom", "أربعة", "أعطيك", "الأربعاء", "الأولى", "الشحن", "الشهر", "الطلب", "الظهر", "الفاظ", "المشروع",
-  "انوائس", "ایسا", "ایڈریس", "بغیر", "بھر", "ثلاث", "ثلاثين", "ثلث", "ثمانية", "جاری", "جاننے", "جانی", "جانے", "جہاں",
-  "حساب", "دوں", "روزانہ", "رہیں", "سائیڈ", "سال", "سبعين", "شهر", "شهور", "شکایت", "طلب", "عمل", "فائل", "فاصلة", "فرد",
-  "فیصلہ", "فیصلے", "قاعدہ", "قسم", "قطار", "لائٹ", "مارک", "متن", "مثلاً", "مدت", "مسئلہ", "مشورے", "موجود", "موجودہ",
-  "ميتين", "میرا", "نظر", "نہیں", "واحد", "ورڈ", "يصير", "ٹرک", "ٹیم", "چاہئیں", "چاہیں", "چھوڑ", "کالیں", "کاٹ", "کرم",
-  "کرنا", "کرنی", "کرنے", "کروں", "کریں", "ہمارا", "ہماری", "ہمارے", "ہمیں"
+  "pages", "painter", "park", "parker", "parks", "part", "pat", "patience", "paying", "peach", "pearl", "pen",
+  "penny", "pepper", "pick", "pierce", "plumber", "polish", "pope", "port", "porter", "potter", "power", "powers",
+  "price", "prime", "prince", "princess", "queen", "quirk", "radii", "rain", "raven", "ray", "react", "reed", "relay",
+  "rely", "rice", "rich", "rivers", "rob", "robin", "rock", "rocky", "roof", "root", "rose", "rosemary", "rows",
+  "royal", "ruby", "rusty", "sad", "sage", "said", "sailor", "sale", "same", "sandy", "savage", "sawyer", "saying",
+  "seed", "seek", "seem", "seen", "sender", "sent", "sharp", "shell", "shepherd", "sherry", "show", "shown", "sick",
+  "signal", "silk", "silver", "sink", "sketch", "skip", "sky", "slack", "slide", "small", "smart", "smith", "snow",
+  "sole", "son", "soon", "sooner", "sorry", "space", "spring", "square", "star", "stars", "steel", "sterling",
+  "stone", "storm", "stormy", "story", "strawman", "street", "stripe", "strong", "stuck", "sue", "sugar", "summer",
+  "sun", "sunny", "sunshine", "surface", "swan", "sweet", "swift", "tailor", "tall", "tanner", "target", "teams",
+  "temple", "ten", "thank", "thing", "tick", "tink", "tone", "took", "town", "tray", "tree", "trinity", "try", "tune",
+  "turner", "valid", "vector", "victor", "violet", "visa", "wade", "waiting", "walker", "wallet", "ward", "waters",
+  "ways", "weaver", "web", "weeks", "wheat", "white", "why", "will", "willow", "wind", "windows", "winner", "winter",
+  "wise", "wolf", "won", "wood", "woods", "word", "worthy", "wren", "young", "zoom", "أربعة", "أعطيك", "الأربعاء",
+  "الأولى", "الشحن", "الشهر", "الطلب", "الظهر", "الفاظ", "المشروع", "انوائس", "ایسا", "ایڈریس", "بغیر", "بھر", "ثلاث",
+  "ثلاثين", "ثلث", "ثمانية", "جاری", "جاننے", "جانی", "جانے", "جہاں", "حساب", "حنا", "دوں", "روزانہ", "رہیں", "سائیڈ",
+  "سال", "سبعين", "شهر", "شهور", "شکایت", "طلب", "عمل", "فائل", "فاصلة", "فرد", "فیصلہ", "فیصلے", "قاعدہ", "قسم",
+  "قطار", "لائٹ", "مارک", "متن", "مثلاً", "مدت", "مسئلہ", "مشورے", "موجود", "موجودہ", "ميتين", "میرا", "نظر", "نہیں",
+  "هلا", "هنا", "واحد", "ورڈ", "يصير", "ٹرک", "ٹیم", "چاہئیں", "چاہیں", "چھوڑ", "کالیں", "کاٹ", "کرم", "کرنا", "کرنی",
+  "کرنے", "کروں", "کریں", "ہمارا", "ہماری", "ہمارے", "ہمیں"
  ],
+ "common_names": [
+  "محمد", "أحمد", "علي", "عمر", "خالد", "سالم", "سعيد", "راشد", "حمد", "حمدان", "محمود", "مصطفى", "إبراهيم", "إسماعيل",
+  "يوسف", "يونس", "عبدالله", "عبدالرحمن", "عبدالرحمان", "عبدالعزيز", "عبدالكريم", "عبدالرحيم", "عبدالقادر", "سلطان",
+  "سيف", "زايد", "منصور", "ماجد", "طارق", "وليد", "فيصل", "فهد", "بدر", "ناصر", "جاسم", "عيسى", "موسى", "داود",
+  "داوود", "سليمان", "سلمان", "حسن", "حسين", "جمال", "كمال", "كريم", "رامي", "سامي", "هاني", "زياد", "باسم", "بسام",
+  "عادل", "عماد", "أيمن", "أسامة", "أنس", "حمزة", "بلال", "زيد", "صالح", "صلاح", "طلال", "نواف", "مشعل", "تركي",
+  "بندر", "سعود", "نايف", "غانم", "خليفة", "مبارك", "هزاع", "ذياب", "مروان", "ياسر", "ياسين", "أمين", "رشيد", "رضا",
+  "نبيل", "وائل", "هيثم", "هشام", "حاتم", "فادي", "شادي", "مازن", "غسان", "جابر", "فارس", "قاسم", "لؤي", "معاذ",
+  "مهند", "نادر", "نضال", "أكرم", "أشرف", "حسام", "عصام", "وسام", "بشار", "بشير", "منير", "سمير", "أمير", "تامر",
+  "عامر", "عمار", "فاطمة", "عائشة", "مريم", "آمنة", "أمينة", "نورة", "نورا", "ليلى", "ليلا", "سارة", "سارا", "هند",
+  "منى", "هدى", "سلمى", "سمية", "خديجة", "زينب", "رقية", "حصة", "شيخة", "موزة", "عفراء", "لطيفة", "ميثاء", "شمسة",
+  "شمة", "علياء", "عاليا", "مها", "ريم", "رنا", "رانيا", "دانة", "دينا", "ديما", "لينا", "لمى", "لبنى", "نادية",
+  "ناديا", "نجلاء", "نوال", "هالة", "هبة", "وفاء", "ياسمين", "يسرى", "سمر", "سحر", "سعاد", "سميرة", "صفية", "رحاب",
+  "رؤى", "روان", "شهد", "جواهر", "جميلة", "أسماء", "أميرة", "إيمان", "بشرى", "حنان", "حليمة", "خلود", "دلال", "عمران",
+  "كامران", "عدنان", "عرفان", "رضوان", "فرحان", "ريحان", "نعمان", "عثمان", "ذيشان", "شاهد", "زاهد", "ساجد", "واجد",
+  "نديم", "نعيم", "وسيم", "سليم", "كاشف", "آصف", "عاطف", "توصيف", "رؤوف", "فاروق", "طاهر", "ظفر", "مظفر", "شهباز",
+  "نواز", "إعجاز", "فراز", "شيراز", "بابر", "صابر", "ثاقب", "عاقب", "ارسلان", "دانش", "حماد", "جواد", "فواد", "مراد",
+  "شهزاد", "صائمة", "سائرة", "سدرة", "رابعة", "راجيش", "راجو", "سانجاي", "فيجاي", "أميت", "سوريش", "راهول", "روهيت",
+  "أنيل", "سونيل", "برديب", "ديباك", "سينغ", "شارما", "باتيل", "كومار", "بريا", "بوجا", "أنيتا", "سونيتا", "مايكل",
+  "ديفيد", "جون", "جورج", "جيمس", "روبرت", "ويليام", "وليام", "ريتشارد", "توماس", "مارك", "بول", "ستيف", "ستيفن",
+  "بيتر", "أندرو", "دانييل", "دانيال", "كريس", "كيفن", "براين", "جيسون", "آدم", "أليكس", "جاك", "هاري", "أوليفر",
+  "لوكاس", "ماثيو", "أنتوني", "إيما", "آنا", "ماريا", "جوليا", "لورا", "ليزا", "صوفيا", "أوليفيا", "جيسيكا", "ميشيل",
+  "نيكول", "ناتالي", "أولغا", "إيفان", "سيرجي", "أليس", "محسن", "مسعود", "مهدي", "معمر", "مسعد", "مرنا", "لانا", "جود",
+  "دبي", "الشارقة", "أبوظبي", "عجمان", "الفجيرة", "العين", "الرياض", "جدة", "مكة", "المدينة", "الدمام", "الخبر",
+  "الطائف", "تبوك", "أبها", "الدوحة", "الكويت", "المنامة", "البحرين", "مسقط", "صلالة", "عمان", "قطر", "السعودية",
+  "الإمارات", "كراتشي", "كراچي", "لاهور", "لهور", "بيشاور", "ملتان", "حيدرآباد", "كويتا", "باكستان", "الهند", "مومباي",
+  "بومباي", "دلهي", "بنغالور", "تشيناي", "القاهرة", "الإسكندرية", "مصر", "الأردن", "بيروت", "لبنان", "دمشق", "سوريا",
+  "بغداد", "العراق", "البصرة", "تركيا", "اسطنبول", "إسطنبول", "أنقرة", "لندن", "باريس", "نيويورك", "أمريكا", "الصين",
+  "شنغهاي", "بكين", "سنغافورة", "ماليزيا", "المغرب", "تونس", "الجزائر", "السودان", "الخرطوم", "اليمن", "صنعاء", "عدن",
+  "إيران", "طهران", "بريطانيا", "ألمانيا", "فرنسا", "إيطاليا", "إسبانيا", "روسيا", "موسكو", "كندا", "أستراليا",
+  "اليابان", "كوريا", "جميرا", "ديرة", "البرشاء", "القوز", "الكرامة", "السطوة", "النهدة", "القصيص", "الورقاء",
+  "الخوانيج", "مردف", "المارينا",
+  "عبير", "رشا", "ريما", "ريماس", "لجين", "جنى", "تالا", "لارا", "يارا", "سيرين", "نسرين", "شيرين", "نرمين", "ندى",
+  "سهى", "ميرا", "نهى", "غادة", "غدير", "فرح", "فاتن", "أحلام", "أريج", "أروى", "أسيل", "إسراء", "أماني", "ابتسام",
+  "انتصار", "بدرية", "بسمة", "بشاير", "تغريد", "تهاني", "ثريا", "ديمة", "رزان", "رغد", "رفيف", "رنيم", "رهف", "ريهام",
+  "زهرة", "زهراء", "سلوى", "سناء", "سوسن", "شذى", "شروق", "شيماء", "صابرين", "ضحى", "عزة", "عفاف", "علا", "عهود",
+  "غزل", "غيداء", "فايزة", "فوزية", "كوثر", "لمياء", "لميس", "ماجدة", "مديحة", "مروة", "منال", "منيرة", "ميسون",
+  "نجاة", "نجود", "نادين", "ندين", "نوف", "هاجر", "هديل", "هيفاء", "وجدان", "وداد", "يمنى", "موضي", "العنود",
+  "الجازي", "غلا", "وضحى", "مشاعل", "رحمة", "حور", "جنة", "زليخة", "عبدالمجيد", "عبداللطيف", "عبدالحميد", "عبدالسلام",
+  "عبدالمحسن", "عبدالوهاب", "عبدالناصر", "عبدالحكيم", "عبدالغني", "عبدالباسط", "عبدالواحد", "عبدالصمد", "عبدالستار",
+  "عبدالجبار", "عبدالرزاق", "عبدالملك", "عبدالإله", "عبدالهادي", "خليل", "جلال", "جميل", "حازم", "حامد", "حبيب",
+  "حميد", "حيدر", "خميس", "راكان", "رائد", "رجب", "زكريا", "زكي", "سراج", "سعد", "سهيل", "شريف", "شكري", "صقر",
+  "طلعت", "عارف", "عاصم", "عبيد", "عدي", "عزت", "عزيز", "عوض", "غازي", "غيث", "فتحي", "فرج", "فوزي", "قيس", "كرم",
+  "لطفي", "ليث", "مؤيد", "مالك", "ماهر", "متعب", "مجدي", "مدحت", "مشاري", "مصعب", "مطلق", "معتز", "معن", "منذر",
+  "مؤمن", "ناجي", "نزار", "هادي", "هلال", "وجدي", "وحيد", "وديع", "يحيى", "يزن", "يزيد", "صهيب", "عقيل", "عمرو",
+  "فراس", "قصي", "إياد", "أوس", "أديب", "أنور", "أدهم", "توفيق", "ثامر", "جعفر", "حافظ", "حسان", "حكيم", "حمدي",
+  "خلف", "خلفان", "ربيع", "رمزي", "رمضان", "زاهر", "زين", "سالمة", "ساري", "شاكر", "شمس", "صادق", "صفوان", "ضاحي",
+  "عابد", "عبود", "عيد", "فهيم", "قيصر", "لقمان", "مطر", "معاوية", "معتصم", "ممدوح", "مكتوم", "نجيب", "نصر", "نهيان",
+  "نوح", "هارون", "همام", "وضاح", "وهيب", "يعقوب", "جمعة", "حارب", "شخبوط", "محفوظ", "عتيق", "حنيف", "حفيظ", "حسيب",
+  "شكيل", "شبير", "صغير", "ظهير", "فضل", "كليم", "لياقت", "مبشر", "مقصود", "منظور", "نصير", "وقار", "وقاص", "ياور",
+  "زبير", "زينت", "شازيا", "شبانة", "نائلة", "نازية", "نسيم", "رخسانة", "رضية", "روبينة", "صدف", "طاهرة", "فرزانة",
+  "كرن", "كلثوم", "مصباح", "مهوش", "نغمة", "اقرأ", "انعم"
+ ],
+ "urdu_names": [
+  "آصف", "آصفہ", "آفاق", "آفریدی", "آمنہ", "ابراہیم", "ابوبکر", "ابوظہبی", "اجمل", "احمد", "اخلاق", "ارسلان", "ارم",
+  "اریبہ", "ازہر", "اسامہ", "استنبول", "اسحاق", "اسد", "اسرائیل", "اسلام", "اسلم", "اسماعیل", "اشفاق", "اصغر", "اطہر",
+  "اظہر", "اعجاز", "اعظم", "اعوان", "افضل", "اقبال", "اقرا", "اقراء", "العین", "الیاس", "الینا", "امام", "امان",
+  "امیر", "امیمہ", "امین", "امینہ", "انصاری", "انعام", "انعم", "انور", "انیس", "اویس", "اکبر", "اکرم", "اکمل", "ایاز",
+  "ایان", "ایوب", "باقر", "بحرین", "بخاری", "بدر", "بشریٰ", "بشری", "بشیر", "بلال", "بٹ", "توصیف", "توفیق", "تہمینہ",
+  "ثاقب", "ثروت", "ثقلین", "ثمر", "ثمرہ", "ثمرین", "ثمینہ", "ثنا", "ثناء", "ثوبیہ", "جاسم", "جاوید", "جبرائیل", "جدہ",
+  "جعفر", "جعفری", "جلال", "جمال", "جمیل", "جنید", "جواد", "جوہر", "جویریہ", "جہانگیر", "حاتم", "حادی", "حارث",
+  "حافظ", "حامد", "حبیب", "حبیبہ", "حذیفہ", "حرا", "حسام", "حسن", "حسنین", "حسیب", "حسین", "حفصہ", "حفیظ", "حماد",
+  "حمزہ", "حمید", "حنا", "حنظلہ", "حنیف", "حیدرآباد", "خالد", "خالدہ", "خان", "خدیجہ", "خرم", "خلیل", "خٹک", "داؤد",
+  "دبئی", "درانی", "دمام", "دوحہ", "دہلی", "ذاکر", "ذوالفقار", "ذوالقرنین", "ذکا", "ذکیہ", "ذیشان", "رئیس", "رابعہ",
+  "راجپوت", "راحیل", "راشد", "راشدہ", "راضیہ", "راولپنڈی", "رحمان", "رحیم", "ردا", "رزاق", "رشید", "رضا", "رضوان",
+  "رضوی", "رضیہ", "رفیق", "رقیہ", "ریاض", "ریحان", "زارا", "زارہ", "زاہد", "زاہدہ", "زاہر", "زبیر", "زوبیہ", "زویا",
+  "زکیہ", "زہرا", "زہرہ", "زہیر", "زیدی", "زینب", "ساجد", "ساجدہ", "سارہ", "سحر", "سدرہ", "سروت", "سرور", "سعد", "سعدیہ",
+  "سعود", "سعید", "سلطان", "سلمان", "سلمیٰ", "سلمی", "سلیم", "سمر", "سمرا", "سمرہ", "سمیر", "سمیرا", "سمیرہ", "سمینہ",
+  "سمیہ", "سنبل", "سوہا", "سکینہ", "سہیل", "سیالکوٹ", "سیف", "شاذیہ", "شارجہ", "شازیہ", "شاکر", "شاہد", "شاہدہ",
+  "شبیر", "شریف", "شعیب", "شفیق", "شمس", "شمیم", "شکیل", "شہزاد", "شہناز", "شیخ", "شیراز", "صائمہ", "صابر", "صادق",
+  "صالح", "صالحہ", "صبا", "صداقت", "صدف", "صدیق", "صدیقی", "صغیر", "صفدر", "صفیہ", "صلاح", "صنم", "صنوبر", "صہیب",
+  "ضیا", "ضیاء", "طارق", "طارقہ", "طاہر", "طاہرہ", "طفیل", "طلحہ", "طلعت", "طوبیٰ", "طوبی", "طہ", "طیب", "طیبہ",
+  "ظاہر", "ظفر", "ظہیر", "عائشہ", "عابد", "عابدہ", "عادل", "عادلہ", "عارف", "عارفہ", "عاشق", "عاصم", "عاصمہ", "عاطف",
+  "عافیہ", "عاقب", "عالیہ", "عامر", "عاکف", "عاکفہ", "عباس", "عبدالحمید", "عبدالحکیم", "عبدالرحمان", "عبدالرحمن",
+  "عبدالرزاق", "عبدالسلام", "عبدالعزیز", "عبدالغفور", "عبدالقادر", "عبداللہ", "عبدالمجید", "عبدالواحد", "عبدالوہاب",
+  "عبدالکریم", "عبید", "عبیدہ", "عتیق", "عتیقہ", "عثمان", "عثمانی", "عجمان", "عدنان", "عدیل", "عدیلہ", "عذرا", "عذیر",
+  "عرفان", "عروج", "عروسہ", "عزرا", "عزیر", "عزیز", "عزیزہ", "عشرت", "عصمت", "عطا", "عطیہ", "عظمیٰ", "عظمی", "عفت",
+  "عقیل", "علی", "علیزہ", "علیزے", "علیشہ", "علینہ", "عماد", "عمار", "عمارہ", "عمان", "عمر", "عمران", "عمیر", "عمیمہ",
+  "عنبر", "عنبرین", "عندلیب", "عویس", "عکرمہ", "عیاض", "عیسیٰ", "عیسی", "غزالی", "غلام", "غوث", "فاروق", "فاروقی",
+  "فاطمہ", "فراز", "فرحان", "فرہاد", "فواد", "فہد", "فہیم", "فیاض", "فیصل", "قاسم", "قاضی", "قاہرہ", "قدسیہ", "قدوس",
+  "قرۃ", "قریشی", "قطر", "قمر", "قیصر", "لئیق", "لاہور", "لطیف", "لقمان", "لندن", "لیلیٰ", "لیلی", "ماجد", "ماریا",
+  "ماریہ", "ماہ", "ماہین", "مبشر", "متین", "مجتبیٰ", "مجتبی", "مجید", "محمد", "محمود", "مدثر", "مدینہ", "مراد",
+  "مرتضیٰ", "مرتضی", "مرزا", "مریم", "مزمل", "مسعود", "مسقط", "مشتاق", "مشہود", "مصطفیٰ", "مصطفی", "مظفر", "مظہر",
+  "معاذ", "معاویہ", "معظم", "معین", "مغل", "مغیرہ", "مقصود", "ملتان", "ملک", "ممبئی", "منامہ", "منصور", "منیر",
+  "موسیٰ", "موسی", "مکہ", "مہرین", "مہمند", "مہوش", "نادیا", "نادیہ", "نازیہ", "ناصر", "ناصرہ", "نبیل", "نجمہ", "ندا",
+  "ندیم", "نذر", "نذیر", "نسرین", "نسیم", "نصیر", "نظیر", "نعمان", "نعیم", "نفیس", "نقوی", "نواز", "نور", "نورا",
+  "نورہ", "نوید", "واجد", "وارث", "واصف", "وحید", "وردہ", "وزیر", "وسیم", "وقار", "وقاص", "ولید", "پروین", "پشاور",
+  "چوہدری", "کاشف", "کاظمی", "کامران", "کبیر", "کراچی", "کرن", "کریم", "کلثوم", "کلیم", "کمال", "کنزا", "کنزہ",
+  "کوئٹہ", "کویت", "گوجرانوالہ", "گوہر", "ہادی", "ہادیہ", "ہارون", "ہاشمی", "ہشام", "ہما", "یاسر", "یاسمین", "یاسین",
+  "یحییٰ", "یحیی", "یعقوب", "یوسف", "یوسفزئی", "یونس"
+ ],
+ "urdu_words": [
+  "آسمان", "آسمانی", "آسماں",
+  "اجرا", "اجراء", "اجیر", "ازراہ", "اعزاز", "اماں", "اٹیک", "اکڑا", "ایسی", "ایسے", "بھریں", "بھڑیں", "جاکر", "زلال",
+  "سارا", "سالہا", "ساڑا", "ساڑھ", "ضلال", "عجمی", "عروض", "عیاں", "عیوب", "مجمل", "مزید", "معجم", "مٹتیں", "مٹیں",
+  "ڈرانی", "ڈرانے", "ڈھلی", "ڈھلیے", "ڈھلے", "ہارس"
+ ],
+ "rare_words": [
+  "آمر", "آمنا", "اثمان", "اسمان", "اسمانی", "اکراہ", "امارہ", "انبر", "اڈیل", "تارک", "جوہڑ", "حارس", "حصین", "سفیہ",
+  "سلاح", "صعود", "صعید", "عزمی", "عمام", "عیاذ", "مرضا", "مسکت", "منثور", "موصی", "نکوئی", "کیسر", "ہمزہ"
+ ],
+ "not_a_not": [
+  "أمورنا", "مرضا", "مزيد", "مزينة", "مساره", "مسالم", "مسمية", "مشابها", "مشاهد", "مشهد", "مصالح", "معاطف",
+  "معاقب", "معدن", "مهدئ", "مواهب", "موجود", "موسمية", "مولانا", "مولينا", "موهبة", "مدينا", "مديرة", "مشتركي",
+  "لمشتركي", "مساجد", "معادل", "معمار", "مسارا", "مقطر", "مرامي", "مشمسة", "مطارق", "منوال", "مغانم", "مدانة",
+  "مشيخة", "أنام", "انام", "لأنام", "عليم", "إبهام", "مهام", "موعد", "مورد", "موردة", "مصباح", "مصور", "مكرم",
+  "منور", "مهدي", "معيد", "معايد", "معايدة", "معوض", "مسامح", "مسند", "مفرح", "مجود", "مسمر", "مهيأ", "مشوق",
+  "مليان", "مليانة", "مشاهدة", "منافع", "مرابح", "مرابحة", "مزاهر", "مزايد", "مزايدة", "معابد", "معارف",
+  "معادلة", "مغازي", "مقاسم", "مكاسب", "مجابر", "محامد", "منجم", "محلا", "مجنى", "مرهف", "مزين", "مفاتن",
+  "مهاجر", "مندي", "مزهر", "مزهرة", "مشرف", "مشرفة", "معدي", "مفرج", "مقيس", "مورنا",
+  "موندي", "منهي", "مالا", "مبدعا", "مودعا", "مسنا", "معزة", "مشعلا", "معهود", "مغزل", "مهنا", "محور", "موعدي",
+  "ممالك", "مقصي", "ماوس", "مانور", "محافظ", "مسالمة", "مساري", "مسيد", "مشمس", "مصادق", "معبود", "ممطر", "مجمعة",
+  "محارب", "مفضل", "مرضية", "مشغلا", "مبحرا", "ليموزين", "الليموزين"
+ ],
+ "perhaps_a_not": [
+  "منورة", "منادية", "مناصر"
+ ],
+ "glued_to": [
+  "ألف", "مية", "ميه", "مئة", "رمضان", "أكثر", "أقل", "أكبر", "أصغر", "أغلى", "أرخص"
+ ],
+ "a_not_behind": [
+  "هذا", "هذي", "هذه", "اللي", "ليش", "لأنه", "لأنها", "إنه", "إنها", "لكن", "يعني"
+ ],
+ "a_name_before_ma": [
+  "هنا", "هناء"
+ ],
+ "ends_like_a_not": [
+  "برومو", "دينامو", "داينمو", "دينمو", "إسكيمو", "كوزمو", "تيرمو", "ثيرمو", "باليرمو", "ترامب",
+  "مهما", "مهاما", "إنما", "أنما", "علما", "روما", "لوما", "موسما", "بولما", "علمي", "رومي", "لومي", "مهامي", "إبهامي", "موسمي", "أنمي", "سأرمي",
+  "علاما", "غلاما", "علام", "غلام", "عديم"
+ ],
+ "ends_in_m": [
+  "كلم", "سلم", "قدم", "علم", "عالم", "حكم", "فهم", "فاهم", "ترجم", "لزم", "تزم", "حرم", "حترم", "رسم", "صمم", "خدم",
+  "خادم", "قسم", "رقم", "نظم", "نظام", "ختم", "خاتم", "هجم", "هاجم", "ندم", "حلم", "كتم", "شتم", "ظلم", "رحم", "هزم",
+  "نضم", "نام", "نائم", "قام", "قوم", "قادم", "دام", "دائم", "دايم", "هتم", "حزم", "حزام", "بصم", "برم", "جزم", "جرم",
+  "حسم", "خصم", "خاصم", "دعم", "زعم", "عزم", "تهم", "ساهم", "سالم", "خيم", "قيم", "عمم", "بتسم", "حطم", "طعم", "مطعم",
+  "لحم", "زحم", "فحم", "كرم", "غرم", "وهم", "رغم", "حتم", "نتم", "نجم", "عدم", "هدم", "صدم", "تالم", "تفاقم", "تراكم",
+  "محام", "كلام", "سلام", "اسم", "حجم", "قلم", "فلم", "فيلم", "يوم",
+  "ستلم", "لتزم", "نتقم", "عتصم", "قتحم", "نسجم", "نقسم", "نتظم", "زدحم", "تسم", "قتسم", "لتحم", "لتهم", "غتنم", "ستحم", "نهزم", "نعدم", "صطدم", "حتدم", "ستسلم"
+ ],
+ "whole_words": [
+  "وجود", "وجوده", "وجده", "وعدي", "وعيد", "ورقة", "وثائق", "وكيل", "وكالة", "ولاية", "واحد", "واحدة", "وطني", "وقود",
+  "فعلا", "فعلي", "فعليا", "فعالية", "فكرة", "فكرته", "فحصه", "فمها", "فرضية", "فرصة", "فترة", "فريق", "فضلا",
+  "لدينا", "لسنا", "لصالح", "لجنة", "لوحة", "لائحة", "لعبة", "لحظة", "لحظات", "بعيد", "بعيدة", "بأمان", "بعمر",
+  "بسلام", "بسلامة", "بفضل", "بكامل", "بعدي", "برقية", "بطاقة", "بطاقات", "بطاقته", "بطاقتي", "بديل", "بخير", "بداية",
+  "بقية", "بيان", "بيانات", "بكرة", "بركة", "بسيط", "بريد", "بنود", "بحرين", "كلانا", "كانا", "كمية", "كاميرا",
+  "كبرياء", "كراج", "كثير", "كبير", "كاملة", "كلام", "كلامي", "معلمي", "معماري", "معمارية", "معروف", "معتمد", "معرض",
+  "معلوم", "معاملة", "معدات", "معنى", "حقوق", "حقيبة", "حقيقي", "حقيقة"
+ ],
+ "names_and_words": [
+  "جميل", "جميلة", "سعيد", "عادل", "زايد", "زين", "شاهد", "حسن", "صالح", "علي", "عيد", "جمعة", "خميس", "رمضان", "رجب",
+  "مطلق", "محفوظ", "عزيز", "عزيزة", "أمين", "نادر", "فرح", "نور", "هادي", "شريف", "عوض", "مالك", "مبارك", "هدى",
+  "رائد", "نجاة", "وفاء", "حصة", "شمس", "فضل", "العين", "المدينة", "كريم", "مطر", "ربيع", "مؤمن", "ماهر", "طاهر",
+  "ظاہر", "ملک", "ماہ", "وزیر", "مراد", "معین", "حافظ", "کمال", "اعظم", "اکبر", "امان", "انعام", "صادق", "شیخ",
+  "امام", "غلام", "قمر", "ردا", "ندا", "وارث", "مدینہ", "عطا", "ثمر"
+ ],
+ "as_heard": {
+  "ar": [
+   "دبي دوبي دوباي", "لاهور لهور", "كراتشي كراچي كراشي", "مسقط مسقت"
+  ],
+  "ur": [
+   "دبئی دوبائی دوبئی", "شارجہ شرجہ", "لاہور لہور", "کراچی کراچھی"
+  ]
+ },
  "names": [
   {
    "id": "khalid",
@@ -750,6 +943,11 @@
      "منصور",
      "khalid",
      "near"
+    ],
+    [
+     "شارقة",
+     "sharjah",
+     "same"
     ]
    ]
   },
@@ -1095,7 +1293,12 @@
    "ear1": "I will ask Karam today",
    "ear2": "I will ask Karim today",
    "lang": "en",
-   "doubts": []
+   "doubts": [
+    [
+     "Karam",
+     "Karim"
+    ]
+   ]
   },
   {
    "id": "D15",
@@ -3584,6 +3787,468 @@
    "ear2": "I like Khalid's office",
    "lang": "en",
    "doubts": []
+  },
+  {
+   "id": "E29",
+   "list": [
+    [
+     "Khalid",
+     "خالد"
+    ]
+   ],
+   "ear1": "الفاتورة لخالد",
+   "ear2": "الفاتورة حق خالد",
+   "lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "E30",
+   "list": [
+    [
+     "Khalid Al Mansoori",
+     "خالد المنصوري"
+    ]
+   ],
+   "ear1": "الفاتورة للمنصوري",
+   "ear2": "الفاتورة للمنصور",
+   "lang": "ar",
+   "doubts": [
+    [
+     "منصوري",
+     "منصور"
+    ]
+   ]
+  },
+  {
+   "id": "E31",
+   "list": [],
+   "ear1": "كلمت حمد أمس",
+   "ear2": "كلمت حمدان أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "حمد",
+     "حمدان"
+    ]
+   ]
+  },
+  {
+   "id": "E32",
+   "list": [],
+   "ear1": "حول المبلغ لسالم",
+   "ear2": "حول المبلغ لسليم",
+   "lang": "ar",
+   "doubts": [
+    [
+     "سالم",
+     "سليم"
+    ]
+   ]
+  },
+  {
+   "id": "E33",
+   "list": [],
+   "ear1": "كلمت عبد الرحمن أمس",
+   "ear2": "كلمت عبد الرحيم أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "عبد الرحمن",
+     "عبد الرحيم"
+    ]
+   ]
+  },
+  {
+   "id": "E34",
+   "list": [],
+   "ear1": "كلمت سارة أمس",
+   "ear2": "كلمت سارا أمس",
+   "lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "E35",
+   "list": [],
+   "ear1": "السعر جميل",
+   "ear2": "السعر جميلة",
+   "lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "E36",
+   "list": [],
+   "ear1": "احمد کو کل کال کریں",
+   "ear2": "حامد کو کل کال کریں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "احمد",
+     "حامد"
+    ]
+   ]
+  },
+  {
+   "id": "E37",
+   "list": [],
+   "ear1": "I will call Hassan tomorrow",
+   "ear2": "I will call Hussain tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan",
+     "Hussain"
+    ]
+   ]
+  },
+  {
+   "id": "E38",
+   "list": [],
+   "ear1": "I will call Khalid and Usman",
+   "ear2": "I will call Khaled and Othman",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E39",
+   "list": [
+    [
+     "Hamad",
+     "حمد"
+    ],
+    [
+     "Hamdan",
+     "حمدان"
+    ]
+   ],
+   "ear1": "حول المبلغ لحمد اليوم",
+   "ear2": "حول المبلغ لحمدان اليوم",
+   "lang": "ar",
+   "doubts": [
+    [
+     "حمد",
+     "حمدان"
+    ]
+   ]
+  },
+  {
+   "id": "E40",
+   "list": [
+    [
+     "Khalid",
+     "خالد"
+    ]
+   ],
+   "ear1": "كلمت راشد وخالد أمس",
+   "ear2": "كلمت راشد وخلود أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "خالد",
+     "خلود"
+    ]
+   ]
+  },
+  {
+   "id": "E41",
+   "list": [
+    [
+     "Khalid",
+     "خالد"
+    ]
+   ],
+   "ear1": "كلمت راشد وخلود أمس",
+   "ear2": "كلمت راشد وخالد أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "خلود",
+     "خالد"
+    ]
+   ]
+  },
+  {
+   "id": "E42",
+   "list": [
+    [
+     "Abdulrahman",
+     "عبد الرحمن"
+    ]
+   ],
+   "ear1": "كلمت عبد الرحمن أمس",
+   "ear2": "كلمت عبدالرحمان أمس",
+   "lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "E43",
+   "list": [
+    [
+     "Green Bottle",
+     "جرين بوتل"
+    ]
+   ],
+   "ear1": "العقد مع جرين بوتلت",
+   "ear2": "العقد مع جرين بوتل",
+   "lang": "ar",
+   "doubts": [
+    [
+     "جرين بوتلت",
+     "جرين بوتل"
+    ]
+   ],
+   "kind": "company"
+  },
+  {
+   "id": "E44",
+   "list": [
+    "Junaid"
+   ],
+   "ear1": "The meeting with Junaid is today",
+   "ear2": "the meeting with junate is today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Junaid",
+     "junate"
+    ]
+   ]
+  },
+  {
+   "id": "E45",
+   "list": [
+    "Zainab"
+   ],
+   "ear1": "Zainab did not sign it",
+   "ear2": "zinab did not sign it",
+   "lang": "en",
+   "doubts": [
+    [
+     "Zainab",
+     "zinab"
+    ]
+   ]
+  },
+  {
+   "id": "E46",
+   "list": [
+    [
+     "Junaid",
+     "جنید"
+    ]
+   ],
+   "ear1": "انوائس جنید کو بھیج دیں",
+   "ear2": "انوائس جونید کو بھیج دیں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "جنید",
+     "جونید"
+    ]
+   ]
+  },
+  {
+   "id": "E47",
+   "list": [
+    "Salem"
+   ],
+   "ear1": "I will ask Salem today",
+   "ear2": "I will ask Salim today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Salem",
+     "Salim"
+    ]
+   ]
+  },
+  {
+   "id": "E48",
+   "list": [
+    [
+     "Noura",
+     "نورہ"
+    ]
+   ],
+   "ear1": "نورہ سے بات ہوئی",
+   "ear2": "نور سے بات ہوئی",
+   "lang": "ur",
+   "doubts": [
+    [
+     "نورہ",
+     "نور"
+    ]
+   ]
+  },
+  {
+   "id": "E49",
+   "list": [
+    [
+     "Khalid Al Mansoori",
+     "خالد المنصوري"
+    ]
+   ],
+   "ear1": "كلمت خالد المنصوري أمس",
+   "ear2": "كلمت خالد المنصور أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "خالد المنصوري",
+     "المنصور"
+    ]
+   ]
+  },
+  {
+   "id": "E50",
+   "list": [
+    "Amna"
+   ],
+   "ear1": "Amna did not agree",
+   "ear2": "Anna did not agree",
+   "lang": "en",
+   "doubts": [
+    [
+     "Amna",
+     "Anna"
+    ]
+   ]
+  },
+  {
+   "id": "E51",
+   "list": [
+    [
+     "Ahmed",
+     "احمد"
+    ]
+   ],
+   "ear1": "احمد کو کال کریں",
+   "ear2": "حمد کو کال کریں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "احمد",
+     "حمد"
+    ]
+   ]
+  },
+  {
+   "id": "E52",
+   "list": [
+    "Ibrahim"
+   ],
+   "ear1": "Send it to Abraham today",
+   "ear2": "send it to abrahim today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Abraham",
+     "abrahim"
+    ]
+   ]
+  },
+  {
+   "id": "E53",
+   "list": [
+    "Abdul Rahman"
+   ],
+   "ear1": "I will ask Abdul Rahman",
+   "ear2": "I will ask Abdur Rahman",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E54",
+   "list": [
+    "Abdul Salam"
+   ],
+   "ear1": "I will ask Abdul Salam",
+   "ear2": "I will ask Abdussalam",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E55",
+   "list": [
+    "Abdul Rahman"
+   ],
+   "ear1": "I will ask Abdul Rahman",
+   "ear2": "I will ask Abdur Rahim",
+   "lang": "en",
+   "doubts": [
+    [
+     "Abdul Rahman",
+     "Abdur Rahim"
+    ]
+   ]
+  },
+  {
+   "id": "E56",
+   "list": [
+    [
+     "Junaid",
+     "جنید"
+    ]
+   ],
+   "ear1": "انوائس جنید کو بھیج دیں",
+   "ear2": "ان ووئس جونید کو بھیج دیں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "جنید",
+     "جونید"
+    ]
+   ]
+  },
+  {
+   "id": "E57",
+   "list": [
+    [
+     "Dubai",
+     "دبئی"
+    ]
+   ],
+   "ear1": "آفس دبئی میں ہے",
+   "ear2": "آفس دبی میں ہے",
+   "lang": "ur",
+   "doubts": [],
+   "kind": "place"
+  },
+  {
+   "id": "E58",
+   "list": [
+    [
+     "Abdulrahman",
+     "عبدالرحمن"
+    ]
+   ],
+   "ear1": "عبدالرحمن کو کال کریں",
+   "ear2": "عبدالرحمان کو کال کریں",
+   "lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "E59",
+   "list": [
+    "Saleh"
+   ],
+   "ear1": "اتصل على صالح اليوم",
+   "ear2": "اتصل على صلاح اليوم",
+   "lang": "ar",
+   "doubts": [
+    [
+     "صالح",
+     "صلاح"
+    ]
+   ]
+  },
+  {
+   "id": "E60",
+   "list": [
+    "Hana"
+   ],
+   "ear1": "اترك العقد هنا اليوم",
+   "ear2": "اترك العقد هنا اليوم",
+   "lang": "ar",
+   "doubts": []
   }
  ],
  "languages": [
@@ -3594,8 +4259,16 @@
    ],
    "text": "اصف خان کل آئیں گے",
    "lang": "ur-PK",
-   "want": [],
-   "written": "اصف خان کل آئیں گے"
+   "want": [
+    [
+     "اصف خان",
+     [
+      "آصف خان"
+     ],
+     "same"
+    ]
+   ],
+   "written": "آصف خان کل آئیں گے"
   },
   {
    "id": "L02",
@@ -3622,8 +4295,16 @@
    ],
    "text": "اصف خان کل آئیں گے",
    "lang": "urd",
-   "want": [],
-   "written": "اصف خان کل آئیں گے"
+   "want": [
+    [
+     "اصف خان",
+     [
+      "آصف خان"
+     ],
+     "same"
+    ]
+   ],
+   "written": "آصف خان کل آئیں گے"
   },
   {
    "id": "L04",
@@ -3732,6 +4413,838 @@
     ]
    ],
    "written": "Ich frage Khalid heute"
+  },
+  {
+   "id": "L10",
+   "list": [
+    [
+     "Tariq",
+     "طارق"
+    ]
+   ],
+   "text": "تارک کو چالیس ہزار ڈالر دینے ہیں",
+   "lang": "ur",
+   "want": [
+    [
+     "تارک",
+     [
+      "Tariq"
+     ],
+     "same"
+    ]
+   ],
+   "written": "طارق کو چالیس ہزار ڈالر دینے ہیں"
+  },
+  {
+   "id": "L11",
+   "list": [
+    [
+     "Ayesha",
+     "عائشة",
+     "عائشہ"
+    ]
+   ],
+   "text": "آئیشہ کو دو لاکھ روپے سے زیادہ مت دیں",
+   "lang": "ur",
+   "want": [
+    [
+     "آئیشہ",
+     [
+      "Ayesha"
+     ],
+     "same"
+    ]
+   ],
+   "written": "عائشہ کو دو لاکھ روپے سے زیادہ مت دیں"
+  },
+  {
+   "id": "L12",
+   "list": [
+    [
+     "Usman",
+     "عثمان"
+    ]
+   ],
+   "text": "اسمان نہیں، دستخط راشد کریں گے",
+   "lang": "ur",
+   "want": [
+    [
+     "اسمان",
+     [
+      "Usman"
+     ],
+     "same"
+    ]
+   ],
+   "written": "عثمان نہیں، دستخط راشد کریں گے"
+  },
+  {
+   "id": "L13",
+   "list": [
+    [
+     "Imran",
+     "عمران"
+    ]
+   ],
+   "text": "ڈیوڈ نہیں امران سائن کریں گے",
+   "lang": "ur",
+   "want": [
+    [
+     "امران",
+     [
+      "Imran"
+     ],
+     "same"
+    ]
+   ],
+   "written": "ڈیوڈ نہیں عمران سائن کریں گے"
+  },
+  {
+   "id": "L14",
+   "kind": "place",
+   "list": [
+    [
+     "Muscat",
+     "مسقط"
+    ]
+   ],
+   "text": "مال مسکٹ جائے گا",
+   "lang": "ur",
+   "want": [
+    [
+     "مسکٹ",
+     [
+      "Muscat"
+     ],
+     "same"
+    ]
+   ],
+   "written": "مال مسقط جائے گا"
+  },
+  {
+   "id": "L15",
+   "list": [
+    [
+     "Zainab",
+     "زينب",
+     "زینب"
+    ]
+   ],
+   "text": "جینب کو سات سو روپے دیں",
+   "lang": "ur",
+   "want": [
+    [
+     "جینب",
+     [
+      "Zainab"
+     ],
+     "same"
+    ]
+   ],
+   "written": "زینب کو سات سو روپے دیں"
+  },
+  {
+   "id": "L16",
+   "list": [
+    [
+     "Waleed",
+     "وليد"
+    ]
+   ],
+   "text": "ولیڈ کو کل فون کریں",
+   "lang": "ur",
+   "want": [
+    [
+     "ولیڈ",
+     [
+      "Waleed"
+     ],
+     "same"
+    ]
+   ],
+   "written": "ولید کو کل فون کریں"
+  },
+  {
+   "id": "L17",
+   "kind": "company",
+   "list": [
+    [
+     "Green Bottle",
+     "جرين بوتل",
+     "گرین بوتل"
+    ]
+   ],
+   "text": "معاہدہ گرین بوٹل کے ساتھ ہے",
+   "lang": "ur",
+   "want": [
+    [
+     "گرین بوٹل",
+     [
+      "Green Bottle"
+     ],
+     "same"
+    ]
+   ],
+   "written": "معاہدہ گرین بوتل کے ساتھ ہے"
+  },
+  {
+   "id": "L18",
+   "kind": "company",
+   "list": [
+    [
+     "Green Bottle",
+     "جرين بوتل",
+     "گرین بوتل"
+    ]
+   ],
+   "text": "معاہدہ گرین باٹل کے ساتھ ہے",
+   "lang": "ur",
+   "want": [
+    [
+     "گرین باٹل",
+     [
+      "Green Bottle"
+     ],
+     "same"
+    ]
+   ],
+   "written": "معاہدہ گرین بوتل کے ساتھ ہے"
+  },
+  {
+   "id": "L19",
+   "kind": "company",
+   "list": [
+    [
+     "Desert Kite",
+     "ديزرت كايت",
+     "ڈیزرٹ کائٹ"
+    ]
+   ],
+   "text": "ڈیزرٹ کیٹ کا پروجیکٹ ماجد دیکھیں گے",
+   "lang": "ur",
+   "want": [
+    [
+     "ڈیزرٹ کیٹ",
+     [
+      "Desert Kite"
+     ],
+     "same"
+    ]
+   ],
+   "written": "ڈیزرٹ کائٹ کا پروجیکٹ ماجد دیکھیں گے"
+  },
+  {
+   "id": "L20",
+   "kind": "company",
+   "list": [
+    [
+     "Blue Lantern",
+     "بلو لانترن",
+     "بلیو لینٹرن"
+    ]
+   ],
+   "text": "بلو لینٹرن کو کل فون کریں",
+   "lang": "ur",
+   "want": [
+    [
+     "بلو لینٹرن",
+     [
+      "Blue Lantern"
+     ],
+     "same"
+    ]
+   ],
+   "written": "بلیو لینٹرن کو کل فون کریں"
+  },
+  {
+   "id": "L21",
+   "kind": "company",
+   "list": [
+    [
+     "Desert Kite",
+     "ديزرت كايت",
+     "ڈیزرٹ کائٹ"
+    ]
+   ],
+   "text": "كلمت حمزة من شركة ديزرات كايت",
+   "lang": "ar",
+   "want": [
+    [
+     "ديزرات كايت",
+     [
+      "Desert Kite"
+     ],
+     "same"
+    ]
+   ],
+   "written": "كلمت حمزة من شركة ديزرت كايت"
+  },
+  {
+   "id": "L22",
+   "kind": "company",
+   "list": [
+    [
+     "Blue Lantern",
+     "بلو لانترن",
+     "بلیو لینٹرن"
+    ]
+   ],
+   "text": "العقد مع شركة بلولانترن",
+   "lang": "ar",
+   "want": [
+    [
+     "بلولانترن",
+     [
+      "Blue Lantern"
+     ],
+     "same"
+    ]
+   ],
+   "written": "العقد مع شركة بلو لانترن"
+  },
+  {
+   "id": "L23",
+   "kind": "company",
+   "list": [
+    [
+     "Blue Lantern",
+     "بلو لانترن",
+     "بلیو لینٹرن"
+    ]
+   ],
+   "text": "العقد مع شركة بلول انترن",
+   "lang": "ar",
+   "want": [
+    [
+     "بلول انترن",
+     [
+      "Blue Lantern"
+     ],
+     "same"
+    ]
+   ],
+   "written": "العقد مع شركة بلو لانترن"
+  },
+  {
+   "id": "L24",
+   "list": [
+    [
+     "Amna",
+     "آمنة",
+     "آمنہ"
+    ]
+   ],
+   "text": "اسأل إبراهيم مو امنة",
+   "lang": "ar",
+   "want": [
+    [
+     "امنة",
+     [
+      "Amna"
+     ],
+     "same"
+    ]
+   ],
+   "written": "اسأل إبراهيم مو آمنة"
+  },
+  {
+   "id": "L25",
+   "list": [
+    [
+     "Ibrahim",
+     "ابراهيم"
+    ]
+   ],
+   "text": "اسأل إبراهيم بكرة",
+   "lang": "ar",
+   "want": [
+    [
+     "إبراهيم",
+     [
+      "Ibrahim"
+     ],
+     "same"
+    ]
+   ],
+   "written": "اسأل إبراهيم بكرة"
+  },
+  {
+   "id": "L26",
+   "list": [
+    [
+     "Sarah",
+     "سارة",
+     "سارہ"
+    ]
+   ],
+   "text": "سارا مال کل آئے گا",
+   "lang": "ur",
+   "want": [],
+   "written": "سارا مال کل آئے گا"
+  },
+  {
+   "id": "L27",
+   "list": [
+    [
+     "Isa",
+     "عیسیٰ"
+    ]
+   ],
+   "text": "ایسے نہیں ہوگا",
+   "lang": "ur",
+   "want": [],
+   "written": "ایسے نہیں ہوگا"
+  },
+  {
+   "id": "L28",
+   "list": [
+    [
+     "Majeed",
+     "مجید"
+    ]
+   ],
+   "text": "مزید دس ہزار دیں",
+   "lang": "ur",
+   "want": [],
+   "written": "مزید دس ہزار دیں"
+  },
+  {
+   "id": "L29",
+   "list": [
+    [
+     "Zaheer",
+     "ظہیر"
+    ]
+   ],
+   "text": "زہیر کو کل فون کریں",
+   "lang": "ur",
+   "want": [
+    [
+     "زہیر",
+     [
+      "Zaheer"
+     ],
+     "near"
+    ]
+   ],
+   "written": "زہیر کو کل فون کریں"
+  },
+  {
+   "id": "L30",
+   "list": [
+    [
+     "Nazir",
+     "نذیر"
+    ],
+    [
+     "Nazeer",
+     "نظیر"
+    ]
+   ],
+   "text": "نزیر کو کل فون کریں",
+   "lang": "ur",
+   "want": [
+    [
+     "نزیر",
+     [
+      "Nazir",
+      "Nazeer"
+     ],
+     "near"
+    ]
+   ],
+   "written": "نزیر کو کل فون کریں"
+  },
+  {
+   "id": "L31",
+   "kind": "company",
+   "list": [
+    [
+     "Salem Trading",
+     "سالم"
+    ]
+   ],
+   "text": "كلم سليم بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم سليم بكرة"
+  },
+  {
+   "id": "L32",
+   "list": [
+    [
+     "Salem",
+     "سالم",
+     "سالم"
+    ]
+   ],
+   "text": "سلیم کو کل فون کریں",
+   "lang": "ur",
+   "want": [],
+   "written": "سلیم کو کل فون کریں"
+  },
+  {
+   "id": "L33",
+   "list": [
+    [
+     "Hamad",
+     "حمد"
+    ]
+   ],
+   "text": "حول المبلغ لحمد اليوم",
+   "lang": "ar",
+   "want": [
+    [
+     "حمد",
+     [
+      "Hamad"
+     ],
+     "same"
+    ]
+   ],
+   "written": "حول المبلغ لحمد اليوم"
+  },
+  {
+   "id": "L34",
+   "list": [
+    [
+     "Khalid Al Mansoori",
+     "خالد المنصوري"
+    ]
+   ],
+   "text": "كلمت راشد وخالد المنصوري أمس",
+   "lang": "ar",
+   "want": [
+    [
+     "خالد المنصوري",
+     [
+      "Khalid Al Mansoori"
+     ],
+     "same"
+    ]
+   ],
+   "written": "كلمت راشد وخالد المنصوري أمس"
+  },
+  {
+   "id": "L35",
+   "list": [
+    [
+     "Khalid Al Mansoori",
+     "خالد المنصوري"
+    ]
+   ],
+   "text": "الفاتورة للمنصوري",
+   "lang": "ar",
+   "want": [
+    [
+     "منصوري",
+     [
+      "Khalid Al Mansoori"
+     ],
+     "same"
+    ]
+   ],
+   "written": "الفاتورة للمنصوري"
+  },
+  {
+   "id": "L36",
+   "list": [
+    [
+     "Riyadh",
+     "الرياض"
+    ]
+   ],
+   "text": "الشحنة بالرياض مو جدة",
+   "lang": "ar",
+   "want": [
+    [
+     "الرياض",
+     [
+      "Riyadh"
+     ],
+     "same"
+    ]
+   ],
+   "written": "الشحنة بالرياض مو جدة",
+   "kind": "place"
+  },
+  {
+   "id": "L37",
+   "list": [
+    [
+     "Khalid",
+     "خالد"
+    ]
+   ],
+   "text": "العقد لراشد ولخالد",
+   "lang": "ar",
+   "want": [
+    [
+     "خالد",
+     [
+      "Khalid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "العقد لراشد ولخالد"
+  },
+  {
+   "id": "L38",
+   "list": [
+    [
+     "Ali",
+     "علي"
+    ]
+   ],
+   "text": "كلم راشد وعلي",
+   "lang": "ar",
+   "want": [
+    [
+     "علي",
+     [
+      "Ali"
+     ],
+     "same"
+    ]
+   ],
+   "written": "كلم راشد وعلي"
+  },
+  {
+   "id": "L39",
+   "list": [
+    [
+     "David",
+     "ديفيد"
+    ]
+   ],
+   "text": "سوي كول معديفيد اليوم",
+   "lang": "ar",
+   "want": [
+    [
+     "ديفيد",
+     [
+      "David"
+     ],
+     "same"
+    ]
+   ],
+   "written": "سوي كول مع ديفيد اليوم"
+  },
+  {
+   "id": "L40",
+   "list": [
+    [
+     "Desert Kite",
+     "ديزرت كايت"
+    ]
+   ],
+   "text": "البروجكت حقديزرت كايت",
+   "lang": "ar",
+   "want": [
+    [
+     "ديزرت كايت",
+     [
+      "Desert Kite"
+     ],
+     "same"
+    ]
+   ],
+   "written": "البروجكت حق ديزرت كايت",
+   "kind": "company"
+  },
+  {
+   "id": "L41",
+   "list": [
+    [
+     "Khalaf",
+     "خلف"
+    ]
+   ],
+   "text": "ارجع للخلف",
+   "lang": "ar",
+   "want": [],
+   "written": "ارجع للخلف"
+  },
+  {
+   "id": "L42",
+   "list": [
+    [
+     "Dubai",
+     "دبئی"
+    ]
+   ],
+   "text": "مال دوبائی جائے گا",
+   "lang": "ur",
+   "want": [
+    [
+     "دوبائی",
+     [
+      "Dubai"
+     ],
+     "same"
+    ]
+   ],
+   "written": "مال دبئی جائے گا",
+   "kind": "place"
+  },
+  {
+   "id": "L43",
+   "list": [
+    [
+     "Lahore",
+     "لاهور"
+    ]
+   ],
+   "text": "المكتب فلهور",
+   "lang": "ar",
+   "want": [
+    [
+     "لهور",
+     [
+      "Lahore"
+     ],
+     "same"
+    ]
+   ],
+   "written": "المكتب فلاهور",
+   "kind": "place"
+  },
+  {
+   "id": "L44",
+   "list": [
+    [
+     "Sharjah",
+     "شارجہ"
+    ]
+   ],
+   "text": "آفس شرجہ میں ہے",
+   "lang": "ur",
+   "want": [
+    [
+     "شرجہ",
+     [
+      "Sharjah"
+     ],
+     "same"
+    ]
+   ],
+   "written": "آفس شارجہ میں ہے",
+   "kind": "place"
+  },
+  {
+   "id": "L45",
+   "list": [
+    [
+     "Adnan",
+     "عدنان"
+    ]
+   ],
+   "text": "آدھنان سے کہیں",
+   "lang": "ur",
+   "want": [
+    [
+     "آدھنان",
+     [
+      "Adnan"
+     ],
+     "same"
+    ]
+   ],
+   "written": "عدنان سے کہیں"
+  },
+  {
+   "id": "L46",
+   "list": [
+    [
+     "Noura",
+     "نورہ"
+    ]
+   ],
+   "text": "نورا سے بات ہوئی",
+   "lang": "ur",
+   "want": [
+    [
+     "نورا",
+     [
+      "Noura"
+     ],
+     "same"
+    ]
+   ],
+   "written": "نورہ سے بات ہوئی"
+  },
+  {
+   "id": "L47",
+   "list": [
+    "Saleh"
+   ],
+   "text": "سألت صالح عن الموعد",
+   "lang": "ar",
+   "want": [
+    [
+     "صالح",
+     [
+      "Saleh"
+     ],
+     "same"
+    ]
+   ],
+   "written": "سألت صالح عن الموعد"
+  },
+  {
+   "id": "L48",
+   "list": [
+    "Samah"
+   ],
+   "text": "اتصل على سماح بكرة",
+   "lang": "ar",
+   "want": [
+    [
+     "سماح",
+     [
+      "Samah"
+     ],
+     "same"
+    ]
+   ],
+   "written": "اتصل على سماح بكرة"
+  },
+  {
+   "id": "L49",
+   "list": [
+    "صلاح"
+   ],
+   "text": "اتصل على Salah بكرة",
+   "lang": "ar",
+   "want": [
+    [
+     "Salah",
+     [
+      "صلاح"
+     ],
+     "same"
+    ]
+   ],
+   "written": "اتصل على Salah بكرة"
+  },
+  {
+   "id": "L50",
+   "list": [
+    "صفاء"
+   ],
+   "text": "اتصل على صفا بكرة",
+   "lang": "ar",
+   "want": [
+    [
+     "صفا",
+     [
+      "صفاء"
+     ],
+     "same"
+    ]
+   ],
+   "written": "اتصل على صفاء بكرة"
   }
  ],
  "ordinary": [
@@ -3993,6 +5506,127 @@
    ],
    "text": "The offer is valid until Sunday",
    "lang": "en"
+  },
+  {
+   "id": "O33",
+   "list": [
+    "دينا"
+   ],
+   "text": "لدينا اجتماع اليوم",
+   "lang": "ar"
+  },
+  {
+   "id": "O34",
+   "list": [
+    "علي"
+   ],
+   "text": "المبلغ فعلي مو تقديري",
+   "lang": "ar"
+  },
+  {
+   "id": "O35",
+   "list": [
+    "صالح"
+   ],
+   "text": "الشيك لصالح الشركة",
+   "lang": "ar"
+  },
+  {
+   "id": "O36",
+   "list": [
+    "عيد"
+   ],
+   "text": "المكتب بعيد عن المطار",
+   "lang": "ar"
+  },
+  {
+   "id": "O37",
+   "list": [
+    "جود"
+   ],
+   "text": "وجود العقد مهم",
+   "lang": "ar"
+  },
+  {
+   "id": "O38",
+   "list": [
+    "طاقة"
+   ],
+   "text": "أرسل رقم بطاقة الائتمان",
+   "lang": "ar"
+  },
+  {
+   "id": "O39",
+   "list": [
+    "ماري"
+   ],
+   "text": "عندنا مكتب معماري",
+   "lang": "ar"
+  },
+  {
+   "id": "O40",
+   "list": [
+    "سام"
+   ],
+   "text": "كلمت وسام أمس",
+   "lang": "ar"
+  },
+  {
+   "id": "O41",
+   "list": [
+    "ريم"
+   ],
+   "text": "كلمت كريم أمس",
+   "lang": "ar"
+  },
+  {
+   "id": "O42",
+   "list": [
+    "سنا"
+   ],
+   "text": "لسنا جاهزين",
+   "lang": "ar"
+  },
+  {
+   "id": "O43",
+   "list": [
+    "Hana"
+   ],
+   "text": "العقد هنا على الطاولة",
+   "lang": "ar"
+  },
+  {
+   "id": "O44",
+   "list": [
+    "Hina"
+   ],
+   "text": "حنا ما وافقنا",
+   "lang": "ar"
+  },
+  {
+   "id": "O45",
+   "list": [
+    "هناء"
+   ],
+   "text": "هنا العقد",
+   "lang": "ar"
+  },
+  {
+   "id": "O46",
+   "list": [
+    "Mona",
+    "Walaa"
+   ],
+   "text": "طلب مني العقد ولا قال لي السعر",
+   "lang": "ar"
+  },
+  {
+   "id": "O47",
+   "list": [
+    "Mira"
+   ],
+   "text": "میرا خیال ہے",
+   "lang": "ur"
   }
  ],
  "places": [

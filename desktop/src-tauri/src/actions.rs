@@ -172,7 +172,9 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
     if !state.capture.is_recording() {
         return start_call_recording_with(app, "other", false, true).await;
     }
-    start_captions(app).await
+    start_captions(app).await?;
+    crate::overlay::call::captions_asked_for();
+    Ok(())
 }
 
 /// Empties every caption window and the buffer, so a new session never shows the previous one's lines; a voice note a
@@ -239,7 +241,10 @@ async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart
         state.captions_on_resume.store(true, Ordering::SeqCst);
         return Ok(CaptionsStart::OnResume);
     }
-    set_overlay_visible(app, OVERLAY, true);
+    // One call, one window with its lines: a voice note and a room have theirs in the captions window as before.
+    if !(crate::overlay::call::has_captions() && state.capture.info().is_some_and(|i| i.mode == RecordingMode::Call)) {
+        set_overlay_visible(app, OVERLAY, true);
+    }
     // A practice hears on the microphone alone (V23-08): a recording's captions take the stream, and the practice ends.
     if state.stream.practicing() {
         crate::assist::live::end_practice(app);
@@ -349,6 +354,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
     let missing = checked_permissions(&state, RecordingMode::Call)?;
+    // With the call window on, no sound of a call is taken before the person said there that everybody on it agreed. A call
+    // that waits for that leaves a voice note recording.
+    crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
     // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
     // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
@@ -376,6 +384,15 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
     crate::assist::live::end_practice(app);
     bind_recording(&state, &info.client_ref);
+    if !crate::said_yes::gate::began(app, &info.client_ref) {
+        // Somebody said no while the capture started: it goes before anything hears or shows it. The note is kept all the same.
+        state.recording_switch.store(false, Ordering::SeqCst);
+        if let Some(note) = note {
+            keep_note_without_its_call(app, note);
+        }
+        stop_for_contact_rule(app, info.client_ref).await;
+        return Err(AppError::WaitsForYes);
+    }
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -464,6 +481,13 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
 /// Quit waits for it (`save_before_quit`) and a new recording leaves its turns ([`clear_captions`]).
 fn note_save_started(state: &crate::AppState, client_ref: &str) {
     state.note_saves.lock().unwrap_or_else(|p| p.into_inner()).push((client_ref.to_string(), None));
+}
+
+/// The call that took the note over is thrown away as it begins: the note is kept as beside any other call.
+fn keep_note_without_its_call(app: &AppHandle, note: NoteForCall) {
+    let note_ref = note.stopping.info().client_ref.clone();
+    let task = tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note));
+    keep_note_finishing(&app.state::<crate::AppState>(), note_ref, task);
 }
 
 /// The note's keeping runs as `task` (registered at its detach; one that was not is added).
@@ -828,6 +852,7 @@ fn recording_over(app: &AppHandle, pill: PillAfter) {
         crate::overlay::set_pill_visible(app, false);
     }
     *state.recording_started_at.lock().unwrap() = None;
+    crate::said_yes::gate::recording_over(app);
 }
 
 /// What went wrong with a finished recording's capture: in its folder (`capture-notes.txt`, beside its audio) and for
@@ -976,7 +1001,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         // Its files could not be finished: what was written waits in the Library as recovered, never lost.
         Err(e) => {
             eprintln!("[echoledger] finishing a stopped recording: {e}");
-            if running.as_deref().is_some_and(|r| keep_unfinished(app, r)) { Ok(()) } else { Err(e) }
+            if running.as_deref().is_some_and(|r| keep_unfinished(app, r) || crate::said_yes::gate::goes(r)) { Ok(()) } else { Err(e) }
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
@@ -1167,13 +1192,13 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
     Ok(())
 }
 
-/// A recording to be discarded whose files could not be finished: what was written goes all the same, and the server
-/// session opened while it stopped is queued for deletion.
+/// A recording to be discarded whose files could not be finished: what was written goes all the same, and its server
+/// sessions with the text of its captions (also one opened while it stopped) are queued for deletion.
 fn discard_unfinished(app: &AppHandle, client_ref: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
+    let sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(client_ref);
     pending::discard_recording_files(&state.data_dir, &paths::recordings(&state.data_dir).join(client_ref), client_ref);
-    delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())
+    delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)
 
 }
 
@@ -1203,6 +1228,8 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // A container with (almost) no audio frames means nothing was heard: tell the user instead of keeping a
     // recording the server would reject (the server enforces the same floor).
     let silent = std::fs::metadata(&finished.output.primary).map(|m| m.len() < MIN_AUDIO_BYTES).unwrap_or(true);
+    // "Someone said no", pressed until now, also while these files were being finished: it goes, whatever else was chosen.
+    let said_no = crate::said_yes::gate::decided(&client_ref);
     if silent {
         // Read before the folder goes: exact zeros mean the system withheld the input (D-168), not a quiet microphone.
         let withheld = input_withheld(&finished.output.mic_wav, &finished.output.system_wav);
@@ -1211,7 +1238,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         let sessions: Vec<String> = session.into_iter().chain(late).collect();
         delete_sessions(&state, started.as_ref(), &sessions)?;
         // Deleted on purpose: nothing to say about what it held.
-        if pill != Some(CallChoice::Delete) {
+        if pill != Some(CallChoice::Delete) && !said_no {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
             // hid stays hidden; a voice note a call took over is not the pill's any more); the main window has the whole
             // of it, as before.
@@ -1261,7 +1288,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // A contact's Don't record (decision 29: the only one that deletes a recording once made): what was written goes,
     // nothing is uploaded and nothing asks; a choice made on the pill during the call is the person's own and stands.
     // Before the short calls, so such a call is never kept for 24 hours among the skipped.
-    if end.drops {
+    if end.drops || said_no {
         let sessions: Vec<String> = decision.server_session_id().map(str::to_string).into_iter().chain(late).collect();
         drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());
         return Ok(false);
@@ -2346,17 +2373,21 @@ fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
     crate::call_rules::rules_apply(auto, state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref(), client_ref)
 }
 
-/// A contact's "Don't record" met during the call (decisions 25 and 29). Crash-safe, in this order: the folder is
+/// A contact's "Don't record" met during the call (decisions 25 and 29), or "Someone said no" pressed in the call window
+/// (`said_yes::gate`, which says so itself instead of the notice). Crash-safe, in this order: the folder is
 /// marked as leaving and its server session queued to be deleted and erased from the Trash; then Live Assist, Live
 /// Translate and captions end; the recording stops; its folder goes. Nothing is uploaded and nothing asks. One neutral
 /// notice says it was stopped and deleted: never "not recorded", as it was, for a moment.
-async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
+pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let state = app.state::<crate::AppState>();
-    if state.capture.info().is_none_or(|i| i.client_ref != client_ref) {
+    let runs = state.capture.info().is_some_and(|i| i.client_ref == client_ref);
+    // A no at the very end of a call: its files are being finished, and `decide_finished` throws them away. What cannot wait for
+    // it is done here: the mark, so a crash keeps nothing, and what still sends of the call.
+    if !runs && !crate::said_yes::gate::goes(&client_ref) {
         return;
     }
     let dir = paths::recordings(&state.data_dir).join(&client_ref);
-    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&client_ref);
+    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_of(&client_ref);
     // Its sessions are deleted for the account it started in (another account signed in since: held for it).
     let started = state.recording_sign_ins.of(&client_ref);
     if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock, || delete_for_locked(&state, started.as_ref())) {
@@ -2367,6 +2398,9 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     // capture stop.
     crate::assist::live::end_without_last_turns(app);
     crate::translate::stop(app);
+    if !runs {
+        return;
+    }
     let session = match end_capture(app).await {
         Ok(Some((_, session, _))) => session,
         Ok(None) => None,
@@ -2376,9 +2410,10 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
             None
         }
     };
-    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
+    // Every session it has on the server, also one that opened before a stop that failed.
+    let mut sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(&client_ref);
+    sessions.extend(session.filter(|one| !sessions.contains(one)));
     let _ = take_call_choice(&state, &client_ref);
-    let sessions: Vec<String> = session.into_iter().chain(late).collect();
     drop_for_rule(app, &dir, &client_ref, &sessions, started.as_ref());
     forget_captions(app, Some(client_ref.as_str()));
     emit_status(app);
@@ -2395,7 +2430,9 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
     }
     crate::screens::forget(app, client_ref);
     state.upload_notify.notify_one();
-    crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref, crate::call_rules::STOPPED_TEXT) {
+        crate::refusal::say(app, text, crate::refusal::Asked::Other);
+    }
 }
 
 /// The chip changes of a finished recording (cleared, so the next recording starts without marks).
@@ -2469,6 +2506,7 @@ pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         DecisionFiles::in_dir(&state.data_dir).assign_client(id, client_id, client_name)?
     };
+    crate::madad::filing::by_hand(updated.dir());
     emit_pending(app);
     refresh_after_call(app);
     Ok(updated.item_with_screens(&crate::screens::store::ScreenStore::in_dir(&state.data_dir)))
@@ -2675,9 +2713,17 @@ async fn end_after_problem(app: &AppHandle) {
 /// Library or kept at once as "After a call" says. True when it is kept.
 fn keep_unfinished(app: &AppHandle, client_ref: &str) -> bool {
     let state = app.state::<crate::AppState>();
+    let dir = paths::recordings(&state.data_dir).join(client_ref);
+    // Somebody said no to it: what was written goes, as it does where the files could be finished, and every session it has on
+    // the server with it.
+    if crate::said_yes::gate::decided(client_ref) {
+        let sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(client_ref);
+        drop_for_rule(app, &dir, client_ref, &sessions, state.recording_sign_ins.of(client_ref).as_ref());
+        state.recording_sign_ins.forget(client_ref);
+        return false;
+    }
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
     let _ = delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());
-    let dir = paths::recordings(&state.data_dir).join(client_ref);
     // Put back for its own account (its owner.json, under the queue lock); its sign-in is let go of then.
     let kept = crate::recovery::recover_now(&state.data_dir, &dir, Utc::now(), &state.queue_lock);
     state.recording_sign_ins.forget(client_ref);
@@ -3388,6 +3434,9 @@ async fn run_upload_cycle(app: &AppHandle) {
     crate::storage::release_held(app);
     let Round { signed, checked, read_for, mut usage, mut discards, mut ends, mut uploads, waiting } = read_round(&state);
     crate::screens::sweep(app, waiting);
+    // The lines of calls that are over wait for their recordings (madad); some go without being sent.
+    let last_records = crate::madad::last_records::here(&data_dir);
+    last_records.tidy(&uploads.items, &discards, std::time::SystemTime::now());
     // The client and its sign-in, read with the queues: an account read with it counts only in that sign-in, and nothing
     // of the round goes once another sign-in is here.
     let Ok((api, sign_in)) = signed else { return };
@@ -3402,7 +3451,8 @@ async fn run_upload_cycle(app: &AppHandle) {
     let others_waiting = uploads.held(current.as_ref()) > 0;
     let known_v1 = state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|c| !c.is_v1_1());
     let usage_to_send = !usage.is_empty() && !known_v1;
-    if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
+    let lines_to_send = |current: Option<&crate::owner::Owner>| crate::madad::is_on() && last_records.is_due(current, Instant::now());
+    if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !lines_to_send(current.as_ref()) && !(unknown && others_waiting) {
         return;
     }
     let config = match api.config().await {
@@ -3522,6 +3572,7 @@ async fn run_upload_cycle(app: &AppHandle) {
         }
     }
 
+    let workspace = config.workspace.as_ref().and_then(|w| w.name.as_deref());
     let mut uploaded = 0usize;
     let mut duplicates = 0usize;
     // The storage said full this cycle: no more new recordings are sent until it has room (those verifying still are).
@@ -3553,13 +3604,18 @@ async fn run_upload_cycle(app: &AppHandle) {
             store_item(app, &item);
             emit_uploads(app);
         }
-        let client_before = item.client_id.clone();
         // Every stored step also reaches the Library, so an upload's progress shows as it goes.
         let persist = |p: &PendingUpload| {
             store_item(app, p);
             emit_uploads(app);
         };
-        let result = crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await;
+        // A call goes to the file our user picked for it.
+        let filed = crate::madad::filing::file(&api, &mut item, &persist).await;
+        let client_before = item.client_id.clone();
+        let result = match filed {
+            Ok(()) => crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await,
+            Err(e) => Err(e),
+        };
         // Refused for full storage: what the refusal said of the storage, and the plan's days for this recording.
         let refusal = match &result {
             Err(e) if e.is_storage_full() => {
@@ -3571,6 +3627,10 @@ async fn run_upload_cycle(app: &AppHandle) {
         };
         if let (Some(old), None) = (client_before.as_deref(), item.client_id.as_deref()) {
             forget_client(app, old);
+        }
+        // The folder of the recording goes next: the lines of the call wait for its session from here on.
+        if let Ok(UploadOutcome::Ready { session_id }) = &result {
+            last_records.uploaded(&item, session_id, current.as_ref(), workspace);
         }
         match after_attempt(&mut item, was_verifying, &result) {
             // Every artifact is ready (the server holds the encrypted copy now), or the session was deleted there.
@@ -3604,6 +3664,7 @@ async fn run_upload_cycle(app: &AppHandle) {
         if undone {
             let reached = result.as_ref().ok().map(|o| o.session_id().to_string()).filter(|s| !s.is_empty()).or_else(|| item.server_session());
             if let Some(session) = reached {
+                last_records.forget(&session);
                 let _ = discard_reached(app, session, &sign_in);
             }
             crate::screens::forget(app, &id);
@@ -3645,6 +3706,10 @@ async fn run_upload_cycle(app: &AppHandle) {
     // Screen moments of the recordings that reached the server (this cycle or before), as this sign-in's account while
     // it is still the one here.
     let screens_sent = if still_signed_in(&state, sign_in.number) { crate::screens::send(app, &api, current.as_ref()).await } else { 0 };
+    // And the lines of their calls, the same way.
+    if lines_to_send(current.as_ref()) && still_signed_in(&state, sign_in.number) {
+        last_records.send(&api, current.as_ref(), workspace).await;
+    }
     // One notice for the cycle (a second toast would replace the first).
     let mut notices = Vec::new();
     if uploaded > 0 || screens_sent > 0 {
@@ -3863,6 +3928,22 @@ pub async fn refresh_config_now(app: &AppHandle) {
     let _ = refresh_config(app).await;
 }
 
+/// Seconds before each next try while the start's config read brought no answer (a login before the network is up). The
+/// first try comes before a call that is on already is recorded (`detect::decide::START_AFTER_MS`).
+const CONFIG_AGAIN_SECS: [u64; 4] = [2, 4, 8, 16];
+
+/// Asks for the config again soon while there is none since the start: without it every window has the look of
+/// everything off, and a call that starts then keeps it to its end. The minute's poll goes on from there.
+pub async fn config_again_soon(app: &AppHandle) {
+    for wait in CONFIG_AGAIN_SECS {
+        if app.state::<crate::AppState>().server_config.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let _ = refresh_config(app).await;
+    }
+}
+
 async fn poll_activity(app: &AppHandle) -> AppResult<()> {
     use crate::notifications::{Category, allowed, local_minutes};
     let state = app.state::<crate::AppState>();
@@ -3951,6 +4032,29 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
+    }
+}
+
+#[cfg(test)]
+mod config_again_tests {
+    use super::CONFIG_AGAIN_SECS;
+
+    #[test]
+    fn a_config_the_start_could_not_read_is_asked_for_again_in_seconds_not_with_the_minutes_poll() {
+        assert!(CONFIG_AGAIN_SECS.first().is_some_and(|s| s * 1_000 < crate::detect::decide::START_AFTER_MS), "before a call that runs already is recorded");
+        assert!(CONFIG_AGAIN_SECS.iter().sum::<u64>() < 60, "then the poll's minute goes on");
+        let actions = include_str!("actions.rs");
+        let again = &actions[actions.find("pub async fn config_again_soon(").unwrap()..];
+        let again = &again[..again.find("\n}\n").unwrap()];
+        let known = again.find(".server_config.lock()").expect("asks only while there is none");
+        let wait = again.find("tokio::time::sleep(Duration::from_secs(wait)).await;").unwrap();
+        assert!(known < wait && wait < again.find("refresh_config(app).await;").unwrap(), "{again}");
+        // After what the start still sends and reads: that never waits for it.
+        let lib = include_str!("lib.rs");
+        let start = &lib[lib.find("let startup = handle.clone();").unwrap()..];
+        let start = &start[..start.find("\n            });\n").unwrap()];
+        let soon = start.find("actions::config_again_soon(&startup).await;").expect("asked again soon after the start");
+        assert!(start.find("commands::refresh_library_inner(&startup).await;").unwrap() < soon && start.find("state.upload_notify.notify_one();").unwrap() < soon, "{start}");
     }
 }
 
@@ -4091,7 +4195,7 @@ mod call_rules_tests {
         let decide = body(code, "fn decide_finished(");
         let end = decide.find("Policy::of(&state).end_of_call(").expect("the policy decides");
         assert!(decide.contains("rules_apply: rules_apply(&state, &client_ref, auto),") && decide.contains("pill_chosen: pill.is_some(),"));
-        let drop = decide.find("if end.drops {").expect("a contact's Don't record");
+        let drop = decide.find("if end.drops || said_no {").expect("a contact's Don't record");
         let skip = decide.find("crate::skipped::reason(end.by_itself, mode, output.duration_ms, end.short_call_seconds,").expect("short calls by the policy");
         let outcome = decide.find("OutcomeInput { setting, ask_when,").expect("the account's After each call and When to ask");
         assert!(end < drop && drop < skip && skip < outcome);
@@ -4232,6 +4336,81 @@ mod pill_tests {
     }
 
     #[test]
+    fn no_sound_of_a_call_is_taken_before_the_call_window_has_its_yes() {
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let place = |what: &str| start.find(what).unwrap_or_else(|| panic!("{what}"));
+        let gate = place("crate::said_yes::gate::before_start(app, source_app, auto, captions)?;");
+        // A call that could not start anyway never asks.
+        for refuses in ["state.is_paired()", "state.viewer_refusal()", "recording_blocked(", "state.updates.is_installing()", "checked_permissions("] {
+            assert!(place(refuses) < gate, "{refuses}");
+        }
+        // While it waits a voice note goes on, no microphone and no sound of the computer opens, and nothing listens.
+        for takes in ["stop_note_for_call(app).await", "state.capture.start(", "on_recording_started(app, &info);", "help_on_every_call(", "start_captions(app).await"] {
+            assert!(gate < place(takes), "{takes}");
+        }
+        // A no that came while the capture started: the recording goes before anything shows it, hears it or sends it.
+        let began = place("if !crate::said_yes::gate::began(app, &info.client_ref) {");
+        let gone = place("stop_for_contact_rule(app, info.client_ref).await;\n        return Err(AppError::WaitsForYes);");
+        assert!(place("bind_recording(&state, &info.client_ref);") < began, "deleted for the account it started in");
+        assert!(began < gone && gone < place("on_recording_started(app, &info);"));
+        assert!(start[began..gone].contains("keep_note_without_its_call(app, note);"), "the note before it is kept");
+        assert!(body(code(), "fn keep_note_without_its_call(").contains("spawn(finish_note_for_call(app.clone(), note))"));
+        // There is no other way to record a call.
+        let mut starts = Vec::new();
+        let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if entry.is_dir() {
+                    folders.push(entry);
+                } else if entry.extension().is_some_and(|end| end == "rs") {
+                    let text = std::fs::read_to_string(&entry).unwrap();
+                    let product = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+                    starts.extend(product.lines().filter(|line| line.contains("capture.start(")).map(|line| line.trim().to_string()));
+                }
+            }
+        }
+        starts.sort();
+        assert_eq!(starts.len(), 2, "a new start of a capture needs the gate, or its reason here: {starts:?}");
+        assert!(starts[0].contains("RecordingMode::Call, source_app, client_id"), "{starts:?}");
+        assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
+        // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
+        assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
+        assert!(body(code(), "fn drop_for_rule(").contains("if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref, crate::call_rules::STOPPED_TEXT) {\n        crate::refusal::say(app, text,"));
+    }
+
+    #[test]
+    fn a_no_while_the_files_are_being_finished_marks_them_and_they_are_never_kept() {
+        let stop = body(code(), "async fn stop_for_contact_rule(");
+        let place = |what: &str| stop.find(what).unwrap_or_else(|| panic!("{what}"));
+        // The capture has let go of it, and `decide_finished` has not come yet.
+        let over = place("if !runs && !crate::said_yes::gate::goes(&client_ref) {\n        return;");
+        let left = place("if !runs {\n        return;");
+        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app);", "crate::translate::stop(app);"] {
+            assert!(over < place(done) && place(done) < left, "{done}");
+        }
+        assert!(left < place("end_capture(app).await"), "a call that began since runs on");
+        assert!(place("end_capture(app).await") < place(".end_failed_stop(&client_ref);"), "a session that opened before a stop that failed goes too");
+        // Asked once, and before anything is stored, sent or shown.
+        let decide = body(code(), "fn decide_finished(");
+        let place = |what: &str| decide.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert_eq!(code().matches("said_yes::gate::decided(").count(), 2, "here, and where the files could not be finished");
+        let keep = body(code(), "fn keep_unfinished(");
+        let place_in_keep = |what: &str| keep.find(what).unwrap_or_else(|| panic!("{what}"));
+        let gone = place_in_keep("if crate::said_yes::gate::decided(client_ref) {");
+        let dropped = place_in_keep("drop_for_rule(app, &dir, client_ref, &sessions,");
+        assert!(gone < place_in_keep(".end_failed_stop(client_ref);") && place_in_keep(".end_failed_stop(client_ref);") < dropped, "with every session it has on the server");
+        assert!(gone < place_in_keep("crate::recovery::recover_now("), "it is never recovered");
+        assert!(body(code(), "pub async fn stop_recording(").contains("keep_unfinished(app, r) || crate::said_yes::gate::goes(r)"), "and that is no error");
+        let asked = place("let said_no = crate::said_yes::gate::decided(&client_ref);");
+        let gone = place("if end.drops || said_no {");
+        assert!(decide[gone..].find("drop_for_rule(app, ").unwrap() < decide[gone..].find("return Ok(false);").unwrap());
+        for later in ["return skip_finished(", "note_call_end(app,", "files.add(decision)?;", "Outcome::KeepNow { transcribe } => return keep_decision_as("] {
+            assert!(asked < gone && gone < place(later), "{later}");
+        }
+        assert!(!decide[..gone].contains("files.add(") && !decide[..gone].contains("note_call_end("));
+    }
+
+    #[test]
     fn a_recording_started_by_itself_that_hears_nothing_at_all_is_stopped_by_the_ticker() {
         let ticker = body(code(), "fn start_ticker(");
         let check = ticker.find("crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent, sends)").expect("looked at every second");
@@ -4327,6 +4506,9 @@ mod pill_tests {
         assert!(finish.find(".forget(&client_ref)").unwrap() < want && want < finish.find("start_captions_or_on_resume(&app)").unwrap());
         assert!(finish.contains("state.live.is_live()"), "not on a live service");
         assert!(finish.contains("captions_for_call") && finish.contains(".take()"), "once, for the call that asked");
+        // A call whose captions stand in the call window gets no second window for them; everything else has it as before.
+        let start = body(code(), "async fn start_captions_or_on_resume(");
+        assert!(start.contains("if !(crate::overlay::call::has_captions() && state.capture.info().is_some_and(|i| i.mode == RecordingMode::Call)) {\n        set_overlay_visible(app, OVERLAY, true);\n    }"), "{start}");
         // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
         // captions window, Live Assist): starting or stopping captions takes the call's request.
         for control in ["async fn start_captions_or_on_resume(", "pub fn stop_captions("] {
@@ -4378,10 +4560,11 @@ mod pill_tests {
         // Asked to be deleted, it must never come back as "Recovered after a problem" at the next start.
         let delete = body(code(), "pub async fn stop_and_delete(");
         assert!(!delete.contains("end_capture(app).await?"), "never returns before its files go");
-        assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its late session too");
+        assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its sessions too");
         assert!(body(code(), "pub async fn cancel_recording(").contains("discard_unfinished(app, client_ref)"), "the same as Discard");
         let gone = body(code(), "fn discard_unfinished(");
-        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"));
+        assert!(gone.contains(".end_failed_stop(client_ref);"), "the session its captions wrote into too, which only the failed stop had");
+        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)"));
     }
 
     #[test]
@@ -4415,7 +4598,7 @@ mod pill_tests {
         // window behind others or a notification turned off. The pill, still on screen as it closes, says it now.
         let decide = body(code(), "fn decide_finished(");
         let silent = &decide[decide.find("if silent {").unwrap()..decide.find("return Ok(false);").unwrap()];
-        let on_purpose = silent.find("if pill != Some(CallChoice::Delete) {").expect("not for Stop and delete");
+        let on_purpose = silent.find("if pill != Some(CallChoice::Delete) && !said_no {").expect("not for Stop and delete, nor after a no");
         let said = silent
             .find("crate::lifecycle::emit(app, crate::overlay::PILL, \"pill:nothing\", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));")
             .expect("{silent}");
@@ -4855,7 +5038,7 @@ mod upload_round_tests {
             ("fn decide_finished(", "drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());"),
             ("fn skip_finished(", "delete_sessions(&state, started, &sessions)?;"),
             ("pub async fn cancel_recording(", "delete_sessions(&state, state.recording_sign_ins.of(&finished.info.client_ref).as_ref(), &sessions)?;"),
-            ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"),
+            ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)"),
             ("fn keep_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());"),
             ("pub(crate) async fn ensure_server_session(", "delete_sessions(&state, Some(&now), &[id])?;"),
             ("async fn stop_for_contact_rule(", "|| delete_for_locked(&state, started.as_ref())"),
@@ -4864,9 +5047,12 @@ mod upload_round_tests {
         ] {
             assert!(body(code, name).contains(call), "{name}: {call}");
         }
-        // The keep of a recording that could not finish asks before it lets go of the recording's sign-in.
+        // The keep of a recording that could not finish asks before it lets go of the recording's sign-in, after a no as well.
         let keep = body(code, "fn keep_unfinished(");
-        assert!(at(keep, "delete_sessions(") < at(keep, "state.recording_sign_ins.forget(client_ref);"), "{keep}");
+        let (after_a_no, kept) = keep.split_once("return false;").expect("after a no nothing is kept");
+        for (way, asks) in [(after_a_no, "drop_for_rule("), (kept, "delete_sessions(")] {
+            assert!(at(way, asks) < at(way, "state.recording_sign_ins.forget(client_ref);"), "{keep}");
+        }
         // The live queue by itself only where the owner was told already (Discard on a queued upload of the account here).
         assert_eq!(code.matches("queue_discard(").count(), 2, "its definition and discard_upload: {code}");
         assert!(body(code, "pub fn discard_upload(").contains("None => queue_discard(app, session_id)?,"));
@@ -5146,7 +5332,7 @@ mod upload_round_tests {
         assert!(at(cycle, "read_round(&state);") < at(cycle, "let Ok((api, sign_in)) = signed else { return };"));
         assert!(cycle.contains("let mut current = sign_in.owner.clone();"), "{cycle}");
         // Right before each drain and the screens: that sign-in still the one here.
-        for drain in ["drain_usage(&api, &usage)", "drain_discards_erasing(&api, &discards, &purge)", "drain_ends(&api, &ends)", "crate::screens::send(app, &api, current.as_ref())"] {
+        for drain in ["drain_usage(&api, &usage)", "drain_discards_erasing(&api, &discards, &purge)", "drain_ends(&api, &ends)", "crate::screens::send(app, &api, current.as_ref())", "last_records.send(&api, current.as_ref(), workspace)"] {
             let sent = at(cycle, drain);
             let check = cycle[..sent].rfind("still_signed_in(&state, sign_in.number)").unwrap_or_else(|| panic!("{drain}"));
             assert!(!cycle[check..sent].contains(".await"), "{drain}: checked right before it");

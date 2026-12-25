@@ -9,12 +9,16 @@ use std::sync::{PoisonError, RwLock};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{AuthError, Split, check_times, decode_json, split, valid_id};
 
 /// The `aud` of a ticket for one captioned call. It opens nothing else, and no other token opens a call.
 pub const CALL_AUDIENCE: &str = "madad-call";
+/// The `aud` and the `role` of the ticket of a web page that follows a call. They count only together, and only for reading.
+pub const VIEW_AUDIENCE: &str = "madad-view";
+pub const VIEW_ROLE: &str = "viewer";
 /// Two keys count at the same time, so that a change of the key cuts no call.
 pub const MAX_KEYS: usize = 2;
 const MAX_KID_CHARS: usize = 32;
@@ -41,16 +45,19 @@ pub enum Right {
     Web,
     /// Reading the deal back, and its card.
     Agreed,
+    /// A model translates a line that the live engine did not translate well.
+    Translate,
 }
 
 impl Right {
-    pub const ALL: [Right; 6] = [
+    pub const ALL: [Right; 7] = [
         Right::Ear2,
         Right::Again,
         Right::Checks,
         Right::Sentences,
         Right::Web,
         Right::Agreed,
+        Right::Translate,
     ];
 
     /// Its name in the ticket.
@@ -62,6 +69,7 @@ impl Right {
             Right::Sentences => "sentences",
             Right::Web => "web",
             Right::Agreed => "agreed",
+            Right::Translate => "translate",
         }
     }
 }
@@ -86,12 +94,39 @@ pub struct CallClaims {
     /// relay does not know are each a no.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rights: Option<Vec<String>>,
+    /// What everything but the captions of this call may cost, in US cents ([`super::money`]). Missing, it is nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents: Option<u64>,
     pub iat: i64,
     pub exp: i64,
     pub jti: String,
     /// Only a ticket of another kind has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The person's file that our user chose for this call, and which of their choices it is. One without the other is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_v: Option<u64>,
+    /// When the server last learned something new for that file, on the clock of the pack's `version`. A pack from before that
+    /// is asked for again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_v: Option<u64>,
+}
+
+/// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
+/// number. Whatever else stands in it is ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewClaims {
+    pub iss: String,
+    pub aud: String,
+    pub sub: String,
+    pub ws: String,
+    pub sid: String,
+    pub iat: i64,
+    pub exp: i64,
+    pub jti: String,
+    pub role: String,
 }
 
 impl CallClaims {
@@ -99,6 +134,11 @@ impl CallClaims {
         self.rights
             .as_ref()
             .is_some_and(|names| names.iter().any(|name| name == right.as_str()))
+    }
+
+    /// The person's file that our user chose, and the number of that choice.
+    pub fn file(&self) -> Option<(&str, u64)> {
+        self.file_id.as_deref().zip(self.file_v)
     }
 
     /// Whether any right of this ticket works on the sound of the call. Without one the relay takes none.
@@ -210,6 +250,34 @@ impl CallVerifier {
 
     /// The claims of `ticket` at unix time `now`, when it is good.
     pub fn verify(&self, ticket: &str, now: i64) -> Result<CallClaims, AuthError> {
+        let claims: CallClaims = self.read(ticket, CALL_AUDIENCE)?;
+        check_times(claims.iat, claims.exp, now)?;
+        let ids = [
+            &claims.sub,
+            &claims.ws,
+            &claims.sid,
+            &claims.dev,
+            &claims.jti,
+        ];
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.n == 0 || claims.role.is_some() {
+            return Err(AuthError::Claims);
+        }
+        Ok(claims)
+    }
+
+    /// The claims of a ticket that only reads, when it is good.
+    pub fn verify_view(&self, ticket: &str, now: i64) -> Result<ViewClaims, AuthError> {
+        let claims: ViewClaims = self.read(ticket, VIEW_AUDIENCE)?;
+        check_times(claims.iat, claims.exp, now)?;
+        let ids = [&claims.sub, &claims.ws, &claims.sid, &claims.jti];
+        if !ids.into_iter().all(|id| is_good_id(id)) || claims.role != VIEW_ROLE {
+            return Err(AuthError::Claims);
+        }
+        Ok(claims)
+    }
+
+    /// What stands in a ticket with a good signature, when it is for `audience`.
+    fn read<T: DeserializeOwned>(&self, ticket: &str, audience: &str) -> Result<T, AuthError> {
         /// Read first, so that a ticket of another kind is refused for what it is.
         #[derive(Deserialize)]
         struct Kind {
@@ -245,25 +313,16 @@ impl CallVerifier {
             .map_err(|_| AuthError::Signature)?;
 
         let kind: Kind = decode_json(payload).map_err(|_| AuthError::Claims)?;
-        if kind.iss != self.issuer || kind.aud != CALL_AUDIENCE {
+        if kind.iss != self.issuer || kind.aud != audience {
             return Err(AuthError::Audience);
         }
-        let claims: CallClaims = decode_json(payload).map_err(|_| AuthError::Claims)?;
-        check_times(claims.iat, claims.exp, now)?;
-        let ids = [
-            &claims.sub,
-            &claims.ws,
-            &claims.sid,
-            &claims.dev,
-            &claims.jti,
-        ];
-        // No `/`: an id of a call can then never change a path it stands in.
-        let good = |id: &String| valid_id(id) && !id.contains('/');
-        if !ids.into_iter().all(good) || claims.n == 0 || claims.role.is_some() {
-            return Err(AuthError::Claims);
-        }
-        Ok(claims)
+        decode_json(payload).map_err(|_| AuthError::Claims)
     }
+}
+
+/// No `/`: an id of a call can then never change a path it stands in.
+fn is_good_id(id: &str) -> bool {
+    valid_id(id) && !id.contains('/')
 }
 
 /// Makes tickets as the server does. The relay itself never makes one: this is for its tests and its load test.
@@ -376,14 +435,16 @@ mod tests {
                 read.sub.as_str(),
                 read.ws.as_str(),
                 read.dev.as_str(),
-                read.n
+                read.n,
+                read.cents
             ),
-            ("42", "7", "311", 3)
+            ("42", "7", "311", 3, Some(150))
         );
         assert_eq!(
             read.allowed(),
             ["ear2", "again", "checks", "sentences", "web", "agreed"]
         );
+        assert_eq!(read.file(), Some(("55", 2)));
 
         let seed = example["seed_hex"].as_str().unwrap();
         let seed: Vec<u8> = (0..32)
@@ -534,6 +595,9 @@ mod tests {
         for name in ["langs", "file_id", "file_v", "cents"] {
             assert_eq!(read(&without(name)), Ok(()), "{name}");
         }
+        // The server does not write this one yet, so the finished ticket has none.
+        assert_eq!(read(&with("pack_v", json!(7))), Ok(()));
+        assert_eq!(read(&with("pack_v", json!(-1))), Err(AuthError::Claims));
         for name in [
             "iss", "aud", "sub", "ws", "sid", "dev", "n", "iat", "exp", "jti",
         ] {
@@ -556,6 +620,10 @@ mod tests {
         assert_eq!(read(&with("n", json!(0))), Err(AuthError::Claims));
         assert_eq!(read(&with("n", json!(-1))), Err(AuthError::Claims));
         assert_eq!(read(&with("role", json!("viewer"))), Err(AuthError::Claims));
+        for bad in [json!(-1), json!(0.5), json!("50")] {
+            let ticket = with("cents", bad.clone());
+            assert_eq!(read(&ticket), Err(AuthError::Claims), "cents: {bad}");
+        }
         assert_eq!(
             read(&with("iss", json!("someone"))),
             Err(AuthError::Audience)

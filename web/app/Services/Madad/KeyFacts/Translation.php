@@ -41,7 +41,13 @@ final class Translation
         $this->doubts = array_values(array_filter($this->doubts, static fn (Doubt $d): bool => ! $d->isForOne($a, $b)));
         $this->monthByNumber([...self::saidMonths($b, $to), ...self::saidMonths($a, $from)]);
         $this->codes($a, $b);
-        $this->nots($a, $b);
+        [$x, $y] = [new Limits($a, $from), new Limits($b, $to)];
+        $this->nots($a, $x, $b, $y);
+        $not = array_find($this->doubts, static fn (Doubt $d): bool => $d->kind === 'not');
+        $limit = Limits::turned($x, $y, $not->first ?? $not?->second);
+        if ($limit !== null) {
+            $this->doubts[] = $limit;
+        }
         $this->turnedRound($a, Book::for($from), $b, Book::for($to));
     }
 
@@ -62,16 +68,16 @@ final class Translation
     }
 
     /**
-     * "At least 5,000" that became "at most", "before Friday" that became "after": the numbers are right and the meaning is
-     * turned round. Only when each text has nothing but its own side.
+     * "Before Friday" that became "after": the days are right and the meaning is turned round. Only when each text has
+     * nothing but its own side.
      */
     private function turnedRound(Line $a, Book $from, Line $b, Book $to): void
     {
         foreach ($from->turned as $n => $sides) {
             foreach ([0, 1] as $side) {
-                $here = self::limit($a, $from, $sides[$side]);
-                $there = $here === null ? null : self::limit($b, $to, $to->turned[$n][1 - $side]);
-                if ($there !== null && self::limit($a, $from, $sides[1 - $side]) === null && self::limit($b, $to, $to->turned[$n][$side]) === null) {
+                $here = self::deadline($a, $from, $sides[$side]);
+                $there = $here === null ? null : self::deadline($b, $to, $to->turned[$n][1 - $side]);
+                if ($there !== null && self::deadline($a, $from, $sides[1 - $side]) === null && self::deadline($b, $to, $to->turned[$n][$side]) === null) {
                     $this->doubts[] = new Doubt('word', $here, $there, 'differs');
 
                     return;
@@ -81,7 +87,7 @@ final class Translation
     }
 
     /** The first phrase of a list in a line. Not right behind a "not", and not a part of a fact: "before" a prayer. */
-    private static function limit(Line $line, Book $book, Phrases $phrases): ?Fact
+    private static function deadline(Line $line, Book $book, Phrases $phrases): ?Fact
     {
         foreach ($line->toks as $i => $t) {
             $hit = $phrases->at($line->toks, $i);
@@ -89,10 +95,8 @@ final class Translation
                 || array_any($line->every, static fn (Fact $f): bool => $f->kind !== 'not' && $line->span($f)[0] <= $i && $i < $line->span($f)[1])) {
                 continue;
             }
-            $limit = $line->words('word', $i, $i + $hit[1]);
-            $limit->value = implode(' ', array_column(array_slice($line->toks, $i, $hit[1]), 'word'));
 
-            return $limit;
+            return $line->said($i, $i + $hit[1]);
         }
 
         return null;
@@ -191,9 +195,9 @@ final class Translation
     }
 
     /** "No, we can deliver" for لا، ما نقدر نسلم: the answer is there, the "not" of the sentence is lost. */
-    private function nots(Line $a, Line $b): void
+    private function nots(Line $a, Limits $ofA, Line $b, Limits $ofB): void
     {
-        [$x, $y] = [self::notsOf($a), self::notsOf($b)];
+        [$x, $y] = [self::notsOf($a, $ofA, $ofB), self::notsOf($b, $ofB, $ofA)];
         $first = self::lostNot($x, $y);
         $second = $first === null ? self::lostNot($y, $x) : null;
         if ($first !== null || $second !== null) {
@@ -205,31 +209,33 @@ final class Translation
      * The "nots" of a line: the one of the sentence, a "no" that answers, one that may be nothing in the other language, and
      * whether the line is only this answer (it may become "I don't think so").
      *
-     * @return array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}
+     * @return array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}
      */
-    private static function notsOf(Line $line): array
+    private static function notsOf(Line $line, Limits $own, Limits $other): array
     {
         $nots = $line->of(['not']);
-        $sure = array_find($nots, static fn (Fact $f): bool => ! $f->soft && ! $f->reply);
+        $sure = array_find($nots, static fn (Fact $f): bool => ! $f->reply && ! $own->mayBeNothing($f, $other));
 
         return [
             'sure' => $sure,
             'reply' => array_find($nots, static fn (Fact $f): bool => $f->reply),
-            'maybe' => array_find($nots, static fn (Fact $f): bool => $f->soft) ?? $line->maybeNot,
+            'maybe' => array_find($nots, static fn (Fact $f): bool => $own->mayBeNothing($f, $other)) ?? $line->maybeNot,
             'onlyReply' => count($line->toks) <= 2 && $sure === null,
             'include' => $line->include,
+            'but' => $line->but,
         ];
     }
 
     /**
      * The "not" of one line that the other one has lost.
      *
-     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}  $own
-     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool}  $other
+     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}  $own
+     * @param  array{sure: Fact|null, reply: Fact|null, maybe: Fact|null, onlyReply: bool, include: bool, but: bool}  $other
      */
     private static function lostNot(array $own, array $other): ?Fact
     {
-        if ($own['sure'] !== null && $other['sure'] === null && $other['maybe'] === null && ! ($other['reply'] !== null && $other['onlyReply'])) {
+        $but = $other['but'] && ($own['sure']->except ?? false); // "every day but Friday" for كل يوم إلا الجمعة
+        if ($own['sure'] !== null && $other['sure'] === null && $other['maybe'] === null && ! ($other['reply'] !== null && $other['onlyReply']) && ! $but) {
             return $own['sure'];
         }
         if ($other['sure'] !== null || $other['reply'] !== null || $other['maybe'] !== null) {

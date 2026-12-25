@@ -1423,6 +1423,28 @@ class ApiClient(
         }
     }
 
+    // ---- People & projects (behind md_people, docs/MADAD_API.md) -------------------------------------------------
+
+    /** `GET /api/madad/projects`: everybody our user talks with. */
+    suspend fun people(): com.echoledger.mobile.madad.people.PeopleAnswer =
+        call(request("madad/projects").get().build(), com.echoledger.mobile.madad.people.PeopleAnswer.serializer())!!
+
+    /** `GET /api/madad/projects/{project}`: what is known about one of them, each fact with its proof. */
+    suspend fun person(id: String): com.echoledger.mobile.madad.people.PersonAnswer = call(
+        request("madad/projects/${segment(id)}").get().build(),
+        com.echoledger.mobile.madad.people.PersonAnswer.serializer()
+    )!!
+
+    /** `POST /api/madad/facts/{fact}/answer`: right, fix (with [text]) or not_important. */
+    suspend fun answerFact(fact: String, answer: String, text: String? = null) {
+        val body = buildJsonObject {
+            put("answer", answer)
+            text?.let { put("text", it) }
+        }
+        val request = request("madad/facts/${segment(fact)}/answer").post(body.toString().toRequestBody(jsonType)).build()
+        call(request, null as KSerializer<Unit>?)
+    }
+
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
 
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
@@ -1479,7 +1501,7 @@ class ApiClient(
         call(request("clients/$id/memory/$item").delete().build(), null as KSerializer<Unit>?, allowEmpty = true)
     }
 
-    /** `POST /api/clients/{id}/files` (multipart): a PDF, Word, text or Markdown file for the brief and Ask. */
+    /** `POST /api/clients/{id}/files` (multipart): a PDF, Word, Excel, text or Markdown file or a photo of a paper, for the brief and Ask. */
     suspend fun uploadClientFile(id: String, name: String, mime: String, bytes: ByteArray): com.echoledger.mobile.data.ClientFileDto {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType()))
@@ -1631,6 +1653,32 @@ class ApiClient(
     suspend fun assistToken(id: String): com.echoledger.mobile.data.AssistTokenDto = call(
         request("assist/sessions/$id/token").post("{}".toRequestBody(jsonType)).build(),
         com.echoledger.mobile.data.AssistTokenDto.serializer()
+    )!!
+
+    /**
+     * `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket that lets this call's sound be checked, and
+     * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known.
+     */
+    suspend fun callTicket(
+        session: String,
+        me: String? = null,
+        them: String? = null
+    ): Pair<com.echoledger.mobile.madad.relay.CallTicketAnswer, Long?> = withContext(Dispatchers.IO) {
+        val langs = buildJsonObject {
+            me?.let { put("me", it) }
+            them?.let { put("them", it) }
+        }
+        val body = jsonBody { if (langs.isNotEmpty()) put("langs", langs) }
+        liveHttp.newCall(request("madad/calls/${segment(session)}/ticket").post(body).build()).execute().use { resp ->
+            val ticket = parse(resp, com.echoledger.mobile.madad.relay.CallTicketAnswer.serializer())!!
+            ticket to resp.headers.getDate("Date")?.time
+        }
+    }
+
+    /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */
+    suspend fun callEar(session: String, body: JsonObject): SttTokenResponse = call(
+        request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
+        SttTokenResponse.serializer()
     )!!
 
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */

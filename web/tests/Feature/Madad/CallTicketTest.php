@@ -15,7 +15,9 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
+use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallRights;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
@@ -85,6 +87,43 @@ function checksCost(User $user, int $cents, array $attributes = []): void
         'cost_usd' => $cents / 100, 'billable' => true, 'occurred_at' => now(), ...$attributes]);
 }
 
+describe('a relay on the same computer', function (): void {
+    /** Asks for a ticket while the server runs as [$env] and its relay's address is [$address]. */
+    $asked = function (string $env, string $address): TestResponse {
+        app(CallKeys::class)->ready() || app(CallKeys::class)->rotate();
+        app(SettingsRepository::class)->set('relay.url', $address);
+        app()->detectEnvironment(fn (): string => $env);
+        try {
+            return test()->api(Fx::token(test()->device))->postJson('/api/madad/calls/'.runningCall(test()->device)->id.'/ticket');
+        } finally {
+            app()->detectEnvironment(fn (): string => 'testing');
+        }
+    };
+
+    it('stands in the ticket of a server that runs beside it', function (string $env) use ($asked): void {
+        expect($asked($env, 'ws://127.0.0.1:8090')->assertOk()->json('url'))->toBe('ws://127.0.0.1:8090/v1/call');
+    })->with(['local', 'testing']);
+
+    it('never stands in the ticket of any other server, even where it was set', function (string $env) use ($asked): void {
+        $answer = $asked($env, 'ws://127.0.0.1:8090');
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('127.0.0.1');
+    })->with(['production', 'staging', 'Local', '']);
+
+    it('is that number with a port and nothing else', function (string $address) use ($asked): void {
+        $answer = $asked('local', $address);
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('ws:');
+    })->with([
+        'ws://localhost:8090', 'ws://127.0.0.2:8090', 'ws://10.0.0.1:8090', 'ws://127.0.0.1', 'ws://127.0.0.1:0', 'ws://127.0.0.1:65536', 'ws://127.0.0.1:8090/elsewhere',
+        'ws://127.0.0.1:8090@10.0.0.1', "ws://127.0.0.1:8090\n", 'http://127.0.0.1:8090', '127.0.0.1:8090', 'ws://[::1]:8090',
+    ]);
+
+    it('leaves a server with a public relay as it was', function (string $env) use ($asked): void {
+        app(SettingsRepository::class)->set('relay.url', 'relay.example.com');
+        callTicketsSetUp();
+        expect($asked($env, 'relay.example.com')->assertOk()->json('url'))->toBe('wss://relay.example.com/v1/call');
+    })->with(['local', 'production']);
+});
+
 describe('what a ticket says', function (): void {
     it('names the person, the workspace, the call, the device and each right, and nothing a person could be known by', function (): void {
         $call = runningCall($this->device);
@@ -147,6 +186,32 @@ describe('what a ticket says', function (): void {
         'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
     ]);
 
+    it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
+        madadFlag('gt_captions', true);
+        $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
+        expect(CallRights::ALL)->toBe($every)
+            ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
+
+        callChecksFor($this->device, []);
+        $answer = askTicket($this->device, runningCall($this->device))->assertOk();
+        expect($answer->json('rights'))->toBe(['translate'])
+            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 50]);
+    });
+
+    it('lets no model translate a line when one thing for it is missing', function (Closure $without, int $status, string $code): void {
+        madadFlag('gt_captions', true);
+        callChecksFor($this->device, []);
+        $without($this->device);
+
+        askTicket($this->device->fresh(), runningCall($this->device))->assertStatus($status)->assertJsonPath('code', $code)->assertJsonMissingPath('token');
+    })->with([
+        'its flag off' => [fn () => madadFlag('gt_captions', false), 403, 'turned_off'],
+        'its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.translate' => null]), 403, 'turned_off'],
+        'a plan without translated captions' => [fn (Device $d) => callChecksFor($d, [], 'free'), 403, 'feature_not_in_plan'],
+        'taken from this person' => [fn (Device $d) => $d->user->forceFill(['entitlement_overrides' => ['features' => ['call_translate' => false]]])->save(), 403, 'feature_not_in_plan'],
+        'no model may get words of a call' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic']]), 503, 'provider_not_configured'],
+    ]);
+
     it('keeps the file chosen for the call, with a new number for each other choice', function (): void {
         $call = runningCall($this->device);
         $file = fn (array $asked = []): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
@@ -156,10 +221,48 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file())->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
-            ->and($file(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
-            ->and($file(['file_id' => null]))->toBe([])
-            ->and($file(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+            ->and($file(['file_id' => $second->id, 'file_v' => 1]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($file(['file_id' => null, 'file_v' => 2]))->toBe([])
+            ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
+
+    it('takes each pick of the app in turn, which sends no number', function (): void {
+        $call = runningCall($this->device);
+        $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+
+        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
+            ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
+            ->and($says(['file_id' => null]))->toBe([])
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
+
+    it('leaves a move on the website alone when the app asks with what it knew before', function (bool $toInbox): void {
+        $call = runningCall($this->device);
+        [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
+        $file = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
+        $row = fn (): array => MadadCall::acrossPeople()->sole()->only(['client_id', 'file_version']);
+        $file(['file_id' => $first->id, 'file_v' => 0]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $toInbox ? null : $second->id]);
+        $moved = ['client_id' => $toInbox ? null : $second->id, 'file_version' => 2];
+        expect($row())->toBe($moved);
+
+        // The app still has the first one: with its number, and with one that never was.
+        $says = $toInbox ? [] : ['file_id' => $second->id, 'file_v' => 2];
+        foreach ([1, 3] as $knew) {
+            expect($file(['file_id' => $first->id, 'file_v' => $knew]))->toBe($says)->and($row())->toBe($moved);
+        }
+        expect($file(['file_id' => null, 'file_v' => 1]))->toBe($says)->and($row())->toBe($moved);
+
+        // Who has seen the move may pick again.
+        expect($file(['file_id' => $third->id, 'file_v' => 2]))->toBe(['file_id' => $third->id, 'file_v' => 3]);
+        foreach ([-1, '2', 1.5] as $wrong) {
+            askTicket($this->device, $call, ['file_id' => $first->id, 'file_v' => $wrong])->assertUnprocessable();
+        }
+    })->with(['to another project' => false, 'back to the Inbox' => true]);
 
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);
@@ -319,6 +422,15 @@ describe('the money held back', function (): void {
             expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token')))->n->toBe($n)->cents->toBe(50);
         }
         expect($held())->toBe([50])->and(app(CallTicket::class)->left($this->device->user))->toBe(250);
+    });
+
+    it('does not count what a call holds itself against its own next ticket', function () use ($held): void {
+        config(['madad.MA-04d.month_cents' => 60]);
+        $call = runningCall($this->device);
+        foreach (range(1, 3) as $n) {
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe(50);
+        }
+        expect($held())->toBe([50])->and(callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'])->toBe(10);
     });
 
     it('never holds more for several calls than is left', function () use ($held): void {

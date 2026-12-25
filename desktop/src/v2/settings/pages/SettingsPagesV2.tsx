@@ -109,7 +109,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "voice.replacements": return <ReplacementsPageV2 settings={settings} patch={patch} />;
       case "voice.snippets": return <SnippetsPageV2 settings={settings} patch={patch} />;
       case "voice.history": return <HistoryPageV2 />;
-      case "captions": return <CaptionsPageV2 settings={settings} patch={patch} onStyle={() => open("captions.style")} />;
+      case "captions": return <CaptionsPageV2 settings={settings} patch={patch} onStyle={() => open("captions.style")} available={available} />;
       case "captions.style": return <CaptionStylePageV2 settings={settings} patch={patch} />;
       case "assistant": return <AssistantPageV2 settings={settings} patch={patch} run={run} onExcluded={() => open("screen.excluded")} available={available} />;
       case "calls": return <CallsPageV2 settings={settings} patch={patch} platform={platform} onSites={() => open("calls.sites")} onConsent={() => open("privacy.consent")} onRules={() => open("calls.rules")} />;
@@ -125,7 +125,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "share_privacy.check": return <ShareCheckPageV2 />;
       case "notifications": return <NotificationsPageV2 settings={settings} patch={patch} run={run} />;
       case "labels": return <LabelsPageV2 />;
-      case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} />;
+      case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} available={available} />;
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;
       case "storage": {

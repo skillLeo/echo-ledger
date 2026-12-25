@@ -1,6 +1,6 @@
 // The tab Ask: what our user asked in this call, and each answer with its source. What to say stands apart from what is only for our
 // user, so nobody reads a hint aloud.
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Proofs } from "../cards/Proofs";
 import { Said, type Digits } from "../cards/Said";
 import { FrameIcon } from "../frame/icons";
@@ -23,6 +23,8 @@ export interface AskPanelProps {
   onText: (text: string) => void;
   /** Says if the question went off: while one is on its way, no other does. Null: nobody can be asked now. */
   onAsk: ((text: string) => boolean) | null;
+  /** Why nobody can be asked now. */
+  why: string;
   onHear: ((proof: Proof) => void) | null;
   onOpen: ((proof: Proof) => void) | null;
 }
@@ -30,8 +32,9 @@ export interface AskPanelProps {
 /** An answer that leans on a rule goes together with its question: "Is 4,500 too low?" says as much as the rule does. */
 const heldBack = ({ say }: Question, privacy: PrivacyKind) => !!sayFor(say, "private") && !sayFor(say, privacy);
 
-export function AskPanel({ lang, digits, assistant, questions, privacy, text, onText, onAsk, onHear, onOpen }: AskPanelProps) {
+export function AskPanel({ lang, digits, assistant, questions, privacy, text, onText, onAsk, why, onHear, onOpen }: AskPanelProps) {
   const list = useRef<HTMLDivElement>(null);
+  const noAsk = useId();
   const last = questions[questions.length - 1];
   // The newest question and its answer are what is looked for.
   useEffect(() => { list.current?.lastElementChild?.lastElementChild?.scrollIntoView?.({ block: "nearest" }); }, [last?.id, last?.state]);
@@ -48,6 +51,7 @@ export function AskPanel({ lang, digits, assistant, questions, privacy, text, on
               <li key={one.id} className="mdx-question">
                 {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said own text={one.text} lang="" /></p>}
                 {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said own text={word("side.looking", lang)} lang={lang} /></p>}
+                {one.state === "used_up" && <p className="mdx-quiet"><Said own text={word("strip.usedUp", lang)} lang={lang} /></p>}
                 {one.state === "unsure" && <Hint text={word("side.unsure", lang)} said={lang} lang={lang} />}
                 {one.state === "answered" && <Answer say={one.say} privacy={privacy} lang={lang} digits={digits} onHear={onHear} onOpen={onOpen} />}
               </li>
@@ -56,8 +60,8 @@ export function AskPanel({ lang, digits, assistant, questions, privacy, text, on
         )}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {!onAsk && <p className="mdx-quiet"><Said own text={word("after.notYet", lang)} lang={lang} /></p>}
-        <input type="text" enterKeyHint="send" aria-label={place} placeholder={place} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} disabled={!onAsk} onChange={(e) => onText(e.target.value)} />
+        {!onAsk && <p id={noAsk} className="mdx-quiet"><Said own text={why} lang={lang} /></p>}
+        <input type="text" enterKeyHint="send" aria-label={place} placeholder={place} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} disabled={!onAsk} aria-describedby={onAsk ? undefined : noAsk} onChange={(e) => onText(e.target.value)} />
       </form>
     </div>
   );

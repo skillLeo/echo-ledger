@@ -5,28 +5,40 @@
 //! person's phone to their running session, read-only, on the same address.
 //!
 //! `GET /v1/call` takes the sound of a captioned call (src/hearing). It is there only while the server's switch is on.
+//! `POST /v1/madad/try` is for the server alone (src/checks/try_it.rs), and there while calls are.
 
+use std::io;
+use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
-use axum::serve::ListenerExt;
+use axum::routing::{any, get, post};
+use axum::serve::{IncomingStream, Listener};
 use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::task::AtomicWaker;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::auth::{AuthError, Claims, MAX_TOKEN_BYTES, TokenVerifier};
+use crate::checks::try_it::{self, NoTry};
 use crate::config::{Limits, RelayConfig, Shared};
 use crate::hearing::{self, Calls, Refused};
+use crate::internal::{SIGNATURE_HEADER, TIMESTAMP_HEADER, is_recent};
 use crate::protocol::{AuthMessage, ClientEnvelope, ClientMessage, ErrorMessage, ServerEnvelope, ServerMessage};
 use crate::registry::Registry;
 use crate::session::{Inbound, Outbound, close};
@@ -38,6 +50,8 @@ const OUT_CAPACITY: usize = 512;
 const IN_CAPACITY: usize = 256;
 /// How long an app without the header has to send its `auth` message.
 const AUTH_WAIT: Duration = Duration::from_secs(5);
+/// How long the server has to send the body of a request.
+const BODY_WAIT: Duration = Duration::from_secs(5);
 /// Once a connection stops reading, what is still queued for it (its close frame first of all) gets this long to go
 /// out. Then the socket is dropped, so a peer that stopped reading can't hold it open.
 const FLUSH_GRACE: Duration = Duration::from_secs(2);
@@ -87,6 +101,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(health))
         .route("/v1/assist", get(connect))
         .route("/v1/call", any(connect_call))
+        .route("/v1/call/view", any(view_call))
+        .route(try_it::PATH, post(try_sentence))
         .fallback(not_found)
         .with_state(state)
 }
@@ -207,21 +223,114 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
     let opens = hearing::is_upgrade(request.method(), request.headers());
     let claims = match if opens { state.calls.admit(ticket) } else { state.calls.check(ticket) } {
         Ok(claims) => claims,
-        Err(refused) => {
-            let status = match refused {
-                Refused::Ticket(_) | Refused::Stopped => StatusCode::UNAUTHORIZED,
-                Refused::NothingAllowed => StatusCode::FORBIDDEN,
-                Refused::TooSoon | Refused::TooManyCalls => StatusCode::TOO_MANY_REQUESTS,
-                Refused::NoKeys | Refused::Busy => StatusCode::SERVICE_UNAVAILABLE,
-            };
-            state.telemetry.event(&SessionEvent::Refused { reason: refused.reason() });
-            return http_error(status, refused.code(), refused.message());
-        }
+        Err(refused) => return refused_call(&state, refused),
     };
     if !opens {
         return http_error(StatusCode::BAD_REQUEST, "websocket_required", "Connect with a WebSocket.");
     }
     hearing::upgrade(request, move |wire| state.calls.connect(claims, wire))
+}
+
+fn refused_call(state: &AppState, refused: Refused) -> Response {
+    let status = match refused {
+        Refused::Ticket(_) | Refused::Stopped => StatusCode::UNAUTHORIZED,
+        Refused::NothingAllowed => StatusCode::FORBIDDEN,
+        Refused::NotRunning => StatusCode::NOT_FOUND,
+        Refused::TooSoon | Refused::TooManyCalls => StatusCode::TOO_MANY_REQUESTS,
+        Refused::NoKeys | Refused::Busy => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    state.telemetry.event(&SessionEvent::Refused { reason: refused.reason() });
+    http_error(status, refused.code(), refused.message())
+}
+
+/// A web page that follows a call. It only reads, with a ticket of its own kind, and only a page of our own website gets an
+/// answer: its browser names the website in `Origin`, and no page can change that.
+async fn view_call(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let Some(website) = state.calls.website().filter(|website| request.headers().get(header::ORIGIN) == Some(*website)) else {
+        state.telemetry.event(&SessionEvent::Refused { reason: "wrong_website" });
+        return http_error(StatusCode::FORBIDDEN, "wrong_website", "Open this call on the EchoLedger website.");
+    };
+    let mut response = match *request.method() {
+        Method::GET => {
+            let ticket = bearer(request.headers()).unwrap_or_default();
+            match state.calls.view(ticket, hearing::from_of(request.uri().query())) {
+                Ok(viewing) => {
+                    // A page that nobody reads keeps its connection, and with it a place that others need.
+                    if let Some(ConnectInfo(cut)) = request.extensions().get::<ConnectInfo<Cut>>().cloned() {
+                        let overstays = viewing.overstays();
+                        tokio::spawn(async move {
+                            if overstays.await {
+                                cut.now();
+                            }
+                        });
+                    }
+                    let events = HeaderValue::from_static("text/event-stream; charset=utf-8");
+                    let head = [
+                        (header::CONTENT_TYPE, events),
+                        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                        // A proxy that collects the answer before it passes it on would hold the words back.
+                        (HeaderName::from_static("x-accel-buffering"), HeaderValue::from_static("no")),
+                    ];
+                    (head, Body::from_stream(viewing.into_stream())).into_response()
+                }
+                Err(refused) => refused_call(&state, refused),
+            }
+        }
+        // The browser asks first whether the page may send its ticket.
+        Method::OPTIONS => {
+            let head = [
+                (header::ACCESS_CONTROL_ALLOW_METHODS, "GET"),
+                (header::ACCESS_CONTROL_ALLOW_HEADERS, "authorization"),
+                (header::ACCESS_CONTROL_MAX_AGE, "600"),
+            ];
+            (StatusCode::NO_CONTENT, head).into_response()
+        }
+        _ => http_error(StatusCode::METHOD_NOT_ALLOWED, "only_reads", "A page can only read a call."),
+    };
+    let head = response.headers_mut();
+    head.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, website.clone());
+    head.insert(header::VARY, HeaderValue::from_static("origin"));
+    response
+}
+
+/// One typed sentence, asked by the server for the owner of a file. Only the server can sign it, over the whole body. What
+/// comes without a signature or too late is refused before its body is read, and only so many bodies are read at once.
+async fn try_sentence(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let unsigned = || http_error(StatusCode::UNAUTHORIZED, "unauthenticated", "Unauthenticated.");
+    let (head, body) = request.into_parts();
+    let word = |name: &str| head.headers.get(name).and_then(|value| value.to_str().ok());
+    let (Some(at), Some(signature)) = (word(TIMESTAMP_HEADER).and_then(seconds), word(SIGNATURE_HEADER)) else { return unsigned() };
+    if head.uri.query().is_some() {
+        // The signature does not cover it.
+        return unsigned();
+    }
+    if !is_recent(at, unix_now()) {
+        return unsigned();
+    }
+    let Some(room) = state.calls.room_to_read() else { return busy() };
+    let Ok(Ok(body)) = timeout(BODY_WAIT, to_bytes(body, try_it::MOST_BYTES)).await else {
+        return http_error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "The request is too large or took too long.");
+    };
+    if !state.verifier.signed(at, unix_now(), head.method.as_str(), try_it::PATH, &body, signature) {
+        return unsigned();
+    }
+    drop(room);
+    match state.calls.try_sentence(&body).await {
+        Ok(tried) => json(StatusCode::OK, &tried),
+        Err(NoTry::Unreadable) => http_error(StatusCode::UNPROCESSABLE_ENTITY, "unreadable", "The request cannot be read."),
+        Err(NoTry::Busy) => busy(),
+    }
+}
+
+/// The time of a signature: digits only, and not more than a date needs.
+fn seconds(text: &str) -> Option<i64> {
+    (text.len() <= 12 && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok())?
 }
 
 fn busy() -> Response {
@@ -510,9 +619,94 @@ fn too_big(error: axum::Error) -> bool {
     matches!(error.into_inner().downcast_ref::<tungstenite::Error>(), Some(tungstenite::Error::Capacity(_)))
 }
 
+/// Ends one connection from outside. Whoever writes to a peer that does not read waits for it, and sees nothing else.
+#[derive(Debug, Clone, Default)]
+struct Cut(Arc<(AtomicBool, AtomicWaker)>);
+
+impl Cut {
+    fn now(&self) {
+        self.0.0.store(true, Ordering::Release);
+        self.0.1.wake();
+    }
+
+    /// Whether it was cut. If not, `cx` is woken when it is.
+    fn is(&self, cx: &Context<'_>) -> bool {
+        self.0.1.register(cx.waker());
+        self.0.0.load(Ordering::Acquire)
+    }
+}
+
+impl Connected<IncomingStream<'_, Door>> for Cut {
+    fn connect_info(stream: IncomingStream<'_, Door>) -> Self {
+        stream.io().cut.clone()
+    }
+}
+
+struct Door(TcpListener);
+
+impl Listener for Door {
+    type Io = Line;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Line, SocketAddr) {
+        let (tcp, addr) = Listener::accept(&mut self.0).await;
+        // No Nagle: a suggestion is many small frames (start, then a token a word), and a frame held back until the last
+        // one is acknowledged costs tens of milliseconds.
+        let _ = tcp.set_nodelay(true);
+        (Line { tcp, cut: Cut::default() }, addr)
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.0.local_addr()
+    }
+}
+
+/// A connection that can be cut.
+struct Line {
+    tcp: TcpStream,
+    cut: Cut,
+}
+
+impl AsyncRead for Line {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        if self.cut.is(cx) {
+            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        Pin::new(&mut self.tcp).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Line {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        if self.cut.is(cx) {
+            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        Pin::new(&mut self.tcp).poll_write(cx, bytes)
+    }
+
+    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+        if self.cut.is(cx) {
+            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        Pin::new(&mut self.tcp).poll_write_vectored(cx, bytes)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.tcp.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_shutdown(cx)
+    }
+}
+
 /// Serves until `shutdown` completes, then closes every session's connection (1012) and waits briefly for them.
 pub async fn serve(
-    listener: tokio::net::TcpListener,
+    listener: TcpListener,
     state: AppState,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
@@ -529,12 +723,8 @@ pub async fn serve(
         })
     };
     let closing = (registry.clone(), calls.clone());
-    // No Nagle: a suggestion is many small frames (start, then a token a word), and a frame held back until the last
-    // one is acknowledged costs tens of milliseconds.
-    let listener = listener.tap_io(|tcp| {
-        let _ = tcp.set_nodelay(true);
-    });
-    let result = axum::serve(listener, router(state))
+    let service = router(state).into_make_service_with_connect_info::<Cut>();
+    let result = axum::serve(Door(listener), service)
         .with_graceful_shutdown(async move {
             shutdown.await;
             closing.0.shutdown();
@@ -545,6 +735,7 @@ pub async fn serve(
     while !(registry.is_empty() && calls.is_empty()) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    calls.send_last_numbers().await;
     sweeper.abort();
     result
 }

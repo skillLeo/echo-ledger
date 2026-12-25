@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "about": "Every answer code can give, and the words that decide before a question is read (what a question can be stands in forms.json). {x} is filled in by code, {x?} may be missing. needs_native_check lists the languages that no native speaker has read yet: take a language out when one has. In the words, one line is one phrase: a|b is a or b, a word that ends with * may have any ending, _ stands for up to three words. Arabic words are also found when a small word has grown onto them.",
+  "on": {
+    "date": {
+      "en": "on {date}",
+      "ar": "في {date}",
+      "ur": "{date} کو"
+    },
+    "today": {"en": "earlier today", "ar": "اليوم", "ur": "آج"},
+    "call": {"en": "earlier in this call", "ar": "قبل قليل", "ur": "اسی کال میں"}
+  },
+  "has": {"one": "has its own price", "many": "have their own price"},
+  "set": {"one": "طے ہوا تھا", "many": "طے ہوئے تھے"},
+  "told": {"one": "بتایا تھا", "many": "بتائے تھے"},
+  "passed": {"en": "This day has passed.", "ar": "هذا اليوم مضى.", "ur": "یہ دن گزر گیا۔"},
+  "known": {
+    "lead": {"en": "Not sure.", "ar": "تحتاج إلى تأكيد.", "ur": "یقین نہیں۔"},
+    "file": {"en": "In the file, {date}:", "ar": "في الملف، {date}:", "ur": "فائل، {date}:"},
+    "call": {"en": "In this call:", "ar": "في هذه المكالمة:", "ur": "اسی کال میں:"},
+    "bare": {"en": "In the file:", "ar": "في الملف:", "ur": "فائل میں:"}
+  },
+  "say": [
+    {
+      "key": "deal.count",
+      "needs_native_check": "ar ur",
+      "en": "We agreed {v} {for} {on?}.",
+      "ar": "اتفقنا على {v} {for} {on?}.",
+      "ur": "{for} {on?} {v} {set}۔"
+    },
+    {
+      "key": "deal.date",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کی تاریخ طے ہوئی تھی۔"
+    },
+    {
+      "key": "deal.weekday",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا دن طے ہوا تھا۔"
+    },
+    {
+      "key": "deal.month",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا مہینہ طے ہوا تھا۔"
+    },
+    {
+      "key": "deal.time",
+      "needs_native_check": "ar ur",
+      "en": "We agreed {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا وقت طے ہوا تھا۔"
+    },
+    {
+      "key": "they.call",
+      "needs_native_check": "ar ur",
+      "en": "Earlier in this call you said {v} {for}.",
+      "ar": "قلت لي قبل قليل {v} {for}.",
+      "ur": "اسی کال میں آپ نے {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "they.file",
+      "needs_native_check": "ar ur",
+      "en": "You said {v} {for} {on?}.",
+      "ar": "قلت لي {v} {for} {on?}.",
+      "ur": "آپ نے {on?} {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "we.call",
+      "needs_native_check": "ar ur",
+      "en": "Our offer earlier in this call was {v} {for}.",
+      "ar": "كان عرضنا قبل قليل {v} {for}.",
+      "ur": "ہم نے اسی کال میں {for} {v} {told}۔"
+    },
+    {
+      "key": "we.file",
+      "needs_native_check": "ar ur",
+      "en": "Our offer was {v} {for} {on?}.",
+      "ar": "كان عرضنا {v} {for} {on?}.",
+      "ur": "ہم نے {on?} {for} {v} {told}۔"
+    },
+    {
+      "key": "paper.file",
+      "needs_native_check": "ar ur",
+      "en": "The paper says {v} {for}.",
+      "ar": "المكتوب هو {v} {for}.",
+      "ur": "{for} {v} لکھا ہے۔"
+    },
+    {
+      "key": "apart.own_price",
+      "needs_native_check": "ar ur",
+      "en": "{topic} {has}.",
+      "ar": "{for} سعر منفصل.",
+      "ur": "{topic} کی قیمت الگ ہے۔"
+    },
+    {
+      "key": "apart.not_included",
+      "needs_native_check": "ar ur",
+      "en": "The price is without {topic}.",
+      "ar": "السعر بدون {topic}.",
+      "ur": "یہ قیمت {topic} کے بغیر ہے۔"
+    },
+    {
+      "key": "not_sure",
+      "needs_native_check": "ar ur",
+      "en": "I want to check this first. Shall I confirm it in writing?",
+      "ar": "أحب أن أتأكد من ذلك أولًا. هل أؤكده لك كتابيًا؟",
+      "ur": "میں پہلے یہ دیکھ لوں۔ کیا میں لکھ کر تصدیق کر دوں؟"
+    }
+  ],
+  "note": [
+    {
+      "key": "they.call",
+      "needs_native_check": "ar ur",
+      "en": "They said {v} {for}, in this call.",
+      "ar": "الطرف الآخر ذكر {v} {for} في هذه المكالمة.",
+      "ur": "دوسری طرف نے اسی کال میں {for} {v} کہا۔"
+    },
+    {
+      "key": "they.file",
+      "needs_native_check": "ar ur",
+      "en": "They said {v} {for} {on?}.",
+      "ar": "الطرف الآخر ذكر {v} {for} {on?}.",
+      "ur": "دوسری طرف نے {on?} {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "not_sure",
+      "needs_native_check": "ar ur",
+      "en": "I am not sure. Say you will confirm it in writing.",
+      "ar": "هذه النقطة تحتاج إلى تأكيد. قل إنك ستؤكدها كتابيًا.",
+      "ur": "اس بات کا یقین نہیں۔ کہیں کہ آپ لکھ کر بھیج دیں گے۔"
+    }
+  ],
+  "words": {
+    "limit": {
+      "en": ["lowest|minimum|min|maximum|max|highest", "best|final|last price|offer|rate|number", "go|goes|come|get _ lower|down|below|under|higher|up", "any|bit|little lower|cheaper|less", "how low|far|flexible", "how much less|lower|cheaper", "cheaper|discount*|reduc*|budget*|limit*", "at least|most", "the|absolute|very least|most", "bottom line|price", "room for|to|in", "less than|for less", "drop|lower|cut|bring|knock _ price|down|off|it|that", "walk away", "better price|offer|rate|deal", "special price|offer|rate", "what is it worth", "rule|rules", "wiggle|some|any room", "negotiat*|flexib*|bargain*", "sharpen|stretch", "do|does any|better", "as low|high as", "highest|most you|we|i", "can|could you|we match"],
+      "ar": ["أقل|أدنى|أقصى|أعلى|أرخص|آخر سعر|شي|شيء|مبلغ|حد|عرض|رقم|كلام", "أقل من", "حد|الحد|حدك|حدكم|حدود|حدودك|حدودكم", "تنزل*|ننزل*|نزل|نزلوا|ينزل|أنزل|تنزيل", "خصم|الخصم|خصومات|تخفيض*|تخفض*|نخفض|تخفيف", "ميزانية|الميزانية|ميزانيتك|ميزانيتكم", "أرخص", "راعنا|راعينا|راعوني|تراعينا|تراعوني|تراعوننا", "مجال", "سعر أفضل|أحسن|خاص|نهائي", "أفضل|أحسن سعر|عرض", "السعر النهائي|الأخير", "قاعدة|قاعدتك|قاعدتكم|قواعدك|قواعدكم|قواعد", "تفاوض|نتفاوض|تتفاوض|مفاوضة|التفاوض|قابل للتفاوض", "مرن|مرونة|مرنين", "تساعدنا|ساعدنا|تساعدوننا|ساعدونا في|ب|بالسعر|السعر", "سعر خاص|زين|حلو", "بأقل|أقل", "نهائي|النهائي", "تخفضون|تخفض|ينزل|ينخفض", "تخصم*|تخصمون*|يخصم*|نخصم*"],
+      "ur": ["کم سے کم", "زیادہ سے زیادہ", "سب سے کم", "آخری|فائنل قیمت|ریٹ|رقم|آفر", "کم _ کر|کریں|کرو|ہو|ہوگا|ہوگی|سکتی|سکتا|سکتے|قیمت", "کتنا|کتنے|کتنی کم|نیچے", "سے کم|نیچے", "رعایت|ڈسکاؤنٹ|چھوٹ|بجٹ|حد|لمٹ|گنجائش|سستا|سستی|سستے", "بہتر|خاص|اچھی|بہترین قیمت|ریٹ|آفر", "اصول", "نیچے|اوپر آ|جا|لا", "گفت و شنید|شنید", "مول تول", "لچک", "حتمی|فائنل قیمت|ریٹ|آفر|رقم|کتنا|کتنی|کیا|ہے|بتا*|دے*|کر*|لگا*", "کم سے|از کم", "گھٹا*"],
+      "ur-Latn": ["kam se kam", "zyada se zyada", "sab se kam", "akhri|aakhri|final price|rate|qeemat", "kam _ kar*|ho*|sakt*", "discount|riayat|budget|limit|gunjaish|sasta|sasti|had", "neeche|niche", "final price|rate|qeemat|offer|raqam|kitna|kitni|kya|hai|bata*|de*|kar*|laga*", "mol tol", "ghata*"]
+    },
+    "offer": {
+      "en": ["can|could|would|will|shall|should you|we|i|it _ do|make|take|accept|give|agree|settle|have|pay|start|finish|deliver|move|add|be", "what if", "let us|lets do|make|take|say|start|go|add", "are|would you|we _ okay|ok|fine|happy|good", "is|would that|it|this|be _ okay|ok|fine|possible|enough", "would _ work|suit", "do we have a deal", "can|could|would|will|shall|should you|we|i|it _ include|throw|put|do|go", "meet you|me|us _ middle|half", "call it|that", "split the difference", "throw _ in", "should i|we take|accept|hold"],
+      "ar": ["ممكن|تقدر|تقدرون|نقدر|يمكن|تستطيع|تستطيعون _ تسوي*|تسوون*|تخلي*|تخلون*|نخلي*|تاخذ*|تأخذ*|تعطي*|تعطون*|تضيف*|نضيف*|تبدأ*|نبدأ*|تسلم*|نسوي*|يكون", "وش|ايش|إيش|شو رأيك|رايك|رأيكم|رايكم", "ما رأيك|رايك|رأيكم", "تقبل*|توافق*|تناسبك|يناسبك|يناسبكم", "خلها|خلنا|خلينا|نخليها", "هل توافق*|تقبل*", "نقول|نخليها|خليها|خلنا نقول", "ممكن|تقدر|تقدرون|يمكن _ تشمل*|تدخل*|تحط*", "اتفقنا؟", "نقسم|نتقاسم الفرق", "يجي|تجي|يصير|تصير هدية|هديه|مجاني|مجانا|ببلاش", "ممكن|تقدر|تقدرون _ تخلص*"],
+      "ur": ["کر|دے|لے|رکھ|بنا|آ|ہو سکتے|سکتی|سکتا|دیں|لیں", "کیا خیال", "کیسا رہے|رہےگا", "منظور|قبول", "مان جائیں|لیں|جاؤ", "کر دو|دیں|لیں", "ٹھیک رہے|رہےگا", "چلیں|چلو", "ٹھیک رہے|رہیں|رہیگا", "چھوڑ دوں|دیں|دو", "فرق آدھا", "اس کے بدلے"],
+      "ur-Latn": ["kar|de|le|rakh|bana sakt*|dein|lein|do", "kya khayal", "manzoor|qabool", "chalega|chalegi", "chalein|chalo", "lete|dete|karte hain", "chhor|chor|chod dun|doon|dein|do", "is ke badle"]
+    },
+    "closing": {
+      "en": ["done|deal|agreed"],
+      "ur": ["ڈن"],
+      "ur-Latn": ["done"]
+    },
+    "asking": {
+      "en": ["how much|many|long", "when", "what|which was|were|is|did|have|had|price|date|day|rate"],
+      "ar": ["كم|بكم", "متى"],
+      "ur": ["کتنا|کتنی|کتنے", "کب"],
+      "ur-Latn": ["kitna|kitni|kitne", "kab"]
+    },
+    "recall": {
+      "en": ["agree|agreed|agreement|said|say|told|was|were|did|mentioned|discussed|settled|decided|planned|promised|fixed|remember|again", "last|other time|week|month|call|meeting|day", "a second|moment|minute", "how much|many|long", "first place"],
+      "ar": ["اتفقنا|اتفقت|اتفاق|اتفاقنا|الاتفاق|متفقين|قلنا|قلت|قلتوا|قلتم|قال|قالوا|ذكرت|ذكرتوا|ذكرنا|كان|كانت|حددنا|وعدت|وعدتوا|تكلمنا|تذكر", "مرة ثانية|أخرى|اخرى|آخر", "آخر|المرة مرة|الماضية|اللي|الأخيرة", "ذيك|هذيك|المرة المرة|الماضية", "في البداية", "المرة _ فاتت|راحت"],
+      "ur": ["طے|کہا|کہی|بتایا|بتائی|بتائے|تھا|تھی|تھے|وعدہ|یاد", "ایک بار|دفعہ پھر|اور", "پچھلی بار|دفعہ|کال", "کون سا|سی|سے", "فائنل|حتمی ہوا|ہوئی|ہوئے|تھا|تھی|تھے"],
+      "ur-Latn": ["tay|tai|kaha|kahi|bataya|batayi|tha|thi|the|wada|yaad", "ek bar|baar|dafa phir|aur", "pichli|pichle|last bar|baar|dafa|call|hafte|meeting", "final hua|hui|hue|tha|thi|the"]
+    },
+    "include": {
+      "en": ["includ*|inclusive|extra|separate|separately", "part of", "in|within|inside the|that|this|our price|deal|offer|quote|amount", "cover|covers|covered", "come|comes with", "for free", "free", "come|comes|came|goes|go with", "on top", "throw|thrown|throws in", "cover|covers|covered|covering", "bundled|bundle|package", "charge|charged extra", "costs|cost|pay extra", "besides|plus", "own|separate price"],
+      "ar": ["شامل*|الشامل|يشمل*|تشمل*|مشمول*", "ضمن|داخل", "مجانا|مجاني|مجانية|ببلاش|بلاش", "منفصل|منفصلة|لحاله|لحالها", "مع|في السعر|العرض|المبلغ|الاتفاق", "محسوب|محسوبة|ينحسب|تنحسب|حسابه|حسابها", "داخل|داخلة|يدخل|تدخل", "معه|معها|معاه|معاها|وياه", "زيادة|إضافي|إضافية|اضافي|اضافية", "لوحده|لوحدها|لحاله|لحالها"],
+      "ur": ["شامل", "مفت|فری", "الگ|علیحدہ|جدا", "ساتھ", "قیمت|رقم میں", "اندر", "اضافی|علاوہ", "الگ سے", "ساتھ ہی|میں", "پیکج|پیکیج"],
+      "ur-Latn": ["shamil", "muft|free", "alag|alehda", "sath|saath", "andar", "alag se", "extra|izafi", "package"]
+    },
+    "tax": {
+      "en": ["vat|tax|taxes|taxed|taxable|gst"],
+      "ar": ["ضريب*|ضرائب", "القيمة|قيمة المضافة|مضافة"],
+      "ur": ["ٹیکس*", "وی اے ٹی", "جی ایس ٹی"],
+      "ur-Latn": ["tax|taxes|vat|gst"]
+    },
+    "when": {
+      "en": ["when", "what|which|whats day|date|time|month|week", "until|till when", "what|which weekday", "falls|fall on"],
+      "ar": ["متى", "أي|اي يوم|تاريخ|شهر|أسبوع|وقت", "تاريخ|موعد|الموعد", "أي|اي|بأي|باي يوم|تاريخ|شهر|أسبوع|وقت", "أيام الأسبوع"],
+      "ur": ["کب", "کس|کون|کونسی|کونسا دن|تاریخ|مہینے|ہفتے|سی|سا|وقت", "تاریخ", "والا|والے دن"],
+      "ur-Latn": ["kab", "kis|konsi|konsa din|tareekh|date|mahine", "tareekh|date"]
+    },
+    "how_long": {
+      "en": ["how long", "how many days|weeks|months|years|hours|minutes"],
+      "ar": ["كم يوم|يوما|أسبوع|اسبوع|شهر|شهرا|سنة|ساعة|مدة", "كم المدة|مدة", "المدة|مدة"],
+      "ur": ["کتنے|کتنا دن|دنوں|ہفتے|مہینے|سال|گھنٹے|وقت|عرصہ", "کب تک"],
+      "ur-Latn": ["kitne|kitna din|hafte|mahine|saal|ghante|waqt|time"]
+    },
+    "how_much": {
+      "en": ["how much", "what|whats _ price|cost|figure|amount|rate|charge", "price|cost"],
+      "ar": ["كم", "بكم", "سعر|السعر|سعره|سعرها|تكلفة|التكلفة|مبلغ|المبلغ"],
+      "ur": ["کتنا|کتنی|کتنے", "قیمت|ریٹ|رقم|پیسے"],
+      "ur-Latn": ["kitna|kitni|kitne", "qeemat|price|rate|raqam|paise"]
+    }
+  }
+}

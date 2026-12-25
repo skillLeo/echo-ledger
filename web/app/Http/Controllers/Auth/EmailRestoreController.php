@@ -26,7 +26,7 @@ final class EmailRestoreController extends Controller
         $account = User::query()->find($user);
         $window = $account instanceof User ? EmailChange::window($account) : null;
         if ($window === null || ! hash_equals($window['nonce'], (string) $request->query('n'))) {
-            return $this->message(410, 'This link no longer works', self::GONE);
+            return $this->message(410, __('This link no longer works'), __(self::GONE));
         }
 
         return response()->view('auth.email-restore', ['address' => AccountRules::maskEmail($window['to']), 'action' => $request->fullUrl()]);
@@ -37,14 +37,14 @@ final class EmailRestoreController extends Controller
         $account = User::query()->find($user);
         $window = $account instanceof User ? EmailChange::window($account) : null;
         if (! $account instanceof User || $window === null || ! $change->restore($account, (string) $request->query('n'))) {
-            return $this->message(410, 'This link no longer works', self::GONE);
+            return $this->message(410, __('This link no longer works'), __(self::GONE));
         }
 
-        return $this->message(200, 'Your address is back', 'The account uses '.AccountRules::maskEmail($window['to']).' again and is signed out everywhere. Its password no longer works: open the email we just sent there to choose a new one.');
+        return $this->message(200, __('Your address is back'), __('The account uses :address again and is signed out everywhere. Its password no longer works: open the email we just sent there to choose a new one.', ['address' => AccountRules::maskEmail($window['to'])]));
     }
 
     private function message(int $status, string $title, string $message): Response
     {
-        return response()->view('auth.message', ['title' => $title, 'message' => $message, 'back' => Filament::getPanel('app')->getLoginUrl(), 'backLabel' => 'Go to sign in'], $status);
+        return response()->view('auth.message', ['title' => $title, 'message' => $message, 'back' => Filament::getPanel('app')->getLoginUrl(), 'backLabel' => __('Go to sign in')], $status);
     }
 }

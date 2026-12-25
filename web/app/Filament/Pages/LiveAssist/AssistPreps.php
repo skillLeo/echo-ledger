@@ -15,6 +15,7 @@ use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
+use App\Services\NumberChecks;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
@@ -117,6 +118,7 @@ class AssistPreps extends Page implements HasTable
         $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with(['project', 'documents']))
             ->defaultSort('updated_at', 'desc')
             ->recordUrl(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id]))
@@ -201,14 +203,14 @@ class AssistPreps extends Page implements HasTable
                     }),
                 TextInput::make('title')->label(__('Title'))->placeholder(__('Interview at Acme'))->maxLength(200),
                 TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200)
-                    ->live(onBlur: true)->helperText(fn (?string $state): ?string => HintLine::for($state)),
+                    ->live(onBlur: true, condition: fn (): bool => NumberChecks::on())->helperText(fn (?string $state): ?string => HintLine::for($state)),
                 DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())
                     ->helperText(__('Leave empty to start it whenever you like.')),
             ]),
             Section::make(__('More options'))->compact()->collapsible()->collapsed()->schema([
                 Grid::make(2)->schema([
                     TextInput::make('company')->label(__('Company'))->maxLength(200)
-                        ->live(onBlur: true)->helperText(fn (?string $state): ?string => HintLine::for($state)),
+                        ->live(onBlur: true, condition: fn (): bool => NumberChecks::on())->helperText(fn (?string $state): ?string => HintLine::for($state)),
                     Select::make('client_id')->label(__('Project'))->placeholder(__('None'))->searchable()->live()
                         ->options(fn (): array => self::projects()->pluck('name', 'id')->all())
                         ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),

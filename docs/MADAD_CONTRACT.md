@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.6.0
+# Madad contract · one line, one record · version 1.9.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.6.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.9.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -279,6 +279,8 @@ fact:  held ─► clear
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
   one ear is enough for it, otherwise `not_checked`, also when no answer came in time.
+- **A value that the rules cannot read for sure is never `clear` by hearing the same again.** "8-1000 riyals", written so by both ears, ends as
+  `not_checked`, like a number without a value, unless a later listening hears one that can be read.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
@@ -360,7 +362,7 @@ the other times and says in a note when a call misses them, all but the first ro
 | 3 | `check.extra_work` | amber | `part` (topic), `own_price?` (missing: not included in the deal) |
 | 4 | `check.day_off` | amber | `date` (`"2027-01-15"`), `country`, `reason` (`weekend`, `holiday`), `holiday?` (names), `expected?` (`true`: this holiday is not certain yet), `better?` (date), `days?` (7 times `{"date", "off"}`) |
 | 5 | `check.promise` | amber | `by` (`me`, `them`), `what` (names), `due` (date), `new_due?`, `times?` |
-| 6 | `check.your_rule` | amber | `op` (`at_least`, `at_most`, `never`), `limit?` (missing for `never`), `now` |
+| 6 | `check.your_rule` | amber | `op` (`at_least`, `at_most`, `never`), `limit?` (missing for `never`), `now`, and as its second line `agreed?` with `agreed_for?`, `now_for?`, `difference?`, or `before?` |
 | 7 | `check.not_sure` | red | none: the readings stand in the fact |
 | 8 | `check.other_words` | teal | `said` (text), `clock?` (`{"me": {"city", "names?", "date?", "time"}, "them": {"city", "names?", "date?", "time"}}`), `number?` |
 | 9 | `check.both_yes` | green | `item_ids` |
@@ -369,6 +371,9 @@ the other times and says in a note when a call misses them, all but the first ro
   `{"kind": "text", "names": {"en", "ar", "ur"}}` for "Separate price".
 - **The two clocks** of check 8: `time` is the time of day there, always `HH:MM` with 24 hours. `city` is the English name, and `names` the same in three
   languages.
+- **One number, one card.** When a number breaks a rule and is another one than before as well, only the card of check 6 comes. It carries the
+  `vars` of check 1 (`agreed`, …) or of check 2 (`before`) beside its own, never both, and their proof behind the `rule` proof: a reader shows the earlier
+  value as the second line. When only the rule is kept again, the same `id` comes back as a card of check 1 or 2, and the other way round.
 - **A rule with `never`** forbids a topic or a kind of value, because code has to compare something. In the person's file it carries a topic alone ("no
   discount"), or a value without a number, such as `{"kind": "duration", "unit": "installment"}` ("never in instalments"). Its `text` is only for the
   card. A rule that has neither would be silent for ever, so it is refused when the file is made.
@@ -479,14 +484,19 @@ the other times and says in a note when a call misses them, all but the first ro
 - Each `call.state` carries everything that is known and replaces the one before.
 - `state`: `before` (nobody speaks yet), `live`, `paused`, `after` (the recording ended, the agreement and the last results still come), `ended` (the last
   message). `captions`: `on`, `reconnecting`, `off`. `checks`: `on`, `paused` (the relay or ear 2 cannot be reached), `off` (our user switched them off).
+- `checks_why?` stands only beside `paused`: `used_up` means that this call has had as many checks as it may. Captions go on. It ends when `checks` is `on`
+  again. Without it the pause is for a moment, and a window promises nothing else. A window says `used_up` once and calmly, without red and without an offer.
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
-  window sends no question (`say.ask`), and its button says why.
+  window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
+  many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
+- `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
+  ear goes on, so `checks` stays `on`, but only the plainest prices are compared.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
   for a prayer time: the sun sets at 17:05 in Lahore and at 17:49 in Karachi. For the other side they are missing until our user has set them once.
 - `wall` is the time of day at this message's `at_ms`. It stands in every `call.state`, whatever that one comes for. Count the time of day from the
   last one.
-- `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file is read (`none`, `reading`, `ready`). Without a `ready` pack no reader says
-  "Nothing to fix".
+- `level`: `captions`, `needed`, `every_line`. `pack?`: how much of the person's file the checks have (`none`, `reading`, `ready`), never more than the relay
+  says. Without a `ready` pack, with `looks: "off"` and while `checks` is not `on` no reader says "Nothing to fix": it says what is not checked.
 - Optional: `file_id`, `recording_id` (the recording's id at the server, never the `call`), `app`, `device`, `message_key` with `vars` (a text of the
   language file, for example `call.reconnecting`; a raw error is never shown).
 - **Another person or project:** first the open card, the sentence, the earlier answers and the deal of the old file go (`file_changed`), then
@@ -600,6 +610,11 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.9.0 | 2026-12-25 | `checks_why` in `call.state`: when the checks of a call were used up a window said that they are off right now, as if they came back |
+| 1.8.0 | 2026-12-25 | The earlier value on a card of check 6: one number gave two cards, and the second one said only half of it |
+| 1.7.0 | 2026-12-25 | `looks` in `call.state`, `pack` never says more than the relay has, and what stands in the place of "Nothing to fix". While nobody looked at the lines, or nobody could read the file, a line without a card looked as if it fitted |
+| 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
+| 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |
 | 1.5.0 | 2026-12-25 | The `text` of `say.ask` may be empty: "Help me" with an empty field did nothing |
 | 1.5.0 | 2026-12-25 | `sentences` in `call.state`: a question went out although nobody could write a sentence, and no answer ever came |

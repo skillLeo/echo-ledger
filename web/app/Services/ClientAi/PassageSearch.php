@@ -180,16 +180,16 @@ final class PassageSearch
             $page = 1;
             $blocks = [];
             $where = [];
-            foreach (preg_split('/\R{2,}|(?==== Page \d+ ===)/', (string) $file->text) ?: [] as $chunk) {
+            // Without "u", \R takes the second byte of the letter meem for the end of a line and cuts it in half. With it, one
+            // broken byte in a text kept from before would leave the whole document out.
+            foreach (preg_split('/\R{2,}|(?==== (?:Page \d+|Sheet .{0,300}) ===)/u', mb_scrub((string) $file->text, 'UTF-8')) ?: [] as $chunk) {
                 if (preg_match('/^=== Page (\d+) ===/', $chunk, $m) === 1) {
                     $page = (int) $m[1];
-                    $chunk = (string) preg_replace('/^=== Page \d+ ===\s*/', '', $chunk);
+                    $chunk = (string) preg_replace('/^=== Page \d+ ===\s*/u', '', $chunk);
                 }
-                foreach (mb_str_split(trim($chunk), self::PARAGRAPH_CHARS) as $piece) {
-                    if (trim($piece) !== '') {
-                        $blocks[] = $piece;
-                        $where[] = $page;
-                    }
+                foreach (self::pieces(trim($chunk)) as $piece) {
+                    $blocks[] = $piece;
+                    $where[] = $page;
                 }
             }
             // Paragraphs go up four at a time, so one passage keeps its context.
@@ -208,6 +208,29 @@ final class PassageSearch
         }
 
         return $out;
+    }
+
+    /**
+     * A paragraph in pieces of at most PARAGRAPH_CHARS, cut where a line ends, or else between two words: a number cut in
+     * two would be two other numbers. Each further piece of a sheet says again which sheet it is and what stands in its
+     * first row, the heads of its columns: "B120: 5,000" alone tells nobody what it is the price of.
+     *
+     * @return list<string>
+     */
+    private static function pieces(string $text): array
+    {
+        $heads = preg_match('/^=== Sheet [^\n]* ===\n[^\n]*\n/u', $text, $m) === 1 && mb_strlen($m[0]) <= self::PARAGRAPH_CHARS / 3 ? $m[0] : '';
+        // From one letter to the last that still fits: before the end of a line, else before a space, else (one word longer
+        // than a piece) anywhere. In one go over the text, which can be a million letters long.
+        $most = self::PARAGRAPH_CHARS - mb_strlen($heads) - 2;
+        $upTo = "\\S(?:.{0,{$most}}\\S)?";
+        preg_match_all("/{$upTo}(?=\\s*?(?:\\R|\\z))|{$upTo}(?=\\s)|{$upTo}/us", $text, $m);
+        $pieces = $m[0];
+        for ($n = 1; $n < count($pieces); $n++) {
+            $pieces[$n] = $heads.$pieces[$n];
+        }
+
+        return $pieces;
     }
 
     /** @return list<string> */

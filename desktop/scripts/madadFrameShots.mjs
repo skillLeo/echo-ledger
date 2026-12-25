@@ -51,9 +51,10 @@ const SIDE = [
   ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],
   ["proof-playing", "open=call", 1440, 900, 1, ".mdx-play-button"],
   ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
+  ["proof-asks-headset", "open=call&cannot=ask", 1440, 900], ["proof-asks-headset-small", "open=call&cannot=ask", 1024, 700], ["proof-asks-headset-1024-at-200", "open=call&cannot=ask", 1024, 700, 2],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
-const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
+const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-low", 1280, 640], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -85,6 +86,25 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["side-before", "moment=before&file=none", 418, 860],
   ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   ["side-at-200", "moment=live", 512, 1000, 2],
+  // What a press in the bottom bar says, and what the person switched off.
+  ...[["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].flatMap(([size, ...rest]) => [
+    [`off-me${size}`, "moment=live&off=me", ...rest], [`off-both${size}`, "moment=live&off=me,them", ...rest], [`off-captions${size}`, "moment=live&off=captions,me", ...rest],
+    [`said-marked${size}`, "moment=live&said=marked", ...rest], [`said-refused${size}`, "moment=before&said=refused", ...rest],
+  ]),
+  ["off-paused", "moment=paused&off=me", 1440, 900],
+  ["off-more-1024-at-200", "moment=live&off=me", 1024, 700, 2, ".mdf-more-place button"],
+  ["off-side-adjust", "moment=live&core=1&off=them", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
+  // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.
+  ...[1, 1.5, 2].flatMap((zoom) => [
+    ...["split", "column", "focus"].map((layout) => [`size-${layout}-at-${zoom * 100}`, `moment=live&layout=${layout}`, 1024, 700, zoom]),
+    [`size-side-at-${zoom * 100}`, "moment=live", zoom === 1 ? 418 : 512, 700, zoom],
+  ]),
+  // The side view on a low display at 200% text, as it opens and as narrow as it can be made.
+  ...[["low", 720, 860], ["narrow", 418, 860], ["narrowest", 360, 420]].flatMap(([name, width, height]) => [
+    [`side-${name}-at-200`, "moment=live", width, height, 2], [`side-${name}-paused-at-200`, "moment=paused", width, height, 2],
+    [`side-${name}-before-at-200`, "moment=before&page=ready", width, height, 2], [`side-${name}-after-at-200`, "moment=after&page=agreed", width, height, 2],
+    [`side-${name}-more-at-200`, "moment=live", width, height, 2, ".mdf-more-place button"],
+  ]),
   // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
@@ -131,7 +151,7 @@ function measure() {
     if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) problems.push(`${bar.className} leaves the window`);
     // What a pop-up scrolls out of sight is not lost: only its width counts there.
     const scrolls = [bar, ...bar.querySelectorAll(".mdf-panel-body")].some((one) => one.scrollHeight > one.clientHeight + 1);
-    const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-size > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
+    const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-slider > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
     const boxes = buttons.map((el) => [el.textContent.trim() || el.getAttribute("aria-label"), el.getBoundingClientRect()]);
     for (const [name, r] of boxes) if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || (!scrolls && (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))) problems.push(`"${name}" leaves its bar`);
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -156,6 +176,17 @@ function measure() {
     // Neither at its side: there nobody can scroll.
     for (const card of place.querySelectorAll(".mdc, .mds-good, .mds-ask")) if (card.scrollWidth > card.clientWidth + 1) problems.push(`a card of the strip is wider than its place by ${card.scrollWidth - card.clientWidth}`);
     if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
+  }
+  // A button of the strip that stands out of it, where the strip cannot scroll.
+  for (const strip of document.querySelectorAll(".mdf-strip")) {
+    const own = strip.getBoundingClientRect();
+    if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
+    for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
+  }
+  // Nor is anything in the side view wider than its place: it scrolls only up and down.
+  for (const place of document.querySelectorAll(".mdf[data-side] .mds-place")) for (const part of place.children) {
+    const over = part.getBoundingClientRect().width - place.getBoundingClientRect().width;
+    if (over > 1) problems.push(`"${part.textContent.trim().slice(0, 40)}" is wider than the side view by ${Math.round(over)}`);
   }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {
@@ -279,8 +310,10 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(`${base}scripts/screens/madadFrame.html?${query}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
-  await page.waitForSelector(".mdf, .mdf-small", { timeout: 30000 });
+  await page.waitForSelector(".mdf, .mdf-small", { timeout: 60000 }).catch((e) => { throw new Error([`${engine} never drew ${query}`, ...errors, e.message].join("\n")); });
   await page.evaluate(() => document.fonts.ready);
+  // It says that the captions are off only when they stay off.
+  if (query.includes("off=captions")) await page.waitForSelector(".mdf-off", { timeout: 5000 });
   await page.waitForTimeout(120);
   return { page, errors };
 }
@@ -297,7 +330,9 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height, 
     await page.screenshot({ path: join(out, picture) });
     const row = { picture, errors, ...(await page.evaluate(measure)) };
     if (after !== before) row.moves = "the captions moved";
-    if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press) {
+    // Before a call a low or narrow window has no strip, and nothing fills one there: the page has its room.
+    const noStrip = query.includes("moment=before") && (await page.locator(".mdf-strip").count()) === 0;
+    if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press && !noStrip) {
       const empty = JSON.stringify(await page.evaluate(places));
       const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
       row.moves = empty === JSON.stringify(await full.page.evaluate(places)) ? 0 : "something moved";

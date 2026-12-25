@@ -47,6 +47,37 @@ it('knows which readings sound alike as the shared table does, whichever comes f
         ->and(SoundAlike::are($second, $first, $row['lang']))->toBe($row['alike']);
 })->with(sharedRows('alike'));
 
+it('has an answer for every two numbers, the same one the other way round', function (string $lang) {
+    $numbers = [...range(0, 130), 150, 590, 950, 1050, 1090, 5090, 9050, 50_050, 90_090, 1.5, 2.5, 50.5, 90.5, 100_000, 150_000, 250_000, 5_000_000, 9_000_000, -50, -90];
+    $wrong = [];
+    foreach ($numbers as $x) {
+        foreach ($numbers as $y) {
+            [$one, $two] = [new Fact('number', $x), new Fact('number', $y)];
+            if (SoundAlike::are($one, $two, $lang) !== SoundAlike::are($two, $one, $lang)) {
+                $wrong[] = "{$x} and {$y}";
+            }
+        }
+    }
+    expect($wrong)->toBe([]);
+})->with(['en', 'ar', 'ur', 'ur-Latn', 'fr']);
+
+it('reads nothing into everyday words that sound a little like a number', function () {
+    $wrong = [];
+    $lines = 0;
+    foreach (Book::table('key_facts')['ordinary']['rows'] as $row) {
+        foreach ($row['frames'] as $frame) {
+            foreach ($row['words'] as $word) {
+                $text = str_replace('{}', $word, $frame['text']);
+                $lines++;
+                if (sharedValue(array_map(fn (Fact $f): array => $f->row(), KeyFacts::read($text, $row['lang']))) !== sharedValue($frame['facts'])) {
+                    $wrong[] = $text;
+                }
+            }
+        }
+    }
+    expect($wrong)->toBe([])->and($lines)->toBeGreaterThan(250);
+});
+
 it('says yes, no or not yet as the shared table does', function (array $row) {
     expect(KeyFacts::answer($row['text'], $row['lang']))->toBe($row['answer']);
 })->with(sharedRows('answer'));
@@ -62,16 +93,17 @@ it('finds the wrong letters as the shared table does', function (array $row) {
 it('runs every row of every shared table, or says why it does not', function () {
     $sections = fn (string $table): array => array_keys(array_filter(Book::table($table), is_array(...)));
     // A new section is read above, or this turns red. Two rows with one id would hide one of them.
-    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script'])
+    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script', 'ordinary'])
         ->and($sections('note_cases'))->toBe(['cases'])->and($sections('translation_cases'))->toBe(['cases']);
     foreach (['key_facts', 'note_cases', 'translation_cases'] as $table) {
-        foreach ($sections($table) as $section) {
+        foreach (array_diff($sections($table), ['ordinary']) as $section) {
             $ids = array_column(Book::table($table)[$section], 'id');
             expect(array_unique($ids))->toHaveCount(count(Book::table($table)[$section]), "{$table}: {$section}");
         }
     }
-    // What happens during a call is not PHP's: names, the pause at the end of a line, listening again, caption lines.
-    $other = ['caption_lines', 'listen_again', 'names', 'number_words', 'settle'];
+    // What happens during a call is not PHP's: names, their hints for an engine, the pause at the end of a line, listening again,
+    // caption lines.
+    $other = ['caption_lines', 'hint_terms', 'listen_again', 'names', 'number_words', 'settle'];
     $tables = array_map(fn (string $path): string => basename($path, '.json'), glob(dirname(__DIR__, 3).'/resources/madad/data/*.json') ?: []);
     expect($tables)->toEqualCanonicalizing([...$other, 'key_facts', 'note_cases', 'translation_cases']);
 });

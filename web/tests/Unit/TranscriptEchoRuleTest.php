@@ -7,7 +7,7 @@ use App\Stt\Data\Word;
 use App\Stt\TranscriptNormalizer;
 
 /**
- * The cross-channel echo rule, the same as the desktop app's (stt/echo.rs): a line goes only when it was heard at the
+ * The cross-channel echo rule, the same as the desktop app's (services/madad-ear, echo.rs): a line goes only when it was heard at the
  * same moment as a line on the other channel that covers it with one unbroken run of words (at most a fifth of its
  * words besides), and the side kept is the louder one when the channels' levels are known.
  */

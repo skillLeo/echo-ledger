@@ -1,0 +1,928 @@
+//! What both sides agreed in a call, and a yes from real sound (docs/MADAD_CONTRACT.md, 6.3).
+//!
+//! `madad-agreed` knows the rules: which points stand, what is read back, when both said yes. It believes the lines it is
+//! given. So here is decided which lines those are. Only what the relay heard itself counts:
+//!
+//! - **A line** of the app goes in as far as the relay's own second ear stands for it ([`own`]). A yes needs two ears, and
+//!   the words of the second one must be a yes as well. What an ear heard was said at the place it listened to, wherever the
+//!   app puts the line later.
+//! - **The state** of the agreement comes from here and from nowhere else. An app that sends `agreed.changed`, a fact or a
+//!   corrected line changes nothing by that. Of `agreed.changed` only the names of the points and their versions are read: a
+//!   relay that was not there from the beginning goes on from them ([`Deals::goes_on`]).
+//! - **While no second ear can hear,** a value stands as the app has it, and both yeses are only possible by our user's own
+//!   hand. The proof then says so. When an ear is there again, only what stands in such an agreement stays.
+//!
+//! What this cannot see: a line that a changed app leaves out, and sound that never came from a call.
+//!
+//! [`CallAgreed`] belongs to one call and lives in its task. The call tells it everything; what the app should know comes out
+//! of [`CallAgreed::next_word`], and what is agreed goes to the server ([`save`]).
+//!
+//! No word of the call, no name and no value is in a log line: counts only.
+
+mod own;
+mod save;
+#[cfg(test)]
+mod tests;
+pub(super) mod words;
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
+use std::mem;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use madad_agreed::{Changed, Deals, FilePoint, KnownPoint, News, Now, Out, ReadPoint, Said};
+use madad_core::names::NameList;
+use madad_record::input::{Away, Command, FactNews, FromDeal};
+use madad_record::record::{
+    Agreed, AgreedItem, AgreedState, CallState, Checks, Fact, Line, Proof, Shown, Side, Topic,
+};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+use self::own::{Own, Trust, short, vetted};
+use self::save::{Agreement, Order, Saver};
+use super::limits::{Hold, Meter};
+use super::lines;
+use crate::checks::run::{News as Found, Point};
+use crate::internal::InternalApi;
+use crate::time::wall;
+
+pub use self::save::PATH;
+
+/// What was said for a point comes at the latest with the answer of a model to its line. Then the line is not needed.
+const KEPT_MS: u64 = 120_000;
+/// An ear has answered long before that.
+const LISTENS: Duration = Duration::from_secs(120);
+/// After a read back ends, what they say next may still belong to their yes.
+const FOLLOWS_MS: u64 = 60_000;
+/// A call of three hours has a few hundred of them. Above this the agreement of the record ends.
+const MOST_LINES: usize = 2_000;
+/// A command may come twice.
+const MOST_COMMANDS: usize = 64;
+/// More points than this are no card. The server takes no more.
+const MOST_POINTS: usize = 12;
+/// A line takes about this many times the bytes of its message: it is here twice, and what the ears heard of it once more.
+const LINE_COST: usize = 3;
+/// No call is longer than a week. An app that says so changes nothing by it.
+const LAST_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
+
+/// What the sentence for our user is made from.
+#[allow(
+    dead_code,
+    reason = "the part that writes the sentence to read aloud takes it"
+)]
+pub(super) enum ToRead {
+    /// These points, frozen. The others have no clear value and stay out.
+    Points(Vec<ReadPoint>, Vec<String>),
+    /// No point has a clear value that is still open.
+    Nothing(Vec<String>),
+    /// Our user has to say first whose call this is.
+    WhoseCall,
+}
+
+/// Something for the app: the part of the result it comes in, and what is in it.
+enum Word {
+    Deal(Value),
+    Card(Value),
+    Gone(Value),
+}
+
+/// Whose sound an ear listens to, from where to where.
+type Place = (Side, u64, u64);
+
+/// A line, for as long as somebody may ask for it.
+#[derive(Default)]
+struct Row {
+    /// As the app has it now, and its bytes.
+    line: Option<Line>,
+    held: Option<Hold>,
+    /// Where our ears listened for it.
+    place: Option<Place>,
+    /// When they began to, on our own clock. The app's may be wrong.
+    listened: Option<Instant>,
+    /// They listened at two places. Nobody can say any more which of it is this line.
+    is_moved: bool,
+    own: Option<Own>,
+    /// The rules have it: every change goes there too.
+    given: bool,
+    /// An agreement by hand stands on it as it was then, from the time when no second ear could hear.
+    by_hand: Option<Line>,
+    /// Where the recording was when something was new about it.
+    at_ms: u64,
+}
+
+/// How it went, for the log.
+#[derive(Debug, Default)]
+struct Counts {
+    read_backs: u32,
+    /// How often both had said yes, and how often of these our user said it for them.
+    agreed: u32,
+    by_hand: u32,
+    /// Messages that hold a line or a state nobody could read.
+    unread: u32,
+}
+
+/// The agreement of one call.
+pub(super) struct CallAgreed {
+    call: String,
+    server: Option<Arc<InternalApi>>,
+    saver: Option<Saver>,
+    /// What the call holds. Its lines here count with it.
+    meter: Arc<Meter>,
+    /// The ticket allows it.
+    allowed: bool,
+    /// A second ear can hear now.
+    hears: bool,
+    /// The newest `call.state`.
+    state: Option<CallState>,
+    /// The file that is open, and the number of that choice.
+    file: Option<(String, u64)>,
+    /// The furthest place of the recording that is known. It never goes back: a yes from before cannot be one for later.
+    ms: u64,
+    /// The last time of day that was given out. Each one is later than the one before.
+    said_at: i64,
+    deals: Deals,
+    rows: HashMap<String, Row>,
+    /// When old lines are looked for next.
+    tidy_ms: u64,
+    /// From here on every line is followed, up to there: a read back runs, or has just ended.
+    follows: Option<(u64, Option<u64>)>,
+    commands: VecDeque<String>,
+    /// The points of the newest `agreed.changed`, until their file is open here.
+    known: Option<Known>,
+    /// What both sides agreed on in this call before this relay was there, by its topics.
+    before: Vec<Topic>,
+    /// The deal as the app has it, and the open green card.
+    deal: Option<FromDeal>,
+    card: Option<(String, Value)>,
+    /// The checks have not heard of the newest deal.
+    is_new: bool,
+    /// What was given to be saved last, and what before that.
+    wanted: [Vec<Value>; 2],
+    say: VecDeque<Word>,
+    to_read: Option<ToRead>,
+    counts: Counts,
+}
+
+/// Numbers only.
+impl fmt::Debug for CallAgreed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CallAgreed")
+            .field("counts", &self.counts)
+            .field("lines", &self.rows.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Deserialize)]
+struct Envelope<'m> {
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'m, str>,
+    #[serde(rename = "do", borrow, default)]
+    job: Option<Cow<'m, str>>,
+    #[serde(borrow, default)]
+    data: Option<&'m RawValue>,
+}
+
+#[derive(Deserialize)]
+struct WithLine {
+    line: Line,
+}
+
+/// What a second ear made of a line, as it goes to the app.
+#[derive(Deserialize)]
+struct Answered {
+    shown: Shown,
+    facts: Vec<Fact>,
+}
+
+#[derive(Deserialize)]
+struct Gone {
+    line_id: String,
+}
+
+/// All that is read of `agreed.changed`: never a value, a state or a yes.
+#[derive(Deserialize)]
+struct Known {
+    #[serde(default)]
+    file_id: Option<String>,
+    items: Vec<KnownPoint>,
+}
+
+impl CallAgreed {
+    /// `server`: where an agreement is saved. Without it nothing is. `meter`: that of the call.
+    pub fn new(call: String, server: Option<Arc<InternalApi>>, meter: Arc<Meter>) -> Self {
+        CallAgreed {
+            call,
+            server,
+            saver: None,
+            meter,
+            allowed: false,
+            hears: false,
+            state: None,
+            file: None,
+            ms: 0,
+            said_at: 0,
+            deals: Deals::new(),
+            rows: HashMap::new(),
+            tidy_ms: KEPT_MS,
+            follows: None,
+            commands: VecDeque::new(),
+            known: None,
+            before: Vec::new(),
+            deal: None,
+            card: None,
+            is_new: false,
+            wanted: [Vec::new(), Vec::new()],
+            say: VecDeque::new(),
+            to_read: None,
+            counts: Counts::default(),
+        }
+    }
+
+    // ---- what the call says
+
+    /// Another record begins, with nothing of the one before. What was agreed in that one is saved.
+    pub fn begin(&mut self) {
+        self.count();
+        self.tell_saver(Order::Over);
+        self.forget();
+        (self.state, self.file) = (None, None);
+        (self.ms, self.tidy_ms) = (0, KEPT_MS);
+        self.commands.clear();
+        self.say.clear();
+    }
+
+    /// Whether the newest ticket allows it. Without that there is no agreement, the one the app shows goes, and what has not
+    /// left yet is not sent any more.
+    pub fn allow(&mut self, allowed: bool) {
+        if mem::replace(&mut self.allowed, allowed) != allowed {
+            self.start_again();
+        }
+    }
+
+    /// Whether a line can be heard by a second ear now.
+    pub fn hears(&mut self, hears: bool) {
+        if mem::replace(&mut self.hears, hears) == hears {
+            return;
+        }
+        if hears {
+            let stands_on = self.stands_on();
+            for (id, row) in &mut self.rows {
+                row.by_hand = row.line.clone().filter(|_| stands_on.contains(id));
+            }
+        }
+        self.tell_state();
+        let given = self.rows.iter().filter(|(_, row)| row.given);
+        for id in given.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            self.give(&id);
+        }
+    }
+
+    /// Our user says that this is a call with somebody else, or with nobody they know. So nothing was agreed with the person
+    /// before, and what is saved there already is taken back. It is told before [`Self::file`], and only then: a file that the
+    /// server takes away says nothing about whose call it is.
+    pub fn another_is_picked(&mut self) {
+        // Points from before this relay are with the server in any case.
+        let is_less = !self.before.is_empty();
+        let of_old = self.file.as_ref().map(|(_, number)| *number);
+        let Some(file_v) = of_old.filter(|_| is_less || !self.wanted[0].is_empty()) else {
+            return;
+        };
+        // What still waits is not with the server: then it is told nothing.
+        let nothing = Agreement {
+            file_v,
+            langs: self.langs(),
+            at: self.time(),
+            items: Vec::new(),
+            keeps: Vec::new(),
+            is_less,
+        };
+        self.tell_saver(Order::Now(nothing));
+    }
+
+    /// Every step of [`super::file::CallFile::steps`]: whose file is open now, and the number of that choice.
+    pub fn file(&mut self, file: Option<(&str, u64)>) {
+        if self.file.is_some() {
+            self.tell_saver(Order::OtherFile);
+            self.wanted = [Vec::new(), Vec::new()];
+        }
+        self.file = file.map(|(id, number)| (id.to_owned(), number));
+        self.before.clear();
+        self.tell_state();
+        self.goes_on();
+    }
+
+    /// The deal of the app is about the file that is open: it is counted on from there.
+    fn goes_on(&mut self) {
+        let Some((file, _)) = &self.file else { return };
+        let is_of_it = |known: &mut Known| known.file_id.as_ref() == Some(file);
+        if let Some(Known { items, .. }) = self.known.take_if(is_of_it) {
+            self.step(|deals, now| deals.goes_on(now, items));
+        }
+    }
+
+    /// The points that the pack of the open file has.
+    pub fn points(&mut self, points: Vec<Point>) {
+        if !self.allowed {
+            return;
+        }
+        let of_file = |Point { topic, deal }| FilePoint {
+            topic,
+            // The pack does not count them. What is agreed in this call is one more.
+            version: u32::from(deal.is_some()),
+            deal,
+            offer: None,
+        };
+        let points: Vec<FilePoint> = points.into_iter().map(of_file).collect();
+        let pick = self.deals.pick();
+        self.step(|deals, now| deals.file(now, pick, points));
+    }
+
+    /// What the checks found out about the lines: which side said what for which point.
+    pub fn news(&mut self, news: Vec<Found>) {
+        if !self.allowed || news.is_empty() {
+            return;
+        }
+        let mut known = Vec::new();
+        for one in news {
+            let said = match one {
+                Found::Said(said) => said,
+                Found::Unsaid(line_id) => {
+                    known.push(News::Unsaid(line_id));
+                    continue;
+                }
+            };
+            // Its line first. Of a line that is not here any more nobody can say what was heard.
+            match self.rows.get(&said.line_id) {
+                Some(row) if row.given => {}
+                Some(_) => self.give(&said.line_id),
+                None => continue,
+            }
+            known.push(News::Said(Said {
+                line_id: said.line_id,
+                fact_id: said.fact_id,
+                side: said.side,
+                speaker: said.speaker,
+                topic: said.topic,
+                value: said.value,
+                asked: said.asked,
+            }));
+        }
+        let pick = self.deals.pick();
+        self.step(|deals, now| deals.said(now, pick, known));
+    }
+
+    /// A message of the app, word for word, sent at `at_ms` of the recording.
+    pub fn message(&mut self, message: &[u8], at_ms: u64) {
+        let Ok(Envelope {
+            kind,
+            job,
+            data: Some(data),
+        }) = serde_json::from_slice(message)
+        else {
+            return;
+        };
+        self.ms = self.ms.max(at_ms.min(LAST_MS));
+        let data = data.get();
+        if kind == "call.state" {
+            match serde_json::from_str(data) {
+                Ok(state) => {
+                    self.state = Some(state);
+                    self.tell_state();
+                }
+                Err(_) => self.counts.unread += 1,
+            }
+            return;
+        }
+        if !self.allowed {
+            return;
+        }
+        let is_read = match &*kind {
+            // Somebody still speaks. That matters only while a yes is waited for.
+            "line.words" if self.follows.is_none() => true,
+            "line.gone" => serde_json::from_str(data)
+                .map(|Gone { line_id }| self.line_gone(&line_id))
+                .is_ok(),
+            "job" if job.as_deref() == Some("command") => serde_json::from_str(data)
+                .map(|command| self.command(&command))
+                .is_ok(),
+            // This part's own word that comes back, or that of another relay.
+            "agreed.changed" => serde_json::from_str(data)
+                .map(|known| {
+                    self.known = Some(known);
+                    self.goes_on();
+                })
+                .is_ok(),
+            kind if kind.starts_with("line.") || kind.starts_with("fact.") => {
+                serde_json::from_str(data)
+                    .map(|WithLine { line }| self.line(&line, data.len()))
+                    .is_ok()
+            }
+            _ => true,
+        };
+        self.counts.unread += u32::from(!is_read);
+    }
+
+    /// An ear listens to this line now, at this place. What it hears was said there, also when the app moves the line
+    /// meanwhile: a yes from before the reading is not one for after it.
+    pub fn listens(&mut self, line: &lines::Line) {
+        if !self.allowed {
+            return;
+        }
+        let side = match line.side {
+            madad_sound::Side::Me => Side::Me,
+            madad_sound::Side::Them => Side::Them,
+        };
+        let place = (side, line.start_ms, line.end_ms);
+        let row = self.rows.entry(line.id.clone()).or_default();
+        (row.at_ms, row.listened) = (self.ms, Some(Instant::now()));
+        if *row.place.get_or_insert(place) != place {
+            (row.is_moved, row.own) = (true, None);
+            if row.given {
+                self.give(&line.id);
+            }
+        }
+        self.tidy();
+    }
+
+    /// A second ear answered for this line: what goes to the app, and what the ear wrote. `names`: those of the call.
+    pub fn heard(&mut self, line: &lines::Line, answer: &Value, wrote: &str, names: &NameList) {
+        if let Ok(Answered { shown, facts }) = Answered::deserialize(answer) {
+            self.own(line, names, |own| own.ear2(wrote, &shown.text, facts));
+        }
+    }
+
+    /// Somebody listened again to one fact of this line.
+    pub fn heard_again(&mut self, line: &lines::Line, news: &Value, names: &NameList) {
+        let news = FactNews::deserialize(news);
+        if let Ok(FactNews {
+            fact, round, words, ..
+        }) = news
+        {
+            self.own(line, names, |own| own.again(fact, round, words.as_deref()));
+        }
+    }
+
+    // ---- what comes out
+
+    /// The deal, when it is another one since the last time.
+    pub fn changed(&mut self) -> Option<&Agreed> {
+        mem::take(&mut self.is_new).then_some(())?;
+        self.deal.as_ref().map(|deal| &deal.item)
+    }
+
+    /// The next thing for the app: `agreed`, `card` or `card_gone`, and what is in it.
+    pub fn next_word(&mut self) -> Option<(&'static str, Value)> {
+        Some(match self.say.pop_front()? {
+            Word::Deal(deal) => ("agreed", deal),
+            Word::Card(card) => ("card", card),
+            Word::Gone(gone) => ("card_gone", gone),
+        })
+    }
+
+    /// An app is connected. It may have none of what stands here.
+    pub fn say_again(&mut self) {
+        let card = self.card.iter().map(|(_, card)| Word::Card(card.clone()));
+        let gone = mem::take(&mut self.say)
+            .into_iter()
+            .filter(|word| matches!(word, Word::Gone(_)));
+        let deal = self.deal.iter().map(|deal| Word::Deal(json!(deal)));
+        self.say = gone.chain(deal).chain(card).collect();
+    }
+
+    /// What our user should read aloud now, once.
+    #[allow(
+        dead_code,
+        reason = "the part that writes the sentence to read aloud asks for it"
+    )]
+    pub fn take_reading(&mut self) -> Option<ToRead> {
+        self.to_read.take()
+    }
+
+    /// The call is over: what is agreed is sent now. The task that does so may outlive the call.
+    pub fn over(&mut self) -> Option<JoinHandle<()>> {
+        self.count();
+        self.saver.take().map(Saver::end)
+    }
+
+    // ---- one step
+
+    /// Everything of this record goes.
+    fn forget(&mut self) {
+        self.deals = Deals::new();
+        self.rows.clear();
+        self.follows = None;
+        self.known = None;
+        self.before.clear();
+        (self.deal, self.card, self.to_read) = (None, None, None);
+        self.is_new = false;
+        self.wanted = [Vec::new(), Vec::new()];
+    }
+
+    /// The same, and the app is told that nothing stands any more.
+    fn start_again(&mut self) {
+        if let Some(saver) = &self.saver {
+            saver.stop();
+        }
+        let (deal, card) = (self.deal.take(), self.card.take());
+        self.forget();
+        self.say.clear();
+        if let Some((id, _)) = card {
+            let gone = json!({"id": id, "reason": "expired"});
+            self.say.push_back(Word::Gone(gone));
+        }
+        if deal.is_some_and(|deal| deal.item.state != AgreedState::None) {
+            let item = Agreed {
+                state: AgreedState::None,
+                agreed_at: None,
+                file_id: self.file.as_ref().map(|(id, _)| id.clone()),
+                items: Vec::new(),
+            };
+            let deal = FromDeal {
+                made_from: Vec::new(),
+                item,
+                keeps: Vec::new(),
+            };
+            self.changed_to(Changed {
+                deal,
+                made_here: Vec::new(),
+                before: Vec::new(),
+            });
+        }
+        self.tell_state();
+    }
+
+    /// The newest `call.state`, with the file that is open in place of the one that was picked, and with the ears as they are.
+    fn tell_state(&mut self) {
+        let Some(mut state) = self.state.clone().filter(|_| self.allowed) else {
+            return;
+        };
+        state.file_id = self.file.as_ref().map(|(id, _)| id.clone());
+        if !self.hears {
+            state.checks = Checks::Paused;
+        }
+        self.step(|deals, now| deals.state(now, &state));
+    }
+
+    /// `bytes`: how long its message is.
+    fn line(&mut self, line: &Line, bytes: usize) {
+        let row = self.rows.entry(line.id.clone()).or_default();
+        if row.line.as_ref().is_some_and(|known| known.rev > line.rev) {
+            return;
+        }
+        // It may be the one that takes the yes back. So the agreement does not go on without it.
+        let Ok(held) = Hold::of(&self.meter, bytes.saturating_mul(LINE_COST)) else {
+            return self.too_much();
+        };
+        (row.line, row.held, row.at_ms) = (Some(short(line)), Some(held), self.ms);
+        let is_followed = self
+            .follows
+            .is_some_and(|(from, to)| (from..=to.unwrap_or(u64::MAX)).contains(&line.start_ms));
+        if row.given || is_followed {
+            self.give(&line.id);
+        }
+        self.tidy();
+    }
+
+    fn line_gone(&mut self, line_id: &str) {
+        if self.rows.remove(line_id).is_some_and(|row| row.given) {
+            self.step(|deals, now| deals.line_gone(now, line_id));
+        }
+    }
+
+    /// The relay's own word about a line. It comes before the app has made anything of it.
+    fn own(&mut self, line: &lines::Line, names: &NameList, tells: impl FnOnce(&mut Own)) {
+        if !self.allowed {
+            return;
+        }
+        // Without a place nobody knows what was listened to.
+        let known = self.rows.get_mut(&line.id).filter(|row| !row.is_moved);
+        let Some((row, place)) = known.and_then(|row| row.place.map(|place| (row, place))) else {
+            return;
+        };
+        let words = (line.heard.as_str(), line.lang.as_deref());
+        let own = row.own.get_or_insert_with(|| Own::new(place, words, names));
+        tells(own);
+        // The sound of it was here, so the recording was there.
+        self.ms = self.ms.max(own.end_ms().min(LAST_MS));
+        row.at_ms = self.ms;
+        if row.given {
+            self.give(&line.id);
+        }
+    }
+
+    /// The rules get the line, as far as our own ears stand for it.
+    fn give(&mut self, line_id: &str) {
+        let Some(row) = self.rows.get_mut(line_id) else {
+            return;
+        };
+        let Some(line) = &row.line else { return };
+        // Only as it was when our user said yes for them. In other words it is a line like any other.
+        let is_as_then =
+            |then: &Line| then.shown.text == line.shown.text && then.facts == line.facts;
+        row.by_hand = row.by_hand.take().filter(is_as_then);
+        let trust = if self.hears && row.by_hand.is_none() {
+            Trust::Ears
+        } else {
+            Trust::App
+        };
+        let line = vetted(line, row.own.as_ref(), trust);
+        row.given = true;
+        self.step(|deals, now| deals.line(now, &line));
+    }
+
+    /// Lines that nobody asked for go after a while.
+    fn tidy(&mut self) {
+        if self.rows.len() > MOST_LINES {
+            self.too_much();
+        }
+        if self.ms < self.tidy_ms {
+            return;
+        }
+        self.tidy_ms = self.ms + KEPT_MS / 4;
+        // The place where an ear listens stays for as long as an answer can come: another one must not take it over.
+        let is_heard = |row: &Row| row.listened.is_some_and(|at| at.elapsed() < LISTENS);
+        self.rows
+            .retain(|_, row| row.given || row.at_ms + KEPT_MS > self.ms || is_heard(row));
+    }
+
+    /// The agreement of this record ends. The call goes on, and what the server has stays there: both said yes to it, and the
+    /// proof says when.
+    fn too_much(&mut self) {
+        tracing::warn!(event = "agreement_too_long", call = %self.call, lines = self.rows.len());
+        self.allowed = false;
+        self.start_again();
+    }
+
+    fn command(&mut self, command: &Command) {
+        let id = &command.command_id;
+        if !command.command.starts_with("agreed.") || self.commands.contains(id) {
+            return;
+        }
+        self.commands.push_back(id.clone());
+        if self.commands.len() > MOST_COMMANDS {
+            self.commands.pop_front();
+        }
+        match command.command.as_str() {
+            "agreed.read_back" => {
+                self.follows = Some((self.ms, None));
+                self.step(|deals, now| deals.read_back(now));
+            }
+            "agreed.i_said_it" => self.step(Deals::i_said_it),
+            "agreed.they_said_yes" => {
+                let before = self.counts.agreed;
+                self.step(Deals::they_said_yes);
+                self.counts.by_hand += u32::from(self.counts.agreed > before);
+            }
+            "agreed.stop" => self.step(Deals::stop),
+            "agreed.remove" => {
+                if let Some(item) = command.data.get("item_id").and_then(Value::as_str) {
+                    self.step(|deals, now| deals.remove(now, item));
+                }
+            }
+            _ => {}
+        }
+        self.follow_no_longer();
+    }
+
+    /// One step of the rules, at this place of the recording and this time of day.
+    fn step(&mut self, step: impl FnOnce(&mut Deals, Now) -> Vec<Out>) {
+        let at = self.time();
+        let now = Now {
+            ms: self.ms,
+            wall: &at,
+        };
+        let out = step(&mut self.deals, now);
+        for out in out {
+            match out {
+                Out::Changed(changed) => self.changed_to(changed),
+                Out::Card(card) => {
+                    let id = card.item.id.clone();
+                    let card = json!(card);
+                    self.say.push_back(Word::Card(card.clone()));
+                    self.card = Some((id, card));
+                    self.counts.agreed += 1;
+                }
+                Out::Gone(Away { id, reason }) => {
+                    self.card = None;
+                    self.say.retain(|word| !matches!(word, Word::Card(_)));
+                    let gone = json!({"id": id, "reason": reason});
+                    self.say.push_back(Word::Gone(gone));
+                }
+                Out::ReadBack { points, left_out } => {
+                    self.counts.read_backs += 1;
+                    self.to_read = Some(ToRead::Points(points, left_out));
+                }
+                Out::NothingToRead { left_out } => {
+                    self.to_read = Some(ToRead::Nothing(left_out));
+                }
+                Out::WhoseCall => self.to_read = Some(ToRead::WhoseCall),
+            }
+        }
+        self.follow_no_longer();
+    }
+
+    /// The relay's own clock, in the time zone of the call. Each time is later than the one before: a saved agreement is
+    /// known by it.
+    fn time(&mut self) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(0));
+        self.said_at = now.max(self.said_at + 1);
+        let of_call = self.state.as_ref().map_or("", |state| state.wall.as_str());
+        wall(self.said_at, of_call)
+    }
+
+    /// A read back that has ended is followed a little longer.
+    fn follow_no_longer(&mut self) {
+        let state = self.deal.as_ref().map(|deal| deal.item.state);
+        let runs = matches!(
+            state,
+            Some(AgreedState::ReadingBack | AgreedState::WaitingThem)
+        );
+        match &mut self.follows {
+            Some((_, to)) if runs => *to = None,
+            Some((_, to @ None)) => *to = Some(self.ms + FOLLOWS_MS),
+            Some((_, Some(to))) if *to < self.ms => self.follows = None,
+            _ => {}
+        }
+    }
+
+    fn changed_to(&mut self, changed: Changed) {
+        let Changed {
+            deal,
+            made_here,
+            before,
+        } = changed;
+        // Only the newest one is of use to anybody.
+        self.say.retain(|word| !matches!(word, Word::Deal(_)));
+        self.say.push_back(Word::Deal(json!(deal)));
+        self.save(&deal.item, &made_here, before);
+        (self.deal, self.is_new) = (Some(deal), true);
+        // What no agreement stands on any more has to be heard again.
+        if self.rows.values().any(|row| row.by_hand.is_some()) {
+            let stands_on = self.stands_on();
+            for (id, row) in &mut self.rows {
+                row.by_hand = row.by_hand.take().filter(|_| stands_on.contains(id));
+            }
+        }
+    }
+
+    // ---- what is saved
+
+    /// What is agreed in this call goes to the server when both said yes to all of it. When one of these points does not stand
+    /// any more, so does the whole: then the one before it counts again, or nothing.
+    ///
+    /// `before`: what was agreed in this call and not here. The server has it, and it stays there until our user takes it out.
+    fn save(&mut self, deal: &Agreed, made_here: &[String], before: Vec<Topic>) {
+        let Some((_, file_v)) = self.file else { return };
+        let is_agreed = deal.state == AgreedState::Agreed;
+        let is_out = |topic: &Topic| {
+            let is_new =
+                |item: &AgreedItem| item.topic.id == topic.id && made_here.contains(&item.id);
+            !before.contains(topic) && !deal.items.iter().any(is_new)
+        };
+        let is_less = self.before.iter().any(is_out);
+        self.before = before;
+        if !is_agreed && !is_less && self.wanted[0].is_empty() {
+            return;
+        }
+        let made_here = deal
+            .items
+            .iter()
+            .filter(|item| made_here.contains(&item.id));
+        let points: Option<Vec<Value>> = made_here
+            .filter(|item| item.deal.is_some())
+            .map(point)
+            .collect();
+        let points = points.filter(|points| points.len() <= MOST_POINTS);
+        let stand = |wanted: &[Value]| {
+            let now = points.iter().flatten();
+            !wanted.is_empty()
+                && wanted
+                    .iter()
+                    .all(|one| now.clone().any(|other| is_same(one, other)))
+        };
+        let items = match &points {
+            None if is_agreed => {
+                tracing::warn!(event = "agreement_not_writable", call = %self.call, points = deal.items.len());
+                return;
+            }
+            Some(points) if is_agreed => points.clone(),
+            _ if stand(&self.wanted[0]) && !is_less => return,
+            _ if stand(&self.wanted[0]) => self.wanted[0].clone(),
+            _ if stand(&self.wanted[1]) => self.wanted[1].clone(),
+            _ => Vec::new(),
+        };
+        if items == self.wanted[0] && !is_less {
+            return;
+        }
+        let at = deal.agreed_at.clone().filter(|_| is_agreed);
+        let at = at.unwrap_or_else(|| self.time());
+        self.wanted = [items.clone(), mem::take(&mut self.wanted[0])];
+        self.tell_saver(Order::Now(Agreement {
+            file_v,
+            langs: self.langs(),
+            at,
+            items,
+            keeps: self.before.iter().filter_map(topic).collect(),
+            is_less,
+        }));
+    }
+
+    fn tell_saver(&mut self, order: Order) {
+        if let (None, Some(server), Order::Now(_)) = (&self.saver, &self.server, &order) {
+            self.saver = Some(Saver::new(server.clone(), self.call.clone()));
+        }
+        if let Some(saver) = &self.saver {
+            saver.tell(order);
+        }
+    }
+
+    /// The languages of the two sides, as far as a card can be written in them.
+    fn langs(&self) -> Vec<&'static str> {
+        let sides = self
+            .state
+            .iter()
+            .flat_map(|state| [&state.sides.me, &state.sides.them]);
+        let mut langs: Vec<&'static str> = Vec::new();
+        for side in sides {
+            let is_it = |lang: &&str| side.lang.split('-').next() == Some(lang);
+            let lang = ["en", "ar", "ur"].into_iter().find(is_it);
+            langs.extend(lang.filter(|lang| !langs.contains(lang)));
+        }
+        if langs.is_empty() {
+            langs.push("en");
+        }
+        langs
+    }
+
+    /// The lines that the deals of this call stand on.
+    fn stands_on(&self) -> HashSet<String> {
+        let items = self.deal.iter().flat_map(|deal| &deal.item.items);
+        let proof = items.flat_map(|item| item.deal.iter().flat_map(|deal| &deal.proof));
+        proof
+            .filter_map(|proof| match proof {
+                Proof::ThisCall { line_id, .. } => Some(line_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn count(&mut self) {
+        let counts = mem::take(&mut self.counts);
+        if counts.read_backs == 0 && counts.unread == 0 {
+            return;
+        }
+        tracing::info!(
+            target: "assist_relay::telemetry",
+            event = "agreement_ended",
+            call = %self.call,
+            read_backs = counts.read_backs,
+            agreed = counts.agreed,
+            by_hand = counts.by_hand,
+            unread = counts.unread,
+        );
+    }
+}
+
+/// A point as the server takes it. `None`: its value has no words for a card.
+fn point(item: &AgreedItem) -> Option<Value> {
+    let deal = item.deal.as_ref()?;
+    Some(json!({
+        "topic": topic(&item.topic)?,
+        "words": words::words(&deal.value)?,
+        "deal": deal,
+    }))
+}
+
+/// A topic as the server takes it, with a name in every language.
+fn topic(topic: &Topic) -> Option<Value> {
+    // A point that came up in the call may have its name in one language only.
+    let names = &topic.names;
+    let any = [&names.en, &names.ar, &names.ur]
+        .into_iter()
+        .find(|name| !name.trim().is_empty())?;
+    let or_any = |name: &String| {
+        if name.trim().is_empty() {
+            any.clone()
+        } else {
+            name.clone()
+        }
+    };
+    let names = json!({"en": or_any(&names.en), "ar": or_any(&names.ar), "ur": or_any(&names.ur)});
+    Some(json!({"id": topic.id, "names": names}))
+}
+
+/// The same point with the same value. Where it stands may have changed.
+fn is_same(one: &Value, other: &Value) -> bool {
+    ["/topic/id", "/deal/value"]
+        .iter()
+        .all(|part| one.pointer(part) == other.pointer(part))
+}

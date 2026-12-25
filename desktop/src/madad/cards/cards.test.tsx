@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
-import { countryText, proofText } from "./cardText";
+import { countryText, noteOf, proofText } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said } from "./Said";
 
@@ -28,6 +28,7 @@ describe("what a card says", () => {
       "4-day-off-expected": ["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."],
       "5-promise": ["A promise is still open", "You promised “The new photos” by Sunday 20 December."],
       "6-your-rule": ["This is against your rule", "Your rule: not below 4,500 SAR."],
+      "6-your-rule-and-the-agreed-price": ["This is against your rule", "Your rule: not below 4,500 SAR."],
       "6-your-rule-never": ["This is against your rule", "Your rule says never: 3 installments."],
       "6-your-rule-on-a-web-page": ["Check your rule", undefined],
       "7-not-sure": ["Not sure I heard this", "One important word was not clear."],
@@ -77,6 +78,15 @@ describe("what a card says", () => {
     expect(said(card("7-not-sure"), "en", { readings: ["15%"] })).toBe("One important word was not clear.");
   });
 
+  it("says that two readings sound almost the same only where it is true: such a pair, said in English", () => {
+    const note = (a: string, b: string, spoken: string | undefined = "en", lang: WindowLang = "en") => noteOf(card("7-not-sure"), lang, { readings: [a, b], spoken });
+    for (const [a, b] of [["15%", "50%"], ["50%", "15%"], ["4:13 PM", "4:30 PM"], ["118,000 SAR", "180,000 SAR"], ["13 January", "30 January"], ["215", "250"]]) expect([a, b, note(a, b)]).toEqual([a, b, "They sound almost the same."]);
+    for (const [a, b] of [["15%", "40%"], ["150", "500"], ["1,500", "5,000"], ["1.15", "1.50"], ["12", "20"], ["15%", "50 SAR"], ["seven", "nine"], ["15", "15"]]) expect([a, b, note(a, b)]).toEqual([a, b, undefined]);
+    for (const spoken of ["ar", "ur", ""]) expect(note("15%", "50%", spoken)).toBeUndefined();
+    expect(noteOf(card("7-not-sure"), "en", { readings: ["15%", "50%"] })).toBeUndefined();
+    for (const lang of ["ar", "ur"] as const) expect(note("15%", "50%", "en", lang)).toBe(word("card.soundAlike", lang));
+  });
+
   it("says nothing with a hole in it", () => {
     const broken = { ...price(5000, 4000), vars: { agreed: { kind: "amount" }, now: amount(4000) } } as unknown as CheckCard;
     expect(said(broken)).toBeUndefined();
@@ -96,6 +106,22 @@ describe("what a card says", () => {
 
 describe("a private card where others may see it", () => {
   const RULE = /4,?500|4,?000|rule-3|Never sell|not below|against/i;
+
+  it("says on the card of a rule what the number was before, and only there", () => {
+    const both = card("6-your-rule-and-the-agreed-price") as Extract<CheckCard, { check: 6 }>;
+    const note = (c: AnyCard, lang: WindowLang = "en") => plain(noteOf(c, lang));
+    expect(note(both)).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    for (const lang of ["ar", "ur"] as const) expect(note(both, lang)).toMatch(/[\u0600-\u06FF].*5,000.*4,000/);
+    const { agreed, difference, ...vars } = both.vars;
+    expect(note({ ...both, vars: { ...vars, before: agreed } })).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    expect(note({ ...both, vars })).toBeUndefined();
+    expect(difference).toBeDefined();
+    const { container } = render(<CheckCardView card={both} lang="en" />);
+    expect(plain(container.querySelector(".mdc-note")?.textContent)).toBe("It was 5,000 SAR, now it is 4,000 SAR.");
+    // On a page that others may see nothing of it is left.
+    const cut: HiddenCard = { id: both.id, check: 6, level: "amber", title_key: "check.your_rule", private: true };
+    expect(note(cut)).toBeUndefined();
+  });
 
   it("says Check your rule, and nothing of the rule", () => {
     const whole = card("6-your-rule");
@@ -154,7 +180,7 @@ describe("a card on the screen", () => {
   it("shows the seven days, which are off and which one is better", () => {
     render(<CheckCardView card={card("4-day-off")} lang="en" />);
     const days = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
-    expect(days.map((d) => d.textContent?.trim())).toEqual(["Mon22day off", "Tue23good", "Wed24", "Thu25", "Fri26day off", "Sat27day off", "Sun28day off"]);
+    expect(days.map((d) => d.textContent?.trim())).toEqual(["Mon 22 day off", "Tue 23 good", "Wed 24", "Thu 25", "Fri 26 day off", "Sat 27 day off", "Sun 28 day off"]);
     expect(days.filter((d) => d.querySelector("[data-asked]"))).toEqual([days[0]]);
   });
 
@@ -190,18 +216,62 @@ describe("words of another language inside a sentence", () => {
       unmount();
       return found;
     };
-    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10 PM"]);
+    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000 riyals", "$5k", "15%", "5:10 PM"]);
     expect(whole("From 5,000–6,000 or 4,500.50.", "en")).toEqual(["5,000", "6,000", "4,500.50"]);
     expect(whole("کال · منگل 1 دسمبر 2026، 3:12 PM", "ur")).toEqual(["1", "2026", "3:12 PM"]);
     expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
-    expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000"]);
-    expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠"]);
+    expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000 ریال"]);
+    expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠ ريال"]);
+    // A number alone at the end of a row could be anything; one that counts people may stand there.
+    expect(whole("5,000 SAR at 5:10 م for 15 people", "en")).toEqual(["5,000 SAR", "5:10 م", "15"]);
+    expect(whole("الساعة 2:10 م بتوقيت لندن", "ar")).toEqual(["2:10 م"]);
+    // A unit is a whole word: this one only begins like it.
+    expect(whole("5 PMs and 3 SARs", "en")).toEqual(["5", "3"]);
   });
 
   it("have the face of their own letters in a row of Latin ones", () => {
     const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
     expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
     expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
+  });
+});
+
+describe("the voice that reads a text aloud", () => {
+  it("is that of its letters when nobody knows the language", () => {
+    render(<><Said text="VAT in short" lang="" /><Said text="«موعد جديد»" lang="" /><Said text="کل ملتے ہیں" lang="" /></>);
+    expect(["VAT in short", "«موعد جديد»", "کل ملتے ہیں"].map((text) => screen.getByText(text).lang)).toEqual(["en", "ar", "ur"]);
+  });
+
+  it("changes for a name or words in other letters inside a sentence, and not for a number", () => {
+    const { container } = render(<><Said text="اتفقنا مع James على 5,000 ريال" lang="ar" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /></>);
+    const inside = [...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.lang]);
+    expect(inside).toContainEqual(["James", "en"]);
+    expect(inside).toContainEqual(["کل ملتے ہیں", "ur"]);
+    expect(inside.filter(([, lang]) => lang)).toHaveLength(2);
+  });
+});
+
+describe("the two clocks", () => {
+  const clocks = (change: object = {}) => {
+    const sample = card("8-other-words-clock") as Extract<CheckCard, { check: 8 }>;
+    const { me, them } = sample.vars.clock!;
+    return { ...sample, vars: { ...sample.vars, clock: { me: { ...me, ...change }, them: { ...them, date: "2026-12-25" } } } } as CheckCard;
+  };
+  const tiles = (of: CheckCard, lang: WindowLang) => [...render(<CheckCardView card={of} lang={lang} />).container.querySelectorAll(".mdc-tile")].slice(1).map((tile) => tile.textContent);
+
+  it("name both places in the window's language, and in English when the message has no other name", () => {
+    expect(tiles(clocks(), "ur")).toEqual(["ریاض5:10 PM", "لندن2:10 PM"]);
+    expect(tiles(clocks(), "ar").map((text) => text?.replace(/[\d:].*$/, ""))).toEqual(["الرياض", "لندن"]);
+    expect(sentenceOf(clocks(), "ur")).toContain("ریاض");
+    expect(tiles(clocks({ names: undefined }), "ur")).toEqual(["Riyadh5:10 PM", "لندن2:10 PM"]);
+  });
+
+  it("say the day when it is not the same in both places, and only then", () => {
+    const late = clocks({ date: "2026-12-26", time: "00:30" });
+    expect(tiles(late, "en")).toEqual(["Riyadh12:30 AM26 Dec", "London2:10 PM25 Dec"]);
+    // The day stays in one piece at the end of a row.
+    expect(sentenceOf(late, "en")?.replace(/[\u2068\u2069]/g, "")).toContain("12:30 AM (26\u00A0Dec) in Riyadh and 2:10 PM (25\u00A0Dec) in London");
+    expect(sentenceOf(clocks(), "en")).not.toContain("Dec");
   });
 });
 
@@ -248,6 +318,12 @@ describe("where it is from", () => {
     const call = { kind: "call", recording_id: "r", start_ms: 872000, end_ms: 875400, said_by: "them", quote: "Five thousand.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true } as const;
     expect(LANGS.map((lang) => proofText(call, lang)?.source)).toEqual(["Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32", "مكالمة · الثلاثاء 1 ديسمبر 2026، 3:12 م · الدقيقة 14:32", "کال · منگل 1 دسمبر 2026، 3:12 PM · منٹ 14:32"]);
     expect(proofText({ ...call, at: "yesterday", start_ms: 3_725_000 }, "en")?.source).toBe("Call · minute 62:05");
+  });
+
+  it("says what the list of weekend days is, and keeps the name of every other calendar", () => {
+    const from = (source: string, lang: WindowLang) => plain(proofText({ kind: "calendar", country: "SA", date: "2027-01-15", source }, lang)?.source);
+    expect(LANGS.map((lang) => from("Unicode CLDR, days of the weekend", lang))).toEqual(["Public list of weekend days · Unicode CLDR", "قائمة عامة بأيام العطلة الأسبوعية · Unicode CLDR", "ہفتہ وار چھٹیوں کی عام فہرست · Unicode CLDR"]);
+    expect(from("Public holidays 2027", "en")).toBe("Public holidays 2027");
   });
 
   it("names the site and the title of a web page, and nothing else of its address", () => {
@@ -309,12 +385,19 @@ describe("what did I miss", () => {
     ]);
   });
 
-  it("shows the newest point where there is one line, and nothing when there is no point", () => {
-    const { container, rerender } = render(<SayCard say={missed} lang="ar" row />);
-    expect(container).toHaveTextContent(missed.points[2].text);
-    expect(container).not.toHaveTextContent(missed.points[0].text);
-    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" />);
+  it("shows only its title where there is one line, never a point without who said it, and nothing when there is no point", () => {
+    const { container, rerender } = render(<SayCard say={missed} lang="ar" name="James" row />);
+    expect(plain(container.textContent)).toBe(word("phone.missed", "ar"));
+    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" row />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("names the other side also while nobody knows their name", () => {
+    for (const [lang, line_id, says] of [["ar", "them-236", "قالها الطرف الآخر"], ["en", "them-236", "The other side said"], ["ur", "me-128", "آپ نے کہا"]] as const) {
+      const { container, unmount } = render(<SayCard say={{ ...missed, points: [{ line_id, text: "OK" }] }} lang={lang} />);
+      expect(plain(container.querySelector(".mdc-point .mdc-small")?.textContent)).toBe(says);
+      unmount();
+    }
   });
 
   it("never shows more than three", () => {

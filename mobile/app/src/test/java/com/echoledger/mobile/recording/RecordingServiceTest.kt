@@ -323,8 +323,11 @@ class RecordingServiceTest : AppTest() {
      * pipe is a file, so it is all written before the capture's reader starts (a reader that came first would find the
      * file empty and stop, as at the end of a real pipe).
      */
-    private class ScriptedHelper(private val pcm: ShortArray) : ICaptureHelper.Stub() {
+    private class ScriptedHelper(private val pcm: ShortArray, private val refuses: Int = 0) : ICaptureHelper.Stub() {
         var listener: ICallListener? = null
+
+        /** How often it was asked to record; the first [refuses] times it says no. */
+        @Volatile var asked = 0
 
         @Volatile private var sink: android.os.ParcelFileDescriptor? = null
 
@@ -332,6 +335,7 @@ class RecordingServiceTest : AppTest() {
         override fun uid() = 2000
         override fun capabilities() = ""
         override fun startCapture(sink: android.os.ParcelFileDescriptor?, sampleRate: Int, micSource: Int): Boolean {
+            if (++asked <= refuses) return false
             val mine = sink!!.dup()
             this.sink = mine
             java.io.FileOutputStream(mine.fileDescriptor).write(Pcm.toLittleEndianBytes(pcm))
@@ -394,6 +398,218 @@ class RecordingServiceTest : AppTest() {
         helper.listener!!.onCallEnded()
         pumpUntil("the call to be finished") { CallJournal.book(app).calls.singleOrNull()?.finished == true }
         return CallJournal.book(app).calls.single()
+    }
+
+    // ---- BW-165: a call whose recording the person ended is not recorded again while it goes on ------------------------
+
+    private fun audioMode(mode: Int) {
+        app.getSystemService(android.media.AudioManager::class.java).mode = mode
+    }
+
+    private fun answeredCall() = stereo(join(quiet(3_000), speech(4_000)), join(tone(1_000), quiet(2_000), speech(4_000)))
+
+    /** Auto-record on, with [helper] as the phone's capture helper. */
+    private fun armedWith(helper: ScriptedHelper): RecordingService {
+        app.graph.helper.attach(helper, source = "adb")
+        val service = start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+        return service
+    }
+
+    /** A WhatsApp call that is recorded by itself, [goesOnMs] long until now. */
+    private fun recordedCall(helper: ScriptedHelper, goesOnMs: Long): RecordingService {
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        val service = armedWith(helper)
+        helper.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("the call to be recorded, or refused") { helper.asked == 1 }
+        Thread.sleep(goesOnMs)
+        return service
+    }
+
+    /** The person taps [tap] (Stop, or Stop and delete until its Undo has run out), and nothing is left to save. */
+    private fun endedByHand(service: RecordingService, tap: String) {
+        service.onStartCommand(RecordingService.intent(app, tap, from = "test"), 0, 2)
+        pumpUntil("the recording to end") {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            !RecordingService.isRecording && !RecordingService.isSaving
+        }
+    }
+
+    /** The service looks at its calls every 5 s (the backup start is there): two of those looks. */
+    private fun twoLooks() = repeat(2) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(5, java.util.concurrent.TimeUnit.SECONDS)
+        pumpUntil("nothing left to save") { !RecordingService.isSaving }
+    }
+
+    private fun assertLeftAlone(helper: ScriptedHelper, asked: Int) {
+        twoLooks()
+        assertFalse("it records again by itself", RecordingService.isRecording)
+        assertEquals("how often the helper was asked to record", asked, helper.asked)
+    }
+
+    /** The backup start once took a call ended by hand for one whose start was missed, and wrote over what was saved. */
+    private fun noBackupStart(tap: String) {
+        val helper = ScriptedHelper(answeredCall())
+        val service = recordedCall(helper, goesOnMs = 5_200)
+        endedByHand(service, tap)
+        val saved = app.graph.recordings.all().map { it.id to it.sha256 }
+
+        assertLeftAlone(helper, asked = 1)
+
+        assertEquals("what is saved stays as it is", saved, app.graph.recordings.all().map { it.id to it.sha256 })
+        assertEquals(if (tap == RecordingService.ACTION_STOP) 1 else 0, saved.size)
+    }
+
+    @Test
+    fun `a call stopped by hand gets no backup start`() = noBackupStart(RecordingService.ACTION_STOP)
+
+    @Test
+    fun `a call deleted by hand gets no backup start`() = noBackupStart(RecordingService.ACTION_DISCARD_NOW)
+
+    /** Android closed the app, and the capture helper too: both are new, and the helper reports the call it finds. */
+    private fun notAfterANewStart(tap: String) {
+        val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 0)
+        endedByHand(service, tap)
+        closeService(service)
+
+        val helper = ScriptedHelper(answeredCall())
+        armedWith(helper)
+        helper.listener!!.onCallStarted("com.whatsapp")
+
+        assertLeftAlone(helper, asked = 0)
+    }
+
+    @Test
+    fun `a call stopped by hand is left alone by an app that was started again`() = notAfterANewStart(RecordingService.ACTION_STOP)
+
+    @Test
+    fun `a call deleted by hand is left alone by an app that was started again`() = notAfterANewStart(RecordingService.ACTION_DISCARD_NOW)
+
+    /** Nobody saw the end of the stopped call: the app was closed. A call hours later is another one, and is recorded. */
+    @Test
+    fun `an app that was closed for hours takes the next call for a new one`() {
+        fun recordedAfter(hours: Long): Boolean {
+            StoppedCall.keep(app, "whatsapp", nowMs = System.currentTimeMillis() - hours * 60 * 60_000)
+            audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+            val helper = ScriptedHelper(answeredCall())
+            val service = armedWith(helper)
+            helper.listener!!.onCallStarted("com.whatsapp")
+            pumpUntil("the call to be heard") { true }
+            val recorded = helper.asked == 1
+            closeService(service)
+            pumpUntil("nothing left to save") { !RecordingService.isSaving }
+            return recorded
+        }
+        assertFalse("the same call, a moment later", recordedAfter(hours = 0))
+        assertTrue("the next day", recordedAfter(hours = 20))
+    }
+
+    /** A new helper knows nothing of the call before it: it reports the one going on, and is there for a backup start. */
+    private fun notWithANewHelper(tap: String) {
+        val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 5_200)
+        endedByHand(service, tap)
+
+        val helper = ScriptedHelper(answeredCall())
+        app.graph.helper.attach(helper, source = "shizuku")
+        helper.listener!!.onCallStarted("com.whatsapp")
+
+        assertLeftAlone(helper, asked = 0)
+    }
+
+    @Test
+    fun `a call stopped by hand is left alone by a helper that comes back`() = notWithANewHelper(RecordingService.ACTION_STOP)
+
+    @Test
+    fun `a call deleted by hand is left alone by a helper that comes back`() = notWithANewHelper(RecordingService.ACTION_DISCARD_NOW)
+
+    /** Another call rings and takes the audio mode, or the mode drops out for a moment: the helper says ended, then started. */
+    private fun notWhenReportedTwice(tap: String) {
+        val helper = ScriptedHelper(answeredCall())
+        val service = recordedCall(helper, goesOnMs = 3_200)
+        endedByHand(service, tap)
+        for (between in listOf(android.media.AudioManager.MODE_RINGTONE, android.media.AudioManager.MODE_NORMAL)) {
+            audioMode(between)
+            helper.listener!!.onCallEnded()
+            pumpUntil("the end to be heard") { true }
+            audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+            helper.listener!!.onCallStarted("com.whatsapp")
+            pumpUntil("the start to be heard") { true }
+            assertFalse("after mode $between", RecordingService.isRecording)
+        }
+        assertLeftAlone(helper, asked = 1)
+    }
+
+    @Test
+    fun `a call stopped by hand is left alone when it is reported a second time`() = notWhenReportedTwice(RecordingService.ACTION_STOP)
+
+    @Test
+    fun `a call deleted by hand is left alone when it is reported a second time`() =
+        notWhenReportedTwice(RecordingService.ACTION_DISCARD_NOW)
+
+    /** The rule ends with its call, also when the helper went away before it could say so. */
+    @Test
+    fun `the call after one stopped by hand is recorded`() {
+        val first = ScriptedHelper(answeredCall())
+        val service = recordedCall(first, goesOnMs = 3_200)
+        endedByHand(service, RecordingService.ACTION_STOP)
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        first.listener!!.onCallEnded()
+        pumpUntil("the end to be heard") { true }
+        Thread.sleep(StoppedCall.SAME_CALL_MS + 100)
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        first.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("the next call to be recorded") { first.asked == 2 && RecordingService.isRecording }
+        endedByHand(service, RecordingService.ACTION_STOP)
+
+        val second = ScriptedHelper(answeredCall())
+        app.graph.helper.attach(second, source = "shizuku")
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        twoLooks()
+        Thread.sleep(StoppedCall.SAME_CALL_MS + 100)
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        second.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("the call after that") { second.asked == 1 && RecordingService.isRecording }
+    }
+
+    /** The phone's own look at the audio mode, when the helper says nothing: a second call that rings is not the end of the first. */
+    @Test
+    fun `a call is not over while another one rings`() {
+        val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 3_200)
+        endedByHand(service, RecordingService.ACTION_STOP)
+        fun ends() = CaptureLog.lines(app).count { it.contains("seen by the phone's audio mode") }
+        val before = ends()
+        audioMode(android.media.AudioManager.MODE_RINGTONE)
+        repeat(2) { twoLooks() }
+        assertEquals("while it rings", before, ends())
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        repeat(2) { twoLooks() }
+        assertEquals("once the phone is quiet", before + 1, ends())
+    }
+
+    @Test
+    fun `a Stop and delete taken back leaves its call as it was`() {
+        val helper = ScriptedHelper(answeredCall())
+        val service = recordedCall(helper, goesOnMs = 0)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_DISCARD_NOW), 0, 2)
+        assertEquals("whatsapp", StoppedCall.kept(app)?.app)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_UNDO_DISCARD), 0, 3)
+        assertNull(StoppedCall.kept(app))
+        assertTrue(RecordingService.isRecording)
+    }
+
+    /** What the backup start is for: nobody ended this call's recording, its start was missed. */
+    @Test
+    fun `a call whose recording did not start is still made up for, once`() {
+        val helper = ScriptedHelper(answeredCall(), refuses = 1)
+        recordedCall(helper, goesOnMs = 5_200)
+        assertFalse(RecordingService.isRecording)
+
+        pumpUntil("the backup start") {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            RecordingService.isRecording
+        }
+
+        assertEquals(2, helper.asked)
     }
 
     /**
@@ -1167,13 +1383,17 @@ class RecordingServiceTest : AppTest() {
 
     // ---- PILL-08: the phone pill's service part --------------------------------------------------------------------
 
-    /** A microphone that gives a steady tone in real time (Robolectric's own gives silence as fast as it is read). */
-    private fun toneMicrophone() {
+    /**
+     * A microphone that gives a steady tone in real time (Robolectric's own gives silence as fast as it is read), until
+     * it is [broken]: then Android's error for a recorder whose audio service has gone.
+     */
+    private fun toneMicrophone(broken: () -> Boolean = { false }) {
         org.robolectric.shadows.ShadowAudioRecord.setSource(
             object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
                 private var n = 0L
 
                 override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    if (broken()) return android.media.AudioRecord.ERROR_DEAD_OBJECT
                     for (i in 0 until sizeInShorts) {
                         audioData[offsetInShorts + i] = (kotlin.math.sin(2 * Math.PI * 440 * n++ / rate) * 0.2 * 32767).toInt().toShort()
                     }
@@ -1227,6 +1447,7 @@ class RecordingServiceTest : AppTest() {
     fun forgetCallerNamesAndMicrophone() {
         com.echoledger.mobile.core.CallerNames.clear()
         org.robolectric.shadows.ShadowAudioRecord.clearSource()
+        org.robolectric.shadows.ShadowMediaCodec.clearCodecs()
     }
 
     /**
@@ -1388,6 +1609,293 @@ class RecordingServiceTest : AppTest() {
             }
         }
         assertTrue(CaptureLog.lines(app).any { it.contains("voice note choice: audio (on the pill)") })
+    }
+
+    /** What a recording keeps beside its sound while it runs (UnfinishedRecordings). */
+    private val recordingNow get() = java.io.File(app.noBackupFilesDir, "recording-now")
+
+    /** A full phone at Stop once deleted the sound (BW-134): it stays, the person reads so, and it is saved later. */
+    @Test
+    fun `a voice note that cannot be saved at Stop keeps its sound, says so, and is saved as soon as it can be`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        toneMicrophone()
+        val service = created()
+        startVoiceNote(service, startId = 10)
+        recordFor(1_500)
+        val id = recordingNow.list()!!.first { it.endsWith(".ogg") }.removeSuffix(".ogg")
+        // The library's folder takes no file any more.
+        val library = java.io.File(app.noBackupFilesDir, "recordings")
+        library.deleteRecursively()
+        library.writeText("")
+
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 11)
+        val notices = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun says() = notices.allNotifications.mapNotNull { it.extras.getString(android.app.Notification.EXTRA_TITLE) }
+        pumpUntil("the person to be told") { "Recording not saved yet" in says() }
+
+        val sound = java.io.File(recordingNow, "$id.ogg")
+        assertTrue("the sound is kept", sound.length() > 0)
+        assertTrue(CaptureLog.lines(app).any { it.contains("the sound is kept and tried again") })
+        assertFalse("not lost", CallJournal.book(app).call(id)?.result == CallJournal.Result.FAILED.wire)
+
+        library.delete()
+        library.mkdirs()
+        assertTrue(runBlocking { UnfinishedRecordings.keepAll(app) })
+
+        val saved = app.graph.recordings.all().single()
+        assertEquals(id, saved.id)
+        assertEquals("voice_note", saved.sourceApp)
+        assertTrue("with the length Stop knew: ${saved.durationMs} ms", saved.durationMs >= 1_500)
+        assertEquals("nothing stays behind", emptyList<String>(), recordingNow.list()!!.toList())
+        assertFalse("Recording not saved yet" in says())
+    }
+
+    // ---- a recording whose sound ends by itself ----------------------------------------------------------------------
+
+    private fun notices(): List<String> {
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        return shadowOf(manager).allNotifications.mapNotNull { it.extras.getString(android.app.Notification.EXTRA_TITLE) }
+    }
+
+    /** An encoder of the phone that writes [frames] buffers of sound and then fails, as one the system took away does. */
+    private fun encoderThatFails(frames: Int) {
+        var written = 0
+        org.robolectric.shadows.ShadowMediaCodec.addEncoder(
+            android.media.MediaFormat.MIMETYPE_AUDIO_OPUS,
+            org.robolectric.shadows.ShadowMediaCodec.CodecConfig(4_096, 4_096) { sound, out ->
+                check(written++ < frames) { "the encoder has gone" }
+                out.put(sound)
+            }
+        )
+    }
+
+    /** The clock once stood still and nobody was told: it ends as at Stop, with what it has, and the person reads so. */
+    @Test
+    fun `a voice note whose microphone gives up is kept as far as it got, and the person is told`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        val broken = java.util.concurrent.atomic.AtomicBoolean()
+        toneMicrophone(broken::get)
+        val service = created()
+        startVoiceNote(service, startId = 20)
+        recordFor(1_500)
+
+        broken.set(true)
+        pumpUntil("the person to be told") { "Recording stopped early" in notices() }
+
+        pumpUntil("the recording to end") { !RecordingService.isRecording && !RecordingService.isSaving }
+        val saved = app.graph.recordings.all().single()
+        assertEquals("goes up like any other", "queued", saved.state)
+        assertTrue("${saved.durationMs} ms", saved.durationMs >= 1_500)
+        // Nothing stands in the way of the next one.
+        broken.set(false)
+        startVoiceNote(service, startId = 21)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 22)
+        pumpUntil("the next one to be saved") { app.graph.recordings.all().size == 2 && !RecordingService.isSaving }
+    }
+
+    /** Waits as [pumpUntil] does while the service's clock moves on: its ticks, its waits and its look every 5 seconds. */
+    private fun clockUntil(what: String, condition: () -> Boolean) = pumpUntil(what) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        condition()
+    }
+
+    /** The helper's sound in these tests lasts until it is counted down here: the helper has gone, or the line is dead. */
+    @Volatile private var soundEnds = java.util.concurrent.CountDownLatch(1)
+
+    /** Auto-record on, and a helper whose WhatsApp calls have both sides and are answered after 3 seconds. */
+    private fun armedWithHelper(): Pair<RecordingService, ScriptedHelper> {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        RecordingService.pipeEndEndsRecording = { soundEnds.await(60, java.util.concurrent.TimeUnit.SECONDS) }
+        val helper = ScriptedHelper(answeredCall())
+        return armedWith(helper) to helper
+    }
+
+    /** A call begins and is recorded: the helper is asked for the [nth] time. */
+    private fun call(helper: ScriptedHelper, nth: Int) {
+        soundEnds = java.util.concurrent.CountDownLatch(1)
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        helper.listener!!.onCallStarted("com.whatsapp")
+        pumpUntil("call $nth to be recorded") { helper.asked == nth && RecordingService.isRecording }
+    }
+
+    private fun saved() = !RecordingService.isRecording && !RecordingService.isSaving
+
+    /** An encoder that fails during a call once ended the whole app: its thread caught nothing. */
+    @Test
+    fun `a call whose sound the phone can no longer write is kept as far as it got, and the person is told`() {
+        encoderThatFails(frames = 100)
+        val (_, helper) = armedWithHelper()
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        helper.listener!!.onCallStarted("com.whatsapp")
+        clockUntil("the person to be told") { "Recording stopped early" in notices() }
+
+        pumpUntil("the call to be saved") { saved() }
+        val saved = app.graph.recordings.all().single()
+        assertEquals("whatsapp", saved.sourceApp)
+        assertEquals("asks like any call", "pending_decision", saved.state)
+        assertTrue("${saved.durationMs} ms", saved.durationMs > 0)
+    }
+
+    @Test
+    fun `a phone that cannot write any sound says that nothing was recorded`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
+        encoderThatFails(frames = 0)
+        toneMicrophone()
+        val service = created()
+        startVoiceNote(service, startId = 23)
+
+        pumpUntil("the person to be told") { "Nothing was recorded" in notices() }
+
+        pumpUntil("the recording to end") { !RecordingService.isRecording && !RecordingService.isSaving }
+        assertTrue(app.graph.recordings.all().isEmpty())
+        assertEquals("nothing stays behind", emptyList<String>(), recordingNow.list().orEmpty().toList())
+    }
+
+    /** The line was heard and could not be written: a second notice about a line that gave nothing would be wrong. */
+    @Test
+    fun `a SIM call the phone could not write is said once`() {
+        runBlocking { app.graph.settings.update { it.copy(phoneCalls = "always") } }
+        encoderThatFails(frames = 0)
+        val (_, helper) = armedWithHelper()
+        audioMode(android.media.AudioManager.MODE_IN_CALL)
+        helper.listener!!.onCallStarted(com.echoledger.mobile.core.CallTargets.TELEPHONY)
+        clockUntil("the person to be told") { "Nothing was recorded" in notices() }
+
+        clockUntil("nothing left to save") { saved() }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        assertFalse("${notices()}", "Phone call not recorded" in notices())
+    }
+
+    /** The recording ran on with a clock that stood still, and the rest of the call was in nothing. */
+    @Test
+    fun `a helper that goes during a call leaves what it heard, and back it records the rest`() {
+        val (_, helper) = armedWithHelper()
+        call(helper, 1)
+        audioMode(android.media.AudioManager.MODE_RINGTONE) // another call that rings is not the end of this one
+        soundEnds.countDown()
+        clockUntil("the person to be told") { "Recording stopped early" in notices() }
+        audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+        pumpUntil("the first part to be saved") { saved() }
+        val first = app.graph.recordings.all().single()
+        assertTrue("${first.durationMs} ms", first.durationMs >= 3_000)
+
+        soundEnds = java.util.concurrent.CountDownLatch(1)
+        // Back in the same call, it says the call as if it had just begun.
+        helper.listener!!.onCallStarted("com.whatsapp")
+        clockUntil("the rest to be recorded") { helper.asked == 2 && RecordingService.isRecording }
+        Thread.sleep(3_200)
+        soundEnds.countDown()
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        helper.listener!!.onCallEnded()
+        pumpUntil("the rest to be saved") { app.graph.recordings.all().size == 2 && saved() }
+        assertEquals("the first part stays as it was", first.sha256, app.graph.recordings.get(first.id)?.sha256)
+    }
+
+    /** At hang-up a phone line can go dead before the phone leaves the call's audio mode: that is no loss. */
+    @Test
+    fun `a call whose line goes dead at hang-up ends as always, without a word`() {
+        val (_, helper) = armedWithHelper()
+        runBlocking { app.graph.settings.update { it.copy(skipCallsShorterThanS = 0) } } // this one has 4 s of talk
+        call(helper, 1)
+        Thread.sleep(3_200) // a call shorter than 3 s is a missed or rejected one
+        soundEnds.countDown()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertTrue("not before the phone had time to say so", RecordingService.isRecording)
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        clockUntil("the call to be saved") { app.graph.recordings.all().size == 1 && saved() }
+        helper.listener!!.onCallEnded()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS)
+
+        assertFalse(notices().toString(), "Recording stopped early" in notices())
+        assertEquals("pending_decision", app.graph.recordings.all().single().state)
+        assertEquals(CallJournal.Result.KEPT.wire, CallJournal.book(app).calls.single().result)
+    }
+
+    /**
+     * A call the person refused stays refused when its helper goes and comes back. That helper never says that the call
+     * ended: the phone's audio mode does, and the next call is recorded.
+     */
+    @Test
+    fun `a call being deleted or paused when its helper goes is not recorded again, and the next one is`() {
+        val (service, helper) = armedWithHelper()
+        val refusals = listOf(RecordingService.ACTION_DISCARD_NOW, RecordingService.ACTION_PAUSE)
+        refusals.forEachIndexed { n, action ->
+            call(helper, n + 1)
+            service.onStartCommand(RecordingService.intent(app, action, from = "test"), 0, 30 + n)
+            pumpUntil("$action: the person's no") { RecordingService.pillState.value.paused }
+            soundEnds.countDown()
+            clockUntil("$action: the end of its sound") { saved() }
+
+            helper.listener!!.onCallStarted("com.whatsapp")
+            Thread.sleep(com.echoledger.mobile.core.AfterCallCheck.BACKUP_AFTER_MS + 200)
+            assertLeftAlone(helper, asked = n + 1)
+
+            audioMode(android.media.AudioManager.MODE_NORMAL)
+            theCallIsOver()
+        }
+        call(helper, refusals.size + 1)
+        soundEnds.countDown()
+        clockUntil("its end") { saved() }
+    }
+
+    @Test
+    fun `a call whose end no helper told is over when the phone is in no call any more, and the next one is recorded`() {
+        val (_, helper) = armedWithHelper()
+        call(helper, 1)
+        soundEnds.countDown()
+        clockUntil("the end of its sound") { saved() }
+        audioMode(android.media.AudioManager.MODE_NORMAL)
+        theCallIsOver()
+
+        call(helper, 2)
+        soundEnds.countDown()
+        clockUntil("its end") { saved() }
+    }
+
+    /** Looks without a call, over more than the 2 seconds a call may drop out of the phone's audio mode. */
+    private fun theCallIsOver() = repeat(3) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(5, java.util.concurrent.TimeUnit.SECONDS)
+        Thread.sleep(1_100)
+    }
+
+    /** While it runs, the sound and what is known of it lie beside each other; a saved or deleted one leaves nothing. */
+    @Test
+    fun `a running call can be found again by the next start, and neither a saved nor a deleted one stays behind`() {
+        runBlocking { app.graph.settings.update { it.copy(afterEachCall = CallChoice.AUDIO) } }
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        fun note(id: String) = runCatching {
+            com.echoledger.mobile.data.ApiJson.decodeFromString(
+                RunningNote.serializer(),
+                java.io.File(recordingNow, "$id.json").readText()
+            )
+        }.getOrNull()
+
+        for (deleted in listOf(false, true)) {
+            CallJournal.clear(app)
+            val helper = ScriptedHelper(stereo(speech(12_000), speech(12_000)))
+            val (service, id) = whatsAppCall(helper)
+            pumpUntil("the note beside the sound") { note(id)?.spoke == true && java.io.File(recordingNow, "$id.ogg").exists() }
+            val known = note(id)!!
+            assertEquals("whatsapp", known.sourceApp)
+            assertTrue(known.fromCall)
+            assertEquals(2, known.channels)
+            assertFalse(known.deleting)
+            if (deleted) {
+                service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_DISCARD_NOW), 0, 5)
+                assertTrue("the delete counts down", RecordingService.pillState.value.discarding)
+                pumpUntil("the note to know it at once") { note(id)?.deleting == true }
+                pumpUntil("the delete to be done") {
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    !RecordingService.isRecording
+                }
+            } else {
+                Thread.sleep(3_200)
+                helper.listener!!.onCallEnded()
+                pumpUntil("the call to be saved") { app.graph.recordings.get(id) != null }
+            }
+            pumpUntil("nothing to stay behind") { recordingNow.list().orEmpty().isEmpty() }
+            assertEquals("only the saved one is there", 1, app.graph.recordings.all().size)
+        }
     }
 
     /** A WhatsApp call recorded through the helper (the pill on screen when overlays are allowed): the service and the recording id. */
@@ -1573,7 +2081,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue(source.contains(notWanted))
         // A token that came all the same is reported at 0 ms there, and nothing more starts.
         val late = source.substringAfter(notWanted).substringBefore("\n        }")
-        assertTrue(late, late.contains("session.reportUnopened(it.token)") && late.trimEnd().endsWith("return"))
+        assertTrue(late, late.contains("session.reportUnopened(it.token)") && late.trimEnd().endsWith("return null"))
     }
 
     // ---- CA-A9: captions on launch day ------------------------------------------------------------------------------
@@ -1592,12 +2100,14 @@ class RecordingServiceTest : AppTest() {
      * A recording's captions through the service's own start, their streams on a provider of [streams] (in order):
      * tokens ask for Soniox when the plan says so (its grant then), else AssemblyAI's; [plan] the busy and drop waits.
      * [body] gets the service, the provider and every notice the bubble showed as the main looper's clock moves on.
-     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there).
+     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there);
+     * [instead] is what the server does in a token's place, null: it gives one.
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
         plan: () -> com.echoledger.mobile.net.SttCapacity.Plan,
         beforeToken: () -> Unit = {},
+        instead: () -> mockwebserver3.MockResponse? = { null },
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
@@ -1622,6 +2132,7 @@ class RecordingServiceTest : AppTest() {
         server.on("POST", "/api/stt/token") { request ->
             val asked = request.body?.utf8().orEmpty()
             beforeToken()
+            instead()?.let { return@on it }
             val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
             com.echoledger.mobile.testsupport.FakeServer.json(
                 200,
@@ -1866,6 +2377,113 @@ class RecordingServiceTest : AppTest() {
             assertEquals(2, tokenAsks().size)
             assertFalse("never Starting… for captions that were live: ${look().toSet()}", "Starting…" in look())
             assertFalse(look().any { it == unavailable })
+            stopRecording(service)
+        }
+    }
+
+    /** A provider's stream that starts, then breaks at its tenth piece of sound, once [atTheBreak] has run. */
+    private fun breakingStream(atTheBreak: () -> Unit) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            private val frames = java.util.concurrent.atomic.AtomicInteger()
+
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s1"}""")
+            }
+
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                if (frames.incrementAndGet() != 10) return
+                atTheBreak()
+                webSocket.close(1011, "Internal error")
+            }
+        }
+    ).build()
+
+    /** A provider's stream that starts and counts the sound it gets in [heard]. */
+    private fun hearingStream(heard: java.util.concurrent.atomic.AtomicInteger) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s2"}""")
+            }
+
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                heard.incrementAndGet()
+            }
+
+            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+        }
+    ).build()
+
+    /**
+     * A network that is still away when the first wait is over (a lift, a change from Wi-Fi to mobile data) must not end
+     * the captions for the rest of the call: an ask that nobody answers follows the plan's next waits, as on the computer.
+     */
+    @Test
+    fun `captions come back when the network was away for longer than their first wait`() {
+        val away = java.util.concurrent.atomic.AtomicBoolean()
+        val back = java.util.concurrent.atomic.AtomicInteger()
+        val nobody = mockwebserver3.MockResponse.Builder().onResponseStart(mockwebserver3.SocketEffect.CloseSocket()).build()
+        captionsOn(
+            listOf(breakingStream { away.set(true) }, hearingStream(back)),
+            ::shortWaits,
+            instead = { nobody.takeIf { away.get() } }
+        ) { service, _, look ->
+            pumpUntil("the plan's third failure in a row: the break, and two asks that nobody answered") {
+                look().lastOrNull() == unavailable
+            }
+            away.set(false)
+            pumpUntil("the new stream to take the audio and the line to go") {
+                look()
+                back.get() > 0 && RecordingService.captionFeed.value.notice == null
+            }
+            assertTrue("it says that it tries again: ${look().toSet()}", "Captions paused · reconnecting" in look())
+            stopRecording(service)
+        }
+    }
+
+    /** The same at the start of a recording: captions opened where there is no network start as soon as there is one. */
+    @Test
+    fun `captions opened while the server fails start once it answers`() {
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val heard = java.util.concurrent.atomic.AtomicInteger()
+        captionsOn(
+            listOf(hearingStream(heard)),
+            ::shortWaits,
+            instead = { serverDown().takeIf { asks.incrementAndGet() <= 2 } }
+        ) { service, _, look ->
+            pumpUntil("the stream to hear") {
+                look()
+                heard.get() > 0 && RecordingService.captionFeed.value.notice == null
+            }
+            assertEquals("one ask at a time, and none after it was answered", 3, tokenAsks().size)
+            stopRecording(service)
+        }
+    }
+
+    private fun serverDown() = com.echoledger.mobile.testsupport.FakeServer.json(503, """{"message":"down"}""")
+
+    @Test
+    fun `captions refused for good are asked for once, however long the call goes on`() {
+        val budget = com.echoledger.mobile.testsupport.FakeServer.json(403, """{"message":"no","code":"budget_exceeded"}""")
+        captionsOn(emptyList(), ::shortWaits, instead = { budget }) { service, _, look ->
+            pumpUntil("the reason") { look().lastOrNull() != null }
+            repeat(100) { look() }
+            assertEquals(1, tokenAsks().size)
+            stopRecording(service)
+        }
+    }
+
+    @Test
+    fun `a server that stays away ends the tries after the plan's last wait`() {
+        captionsOn(emptyList(), ::shortWaits, instead = ::serverDown) { service, _, look ->
+            pumpUntil("the first try and one after each of the four waits") {
+                look()
+                tokenAsks().size == 5
+            }
+            repeat(100) { look() }
+            assertEquals(5, tokenAsks().size)
+            assertEquals(unavailable, look().last())
             stopRecording(service)
         }
     }

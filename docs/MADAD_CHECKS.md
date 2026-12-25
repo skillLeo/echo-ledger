@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.1. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.5. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -14,8 +14,9 @@ Pure code for one call: no clock, no network, no thread, no log. The relay bring
 impl Checks {
     pub fn new() -> Self;
     pub fn state(&mut self, s: &CallState) -> Vec<Out>;          // every call.state
+    pub fn left_the_old_file(&mut self, at_ms: u64);             // when it was closed, if that is later than the last call.state
     pub fn pick(&self) -> u32;                                   // number of the file choice: ask the server for the pack with it
-    pub fn pack(&mut self, pick: u32, p: Pack) -> Vec<Out>;      // a pack of another pick is dropped
+    pub fn pack(&mut self, pick: u32, p: Pack) -> (Vec<LookId>, Vec<Out>);   // a pack of another pick is dropped; the lines to ask about once more
     pub fn line(&mut self, l: &Line) -> (Step, Vec<Out>);        // every message with a finished line
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out>;
     pub fn question(&self, id: &LookId) -> Option<LookQuestion>; // the data part of the question to the model. The only place that writes it
@@ -26,9 +27,10 @@ impl Checks {
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
     pub fn counts(&self) -> Counts;                              // how often which rule kept it quiet. Never a word, a name or a value
 }
-enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick }
+enum Step { Quiet, Look(LookId) }                                // LookId { line_id, words: hash, pick, again }
 enum Out { Card(FromChecks<Card>), Gone(Away),                   // the types of madad-record
-           Said(Said), Unsaid(String) }                          // what a side said for a topic; all of this line (its id) counts no more
+           Said(Said), Unsaid(String),                           // what a side said for a topic; all of this line (its id) counts no more
+           NoDay { line_id, topic: Option<String> }, NoDayGone(String) }   // a soft yes without a day (section 10); it asks for none any more
 struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Option<String>, topic: Topic, value: Worth, asked: bool }
 ```
 
@@ -37,15 +39,21 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - **Every card carries the open `file_id`,** also a card of check 2. Without a file it carries none.
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
+- **Before the pack is there** nobody knows the topics, so nothing is compared. When it comes, the lines since the file was opened have their turn again: those of the last 2 minutes, with at most 10 questions
+  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (at most 1.2 s), so a price that was put right meanwhile has
+  none. A topic that came up in the call and has the name of one in the file is that one from then on, also in what was agreed. The relay asks for the pack as soon as the file is open, and says `reading` until
+  it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
 ## 2. Which line matters (step A)
 
-A line counts when it is finished, from `me` or `them`, without `echo`, and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
+A line counts when it is finished, from `me` or `them`, without `echo`, not longer than 6,000 bytes or 100 facts (nobody speaks more without a pause), and all its facts except words and names are `clear`. A fact that becomes clear later brings the line again.
 It needs the first look when one of these is true. Everything else is `Quiet`, and most lines stop here:
 
 1. it holds a number: amount, percent, number, duration, date or month;
 2. a word of a topic stands beside an "included" word (included, for free, with it, شامل, مجانا, ساتھ, مفت);
 3. their side says a word of a topic that has a price of its own or is not included (`apart`): "and you do the app too, right?"
+4. their side asks something: a sentence of at least three words that ends with a question mark (`?`, `؟`) or begins with a question word ("how", "when", "كيف", "متى", "کب", "kab"). "How do we do the payment?" holds
+   no number, and still the answer stands in the file. "Right?" and "You know?" alone are no question. The checks of sections 4 to 6 make no card from this reason alone: it is there for `asks_me` and `answer_from`.
 
 A word that belongs to a fact in doubt does not count as a word of a topic.
 
@@ -54,15 +62,21 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 1. Only a fact the first look calls `total` and `now`.
 2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used.
 3. **"Not".** Arabic and English: "not", "مو", "ليس" take away the number after them when no other word stands between. "No", "لا" take away the number before them, never the one after: "No, four thousand" is a clear
-   four thousand. But "لا" with another word between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
+   four thousand. But "لا" with another word and no comma between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
    between.
-4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet.
+4. **Several values for one topic in one line:** when one of them is the deal, the last one counts ("four thousand. No, five" is five). Otherwise quiet. Two values with an "or" between them ("or", "أو", "ولا", "یا", "ya")
+   are always quiet: "Was it twelve or ten?" says neither. A number nobody can use (a bare 9 beside a price of 12,000, a range, "around") is a value too: "nine, ten thousand riyals" is quiet, it is not ten thousand.
+   Only a "no" right before the last number takes the one before it back: "nine, no, ten thousand" is ten thousand; "nine, no more than ten thousand" stays quiet.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
    1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
+   **Too far away:** a value of less than a tenth of the deal or more than ten times as much is about something else. Zero is meant as it is said.
+   **Another time:** the deal is a price a month and the line names a length of time or a word for a year, a week or a day without a "per" at its number ("350 riyals every two weeks"): nobody can compare the two.
+   **Somebody else's price:** a line of the other side with a word of the list `elsewhere` ("another agency", "for example") gives no card of check 1, unless it tells what was agreed ("you told me").
 6. The rest is section 5 of [the pack](MADAD_PACK.md): same kind, same money, same time, no range, not soft, one meaning, tax.
 
 **What is given out as `Said`** ("Agreed in the call" lives from it, crate `services/madad-agreed`): every number that counts by rules 1 to 5 and is no range, not soft and has one meaning, from either side, also when no card
-comes of it. `value` is what the line says; a bare number carries the kind and the money it stands for. `asked` is true for a question.
+comes of it. `value` is what the line says; a bare number carries the kind and the money it stands for. `asked` is true for a question. `act` is what the line
+does, in the word of the first look (`offer`, `refuse`, `accept` …): "four thousand is too little for us" says a value too, and it is no offer.
 
 - One number for several topics (`covers`): the number for the one of them that has a deal, else for the first one, and for every other one the words "included" (a `value` of the kind `text`, with `names`).
 - A topic that a line puts inside the price (`includes`) is given out as "included" too.
@@ -74,7 +88,7 @@ A counting number on a topic with a deal, and not the same value.
 
 | Case | What happens |
 |---|---|
-| Their side says it, whatever the act is, except small talk | card |
+| Their side says it, whatever the act is, except small talk and what is only asked (section 8) | card |
 | Our side says it | card only for a `statement` with a word like "agreed", "said", "was": our own slip. Every other value of ours is remembered as our offer |
 | Their value lies between the deal and one of our own offers | quiet: they take what we offered. Beyond our offer: card |
 | The change is good for our user (`kind` of the file says whose good it is) and nothing was added | quiet |
@@ -106,18 +120,32 @@ The card: `part`, `own_price` (missing when it is only "not included"). It works
 
 ## 7. Without the model
 
-When the first look is late, down, refused or unreadable, check 1 alone may still speak, and only when all of this holds: their side; exactly one clear number, an amount with its money said, not under a "not"; exactly
-one topic of the pack has a deal in this money; a word of this topic stands in the line and no word of another one; the value lies between half and double of the deal and is not good for our user; `per` fits; no word for a
-part, a change, a tax, the past, an example or another person.
+When the first look is late, down, refused or unreadable, check 1 alone may still speak, and only when all of this holds: their side; one clear number, an amount with its money said; exactly one topic of the pack has a deal
+in this money; the value lies between half and double of the deal and is not good for our user; it is no question. And **every word of the line is known**: it belongs to the number, to a name of this topic or to the list
+`plain` ("the", "is", "costs", "السعر", "ہے"), or it is a "right?" at the end. No list can name everything that makes a price another one ("I can't afford", "my brother got", "the fridge in the kitchen", "would it be possible"), so it
+is the other way round, as with a yes (section 9): one word more, and nothing is said. A "not" is such a word wherever it stands.
+
+**A card goes the same way:** they say the value again that the newest open card stands against ("Sorry, the kitchen is twelve thousand", "Fine, twelve thousand"), clear, not asked, and every other word is known as above or belongs to
+taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
+the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
 ## 8. When it stays quiet although the check is right
 
-1. **One card for a topic and its value.** It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
+1. **One card for a topic and its value.** Several topics together are one thing in any order: "the website and the app", "the app and the website". It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
 2. **Haggling is one card.** A new card for a topic comes only when the value is further from the deal than the last one shown.
-3. **They say the agreed value again:** the open card goes, `answered`.
+3. **They say the agreed value again:** the open card goes, `answered`. So does the card about our own slip when we say it right ourselves; our word never answers a card about theirs.
 4. **The same person corrects himself within two lines:** the card changes, same `id`.
 5. **"Not important"** closes the topic for this call, unless the value moves further away. **"Wrong"** closes it for the whole call.
 6. A fact, a line or a deal it stands on changes: the card goes first (`fact_changed`, `line_gone`), then the line is checked again.
+7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
+   - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?");
+   - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
+   - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
+   A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
+
+7. **One number, one card.** A number that breaks a rule of our user and is another one than before gives the private card of the rule. The earlier value is its second line, with its proof. Two rules about one number are one
+   card too. In here both stay apart, because each has its own answer: when they come back to a value that only the rule allows, the same card says again only that the price changed. A tap closes both.
+   What else stands in the line (a day off, another price) has its own card. A sentence to say is made from the second line; whoever writes it never learns that there is a rule.
 
 Which card is on the screen, one at a time, how long one waits: that is the recording app's part, not this crate's.
 
@@ -128,13 +156,34 @@ that grow onto a word. Each list carries the date of its native check. A word is
 
 **A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
 must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
-more, and it is no yes. When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
+more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
+Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`).
 
-## 10. Tests
+## 10. A soft yes without a day
+
+"Inshallah", "we will see", "God willing, next week": it sounds like a yes, and nobody knows when. `NoDay` tells the relay that our user needs the question for a day ("Which day is good for you?"). It comes for every user in every
+country, without a card and without the model, once for each topic. Check 8, the card that explains the word to somebody who may not know it, stands beside it and is as it was.
+
+1. **Only what they say,** in a line that counts, while the checks may speak.
+2. **No day:** the line names no date, weekday, "tomorrow", hour, prayer, feast or length of time. A week and a month are no day.
+3. **It answers something about the work:** the line names a topic of the file; or it holds nothing but the soft words and light ones ("yes, my friend, later"), and one of the three lines before names a topic, holds a number, a payment
+   or a wish that is asked for. Nothing before it at all counts too. "Get well soon." "Inshallah." is quiet.
+4. **"We will see" stands alone in its part of the line.** "We will see the design" and "we will see you" are other sentences.
+5. **Another answer is none:** a "no", an "if", "I have to ask my partner", "it is done", or a question.
+6. **The day is there already:** one of the three lines before names it ("Can you send it on Sunday?" "Inshallah."). Or anybody names one later: then `NoDayGone` comes, and that topic is not asked for again.
+
+`topic` is the topic of the line itself, else of the nearest line before it that names one. Is that two topics, or none, then it is left out; that counts as one topic of its own.
+
+**`NoDayGone` never says a value again.** The price of the same line ("four thousand, inshallah") stays where it was said, else an old one would look like the newest. `Unsaid` takes the soft yes back too.
+
+The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_see`, `later`), the rows in `data/day_cases.json` (`soft_yes`), run for a user in Saudi Arabia, in Pakistan, in Britain and in no known country.
+
+## 11. Tests
 
 - Every rule on this page has a row in `data/cases.json`: a pack, the lines, the first look's answer, the cards or "quiet". At least half of all rows are "quiet".
 - Every rule taken out once makes at least one row fail.
 - A first look that lies (a topic it was not given, every topic at once, a number called `total` that is none, a name with an order in it) never makes a card with a value that is not in the pack or in the line.
+- An echo, a "not" in doubt beside a clear price, and the answer of the file before for a line that comes again have a test of their own.
 - Another file is picked with five questions on the way, 200 times: nothing of the old file comes out.
 - No type prints a word, a name or a value. One line takes less than 1 ms.
 
@@ -142,5 +191,10 @@ more, and it is no yes. When the same person goes on within 4 seconds, no word o
 
 | Version | Date | Why |
 |---|---|---|
+| 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
+| 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |
+| 1.3 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |
+| 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
+| 1.1.1 | 2026-12-25 | After the review: "this or that?" is quiet · a number nobody can use counts as a value · too far away, another length of time and somebody else's price are quiet · without the model every word has to be known, and a card is taken back there too |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |

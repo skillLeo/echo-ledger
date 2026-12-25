@@ -18,14 +18,37 @@ use serde_json::Value as J;
 pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another};
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
-use crate::text::{Token, fold, is_alpha, is_decimal, is_space, slice, strip, tokens, tokens_of};
-use crate::value::{Value, is_int, num_str, py_floordiv, py_mod, py_round_int, tidy};
+use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
+use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
 
 /// A fresh identity for a fact: Python compares facts by identity (`id(f)`) in `settle`.
 pub fn next_uid() -> u64 {
     NEXT_UID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Two numbers that may be one, as an engine writes what it hears: "200 and 50 dirhams", "7,000, 200 rupees". One text alone
+/// says two.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pieces {
+    /// Where the two stand, without what follows them.
+    pub at: (i64, i64),
+    pub value: f64,
+    /// The number in one, "250".
+    pub written: Option<String>,
+    /// An amount that everybody says so: one number also when both ears wrote two pieces.
+    pub alone: bool,
+    /// Without an "and": clear only when the other ear wrote one.
+    pub late: bool,
+}
+
+/// "500 reels": films, or riyals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LateCoin {
+    pub unit: String,
+    pub end: i64,
+    pub beside_a_price: bool,
 }
 
 /// One fact of a line (`key_facts.Fact`). Positions count characters; -1 = not set.
@@ -65,8 +88,17 @@ pub struct Fact {
     /// Written as nobody says it: an end of "6-6,000 dollars" (sixty-six thousand), or a part of a word such as "3hirtwo". It
     /// is never clear, not even when both ears wrote the same.
     pub odd: bool,
+    /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Or its number may be two:
+    /// "7,000, 200 rupees". Clear only when the other ear heard the coin, or the one number.
+    pub late: bool,
+    /// With the number before it this may be one number. Two ears decide it.
+    pub pieces: Option<Pieces>,
+    /// The word behind this number may be its coin. Two ears decide it.
+    pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
+    /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
+    pub except: bool,
     /// Identity (Python `id`), not part of equality.
     pub uid: u64,
 }
@@ -98,7 +130,11 @@ impl Fact {
             range: None,
             per: None,
             odd: false,
+            late: false,
+            pieces: None,
+            coin: None,
             with_one: None,
+            except: false,
             uid: next_uid(),
         }
     }
@@ -114,8 +150,8 @@ impl Fact {
     }
 }
 
-/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`), what
-/// stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
+/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`),
+/// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
         self.kind == o.kind
@@ -332,6 +368,11 @@ impl NotInVerb {
     }
 }
 
+/// مؤكدة, "confirmed", is no مو كده.
+fn holds_hamza(t: &Token) -> bool {
+    t.text.contains('ؤ')
+}
+
 /// What a weak number can count, by the word behind it.
 #[derive(Default)]
 struct Counted {
@@ -387,8 +428,22 @@ pub struct Words {
     prefix_alone: HashMap<String, f64>,
     /// ڈیر, دیر: "one and a half" written like an ordinary word, so only before a hundred or a thousand.
     before_scale: HashMap<String, f64>,
+    /// ساتھ is "with", and right before a lakh or a thousand سات, seven: nobody says "with lakh". Not behind "of" and "my":
+    /// کے ساتھ لاکھ روپے is "with it a lakh rupees".
+    with_before_scale: HashMap<String, f64>,
+    with_not_behind: HashSet<String>,
+    /// سارے is ساڑھے as it sounds, and "all": before 6,000 in digits it is "all".
+    part_or_all: HashSet<String>,
+    /// A scale that counts only behind a number or before money: "the LAC unit" is the AC unit.
+    scale_behind: HashSet<String>,
+    /// الفان is "the van" too: two thousand only with its hamza or before money.
+    dual_or_thing: HashSet<String>,
     /// عرب is "Arab", and a billion between a number and money.
     scale_before_money: HashMap<String, f64>,
+    /// أحد عشر ألفا: a thousand only behind a number. ألفا alone is a company.
+    scale_after: HashMap<String, f64>,
+    /// آلاف, ہزاروں, "thousands": with no number in front nobody said how many.
+    scale_plural: HashSet<String>,
     /// Dozen.
     times: HashMap<String, f64>,
     /// "a few thousand": nobody said how many.
@@ -400,11 +455,13 @@ pub struct Words {
     hundred_after: HashSet<String>,
     /// Ordinary words one letter away from a number word.
     like_no_number: HashSet<String>,
+    /// ان تیس is "those thirty", سن تیس "listen, thirty": words that are never the first piece of a cut number word.
+    cut_not_first: HashSet<String>,
+    /// The second piece of a number, and no word: سٹھ of تری سٹھ.
+    cut_end: HashSet<String>,
     counted: Counted,
     /// English ordinals in the letters of this language: سکسٹینتھ, فيفتينث.
     loan_ordinal: HashMap<String, f64>,
-    /// Ordinary words that fold to a number word, with their last letter as it is written: ملیں and ملین.
-    other_end: HashSet<(String, char)>,
     /// The number words with every double letter written once, for a slip of the pen: سبعيين. Of two spellings of one number
     /// the first one of the file.
     once: HashMap<String, String>,
@@ -462,19 +519,27 @@ impl Words {
             prefix_part: map("prefix_part"),
             prefix_alone: map("prefix_alone"),
             before_scale: map("before_scale"),
+            with_before_scale: map("with_before_scale"),
+            with_not_behind: set("with_not_behind"),
+            part_or_all: set("part_or_all"),
+            scale_behind: set("scale_behind"),
+            dual_or_thing: set("dual_or_thing"),
             scale_before_money: map("scale_before_money"),
+            scale_after: map("scale_after"),
+            scale_plural: set("scale_plural"),
             times: map("times"),
             vague: set("vague"),
             minus: set("minus"),
             again: map("again"),
             hundred_after: set("hundred_after"),
             like_no_number: set("like_no_number"),
+            cut_not_first: set("cut_not_first"),
+            cut_end: set("cut_end"),
             counted: src.get("counted").map_or_else(Counted::default, |c| {
                 let list = |k: &str| -> HashSet<String> { strings(&c[k]).iter().map(|w| f(w)).collect() };
                 Counted { numbers: list("numbers"), words: list("words"), ends: list("ends").into_iter().collect(), min: c["min"].as_u64().unwrap_or(0) as usize, not: list("not") }
             }),
             loan_ordinal: map("loan_ordinal"),
-            other_end: src.get("other_end").map(strings).unwrap_or_default().iter().filter_map(|w| Some((f(w), w.chars().last()?))).collect(),
             once,
             once_weak: set("weak").iter().map(|w| letters_once(w)).collect(),
             weak_first: set("weak_first"),
@@ -495,8 +560,8 @@ impl Words {
     /// The number word a slip of the pen stands for: وسبعيين, الااف. Not اللف, "the turn".
     fn slip(&self, w: &str) -> Option<&String> {
         let short = letters_once(w);
-        if short == w || w.chars().count() < 4 || w.starts_with("الل") {
-            return None;
+        if short == w || w.chars().count() < 4 || w.starts_with("الل") || self.like_no_number.contains(w) {
+            return None; // تتسع, "it seats"
         }
         self.once.get(&short)
     }
@@ -536,10 +601,19 @@ fn one_slip(x: &str, y: &str) -> bool {
 pub struct Book {
     words: Words,
     en: Words,
+    /// اسے, منڈی, غداء: written like this they are other words than the listed ones they fold to.
+    other_words: HashSet<String>,
     currency: Phrases,
     currency_dual: Phrases,
     /// "reels" behind 1,000 or more: riyals.
     late_money: (f64, HashMap<String, String>),
+    /// From how much on, and by how much, a round number before them is money too: "the 500 reels".
+    late_round: Option<(f64, f64)>,
+    /// Beside a price they are the coin and nothing else: words before the number, behind the coin, and between.
+    late_price: [HashSet<String>; 3],
+    late_money_before: HashMap<String, HashSet<String>>,
+    /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
+    whole_price: HashSet<String>,
     /// Paisa, fils, cents: the words, and how many of them make one of each money.
     small_money: Vec<(Phrases, HashMap<String, f64>)>,
     /// A half, a third: in percent. And the words about paying that must stand beside it.
@@ -577,6 +651,8 @@ pub struct Book {
     /// A "not" written into the next word or the one before: ماندفع, نہیںہے.
     not_joined: HashSet<String>,
     not_in_verb: NotInVerb,
+    /// The names that look like a word of `not_skip` (علي and على), as they are written, and the words before which they are none.
+    name_before_not: [HashSet<String>; 2],
     /// The same in a form that people do not write: مموافق and أنامو for مو موافق. The other ear's words are better then.
     not_rough: HashSet<String>,
     /// A "not" only before these words: نا کریں is "do not", نا alone "is it not".
@@ -593,10 +669,21 @@ pub struct Book {
     answer: Phrases,
     /// "we'll see", نشوف, دیکھتے ہیں: an answer only with little else around it.
     answer_alone: Phrases,
+    /// إي, زين, خلاص: a yes only as a part of the line for itself; what may stand beside it there; and the words of a question.
+    answer_short: (Phrases, HashSet<String>, HashSet<String>),
+    /// "except", إلا, سوائے; "apart from", کے علاوہ, that another language may say without one; اس کے علاوہ, that is none.
+    except: [Phrases; 3],
+    /// "every day but Friday", in the other language.
+    except_but: HashSet<String>,
+    /// "no one"; and ولا ريال, only where a part of the line begins.
+    nobody: [Phrases; 2],
     /// "five thousand is fine"
     accepts: HashSet<String>,
     asks: HashSet<String>,
     buts: HashSet<String>,
+    but: Phrases,
+    /// پر is a "but" only right behind the yes or where a part of the line begins.
+    but_next: HashSet<String>,
     /// ten past five, twenty to six; پانچ بج کر دس منٹ, پانچ بجنے میں دس منٹ
     past: HashSet<String>,
     to: HashSet<String>,
@@ -604,6 +691,8 @@ pub struct Book {
     to_ur: Phrases,
     /// "meeting at nine forty five"
     time_near: HashSet<String>,
+    /// "the euro is at 4.10": a rate, no hour.
+    no_hour: HashSet<String>,
     /// Months that are also other words: march, may; in Arabic جون is a man's name.
     month_needs_day: HashSet<String>,
     /// "in May", "by March", في جون: behind these words they are the month.
@@ -616,6 +705,8 @@ pub struct Book {
     /// "month" in "month 3", in a translation of شهر 3.
     pub(crate) month_said: HashSet<String>,
     month_link: HashSet<String>,
+    /// 7 ليونيو: the letter in the month's own word, and what stands before the day.
+    month_joined: (String, HashSet<String>),
     /// "of the month", من كل شهر: the number before it is a day.
     of_month: Phrases,
     /// یکم is always the first of a month, پہلی before a month or تاریخ.
@@ -648,7 +739,8 @@ pub struct Book {
     /// Less and more, buy and sell, لیں and دیں: the pair and the side of each word, and what makes such a verb a small one.
     opposites: HashMap<String, Vec<(usize, bool)>>,
     pub(crate) opposites_not_after: HashSet<String>,
-    /// At least and at most, before and after: a translation must not turn them round.
+    pub(crate) limits: LimitWords,
+    /// Before and after: a translation must not turn them round.
     pub(crate) turned: Vec<[Phrases; 2]>,
     /// How a translation may say the time of a prayer: "in the afternoon".
     pub(crate) prayer_said: HashMap<String, HashSet<String>>,
@@ -658,11 +750,49 @@ pub struct Book {
     range_from: HashSet<String>,
 }
 
+/// How a language says a limit: "at least", "not more than". A side is 0 for 5,000 or more and 1 for 5,000 or less.
+pub(crate) struct LimitWords {
+    pub(crate) groups: Vec<LimitGroup>,
+    /// "More or less", سب سے زیادہ: no limit.
+    pub(crate) neither: Phrases,
+    /// Beside a number these say as much as "not more than" and "not less than": تک, "only".
+    pub(crate) says: [Phrases; 2],
+    /// Words that a "not" does not reach over: "but", "because", an Urdu ہے.
+    pub(crate) clause: HashSet<String>,
+}
+
+pub(crate) struct LimitGroup {
+    pub(crate) side: usize,
+    /// A "not" makes it the other side: "not more than". It does not with "at least".
+    pub(crate) turns: bool,
+    /// Only beside a number: "over 5,000", not "over the phone".
+    pub(crate) number: bool,
+    pub(crate) words: Phrases,
+}
+
+/// The end of a word in [`Book::is_other`], a sign that no list has and that is left out of every text.
+const OTHER: char = '\u{200b}';
+
 impl Book {
+    /// A verb that can have ما written into it: بيجي, نقدر.
+    pub(crate) fn takes_a_not(&self, w: &str) -> bool {
+        let joined = format!("ما{w}");
+        self.not_joined.contains(&joined) || self.not_in_verb.holds(&joined)
+    }
+
+    /// Whether a word is another one than the listed word with the same letters. A vowel sign that is not in the list
+    /// changes nothing: اِسے is اسے, but اسی is not اِسی.
+    pub(crate) fn is_other(&self, text: &str) -> bool {
+        let bare = || text.chars().filter(|c| !is_mark(*c)).collect::<String>();
+        !self.other_words.is_empty() && (self.other_words.contains(text) || (text.contains(is_mark) && self.other_words.contains(&bare())))
+    }
+
     fn new(lang: &str) -> Self {
         let d = number_words();
         let (u, w, m) = (&d["units"], &d["when"], &d["meaning"]);
         let list = |v: &J| strings(v);
+        // the words of the language, and the English ones that stand in every line
+        let both = |v: &J| -> Vec<String> { [Some(lang), Some("en").filter(|en| *en != lang)].into_iter().flatten().flat_map(|l| strings(&v[l])).collect() };
         let mut negation = list(&m["negation"][lang]);
         if lang != "en" {
             negation.extend(list(&m["negation"]["en"]));
@@ -691,12 +821,17 @@ impl Book {
         Book {
             words: Words::new(lang),
             en: Words::new("en"),
+            other_words: strings(&d["other_words"][lang]).into_iter().collect(),
             currency: Phrases::new(&Ordered::flip(&u["currency"]), lang),
             currency_dual: Phrases::new(&Ordered::pairs(&u["currency_dual"]), lang),
             late_money: (
                 u["late_money"]["from"].as_f64().unwrap_or(f64::MAX),
                 u["late_money"]["words"].as_object().into_iter().flatten().filter_map(|(x, coin)| Some((fold(x, lang), coin.as_str()?.to_string()))).collect(),
             ),
+            late_round: u["late_money"]["round"][0].as_f64().zip(u["late_money"]["round"][1].as_f64()),
+            late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
+            late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
+            whole_price: folded(&u["whole_price"]["words"]),
             small_money: u["small_money"]
                 .as_object()
                 .into_iter()
@@ -734,6 +869,7 @@ impl Book {
             not: negation.iter().map(|x| fold(x, lang)).collect(),
             not_joined: joined,
             not_in_verb: NotInVerb::new(&m["not_in_verb"][lang], lang),
+            name_before_not: [strings(&m["name_before_not"]["names"][lang]).into_iter().collect(), folded(&m["name_before_not"]["not_before"][lang])],
             not_rough: rough,
             not_before: Phrases::new(&Ordered::yes(&apart), lang),
             reply_no: folded(&m["reply_no"]["words"]),
@@ -747,14 +883,25 @@ impl Book {
             not_skip: Phrases::new(&Ordered::yes(&negation_skip), lang),
             answer: Phrases::new(&Ordered::flip(&m["answer"]), lang),
             answer_alone: Phrases::new(&Ordered::yes(&strings(&m["answer_alone"]["words"])), lang),
+            answer_short: (
+                Phrases::new(&Ordered::yes(&strings(&m["answer_short"]["words"])), lang),
+                folded(&m["answer_short"]["with"]),
+                folded(&J::from(both(&m["answer_short"]["question"]))),
+            ),
+            except: ["words", "soft", "skip"].map(|k| Phrases::new(&Ordered::yes(&both(&m["except"][k])), lang)),
+            except_but: folded(&m["except"]["but"]),
+            nobody: ["words", "first"].map(|k| Phrases::new(&Ordered::yes(&both(&m["nobody"][k])), lang)),
             accepts: folded(&m["answer_with_value"]["words"]),
             asks: folded(&m["answer_asks"]["words"]),
             buts: folded(&m["answer_but"]["words"]),
+            but: Phrases::new(&Ordered::yes(&strings(&m["answer_but"]["words"])), lang),
+            but_next: folded(&m["answer_but"]["next"]),
             past: folded(&w["clock_minutes"]["past"]),
             to: folded(&w["clock_minutes"]["to"]),
             past_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_past"])), lang),
             to_ur: Phrases::new(&Ordered::yes(&list(&w["clock_minutes"]["ur_to"])), lang),
             time_near: folded(&w["time_near"]["words"]),
+            no_hour: folded(&w["no_hour"]["words"]),
             month_needs_day: folded(&w["month_needs_day"]["any"]).into_iter().chain(folded(&w["month_needs_day"][lang])).collect(),
             month_sure_after: w["month_needs_day"]["sure_after"][lang].as_object().into_iter().flatten().map(|(k, v)| (fold(k, lang), folded(v))).collect(),
             month_first: folded(&w["month_first"]["then"]),
@@ -762,6 +909,10 @@ impl Book {
             month_word_not_after: folded(&w["month_by_number"]["not_after"]),
             month_said: folded(&w["month_by_number"]["words"]).into_iter().chain(folded(&w["month_by_number"]["other"])).collect(),
             month_link: folded(&w["month_link"]["words"]),
+            month_joined: (
+                w["month_link"]["joined"][lang]["letter"].as_str().unwrap_or_default().to_string(),
+                strings(&w["month_link"]["joined"][lang]["behind"]).iter().map(|x| fold(x, lang)).collect(),
+            ),
             of_month: Phrases::new(&Ordered::yes(&list(&w["of_month"]["words"])), lang),
             first_day: ["always", "before_month"].map(|k| folded(&w["first_day"][k])),
             date_word: folded(&w["date_word"]["words"]),
@@ -788,11 +939,44 @@ impl Book {
                 sides
             },
             opposites_not_after: folded(&m["opposites"]["not_after"]),
+            limits: {
+                let phrases = |v: &J| Phrases::new(&Ordered::yes(&list(v)), lang);
+                let (v, is) = (&m["limits"], |v: &J| v.as_bool() == Some(true));
+                let group = |g: &J| LimitGroup { side: usize::from(g["side"] == "most"), turns: is(&g["turns"]), number: is(&g["number"]), words: phrases(&g["words"]) };
+                LimitWords {
+                    groups: v["groups"].as_array().into_iter().flatten().map(group).collect(),
+                    neither: phrases(&v["neither"]),
+                    says: ["least", "most"].map(|k| phrases(&v["says"][k])),
+                    clause: folded(&v["clause"][lang]),
+                }
+            },
             turned: m["turned"]["pairs"].as_array().into_iter().flatten().map(|pair| [0, 1].map(|n| Phrases::new(&Ordered::yes(&list(&pair[n])), lang))).collect(),
             prayer_said: w["prayer_said"].as_object().into_iter().flatten().filter(|(_, v)| v.is_array()).map(|(k, v)| (k.clone(), folded(v))).collect(),
             with_digits: ["before", "after"].map(|k| folded(&m["with_digits"][k])),
             range_from: folded(&d["range_link"]["from"]),
         }
+    }
+
+    /// A number, a day or a month that is one word: a "not" may be written into it, موثلاثة.
+    pub(crate) fn is_fact_word(&self, word: &str) -> bool {
+        let (toks, w) = (tokens(word, "ar"), fold(word, "ar"));
+        let number = [&self.words.value, &self.words.hundreds, &self.words.scale, &self.words.dual].iter().any(|t| t.contains_key(&w));
+        (number && !self.words.weak.contains(&w)) || (toks.len() == 1 && [&self.weekday, &self.month, &self.day].iter().any(|p| p.at(&toks, 0, false).is_some()))
+    }
+
+    /// Whether a coin is written at this token: درہم, "US dollars".
+    pub(crate) fn is_coin_at(&self, toks: &[Token], i: usize) -> bool {
+        self.currency.at(toks, i, false).is_some()
+    }
+
+    /// Whether the word is a coin behind a thousand or more: reels.
+    /// From how much on such a word is always read as a coin.
+    pub(crate) fn late_money_from(&self) -> f64 {
+        self.late_money.0
+    }
+
+    pub(crate) fn is_late_money(&self, word: &str) -> bool {
+        self.late_money.1.contains_key(word)
     }
 
     /// Two words that turn the meaning round: "less" and "more", "inclusive" and "exclusive".
@@ -954,11 +1138,52 @@ type KindUnit = (String, Option<String>);
 
 const TEEN_FIRST: [&str; 7] = ["احد", "احدي", "اثنا", "اثني", "اثنتا", "اثنتي", "ثنتا"];
 
+/// Inside a word a long آ is a plain one: آون in اکیاون.
+fn one_word(x: &str, y: &str) -> String {
+    format!("{x}{}", y.strip_prefix('آ').map_or(y.to_string(), |rest| format!("ا{rest}")))
+}
+
+/// The number words that an engine cut in two, in one piece again: اکی آون ہزار is 51,000, "for ty percent" 40.
+fn join_cut(b: &Book, lang: &str, toks: &mut Vec<Token>, chars: &[char]) {
+    let mut i = 0;
+    while i + 1 < toks.len() {
+        if is_cut(b, lang, toks, i) {
+            let next = toks.remove(i + 1);
+            let t = &mut toks[i];
+            t.word = one_word(&t.word, &next.word);
+            (t.end, t.text) = (next.end, slice(chars, t.start, next.end));
+        }
+        i += 1;
+    }
+}
+
+/// Only in front of a hundred, a thousand or a unit, unless the second piece is no word (تری سٹھ لوگ), and never when both
+/// pieces are numbers: نو اسی is nine, eighty.
+fn is_cut(b: &Book, lang: &str, toks: &[Token], i: usize) -> bool {
+    let (x, y) = (&toks[i], &toks[i + 1]);
+    let letters = |t: &Token| t.word.chars().count();
+    if x.latin != y.latin || letters(x) < 2 || letters(y) < 2 || !strip(&y.gap).is_empty() {
+        return false;
+    }
+    let word = one_word(&x.word, &y.word);
+    let is_number = |l: &Words, w: &str| l.value.contains_key(w) || l.hundreds.contains_key(w) || l.hundred.contains(w) || l.scale.contains_key(w);
+    let cut = |l: &Words| l.value.get(&word).is_some_and(|v| *v >= 10.0) && (!is_number(l, &y.word) || (!is_number(l, &x.word) && !l.cut_not_first.contains(&x.word)));
+    let (own, en) = (!x.latin || !matches!(lang, "ar" | "ur" | "en"), x.latin);
+    if !(own && cut(&b.words) || en && cut(&b.en)) {
+        return false;
+    }
+    if b.words.cut_end.contains(&y.word) {
+        return true;
+    }
+    let Some(then) = toks.get(i + 2).filter(|then| strip(&then.gap).is_empty()) else { return false };
+    let scale = |l: &Words| l.hundred.contains(&then.word) || l.scale.contains_key(&then.word);
+    scale(&b.words) || (then.latin && scale(&b.en)) || [&b.currency, &b.percent, &b.duration].iter().any(|p| p.at(toks, i + 2, lang == "ar").is_some())
+}
+
 /// What the whole line says about one word of it, found once: every word asks, and a line can be long.
 struct Whole {
     question: bool,
     /// The last "but", "only" or إلا that belongs to a "not".
-    last_only: Option<usize>,
     first_until: Option<usize>,
     /// The English numbers from one to nine that stand in the line.
     english: Vec<f64>,
@@ -987,7 +1212,11 @@ impl<'a> Reader<'a> {
 
     fn with(text: &str, lang: &'a str, b: &'static Book) -> Self {
         let chars: Vec<char> = text.chars().collect();
-        let toks = tokens_of(&chars, lang);
+        let mut toks = tokens_of(&chars, lang);
+        for t in toks.iter_mut().filter(|t| b.is_other(&t.text)) {
+            t.word.push(OTHER); // no list has it like this
+        }
+        join_cut(b, lang, &mut toks, &chars);
         Reader { chars, lang, b, toks, whole: OnceCell::new(), used: Cell::new(0), looks: Cell::new(0) }
     }
 
@@ -996,7 +1225,6 @@ impl<'a> Reader<'a> {
             let (t, b) = (&self.toks, self.b);
             Whole {
                 question: self.chars.iter().rev().find(|c| !c.is_whitespace()).is_some_and(|c| matches!(c, '?' | '؟')),
-                last_only: (0..t.len()).rev().find(|n| b.only.contains(self.word(*n)) && (*n == 0 || self.look(n - 1).is_none())),
                 first_until: (0..t.len()).find(|n| b.until.at(t, *n, false).is_some()),
                 english: t.iter().filter(|x| x.latin).filter_map(|x| b.en.value.get(&x.word).copied()).filter(|v| *v < 10.0).collect(),
             }
@@ -1017,18 +1245,16 @@ impl<'a> Reader<'a> {
         self.looks.set(self.looks.get() + 1);
         let t = self.toks.get(i)?;
         if first_is_digit(&t.word) {
-            return look(K::Digits, 0.0, false);
+            return if self.is_again(i) { None } else { look(K::Digits, 0.0, false) };
         }
-        if self.b.percent.at(&self.toks, i, false).is_some() {
+        if self.b.percent.at(&self.toks, i, false).is_some() || self.is_again(i) || i > 0 && self.is_again(i - 1) {
             return None; // بالمية is 'percent', not 'with a hundred'
         }
         for l in self.lists(i) {
-            if !l.other_end.is_empty() && t.text.chars().last().is_some_and(|c| l.other_end.contains(&(t.word.clone(), c))) {
-                return None; // ہم کل ملیں گے
-            }
             let mut forms: Vec<(&str, String)> = vec![("", t.word.clone())];
             if l.lang == "ar" && !(self.b.not.contains(&t.word) && !self.unit_at(i + 1)) {
-                forms.extend(arabic_prefixes(&t.word)); // لست ساعات is "for six hours", لست موافق "I am not"
+                // لست ساعات is "for six hours", لست موافق "I am not"; كمية is a quantity, and nobody writes "like a hundred" so
+                forms.extend(arabic_prefixes(&t.word).into_iter().filter(|(p, _)| !p.starts_with('ك')));
             }
             let slips = forms.iter().filter_map(|(joined, w)| Some((*joined, l.slip(w)?.clone())));
             let found = |(joined, w): (&str, String)| {
@@ -1043,6 +1269,31 @@ impl<'a> Reader<'a> {
             return look(K::Small, 0.0, false);
         }
         None
+    }
+
+    /// الفان وخمسمية is 2,500: a van is not followed by "and five hundred".
+    fn hundreds_with_and(&self, i: usize, ahead: usize) -> bool {
+        let n = if self.word(i) == "و" { i + 1 } else { i };
+        let and = n > i || self.word(i).starts_with('و');
+        let digits = read_digits(self.word(n).trim_start_matches('و')).map(|(v, _)| v);
+        let value = || ahead.checked_sub(1).and_then(|ahead| self.look_on(n, ahead)).map(|k| k.v);
+        and && self.toks.get(i).is_some_and(|t| strip(&t.gap).is_empty()) && digits.or_else(value).is_some_and(|v| (100.0..1000.0).contains(&v))
+    }
+
+    /// دوبارہ, "again", as an engine writes it that puts digits for numbers: "2 بارہ". Not two at twelve o'clock, and two words may
+    /// be a number: "room دو بارہ".
+    fn is_again(&self, i: usize) -> bool {
+        self.lang == "ur"
+            && self.word(i + 1) == "باره"
+            && self.word(i) == "2"
+            && strip(&self.toks[i + 1].gap).is_empty()
+            && self.b.clock_after.at(&self.toks, i + 2, false).is_none()
+            && !(self.unit_at(i + 2) || self.thing_after(i + 1) || self.is_size(i + 2))
+    }
+
+    /// A hundred, a thousand, a lakh: دو بارہ ہزار is two or twelve thousand, and not "a thousand again".
+    fn is_size(&self, i: usize) -> bool {
+        i < self.toks.len() && self.lists(i).iter().any(|l| l.hundred.contains(self.word(i)) || l.scale.contains_key(self.word(i)))
     }
 
     /// The word lists a word is looked up in.
@@ -1063,23 +1314,43 @@ impl<'a> Reader<'a> {
         if l.lang == "ar" && TEEN_FIRST.contains(&w) && matches!(self.word(i + 1), "عشر" | "عشره") {
             return look(K::Teen, if w.starts_with("احد") { 11.0 } else { 12.0 }, has_and);
         }
+        let before_money = || [&self.b.currency, &self.b.percent].iter().any(|p| p.at(&self.toks, i + 1, false).is_some());
+        // Only the word itself is looked at: in a line of nothing else each one would ask all those before it.
+        let part = |w: &str| small_word(w) || l.half.contains(w) || l.hundred.contains(w) || l.prefix_part.contains_key(w);
+        let behind = || self.after_number(i, l) || i > 0 && strip(&self.toks[i].gap).is_empty() && part(self.word(i - 1));
+        if (l.scale_behind.contains(w) && !behind() || l.dual_or_thing.contains(w) && !self.toks[i].text.contains('أ') && !self.hundreds_with_and(i + 1, ahead)) && !before_money() {
+            return None;
+        }
         for (table, kind) in [(&l.value, K::Value), (&l.hundreds, K::Hundreds), (&l.scale, K::Scale), (&l.dual, K::Dual), (&l.joined, K::Joined), (&l.times, K::Times), (&l.part_after, K::Part)] {
             if let Some(&v) = table.get(w) {
                 return look(kind, v, has_and);
             }
         }
-        let before_money = || [&self.b.currency, &self.b.percent].iter().any(|p| p.at(&self.toks, i + 1, false).is_some());
         if l.hundred.contains(w) && (!l.hundred_after.contains(w) || self.after_number(i, l) || before_money()) {
             return look(K::Hundred, 100.0, has_and);
-        }
-        if !joined.is_empty() {
-            return None;
         }
         let next = || ahead.checked_sub(1).and_then(|ahead| self.look_on(i + 1, ahead)).map(|n| n.kind);
         if let Some(&v) = l.before_scale.get(w)
             && matches!(next(), Some(K::Hundred | K::Scale))
         {
+            return look(K::Value, v, has_and);
+        }
+        if let Some(&v) = l.with_before_scale.get(w)
+            && !(i > 0 && l.with_not_behind.contains(self.word(i - 1)))
+            && matches!(next(), Some(K::Hundred | K::Scale))
+        {
             return look(K::Value, v, false);
+        }
+        if !joined.is_empty() {
+            return None;
+        }
+        if let Some(&v) = l.scale_after.get(w) {
+            if self.number_behind(i) {
+                return look(K::Scale, v, false);
+            }
+            if before_money() {
+                return look(K::Dual, 2.0 * v, has_and); // ألفا ريال: two thousand
+            }
         }
         if let Some(&v) = l.english_beside.get(w) {
             // فور هندرد, تونتي فور, ون پوائنٹ فائیو; and فور التوقيع is "upon signing"
@@ -1099,7 +1370,8 @@ impl<'a> Reader<'a> {
         if let Some(&v) = l.prefix_part.get(w) {
             // ساڑھی with another last letter is a sari, ساری is "all"
             let other = l.lang == "ur" && self.toks[i].text.ends_with(['ی', 'ي']);
-            return if other { None } else { look(K::BeforePart, v, false) };
+            let all = l.part_or_all.contains(w) && read_digits(self.word(i + 1)).is_some_and(|(v, _)| v >= 100.0);
+            return if other || all { None } else { look(K::BeforePart, v, false) };
         }
         if l.less.contains(w) {
             return look(K::Less, 0.0, false);
@@ -1131,6 +1403,14 @@ impl<'a> Reader<'a> {
         let Some(p) = i.checked_sub(1) else { return false };
         let word = self.word(p);
         strip(&self.toks[i].gap).is_empty() && (first_is_digit(word) || l.value.contains_key(word) || l.before_scale.contains_key(word))
+    }
+
+    /// The word before is a number or the end of one, with nothing but a space between: مئة وخمسين ألفا. Another ألفا is
+    /// none, and is not asked: in a line of nothing else each word would ask all those before it.
+    fn number_behind(&self, i: usize) -> bool {
+        let counts = |k: Look| matches!(k.kind, K::Digits | K::Value | K::Teen | K::Hundred | K::Hundreds);
+        let same = |k: usize| self.lists(k).iter().any(|l| l.scale_after.contains_key(self.word(k)));
+        i > 0 && strip(&self.toks[i].gap).is_empty() && !same(i - 1) && self.look_on(i - 1, 0).is_some_and(counts)
     }
 
     /// "two devices", دو کرسیاں, اسی لوگ (80 people; اسی alone is "this very"): a weak number right before what it counts.
@@ -1290,6 +1570,11 @@ impl<'a> Reader<'a> {
                     cur = spelled.map(|(v, _)| v);
                     step = spelled.map(|(_, n)| n);
                 }
+                // fourteen five hundred is 14,500, twenty five hundred is 2,500
+                K::Value if self.is_thousand_and_hundred(i, j, cur, k.v) && !has_and && total == 0.0 => {
+                    cur = cur.map(|c| c * 1000.0 + k.v * 100.0);
+                    step = Some(2);
+                }
                 // five hundred and six hundred: two numbers, never 506
                 K::Value if cur.is_some_and(|c| c >= 100.0) && self.look(j + 1).is_some_and(|n| n.kind == K::Hundred) => {}
                 K::Value => {
@@ -1381,7 +1666,9 @@ impl<'a> Reader<'a> {
                         step = Some(1);
                     } else if has_and && last_scale.is_some_and(|s| s != 0.0) {
                         total += k.v * last_scale.unwrap_or(0.0);
-                        step = Some(1);
+                        // مليون ونص المليون
+                        let again = self.word(j + 1).strip_prefix("ال").is_some_and(|w| self.b.words.scale.get(w) == last_scale.as_ref());
+                        step = Some(if again { 2 } else { 1 });
                     } else if cur.is_none() && total == 0.0 && self.has_thing_after(j + 1) {
                         cur = Some(k.v);
                         step = Some(1);
@@ -1415,7 +1702,8 @@ impl<'a> Reader<'a> {
                             cur = Some(n.v + k.v);
                             step = Some(2);
                         } else if n.kind == K::Digits && read_digits(self.word(j + 1)).is_some() {
-                            cur = read_digits(self.word(j + 1)).map(|(d, _)| d + k.v);
+                            // ساڑھے 6,000 is 6,500: the half belongs to the thousand that the digits stand for
+                            cur = read_digits(self.word(j + 1)).map(|(d, _)| with_part(d, k.v).0);
                             step = Some(2);
                         } else if matches!(n.kind, K::Hundred | K::Scale) && k.v != 0.5 {
                             cur = Some(1.0 + k.v);
@@ -1504,6 +1792,17 @@ impl<'a> Reader<'a> {
                 j += 1;
             }
         }
+        // ایک لاکھ ستر is 170,000 and دو کروڑ بیس 2 crore 20 lakh: nobody says 100,070. ایک لاکھ ایک is a present, 100,001
+        if let (Some(c), Some(s), Some((at, _))) = (cur, last_scale, mark)
+            && (s == 1e5 || s == 1e7 || s == 1e9 && self.lang.starts_with("ur"))
+            && is_int(c)
+            && (2.0..100.0).contains(&c)
+            && strip(&self.toks[at].gap).is_empty()
+            && self.look(at).is_some_and(|k| !k.and && k.kind != K::And)
+        {
+            total += c * s / 100.0;
+            (cur, last_scale) = (None, Some(s / 100.0));
+        }
         if j == i || (cur.is_none() && total == 0.0) {
             return None;
         }
@@ -1519,6 +1818,16 @@ impl<'a> Reader<'a> {
             Some(_) => 1.0,
         };
         Some(NumberRead { value, next: j, also, size, range, bare })
+    }
+
+    /// "fourteen five hundred": the number so far counts thousands. Only in English, and never in "twenty five hundred".
+    fn is_thousand_and_hundred(&self, i: usize, j: usize, cur: Option<f64>, v: f64) -> bool {
+        self.lists(j)[0].lang == "en"
+            && !first_is_digit(self.word(i))
+            && strip(&self.toks[j].gap).is_empty()
+            && (1.0..10.0).contains(&v)
+            && cur.is_some_and(|c| (10.0..20.0).contains(&c) || (20.0..100.0).contains(&c) && py_mod(c, 10.0) != 0.0)
+            && self.look(j + 1).is_some_and(|n| n.kind == K::Hundred)
     }
 
     /// "this one fifty riyals", "the new one thirty thousand dollars", "second one twenty": the "one" at `i` names a thing and
@@ -1743,7 +2052,8 @@ impl<'a> Reader<'a> {
         let paying = |from: usize, to: usize| (from..to).any(|k| b.payment.at(&self.toks, k, false).is_some());
         let from = (0..=i).rev().find(|k| self.begins_part(*k)).unwrap_or(0);
         let beside = paying(i + n, end.min(i + n + 4)) || paying(from.max(i.saturating_sub(3)), i);
-        (beside && !self.unit_at(i + n)).then(|| (Some(Fact::new("percent", percent, None)), i + n))
+        // نص مليون is 500,000, "half a percent" 0.5
+        (beside && !self.unit_at(i + n) && !self.has_thing_after(i + n)).then(|| (Some(Fact::new("percent", percent, None)), i + n))
     }
 
     /// 'half' and 'ربع' count only in front of a million, a percent, an hour or money.
@@ -1827,6 +2137,9 @@ impl<'a> Reader<'a> {
             true
         });
         self.late_money(&mut out);
+        self.perhaps_another(&mut out);
+        self.pieces(&mut out);
+        self.one_price_or_two(&mut out);
         self.share_per(&mut out);
         self.odd_ranges(&mut out);
         self.lost_and(&mut out);
@@ -1838,15 +2151,91 @@ impl<'a> Reader<'a> {
         (out, weak)
     }
 
+    /// Which two numbers may be one, for the comparison of two ears.
+    fn pieces(&self, facts: &mut [Fact]) {
+        for n in 1..facts.len() {
+            facts[n].pieces = self.as_one(&facts[n - 1], &facts[n]);
+        }
+    }
+
+    /// The two as one number that an engine wrote in two pieces, as it sounds. Not between two ends.
+    fn as_one(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let digits = |n: usize| self.toks.get(n).filter(|t| first_is_digit(&t.word) && !t.word.starts_with('0')).and_then(|t| Some(read_digits(&t.word)?.0)).filter(|v| is_int(*v));
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
+        let x = digits(last).filter(|x| a.kind == "number" && a.value.num() == Some(*x) && a.start == self.toks[last].start as i64)?;
+        let y = digits(first)?;
+        let times = b.value.num()? / y; // 200 and 50 thousand
+        let hundreds = py_mod(x, 100.0) == 0.0;
+        // Everybody says "and" inside "two hundred and fifty", only Arabic also inside "two thousand and five hundred".
+        let (whole, usual) = if py_mod(x, 1000.0) == 0.0 && y < 1000.0 && times == 1.0 || hundreds && y < 100.0 && (times == 1.0 || x < 1000.0 && times >= 1000.0) {
+            (x + y, y < 100.0 || self.lang == "ar")
+        } else if hundreds && x < 1000.0 && py_mod(y, 1000.0) == 0.0 && y < 100_000.0 && times == 1.0 {
+            (x * 1000.0 + y, y >= 10_000.0) // "500 and 2,000 dirhams" are two prices more often than 502,000
+        } else {
+            return None;
+        };
+        let gap = |n: usize| self.toks.get(n).map_or("", |t| strip(&t.gap));
+        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
+        let behind = end + if b.coin.is_some() { 2 } else { 1 };
+        let between = |n: usize| lists().between.contains(self.word(n));
+        if !(and || first == last + 1) || last > 0 && between(last - 1) || between(behind) || between(behind + 1) {
+            return None;
+        }
+        // Urdu has no "and" inside a number.
+        let close = and && usual && gap(last + 1).is_empty() && gap(first).is_empty() && (self.lang != "ur" || self.toks[last + 1].latin);
+        let ends = || self.ends_part(behind) || gap(first) != "." && (self.b.per.at(&self.toks, behind, false).is_some() || self.b.whole_price.contains(self.word(behind)) || self.b.limits.clause.contains(self.word(behind)));
+        let listed = last > 0 && digits(last - 1).is_some() && !gap(last).is_empty();
+        let apart = || first == last + 1 && (gap(first).is_empty() || x >= 1000.0 && matches!(gap(first), "," | "،" | ".")) && !listed && ends();
+        let texts = [&self.toks[last].text, &self.toks[first].text];
+        let written = if whole >= 10_000.0 || texts.iter().any(|t| t.contains(',')) { num_with_commas(whole) } else { num_str(whole) };
+        Some(Pieces {
+            at: (a.start, self.toks[first].end as i64),
+            value: whole * times,
+            written: texts.iter().all(|t| t.is_ascii()).then_some(written),
+            alone: (b.kind == "amount" || b.coin.is_some()) && (close || apart()),
+            late: !close,
+        })
+    }
+
+    /// "the price is 500 rails", "92,000 rails off the invoice", and not "the price of 1,200 rails". `first`: the number, `coin`: the word.
+    fn beside_a_price(&self, first: usize, coin: usize) -> bool {
+        let [before, behind, between] = &self.b.late_price;
+        let part = |n: usize| !self.begins_part(n + 1);
+        let own = (0..first).rev().take(4).take_while(|n| part(*n)).find(|n| !between.contains(self.word(*n)));
+        let next = (coin + 1..self.toks.len()).take(4).take_while(|n| !self.begins_part(*n)).find(|n| !between.contains(self.word(*n)));
+        own.is_some_and(|n| before.contains(self.word(n))) || next.is_some_and(|n| behind.contains(self.word(n)))
+    }
+
     /// "32,000 reels" are riyals, "30 reels" are films.
     fn late_money(&self, facts: &mut [Fact]) {
         let (from, words) = &self.b.late_money;
-        for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from)) {
-            let next = self.token_at(f.end - 1).map(|n| n + 1).and_then(|n| self.toks.get(n)).filter(|t| strip(&t.gap).is_empty());
-            if let Some((t, coin)) = next.and_then(|t| Some((t, words.get(&t.word)?))) {
-                (f.kind, f.unit, f.end) = ("amount".into(), Some(coin.clone()), t.end as i64);
+        let round = |v: f64| self.b.late_round.is_some_and(|(from, by)| v >= from && py_mod(v, by) == 0.0);
+        for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from || round(v))) {
+            let Some(n) = self.token_at(f.end - 1).map(|n| n + 1) else { continue };
+            // "8,200 real a year", and not "8,200 real people"
+            let ends = |then: &HashSet<String>| self.toks.get(n + 1).is_none_or(|t| !strip(&t.gap).is_empty() || then.contains(&t.word));
+            let fits = |t: &&Token| strip(&t.gap).is_empty() && self.b.late_money_before.get(&t.word).is_none_or(ends);
+            if let Some((t, coin)) = self.toks.get(n).filter(fits).and_then(|t| Some((t, words.get(&t.word)?))) {
+                let beside_a_price = self.token_at(f.start).is_some_and(|first| self.beside_a_price(first, n));
+                f.coin = Some(LateCoin { unit: coin.clone(), end: t.end as i64, beside_a_price });
+                if f.value.num() < Some(*from) {
+                    continue; // "500 reels" may be films
+                }
+                (f.kind, f.unit, f.end, f.late) = ("amount".into(), Some(coin.clone()), t.end as i64, !beside_a_price);
                 f.text = slice(&self.chars, f.start as usize, t.end);
             }
+        }
+    }
+
+    /// "سارے 6,000" is "all 6,000" or six and a half thousand, "ساتھ لاکھ" nearly always سات لاکھ: clear only when the other ear heard
+    /// it plainly.
+    fn perhaps_another(&self, facts: &mut [Fact]) {
+        for f in facts.iter_mut().filter(|f| matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")) {
+            let Some(at) = self.token_at(f.start) else { continue };
+            let l = self.lists(at)[0];
+            let all = at > 0 && f.value.num() >= Some(100.0) && first_is_digit(self.word(at)) && self.lists(at - 1)[0].part_or_all.contains(self.word(at - 1));
+            let held = l.prefix_part.get(self.word(at)).zip(read_digits(self.word(at + 1))).is_some_and(|(part, (d, _))| with_part(d, *part).1);
+            f.late |= all || held || l.with_before_scale.contains_key(self.word(at));
         }
     }
 
@@ -2000,13 +2389,22 @@ impl<'a> Reader<'a> {
     }
 
     fn no_word(&self, i: usize) -> Got {
-        if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false) {
+        if let Some(found) = self.takes_out(i) {
+            return Some(found);
+        }
+        // "no one"; ولا ريال زيادة, "not one riyal more", and درهم ولا ريال is "a dirham or a riyal"
+        let [nobody, first] = &self.b.nobody;
+        let nobody = nobody.at(&self.toks, i, false).map(|(_, n)| n);
+        if let Some(n) = nobody.or_else(|| first.at(&self.toks, i, false).filter(|_| self.begins_part(i)).map(|_| 1)) {
+            return Some((Some(Fact::new("not", "not", None)), i + n));
+        }
+        if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false).filter(|(_, n)| *n != 2 || !self.is_name_before_not(i, i + 2)) {
             return Some((None, i + n));
         }
         let w = &self.toks[i].word;
         // الساعة 5 م موافق is "at 5 pm, agreed"
         let before = || self.b.not_before.at(&self.toks, i, false).is_some() && (w.chars().count() > 1 || self.used.get() != i);
-        if self.b.not.contains(w) || self.not_inside(i, w) || self.b.not_rough.contains(w) || before() {
+        if self.b.not.contains(w) || self.not_inside(i, w) || (self.b.not_rough.contains(w) && !holds_hamza(&self.toks[i])) || before() {
             let mut f = Fact::new("not", "not", None);
             f.reply = self.is_reply(i);
             f.soft = !f.reply && self.maybe_no_partner(i);
@@ -2026,10 +2424,36 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// "Everything except the delivery", كل شي إلا التوصيل. Behind another "not" it is "only" (ما عندي إلا ألف), and as the first
+    /// word of a line إلا is "by the way".
+    fn takes_out(&self, i: usize) -> Got {
+        let at = |k: usize| self.b.except[k].at(&self.toks, i, false).map(|(_, n)| n);
+        if let Some(n) = at(2) {
+            return Some((None, i + n));
+        }
+        let (n, soft) = at(0).map(|n| (n, false)).or_else(|| at(1).map(|n| (n, true)))?;
+        let begins = |k: &usize| *k == 0 || self.toks[*k].gap.contains(['.', '!', '?', '؟', '۔', '\n']);
+        let from = (0..=i).rev().find(begins).unwrap_or(0);
+        let not = (from..i).any(|k| self.b.not.contains(self.word(k)) || self.not_inside(k, self.word(k)));
+        if not || (i == 0 && self.lang == "ar" && n == 1) {
+            return Some((None, i + n));
+        }
+        let mut f = Fact::new("not", "not", None);
+        (f.soft, f.except) = (soft, true);
+        Some((Some(f), i + n))
+    }
+
     /// ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay".
     fn not_inside(&self, i: usize, w: &str) -> bool {
-        let found = self.b.not_joined.contains(w) || self.b.not_in_verb.holds(w);
-        found && !(w.starts_with("ما") && i > 0 && self.b.not_in_verb.not_after.contains(self.word(i - 1)))
+        let found = !holds_hamza(&self.toks[i]) && (self.b.not_joined.contains(w) || self.b.not_in_verb.holds(w));
+        found && !(w.starts_with("ما") && i > 0 && self.b.not_in_verb.not_after.contains(self.word(i - 1)) && !self.is_name_before_not(i - 1, i))
+    }
+
+    /// علي ما بيجي, "Ali is not coming": with a ي it is the name. على ما يبدو is "as it seems", and Egypt writes that with a ي too.
+    fn is_name_before_not(&self, i: usize, verb: usize) -> bool {
+        let [names, as_it_seems] = &self.b.name_before_not;
+        let verb = || self.toks.get(verb).map(|t| t.word.strip_prefix("ما").filter(|w| !w.is_empty()).unwrap_or(&t.word));
+        names.contains(&self.toks[i].text) && verb().is_some_and(|v| !as_it_seems.contains(v) && self.b.takes_a_not(v))
     }
 
     /// "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence.
@@ -2062,7 +2486,7 @@ impl<'a> Reader<'a> {
         if whole.question && (i + 3 >= t.len() || (w == "ما" && (i == 0 || mark(&t[i])))) {
             return true;
         }
-        if whole.last_only.is_some_and(|n| n > i) || whole.first_until.is_some_and(|n| n < i) {
+        if whole.first_until.is_some_and(|n| n < i) || self.only_behind(i) {
             return true;
         }
         if !self.b.reply_no.contains(w) || t[i].latin && self.lang != "ur-Latn" {
@@ -2076,13 +2500,20 @@ impl<'a> Reader<'a> {
         self.lang.starts_with("ur") && (i == 0 || mark(&t[i]))
     }
 
+    /// ما عندي اليوم إلا ألف, "I only have a thousand": the إلا or غير of this "not", with no mark and no number between. In
+    /// ما ندفع أكثر من 500 وهذا غير مقبول there are two "nots".
+    fn only_behind(&self, i: usize) -> bool {
+        let free = |k: &usize| !self.toks[*k].gap.contains([',', '،', '.', '!', '?', '؟', ';', '؛', ':', '۔', '\n']) && self.look(k - 1).is_none();
+        (i + 1..self.toks.len().min(i + 7)).take_while(free).any(|k| self.b.only.contains(self.word(k)))
+    }
+
     /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals.
     fn dual_word(&self, i: usize) -> Got {
-        if self.lang != "ar" {
+        if !matches!(self.lang, "ar" | "en") {
             return None;
         }
         for (table, kind) in [(&self.b.duration_dual, "duration"), (&self.b.currency_dual, "amount")] {
-            if let Some((hit, n)) = table.at(&self.toks, i, true) {
+            if let Some((hit, n)) = table.at(&self.toks, i, self.lang == "ar") {
                 let Pv::Pair(unit, mut value) = hit else { continue };
                 let mut nxt = i + n;
                 if let Some(extra) = self.look(nxt)
@@ -2153,6 +2584,7 @@ impl<'a> Reader<'a> {
             }
         }
         if self.b.clock_before.at(t, i, false).is_some()
+            && !self.is_rate(i)
             && let Some(n) = self.number(i + 1)
         {
             let minute_word = |j: usize| self.b.duration.at(t, j, false).filter(|(u, _)| u.name() == "minute").map(|(_, m)| j + m);
@@ -2163,6 +2595,9 @@ impl<'a> Reader<'a> {
             }
             if let Some(next) = self.and_a_third(n.next).filter(|_| is_int(n.value) && (1.0..=12.0).contains(&n.value)) {
                 return Some(self.time_fact(n.value + 1.0 / 3.0, next, i)); // الساعة حداشر وتلت
+            }
+            if let Some(hours) = self.hour_with_dot(i + 1).filter(|_| n.next == i + 2) {
+                return Some(self.time_fact(hours, n.next, i)); // الساعة 5.30
             }
             if (0.0..=24.0).contains(&n.value) {
                 // الساعة خمس وعشر = 5:10, ثلاث ونص وخمس = 3:35
@@ -2430,6 +2865,17 @@ impl<'a> Reader<'a> {
         if let Some((hit, mn)) = b.month.at(t, i, false) {
             let month = hit.name();
             let nxt = i + mn;
+            // "May the fifth"
+            let nxt = if t[i].latin && self.word(nxt) == "the" && self.ordinal(nxt + 1).is_some() { nxt + 1 } else { nxt };
+            // نومبر کی پچیس تاریخ, مارچ کی پہلی تاریخ
+            let first = || b.first_day[1].contains(self.word(nxt + 1)).then_some((1.0, nxt + 2));
+            let day = || self.number(nxt + 1).map(|n| (n.value, n.next)).or_else(|| self.ordinal(nxt + 1)).or_else(first);
+            if self.lang.starts_with("ur")
+                && let Some((day, next)) = day().filter(|(day, _)| is_int(*day) && (1.0..=31.0).contains(day))
+                && b.date_word.contains(self.word(next))
+            {
+                return Some(self.with_year(day, &month, next + 1));
+            }
             // "March 5"; in other letters only an ordinal (مارچ سکسٹینتھ) or a number that counts nothing: نبدأ ماي 6
             let last = |n: usize| n >= t.len() || t[n].gap.contains(['.', ',', '،', '?', '؟', '!', '۔', ':']) || b.month_first.contains(self.word(n));
             if let Some((day, after)) = self.ordinal(nxt)
@@ -2484,7 +2930,9 @@ impl<'a> Reader<'a> {
             return Some(month);
         }
         at += usize::from(b.month_word.contains(self.word(at)));
-        b.month.at(t, at, false).map(|(month, n)| (month.name(), at + n))
+        let (letter, behind) = &b.month_joined;
+        let joined = || !letter.is_empty() && self.word(at).starts_with(letter.as_str()) && j >= 2 && behind.contains(self.word(j - 2));
+        b.month.at(t, at, false).or_else(|| b.month.at(t, at, true).filter(|_| joined())).map(|(month, n)| (month.name(), at + n))
     }
 
     /// یکم دسمبر, پہلی دسمبر, پہلی تاریخ: the first of a month.
@@ -2698,12 +3146,12 @@ impl<'a> Reader<'a> {
             return None;
         }
         let (word, l) = (self.word(i - 1), &self.b.words);
-        if l.like_no_number.contains(word) {
+        if l.like_no_number.contains(word) || word.ends_with(OTHER) {
             return None;
         }
         let long = |x: &str, n: usize| x.chars().count() >= n;
         let first = |x: &str| x.chars().next() == word.chars().next();
-        if long(word, 4) && l.prefix_part.keys().any(|k| long(k, 5) && first(k) && one_slip(k, word)) {
+        if long(word, 4) && !l.part_or_all.contains(word) && l.prefix_part.keys().any(|k| long(k, 5) && first(k) && one_slip(k, word)) {
             return Some(t[i - 1].start as i64);
         }
         if !bare {
@@ -2711,8 +3159,18 @@ impl<'a> Reader<'a> {
         }
         let whole = |f: &&Fact| i >= 2 && f.kind == "number" && f.value.num().is_some() && f.end == t[i - 2].end as i64 && strip(&t[i - 1].gap).is_empty();
         let before = out.last().filter(whole);
-        if self.unread_before(i) {
+        // آون for باون: the first letter is lost
+        let end = one_word("", word);
+        let headless = |k: &String| long(word, 3) && k.char_indices().nth(1).is_some_and(|(n, _)| k[n..] == *end);
+        if self.unread_before(i) || l.value.keys().any(headless) {
             return Some(before.map_or(t[i - 1].start as i64, |f| f.start));
+        }
+        // سٹر سٹھ ہزار: a number word in two pieces, and one letter of it is another
+        if i >= self.used.get() + 2 && strip(&t[i - 1].gap).is_empty() {
+            let both = one_word(self.word(i - 2), word);
+            if l.value.keys().any(|k| long(k, 5) && k.chars().next() == both.chars().next() && one_slip(k, &both)) {
+                return Some(t[i - 2].start as i64);
+            }
         }
         let near = |k: &String| long(k, 3) && first(k) && one_slip(k, word);
         before.filter(|_| long(word, 3) && l.value.keys().chain(l.hundreds.keys()).any(near)).map(|f| f.start)
@@ -2766,6 +3224,8 @@ impl<'a> Reader<'a> {
         let Some(n) = self.number(i) else { return self.one_unit(i) };
         let (mut value, mut j, mut also, size, mut range, bare) = (n.value, n.next, n.also, n.size, n.range, n.bare);
         let single = j == i + 1;
+        // what the number says as an hour
+        let hour = self.hour_with_dot(i).filter(|_| single).unwrap_or(value);
         let mut pair_unit = None;
         if single && let Some((times, unit)) = self.after_a_pair(i, out) {
             (value, range, pair_unit) = (value * times, times, unit);
@@ -2779,8 +3239,20 @@ impl<'a> Reader<'a> {
             (f.weak, f.start) = (true, t[i - 1].start as i64);
             return Some((Some(f), j));
         }
+        if bare && self.is_plural(i) {
+            // خمشة آلاف ريال: the number in front is lost. آلاف الريالات and "thousands of riyals" are none
+            if self.lang == "ar" && b.currency.at(t, j, false).is_some() {
+                return Some(self.unread(t[if self.like_a_number_before(i) { i - 1 } else { i }].start as i64, j));
+            }
+            let mut f = Fact::new("number", slice(&self.chars, t[i].start, t[j - 1].end), None);
+            f.weak = true;
+            return Some((Some(f), j));
+        }
         if let Some(time) = self.minutes_and_hour(i, value, j) {
             return Some(time);
+        }
+        if let Some((minutes, next)) = self.after_oh(i, value, j) {
+            return Some(self.time_fact(value + minutes / 60.0, next, i)); // five oh five pm
         }
         // حداشر وتلت: nothing else is counted in thirds, unless a unit stands behind it
         if is_int(value)
@@ -2800,16 +3272,18 @@ impl<'a> Reader<'a> {
             }
         }
         let unit = self.has_unit_after(j);
-        if !unit && let Some((_, Value::Num(minutes))) = also.iter().find(|a| a.0 == "time") {
+        let at = i > 0 && self.word(i - 1) == "at";
+        let rate = at && self.is_rate(i - 1);
+        if !unit && !rate && let Some((_, Value::Num(minutes))) = also.iter().find(|a| a.0 == "time") {
             // "meeting at nine forty five", "nine forty five in the morning"
-            let near = self.word(i.wrapping_sub(1)) == "at" || (1..=3).any(|n| i >= n && self.word(i - n) != "at" && b.time_near.contains(self.word(i - n)));
+            let near = at || (1..=3).any(|n| i >= n && self.word(i - n) != "at" && b.time_near.contains(self.word(i - n)));
             if near || self.part_of_day(j).is_some() {
                 let (time, next) = self.time_fact(minutes / 60.0, j, i);
                 return Some((time.map(|f| f.with_also(&[("number".into(), Value::Num(value))])), next));
             }
         }
         if !unit && 0.0 < value && value <= 12.0 && matches!(self.lang, "ar" | "en") && t.get(j).is_some_and(|x| strip(&x.gap).is_empty()) && self.part_of_day(j).is_some() {
-            return Some(self.time_fact(value, j, i)); // خمسة العصر, ten in the morning
+            return Some(self.time_fact(hour, j, i)); // خمسة العصر, ten in the morning
         }
         if !unit
             && (1.0..13.0).contains(&value)
@@ -2817,12 +3291,15 @@ impl<'a> Reader<'a> {
             && self.hour_ends(j, sure)
         {
             if self.hour_form(i, value) {
-                let (time, next) = self.time_fact(value, j, i);
+                let (time, next) = self.time_fact(hour, j, i);
                 return Some((time.map(|f| f.with_also(&[("number".into(), Value::Num(value))])), next));
             }
-            also.push(("time".into(), Value::Num(value * 60.0))); // على سبعة, قبل 7
+            also.push(("time".into(), Value::Num(tidy(hour * 60.0)))); // على سبعة, قبل 7
         }
-        if !unit && i > 0 && self.word(i - 1) == "at" && is_int(value) && (1.0..=12.0).contains(&value) {
+        if !unit && at && !rate && hour != value && self.ends_part(j) {
+            return Some(self.time_fact(hour, j, i)); // at 5.30
+        }
+        if !unit && at && !rate && is_int(value) && (1.0..=12.0).contains(&value) {
             also.push(("time".into(), Value::Num(value * 60.0))); // "at ten" may be ten o'clock
         }
         let mut fact = Fact::new("number", value, None).with_also(&also).sized(range);
@@ -2860,16 +3337,19 @@ impl<'a> Reader<'a> {
                 && 0.0 < value
                 && value <= 24.0
             {
-                return Some(self.time_fact(value, j + hn, i));
+                return Some(self.time_fact(hour, j + hn, i));
             }
             if t[j].latin && matches!(t[j].word.as_str(), "am" | "pm" | "a.m" | "p.m" | "a.m." | "p.m.") && 0.0 < value && value <= 12.0 {
-                return Some(self.time_fact(value, j, i));
+                return Some(self.time_fact(hour, j, i));
             }
             if let Some((_, hn)) = b.percent.at(t, j, false) {
                 return Some((Some(Fact::new("percent", value, None).with_also(&also)), j + hn));
             }
             if let Some((unit, hn)) = b.currency.at(t, j, false).or_else(|| b.currency.at(t, j, self.lang == "ar")) {
                 if let Some((whole, next)) = self.with_small_money(value, &unit.name(), j + hn) {
+                    return Some((Some(Fact::new("amount", whole, Some(&unit.name()))), next));
+                }
+                if let Some((whole, next)) = self.with_hundreds(value, &unit.name(), j + hn) {
                     return Some((Some(Fact::new("amount", whole, Some(&unit.name()))), next));
                 }
                 let mut f = Fact::new("amount", value, Some(&unit.name())).with_also(&also).sized(range);
@@ -2934,6 +3414,76 @@ impl<'a> Reader<'a> {
             fact.maybe = true; // دو تین دن: "two" counts only as the start of "two or three days"
         }
         Some((Some(fact), nxt))
+    }
+
+    /// "The euro is at 4.10", "interest stands at 4.25", and not "the price meeting is at 4.10": what stands in front of "at".
+    fn is_rate(&self, i: usize) -> bool {
+        let same = |k: &usize| !self.toks[k + 1].gap.contains([',', '،', '.', '!', '?', '؟', ';', '۔', '\n']);
+        let mut before = (i.saturating_sub(6)..i).rev().take_while(same).map(|k| self.word(k));
+        self.word(i) == "at" && before.find(|w| self.b.no_hour.contains(*w) || self.b.time_near.contains(*w)).is_some_and(|w| self.b.no_hour.contains(w))
+    }
+
+    /// 5.30 as an hour, half past five. As a number it is 5.3.
+    fn hour_with_dot(&self, i: usize) -> Option<f64> {
+        let (h, m) = self.word(i).split_once('.').filter(|(h, m)| (1..=2).contains(&h.len()) && m.len() == 2 && all_digits(h) && all_digits(m))?;
+        let (h, m): (f64, f64) = (h.parse().ok()?, m.parse().ok()?);
+        (h <= 24.0 && m < 60.0).then_some(h + m / 60.0)
+    }
+
+    /// "five oh five" is 5:05, when "at" or a part of the day stands beside it: the minutes and the next token.
+    fn after_oh(&self, i: usize, value: f64, j: usize) -> Option<(f64, usize)> {
+        if self.lang != "en" || self.word(j) != "oh" || !is_int(value) || !(1.0..=12.0).contains(&value) {
+            return None;
+        }
+        let k = self.look(j + 1).filter(|k| k.kind == K::Value && (1.0..10.0).contains(&k.v))?;
+        let day = matches!(self.word(j + 2), "am" | "pm" | "a.m" | "p.m") || self.part_of_day(j + 2).is_some();
+        (day || i > 0 && self.word(i - 1) == "at").then_some((k.v, j + 2))
+    }
+
+    /// The word at `i` is آلاف, ہزاروں or "thousands", also with a letter in front: بآلاف.
+    fn is_plural(&self, i: usize) -> bool {
+        let word = self.word(i);
+        self.lists(i).iter().any(|l| l.scale_plural.contains(word) || l.lang == "ar" && arabic_prefixes(word).iter().any(|(_, w)| l.scale_plural.contains(w)))
+    }
+
+    /// The word before is a number word but for one letter: خمشة.
+    fn like_a_number_before(&self, i: usize) -> bool {
+        if i == 0 || i <= self.used.get() || !strip(&self.toks[i].gap).is_empty() || self.look(i - 1).is_some() || self.known(i - 1) {
+            return false;
+        }
+        let word = self.word(i - 1);
+        self.b.words.value.keys().any(|k| k.chars().count() >= 4 && k.chars().next() == word.chars().next() && one_slip(k, word))
+    }
+
+    /// أحد عشر ألف ريال وخمسمئة ريال is one price, 11,500: the hundreds behind a thousand and its coin. خمسة آلاف ريال وخمسمية
+    /// توصيل is two, something stands behind the second.
+    fn with_hundreds(&self, value: f64, unit: &str, j: usize) -> Option<(f64, usize)> {
+        if self.lang != "ar" || value < 1000.0 || py_mod(value, 1000.0) != 0.0 {
+            return None;
+        }
+        let and = self.look(j).filter(|k| k.and || k.kind == K::And)?;
+        let k = if and.kind == K::And { j + 1 } else { j };
+        let n = self.number(k).filter(|n| is_int(n.value) && (100.0..1000.0).contains(&n.value) && self.may_join(j, None) && self.may_join(k, None))?;
+        let end = match self.b.currency.at(&self.toks, n.next, false) {
+            Some((same, m)) => (same.name() == unit).then_some(n.next + m)?,
+            None => n.next,
+        };
+        (self.ends_part(end) || self.b.per.at(&self.toks, end, false).is_some() || self.b.whole_price.contains(self.word(end))).then_some((value + n.value, end))
+    }
+
+    /// خمسة آلاف ريال وخمسمية ريال للتوصيل: 5,000 and 500 for the delivery, or 5,500 for it. Nobody can tell.
+    fn one_price_or_two(&self, facts: &mut [Fact]) {
+        for n in 1..facts.len() {
+            let (left, right) = facts.split_at_mut(n);
+            let (a, b) = (&mut left[n - 1], &mut right[0]);
+            let (Some(x), Some(y), Some(last), Some(first), Some(end)) = (a.value.num(), b.value.num(), self.token_at(a.end - 1), self.token_at(b.start), self.token_at(b.end - 1)) else { continue };
+            let and = first == last + 1 && self.look(first).is_some_and(|k| k.and) || first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
+            let same = b.kind == "number" || b.kind == "amount" && b.unit == a.unit;
+            let sizes = x >= 1000.0 && py_mod(x, 1000.0) == 0.0 && (100.0..1000.0).contains(&y);
+            if self.lang == "ar" && a.kind == "amount" && same && sizes && and && !self.ends_part(end + 1) && self.word(end + 1).starts_with("لل") {
+                (a.odd, b.odd) = (true, true);
+            }
+        }
     }
 
     /// سیوون تھاؤزنڈ روپے: the words themselves are the value, never 1000. With its unit when one follows.
@@ -3026,13 +3576,18 @@ impl<'a> Reader<'a> {
             if i >= n + self.used.get()
                 && let Some((unit, hn)) = self.b.currency.at(&self.toks, i - n, false)
                 && hn == n
-                && (self.toks[i - n].latin || n > 1 || "$€£₹".contains(self.toks[i - n].text.as_str()))
+                && (self.toks[i - n].latin || n > 1 || "$€£₹".contains(self.toks[i - n].text.as_str()) || self.coin_in_front(i))
                 && !self.toks[i].gap.chars().any(|c| c == ',' || c == '،')
             {
                 return Some((unit.name(), i - n));
             }
         }
         None
+    }
+
+    /// السعر ريال 11500: a coin that belongs to no number before it, and the digits behind it count nothing.
+    fn coin_in_front(&self, i: usize) -> bool {
+        first_is_digit(self.word(i)) && !self.thing_after(i) && !self.unread_before(i - 1)
     }
 
     /// '10 to 15 thousand', دس پندرہ ہزار, "four to five hundred", "between 5 and 10,000": the first number takes the
@@ -3147,6 +3702,13 @@ impl<'a> Reader<'a> {
         if j >= t.len() {
             return None;
         }
+        let a_half = |n: usize| ["and", "a", "half"].iter().enumerate().all(|(k, w)| self.word(n + k) == *w);
+        if let Some((unit, hn)) = self.b.currency.at(t, j, false) {
+            // السعر ريال ونص, "a dollar and a half". A number word that nobody could read is no "one"
+            let part = self.look(j + hn).filter(|k| k.kind == K::Part && k.and).map(|k| (k.v, j + hn + 1));
+            let (v, next) = part.or_else(|| (a && a_half(j + hn)).then_some((0.5, j + hn + 3))).filter(|_| !self.unread_before(i))?;
+            return Some((Some(Fact::new("amount", 1.0 + v, Some(&unit.name()))), next));
+        }
         let (unit, hn) = self.b.duration.at(t, j, false)?;
         let unit = unit.name();
         let nxt = j + hn;
@@ -3156,8 +3718,7 @@ impl<'a> Reader<'a> {
         {
             return Some((Some(Fact::new("duration", 1.0 + extra.v, Some(&unit))), nxt + 1));
         }
-        let next3: Vec<&str> = t.iter().skip(nxt).take(3).map(|x| x.word.as_str()).collect();
-        if a && next3 == ["and", "a", "half"] {
+        if a && a_half(nxt) {
             return Some((Some(Fact::new("duration", 1.5, Some(&unit))), nxt + 3));
         }
         let after = !a && i > 0 && hn == 1 && self.b.one_unit_after.contains(self.word(i - 1)) && (nxt >= t.len() || self.b.weekday.at(t, nxt, false).is_none());
@@ -3192,6 +3753,21 @@ fn py_int(s: &str) -> Option<u64> {
 
 fn all_digits(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A half or a quarter spoken in front of digits, and whether the digits held it already: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500,
+/// where the engine wrote the whole number behind its first word.
+fn with_part(digits: f64, part: f64) -> (f64, bool) {
+    for scale in [1e7, 1e5, 1e3, 1e2].into_iter().filter(|scale| digits >= *scale) {
+        let rest = py_mod(digits, scale);
+        if rest == 0.0 {
+            return (digits + part * scale, false);
+        }
+        if rest == py_mod(part, 1.0) * scale {
+            return (digits, true);
+        }
+    }
+    (digits + part, false)
 }
 
 /// '15,000' -> (15000, []); '1,50,000' -> (150000, []); '15.000' -> (15000, [15]); '2.5' -> (2.5, []).
@@ -3302,6 +3878,8 @@ pub(crate) struct Line {
     pub maybe_not: Vec<Fact>,
     /// "including", شامل.
     pub include: bool,
+    /// A "but" that takes one thing out may stand in it: "every day but Friday".
+    pub but: bool,
     /// The first word that nobody writes like this, by its characters: digits and letters mixed, or a "not" inside it.
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
@@ -3343,7 +3921,8 @@ pub(crate) fn line(text: &str, lang: &str) -> Line {
         marks: (0..t.len()).map(mark).collect(),
         loose: (0..t.len()).map(|i| r.number(i).map(|n| n.value)).collect(),
         include: t.iter().any(|x| b.include.contains(&x.word)),
-        broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word)).map(|x| (x.start, x.end))),
+        but: t.iter().any(|x| b.except_but.contains(&x.word)),
+        broken: r.broken_words().first().copied().or_else(|| t.iter().find(|x| b.not_rough.contains(&x.word) && !holds_hamza(x)).map(|x| (x.start, x.end))),
         maybe_not,
         answer,
         every,
@@ -3416,10 +3995,25 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
         let and = toks.get(i + n).is_some_and(|t| b.words.and.contains(&t.word) || (r.lang == "ar" && arabic_prefixes(&t.word).iter().any(|(p, _)| *p == "و")));
         b.answer_alone.at(toks, i, false).is_none() || (i - from <= 2 && (to - (i + n) <= 1 || and))
     };
+    // "yes, but", ولكن; never a word inside an hour or a number (خمسة إلا ربع)
+    let is_but = |i: usize| {
+        let (t, whole) = (&toks[i], |f: &Fact| f.kind != "not" && f.start <= toks[i].start as i64 && f.end >= toks[i].end as i64);
+        let and = || r.lang == "ar" && t.word.strip_prefix(['و', 'ف']).is_some_and(|w| b.buts.contains(w));
+        (b.but.at(toks, i, false).is_some() || and()) && !facts.iter().any(whole)
+    };
+    // إي, زين, خلاص: a part of the line for itself, or right in front of a "but"; طيب شو السعر asks
+    let (short, beside, question) = &b.answer_short;
+    let asked = || r.whole().question || toks.iter().any(|t| question.contains(&t.word));
+    let is_short = |i: usize, n: usize| {
+        let from = (0..=i).rev().find(|k| r.begins_part(*k)).unwrap_or(0);
+        let to = (i + n..toks.len()).find(|k| r.begins_part(*k) || is_but(*k) || b.but_next.contains(&toks[*k].word)).unwrap_or(toks.len());
+        (from..to).all(|k| (i..i + n).contains(&k) || beside.contains(&toks[k].word) || b.answer.at(toks, k, false).is_some()) && !asked()
+    };
     while i < toks.len() {
-        match b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)) {
+        let hit = b.answer.at(toks, i, false).filter(|(_, n)| answers(i, *n)).map(|(hit, n)| (hit.name(), n));
+        match hit.or_else(|| short.at(toks, i, false).filter(|(_, n)| is_short(i, *n)).map(|(_, n)| ("yes".to_string(), n))) {
             Some((hit, n)) => {
-                found.push((hit.name(), toks[i].start, toks[i + n - 1].end));
+                found.push((hit, toks[i].start, toks[i + n - 1].end));
                 explained[i..i + n].fill(true);
                 i += n;
             }
@@ -3436,13 +4030,18 @@ fn answer_in(r: &Reader, text: &str, facts: &[Fact], weak: &[Fact]) -> Option<(&
     let not = facts.iter().any(|f| f.kind == "not" && toks.iter().zip(&explained).any(|(t, known)| t.start as i64 == f.start && !known));
     let fine = (0..toks.len()).find(|n| accepts(*n)).filter(|_| value || (0..toks.len()).all(accepts)).map(|n| (toks[n].start, toks[n].end));
     let said = |x: &str| found.iter().find(|f| f.0 == x).map(|f| (f.1, f.2));
+    // پر is "on" too: only right behind the yes or where a part of the line begins
+    let but = (0..toks.len()).any(|k| is_but(k) || b.but_next.contains(&toks[k].word) && (r.begins_part(k) || k > 0 && explained[k - 1]));
+    // جی ہاں پر آج نہیں: the no belongs to the "but" behind the yes
+    if but && let Some(yes) = found.first().filter(|f| f.0 == "yes") {
+        return Some(("not yet", yes.1, yes.2));
+    }
     for word in ["not yet", "no"] {
         if let Some((start, end)) = said(word) {
             return Some((word, start, end));
         }
     }
     let (start, end) = said("yes").or(fine)?;
-    let but = toks.iter().any(|t| b.buts.contains(&t.word));
     let answer = match (not, said("yes").is_some()) {
         _ if but => "not yet",
         (false, _) => "yes",
@@ -3563,6 +4162,47 @@ mod tests {
                 (0..r.toks.len()).for_each(|i| drop(r.number(i)));
                 let each = r.looks.get() / r.toks.len().max(1);
                 assert!(each < MOST, "{lang}: {each} looks for each word of {part:?}, again and again");
+            }
+        }
+    }
+
+    /// The same for one word again and again, as an engine that hangs writes it: ألفا ألفا ألفا. Every list of the table, so
+    /// that a new one is not forgotten.
+    #[test]
+    fn one_word_again_and_again_is_no_trap() {
+        fn lists(v: &J, out: &mut Vec<String>) {
+            let mut words: Vec<String> = match v {
+                J::Object(o) => o.keys().cloned().collect(),
+                J::Array(a) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+                _ => return,
+            };
+            words.sort();
+            let step = words.len().div_ceil(3).max(1);
+            out.extend(words.into_iter().step_by(step));
+            match v {
+                J::Object(o) => o.values().for_each(|x| lists(x, out)),
+                J::Array(a) => a.iter().for_each(|x| lists(x, out)),
+                _ => {}
+            }
+        }
+        let d: J = serde_json::from_str(crate::data::NUMBER_WORDS).unwrap();
+        for lang in LANGS {
+            let mut words = Vec::new();
+            for part in [&d["numbers"][lang], &d["numbers"]["en"], &d["units"]] {
+                lists(part, &mut words);
+            }
+            words.sort();
+            words.dedup();
+            assert!(words.len() > 150, "{lang}: {} words", words.len());
+            for word in words {
+                let each = |times: usize| {
+                    let r = Reader::with(&format!("{word} ").repeat(times), lang, book(lang));
+                    r.facts_and_weak();
+                    (0..r.toks.len()).for_each(|i| drop(r.number(i)));
+                    r.looks.get() / r.toks.len().max(1)
+                };
+                let (few, many) = (each(20), each(80));
+                assert!(many <= 2 * few + 20, "{lang}: {word:?} needs {few} looks a word 20 times in a row, and {many} looks 80 times");
             }
         }
     }

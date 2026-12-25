@@ -387,6 +387,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
+    // So does the second hearing of a call that runs: its ticket is the last sign-in's.
+    crate::madad::sign_in_ends();
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
@@ -707,6 +709,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
     crate::recording_window::close_all(&app);
+    // The second hearing of a call that runs is this account's: nothing of it leaves any more, before the token goes.
+    crate::madad::sign_in_ends();
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
@@ -751,6 +755,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
     crate::start_log::forget(&state.data_dir);
+    crate::said_yes::gate::forget();
     // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
@@ -1246,6 +1251,8 @@ pub struct SettingsPatch {
     after_call: Option<crate::settings::AfterCall>,
     /// "When to ask" under Ask me: `after` (the card) or `start` (the banner beside the pill).
     ask_when: Option<crate::settings::AskWhen>,
+    /// "Open the call window": `always`, `with_file` or `never`.
+    call_window_opens: Option<crate::settings::CallWindowOpens>,
     /// 0, 5, 10, 20 or 30; anything else is refused.
     skip_calls_shorter_than_s: Option<u32>,
     /// 2, 3 or 5; anything else is refused.
@@ -1327,6 +1334,7 @@ impl SettingsPatch {
         // Choosing After a call answers the one-time notice about it.
         if let Some(v) = self.after_call { s.after_call = v; s.after_call_notice = false; }
         if let Some(v) = self.ask_when { s.ask_when = v; }
+        if let Some(v) = self.call_window_opens { s.call_window_opens = v; }
         if let Some(v) = self.skip_calls_shorter_than_s && crate::skipped::SHORTER_THAN_CHOICES.contains(&v) { s.skip_calls_shorter_than_s = v; }
         if let Some(v) = self.caption_lines { s.caption_lines = v; }
         if let Some(v) = &self.caption_style { s.caption_style = v.clone(); }
@@ -1596,13 +1604,14 @@ pub fn floating_tab_rect(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) 
 
 #[tauri::command]
 pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await)?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, source_app: Option<String>) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false)).await?;
+    let meeting = app.state::<AppState>().detect.meeting().map(|m| m.app.as_str());
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().or(meeting).unwrap_or("other"), false)).await)?;
     Ok(status(&app))
 }
 
@@ -1621,7 +1630,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
 /// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await)?;
     Ok(status(&app))
 }
 
@@ -1630,16 +1639,16 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
 pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
     // The next recording's project: an id as the server makes them, nothing else.
     project_id(&client_id)?;
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await)?;
     Ok(status(&app))
 }
 
-/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
+/// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say, in a
+/// call too; and what became of it.
 #[tauri::command]
-pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
+pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> crate::notifications::Shown {
     let settings = app.state::<AppState>().settings();
-    let (title, body) = category.test_text();
-    crate::notifications::show(&app, &settings, category, &title, &body)
+    crate::notifications::show_test(&app, &settings, category)
 }
 
 /// "Notify me when ready" (Phase 1C): the activity poll shows this recording's "Transcript ready" even when
@@ -1909,6 +1918,7 @@ pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppRes
 pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     app.state::<AppState>().api()?.delete_session(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     let _ = refresh_library_inner(&app).await;
     Ok(())
 }
@@ -2079,7 +2089,8 @@ pub struct NavigatePayload {
     /// A share, project or request link of the server to open in place (an `echoledger://open` link, since v1.5);
     /// the page resolves it with `links_resolve`.
     pub link: Option<String>,
-    /// A Settings page or setting to open ("share_privacy.check", since v1.8.1: the privacy badge opens Share Check).
+    /// A Settings page or setting to open ("share_privacy.check", since v1.8.1: the privacy badge opens Share Check). With the
+    /// view "project": which one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
 }
@@ -2242,7 +2253,7 @@ pub async fn transcript_views_make(app: AppHandle, id: String) -> AppResult<serd
 }
 
 /// The Show as views a transcript export can be made in (`view` of `GET /api/transcripts/{id}/export`).
-pub const EXPORT_VIEWS: [&str; 3] = ["roman", "english", "urdu"];
+pub const EXPORT_VIEWS: [&str; 4] = ["roman", "english", "urdu", "arabic"];
 
 /// Saves a transcript where the person chooses (the dialog offers the server's file name in Downloads) and returns
 /// the path, or `None` when they cancel. The print page (`html`) opens in the browser instead: its "Save as PDF"
@@ -2357,6 +2368,13 @@ fn forget_playable(app: &AppHandle, ids: Option<&[String]>) {
     }
 }
 
+/// The lines of these calls that still wait to be sent go (`madad::last_records`): the recordings were deleted here, and
+/// what was said in them does not stay behind or go out once more.
+fn forget_call_lines(app: &AppHandle, ids: &[String]) {
+    let lines = crate::madad::last_records::here(&app.state::<AppState>().data_dir);
+    ids.iter().for_each(|id| lines.forget(id));
+}
+
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
 /// a dialog, so the person can attach it in WhatsApp; returns its path.
 #[tauri::command]
@@ -2404,6 +2422,7 @@ fn forget_avatars(app: &AppHandle) {
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    crate::share_sheet::clear_all(&crate::madad::share_card::card_root(app.path().app_cache_dir().ok(), &state.data_dir));
     if let Ok(cache) = app.path().app_cache_dir() {
         crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
     }
@@ -2737,6 +2756,7 @@ pub async fn bin_erase(app: AppHandle, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;
     state.api()?.erase_from_bin(&id).await?;
     forget_playable(&app, Some(std::slice::from_ref(&id)));
+    forget_call_lines(&app, std::slice::from_ref(&id));
     Ok(())
 }
 
@@ -2940,6 +2960,7 @@ pub async fn sessions_bulk(app: AppHandle, ids: Vec<String>, action: String, cli
     let answer = app.state::<AppState>().api()?.bulk_sessions(&ids, &action, client_id.as_deref(), label.as_deref()).await?;
     if action == "delete" {
         forget_playable(&app, Some(&ids));
+        forget_call_lines(&app, &ids);
     }
     let _ = refresh_library_inner(&app).await;
     Ok(answer.get("changed").and_then(serde_json::Value::as_u64).unwrap_or(0))
@@ -3788,6 +3809,14 @@ pub async fn request_submissions(state: State<'_, AppState>, client_id: Option<S
     when_available(state.api()?.request_submissions(&query).await)
 }
 
+/// One submission by itself, its message always whole: the list cuts a very long one (`message_cut`, 2.0.0-cn), and
+/// the window reads it here when it is opened or copied.
+#[tauri::command]
+pub async fn request_submission(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.request_submission(crate::sharing::submission_id(&id)?).await
+}
+
 /// Moves a submission, or only the parts named, into a project (none: back to the submission; a recording to the
 /// Inbox). The answer is the submission as it now is.
 #[tauri::command]
@@ -4084,7 +4113,7 @@ pub fn check_instructions(text: &str) -> AppResult<String> {
 /// The type a file goes to a client's workspace as, or why it cannot go: checked before anything is read or sent.
 pub fn check_client_file(path: &std::path::Path, size: u64) -> AppResult<&'static str> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "That file".into());
-    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), text or Markdown file.")))?;
+    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.")))?;
     if size > crate::files::MAX_CLIENT_FILE_BYTES {
         return Err(AppError::msg(format!("{name} is larger than 20 MB.")));
     }

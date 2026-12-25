@@ -24,7 +24,9 @@
 # whole; and its length is right to within -LengthToleranceS seconds. What it finds goes to -Out: soak.csv,
 # summary.md (also the job's summary), summary.json, the app's own output, the stand-in's request log (method, path,
 # status) and its upload summary. Never any audio: the uploaded file stays in the runner's temp folder.
-#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>]
+#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>] [-Identifier com.echoledger.desktop]
+# -Identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
+# -Captions: with live captions, made up by the stand-in server (madad-window/captions.mjs).
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Out = '',
@@ -34,7 +36,12 @@ param(
   [double]$WebViewGrowthMb = 96,
   [int]$HandleGrowth = 300,
   [int]$GuiGrowth = 100,
-  [double]$LengthToleranceS = 10
+  [double]$LengthToleranceS = 10,
+  # 50: 49 short calls come first, one after the other in the same run of the app; each has to start, end and be sent.
+  [ValidateRange(1, 200)][int]$Calls = 1,
+  [ValidateRange(5, 300)][int]$CallSeconds = 20,
+  [ValidatePattern('^[a-z.]+$')][string]$Identifier = 'com.echoledger.desktop',
+  [switch]$Captions
 )
 # A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
 # keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
@@ -136,16 +143,17 @@ public static class ElSoak {
 $failures = [System.Collections.Generic.List[string]]::new()
 $notes = [System.Collections.Generic.List[string]]::new()
 $facts = [ordered]@{ windows = "$caption, build $($version.Build), $env:PROCESSOR_ARCHITECTURE, $cores cores"; minutes = $Minutes; warmup = $Warmup }
-$target = 'device-token.com.echoledger.desktop'
+$target = "device-token.$Identifier"
 $requests = Join-Path $Out 'requests.jsonl'
 $uploadsLog = Join-Path $Out 'uploads.jsonl'
+$captionsLog = Join-Path $Out 'captions.jsonl'
 $csv = Join-Path $Out 'soak.csv'
 $appOut = Join-Path $Out 'app-out.txt'
 $appErr = Join-Path $Out 'app-err.txt'
 $readyFile = Join-Path $work 'ready.json'
 $files = Join-Path $work 'uploads'
 $dumps = Join-Path $work 'dumps'
-$dataDir = Join-Path $env:APPDATA 'com.echoledger.desktop'
+$dataDir = Join-Path $env:APPDATA $Identifier
 $recordings = Join-Path $dataDir 'recordings'
 $server = $null; $player = $null; $app = $null
 $rows = [System.Collections.Generic.List[object]]::new()
@@ -156,6 +164,36 @@ function Note([string]$text) { $notes.Add($text); Write-Host "::warning title=So
 function Mb([double]$bytes) { [math]::Round($bytes / 1MB, 1) }
 # The stand-in's requests so far, one object each.
 function Requests { @(Get-Content $requests -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } | Where-Object { $_ -and $_.method }) }
+# What has reached the stand-in: one object for each recording's file.
+function Sent { @(Get-Content $uploadsLog -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.role -eq 'primary' }) }
+# Starts a recording as a person starts one: its folder, once its sound is being written, or nothing.
+function StartOne {
+  $before = @(Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName)
+  foreach ($try in 1, 2) {
+    [ElSoak]::Keys([byte[]](0x11, 0x12, 0x10, 0x52)) # Ctrl+Alt+Shift+R
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+      $new = Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName -and (Test-Path (Join-Path $_.FullName 'mic.wav')) } | Select-Object -First 1
+      if ($new) { return $new.FullName }
+      Start-Sleep -Milliseconds 250
+    }
+    Note "Ctrl+Alt+Shift+R (try $try) started no recording within 20 s."
+  }
+}
+# mic.wav stops growing once the recording stops (it grows every quarter second while it records). A press that didn't reach the
+# app: the Jump List's Stop recording, as a second start hands it over.
+function MakeSureItStopped([string]$mic) {
+  $still = $true
+  $deadline = (Get-Date).AddSeconds(20)
+  while ($still -and (Get-Date) -lt $deadline) {
+    $a = Size $mic; Start-Sleep -Seconds 3
+    $still = (Size $mic) -gt $a
+  }
+  if ($still) {
+    Note 'The second Ctrl+Alt+Shift+R did not stop the recording: stopped with the Jump List task instead.'
+    $null = Start-Process -FilePath $Exe -ArgumentList '--action=stop-recording' -PassThru
+  }
+}
 # Every process started by the app, and theirs (its WebView2 processes).
 function Descendants([int]$root) {
   $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name)
@@ -270,10 +308,11 @@ try {
   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
   if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host "::add-mask::$token" }
-  Remove-Item $requests, $uploadsLog, $readyFile, $csv -ErrorAction SilentlyContinue
+  Remove-Item $requests, $uploadsLog, $captionsLog, $readyFile, $csv -ErrorAction SilentlyContinue
   $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Command node).Source)
   foreach ($arg in @((Join-Path $PSScriptRoot 'soak-stand-in.mjs'), '--samples', [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..' '..' 'docs' 'api-samples')),
       '--log', $requests, '--ready', $readyFile, '--files', $files, '--summary', $uploadsLog)) { $start.ArgumentList.Add($arg) }
+  if ($Captions) { foreach ($arg in '--captions', $captionsLog) { $start.ArgumentList.Add($arg) } }
   $start.UseShellExecute = $false
   $start.CreateNoWindow = $true
   # The token reaches the stand-in in its own environment only.
@@ -302,7 +341,7 @@ try {
     serverUrl = $serverUrl; pins = @(); deviceId = '01soakwindowsrunner00000'; deviceName = 'Windows runner'
     signInId = [guid]::NewGuid().ToString(); onboardingDone = $true; consentAcknowledged = $true
     closeTipShown = $true; trayTipShown = $true; shareNotice = $false; privateCallsMigrated = $true; privateCallsNotice = $false
-    afterCall = 'always_transcribe'; afterCallNotice = $false; captionsOnRecord = $false; skipCallsShorterThanS = 0
+    afterCall = 'always_transcribe'; afterCallNotice = $false; captionsOnRecord = [bool]$Captions; skipCallsShorterThanS = 0
     autoMode = $false; askUnknownApps = $false; autostart = $false; appLock = $false; screenMoments = $false
     sendDiagnostics = $false; activityNotifications = $false
   } | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $dataDir 'settings.json') -Encoding utf8NoBOM
@@ -316,7 +355,7 @@ try {
   $call = Join-Path $work 'call.wav'
   & node (Join-Path $PSScriptRoot 'soak-audio.mjs') $call
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $call)) { throw 'The call sound could not be made.' }
-  $playFor = ($Minutes + 30) * 60
+  $playFor = ($Minutes + 30) * 60 + $Calls * ($CallSeconds + 70)
   $player = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-Command', "`$p = New-Object System.Media.SoundPlayer '$call'; `$p.PlayLooping(); Start-Sleep -Seconds $playFor" -PassThru -WindowStyle Hidden
   Start-Sleep -Seconds 2
   if ($player.HasExited) { throw 'The call sound stopped playing at once.' }
@@ -333,20 +372,30 @@ try {
   Say 'The app is signed in to the stand-in.'
   Start-Sleep -Seconds 15
   $null = Sample 0 'before' ''
-  $before = @(Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName)
 
-  $folder = $null; $startedAt = $null
-  foreach ($try in 1, 2) {
-    [ElSoak]::Keys([byte[]](0x11, 0x12, 0x10, 0x52)) # Ctrl+Alt+Shift+R
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline) {
-      $new = Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName -and (Test-Path (Join-Path $_.FullName 'mic.wav')) } | Select-Object -First 1
-      if ($new) { $folder = $new.FullName; $startedAt = Get-Date; break }
-      Start-Sleep -Milliseconds 250
-    }
-    if ($folder) { break }
-    Note "Ctrl+Alt+Shift+R (try $try) started no recording within 20 s."
+  # ---- -Calls: the short ones, one after the other in this run of the app ---------------------------------------------
+  for ($n = 1; $n -lt $Calls; $n++) {
+    $already = @(Sent).Count
+    $name = "call $n of $Calls"
+    Say "Now $name starts."
+    $one = StartOne
+    if (-not $one) { throw "No recording started in $name." }
+    Start-Sleep -Seconds $CallSeconds
+    [ElSoak]::Keys([byte[]](0x11, 0x12, 0x10, 0x52))
+    Say "Now $name ended."
+    MakeSureItStopped (Join-Path $one 'mic.wav')
+    $deadline = (Get-Date).AddSeconds(60)
+    while (@(Sent).Count -le $already -and -not $app.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    if ($app.HasExited) { throw "The app stopped in $name (exit code $($app.ExitCode))." }
+    if (@(Sent).Count -le $already) { throw "The recording of $name was not sent within 60 s of its end." }
+    if (-not @(Sent)[-1].ok) { Fail "The file of $name does not match what the app declared." }
+    $facts.calls = $n
+    if ($n % 5 -eq 0) { $null = Sample $n 'short call' '' }
   }
+
+  $already = @(Sent).Count
+  $folder = StartOne
+  $startedAt = Get-Date
   if (-not $folder) { throw "No recording started. The app said: $((Get-Content $appErr -Tail 15 -ErrorAction SilentlyContinue) -join ' | ')" }
   if (-not (Test-Path (Join-Path $folder 'system.wav'))) { Start-Sleep -Seconds 2 }
   if (-not (Test-Path (Join-Path $folder 'system.wav'))) { Fail 'The recording has no system.wav: it is not a two-sided call recording.' }
@@ -381,19 +430,7 @@ try {
     $stoppedAt = Get-Date
     $facts.recordedSeconds = [math]::Round(($stoppedAt - $startedAt).TotalSeconds, 1)
     Say "Stopped after $($facts.recordedSeconds) s (mic.wav had $wavAtStop s)."
-    # mic.wav stops growing once the recording stops (it grows every quarter second while it records). A press that
-    # didn't reach the app: the Jump List's Stop recording, as a second start hands it over.
-    $mic = Join-Path $folder 'mic.wav'
-    $still = $true
-    $deadline = (Get-Date).AddSeconds(20)
-    while ($still -and (Get-Date) -lt $deadline) {
-      $a = Size $mic; Start-Sleep -Seconds 3
-      $still = (Size $mic) -gt $a
-    }
-    if ($still) {
-      Note 'The second Ctrl+Alt+Shift+R did not stop the recording: stopped with the Jump List task instead.'
-      $null = Start-Process -FilePath $Exe -ArgumentList '--action=stop-recording' -PassThru
-    }
+    MakeSureItStopped (Join-Path $folder 'mic.wav')
 
     # The finished file, as soon as it shows (it may be deleted once uploaded).
     $deadline = (Get-Date).AddMinutes(15)
@@ -405,7 +442,7 @@ try {
           if (Test-Path $path) { $finalSize = Size $path; $facts.finalFile = $name }
         }
       }
-      $done = Get-Content $uploadsLog -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.role -eq 'primary' } | Select-Object -Last 1
+      $done = @(Sent | Select-Object -Skip $already)[-1]
       if ($done) { $finalAt = Get-Date; break }
       if ($app.HasExited) { Fail "The app stopped while finishing the recording (exit code $($app.ExitCode))."; break }
       Start-Sleep -Seconds 1
@@ -414,6 +451,7 @@ try {
     if ($finish) { $facts.finishedAfterSeconds = [math]::Round(([datetime]$finish.at - $stoppedAt.ToUniversalTime()).TotalSeconds, 1) }
     if (-not $done) { Fail "No upload reached the stand-in within 15 minutes of the stop. The app said: $((Get-Content $appErr -Tail 15 -ErrorAction SilentlyContinue) -join ' | ')" }
     else {
+      $facts.calls++
       $facts.uploadedAfterSeconds = [math]::Round(($finalAt - $stoppedAt).TotalSeconds, 1)
       $facts.upload = "$($done.mime), $($done.chunks) chunks, $(Mb $done.size) MB, declared $($done.declared_duration_ms) ms, $($done.channels) channels"
       Say "Uploaded: $($facts.upload)"
@@ -443,8 +481,27 @@ try {
     # Once it is all done: what the app holds a minute later, with nothing recording.
     if (-not $app.HasExited) {
       Start-Sleep -Seconds 60
+      # The lines of the call follow the recording and its captions.
+      for ($waited = 0; $Captions -and $waited -lt 180 -and -not (Select-String -Path $captionsLog -Pattern '"lines":' -SimpleMatch -Quiet -ErrorAction SilentlyContinue); $waited++) { Start-Sleep -Seconds 1 }
       $null = Sample ($Minutes + 1) 'after' ''
     }
+  }
+
+  # ---- What the short calls say, from the fifth on --------------------------------------------------------------------
+  $short = @($rows | Where-Object { $_.phase -eq 'short call' })
+  if ($short.Count -ge 2) {
+    $over = [ordered]@{}
+    foreach ($measure in @(
+        @{ name = 'app'; column = 'app_private_mb'; bound = $AppGrowthMb },
+        @{ name = 'WebView2'; column = 'webview_private_mb'; bound = $WebViewGrowthMb },
+        @{ name = 'app handles'; column = 'app_handles'; bound = $HandleGrowth },
+        @{ name = 'app USER objects'; column = 'app_user'; bound = $GuiGrowth })) {
+      $from = [double]$short[0].($measure.column); $to = [double]$short[-1].($measure.column)
+      $change = [math]::Round($to - $from, 1)
+      $over[$measure.name] = "$from -> $to (change $change from call $($short[0].minute) to call $($short[-1].minute); bound $($measure.bound))"
+      if ($change -ge $measure.bound) { Fail "$($measure.name) grew $change from call $($short[0].minute) to call $($short[-1].minute) (bound $($measure.bound))." }
+    }
+    $facts.growthOverCalls = $over
   }
 
   # ---- What the minutes say -------------------------------------------------------------------------------------------
@@ -524,6 +581,8 @@ if ($facts.growth) {
   foreach ($k in $facts.growth.Keys) { $null = $md.AppendLine("| $k | $($facts.growth[$k]) |") }
 }
 $null = $md.AppendLine()
+if ($Calls -gt 1) { $null = $md.AppendLine("- Calls in this run of the app: $([int]$facts.calls) of $Calls") }
+if ($facts.growthOverCalls) { foreach ($k in $facts.growthOverCalls.Keys) { $null = $md.AppendLine("- $k over the short calls: $($facts.growthOverCalls[$k])") } }
 foreach ($k in 'appCpuPct', 'webviewCpuPct', 'finalFile', 'finishedAfterSeconds', 'uploadedAfterSeconds', 'upload', 'declaredSeconds', 'oggSeconds', 'oggPages', 'requests', 'appErrorLines') {
   if ($null -ne $facts[$k]) { $null = $md.AppendLine("- ${k}: $($facts[$k])") }
 }

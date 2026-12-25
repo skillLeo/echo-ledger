@@ -1,0 +1,214 @@
+// A REAL recording in the built "EchoLedger Test", as the launch's hour-long run makes one (../soak-mac.mjs, ../soak-windows.ps1:
+// a virtual sound card, a made-up call, a stand-in server on this machine), with the call window open and something done to the
+// computer in the middle. What that script finds about the recording counts, and so does the window: it has to stand all the time.
+//
+//   node call.mjs --app <app> --out <folder> [--only headset,held,server] [--minutes 180] [--calls 50] [--today <app>]
+//
+// - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
+// - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
+// - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
+// - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
+// - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
+//            the others above
+// - processor  the app that people have today (--today) and this one record in turn, twice each, with captions: how much of the
+//            processor each takes, the app and its page together
+//
+// Made-up sound only. It changes the machine's sound, sign-in and permissions, so it runs on a machine of GitHub's and nowhere
+// else. Plain Node, no packages.
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { release } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { answer, now, sleep } from "./smoke.mjs";
+import { call as judge, heldStill, manyCalls, minutes, processor } from "./verdict.mjs";
+import { counts, read, wrongIn } from "../madad-window/lines.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const mac = process.platform === "darwin";
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
+  console.error("This changes the computer's sound, sign-in and permissions: it runs on a machine of GitHub's only.");
+  process.exit(2);
+}
+const options = { only: "headset,held,server", minutes: "180", calls: "50" };
+for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
+const out = resolve(options.out);
+mkdirSync(out, { recursive: true });
+/** The test build, and the app that people have today: only `processor` needs it. */
+const NEW = { path: resolve(options.app), identifier: "com.echoledger.desktop.test" };
+const TODAY = options.today && { path: resolve(options.today), identifier: "com.echoledger.desktop" };
+
+const run = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const computer = (...args) => run("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), ...args.map(String)]);
+const list = (pattern) => run("sh", ["-c", `pgrep -f "$1" || true`, "sh", pattern]).split("\n").filter(Boolean).map(Number);
+const windows = (pid) => answer(mac ? run("osascript", ["-l", "JavaScript", join(here, "windows-mac.js"), String(pid)]) : computer("-Windows", pid));
+
+const headset = join(out, "headset");
+if (mac) run("swiftc", [join(here, "headset.swift"), "-o", headset]);
+
+/** The stand-in server's process, which soak-*.mjs starts. */
+const standIn = () => Number(mac ? list("soak-stand-in.mjs")[0] : run("pwsh", ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object CommandLine -like '*soak-stand-in.mjs*').ProcessId"]));
+/** The app's own process. */
+const theApp = ({ path }) => Number(mac ? list(`${path}/Contents/MacOS/`)[0] : run("pwsh", ["-NoProfile", "-Command", `(Get-Process -Name ${basename(path, ".exe")} | Sort-Object StartTime | Select-Object -First 1).Id`]));
+/** A program and all it started stand still, or go on. On a Mac the page's process is the system's child and not the app's. */
+function still(pid, hold, page = false) {
+  if (!mac) return computer(hold ? "-Hold" : "-Let", pid);
+  for (const one of [pid, ...(page ? list("com.apple.WebKit.WebContent") : [])]) run("kill", [hold ? "-STOP" : "-CONT", String(one)]);
+}
+
+const tests = {
+  headset: {
+    minutes: 4,
+    words: "the microphone was pulled out for 20 s and plugged in again: the recording went on, both sides, right length",
+    // On a Mac the headset is the microphone before the recording starts. The cable's one is that on Windows by itself.
+    signedIn: () => { if (mac) run(headset, ["in"]); },
+    events: [
+      [70, "headset out", () => (mac ? run(headset, ["out"]) : computer("-Microphone", "off"))],
+      [90, "headset in", () => (mac ? run(headset, ["in"]) : computer("-Microphone", "on"))]
+    ]
+  },
+  held: {
+    minutes: 4,
+    words: "the app and its page stood still for a minute and went on",
+    events: [
+      [70, "held", ({ app }) => still(app, true, true)],
+      [130, "let go", ({ app }) => still(app, false, true)]
+    ],
+    expected: heldStill
+  },
+  server: {
+    minutes: 5,
+    words: "nobody answered for two minutes: the recording went on without a gap and was sent afterwards",
+    captions: true,
+    away: ["server away", "server back"],
+    events: [
+      [70, "server away", ({ server }) => still(server, true)],
+      [190, "server back", ({ server }) => still(server, false)]
+    ]
+  },
+  long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, captions: true, events: [] },
+  fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] },
+  processor: { minutes: 6, captions: true, events: [] }
+};
+
+/** The sentences of the captions, counted (../madad-window/lines.mjs). Their file has the computer's clock, this script its own. */
+function captioned(file, words, { startedAt, endedAt, done, away }) {
+  const events = existsSync(file) ? read(readFileSync(file, "utf8")) : [];
+  const clock = Date.now() - now();
+  const when = (what) => done.find((one) => one.what === what).at + clock;
+  const wrong = wrongIn(events, { startedAt: startedAt + clock, endedAt: endedAt + clock, away: away ? { from: when(away[0]), to: when(away[1]) } : null });
+  if (wrong) return { result: "FAILED", words: wrong };
+  const { sentences, lines, streams } = counts(events);
+  return { words: `${words}; ${sentences} sentences on ${streams} streams stand once each in ${lines} lines` };
+}
+
+/** In turn, so that a machine that gets slower meanwhile is no app's fault. */
+async function inTurn(name) {
+  if (!TODAY) return { result: "not measured", words: "today's app was not given (--today)" };
+  const runs = [];
+  for (const [i, app] of [TODAY, NEW, TODAY, NEW].entries()) {
+    const { summary, seen, startedAt, endedAt, folder } = await record(name, app, `${name}-${i + 1}`);
+    const rows = join(folder, "soak.csv");
+    runs.push({ app: app === TODAY ? "today" : "new", summary, seen, startedAt, endedAt, minutes: existsSync(rows) ? minutes(readFileSync(rows, "utf8")) : [] });
+  }
+  return processor(runs);
+}
+
+/** One recording of the app `built`. What was seen is kept, and `processor` judges four of them together. */
+async function record(name, built = NEW, kept = name) {
+  const test = tests[name];
+  const folder = join(out, kept);
+  const child = mac
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : [])])
+    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : [])]);
+  const seen = [];
+  const done = [];
+  const notes = [];
+  /** When each of many calls started and ended. */
+  const calls = [];
+  let told = 0;
+  let startedAt = 0;
+  let endedAt = 0;
+  let ready = false;
+  let said = "";
+  const hear = (some) => {
+    // The other script's errors are this one's to judge: they are shown, and not as GitHub's own error lines.
+    process.stdout.write(String(some).replaceAll("::error", "error").replaceAll("::warning", "warning"));
+    said += some;
+    // Fifteen seconds before the recording starts.
+    if (!ready && /is signed in to the stand-in/.test(said)) {
+      ready = true;
+      try { test.signedIn?.(); } catch (error) { notes.push(`before the recording: ${error.stderr || error.message}`); }
+    }
+    for (const [, what] of [...said.matchAll(/Now call \d+ of \d+ (starts|ended)\./g)].slice(told)) {
+      told += 1;
+      if (what === "starts") calls.push({ startedAt: now(), endedAt: Infinity });
+      else calls.at(-1).endedAt = now();
+    }
+    if (!startedAt && /Recording in /.test(said)) startedAt = now();
+    if (startedAt && !endedAt && /Stopped after /.test(said)) endedAt = now();
+  };
+  child.stdout.setEncoding("utf8").on("data", hear);
+  child.stderr.setEncoding("utf8").on("data", hear);
+  const ended = new Promise((end) => child.on("close", end));
+  let running = true;
+  ended.then(() => { running = false; endedAt ||= now(); });
+  const look = (pid) => {
+    try { seen.push({ at: now(), windows: windows(pid) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
+  };
+  let app = 0;
+  while (running && !startedAt) {
+    // One run of the app for all of them: its number stays the same.
+    if (calls.length) look(app ||= theApp(built));
+    await sleep(calls.length ? 1000 : 100);
+  }
+  if (running) app = theApp(built);
+
+  const doing = (async () => {
+    for (const [seconds, what, act] of test.events) {
+      while (running && now() < startedAt + seconds * 1000) await sleep(50);
+      if (!running) return;
+      try {
+        act({ app, server: standIn() });
+        done.push({ what, at: now() });
+        console.log(`>>> ${what}, ${Math.round((now() - startedAt) / 1000)} s after the recording started`);
+      } catch (error) {
+        notes.push(`${what}: ${error.stderr || error.message}`);
+      }
+    }
+  })();
+  while (running && !endedAt) {
+    look(app);
+    await sleep(3000);
+  }
+  await doing;
+  await ended;
+  const report = join(folder, "summary.json");
+  const summary = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
+  writeFileSync(join(out, `${kept}.json`), JSON.stringify({ startedAt, endedAt, app, calls, done, notes, seen, summary }));
+  if (kept !== name) return { summary, seen, startedAt, endedAt, folder };
+  const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
+  if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
+  const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
+  return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
+}
+
+const machine = mac ? `macOS ${run("sw_vers", ["-productVersion"])} (${run("uname", ["-m"])})` : `Windows ${release()} (${process.env.PROCESSOR_ARCHITECTURE})`;
+const results = [];
+for (const name of options.only.split(",")) {
+  console.log(`::group::${name}`);
+  let result;
+  try {
+    result = await (name === "processor" ? inTurn(name) : record(name));
+  } catch (error) {
+    result = { result: "not measured", words: `the test itself broke: ${error.message}` };
+  }
+  console.log("::endgroup::");
+  results.push({ name, ...result });
+  console.log(`${result.result === "passed" ? "" : "::error::"}${name}: ${result.result}: ${result.words}`);
+}
+writeFileSync(join(out, "results.json"), JSON.stringify({ machine, results }, null, 2));
+if (process.env.GITHUB_STEP_SUMMARY) {
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${machine}: a real recording\n\n| Test | | |\n|---|---|---|\n${results.map((r) => `| ${r.name} | ${r.result} | ${r.words.replaceAll("|", "\\|")} |`).join("\n")}\n`);
+}
+process.exit(results.every((r) => r.result === "passed") ? 0 : 1);

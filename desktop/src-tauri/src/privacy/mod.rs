@@ -1751,6 +1751,17 @@ pub async fn call_window_share<R: Runtime>(app: &AppHandle<R>) -> (bool, share::
     (choice_now(app).shown(which), line)
 }
 
+/// Whether only its own switch can bring the call window into screen shares from here on ([`share::Pinned::stays_private`]).
+/// What must never be seen there, such as the lowest price, is on its page only then: a window that stays open from one
+/// call to the next is shown at once when that one starts with the account's switch off, before a page could clear it.
+pub fn call_window_stays_private<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let which = share::Pinned::Call;
+    let (Some(privacy), Some(state)) = (app.try_state::<Privacy>(), app.try_state::<crate::AppState>()) else { return false };
+    let account = state.settings_with(|s| s.hide_from_sharing != ShareHiding::Off);
+    let choice = choice_now(app);
+    which.stays_private(privacy.own_choice(which), choice.in_call, choice.private, account)
+}
+
 /// The badge of the card or the captions now (asynchronous: the system is asked on the main thread).
 pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinned) -> WindowShareView {
     let choice = choice_now(app);
@@ -2290,6 +2301,10 @@ mod tests {
         assert_eq!(privacy.own_choice(share::Pinned::Call), Some(false));
         let calls = body_of(include_str!("mod.rs"), "pub fn calls_changed<");
         assert!(calls.find("privacy.forget_shown(share::Pinned::Call);").unwrap() < calls.find("apply_all(app);").unwrap(), "before any flag is set for the new call");
+        // What the page may put on itself goes by what the start of a call does: the account's switch as it is now.
+        let account = "s.hide_from_sharing != ShareHiding::Off";
+        let stays = body_of(include_str!("mod.rs"), "pub fn call_window_stays_private<");
+        assert!(calls.contains(account) && stays.contains(account) && stays.contains("which.stays_private(privacy.own_choice(which), choice.in_call, choice.private, account)"));
         let gone = body_of(include_str!("mod.rs"), "pub fn destroyed<");
         assert!(gone.find("!(which == share::Pinned::Call && crate::overlay::call::stands())").unwrap() < gone.find("privacy.forget_own(which)").unwrap());
     }

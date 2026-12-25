@@ -115,3 +115,67 @@ name no winner**, and the table says so. A winner needs at least 30 locked sente
 Change the name in `today` of `engines.json` for that language and that job, and for no other. Put the table beside the
 change. "A person decides" means: fewer word mistakes and no more silent ones, but fewer facts that are right without a red
 line. Then read the reason, and ask the person who answers for the captions. An engine that is for tests only is measured, but the table never names it as the winner.
+
+## 6. A round, the whole way, with the real engines
+
+The match says how an engine writes. A round says what is left on the user's screen: ear 1 live, ear 2 after it, the shared rules, listening again.
+Both engines stand in `engines.json`, so nothing has to be written into `ears.json`. `soniox-live` is `live_ear.py`; `mai-2` needs `MADAD_CLIP`. The
+round needs its sentences and its sound.
+
+**Before the day, without a key:** play it once with a program that answers as a vendor would, from answers that are known. The table must be the same
+as with the engines the answers came from; only the times may differ. Then once more with a vendor that drops lines, says "busy" and is late: the run
+must reach its end, and say in the table how many clips got no answer.
+
+**On the day:**
+
+```sh
+export MADAD_CLIP=$CLIP
+cd tools/madad-bench
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+el-secret --env AZURE_SPEECH_KEY=azure-test-api-key -- \
+  python3 round.py 6 --rules <commit> --ear1 soniox-live --ear2 mai-2 --usd 2 --changed "the first round with the real engines"
+```
+
+- Only the first hearing of a round counts, so take one that nobody has heard. Its sentences are made, and its sound is spoken, before the day.
+- A round of 1,194 clips is 85 minutes of sound. With what is heard a second time it costs about US$1 for both engines together. `--usd` stops the
+  run, and the same command goes on.
+- **Other rules on the same round:** the same command with another `--rules`. It takes no key and no money, because every answer is kept.
+- The table is one for each kind of talk, and never one for all. It is about computer voices until people have spoken.
+
+## 7. An old model against a new one
+
+Before a new version of a vendor's model hears a customer, both are heard on the same sound. `→` in the table is from the old one to the new one.
+
+**Finished recordings.** Out of the open sentences of a round: two or three voices in one room, and every second recording without a word about its
+language. The commands of round 4 make 24 recordings, 46 minutes. Both models of Soniox cost US$0.16 for them, both of AssemblyAI US$0.36.
+
+```sh
+cd tools/madad-bench
+python3 recordings.py make $DIR/recordings --round 4                                   # no key
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+  python3 recordings.py ask $DIR/recordings soniox-old soniox-new --usd 0.50
+el-secret --env ASSEMBLYAI_API_KEY=assemblyai-test-api-key -- \
+  python3 recordings.py ask $DIR/recordings assemblyai-old assemblyai-new assemblyai-new-everywhere --usd 1
+python3 recordings.py count $DIR/recordings soniox-old soniox-new                      # no key
+python3 recordings.py count $DIR/recordings assemblyai-old assemblyai-new
+```
+
+**Live words:** `python3 match.py run $DIR --program $CLIP --engines soniox-live,soniox-live-v5 --usd 0.40`, with Soniox's key as in step 3.
+
+The new one may take the old one's place when, in every language alone, it has no more wrong key facts and no fewer right ones, and its speakers and times are
+as good. A difference that chance can make is written as one. When it is worse in one language, that language keeps the old model, or waits.
+
+## 8. The engine's own translation
+
+Soniox translates while it hears: one stream, US$0.18 an hour instead of US$0.12. That text is what a customer reads first. 60 lines for each of the six
+directions are 27 minutes of sound, about US$0.08.
+
+```sh
+cd tools/madad-bench/translations
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+  python3 heard.py 4 $DIR/translations.jsonl --usd 0.30
+python3 translations.py packets $DIR/translated $DIR/translations.jsonl                # no key
+```
+
+Then the judges, as `translations.py` says: two for each packet, a third where they disagree, none of them from the company that translated. The judge sees
+what was really said, so a word that was heard wrong counts against the translation too. That is the number a customer would feel.

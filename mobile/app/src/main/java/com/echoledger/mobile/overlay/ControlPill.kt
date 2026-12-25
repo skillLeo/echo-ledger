@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -39,12 +38,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +63,13 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
+import com.echoledger.mobile.madad.CallActions
+import com.echoledger.mobile.madad.CallTheme
+import com.echoledger.mobile.madad.call.BubbleWindow
+import com.echoledger.mobile.madad.call.CallBubble
+import com.echoledger.mobile.madad.call.CallBubbleBody
+import com.echoledger.mobile.madad.call.NoChecks
+import com.echoledger.mobile.madad.call.followed
 import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
@@ -92,8 +100,13 @@ data class CaptionFeed(
     val notice: String? = null,
     val calm: Boolean = false,
     /** With [notice]: live captions refused for the plan (API 2.0.0-ch), so the panel offers See plans. */
-    val seePlans: SeePlans? = null
+    val seePlans: SeePlans? = null,
+    /** Why this call has no checks, once and above everything: the lines that come push it out of sight. */
+    val noChecks: String? = null
 ) {
+    /** What stands above the lines. */
+    val above: Int get() = listOfNotNull(noChecks, notice, seePlans.takeIf { notice != null }).size
+
     /** [notice] in place of the one shown; See plans only with the refusal for the plan it comes with. */
     fun noticed(notice: String?, calm: Boolean, seePlans: SeePlans? = null) = copy(notice = notice, calm = calm, seePlans = seePlans)
 }
@@ -111,7 +124,7 @@ private val GLASS = Color(0xFF1E1F23)
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
 
-    /** The window's root: the ComposeView itself, or the [PillHost] around it. */
+    /** The window's root: a [WindowHost] around the ComposeView, or the [PillHost]. */
     protected var view: View? = null
     private var owner: OverlayOwner? = null
     protected val density = context.resources.displayMetrics.density
@@ -154,7 +167,7 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
     }
 
     /**
-     * Opens the window with [content]. Without a [host] the ComposeView is the window and hears a touch outside it
+     * Opens the window with [content]. Without a [host] a [WindowHost] is the window and hears a touch outside it
      * ([onOutside]); with one, the view [host] wraps around the ComposeView is the window and handles its own touches.
      */
     protected fun attach(content: @Composable () -> Unit, onOutside: () -> Unit = {}, host: ((ComposeView) -> View)? = null): Boolean {
@@ -166,12 +179,7 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent(content)
         }
-        val root = host?.invoke(compose) ?: compose.apply {
-            setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutside()
-                false
-            }
-        }
+        val root = host?.invoke(compose) ?: WindowHost(compose, lifecycleOwner, onOutside)
         // Compose looks for its owners from the window's root, so a host around the ComposeView carries them too.
         root.setViewTreeLifecycleOwner(lifecycleOwner)
         root.setViewTreeSavedStateRegistryOwner(lifecycleOwner)
@@ -627,6 +635,9 @@ class CaptionPanel(
 ) {
     private val window = PanelWindow(context)
 
+    /** With the call window switched on (madad): a call with checks is shown in place of the captions of before. */
+    internal var call: CallBubble? = null
+
     /** The caption style (B4): text size, compact (no speaker labels) and speaker colours. */
     private val style = style.sanitized()
 
@@ -639,17 +650,78 @@ class CaptionPanel(
     private inner class PanelWindow(context: Context) : OverlayWindow(context, FloatingWindow.CAPTIONS) {
         fun open() {
             if (showing) return
-            params.width = dp(style.panelWidthDp((screenWidth() / density).toInt()))
+            params.width = smallWidth()
             attach({ PanelContent() })
             move((screenWidth() - params.width) / 2, dp(48))
         }
 
-        override fun onSized(v: View) = onMoved(params.y + v.height)
+        override fun onSized(v: View) = moved(v)
+
+        private fun smallWidth() = dp(style.panelWidthDp((screenWidth() / density).toInt()))
+
+        /** The call's own screen, over everything, or the small window again where it was. */
+        private var full by mutableStateOf(false)
+        private var small = 0 to 0
+
+        private fun size(whole: Boolean) {
+            if (whole == full) return
+            full = whole
+            if (whole) small = params.x to params.y
+            // Between the system's bars, also after the phone is turned.
+            params.width = if (whole) WindowManager.LayoutParams.MATCH_PARENT else smallWidth()
+            params.height = if (whole) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
+            if (whole) move(0, 0) else move(small.first, small.second)
+        }
+
+        /** The recording controls make room for the small window. The whole screen has its own. */
+        private fun moved(v: View) = onMoved(if (full) 0 else params.y + v.height)
 
         fun dragBy(dx: Float, dy: Float) {
             val maxY = screenHeight() - (view?.height ?: 0) - dp(24)
             move(params.x + dx.toInt(), (params.y + dy.toInt()).coerceIn(dp(24), maxOf(dp(24), maxY)))
-            view?.let { onMoved(params.y + it.height) }
+            view?.let(::moved)
+        }
+
+        /** The call with its checks, when there is one to show. */
+        @Composable
+        private fun Call(share: ShareCapture): Boolean {
+            val bubble = call ?: return false
+            val checked = bubble.calls.collectAsState().value ?: return false
+            // A record that takes no words shows none: the captions of before have them.
+            if (checked.noChecks.collectAsState().value == NoChecks.NOT_HERE) return false
+            val controls = language.collectAsState()
+            // Read apart from the clock, or the whole call would be drawn again each second.
+            val stopArmed by remember { derivedStateOf { controls.value.stopArmedTicks != null } }
+            val actions = remember(checked) {
+                CallActions(
+                    send = checked::send,
+                    back = { size(false) },
+                    languages = onNextLanguage,
+                    mark = bubble.mark,
+                    pause = { bubble.tap(PillEvent.TogglePause) },
+                    resume = { bubble.tap(PillEvent.TogglePause) },
+                    stop = { bubble.tap(PillEvent.Stop) }
+                )
+            }
+            CallTheme(bubble.language(), dark = true) {
+                CallBubbleBody(
+                    followed(checked),
+                    bubble,
+                    actions,
+                    BubbleWindow(
+                        full,
+                        (screenHeight() * 0.26f / density).dp,
+                        share.hidden,
+                        share,
+                        { controls.value.elapsedMs },
+                        stopArmed,
+                        ::dragBy,
+                        ::size,
+                        onClose
+                    )
+                )
+            }
+            return true
         }
 
         @Composable
@@ -662,6 +734,8 @@ class CaptionPanel(
             val hidden = LiveWindow.CAPTIONS in ShareGuard.captureHidden.collectAsState().value
             val noScreenshots = ShareGuard.blocksScreenshots(hidden, ShareGuard.detectsShares())
             val share = ShareCapture(hidden, LiveWindow.CAPTIONS) { ShareGuard.toggleCapture(LiveWindow.CAPTIONS) }
+            if (Call(share)) return
+            SideEffect { size(false) }
             CaptionPanelBody(
                 f,
                 s.language,
@@ -704,7 +778,7 @@ internal fun CaptionPanelBody(
     val atEnd by remember { derivedStateOf { !list.canScrollForward } }
     val follow = remember { mutableStateOf(true) }
     val count = f.lines.size + (if (f.partial != null) 1 else 0)
-    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
+    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(f.above + count - 1) }
     LaunchedEffect(atEnd) { follow.value = atEnd }
     Column(
         Modifier
@@ -774,6 +848,9 @@ internal fun CaptionPanelBody(
         val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
         Box(Modifier.weight(1f, fill = false)) {
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                f.noChecks?.let { why ->
+                    item { Text(why, Modifier.padding(bottom = 4.dp), color = DarkColors.textMuted, fontSize = 13.sp) }
+                }
                 f.notice?.let { notice ->
                     // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
                     item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
@@ -814,7 +891,7 @@ internal fun CaptionPanelBody(
                         .clickable(role = Role.Button) { follow.value = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
-                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
+                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(f.above + count - 1) }
             }
         }
         // CA-A4: the line at the bottom says who can see the captions.

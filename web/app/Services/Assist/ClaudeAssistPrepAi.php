@@ -7,6 +7,7 @@ namespace App\Services\Assist;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
+use App\Services\Madad\CompanyRoom;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -165,6 +166,6 @@ class ClaudeAssistPrepAi implements AssistPrepAi
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 }

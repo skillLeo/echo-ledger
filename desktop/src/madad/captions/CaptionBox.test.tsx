@@ -1,10 +1,12 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgainProvider, PRESS_AGAIN_MS, type Again } from "../again/AskAgain";
 import type { CallEvent, CallState, FinishedLine, LineRecord, MovingLine, Side } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { PAGE_LINES } from "../store/lineList";
 import { createLineStore } from "../store/lineStore";
 import { CALL, callState, fastCall } from "../store/testCall";
+import { word } from "../words";
 import { CaptionBox, type CaptionBoxProps } from "./CaptionBox";
 import { clockTime, nameOf } from "./people";
 
@@ -24,7 +26,7 @@ const finished = (id: string, text: string, meant: string, more: Partial<Finishe
   ...head(id), rev: 5, state: "clear", end_ms: head(id).start_ms + 900, ears: 2, heard: { text }, shown: { text, from: "ear1" }, translation: { lang: other(id), text: meant, state: "settled" }, facts: [], ...more,
 });
 
-function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], state = call) {
+function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], state = call, again: Again | null = null) {
   const store = createLineStore();
   let seq = 0;
   const send = (type: CallEvent["type"], data: unknown) => store.push({ v: 1, seq: ++seq, type, call: CALL, at_ms: seq, data } as CallEvent);
@@ -34,7 +36,7 @@ function open(props: Partial<CaptionBoxProps> = {}, before: LineRecord[] = [], s
     send("call.state", state);
     before.forEach(line);
   });
-  const box = (more: Partial<CaptionBoxProps>) => <LineStoreProvider value={store}><CaptionBox layout="split" uiLang="ar" {...props} {...more} /></LineStoreProvider>;
+  const box = (more: Partial<CaptionBoxProps>) => <LineStoreProvider value={store}><AgainProvider value={again}><CaptionBox layout="split" uiLang="ar" {...props} {...more} /></AgainProvider></LineStoreProvider>;
   const { container, rerender, getByRole, queryByRole } = render(box({}));
   return {
     container, getByRole, queryByRole, store,
@@ -137,6 +139,84 @@ describe("only the last line", () => {
     expect(it.container.querySelector<HTMLElement>(".mdb-who")!.dir).toBe("rtl");
     it.now({ uiLang: "en", translation: false });
     expect(it.container.querySelector<HTMLElement>(".mdb-who")!.dir).toBe("ltr");
+  });
+});
+
+describe("from the last line to all of it", () => {
+  /** A key, and whether the box took it. */
+  const press = (key: string, on: Element = document.body) => !fireEvent.keyDown(on, { key });
+  function focus(more: Partial<CaptionBoxProps> = {}) {
+    const onWholeLine = vi.fn();
+    const it = open({ layout: "focus", onWholeLine, ...more }, talk);
+    return { ...it, onWholeLine, line: () => it.container.querySelector<HTMLElement>(".mdw-line")!, box: () => it.container.querySelector<HTMLElement>(".mdb-box")! };
+  }
+  /** Whose lines have the keys now. */
+  const reading = () => document.activeElement!.closest<HTMLElement>("[data-list]")?.dataset.list;
+
+  it.each<[string, "split" | "column", string, (it: ReturnType<typeof focus>) => void]>([
+    ["a click on it", "column", "all", (it) => fireEvent.click(it.line())],
+    ["the Up key", "column", "all", () => expect(press("ArrowUp")).toBe(true)],
+    ["the Up key in the box", "split", "them", (it) => { it.box().focus(); expect(press("ArrowUp", it.box())).toBe(true); }],
+  ])("%s asks for the normal view, which opens at this line and has the keys for reading on", (_, layout, list, ask) => {
+    const it = focus();
+    ask(it);
+    expect(it.onWholeLine).toHaveBeenCalledTimes(1);
+    it.now({ layout, onWholeLine: it.onWholeLine });
+    expect(reading()).toBe(list);
+  });
+
+  it("only once its words will not change any more", () => {
+    const it = focus();
+    it.lines(moving("them-5", "The price", "السعر"));
+    fireEvent.click(it.line());
+    expect([it.line().dataset.opens, press("ArrowUp"), it.onWholeLine.mock.calls.length]).toEqual([undefined, false, 0]);
+    it.lines(finished("them-5", "The price.", "السعر."));
+    fireEvent.click(it.line());
+    expect([it.line().dataset.opens, it.onWholeLine.mock.calls.length]).toEqual(["", 1]);
+  });
+
+  it("the button under it only asks for the line again, and a press on a word only opens the line", () => {
+    const [ask, onWholeLine] = [vi.fn(), vi.fn()];
+    // jsdom draws nothing: every word is where the press is.
+    Object.defineProperty(Range.prototype, "getClientRects", { value: () => [{ left: 0, right: 100, top: 0, bottom: 20 }], configurable: true });
+    const it = open({ layout: "focus", onWholeLine }, talk, { ...call, state: "live", checks: "on" }, { ask, now: () => 10_000 });
+    fireEvent.click(it.getByRole("button"));
+    expect([ask.mock.calls, onWholeLine.mock.calls.length]).toEqual([[["them-4", undefined]], 0]);
+    act(() => void vi.advanceTimersByTime(PRESS_AGAIN_MS));
+    for (const row of [".mdw-small", ".mdw-big"]) fireEvent.click(it.container.querySelector(row)!, { clientX: 5, clientY: 5 });
+    expect([ask.mock.calls.length, onWholeLine.mock.calls.length]).toEqual([1, 2]);
+    Reflect.deleteProperty(Range.prototype, "getClientRects");
+  });
+
+  it("no other key, and none that somebody types elsewhere in the window", () => {
+    const it = focus();
+    const field = document.body.appendChild(document.createElement("input"));
+    expect([press("ArrowUp", field), press("ArrowDown"), press("Enter"), it.onWholeLine.mock.calls.length]).toEqual([false, false, false, 0]);
+    field.remove();
+  });
+
+  it("a layout that the user chose from the bar takes no keys and begins at the end", () => {
+    const it = focus();
+    it.now({ layout: "column", onWholeLine: it.onWholeLine });
+    expect(reading()).toBeUndefined();
+    // Not even when they came from a line once before.
+    it.now({ layout: "focus", onWholeLine: it.onWholeLine });
+    fireEvent.click(it.line());
+    it.now({ layout: "column", onWholeLine: it.onWholeLine });
+    expect(reading()).toBe("all");
+    (document.activeElement as HTMLElement).blur();
+    it.now({ layout: "split", onWholeLine: it.onWholeLine });
+    expect(reading()).toBeUndefined();
+  });
+
+  it.each<[string, boolean, (string | null | undefined)[]]>([
+    ["says what it is and which key there is", true, ["ArrowUp", "0", ""]],
+    ["offers no key and no click where the window has no other view", false, [null, null, undefined]],
+  ])("%s", (_, hasOther, offers) => {
+    const it = focus(hasOther ? {} : { onWholeLine: undefined });
+    const of = (name: string) => it.box().getAttribute(name);
+    expect([of("role"), of("aria-label"), of("aria-keyshortcuts"), of("tabindex"), it.line().dataset.opens]).toEqual(["region", word("bar.3", "ar"), ...offers]);
+    expect(press("ArrowUp")).toBe(hasOther);
   });
 });
 
@@ -286,11 +366,44 @@ describe("people who listen to the screen", () => {
     expect(it.told()).toEqual(["نعم.", "تصحيح، James: يكلف 50%."]);
   });
 
+  it("hear the next call from its first words, and nothing of the last one stays in the page", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15));
+    expect(it.told()).toEqual(["يكلف 15%."]);
+    const next = (seq: number, type: string, data: unknown) => ({ v: 1, seq, type, call: "call-2", at_ms: seq, data }) as CallEvent;
+    it.messages([next(1, "call.state", call)]);
+    expect([it.told(), it.container.textContent!.includes("يكلف")]).toEqual([[], false]);
+    // The same ids, earlier than the last line of the call before.
+    it.messages([next(2, "line.words", { line: moving("me-1", "أهلًا", "Hello") })]);
+    it.messages([next(3, "line.settled", { line: finished("me-1", "أهلًا.", "Hello."), changed: false }), next(4, "line.settled", { line: finished("them-2", "Hello.", "مرحبًا."), changed: false })]);
+    expect(it.told()).toEqual(["أهلًا.", "مرحبًا."]);
+  });
+
+  it("hear nothing of the last call when the next one begins with the same ids in the same moment", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15));
+    expect(it.told()).toEqual(["يكلف 15%."]);
+    const next = (seq: number, type: string, data: unknown) => ({ v: 1, seq, type, call: "call-2", at_ms: seq, data }) as CallEvent;
+    // Nobody says that the old line went: a new one stands in its place already.
+    it.messages([next(1, "call.state", call), next(2, "line.words", { line: moving("them-5", "Hello", "مرحبًا") })]);
+    expect(it.told()).toEqual([]);
+  });
+
   it("hear nothing of a line that was taken back", () => {
     const it = open({}, talk);
     it.lines(moving("me-5", "صدى", "Echo"));
     it.gone("me-5");
     expect(it.told()).toEqual([]);
+    // One that was told already does not stay in the page either, nor its correction.
+    it.lines(moving("them-6", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-6", 15));
+    it.corrected(priced("them-6", 50));
+    it.lines(finished("me-7", "نعم.", "Yes."));
+    expect(it.told()).toEqual(["يكلف 15%.", "تصحيح، James: يكلف 50%.", "نعم."]);
+    it.gone("them-6");
+    expect(it.told()).toEqual(["نعم."]);
   });
 });
 

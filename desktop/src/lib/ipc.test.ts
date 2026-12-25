@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, errorMessage, listenTo, subscribeCaptions, type RecordingState } from "./ipc";
+import { api, errorMessage, followCall, listenTo, subscribeCaptions, type RecordingState } from "./ipc";
 import { Channel, callsOf, emitEvent, invoke, listen, listenerCount, resetTauriMock, respond } from "../test/tauri";
 import { makeRecordingState, makeSettings } from "../test/fixtures";
 
@@ -29,6 +29,38 @@ describe("api wrappers", () => {
     ["toggleVoiceNote", () => api.toggleVoiceNote(), "toggle_voice_note", undefined],
     ["toggleMicNote", () => api.toggleMicNote(), "toggle_mic_note", undefined],
     ["hideCaptions", () => api.hideCaptions(), "hide_captions", undefined],
+    ["madadCommand", () => api.madadCommand({ v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } }), "madad_command",
+      { command: { v: 1, command: "card.close", command_id: "k-1", call: "c_1", data: { card_id: "card-1" } } }],
+    ["madadHearsOlder", () => api.madadHearsOlder(), "madad_hears_older", undefined],
+    ["madadHearReady", () => api.madadHearReady({ kind: "this_call", call: "c_1", said_by: "them", start_ms: 1, end_ms: 2 }), "madad_hear_ready",
+      { proof: { kind: "this_call", call: "c_1", said_by: "them", start_ms: 1, end_ms: 2 } }],
+    ["madadHear", () => api.madadHear({ kind: "call", recording_id: "r_1", start_ms: 1, end_ms: 2, playable: true }), "madad_hear",
+      { proof: { kind: "call", recording_id: "r_1", start_ms: 1, end_ms: 2, playable: true } }],
+    ["madadHearStop", () => api.madadHearStop(), "madad_hear_stop", undefined],
+    ["madadHeadset", () => api.madadHeadset("External Headphones", true), "madad_headset", { device: "External Headphones", headset: true }],
+    ["madadHeadsets", () => api.madadHeadsets(), "madad_headsets", undefined],
+    ["madadCard", () => api.madadCard("c_1"), "madad_card", { call: "c_1" }],
+    ["madadCardLink", () => api.madadCardLink("01J", "press-1"), "madad_card_link", { agreement: "01J", press: "press-1" }],
+    ["madadCardTakeBack", () => api.madadCardTakeBack("01J"), "madad_card_take_back", { agreement: "01J" }],
+    ["madadCardShare", () => api.madadCardShare({ picture: null, day: "2026-12-25", text: "Hi" }), "madad_card_share", { picture: null, day: "2026-12-25", text: "Hi" }],
+    ["callGoal", () => api.callGoal(null), "call_goal", { call: null }],
+    ["callGoalSet", () => api.callGoalSet("c_1", "A date"), "call_goal_set", { call: "c_1", text: "A date" }],
+    ["madadAfter", () => api.madadAfter("c_1"), "madad_after", { call: "c_1" }],
+    ["madadAnswer", () => api.madadAnswer("f_1", { answer: "fix", text: "4,500" }), "madad_answer", { fact: "f_1", answer: { answer: "fix", text: "4,500" } }],
+    ["madadPick", () => api.madadPick(null, "p_1"), "madad_pick", { call: null, file: "p_1" }],
+    ["madadPicked", () => api.madadPicked(), "madad_picked", undefined],
+    ["madadBefore", () => api.madadBefore("p_1"), "madad_before", { file: "p_1" }],
+    ["madadWhere", () => api.madadWhere("p_1"), "madad_where", { file: "p_1" }],
+    ["madadWhereSet", () => api.madadWhereSet("p_1", "PK", "karachi"), "madad_where_set", { file: "p_1", country: "PK", city: "karachi" }],
+    ["madadWho", () => api.madadWho(), "madad_who", undefined],
+    ["madadFiling", () => api.madadFiling("c_1"), "madad_filing", { call: "c_1" }],
+    ["madadFileNow", () => api.madadFileNow("c_1", 7), "madad_file_now", { call: "c_1", ask: 7 }],
+    ["madadOpenRecording", () => api.madadOpenRecording("c_1"), "madad_open_recording", { call: "c_1" }],
+    ["madadOpenFile", () => api.madadOpenFile("p_1"), "madad_open_file", { file: "p_1" }],
+    ["madadVoice", () => api.madadVoice("them", true), "madad_voice", { voice: "them", off: true }],
+    ["madadCaptions", () => api.madadCaptions(false), "madad_captions", { on: false }],
+    ["madadPeople", () => api.madadPeople(), "madad_people", undefined],
+    ["madadPersonNew", () => api.madadPersonNew("Sara"), "madad_person_new", { name: "Sara" }],
     ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],
     ["micUsers", () => api.micUsers(), "mic_users", undefined],
     ["micLastNotRecorded", () => api.micLastNotRecorded(), "mic_last_not_recorded", undefined],
@@ -149,6 +181,29 @@ describe("subscribeCaptions", () => {
 
     (args.onEvent as Channel).onmessage({ kind: "clear" });
     expect(received).toEqual([{ kind: "clear" }]);
+  });
+});
+
+describe("followCall", () => {
+  beforeEach(() => {
+    resetTauriMock();
+  });
+
+  it("sends where to begin and a Channel, and hands every message to the callback as it came", async () => {
+    respond("madad_follow", undefined);
+    const received: unknown[] = [];
+    await followCall((message) => received.push(message), 58, 200);
+    await followCall((message) => received.push(message));
+
+    const [again, first] = callsOf("madad_follow");
+    expect(again).toEqual({ from: 58, lines: 200, channel: expect.any(Channel) });
+    // Without a number it is a snapshot with every line: the core gets neither.
+    expect(JSON.parse(JSON.stringify({ ...first, channel: undefined }))).toEqual({});
+    expect(first.channel).not.toBe(again.channel);
+
+    const message = { v: 1, seq: 58, type: "call.state", call: "c_1", at_ms: 1200, data: { state: "live" } };
+    (again.channel as Channel).onmessage(message);
+    expect(received).toEqual([message]);
   });
 });
 

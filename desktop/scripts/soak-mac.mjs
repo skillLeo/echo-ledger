@@ -18,7 +18,9 @@
 // put together and checked as on Windows, and the same bounds decide: footprint growth after the warm-up, open files,
 // files that grow and hold sound, no crash or refused upload, and the right length. What it finds goes to --out, never
 // any audio. CI only: it changes the runner's keychain list, permissions and sound devices.
-//   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--out dir]
+// --calls 50: 49 short calls (--call-seconds, 20) come first, one after the other in the same run of the app. Each has to start,
+// end and be sent, and what the app and its windows hold every fifth call is measured with the same bounds.
+//   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -28,7 +30,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10" };
+const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 
 if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || !process.env.RUNNER_TEMP) {
@@ -42,6 +44,7 @@ mkdirSync(out, { recursive: true });
 mkdirSync(work, { recursive: true });
 const app = resolve(options.app ?? "");
 const minutes = Number(options.minutes);
+const calls = Number(options.calls);
 let warmup = Number(options.warmup);
 if (warmup > Math.floor(minutes / 3)) warmup = Math.max(1, Math.floor(minutes / 3));
 const bounds = {
@@ -51,7 +54,7 @@ const bounds = {
 
 const failures = [];
 const notes = [];
-const facts = { minutes, warmup };
+const facts = { minutes, warmup, calls: 0 };
 const rows = [];
 const say = (text) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${text}`);
 const fail = (text) => { failures.push(text); console.log(`::error title=Soak test (macOS)::${text}`); };
@@ -64,9 +67,12 @@ const mb = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
 const requestsLog = join(out, "requests.jsonl");
 const uploadsLog = join(out, "uploads.jsonl");
 const csv = join(out, "soak.csv");
+// --captions yes: with live captions, made up by the stand-in server (madad-window/captions.mjs).
+const captionsLog = options.captions === "yes" ? join(out, "captions.jsonl") : null;
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
-const identifier = "com.echoledger.desktop";
+// --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
+const identifier = options.identifier ?? "com.echoledger.desktop";
 const dataDir = join(homedir(), "Library", "Application Support", identifier);
 const recordingsDir = join(dataDir, "recordings");
 const keychain = join(work, "soak.keychain-db");
@@ -166,7 +172,25 @@ function sample(minute, phase, folder) {
   return row;
 }
 const alive = () => appPid !== null && spawnSync("kill", ["-0", String(appPid)]).status === 0;
+/** The recordings' own folders, and what of them has reached the stand-in. */
+const recordings = () => (existsSync(recordingsDir) ? readdirSync(recordingsDir) : []);
+const sent = () => (existsSync(uploadsLog) ? readFileSync(uploadsLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((u) => u.role === "primary");
 const pressShortcut = () => tryRun("osascript", ["-e", 'tell application "System Events" to key code 15 using {control down, option down, command down}']);
+
+/** Starts a recording as a person starts one: its folder, once its sound is being written, or null. */
+async function start() {
+  const before = new Set(recordings());
+  for (const attempt of [1, 2]) {
+    pressShortcut();
+    for (let waited = 0; waited < 20000; waited += 250) {
+      const fresh = recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
+      if (fresh) return join(recordingsDir, fresh);
+      await sleep(250);
+    }
+    note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);
+  }
+  return null;
+}
 
 let server = null;
 let player = null;
@@ -206,11 +230,11 @@ try {
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
   const token = randomBytes(24).toString("hex");
   console.log(`::add-mask::${token}`);
-  for (const file of [requestsLog, uploadsLog, csv]) rmSync(file, { force: true });
+  for (const file of [requestsLog, uploadsLog, csv, captionsLog].filter(Boolean)) rmSync(file, { force: true });
   const ready = join(work, "ready.json");
   rmSync(ready, { force: true });
   server = spawn(process.execPath, [join(here, "soak-stand-in.mjs"), "--samples", resolve(here, "..", "..", "docs", "api-samples"),
-    "--log", requestsLog, "--ready", ready, "--files", join(work, "uploads"), "--summary", uploadsLog], { env: { ...process.env, SOAK_TOKEN: token }, stdio: "ignore" });
+    "--log", requestsLog, "--ready", ready, "--files", join(work, "uploads"), "--summary", uploadsLog, ...(captionsLog ? ["--captions", captionsLog] : [])], { env: { ...process.env, SOAK_TOKEN: token }, stdio: "ignore" });
   for (let waited = 0; !existsSync(ready); waited += 200) {
     if (server.exitCode !== null) throw new Error(`The stand-in server stopped: ${existsSync(requestsLog) ? readFileSync(requestsLog, "utf8") : ""}`);
     if (waited > 30000) throw new Error("The stand-in server did not start within 30 s.");
@@ -236,7 +260,7 @@ try {
     serverUrl, pins: [], deviceId: "01soakwindowsrunner00000", deviceName: "macOS runner", signInId: crypto.randomUUID(),
     onboardingDone: true, consentAcknowledged: true, closeTipShown: true, trayTipShown: true, shareNotice: false,
     privateCallsMigrated: true, privateCallsNotice: false, afterCall: "always_transcribe", afterCallNotice: false,
-    captionsOnRecord: false, skipCallsShorterThanS: 0, autoMode: false, askUnknownApps: false, autostart: false,
+    captionsOnRecord: Boolean(captionsLog), skipCallsShorterThanS: 0, autoMode: false, askUnknownApps: false, autostart: false,
     appLock: false, screenMoments: false, sendDiagnostics: false, activityNotifications: false,
   }, null, 2));
 
@@ -263,20 +287,27 @@ try {
   say(`The app (pid ${appPid}) is signed in to the stand-in.`);
   await sleep(15000);
   sample(0, "before", null);
-  const before = new Set(existsSync(recordingsDir) ? readdirSync(recordingsDir) : []);
 
-  let folder = null;
-  let startedAt = 0;
-  for (const attempt of [1, 2]) {
+  // ---- --calls: the short ones, one after the other in this run of the app -----------------------------------------------
+  for (let call = 1; call < calls; call += 1) {
+    const already = sent().length;
+    const name = `call ${call} of ${calls}`;
+    say(`Now ${name} starts.`);
+    if (!(await start())) throw new Error(`No recording started in ${name}.`);
+    await sleep(Number(options["call-seconds"]) * 1000);
     pressShortcut();
-    for (let waited = 0; waited < 20000 && !folder; waited += 250) {
-      const fresh = (existsSync(recordingsDir) ? readdirSync(recordingsDir) : []).find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
-      if (fresh) { folder = join(recordingsDir, fresh); startedAt = Date.now(); }
-      else await sleep(250);
-    }
-    if (folder) break;
-    note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);
+    say(`Now ${name} ended.`);
+    for (let waited = 0; waited < 60000 && sent().length <= already && alive(); waited += 500) await sleep(500);
+    if (!alive()) throw new Error(`The app stopped in ${name}.`);
+    if (sent().length <= already) throw new Error(`The recording of ${name} was not sent within 60 s of its end.`);
+    if (!sent().at(-1).ok) fail(`The file of ${name} does not match what the app declared.`);
+    facts.calls = call;
+    if (call % 5 === 0) sample(call, "short call", null);
   }
+
+  const already = sent().length;
+  const folder = await start();
+  const startedAt = Date.now();
   if (!folder) throw new Error(`No recording started. The app said: ${tryRun("tail", ["-15", appErr]).split("\n").join(" | ")}`);
   await sleep(2000);
   if (!existsSync(join(folder, "system.wav"))) fail("The recording has no system.wav: it is not a two-sided call recording.");
@@ -306,7 +337,7 @@ try {
     say(`Stopped after ${facts.recordedSeconds} s.`);
     let done = null;
     for (let waited = 0; waited < 15 * 60000 && !done; waited += 1000) {
-      done = (existsSync(uploadsLog) ? readFileSync(uploadsLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((u) => u.role === "primary").pop() ?? null;
+      done = sent().slice(already).pop() ?? null;
       if (!done) {
         if (!alive()) { fail("The app stopped while finishing the recording."); break; }
         await sleep(1000);
@@ -314,6 +345,7 @@ try {
     }
     if (!done) fail(`No upload reached the stand-in within 15 minutes of the stop. The app said: ${tryRun("tail", ["-15", appErr]).split("\n").join(" | ")}`);
     else {
+      facts.calls += 1;
       facts.uploadedAfterSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
       facts.upload = `${done.mime}, ${done.chunks} chunks, ${mb(done.size)} MB, declared ${done.declared_duration_ms} ms, ${done.channels} channels`;
       say(`Uploaded: ${facts.upload}`);
@@ -338,7 +370,22 @@ try {
     }
     if (alive()) {
       await sleep(60000);
+      // The lines of the call follow the recording and its captions.
+      for (let waited = 0; captionsLog && waited < 180000 && !/"lines":/.test(existsSync(captionsLog) ? readFileSync(captionsLog, "utf8") : ""); waited += 1000) await sleep(1000);
       sample(minutes + 1, "after", null);
+    }
+  }
+
+  // ---- What the short calls say, from the fifth on ---------------------------------------------------------------------------
+  const short = rows.filter((r) => r.phase === "short call");
+  if (short.length >= 2) {
+    facts.growthOverCalls = {};
+    const resident = short.some((r) => r.app_footprint_mb === "");
+    for (const [what, column, bound] of [["app", resident ? "app_resident_mb" : "app_footprint_mb", bounds.app], ["WebKit", "webview_footprint_mb", bounds.webview], ["app open files", "app_open_files", bounds.files]]) {
+      const [from, to] = [short[0], short.at(-1)].map((r) => Number(r[column]));
+      const change = Math.round((to - from) * 10) / 10;
+      facts.growthOverCalls[what] = `${from} -> ${to} (change ${change} from call ${short[0].minute} to call ${short.at(-1).minute}; bound ${bound})`;
+      if (change >= bound) fail(`${what} grew ${change} from call ${short[0].minute} to call ${short.at(-1).minute} (bound ${bound}).`);
     }
   }
 
@@ -421,6 +468,8 @@ if (facts.growth) {
   for (const [k, v] of Object.entries(facts.growth)) lines.push(`| ${k} | ${v} |`);
 }
 lines.push("");
+if (calls > 1) lines.push(`- Calls in this run of the app: ${facts.calls} of ${calls}`);
+for (const [k, v] of Object.entries(facts.growthOverCalls ?? {})) lines.push(`- ${k} over the short calls: ${v}`);
 for (const k of ["appCpuPct", "webviewCpuPct", "uploadedAfterSeconds", "upload", "declaredSeconds", "oggSeconds", "oggPages", "requests", "appErrorLines"]) {
   if (facts[k] !== undefined) lines.push(`- ${k}: ${facts[k]}`);
 }

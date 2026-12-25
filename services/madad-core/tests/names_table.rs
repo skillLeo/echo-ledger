@@ -38,15 +38,15 @@ fn list_of(kind: &str, forms: &[&str]) -> NameList {
     NameList::new(&forms.iter().map(name).collect::<Vec<_>>())
 }
 
-/// The people of a case that brings its own list: "Hassan", or ["Salim", "سالم"] for one with several forms. The first form
-/// is the id.
+/// The names of a case that brings its own list, people if it says no other `kind`: "Hassan", or ["Salim", "سالم"] for one with
+/// several forms. The first form is the id.
 fn own_list(case: &J) -> NameList {
     let people = case["list"].as_array().expect("list").iter().map(|n| {
         let forms: Vec<String> = match n {
             J::String(form) => vec![form.clone()],
             _ => n.as_array().expect("forms").iter().map(|f| f.as_str().expect("a form").to_string()).collect(),
         };
-        NameIn { id: forms[0].clone(), kind: Some("person".to_string()), forms }
+        NameIn { id: forms[0].clone(), kind: Some(case["kind"].as_str().unwrap_or("person").to_string()), forms }
     });
     NameList::new(&people.collect::<Vec<_>>())
 }
@@ -125,8 +125,11 @@ fn heard(kind: &str, listed: &str, heard: &str, same: bool) -> Vec<String> {
     } else {
         must(!found.contains(&(heard.to_string(), "same")), "taken for the name of the list".to_string());
     }
-    // a name is written like the list only in its own letters
-    let want = if same && !arabic(listed) && !arabic(heard) { &other } else { &line };
+    // a name is written like the list only in its own letters, and in Arabic only when they are other ones or miss a hamza
+    let hamzas = |name: &str| name.chars().filter(|c| "أإآؤئء".contains(*c)).count();
+    let other_letters = || madad_core::text::fold(listed, "ar") != madad_core::text::fold(heard, "ar") || hamzas(listed) > hamzas(heard);
+    let own_letters = arabic(listed) == arabic(heard) && (!arabic(listed) || other_letters());
+    let want = if same && own_letters { &other } else { &line };
     let written = list.write(&line, lang);
     must(written == *want, format!("written {written:?}"));
     let count = |a: &str, b: &str| list.compare(a, b, lang).len();

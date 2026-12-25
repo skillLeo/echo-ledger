@@ -11,6 +11,9 @@
  "engines": [
   {"name": "soniox-live", "jobs": ["ear 1"], "cmd": ["{python}", "{here}/live_ear.py", "--usd-an-hour", "0.12"], "family": "soniox", "langs": ["ar", "ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
    "price": {"rate": {"sound": {"per_hour": 120000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
+  {"name": "soniox-live-v5", "jobs": ["ear 1"], "cmd": ["{python}", "{here}/live_ear.py", "--model", "stt-rt-v5", "--usd-an-hour", "0.12"], "family": "soniox", "langs": ["ar", "ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "tests only": "the old model, for comparison; its vendor closes it on 1 February 2027",
+   "price": {"rate": {"sound": {"per_hour": 120000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
   {"name": "assemblyai-live", "jobs": ["ear 1"], "not measured": "live_ear.py speaks to Soniox only"},
   {"name": "mai-2", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2", "family": "microsoft"},
   {"name": "mai-2.5", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2.5", "tests only": "a preview"},
@@ -28,7 +31,12 @@
   {"name": "deepgram", "jobs": ["other family"], "not measured": "madad-clip has no driver for it"},
   {"name": "gemini-3.8-flash", "jobs": ["judge"], "not measured": "madad-clip cannot ask a judge yet: a line with two readings is missing"},
   {"name": "gpt-6.3-astra", "jobs": ["judge"], "not measured": "madad-clip cannot ask a judge yet: a line with two readings is missing"},
-  {"name": "soniox-live, its own translation", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
+  {"name": "soniox-live-into-en", "jobs": ["translation"], "cmd": ["{python}", "{here}/live_ear.py", "--into", "en", "--usd-an-hour", "0.18"], "family": "soniox", "langs": ["ar", "ur"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "price": {"rate": {"sound": {"per_hour": 180000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
+  {"name": "soniox-live-into-ar", "jobs": ["translation"], "cmd": ["{python}", "{here}/live_ear.py", "--into", "ar", "--usd-an-hour", "0.18"], "family": "soniox", "langs": ["ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "price": {"rate": {"sound": {"per_hour": 180000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
+  {"name": "soniox-live-into-ur", "jobs": ["translation"], "cmd": ["{python}", "{here}/live_ear.py", "--into", "ur", "--usd-an-hour", "0.18"], "family": "soniox", "langs": ["ar", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "price": {"rate": {"sound": {"per_hour": 180000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
   {"name": "claude-haiku-5-5", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
   {"name": "claude-sonnet-5-6", "jobs": ["translation"], "not measured": "translations are read by blind judges: ../translations"},
   {"name": "the engines for the finished recording", "jobs": ["after the call"], "not measured": "they are asked by the server, not by a program that hears one clip"}

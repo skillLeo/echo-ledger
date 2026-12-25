@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { word, type WindowLang } from "../words";
 import { CallFrame } from "../frame";
@@ -42,6 +42,13 @@ describe("Adjust", () => {
     expect(says({})).toEqual(["30", "30 px"]);
     expect(says({ captionLang: "ur" })).toEqual(["26", "26 px"]);
     expect(says({ choices: { ...NORMAL, letters: 44 } })).toEqual(["44", "44 px"]);
+  });
+
+  it("fills the slider up to its knob, for the eye only", () => {
+    const { container } = draw({ choices: { ...NORMAL, letters: 33 } });
+    const [bar, slider] = [container.querySelector("progress")!, screen.getByRole<HTMLInputElement>("slider", { name: /Caption size/ })];
+    expect(bar.value / bar.max).toBeCloseTo((Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min)));
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("offers the digits of the captions' language", () => {
@@ -100,6 +107,35 @@ describe("Adjust", () => {
     draw({ side: true });
     expect(screen.getAllByRole("radiogroup").map((g) => g.getAttribute("aria-label"))).toEqual(["Theme", "Numbers", "In screen sharing", "Keep on top"]);
     expect(screen.queryByRole("button", { name: /Side view/ })).toBeNull();
+  });
+
+  it("has the switches of the call that runs only in the side view, and only while one runs", () => {
+    const turn = [vi.fn(), vi.fn()];
+    const inCall = [{ label: "Your voice", on: true, turn: turn[0] }, { label: "Captions", on: false, turn: turn[1] }];
+    draw({ side: true, inCall });
+    const its = within(screen.getByRole("group", { name: word("adjust.inCall", "en") })).getAllByRole("switch");
+    expect(its.map((one) => [one.textContent, one.getAttribute("aria-checked")])).toEqual([["Your voice", "true"], ["Captions", "false"]]);
+    its.forEach((one) => fireEvent.click(one));
+    expect(turn.map((one) => one.mock.calls.length)).toEqual([1, 1]);
+    for (const props of [{ side: false, inCall }, { side: true, inCall: [] }, { side: true }]) {
+      cleanup();
+      draw(props);
+      expect(screen.queryByRole("group", { name: word("adjust.inCall", "en") }), JSON.stringify(Object.keys(props))).toBeNull();
+    }
+  });
+
+  it("has how much help comes only in the side view, whose strip has no head, and paints what the core says", () => {
+    const set = vi.fn();
+    draw({ side: true, level: { now: "captions", set } });
+    expect(radio("How much help", "Captions only").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(radio("How much help", "When needed"));
+    expect(set.mock.calls).toEqual([["needed"]]);
+    expect(radio("How much help", "Captions only").getAttribute("aria-checked")).toBe("true");
+    for (const props of [{ side: false, level: { now: "captions", set } }, { side: true, level: null }] satisfies Partial<AdjustPanelProps>[]) {
+      cleanup();
+      draw(props);
+      expect(screen.queryByRole("radiogroup", { name: "How much help" })).toBeNull();
+    }
   });
 
   it("never draws the translated voice, which is not built", () => {

@@ -71,8 +71,29 @@ final class Words
     /** @var array<string, int|float> ڈیر, دیر: "one and a half" written like an ordinary word, only before a hundred or a thousand */
     public readonly array $beforeScale;
 
+    /** @var array<string, int|float> ساتھ is "with", and right before a lakh or a thousand سات, seven: nobody says "with lakh" */
+    public readonly array $withBeforeScale;
+
+    /** @var array<string, true> not behind these: کے ساتھ لاکھ روپے is "with it a lakh rupees" */
+    public readonly array $withNotBehind;
+
+    /** @var array<string, true> سارے is ساڑھے as it sounds, and "all": before 6,000 in digits it is "all" */
+    public readonly array $partOrAll;
+
+    /** @var array<string, true> only behind a number or before money: "the LAC unit" is the AC unit */
+    public readonly array $scaleBehind;
+
+    /** @var array<string, true> الفان is "the van" too: two thousand only with its hamza or before money */
+    public readonly array $dualOrThing;
+
     /** @var array<string, int|float> عرب is "Arab", and a billion between a number and money */
     public readonly array $scaleBeforeMoney;
+
+    /** @var array<string, int|float> أحد عشر ألفا: a thousand only behind a number, ألفا alone is a company */
+    public readonly array $scaleAfter;
+
+    /** @var array<string, true> آلاف, ہزاروں, "thousands": with no number in front nobody said how many */
+    public readonly array $scalePlural;
 
     /** @var array<string, int|float> dozen */
     public readonly array $times;
@@ -111,8 +132,11 @@ final class Words
     /** @var array<string, true> ordinary words one letter away from a number word */
     public readonly array $likeNoNumber;
 
-    /** @var array<string, true> ordinary words that fold to a number word, with their last letter as it is written: ملیں and ملین */
-    public readonly array $otherEnd;
+    /** @var array<string, true> ان تیس is "those thirty", سن تیس "listen, thirty": never the first piece of a cut number word */
+    public readonly array $cutNotFirst;
+
+    /** @var array<string, true> the second piece of a number, and no word: سٹھ of تری سٹھ */
+    public readonly array $cutEnd;
 
     /** @var array<string, true> */
     public readonly array $half;
@@ -156,7 +180,14 @@ final class Words
         $this->prefixPart = $map('prefix_part');
         $this->prefixAlone = $map('prefix_alone');
         $this->beforeScale = $map('before_scale');
+        $this->withBeforeScale = $map('with_before_scale');
+        $this->withNotBehind = $set('with_not_behind');
+        $this->partOrAll = $set('part_or_all');
+        $this->scaleBehind = $set('scale_behind');
+        $this->dualOrThing = $set('dual_or_thing');
         $this->scaleBeforeMoney = $map('scale_before_money');
+        $this->scaleAfter = $map('scale_after');
+        $this->scalePlural = $set('scale_plural');
         $this->times = $map('times');
         $this->vague = $set('vague');
         $this->minus = $set('minus');
@@ -178,7 +209,8 @@ final class Words
         $this->foot = ['sizes' => $src['foot']['sizes'] ?? [], 'words' => $list('foot', 'words')];
         $this->hundredAfter = $set('hundred_after');
         $this->likeNoNumber = $set('like_no_number');
-        $this->otherEnd = array_fill_keys(array_map(fn (string $w): string => self::ending(Text::fold($w, $lang), $w), array_map('strval', $src['other_end'] ?? [])), true);
+        $this->cutNotFirst = $set('cut_not_first');
+        $this->cutEnd = $set('cut_end');
         $this->half = $set('half');
         $this->quarter = $set('quarter');
         $this->skip = new Phrases(array_fill_keys(array_map('strval', $src['skip_phrases']), true), $lang, $data['not_in']);
@@ -197,18 +229,12 @@ final class Words
         $this->onceWeak = array_fill_keys(array_map(static fn (int|string $w): string => self::lettersOnce((string) $w), array_keys($this->weak)), true);
     }
 
-    /** A folded word with its last letter as it was written, the key of [$otherEnd]. */
-    public static function ending(string $word, string $text): string
-    {
-        return $word."\0".mb_substr($text, -1);
-    }
-
     /** The number word a slip of the pen stands for: وسبعيين, الااف. Not اللف, "the turn". */
     public function slip(string $word): ?string
     {
         $short = self::lettersOnce($word);
-        if ($short === $word || mb_strlen($word) < 4 || str_starts_with($word, 'الل')) {
-            return null;
+        if ($short === $word || mb_strlen($word) < 4 || str_starts_with($word, 'الل') || isset($this->likeNoNumber[$word])) {
+            return null; // تتسع, "it seats"
         }
 
         return $this->once[$short] ?? null;

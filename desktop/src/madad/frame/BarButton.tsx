@@ -12,18 +12,20 @@ export interface BarButtonProps {
   reason?: string | null;
   /** A switch that is on or off. */
   on?: boolean;
-  look?: "plain" | "main" | "record" | "outlined";
+  look?: "plain" | "main" | "record" | "outlined" | "voice";
   /** After the icon: the voice's bars. */
   beside?: ReactNode;
   expanded?: boolean;
+  /** Pressed, and nothing has answered yet. */
+  busy?: boolean;
 }
 
-export function BarButton({ icon, label, onPress, reason = null, on, look = "plain", beside, expanded }: BarButtonProps) {
+export function BarButton({ icon, label, onPress, reason = null, on, look = "plain", beside, expanded, busy }: BarButtonProps) {
   const why = useId();
   return (
     <span className="mdf-holder">
       <button type="button" className={`mdf-bar-button mdf-bar-button--${look}`} aria-disabled={reason ? true : undefined} aria-pressed={reason ? undefined : on}
-        aria-expanded={expanded} aria-describedby={reason ? why : undefined} onClick={() => { if (!reason) onPress(); }}>
+        aria-expanded={expanded} aria-describedby={reason ? why : undefined} aria-busy={busy || undefined} onClick={() => { if (!reason) onPress(); }}>
         <span className="mdf-bar-icon"><FrameIcon name={icon} />{beside}</span>
         <span className="mdf-bar-label">{label}</span>
       </button>

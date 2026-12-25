@@ -5,6 +5,7 @@
 import { proof as places } from "../../../../tokens/words/values.json";
 import type { CardValue, CheckCard, HiddenCard, Names, Proof, Say, Topic } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
+import { soundAlike } from "./readings";
 import { dayText, timeText, valueText } from "./valueText";
 
 export type AnyCard = CheckCard | HiddenCard;
@@ -53,6 +54,19 @@ const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
 const own = (text: string) => `\u2068${text.replace(TURNS, "")}\u2069`;
 const named = (names: Names | undefined, lang: WindowLang) => (names?.[lang] ? own(names[lang]) : undefined);
 
+/** One of the two clocks of check 8. The city in the window's language comes only from newer cores, its English name always. The day is
+ *  said only when it is not the same day in both places: "12:30 AM" and "9:30 PM" alone would hide it. */
+interface Place {
+  city: string;
+  names?: Names;
+  date?: string;
+  time: string;
+}
+export function clockOf(here: Place, other: Place, lang: WindowLang) {
+  const day = here.date && other.date && here.date !== other.date ? dayText(here.date, lang, { short: true, weekday: false }) : undefined;
+  return { city: here.names?.[lang] || here.city, inLang: Boolean(here.names?.[lang]), time: timeText(here.time, lang), day };
+}
+
 export function topicsText(topics: readonly Topic[] | undefined, lang: WindowLang): string | undefined {
   const names = (topics ?? []).flatMap((topic) => named(topic.names, lang) ?? []);
   return names.length ? new Intl.ListFormat(lang, { type: "conjunction" }).format(names) : undefined;
@@ -75,6 +89,8 @@ export interface Around {
   name?: string;
   /** Check 7: what was heard, from the fact of the line ("15%", "50%"). */
   readings?: readonly string[];
+  /** Check 7: the language the line was said in. */
+  spoken?: string;
 }
 
 /** The one sentence of a card. `undefined`: the title says it all, or the card keeps its content to itself. */
@@ -116,7 +132,12 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
       return readings.length === 2 ? word("card.wasIt", lang, { a: readings[0], b: readings[1] }) : word("card.unclear", lang);
     case 8: {
       const { said, clock, number } = card.vars;
-      if (clock) return filled("card.clock", lang, { said: said && own(said), mine: timeText(clock.me.time, lang), here: clock.me.city && own(clock.me.city), theirs: timeText(clock.them.time, lang), there: clock.them.city && own(clock.them.city) });
+      if (clock) {
+        const [me, them] = [clockOf(clock.me, clock.them, lang), clockOf(clock.them, clock.me, lang)];
+        // A day is never cut in two at the end of a row.
+        const at = ({ time, day }: typeof me) => time && (day ? `${time} (${day.replace(/ /g, "\u00A0")})` : time);
+        return filled("card.clock", lang, { said: said && own(said), mine: at(me), here: me.city && own(me.city), theirs: at(them), there: them.city && own(them.city) });
+      }
       return number === undefined ? undefined : filled("card.number", lang, { said: said && own(said), value: valueText({ kind: "number", value: number }, lang) });
     }
     default:
@@ -125,9 +146,15 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
 }
 
 /** A second, quieter sentence. */
-export function noteOf(card: AnyCard, lang: WindowLang): string | undefined {
+export function noteOf(card: AnyCard, lang: WindowLang, { readings = [], spoken }: Around = {}): string | undefined {
   if (isHidden(card)) return undefined;
+  if (card.check === 7) return readings.length === 2 && /^en\b/.test(spoken ?? "") && soundAlike(readings[0], readings[1]) ? word("card.soundAlike", lang) : undefined;
   if (card.check === 4) return card.vars.days?.length ? undefined : filled("card.better", lang, { day: card.vars.better && dayText(card.vars.better, lang) });
+  if (card.check === 6) {
+    // Contract 1.8.0: the same number is also another one than before, and there is no second card for it.
+    const was = card.vars.agreed ?? card.vars.before;
+    return was && filled("card.wasNow", lang, { before: valueText(was, lang), now: valueText(card.vars.now, lang) });
+  }
   if (card.check !== 5) return undefined;
   const { new_due, times } = card.vars;
   const parts = [filled("card.newDay", lang, { day: new_due && dayText(new_due, lang) }), times && times > 1 ? word("card.times", lang, { count: times }) : undefined];
@@ -214,7 +241,9 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
-      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source: own(proof.source) };
+      // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
+      const source = /^Unicode CLDR\b/.test(proof.source) ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
+      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source };
     }
     case "web": {
       // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.
@@ -247,4 +276,5 @@ export function pointsOf(say: Say): Missed["points"] | undefined {
   return points.length ? points : undefined;
 }
 /** Who said it and where in the recording: "James said · minute 8:41". */
-export const pointFrom = (line: string, start_ms: number | undefined, lang: WindowLang, name?: string) => [saidBy(line, lang, name), start_ms !== undefined && minuteIn(start_ms, lang)].filter(Boolean).join(" · ");
+/** Never without who said it: a point like "agreed" is nothing without that. */
+export const pointFrom = (line: string, start_ms: number | undefined, lang: WindowLang, name?: string) => [saidBy(line, lang, name || word("before.they", lang)), start_ms !== undefined && minuteIn(start_ms, lang)].filter(Boolean).join(" · ");

@@ -64,7 +64,7 @@ import { enterView, isConfirmation, MotionGroup, viewDirection } from "../../lib
 import { SuccessCheck } from "../../components/SuccessCheck";
 import type { Account, OneSided } from "../../lib/ipc";
 import { call as accountCall, failureText, replyText } from "../../lib/account";
-import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { language, t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { accountLanguage, useFollowLanguage } from "../../i18n/language";
 import { isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import { UpgradeSheet } from "./Upgrade";
@@ -93,7 +93,10 @@ import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
+import { placeEnglish, placeText, setPeopleNames } from "../../lib/placeNames";
+import { setNumbersKept } from "../../lib/hintWords";
 import { retryAllWords } from "../../lib/retryWords";
+import { useHears } from "../../lib/hears";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
@@ -143,6 +146,7 @@ const AllProjectsV2 = lazy(() => v2().then((m) => ({ default: m.AllProjectsV2 })
 const NewProjectDialogV2 = lazy(() => v2().then((m) => ({ default: m.NewProjectDialogV2 })));
 const AppToastV2 = lazy(() => v2().then((m) => ({ default: m.AppToastV2 })));
 const OnboardingV2 = lazy(() => v2().then((m) => ({ default: m.OnboardingV2 })));
+const PeopleInApp = lazy(() => v2().then((m) => ({ default: m.PeopleInApp })));
 const WorkspaceV2 = lazy(() => v2().then((m) => ({ default: m.WorkspaceV2 })));
 const AfterCallNoticeV2 = lazy(() => v2().then((m) => ({ default: m.AfterCallNoticeV2 })));
 
@@ -166,7 +170,7 @@ const HELP_GROUP = (() => {
 const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
 
 /** The pages in words, for a Back link that returns to one ("Library"); Record's page is Home (one name). */
-const TAB_NAMES: Record<Tab, string> = { record: "Home", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+const TAB_NAMES: Record<Exclude<Tab, "projects">, string> = { record: "Home", library: "Library", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -219,12 +223,17 @@ export default function MainApp() {
     wasPaired.current = pairedNow;
   }, [pairedNow]);
   const [tab, setTab] = useState<Tab>("library");
-  // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
+  // Interface flags: read at start (in a call too), on each page change and when a recording ends, else never while
+  // recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
   // waits for them (flagsWaiting: "Starting EchoLedger…" stays), so it never draws the classic look on its way to v2.
   const [ui, setUi, flagsReadFor, flagsWaiting] = useUiFlags(!!status?.paired, tab, !!status?.recording);
+  const hears = useHears(ui.flags.md_window && ui.flags["ui_v2.settings"]);
   // V23-02: the Call Assistant's names in this window while `ca_names` is on, before its page draws.
   setNewNames(!!ui.flags.ca_names);
+  // The projects' place by its new name while `md_people` is on (lib/placeNames.ts), before the page draws too.
+  setPeopleNames(!!ui.flags.md_people);
+  setNumbersKept(!!ui.flags.gt_numbers);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
   // zoom back before the flags were known). On: the kept zoom, the keys (⌘+ ⌘= ⌘− ⌘0, Ctrl elsewhere, the number pad's
   // too; the menu bar's own on a Mac), Ctrl + the wheel, and the menu bar's View items.
@@ -482,7 +491,7 @@ export default function MainApp() {
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
     screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
     // The Call menu's assistant items follow what it is doing (V23-01), with its name as ca_names says.
-    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names,
+    ...assistantMenuState(status?.assistant), captionsWindowShown: !!status?.captionsLive, assistantNames: ui.flags.ca_names, peopleNames: ui.flags.md_people,
     ...shareMenuState(status?.shareWindows),
   } });
   // Every menu made from the catalogue (⌘K, right-click menus) says the assistant's name as the flag does.
@@ -715,6 +724,13 @@ export default function MainApp() {
           if (reach === "home") return setTab("record");
           setPlaceRequest((r) => ({ place: reach, seq: (r?.seq ?? 0) + 1 }));
           if (reach === "coach" && nav.section === "practice") setCoachPractice((n) => n + 1);
+          return;
+        }
+        // "Open the full file" of the call window: the page of that person or project.
+        if (nav?.view === "project") {
+          if (!nav.section) return;
+          setTab("projects");
+          setProjectId(nav.section);
           return;
         }
         if (!nav || !TABS.includes(nav.view)) return;
@@ -982,12 +998,12 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
-  // panel's status line shows it).
-  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends, with what came back (the search's Sync the library:
+  // none while the panel's status line shows it; a test notification: sent, or waiting for a share to end).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      const words = typeof ok === "function" ? ok() : ok;
+      const words = typeof ok === "function" ? ok(result) : ok;
       if (words) notify(words, false, target);
       refreshStatus();
       return result;
@@ -1262,6 +1278,11 @@ export default function MainApp() {
   // Something to set up (the status line's "Needs setup"): the dot on Settings and on its Setup & health row (DES-07).
   // A viewer has nothing to set up: recording is off for them (UX-10).
   const setupNeeded = !!status && shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app)).kind === "setup";
+  // md_people: what the list and a person's page share, so the page stays the same one while the app goes between them.
+  const people = {
+    lang: language() === "ur" ? "ur" as const : "en" as const, projectId, onProject: openProject, onOpenRecording: openRecording, onChanged: () => void loadProjects(), version: projects,
+    tries: !!ui.flags.md_check,
+  };
   projectCommands.current = {
     open: (id) => openProject(id),
     requestFiles: (id) => setRequestSheet({ projectId: id }),
@@ -1271,7 +1292,7 @@ export default function MainApp() {
     },
     archive: async (id, archived) => {
       const name = projects?.find((p) => p.id === id)?.name ?? t("a project");
-      await run(() => api.archiveClient(id, archived), () => (archived ? t(":name archived", { name }) : t(":name is back in Projects", { name })), { kind: "project", id });
+      await run(() => api.archiveClient(id, archived), () => (archived ? t(":name archived", { name }) : placeText("restored", { name })), { kind: "project", id });
       await loadProjects();
     },
   };
@@ -1328,7 +1349,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating, callWindow: hears, mdWindow: ui.flags.md_window && ui.flags["ui_v2.settings"] });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
@@ -1339,8 +1360,8 @@ export default function MainApp() {
     { id: "library", ...named("Library"), keywords: "recordings transcripts all", open: () => openFolder(null) },
     // The new design says no "Inbox": recordings in no project are Project › No project.
     ...places.filter((p) => p.key !== "all").map((p) => ({ id: `place-${p.key}`, ...named(placeWords(p), PLACE_KEYS[p.key] ?? placeWords(p)), group: t("Library"), keywords: `smart folder recordings${p.key === "inbox" ? " inbox" : ""}`, open: () => openPlace(p) })),
-    { id: "projects", ...named("Projects"), keywords: "clients folders", open: () => openProject(null) },
-    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: t("Projects"), keywords: "project client", open: () => openProject(p.id) })),
+    { id: "projects", label: placeText("name"), name: placeEnglish("name"), keywords: "clients folders", open: () => openProject(null) },
+    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: placeText("name"), keywords: "project client", open: () => openProject(p.id) })),
     { id: "activity", ...named("Activity"), keywords: "notifications bell", open: () => goTo("activity") },
     // UX-05: the new design's Shared has two places, With me and By me; My links and Request links are still found by
     // name and open By me at their section. Classic keeps its three tabs.
@@ -1440,43 +1461,57 @@ export default function MainApp() {
           requestFocus={requestFocus} onRequestFocusHandled={clearRequestFocus} aiNotesInPlan={status.plan?.aiNotes !== false} request={projectRequest} onRequestHandled={clearProjectRequest}
           onRequestLink={ui.flags["ui_v2.shell"] ? (id) => setRequestSheet({ projectId: id }) : undefined}
           requestMessages={ui.flags.request_messages}
-          renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
-            <Suspense fallback={null}>
-              <div className="el-root el-embedded">
-                {ui.flags.projects_v2 ? (
-                  <AllProjectsV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} onOpen={ctx.onOpenProject} onNew={ctx.onNew}
-                    onRequest={ctx.onRequest} onOpenShared={ui.flags["ui_v2.shell"] ? (id) => { openShared("with-me"); setSharedFocus(id); } : null} />
-                ) : (
-                  <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
-                    onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
-                )}
-              </div>
-            </Suspense>
-          ) : null}
+          renderList={ui.flags["ui_v2.ask"] ? (ctx) => {
+            const list = () => (
+              ui.flags.projects_v2 ? (
+                <AllProjectsV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} onOpen={ctx.onOpenProject} onNew={ctx.onNew}
+                  onRequest={ctx.onRequest} onOpenShared={ui.flags["ui_v2.shell"] ? (id) => { openShared("with-me"); setSharedFocus(id); } : null} />
+              ) : (
+                <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
+                  onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
+              )
+            );
+            return (
+              <Suspense fallback={null}>
+                <div className="el-root el-embedded">
+                  {ui.flags.md_people ? <PeopleInApp {...people} project={null} onRequest={ctx.onRequest} list={list} /> : list()}
+                </div>
+              </Suspense>
+            );
+          } : null}
           renderNameDialog={ui.flags["ui_v2.ask"] ? (props) => (
             <Suspense fallback={null}><div className="el-root el-embedded"><NameDialogV2 {...props} /></div></Suspense>
           ) : null}
           renderNewProject={ui.flags["ui_v2.ask"] && ui.flags.projects_v2 ? (props) => (
             <Suspense fallback={null}><div className="el-root el-embedded"><NewProjectDialogV2 {...props} /></div></Suspense>
           ) : null}
-          renderPage={ui.flags["ui_v2.ask"] ? (ctx) => (
-            <Suspense fallback={null}>
-              <div className="el-root el-embedded">
-                <WorkspaceV2 key={ctx.project.id} parent={ctx.parent} folders={ctx.folders}
-                  project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever,
-                    ...(ui.flags.projects_v2 ? { avatar: ctx.project.avatar, icon: ctx.project.icon, color_token: ctx.project.color_token, description: ctx.project.description } : {}) }}
-                  v2={ui.flags.projects_v2} onRename={ctx.onRename} onDelete={ctx.onDelete}
-                  archived={!!ctx.project.archived} onArchive={ui.flags.projects_v2 ? () => void projectCommands.current.archive(ctx.project.id, !ctx.project.archived) : null}
-                  onRecordHere={canRecord && !status.recording ? () => void run(() => api.recordInto(ctx.project.id)) : null}
-                  menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
-                  startTab={projectTab?.id === ctx.project.id ? projectTab : null}
-                  rules={ctx.rules} submissions={ui.flags.request_messages} labelsV2={ui.flags.labels_v2} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
-                  onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
-                  onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
-                  onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />
-              </div>
-            </Suspense>
-          ) : null}
+          renderPage={ui.flags["ui_v2.ask"] ? (ctx) => {
+            const page = (files: boolean) => (
+              <WorkspaceV2 key={ctx.project.id} parent={ctx.parent} folders={ctx.folders}
+                project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever,
+                  ...(ui.flags.projects_v2 ? { avatar: ctx.project.avatar, icon: ctx.project.icon, color_token: ctx.project.color_token, description: ctx.project.description } : {}) }}
+                v2={ui.flags.projects_v2} onRename={ctx.onRename} onDelete={ctx.onDelete}
+                archived={!!ctx.project.archived} onArchive={ui.flags.projects_v2 ? () => void projectCommands.current.archive(ctx.project.id, !ctx.project.archived) : null}
+                onRecordHere={canRecord && !status.recording ? () => void run(() => api.recordInto(ctx.project.id)) : null}
+                menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
+                startTab={files ? { tab: "files", seq: 0 } : projectTab?.id === ctx.project.id ? projectTab : null}
+                rules={ctx.rules} submissions={ui.flags.request_messages} labelsV2={ui.flags.labels_v2} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
+                onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
+                onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
+                onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />
+            );
+            return (
+              <Suspense fallback={null}>
+                <div className="el-root el-embedded">
+                  {ui.flags.md_people ? (
+                    // Rename stands on the page itself.
+                    <PeopleInApp {...people} project={ctx.project} menu={ctx.menu.filter((item) => item.label !== t("Rename"))} onRequest={ctx.onRequest} page={page}
+                      asked={projectTab?.id === ctx.project.id ? projectTab.seq : null} />
+                  ) : page(false)}
+                </div>
+              </Suspense>
+            );
+          } : null}
           aside={<ProjectsColumn projects={projects} selectedId={projectId} expanded={expanded} onToggle={toggleExpanded} onOpen={openProject} onNew={newProject} />} />
       )}
       {tab === "record" && ui.flags["ui_v2.home"] && (
@@ -1549,7 +1584,7 @@ export default function MainApp() {
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} screenHelp={ui.flags.ca_screen_help} compactFloating={ui.flags.ui_compact_floating} onMacCheck={() => setSettingsSection({ id: deviceCheckSection(status.platform), seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
-                      ? { onBack: () => setTab(helpStart.from!), backLabel: t(TAB_NAMES[helpStart.from]) }
+                      ? { onBack: () => setTab(helpStart.from!), backLabel: (helpStart.from === "projects" ? placeText("name") : t(TAB_NAMES[helpStart.from])) }
                       // Two levels: back to its group's page (About & help), never to "Settings".
                       : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])

@@ -14,8 +14,9 @@
 //!   first time, then after the usual growing pauses, and the session ends once rejections have gone on for the
 //!   resume grace (an accepted token or a new `ready` starts the count again);
 //! - on a dropped connection reconnects with growing pauses inside the relay's 120 s resume grace; 4401 or a refused
-//!   token gets a new token and reconnects at once the first time, then with the usual pauses; 4409 (a newer
-//!   connection took over), 4403 (another person's session) and 1000 end it.
+//!   token gets a new token and reconnects at once the first time, then with the usual pauses; only a connection that
+//!   held for [`Policy::good_after`] starts the pauses again; 4409 (a newer connection took over), 4403 (another
+//!   person's session) and 1000 end it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -143,6 +144,10 @@ pub struct Policy {
     /// a relay or a network that takes the connection and never answers once held the session with no `ready` for
     /// minutes, and a slow network still gets room to connect.
     pub connect_within: Duration,
+    /// A connection that lasted this long after its `ready` was a good one: the next pause is the first again, and the
+    /// next refused token gets a new one at once. A relay that says `ready` and closes right away was asked again without
+    /// a pause for the whole call, each time with a new token from the server.
+    pub good_after: Duration,
 }
 
 impl Default for Policy {
@@ -153,6 +158,7 @@ impl Default for Policy {
             refresh_early: Duration::from_secs(120),
             refresh_retry: Duration::from_secs(10),
             connect_within: CONNECT_WITHIN,
+            good_after: Duration::from_secs(10),
         }
     }
 }
@@ -195,6 +201,16 @@ pub fn plain_allowed(host: Option<&str>, debug_build: bool) -> bool {
     debug_build && matches!(host, Some("localhost" | "127.0.0.1" | "[::1]" | "::1"))
 }
 
+/// Whether this is the relay beside EchoLedger Test on the same computer (pure): `ws://127.0.0.1:<port>`, by that number
+/// and with a port, never by a name or as anybody else's address. Nothing of it leaves the computer, so it needs no TLS.
+/// EchoLedger itself takes only `wss://` ([`crate::package::TEST_APP`] is how the app was built, not a setting).
+pub fn beside_the_test_app(uri: &Uri, test_app: bool) -> bool {
+    let is_it = |authority: &tokio_tungstenite::tungstenite::http::uri::Authority| {
+        authority.port_u16().is_some_and(|port| authority.as_str() == format!("127.0.0.1:{port}"))
+    };
+    test_app && uri.scheme_str() == Some("ws") && uri.authority().is_some_and(is_it)
+}
+
 /// How long one connection to the relay may take to open.
 pub const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 
@@ -211,7 +227,7 @@ pub async fn connect(grant: &RelayGrant) -> Result<Socket, ConnectError> {
             let config = crate::net::pinning::relay_tls_config(&grant.pins).map_err(|_| ConnectError::Insecure)?;
             Connector::Rustls(Arc::new(config))
         }
-        Some("ws") if plain_allowed(uri.host(), cfg!(debug_assertions)) => Connector::Plain,
+        Some("ws") if plain_allowed(uri.host(), cfg!(debug_assertions)) || beside_the_test_app(&uri, crate::package::TEST_APP) => Connector::Plain,
         _ => return Err(ConnectError::BadUrl("The relay must be reached over wss://.".into())),
     };
     let tls = uri.scheme_str() == Some("wss");
@@ -305,10 +321,10 @@ pub fn spawn(grant: RelayGrant, refresh: Refresh, policy: Policy, on_event: impl
     AssistHandle { outgoing, stop: Arc::new(stop), http: false }
 }
 
-/// How one connection ended, and whether the relay said `ready` on it.
+/// How one connection ended, and how long it lasted after the relay's `ready` (`None`: it never said it).
 enum Outcome {
     Stopped,
-    Closed { code: Option<u16>, was_ready: bool },
+    Closed { code: Option<u16>, ready_for: Option<Duration> },
     /// New tokens were rejected for too long.
     TokenRejected,
 }
@@ -382,11 +398,13 @@ impl Session {
                 Ok(socket) => match self.serve(socket).await {
                     Outcome::Stopped => return EndReason::Closed,
                     Outcome::TokenRejected => return EndReason::TokenRejected,
-                    Outcome::Closed { code, was_ready } => {
-                        if was_ready {
-                            attempt = 0;
+                    Outcome::Closed { code, ready_for } => {
+                        if let Some(lasted) = ready_for {
                             down_since = None;
-                            token_trouble = 0;
+                            if lasted >= self.policy.good_after {
+                                attempt = 0;
+                                token_trouble = 0;
+                            }
                         }
                         self.outbox.went_down();
                         match after_close(code) {
@@ -450,7 +468,7 @@ impl Session {
         // `seq` counts per direction and per connection, from 1 (1.9.0-d).
         let mut seq: u64 = 0;
         // Nothing goes out before the relay's `ready`; then one message per `gap`, the relay's rate.
-        let mut ready = false;
+        let mut ready: Option<Instant> = None;
         let mut pace = gap(None);
         let mut next_send = Instant::now();
         let mut refresh_at = Instant::now() + self.policy.refresh_in(self.grant.expires_at, Utc::now());
@@ -458,9 +476,9 @@ impl Session {
         let (refreshed_tx, mut refreshed) = mpsc::unbounded_channel::<Result<RelayGrant, String>>();
         let mut refreshing = false;
         let mut rejections = Rejections::default();
-        let closed = |code: Option<u16>, ready: bool| Outcome::Closed { code, was_ready: ready };
+        let closed = |code: Option<u16>, ready: Option<Instant>| Outcome::Closed { code, ready_for: ready.map(|at| at.elapsed()) };
         loop {
-            let can_send = ready && !self.outbox.is_empty();
+            let can_send = ready.is_some() && !self.outbox.is_empty();
             tokio::select! {
                 _ = self.stop.changed() => {
                     let _ = sink.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
@@ -472,7 +490,7 @@ impl Session {
                         match &message {
                             ServerMessage::Unknown => continue,
                             ServerMessage::Ready(r) => {
-                                ready = true;
+                                ready.get_or_insert_with(Instant::now);
                                 rejections.reset();
                                 // A session the relay lost (its restart): it gets the whole context again, first.
                                 if !r.resumed && let Some(context) = &self.context {
@@ -612,6 +630,59 @@ mod tests {
         assert!(!plain_allowed(Some("127.0.0.1"), false), "a release build takes only wss://");
         assert!(!plain_allowed(Some("relay.example"), true));
         assert!(!plain_allowed(None, true));
+    }
+
+    /// EchoLedger Test talks to a relay on its own computer, for a call that is played there as a whole.
+    #[test]
+    fn only_the_test_app_takes_a_relay_beside_it_and_only_by_its_number() {
+        let beside = |url: &str, test_app: bool| beside_the_test_app(&url.parse().unwrap(), test_app);
+        let refused = [
+            "ws://localhost:8090/v1/call",
+            "ws://127.0.0.2:8090/v1/call",
+            "ws://10.0.0.1:8090/v1/call",
+            "ws://192.168.1.20:8090/v1/call",
+            "ws://example.com:8090/v1/call",
+            "ws://127.0.0.1.example.com:8090/v1/call",
+            "ws://127.0.0.1@example.com:8090/v1/call",
+            "ws://example.com@127.0.0.1:8090/v1/call",
+            "ws://[::1]:8090/v1/call",
+            "ws://[::ffff:127.0.0.1]:8090/v1/call",
+            "ws://127.1:8090/v1/call",
+            "ws://2130706433:8090/v1/call",
+            "ws://0.0.0.0:8090/v1/call",
+            // Without a port it is somebody else's program.
+            "ws://127.0.0.1/v1/call",
+            "ws://127.0.0.1:/v1/call",
+            "http://127.0.0.1:8090/v1/call",
+            "/v1/call",
+        ];
+        for url in ["ws://127.0.0.1:8090", "ws://127.0.0.1:8090/v1/call", "ws://127.0.0.1:65535/v1/assist"] {
+            assert!(beside(url, true), "{url}");
+            assert!(!beside(url, false), "EchoLedger takes only wss://: {url}");
+        }
+        for url in refused {
+            assert!(!beside(url, true), "{url}");
+            assert!(!beside(url, false), "{url}");
+        }
+    }
+
+    /// One answer that sends the app elsewhere would go round every rule about addresses.
+    #[tokio::test]
+    async fn a_relay_never_sends_the_app_to_another_address() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (relay, elsewhere) = (tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let (port, other) = (relay.local_addr().unwrap().port(), elsewhere.local_addr().unwrap().port());
+        let answers = tokio::spawn(async move {
+            let (mut socket, _) = relay.accept().await.unwrap();
+            let mut asked = [0; 2048];
+            let _ = socket.read(&mut asked).await.unwrap();
+            let moved = format!("HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:{other}/v1/call\r\nContent-Length: 0\r\n\r\n");
+            socket.write_all(moved.as_bytes()).await.unwrap();
+        });
+        let grant = RelayGrant { url: format!("ws://127.0.0.1:{port}/v1/call"), token: "t".into(), expires_at: Utc::now(), pins: vec![] };
+        assert_eq!(connect(&grant).await.err(), Some(ConnectError::Other("The relay answered 302.".into())));
+        answers.await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(200), elsewhere.accept()).await.is_err(), "nobody came to the other address");
     }
 
     #[tokio::test]

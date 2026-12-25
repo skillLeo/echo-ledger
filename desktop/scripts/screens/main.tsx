@@ -16,7 +16,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -25,6 +25,7 @@ import { assistantName } from "../../src/lib/assistantName";
 import { applyChange, type SidebarChange, type SidebarLayout } from "../../src/lib/sidebar";
 import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
+import { peopleCommands } from "./peopleServer";
 
 const params = new URLSearchParams(location.search);
 // The person's own sidebar (contract 2.0.0-cg; with sidebar_custom in uiflags): "&sidebar=default" as it comes;
@@ -50,6 +51,8 @@ if (params.get("lang") === "ur") {
   document.documentElement.dir = "rtl";
 }
 const controls = screen.startsWith("controls");
+/** Whether the address's uiflags have `flag`: for what the core answers by a flag the pages don't read themselves. */
+const flagOn = (flag: string) => (params.get("uiflags") ?? "").split(",").includes(flag);
 // "recording-window": a recording in a window of its own (the row menu's Open in new window), r5's, as the core builds it:
 // the system's title bar above the page, so no strip of ours and no lights.
 const recordingWindow = screen === "recording-window";
@@ -594,7 +597,13 @@ const commands: Record<string, (args: Args) => unknown> = {
   shared_with_me: () => ({ data: SHARED }),
   request_links: () => ({ data: REQUESTS }),
   // request_messages: a project's submissions, or "none" for those with no project (the Library's Submissions).
-  request_submissions: ({ clientId }) => ({ data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId), next_cursor: null }),
+  // `&longmessage=1`: the first of them is too long for the list and comes cut; Show more has it whole. `&widetable=1`: it
+  // has a table of six columns and one of twelve months.
+  request_submissions: ({ clientId }) => {
+    const first = params.get("longmessage") === "1" ? CUT_SUBMISSION : params.get("widetable") === "1" ? tableSubmission(params.get("applang") === "ur" ? "ur" : "en") : null;
+    return { data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId).map((s) => (first && s.id === first.id ? first : s)), next_cursor: null };
+  },
+  request_submission: ({ id }) => ({ data: params.get("longmessage") === "1" && id === LONG_SUBMISSION.id ? LONG_SUBMISSION : SUBMISSIONS.find((s) => s.id === id) }),
   session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).
@@ -832,11 +841,15 @@ const commands: Record<string, (args: Args) => unknown> = {
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
   privacy_status: () => privacyStatus(),
-  // CA-A4: "&share=private" or "&share=visible": every window's own toggle (with ca_privacy_v2), during a call.
+  // CA-A4: every window's own toggle, as the core answers it with ca_privacy_v2 in uiflags (the launch's flags have it):
+  // private while a call or a recording is on, else the main window is visible. "&share=private" or "&share=visible": that,
+  // during a call.
   privacy_window_share: ({ which }) => {
-    if (!params.get("share")) return null;
-    const shown = params.get("share") === "visible";
+    const asked = params.get("share");
+    if (!asked && !flagOn("ca_privacy_v2")) return null;
     const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
+    const inCall = !!asked || controls || !!(commands.app_status({}) as { recording: unknown }).recording;
+    const shown = asked ? asked === "visible" : name === "main" && !inCall;
     // V23-11: "share=account": private by the account's switch (the reason line); the captions shown by the person.
     const account = params.get("share") === "account";
     if (account && name === "captions" && screen.startsWith("settings")) {
@@ -847,13 +860,18 @@ const commands: Record<string, (args: Args) => unknown> = {
     }
     return {
       ...(account ? { reason: "account", reasonWords: "Set for your account" } : {}),
-      which: name, shown, inCall: true, chosen: shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
+      which: name, shown, inCall, chosen: !!asked && shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
       line: shown ? "visible" : "private",
       lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
       badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
       switchLabel: shown ? "Hide this window from screen shares" : "Show this window in screen shares",
     };
   },
+  // V23-11: the pill's Show in screen shares › (the four windows), with ca_privacy_v2 only.
+  privacy_share_windows: () => (flagOn("ca_privacy_v2") ? {
+    windows: ["main", "pill", "captions", "card"].map((which) => ({ which, shown: params.get("share") === "visible", open: which !== "card" || screen.startsWith("controls-assist"), held: true })),
+    line: "Unticked windows are private", names: flagOn("ca_names"),
+  } : null),
   privacy_concealed: () => false,
   privacy_diagnostics: () => "",
   share_check_card: () => null,
@@ -1156,6 +1174,9 @@ if (coldStart !== null) {
   address.searchParams.delete("uiflags");
   history.replaceState(null, "", address);
 }
+
+// People & projects where Projects was (md_people), answered as the server does. "&people=failed|none".
+if (flagOn("md_people")) Object.assign(commands, peopleCommands(params.get("people")));
 
 mockWindows(recordingWindow ? `recording-${opened}` : "main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
@@ -1558,8 +1579,8 @@ async function render() {
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
-      {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
-      <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
+      {/* With ca_privacy_v2 (or "&share=…") the captions are 18 px taller for their screen-share line. */}
+      <div className="screens-window" style={{ width: 560, height: params.get("share") || flagOn("ca_privacy_v2") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
   // "&mic=app|meet|site|tab|prep|exam|never|never_failed" (CA-A6, V23-13): the "Record?" prompt's second look as the core

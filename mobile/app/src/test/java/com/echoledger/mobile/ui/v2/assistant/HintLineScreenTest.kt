@@ -13,7 +13,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.HintWords
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.LanguagePage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -30,12 +32,17 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Where a name is typed: with a number in it, a quiet line says what is listened for; the name is saved as typed. */
+/** Where a name is typed: with a number in it, a quiet line says what is listened for (`gt_numbers`); the name is saved as typed. */
 class HintLineScreenTest : ScreenTest() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
     @After
     fun stopSessions() = scope.cancel()
+
+    private fun numbersAreKept() {
+        vm.updateSettings { it.copy(uiFlags = it.uiFlags + (HintWords.FLAG to true)) }
+        pumpUntil("the app sees the flag") { app.graph.liveSettings.value?.uiFlags?.get(HintWords.FLAG) == true }
+    }
 
     private fun heard(name: String) = app.getString(R.string.v2_tr_heard_name, name)
 
@@ -53,14 +60,8 @@ class HintLineScreenTest : ScreenTest() {
 
     @Test
     fun aCustomWordWithANumberSaysWhatIsListenedFor() {
-        show {
-            val settings by vm.settings.collectAsState()
-            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
-                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                    LanguagePage(vm, settings, highlight = null, onBack = {})
-                }
-            }
-        }
+        numbersAreKept()
+        theVocabulary()
         val usual = app.getString(R.string.v2_tr_vocab_hint)
         shows(usual, 1)
         type(R.string.v2_tr_vocab, "Studio 54")
@@ -73,7 +74,27 @@ class HintLineScreenTest : ScreenTest() {
     }
 
     @Test
+    fun theVocabularyKeepsItsLineWhileTheEnginesGetNumbersToo() {
+        theVocabulary()
+        type(R.string.v2_tr_vocab, "Studio 54")
+        shows(app.getString(R.string.v2_tr_vocab_hint), 1)
+        shows(heard("Studio"), 0)
+    }
+
+    private fun theVocabulary() {
+        show {
+            val settings by vm.settings.collectAsState()
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    LanguagePage(vm, settings, highlight = null, onBack = {})
+                }
+            }
+        }
+    }
+
+    @Test
     fun aMeetingsNamesSayWhatIsListenedForAndAreSavedAsTyped() {
+        numbersAreKept()
         val fake = FakeGetReady()
         val prep = Prep("p1", meetingType = "existing_client")
         fake.preps[prep.id] = prep

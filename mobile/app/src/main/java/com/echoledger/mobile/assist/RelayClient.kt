@@ -66,7 +66,13 @@ data class RelayPolicy(
     /** The relay keeps a dropped session this long for a resume. */
     val resumeGraceMs: Long = 120_000,
     /** How long a connection may take to say `ready`. */
-    val readyTimeoutMs: Long = 15_000
+    val readyTimeoutMs: Long = 15_000,
+    /**
+     * A connection that lasted this long after its `ready` was a good one: the next pause is the first again. A relay
+     * that says `ready` and closes right away was asked again every 250 ms for the whole call, on 4401 each time with a
+     * new token from the server.
+     */
+    val goodAfterMs: Long = 10_000
 ) {
     fun pause(attempt: Int): Long = backoffMs[(attempt.coerceAtLeast(1) - 1).coerceAtMost(backoffMs.lastIndex)]
 
@@ -121,7 +127,8 @@ data class RelayPolicy(
  * - refreshes the token 2 minutes before it expires ([refresh] asks the server), sends `token_refresh`, and on a refused
  *   one asks again after the usual pauses;
  * - on `4401` gets a new token and reconnects; on `1006` (no close frame: a slow reader dropped) or `1012` reconnects and
- *   resumes; on `4409` or `4403` stops; gives up when nothing connected for the 120 s resume grace.
+ *   resumes; the pauses grow until a connection has lasted for [RelayPolicy.goodAfterMs]; on `4409` or `4403` stops;
+ *   gives up when nothing connected for the 120 s resume grace.
  * Every relay message the card needs goes to [onEvent]; the end comes once, to [onEnded]. [onConnection] hears when the
  * connection goes down for a reconnect (true) and when a `ready` brings it back (false), once each way.
  */
@@ -213,11 +220,11 @@ class RelayClient(
             ready = false
             refreshJob?.cancel()
             if (stopped) return
-            if (readyOnce) {
-                // A connection that got as far as ready starts the count (and the resume grace) again.
-                readyOnce = false
-                attempt = 0
+            readyAt?.let { at ->
+                // The relay said ready, so its resume grace starts again; the pauses only after a connection that lasted.
+                readyAt = null
                 downSince = null
+                if (elapsed() - at >= policy.goodAfterMs) attempt = 0
             }
             if (after is RelayPolicy.After.End) return end(after.why)
             if (!saidDown) {
@@ -232,7 +239,8 @@ class RelayClient(
         }
     }
 
-    @Volatile private var readyOnce = false
+    /** When the relay said `ready` on this connection ([elapsed]'s time). */
+    @Volatile private var readyAt: Long? = null
 
     /** One connection, from opening to its close; what to do after it. */
     private suspend fun connection(ws: WebSocket): RelayPolicy.After {
@@ -262,7 +270,7 @@ class RelayClient(
             is RelayEvent.Ready -> {
                 rate = event.messagesPerSecond
                 ready = true
-                readyOnce = true
+                readyAt = readyAt ?: elapsed()
                 // A relay that restarted lost the session: the whole context goes again, first.
                 if (!event.resumed && !context.isEmpty) outbox.contextFirst(context.whole())
                 scheduleRefresh(event.expiresAt)

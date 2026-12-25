@@ -88,11 +88,13 @@ def main(argv: list[str] | None = None, sound=computer_voice, base: str = "https
     if not (key := os.environ.get("ASSEMBLYAI_API_KEY", "").strip()):
         sys.exit("no key: el-secret --env ASSEMBLYAI_API_KEY=<name of the test key> -- python3 assemblyai_check.py")
     v = Vendor(key, base)
-    status, got = v.ask("POST", "/v2/upload", sound())
-    if status != 200 or not got.get("upload_url"):
-        print(f"the sound was not taken: {status}")
-        return 1
-    rows = {name: one(v, got["upload_url"], body, 180, nap_s) for name, body in jobs(a.auto.split(","))}
+    clip, rows = sound(), {}
+    for name, body in jobs(a.auto.split(",")):               # each its own upload: the vendor deletes the sound together with its transcript
+        status, got = v.ask("POST", "/v2/upload", clip)
+        if status != 200 or not got.get("upload_url"):
+            print(f"the sound was not taken: {status}")
+            return 1
+        rows[name] = one(v, got["upload_url"], body, 180, nap_s)
     if a.out:
         a.out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"said: {len(FILLER.findall(SAID))} filler words, 9,000 riyals, one “not”\n| request | answer | model | filler words | price | not | deleted |\n|---|---|---|---|---|---|---|")

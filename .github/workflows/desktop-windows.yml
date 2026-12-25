@@ -92,11 +92,82 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The front end's tests in their three modes, on a machine of their own beside the build. Inside it they took the first 24
+  # to 30 minutes, and what the core's tests say was known only after them. The build does not wait for them, a release does.
+  front:
+    name: Front end, ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.runner }}
+    # Each mode takes 8 to 10 minutes. Each one runs, whatever the one before it found.
+    timeout-minutes: 45
+    env:
+      # From no cache on a v* tag, as the build (SN-06).
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The chips the build job builds for.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"target":"x86_64-pc-windows-msvc","runner":"windows-latest","label":"Windows x64","arch":"x64","artifact":"EchoLedger-windows-x64"}',
+          (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
+          && ',{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm","label":"Windows Arm64","arch":"arm64","artifact":"EchoLedger-windows-arm64"}' || '')) }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: npm ci
+
+      # In UTC, as the build's tests (below).
+      - name: The time zone of the tests
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
+      # code: each command's is checked, both run, and the step fails if either failed.
+      - name: Front end tests and types
+        shell: pwsh
+        run: |
+          $failed = $false
+          npx vitest run --maxWorkers=2 --testTimeout=30000
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
+
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
+      - name: Front end tests with every Call Assistant flag on
+        if: ${{ !cancelled() }}
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        if: ${{ !cancelled() }}
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
   build:
     name: ${{ matrix.label }}
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.runner }}
+    # A build takes 40 to 70 minutes; without a limit one that hangs keeps the machine for six hours.
+    timeout-minutes: 150
     env:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on.
       HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
@@ -108,6 +179,10 @@ jobs:
       # saved. main and v1.1 keep theirs: they can restore only caches their own or the default branch's runs made, which
       # no branch run can write, so a bad cache there needs merged code, which is in the build anyway.
       RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # A build of a branch ci/madad-… is EchoLedger Test, an app of its own beside the installed EchoLedger
+      # (src-tauri/tauri.test.conf.json, docs/DESKTOP_TEST_BUILDS.md); every other build is EchoLedger, its names as they were.
+      TEST_APP: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') }}
+      TEST_CONFIG: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && '--config src-tauri/tauri.test.conf.json' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -174,31 +249,10 @@ jobs:
             $llvm >> $env:GITHUB_PATH
           }
 
-      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
-      # code: each command's is checked, both run, and the step fails if either failed.
-      - name: Front end tests and types
-        shell: pwsh
-        run: |
-          $failed = $false
-          npx vitest run --maxWorkers=2 --testTimeout=30000
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          npx tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          if ($failed) { exit 1 }
-
-      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
-      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
-      - name: Front end tests with every Call Assistant flag on
-        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
-
-      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
-      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
-      - name: Front end tests with the launch's Call Assistant flags
-        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
-
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
+        timeout-minutes: 45
         working-directory: desktop/src-tauri
         shell: pwsh
         run: |
@@ -221,6 +275,13 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
+
+      # The test ran above. Here it says its numbers: from the microphone to the engine and back, without the engine.
+      - name: How long ear 1 needs
+        if: contains(github.ref_name, 'madad')
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: cargo test --test caption_latency -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
 
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
       # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint. Main, v1.1 and
@@ -257,10 +318,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNING_REF == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
-          ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # EchoLedger Test has its own, never that one: with ECHOLEDGER_TEST_SERVER unset it asks.
+          ECHOLEDGER_DEFAULT_SERVER: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && vars.ECHOLEDGER_TEST_SERVER || !startsWith(github.ref, 'refs/heads/ci/madad-') && vars.ECHOLEDGER_DEFAULT_SERVER || '' }}
           # Error reports (error_reports.rs): the desktop's Sentry project, a repository variable (not a secret) built
           # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
-          SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
+          SENTRY_DSN_DESKTOP: ${{ !startsWith(github.ref, 'refs/heads/ci/madad-') && vars.SENTRY_DSN_DESKTOP || '' }}
           SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
           # A test build has these switches on by itself, whatever the server says (ui_flags.rs), and says so in its first
           # line. Only the branches ci/madad-… build one; every other build is given an empty list.
@@ -275,7 +337,7 @@ jobs:
           CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C link-arg=/PDBALTPATH:%_PDB%"
         with:
           projectPath: desktop
-          args: --bundles nsis ${{ env.SIGNING_CONFIG }} ${{ env.UPDATER_CONFIG }}
+          args: --bundles nsis ${{ env.SIGNING_CONFIG }} ${{ env.UPDATER_CONFIG }} ${{ env.TEST_CONFIG }}
 
       # The app's PE header names its chip: 0x8664 for x64, 0xAA64 for Arm64.
       - name: Check the app is built for this chip
@@ -283,7 +345,9 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          $bytes = [IO.File]::ReadAllBytes((Resolve-Path src-tauri/target/release/echoledger-desktop.exe))
+          $exe = 'src-tauri/target/release/echoledger-desktop.exe'
+          if ($env:TEST_APP -eq 'true') { $exe = 'src-tauri/target/release/echoledger-test.exe' }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
           $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
           $want = @{ x64 = 0x8664; arm64 = 0xAA64 }[$env:ARCH]
           if ($machine -ne $want) { throw ('The app is built for machine 0x{0:X4}, not {1}.' -f $machine, $env:ARCH) }
@@ -327,8 +391,10 @@ jobs:
       # with the package. Once the repository variables MSIX_IDENTITY_NAME and MSIX_PUBLISHER hold the Store's identity,
       # an unsigned package with it is made too, the one to upload (the Store signs what it publishes). Its publisher's
       # display name is MSIX_PUBLISHER_DISPLAY_NAME when set (Partner Center › Product identity gives all three, and the
-      # Store refuses a package whose display name is not the account's), else the script's own.
+      # Store refuses a package whose display name is not the account's), else the script's own. Never of EchoLedger Test:
+      # the package's manifest names EchoLedger's links and file types.
       - name: Pack the MSIX for the Microsoft Store
+        if: env.TEST_APP != 'true'
         shell: pwsh
         env:
           ARCH: ${{ matrix.arch }}
@@ -353,6 +419,7 @@ jobs:
           }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.TEST_APP != 'true'
         with:
           name: ${{ matrix.artifact }}-msix
           path: |
@@ -374,6 +441,10 @@ jobs:
     name: Smoke test, ${{ matrix.label }}
     needs: build
     runs-on: ${{ matrix.runner }}
+    env:
+      # As the build job named it (tauri.test.conf.json), with its program's file.
+      APP_NAME: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'EchoLedger Test' || 'EchoLedger' }}
+      APP_PROGRAM: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'echoledger-test.exe' || 'echoledger-desktop.exe' }}
     strategy:
       fail-fast: false
       matrix:
@@ -408,11 +479,12 @@ jobs:
           $null = $process.Handle # keeps the exit code readable after it ended
           if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
           if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
-          $entry = Get-ItemProperty -ErrorAction SilentlyContinue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
-          $dir = if ($entry.InstallLocation) { $entry.InstallLocation.Trim('"') } else { Join-Path $env:LOCALAPPDATA 'EchoLedger' }
+          $entry = Get-ItemProperty -ErrorAction SilentlyContinue "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:APP_NAME"
+          $dir = if ($entry.InstallLocation) { $entry.InstallLocation.Trim('"') } else { Join-Path $env:LOCALAPPDATA $env:APP_NAME }
           if (-not (Test-Path (Join-Path $dir 'uninstall.exe'))) { throw "No uninstall.exe in $dir." }
           $exe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -like '*.exe' -and $_.Name -ne 'uninstall.exe' } | Select-Object -First 1
           if (-not $exe) { throw "No installed app in $dir." }
+          if ($exe.Name -ne $env:APP_PROGRAM) { throw "The installed app is $($exe.Name), not $env:APP_PROGRAM." }
           if (Get-Process -Name $exe.BaseName -ErrorAction SilentlyContinue) { throw 'The silent install started the app.' }
           "Installed $($installer.Name): $($exe.FullName)"
           "INSTALLED_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
@@ -429,6 +501,16 @@ jobs:
         if: contains(github.ref_name, 'madad')
         shell: pwsh
         run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -More '--call-window'
+
+      # Red when a word needs more than 50 ms from ear 1 to the screen, for 95 of 100. 3000 lines are a call of three hours.
+      # Only EchoLedger Test has the made-up call.
+      - name: How long a word needs to the screen, in a new call and after three hours
+        if: startsWith(github.ref, 'refs/heads/ci/madad-')
+        shell: pwsh
+        run: |
+          foreach ($lines in 1, 3000) {
+            ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -Limit 300 -More "--call-window --stands 60 --words $lines"
+          }
 
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
@@ -453,13 +535,23 @@ jobs:
           $process = Start-Process -FilePath (Join-Path $env:INSTALLED_DIR 'uninstall.exe') -ArgumentList '/S' -PassThru
           $null = $process.Handle
           if (-not $process.WaitForExit(120000)) { throw 'The uninstaller was still running after 120 s.' }
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:APP_NAME"
           $deadline = (Get-Date).AddSeconds(120)
           while ((Test-Path $env:INSTALLED_EXE) -or (Test-Path $key)) {
             if ((Get-Date) -gt $deadline) { throw "Still installed 120 s after the uninstaller: $env:INSTALLED_EXE" }
             Start-Sleep -Seconds 2
           }
           'Uninstalled: the app and its uninstall entry are gone.'
+
+      # The newest released EchoLedger and this test build on one PC, both installed and started for real.
+      - name: EchoLedger Test beside EchoLedger
+        if: startsWith(github.ref, 'refs/heads/ci/madad-')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path released | Out-Null
+          Invoke-WebRequest -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Windows-Setup.exe" -OutFile released/EchoLedger-Windows-Setup.exe -MaximumRetryCount 3 -RetryIntervalSec 5
+          $test = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          ./desktop/scripts/side-by-side-windows.ps1 -Real (Resolve-Path released/EchoLedger-Windows-Setup.exe).Path -Test $test.FullName
 
       - name: Keep the stall report's thread stacks
         if: failure()
@@ -478,7 +570,7 @@ jobs:
   msix:
     name: MSIX check, ${{ matrix.label }}
     needs: build
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/heads/ci/madad-') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -538,7 +630,7 @@ jobs:
   # can write to the repository.
   release:
     name: Attach the installer to the release
-    needs: [build, smoke]
+    needs: [front, build, smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

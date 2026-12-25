@@ -8,6 +8,9 @@
 //! (the single-instance hand-over is not installed, so the test is its own process). `run()` in lib.rs returns from
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
+pub mod stands;
+pub mod words;
+
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -85,6 +88,10 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     }
     if let Some(w) = windows.iter().find(|w| w.shown && empty(w)) {
         return Some(format!("the {} window is on the screen with nothing drawn in it ({})", w.label, w.line()));
+    }
+    // Nor see-through but still ordered in: nobody sees it, and it takes the clicks meant for the windows under it.
+    if let Some(w) = windows.iter().find(|w| w.visible && empty(w)) {
+        return Some(format!("the {} window has nothing drawn in it but never left the screen: see-through over the windows under it ({})", w.label, w.line()));
     }
     // A page that drew later than its window waits for (longer in a smoke test on an Intel Mac: `overlay::show_fallback`).
     if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
@@ -535,7 +542,7 @@ fn front_app() -> Option<u32> {
         let mut process = 0u32;
         // SAFETY: both take any handle (none in front: 0) and only read.
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
-        return (process != 0).then_some(process);
+        (process != 0).then_some(process)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     None
@@ -601,14 +608,28 @@ impl Tone {
 
 pub fn drive_call_window(app: tauri::AppHandle) {
     let Some(dir) = DIR.get().cloned() else { return };
+    let asked = match stands::asked(std::env::args(), crate::package::TEST_APP) {
+        Ok(asked) => asked,
+        Err(mistake) => {
+            say(&format!("call window failed: {mistake}"));
+            finish(&dir, EXIT_CALL_WINDOW);
+        }
+    };
+    if asked.slow > 1 {
+        say(&format!("  every limit is {} times as long: this computer is kept busy on purpose", asked.slow));
+    }
     let watched = dir.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(TIMEOUT);
+        std::thread::sleep(TIMEOUT * asked.slow + asked.stands.unwrap_or_default());
         say("call window failed: not done in time");
         finish(&watched, EXIT_TIMED_OUT);
     });
     std::thread::spawn(move || {
-        let code = match call_window_holds(&app, &dir) {
+        let done = match asked.stands {
+            Some(stands) => call_window_stands(&app, &dir, stands, asked),
+            None => call_window_holds(&app, &dir, asked.slow),
+        };
+        let code = match done {
             Ok(()) => 0,
             Err(problem) => {
                 say(&format!("call window failed: {problem}"));
@@ -619,12 +640,41 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     });
 }
 
-fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
-    use crate::overlay::call::{self, BAR, CALL, state::{Shows, Why}};
+/// What a recording tells the app, by the call window's test.
+fn tell_recording(app: &tauri::AppHandle, active: bool) {
     use tauri::Emitter;
-    let tell = |active: bool| {
-        let _ = app.emit("recording:state", serde_json::json!({ "active": active, "paused": false, "mode": crate::audio::RecordingMode::Call }));
-    };
+    let _ = app.emit("recording:state", serde_json::json!({ "active": active, "paused": false, "mode": crate::audio::RecordingMode::Call }));
+}
+
+/// `--stands`: the window stays open with a call of made-up lines ([`stands`]). What is done to the computer meanwhile, and
+/// whether the window bore it, is judged from outside; the recording is judged here, as always.
+fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked: stands::Asked) -> Result<(), String> {
+    use crate::overlay::call::{self, state::Shows};
+    let tone = Tone::start(dir)?;
+    stands::begin_made_up_call(app);
+    let from = Instant::now();
+    while !matches!(call::standing(), call::Standing { shows: Shows::Window, drawn: (true, _), .. }) {
+        if from.elapsed() > CALL_WINDOW_FIRST * asked.slow {
+            return Err(format!("the window did not open in time ({:?})", call::standing()));
+        }
+        tell_recording(app, true);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
+    stands::dress(app, asked)?;
+    match asked.words {
+        Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
+        None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
+    }
+    tell_recording(app, false);
+    say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
+    Ok(())
+}
+
+fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<(), String> {
+    use crate::overlay::call::{self, BAR, CALL, state::{Shows, Why}};
+    let tell = |active: bool| tell_recording(app, active);
+    let (first_within, back_within) = (CALL_WINDOW_FIRST * slow, CALL_WINDOW_BACK * slow);
     // Told every second, as a recording does; how long it took until `done`.
     let wait = |what: &str, within: Duration, done: &dyn Fn(call::Standing) -> bool| -> Result<Duration, String> {
         let (from, mut told) = (Instant::now(), Instant::now());
@@ -649,7 +699,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
     let tone = Tone::start(dir)?;
     let front = front_app();
     tell(true);
-    let first = wait("the first open", CALL_WINDOW_FIRST, &|s| window(s) && s.drawn.1)?;
+    let first = wait("the first open", first_within, &|s| window(s) && s.drawn.1)?;
     say(&format!("call window: open {} ms after the recording started", first.as_millis()));
     // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
     let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
@@ -658,9 +708,9 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
     let mut slowest = Duration::ZERO;
     for _ in 0..CALL_WINDOW_TIMES {
         call::press(false);
-        slowest = slowest.max(wait("closing", CALL_WINDOW_BACK, &bar)?);
+        slowest = slowest.max(wait("closing", back_within, &bar)?);
         call::press(true);
-        slowest = slowest.max(wait("opening again", CALL_WINDOW_BACK, &window)?);
+        slowest = slowest.max(wait("opening again", back_within, &window)?);
         // Long enough for the window to really come and go on the screen.
         std::thread::sleep(Duration::from_millis(150));
         quiet("as it was opened again")?;
@@ -682,7 +732,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
         let within = |what: &str, done: &dyn Fn() -> bool| {
             let from = Instant::now();
             while !done() {
-                if from.elapsed() > CALL_WINDOW_BACK {
+                if from.elapsed() > back_within {
                     return Err(format!("{what} did not happen"));
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -695,10 +745,10 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
             return Err("a press in the call window brought another app to the front".into());
         }
         call::press(false);
-        wait("closing after a press", CALL_WINDOW_BACK, &bar)?;
+        wait("closing after a press", back_within, &bar)?;
         within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
         call::press(true);
-        wait("opening after a press", CALL_WINDOW_BACK, &window)?;
+        wait("opening after a press", back_within, &window)?;
         std::thread::sleep(Duration::from_millis(150));
         quiet("as it was opened after a press")?;
         say("ok: a press in it gives it the keyboard, the app in front stays in front, and closed it gives the keyboard back");
@@ -708,7 +758,10 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
 
     let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = [CALL, BAR].map(|label| (label, crate::privacy::read_flag(app, label))).into();
     #[cfg(windows)]
-    let supported = crate::privacy::win::flags_supported(crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
+    let supported = {
+        use crate::privacy::win::{Affinity, System, composition_enabled, flags_supported, session_id};
+        flags_supported(System.build(), session_id(), composition_enabled())
+    };
     #[cfg(not(windows))]
     let supported = true;
     if let Some(problem) = windows_capture_problem(&reads, supported) {
@@ -723,16 +776,16 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
         if !call::kill_page(app) {
             return Err("the page's process could not be found".into());
         }
-        let back = wait("the page after its process was killed", CALL_WINDOW_BACK, &|s| window(s) && s.pages == pages + time)?;
+        let back = wait("the page after its process was killed", back_within, &|s| window(s) && s.pages == pages + time)?;
         say(&format!("ok: page process killed, the window was back after {} ms", back.as_millis()));
     }
     if !call::kill_page(app) {
         return Err("the page's process could not be found".into());
     }
-    wait("the small bar after the third loss", CALL_WINDOW_BACK, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
+    wait("the small bar after the third loss", back_within, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
     say("ok: the third loss in a minute leaves the small bar");
     call::press(true);
-    wait("opening it again after that", CALL_WINDOW_FIRST, &window)?;
+    wait("opening it again after that", first_within, &window)?;
 
     tell(false);
     let long = tone.end()?;
@@ -891,19 +944,25 @@ mod tests {
         // Its page drew and it never came on: worse than the box.
         let unseen = crate::mac_check::WindowFacts { shown: false, ..pill.clone() };
         assert!(mac_app_problem(true, &main, &[unseen]).unwrap().starts_with("the pill window is still see-through after its page drew"));
-        // The after-call window has nothing to show in a smoke run: it stays see-through, as it comes on only with a card
-        // drawn in it (overlay::regions_drawn). On the screen with nothing in it fails: Stop and delete left it so for 4 s.
-        let review = crate::mac_check::WindowFacts { label: "review", shown: false, ..pill.clone() };
+        // The after-call window has nothing to show in a smoke run: it stays off the screen and see-through, as it comes on
+        // only with a card drawn in it (overlay::regions_drawn). On the screen with nothing in it fails: Stop and delete
+        // left it so for 4 s.
+        let review = crate::mac_check::WindowFacts { label: "review", visible: false, shown: false, ..pill.clone() };
         assert_eq!(mac_app_problem(true, &main, &[pill.clone(), review.clone()]), None);
-        let empty = crate::mac_check::WindowFacts { shown: true, ..review };
+        let empty = crate::mac_check::WindowFacts { visible: true, shown: true, ..review.clone() };
         assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the review window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        // See-through is not enough: ordered in, it stood over the main window's title row and took its clicks.
+        let left = crate::mac_check::WindowFacts { visible: true, ..review };
+        assert!(mac_app_problem(true, &main, &[pill.clone(), left]).unwrap().starts_with("the review window has nothing drawn in it but never left the screen"));
         // The Record? prompt's window the same: it comes on only with a prompt drawn in it, and a smoke run asks none
         // (the run on 6d7c9b6de failed here). On the screen with no prompt in it fails.
         // Hidden from screen shares, as the captions are.
-        let prompt = crate::mac_check::WindowFacts { label: overlay::MIC_PROMPT, shown: false, sharing: 0, server_sharing: Some(0), ..pill.clone() };
+        let prompt = crate::mac_check::WindowFacts { label: overlay::MIC_PROMPT, visible: false, shown: false, sharing: 0, server_sharing: None, ..pill.clone() };
         assert_eq!(mac_app_problem(true, &main, &[pill.clone(), prompt.clone()]), None);
-        let empty = crate::mac_check::WindowFacts { shown: true, ..prompt };
+        let empty = crate::mac_check::WindowFacts { visible: true, shown: true, ..prompt.clone() };
         assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the mic-prompt window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        let left = crate::mac_check::WindowFacts { visible: true, ..prompt };
+        assert!(mac_app_problem(true, &main, &[pill.clone(), left]).unwrap().starts_with("the mic-prompt window has nothing drawn in it but never left the screen"));
         // Every window that comes on only with something drawn in it is one of these two.
         for label in overlay::WINDOWS {
             assert_eq!(!overlay::comes_on_when_ready(label), [overlay::REVIEW, overlay::MIC_PROMPT].contains(&label), "{label}");
@@ -936,12 +995,12 @@ mod tests {
         assert_eq!(mac_app_problem(true, &main, &[not_listed, shown_panel("pill")]), None, "not in the window list yet: the window's own word");
         // I-02: the recording controls, the after-call card and the dictation box hidden from the person's screenshots fail.
         for label in ["pill", "review", "dictation"] {
-            // The after-call window as a smoke run leaves it: see-through, with no card in it.
-            let window = crate::mac_check::WindowFacts { shown: label != "review", ..panel(label) };
+            // The after-call window as a smoke run leaves it: off the screen and see-through, with no card in it.
+            let window = crate::mac_check::WindowFacts { visible: label != "review", shown: label != "review", ..panel(label) };
             let problem = mac_app_problem(true, &main, &[panel("overlay"), window]).unwrap();
             assert!(problem.contains("hidden from screen shares and screenshots, but the capture policy shows it"), "{label}: {problem}");
         }
-        assert!(mac_app_problem(true, &main, &[panel("overlay"), crate::mac_check::WindowFacts { shown: false, ..shown_panel("review") }, shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
+        assert!(mac_app_problem(true, &main, &[panel("overlay"), crate::mac_check::WindowFacts { visible: false, shown: false, ..shown_panel("review") }, shown_panel("dictation"), panel("assist")]).is_none(), "the Live Assist card hidden");
         // The main window too: shown by default.
         let hidden_main = crate::mac_check::WindowFacts { sharing: 0, server_sharing: Some(0), ..main.clone() };
         assert!(mac_app_problem(true, &hidden_main, &good).unwrap().starts_with("main window: hidden from screen shares"));

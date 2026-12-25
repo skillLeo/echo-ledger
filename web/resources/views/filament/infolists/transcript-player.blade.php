@@ -3,6 +3,10 @@
     $audioTrash = $entry->audioTrash();
     // The new Library's own parts of the player (v2.0); the classic page's stays as it was, byte for byte.
     $offers = \App\Filament\Support\ConsoleV2::library();
+    // Since Madad, the Arabic view: while it is on for nobody, nothing of it is on the page.
+    $arabic = \App\Services\Views\TranscriptViews::arabicForAnyone();
+    // Not a directive in its place: Livewire marks those in the page, also when they show nothing.
+    $arabicButton = $arabic ? "\n                ".'<button type="button" lang="ar" x-show="viewOffered(\'arabic\')" x-on:click="pickView(\'arabic\')" :aria-pressed="view === \'arabic\'" :data-unmade="viewReady(\'arabic\') ? null : \'\'">العربية</button>' : '';
     $addTerm = "\n            // The words an edit brought in, one at a time into the vocabulary (the apps' VocabularyOfferV2).\n"
         ."            async addTerm(term) {\n"
         ."                this.vocab = this.vocab.filter((t) => t !== term);\n"
@@ -314,9 +318,9 @@
         }">
         <style>
             /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
-            @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+            @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
+            .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 19px; line-height: 38px; }
             .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
                (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
@@ -403,7 +407,10 @@
             .el-player .el-views { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--el-btn-bg); }
             .el-player .el-views button { min-height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--el-muted); }
             .el-player .el-views button[aria-pressed=true] { background: var(--el-bg); color: var(--el-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-            .el-player .el-views button:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); font-size: 14px; }
+            .el-player .el-views button:lang(ur) { font-family: "EL Nastaliq", var(--font-sans-stack); font-size: 14px; }@if ($arabic)
+
+            .el-player .el-views button:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); font-size: 14px; }@endif
+
             .el-player .el-views button[data-unmade] { font-style: normal; opacity: .75; }
             .el-player .el-views .el-views-lock { display: inline-flex; align-items: center; padding: 0 6px; }
             /* The docked player: it stays at the bottom of the window while the transcript scrolls under it. */
@@ -472,14 +479,14 @@
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>
                 <span x-show="d.edited">· {{ __('edited') }}</span>
-                <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو'}[view] || '') + {{ Js::from(__(' view')) }}"></span>
+                <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو'{!! $arabic ? ", arabic: 'العربية'" : '' !!}}[view] || '') + {{ Js::from(__(' view')) }}"></span>
                 <span x-show="d.views && d.views.status === 'making'">· {{ __('making the views…') }}</span>
             </p>
-            {{-- Show as: Roman Urdu · اردو · English · Original. A view not made yet is made when it is chosen. --}}
+            {{-- Show as: Roman Urdu · اردو · English · العربية (where offered) · Original. A view not made yet is made when it is chosen. --}}
             <span class="el-views" role="group" aria-label="{{ __('Show as') }}" x-show="d.views && (d.views.available || []).length" x-cloak>
                 <button type="button" x-show="viewOffered('roman')" x-on:click="pickView('roman')" :aria-pressed="view === 'roman'" :data-unmade="viewReady('roman') ? null : ''">{{ __('Roman Urdu') }}</button>
                 <button type="button" lang="ur" x-show="viewOffered('urdu')" x-on:click="pickView('urdu')" :aria-pressed="view === 'urdu'" :data-unmade="viewReady('urdu') ? null : ''">اردو</button>
-                <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">{{ __('English') }}</button>
+                <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">{{ __('English') }}</button>{!! $arabicButton !!}
                 <button type="button" x-on:click="pickView('original')" :aria-pressed="view === 'original'">{{ __('Original') }}</button>
                 @if (($data['views_locked'] ?? false) && ($viewsBadge = \App\Filament\Support\PlanLock::lowestBadge('views')))<button type="button" class="el-views-lock" x-show="d.views_locked" x-cloak x-on:click="$wire.mountAction('upgradeViews')" aria-label="{{ __('Roman Urdu, English and Urdu views are not in your plan. See plans') }}" data-views-locked>{!! $viewsBadge->toHtml() !!}</button>@endif
             </span>
@@ -538,7 +545,7 @@
             </template>
         </div>
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">{{ __('No transcript yet.') }}</div>
-        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
+        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : {!! $arabic ? "view === 'arabic' ? 'ar' : " : '' !!}null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
                 <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">

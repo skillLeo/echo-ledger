@@ -1,11 +1,13 @@
 // The lines of one side, or of everybody. A new word draws its own line again and nothing else; a new line draws itself
 // and the one before it, which gets small. Where everything stands is stayPut.ts.
-import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { AskAgain } from "../again";
 import { CaptionLine } from "../CaptionLine";
 import { langProps } from "../bidi";
 import { useLine, useLineIds, useLineStore } from "../store/hooks";
 import { columnOf, type ListName } from "../store/lineStore";
 import { paintLine, type LineView } from "../store/paintLine";
+import { faces } from "../styles";
 import { word } from "../words";
 import { CaptionIcon } from "./icons";
 import { Face, clockTime, nameOf } from "./people";
@@ -56,14 +58,15 @@ const Line = memo(function Line({ id, isBig, view, stay, withFace }: LineProps) 
   useLayoutEffect(() => () => stay.drawn(id, null), [stay, id]);
   const { name, letter } = nameOf(line?.record, view.call, view.uiLang, view.myName);
   const who = useMemo(() => name && <span className="mdb-name"><bdi>{name}</bdi></span>, [name]);
+  const under = useMemo(() => line && painted && <AskAgain line={line} painted={painted} />, [line, painted]);
   if (!line || !painted) return null;
   const before = <Before what={painted} run={stay.before} />;
-  if (!withFace) return <>{before}<CaptionLine ref={el} line={painted} {...pointing} /></>;
+  if (!withFace) return <>{before}<CaptionLine ref={el} line={painted} under={under} {...pointing} /></>;
   // The round picture stands where the big words begin, also when they run the other way than the window.
   return (
     <div ref={el} className="mdb-row" dir={langProps(painted.big.lang).dir} data-side={columnOf(line.record)} data-gone={line.gone ? "" : undefined}>
       <Face letter={letter} />
-      <CaptionLine line={painted} who={who} {...pointing} />
+      <CaptionLine line={painted} who={who} under={under} {...pointing} />
       <time className="mdb-time">{clockTime(line.record.start_ms, view)}</time>
       {before}
     </div>
@@ -77,9 +80,11 @@ interface ColumnProps {
   view: BoxView;
   /** Changes when every line gets another size. */
   sizes: string;
+  /** The line to begin at. */
+  opensAt: RefObject<string | undefined>;
 }
 
-export const Column = memo(function Column({ list: name, label, view, sizes }: ColumnProps) {
+export const Column = memo(function Column({ list: name, label, view, sizes, opensAt }: ColumnProps) {
   const list = useLineStore().lists[name];
   const ids = useLineIds(name);
   const [{ start, big }, look] = useState<Look>({});
@@ -88,9 +93,16 @@ export const Column = memo(function Column({ list: name, label, view, sizes }: C
   const page = useRef<HTMLDivElement>(null);
   const lines = list.window(start);
 
-  useLayoutEffect(() => stay.attach(box.current!, page.current!), [stay]);
+  useLayoutEffect(() => stay.attach(box.current!, page.current!, faces), [stay]);
   useLayoutEffect(() => stay.holds(lines));
   useLayoutEffect(() => stay.resized(), [stay, sizes]);
+  useLayoutEffect(() => {
+    const id = opensAt.current;
+    if (id === undefined || !list.ids().includes(id)) return;
+    stay.opens(id);
+    // They go on reading with the keys.
+    box.current!.focus({ preventScroll: true });
+  }, [stay, list, opensAt]);
 
   const newest = big ?? ids[ids.length - 1];
   const room = (px: number): ReactNode => <div className="mdb-room" style={{ blockSize: px }} />;

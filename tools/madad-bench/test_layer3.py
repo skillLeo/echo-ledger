@@ -220,9 +220,11 @@ class TheWholeWay(Folder):
 class TalkWithoutALine(Folder):
     """The cut misses quiet talk. Only the natives, who hear the whole call, can say so: in the empty rows at the end of their sheets."""
     MISSED, NOT_IN = "somebody speaks and there is no line: places the natives wrote down", "is not in these numbers, and nobody has counted it"
+    LEFT, NOBODY = "rows of the natives’ sheets that were left out: nobody can say where they belong", "calls in which nobody filled that in"
 
-    def native(self, folder, role, missed=(), old=False, x_everywhere=False):
-        """What a native does: opens the sheet the program made, fills it in, saves it as a table and sends it back. old: a sheet from before these rows."""
+    def native(self, folder, role, missed=(), old=False, x_everywhere=False, labels=(), left=0):
+        """What a native does: opens the sheet the program made, fills it in, saves it as a table and sends it back. old: a sheet from before these rows.
+        labels: what stands in the first column of the rows they filled in, when they wrote over it. left: how many rows have no place in this call."""
         table = [r + [""] * (7 - len(r)) for r in layer3.excel_tables((folder / f"{role}.xlsx").read_bytes())[0]]
         head = next(i for i, r in enumerate(table) if r[4])
         lines, rest = [r for r in table[head + 1:] if r[0].isdigit()], [r for r in table[head + 1:] if not r[0].isdigit()]
@@ -233,13 +235,15 @@ class TalkWithoutALine(Folder):
             self.assertGreaterEqual(len(free), max(5, len(missed)), "no empty rows at the end of the sheet")
         for r, cells in zip(free, missed):
             r[1:1 + len(cells)] = cells
+        for r, label in zip(free, labels):
+            r[0] = label
         for r in free if x_everywhere else ():
             r[6] = "x"
         back = self.work / f"{SECRET} back.csv"
         with open(back, "w", encoding="utf-8-sig", newline="") as f:
             csv.writer(f).writerows([r[:6 + (role == "checker")] for r in table[:head + 1] + lines + ([] if old else rest)])
         code, text = self.run_("sheet", folder.name, f"--{role}", back)
-        self.assertNotIn("left out", text)
+        self.assertIn(f"{left} row{'s of it were' if left != 1 else ' of it was'} left out", text) if left else self.assertNotIn(" of it we", text) or self.assertNotIn(" of it was", text)
         return text
 
     def both(self, first=(), second=(), code="CALL-AE-01", people="AR-AE-03,AR-AE-04", **how):
@@ -268,6 +272,58 @@ class TalkWithoutALine(Folder):
             self.assertEqual((opened["AE"].get(self.MISSED), opened["AE"]["lines that count"]), ("nobody filled this in", 10), how)
             self.assertIn(self.NOT_IN, text.split("## Open calls")[0])
             shutil.rmtree(folder)
+
+    def test_a_label_that_is_written_a_little_differently_is_the_same_label(self):
+        said = [("A", f"{n}:05", "لا") for n in range(1, 7)]
+        folder, first, _ = self.both(said, labels=("W 1", "w2.", "W-3", "W٤", "W5)", "W : 6"))
+        self.assertEqual(list(read_sheet(folder / "words.xlsx").extra), [f"W{n}" for n in range(1, 7)])
+        self.assertIn("somebody speaks and there is no line: W1, W2, W3, W4, W5, W6\n", first)
+        self.assertEqual(self.table()[0]["AE"].get(self.MISSED), 6)
+        for other in ("W", "WW1", "W1 2", "1W", "X1", "W12345"):
+            self.assertEqual((filled := layer3.filled_rows([[other, "A", "1:05", "لا"]], {"line": 0, "who": 1, "time": 2, "words": 3})).extra | {"left": filled.unknown}, {"left": 1}, other)
+
+    def test_talk_in_a_row_without_its_label_is_left_out_and_the_page_says_so(self):
+        self.ear(TALK)
+        folder = self.take()
+        first = self.native(folder, "writer", [("A", "1:05", "ما أبغي"), ("B", "2:10", "سبعة آلاف درهم", "7000")], labels=("", "?"), left=2)
+        second = self.native(folder, "checker")
+        for text in (first, second):                                                         # the second native's sheet says nothing about it, the call still does
+            self.assertIn("2 rows of the first native’s sheet were left out, because no label stands before them: somebody may speak there. Write W1, W2 … there and take the sheet in again", text)
+            self.assertNotIn("nobody has written down yet", text)
+        opened, _, text = self.table()
+        head = text.split("## Open calls")[0]
+        self.assertEqual((opened["AE"].get(self.LEFT), opened["AE"].get(self.MISSED), opened["AE"].get(self.NOBODY)), (2, "only in rows that were left out", None))
+        self.assertIn("2 rows of the natives’ sheets were left out, because nobody can say where they belong. Each of them can be talk that these numbers do not know.", head)
+        self.assertNotIn("nobody filled", text)
+        self.assertNotIn("found none", text)
+        self.assertEqual({w for w in ("أبغي", "سبعة", "7000", "1:05") if w in first + second + text}, set())
+        self.native(folder, "writer", [("A", "1:05", "ما أبغي"), ("B", "2:10", "سبعة آلاف درهم", "7000")])       # the same sheet, with its labels
+        self.native(folder, "checker")
+        opened, _, text = self.table()
+        self.assertEqual((opened["AE"].get(self.LEFT), opened["AE"].get(self.MISSED)), (None, 2))
+        self.assertNotIn("left out", text)
+
+    def test_a_dash_in_one_sheet_does_not_hide_a_row_that_was_left_out(self):
+        self.ear(TALK)
+        folder = self.take()
+        self.native(folder, "writer", [("", "", "-")])
+        self.native(folder, "checker", [("B", "3:40", "تمام")], labels=("",), left=1)
+        opened, _, text = self.table()
+        self.assertEqual((opened["AE"].get(self.LEFT), opened["AE"].get(self.MISSED)), (1, 0))
+        self.assertIn("1 row of the natives’ sheets was left out, because nobody can say where it belongs. It can be talk that these numbers do not know.", text)
+        self.assertNotIn("found none", text)
+        self.assertNotIn("left out", self.table("--one-native")[2])                          # only the first sheet counts there
+
+    def test_a_row_with_a_line_of_another_call_is_told_but_is_no_answer(self):
+        self.ear(TALK)
+        folder = self.take()
+        first = self.native(folder, "writer", [("A", "1:05", "لا")], labels=("77",), left=1)
+        self.native(folder, "checker")
+        self.assertIn("nobody has written down yet where somebody speaks and there is no line", first)
+        opened, _, text = self.table()
+        self.assertEqual((opened["AE"].get(self.LEFT), opened["AE"].get(self.MISSED)), (1, "nobody filled this in"))
+        self.assertIn("1 row of the natives’ sheets was left out", text)
+        self.assertIn(self.NOT_IN, text)
 
     def test_a_dash_says_that_there_is_none(self):
         self.both([("", "", "-")])
@@ -358,6 +414,22 @@ class WhereTheSoundMayGo(Folder):
             self.assertIn(name, self.refused("--ear1", "a", "--ear2", name))
         self.company("cloud", "Soniox")
         self.assertEqual(self.table("--ear2", "cloud")[0]["AE"]["lines that count"], 10)
+
+    def test_an_engine_for_made_up_voices_gets_no_person_whatever_the_permission_says(self):
+        self.filled(companies="EchoNova, Contoso")
+        every = json.loads((self.work / "ears.json").read_text())
+        (self.work / "ears.json").write_text(json.dumps({**every, "sada": {"company": "EchoNova"}, "mai-2.5": {"company": "Contoso"}, "mai-2": {"company": "Contoso"}}))
+        meta = self.root / "open/CALL-AE-01/meta.json"
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "invented": False}))    # a real call from here on
+        count = lambda second: self.run_("count", "--ear1", "a", "--ear2", second, invented=False)
+        with mock.patch.dict(os.environ, {"MADAD_CLIP": "/usr/bin/false"}), mock.patch("layer3.root_of", lambda _: self.root):
+            for name in ("sada", "mai-2.5"):                                                 # one vendor keeps what it hears, the other model is a preview
+                code, text = count(name)
+                self.assertEqual((code, f"refused: {name} may hear made-up voices only" in text, "Nothing was sent" in text), (2, True, True), text)
+                self.assertEqual([p for p in self.root.rglob("*") if p.name in ("answers", "logs", "rows.jsonl", ".between")], [])
+            self.assertNotIn("made-up voices only", count("mai-2")[1])
+            with mock.patch("ears.known", lambda: {"a": every["a"], "sada": {"cmd": ["/usr/bin/false"], "nominal_ms": 500}}):      # the list itself is asked, not only the entry
+                self.assertIn("refused: sada may hear made-up voices only", count("sada")[1])
 
     def test_an_old_file_or_a_broken_field_is_this_computer_only(self):
         folder = self.filled(companies="Soniox")

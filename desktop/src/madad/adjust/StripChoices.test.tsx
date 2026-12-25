@@ -20,7 +20,7 @@ describe("the choices in the strip's head", () => {
     render(<StripChoices lang="en" level={null} onLevel={null} choices={NORMAL} onChange={() => {}} />);
     expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
     fireEvent.click(radio("Every line"));
-    expect(screen.getByRole("tooltip").textContent).toBe("This does not work yet");
+    expect(screen.getByRole("tooltip").textContent).toBe("Works when you are in a call");
   });
 
   it("holds the same four switches as Adjust", () => {

@@ -35,6 +35,7 @@ export interface FilePanelProps {
   items?: readonly AgreedItem[];
   open?: readonly OpenPoint[];
   privacy: PrivacyKind;
+  /** Null: the call is with nobody yet. */
   onOpenFile: (() => void) | null;
 }
 
@@ -77,7 +78,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, pack,
           ))}
         </ul>
       </section>
-      <div className="mdx-foot mdx-wide"><Act look="outlined" reason={onOpenFile ? null : word("after.notYet", lang)} onPress={() => onOpenFile?.()}>{word("L.openFile", lang)}</Act></div>
+      <div className="mdx-foot mdx-wide"><Act look="outlined" reason={onOpenFile ? null : word("before.pick", lang)} onPress={() => onOpenFile?.()}>{word("L.openFile", lang)}</Act></div>
     </div>
   );
 }
