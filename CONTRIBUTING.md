@@ -75,7 +75,7 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Start the microphone foreground service only from guaranteed exemptions (in-app, notification action,
   widget). Quick Settings tile and caption bubble paths are marked "verify on device".
 - "Save this recording?" is a post-call notification with Keep / Discard, never a pop-up during a call.
-- Recordings stay app-private and encrypted; uploads go only to the pinned server host.
+- Recordings stay app-private and encrypted; uploads go only to the server the app is signed in to.
 - Call-capture code is an independent implementation built from AOSP documentation and the MIT-licensed
   Shizuku-API. Do not copy code, strings or assets from GPL-licensed call recorders.
 

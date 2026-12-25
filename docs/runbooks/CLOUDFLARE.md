@@ -12,8 +12,8 @@ sign-up, signed DNS (DNSSEC), and one place to switch it all off again.
    address. Until the server is told to trust Cloudflare, it would treat everyone as one visitor: the sign-in limits,
    the "new accounts a day from one network" limit and the sign-in alerts would hit all users together. The switch is
    `TRUSTED_PROXIES=cloudflare` in the server's `.env`, then `php artisan optimize`; web/config/trustedproxy.php says
-   what it does and what else belongs with it. **Don't change the name servers until the live web release has that file
-   and the switch is set.**
+   what it does, and step 6.4 is the setting that belongs with it. **Don't change the name servers until the live web
+   release has that file and the switch is set.**
 2. **The apps must not pin the certificate.** Admin → Settings → Privacy & security → Certificate pins: the list must
    be **empty**. Cloudflare changes its certificates often and does not support pinning them; a device that holds pins
    stops connecting after the switch. If the list was empty since the apps were first signed in, no device holds any.
@@ -108,6 +108,24 @@ signed records from the old name servers would make the new ones fail. On the da
 
    Until it is in, check the hosting's own certificate date once a week:
    `echo | openssl s_client -connect <hosting address>:443 -servername <server> 2>/dev/null | openssl x509 -noout -enddate`.
+4. **Authenticated Origin Pulls (after 6.3, the same waiting time).** With it the web server answers only requests that
+   come through this site's Cloudflare. It belongs with `TRUSTED_PROXIES=cloudflare`. It needs the web server's own TLS
+   settings: on a VPS they are yours (docs/DEPLOY_VPS.md); on shared hosting ask the host's support for this site before
+   you begin. Use the **zone-level** kind with a certificate of your own: the certificate of the "Global" kind is the same
+   for every Cloudflare account. The commands are on Cloudflare's page
+   (`https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/`).
+   - Make a CA certificate and, signed by it, a client certificate (`basicConstraints=CA:FALSE`). Keep both private keys
+     offline, never in a chat.
+   - Cloudflare → SSL/TLS → Origin Server → **Authenticated Origin Pulls** → Zone-level → **Upload certificate**: the
+     client certificate and its private key, not the CA's.
+   - Put the CA certificate (not its key) on the server. Nginx, in the site's `server` block:
+     `ssl_client_certificate <path of the CA certificate>;` and `ssl_verify_client optional;`, then reload Nginx. Apache:
+     `SSLCACertificateFile <path>`.
+   - Cloudflare, the same page: Zone-level **On**. Do the checks of step 6.2 again.
+   - Only then make it required: Nginx `ssl_verify_client on;`, Apache `SSLVerifyClient require`, and reload. Check:
+     `curl -sI https://<server>/healthz` still gives 200, and straight to the hosting
+     (`curl -skI --resolve <server>:443:<hosting address> https://<server>/healthz`) no longer does.
+   - Cloudflare → Notifications: the alert before this certificate expires. An expired one takes the site down.
 
 ## 7. Security rules (Cloudflare → Security)
 
@@ -171,7 +189,8 @@ and its hash check fails.
 - **Quick way back (minutes):** Cloudflare → DNS → the `<server>` record → click the orange cloud so it turns grey
   ("DNS only"). Visitors then go straight to the hosting again; Cloudflare stays only as the DNS. Once the origin
   certificate (step 6.3) is in, browsers refuse it: straight after the grey cloud, hPanel → Security → SSL → install
-  the free Let's Encrypt certificate again (a few minutes of certificate errors).
+  the free Let's Encrypt certificate again (a few minutes of certificate errors). If step 6.4 is done, take the
+  requirement away on the web server first (Nginx: `ssl_verify_client off;`), or nobody gets in.
 - **All the way back (two days or more), in this order:**
   1. hPanel → Domains → `<your-domain>` → DNS / Nameservers → DNSSEC → remove the DS record.
   2. Wait 48 hours, and until `dig +short DS <your-domain> @8.8.8.8` prints nothing. Networks that still hold the old

@@ -234,6 +234,7 @@ parts), `mobile/app/src/full/AndroidManifest.xml` (adds the updater), and the me
 | `READ_CALL_LOG` | Yes | **Removed** | Who a SIM call was with, and its talk time | SMS and Call Log policy (2.8) |
 | `READ_CONTACTS` | Yes | **Removed** | The caller's name on a recording | — |
 | `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE` (Android 12L and lower) | Yes | **Removed** | Importing the Phone app's own call recordings | — |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED` | Yes | **Removed** | The screenshots taken on the phone during a call: asked for on that call's page, never at start. The Play build uses Android's photo picker, which needs no permission | — |
 | Shizuku permission `moe.shizuku.manager.permission.API_V23`, the Shizuku and binder hand-off providers | Yes | **Removed** | The capture helper | — |
 | Notification listener (CallerNameListener) | Yes | **Removed** | Caller names from call notifications | — |
 | `REQUEST_INSTALL_PACKAGES` + update receiver | Yes | No | The website build updates itself from the server | Play does not allow self-updating apps ([Device and Network Abuse](https://support.google.com/googleplay/android-developer/answer/9888379)) |
