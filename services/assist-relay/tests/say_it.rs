@@ -14,7 +14,7 @@ use assist_relay::checks::say::{
     AT_ONCE, Answer, Facts, GIVES_UP, IN_TIME, MODEL, MOST_TOKENS, Reason, SHORT_MODEL, SayCounts, SayId, SayModel, SayPack, Sayings, Source, WhyNot,
 };
 use assist_relay::checks::used::{Asks, Books, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
-use assist_relay::config::{Price, RelayConfig, Secret, Shared};
+use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
 use axum::body::{Body, Bytes};
@@ -361,13 +361,9 @@ fn price_card(id: &str, line_id: &str, now: u32) -> Value {
     })
 }
 
-/// The price list of the relay, and the price of the model for the short replies: it is not in the list yet.
+/// The price list of the relay.
 fn prices() -> Arc<Shared<RelayConfig>> {
-    let mut config = RelayConfig::built_in();
-    let mut short = config.model(MODEL).expect("it is in the list").clone();
-    short.price = Price { input: 2.0, cache_write: 2.5, cache_read: 0.1, output: 10.0 };
-    config.models.insert(SHORT_MODEL.into(), short);
-    Arc::new(Shared::new(config))
+    Arc::new(Shared::new(RelayConfig::built_in()))
 }
 
 fn model(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Costs>) -> Arc<SayModel> {
@@ -1360,15 +1356,17 @@ async fn nothing_is_asked_without_money_or_when_it_is_switched_off() {
         assert_eq!((answer.source(), answer.why_not()), (Some(Source::Ready), Some(WhyNot::Model(why))), "{cents} cents, {asks}");
         assert_eq!((claude.times(), call.money.used(), call.purse.lines().len(), call.counts().sent), (0, 0, 0, 0));
     }
-    // The short replies while their model has no price in any list: they stay away, and nobody pays without knowing.
-    let claude = Claude::says(KEEP).await;
+    // The server's list may leave out the model of the short replies. Its price stands in the relay's own list, so they come all the same.
+    let claude = Claude::says("I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟").await;
     let mut call = Call::new(&claude);
-    let config = Arc::new(Shared::new(RelayConfig::built_in()));
-    call.sayings = Sayings::new(SayModel::new(&claude.base, key(), config, call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
+    let mut of_the_server = RelayConfig::built_in();
+    of_the_server.models.remove(SHORT_MODEL).expect("it is in the list");
+    call.sayings = Sayings::new(SayModel::new(&claude.base, key(), Arc::new(Shared::new(of_the_server)), call.purse.clone()), door(&call.money, &all_on(1_500)), "c_1", Instant::now());
     call.line("them-1", "How are you?");
     call.ask(Reason::EveryLine);
-    let answer = at_once(call.sayings.next()).await.expect("at once");
-    assert_eq!((answer.json(), answer.why_not(), claude.times()), (None, Some(WhyNot::Model(NoAnswer::Off)), 0));
+    let answer = call.next().await;
+    assert_eq!((answer.source(), answer.why_not(), claude.times()), (Some(Source::Model), None, 1));
+    assert!(call.money.used() > 0, "and it is paid");
 }
 
 /// Two at the same moment can never spend more than there is, and what the first one did not cost is there for the next.

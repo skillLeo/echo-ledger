@@ -12,7 +12,7 @@ use std::time::Duration;
 use assist_relay::checks::look::{CostLine, Costs, MODEL};
 use assist_relay::checks::run::Kit;
 use assist_relay::checks::say;
-use assist_relay::config::{Price, RelayConfig, Secret, Shared};
+use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::InternalApi;
@@ -190,10 +190,6 @@ impl World {
         let mut config = RelayConfig::built_in();
         config.calls.enabled = true;
         config.calls.keys = vec![signer().public()];
-        // The model for the short replies is not in the price list yet.
-        let mut short = config.model(say::MODEL).expect("it is in the list").clone();
-        short.price = Price { input: 2.0, cache_write: 2.5, cache_read: 0.1, output: 10.0 };
-        config.models.insert(say::SHORT_MODEL.into(), short);
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
         let kit = Arc::new(Kit::at(&model_at, config.clone(), bills.clone()));
