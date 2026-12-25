@@ -76,6 +76,7 @@ it('downloads the period as CSV', function () {
     costRow(Fx::user(), 5, 0.2);
     $this->actingAs(Fx::superAdmin(), 'web');
     Filament::setCurrentPanel('admin');
+    WebProof::remember(); // the file has people's addresses in it (StaffDownloadsTest)
     Livewire::test(ServerUsage::class)->callAction('exportCsv')->assertFileDownloaded();
 });
 

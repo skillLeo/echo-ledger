@@ -173,6 +173,21 @@ class RetranscribeScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `a start over the day's three says when it goes on, with no Try again`() {
+        serve()
+        server.on("POST", improvePath, FakeServer.json(409, """{"message":"x","code":"improved_often"}"""))
+        show { SessionScreen(vm, item(), onBack = {}) }
+        awaitText("Newest text")
+
+        compose.onNodeWithText("Re-transcribe as…").performClick()
+        compose.onNodeWithText("Re-transcribe").performClick()
+
+        awaitText("You can improve a recording 3 times a day. Try again tomorrow.")
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+        compose.onNodeWithText("Newest text").assertExists()
+    }
+
+    @Test
     fun `switches between the newest and the previous version`() {
         serve()
         show { SessionScreen(vm, item(alternateStatus = "completed"), onBack = {}) }

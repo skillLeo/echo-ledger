@@ -195,9 +195,11 @@ asks for API keys, staff and roles, plans, promo codes and storage add-ons, the 
 usage, upgrade requests, a customer's plan, limits, account and devices, sign-up, notices, app versions, interface
 flags, storage alerts, the Accuracy Lab's **Apply winners** and **Settings**. Two kinds of change in Settings need no
 code: the wording (the From name, the bookmark tags, how unsure words are marked) and a feature turned off under
-**Turn off now**. A recording's page in the app asks the super admin too before a change for every recording on the
-server: **Make default for** a language in Engine results, and a word added to the vocabulary from a recording in no
-project.
+**Turn off now**. Since 2.2 it also asks before **Download CSV** in Customers and in Server usage, because those files
+hold people's names and email addresses; the **Activity log** then says who downloaded which file. (It notes an exported
+settings file too, without asking.) A recording's page in the app asks the super admin too before a change for every
+recording on the server: **Make default for** a language in Engine results, and a word added to the vocabulary from a
+recording in no project.
 
 ### The admin panel's frame (since v1.6)
 

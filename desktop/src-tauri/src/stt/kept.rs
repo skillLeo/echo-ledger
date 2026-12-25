@@ -9,12 +9,13 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use super::handover::BYTES_PER_MS;
+use super::handover::{BYTES_PER_MS, Timeline};
 use super::stream::voiced;
+use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
 
 /// The most kept of one side: the stream's tries after a drop take this long together (`one_stream::BACKOFF`), and an
@@ -43,6 +44,8 @@ struct Side {
     voiced: usize,
     /// The run that hears it.
     to: Option<UnboundedSender<Vec<u8>>>,
+    /// What the words of that run are timed by.
+    clock: Option<Arc<Timeline>>,
 }
 
 impl Side {
@@ -116,6 +119,21 @@ impl Kept {
         input
     }
 
+    /// `input` ([`Self::feed`]) as the capture takes it. A side that has been quiet, or a recorder that is behind, begins
+    /// later than it was asked for: the recorder says where, before the first sound.
+    pub fn sink(self: &Arc<Self>, channel: Channel, input: UnboundedSender<Vec<u8>>) -> LiveSink {
+        let kept = self.clone();
+        LiveSink { to: input, begins: Some(Arc::new(move |ms| kept.begins_at(channel, ms))) }
+    }
+
+    fn begins_at(&self, channel: Channel, ms: u64) {
+        let side = &mut self.sides()[channel.index()];
+        side.from_ms = ms;
+        if let Some(clock) = &side.clock {
+            clock.begins_at(ms);
+        }
+    }
+
     fn sides(&self) -> MutexGuard<'_, [Side; 2]> {
         self.sides.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -148,9 +166,20 @@ impl Kept {
         side.from_ms
     }
 
+    /// The words of the run that has `channel` since [`Self::hand`] are timed by `clock`.
+    pub fn timed_by(&self, channel: Channel, clock: Arc<Timeline>) {
+        let side = &mut self.sides()[channel.index()];
+        let (now, kept) = (Instant::now(), Duration::from_millis(side.bytes as u64 / BYTES_PER_MS));
+        clock.set(side.from_ms, now.checked_sub(kept).unwrap_or(now));
+        side.clock = Some(clock);
+    }
+
     /// The runs end: their sound ends here, and what comes waits for the next.
     pub fn park(&self) {
-        self.sides().iter_mut().for_each(|side| side.to = None);
+        for side in self.sides().iter_mut() {
+            side.to = None;
+            side.clock = None;
+        }
     }
 
     /// The line that ended at `ms` is finished: the new stream never hears it again.

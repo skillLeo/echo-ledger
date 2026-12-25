@@ -198,6 +198,7 @@
     <string name="v2_rec_improve_busy">Another change to this recording is still being made. Try again in a moment.</string>
     <string name="v2_rec_improve_cannot">This recording can\'t be improved yet.</string>
     <string name="v2_rec_improve_rate">Too many tries. Wait a minute, then try again.</string>
+    <string name="v2_rec_improve_often">You can improve a recording 3 times a day. Try again tomorrow.</string>
     <string name="v2_rec_improve_cancel_failed">Couldn\'t stop it.</string>
     <string name="v2_rec_improve_stopped">Stopped. Your transcript is unchanged.</string>
     <string name="v2_rec_improve_later">Try again in a moment.</string>

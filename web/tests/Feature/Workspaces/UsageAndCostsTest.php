@@ -305,6 +305,7 @@ describe('the CSV', function () {
         ledger($t['admin'], ['billed_ms' => 70 * 60000], $t['ws']->id);
 
         $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember(); // the file has people's addresses in it (StaffDownloadsTest)
         Livewire::test(ServerUsage::class)->callAction('exportCsv')->assertFileDownloaded();
 
         $this->actingAs($t['member'], 'web');

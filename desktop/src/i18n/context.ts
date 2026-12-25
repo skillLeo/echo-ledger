@@ -19,6 +19,14 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   // The word Upgrade inside a Plan & usage meter's line ("… of your minutes. Upgrade."): in Urdu the noun alone (اپ
   // گریڈ), the sentence says کریں after it; the button Upgrade is the verb (اپ گریڈ کریں).
   "plan_context.upgrade": "Upgrade",
+  // The upgrade sheet. Its title is the noun (اپ گریڈ; ur.json's "Upgrade" is the button's verb), as the web's
+  // upgrade_context. "Requested" is a step that was done in the request's progress (درخواست کی) and a day's name in its
+  // details (درخواست کی تاریخ); the last step of a declined request is about the request (منظور نہیں ہوئی), where
+  // ur.json's "Not approved" is a tag.
+  "upgrade_context.page_title": "Upgrade",
+  "upgrade_context.step_requested": "Requested",
+  "upgrade_context.requested_on": "Requested",
+  "upgrade_context.step_not_approved": "Not approved",
   // Quiet hours' two times, a row each under Quiet hours (ur.json's "From" is a sender's, ماخذ).
   "settings_context.quiet_from": "From",
   "settings_context.quiet_to": "To",
