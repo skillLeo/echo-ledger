@@ -3368,7 +3368,8 @@ export const api = {
     invoke<{ replaced: number; transcript: TranscriptDetail }>("transcript_replace", { id, find, replace, matchCase, wholeWord }),
   restoreTranscript: (id: string) => invoke<TranscriptDetail>("transcript_restore", { id }),
   transcriptRevisions: (id: string) => invoke<{ data: TranscriptRevision[] }>("transcript_revisions", { id }),
-  renameSpeakers: (sessionId: string, names: Record<string, string | null>, rememberForClient: boolean) =>
+  /** `names`: only the speakers to change; "" takes a name away, a speaker left out keeps the name. Never empty. */
+  renameSpeakers: (sessionId: string, names: Record<string, string>, rememberForClient: boolean) =>
     invoke<{ speaker_names: Record<string, string> }>("speakers_rename", { sessionId, names, rememberForClient }),
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>

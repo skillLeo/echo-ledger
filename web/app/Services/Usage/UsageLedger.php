@@ -160,6 +160,45 @@ final class UsageLedger
         );
     }
 
+    /** The usage row of a recording's caption time the server counted itself (CaptionTime); no device can send this id. */
+    public static function captionReportId(string $sessionId): string
+    {
+        return 'captions/'.$sessionId;
+    }
+
+    /**
+     * Live captions the app did not report (CaptionTime): [$missingMs], both channels' time added up, in the recording's
+     * one row, [$row] when it is there already. Nothing missing removes it. It counts in the month of [$at], when the server
+     * gave a grant for it; changed in place, its price and its month stay what they were.
+     */
+    public function recordCaptionTime(CaptureSession $session, SttProviderKey $provider, int $missingMs, int $channels, Carbon $at, ?UsageLedgerEntry $row): void
+    {
+        if ($missingMs <= 0) {
+            $row?->delete();
+
+            return;
+        }
+        $channels = max(1, $channels);
+        $priced = $this->pricing($provider, SttUseCase::LiveCaptions, intdiv($missingMs, $channels), $channels);
+        if ($row !== null) {
+            $row->forceFill([...$priced, 'unit_price_usd' => $row->unit_price_usd,
+                'cost_usd' => round($priced['billed_ms'] / self::MS_PER_HOUR * (float) $row->unit_price_usd, 6)])->save();
+
+            return;
+        }
+        UsageLedgerEntry::query()->create([
+            'user_id' => $session->user_id,
+            'report_id' => self::captionReportId($session->id),
+            'workspace_id' => $session->workspace_id,
+            'device_id' => $session->device_id,
+            'capture_session_id' => $session->id,
+            'source' => UsageLedgerEntry::SOURCE_SERVER,
+            ...$priced,
+            'model' => CaptionTime::MODEL,
+            'occurred_at' => $at,
+        ]);
+    }
+
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
      * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's

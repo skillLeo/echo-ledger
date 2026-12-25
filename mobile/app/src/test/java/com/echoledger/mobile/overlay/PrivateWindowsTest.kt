@@ -1,6 +1,7 @@
 package com.echoledger.mobile.overlay
 
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -10,11 +11,14 @@ import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.composeRootOf
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.translate.BoxBackground
 import com.echoledger.mobile.translate.BoxPlacement
 import com.echoledger.mobile.translate.BoxState
+import com.echoledger.mobile.ui.DroppedTapNotice
+import com.echoledger.mobile.ui.fingerDown
 import com.echoledger.mobile.ui.obscuredTapProblems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -29,6 +33,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /**
@@ -218,6 +223,72 @@ class PrivateWindowsTest : AppTest() {
         idle()
         val dot = checkNotNull(windowRoots()[FloatingWindow.LIVE_TRANSLATE_DOT]) { "the grey dot is on screen" }
         assertEquals(FloatingWindow.LIVE_TRANSLATE_DOT.title, emptyList<String>(), obscuredTapProblems(dot))
+    }
+
+    /** A tap that came through a screen filter lands on [root], a floating window: it says why nothing happened, once. */
+    private fun assertSaysWhy(window: FloatingWindow, root: View) {
+        DroppedTapNotice.reset()
+        val before = ShadowToast.shownToastCount()
+        root.dispatchTouchEvent(fingerDown(MotionEvent.FLAG_WINDOW_IS_OBSCURED))
+        assertEquals("${window.title} says one thing", before + 1, ShadowToast.shownToastCount())
+        assertEquals(window.title, app.getString(com.echoledger.mobile.R.string.v2_tap_covered_window), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `every floating window says why a tap through a screen filter did nothing, the grey dot too`() {
+        everyWindow()
+        val roots = windowRoots()
+        assertEquals("every kind of floating window is on screen", usual.toSet(), roots.keys)
+        roots.forEach { (window, root) -> assertSaysWhy(window, root) }
+        ShareGuard.setHidden(true)
+        idle()
+        assertSaysWhy(
+            FloatingWindow.LIVE_TRANSLATE_DOT,
+            checkNotNull(windowRoots()[FloatingWindow.LIVE_TRANSLATE_DOT]) { "the grey dot is on screen" }
+        )
+    }
+
+    @Test
+    fun `a floating window's line leaves the app's name out, in English and Urdu`() {
+        for (language in listOf("en", "ur")) {
+            val config = android.content.res.Configuration(app.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(language))
+            val words = app.createConfigurationContext(config).getString(com.echoledger.mobile.R.string.v2_tap_covered_window)
+            assertFalse("$language: $words", words.contains("EchoLedger", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `while a screen share is reported a dropped tap says nothing, and says why again after it`() {
+        captions()
+        val root = onScreenView(FloatingWindow.CAPTIONS)
+        DroppedTapNotice.reset()
+        ShareGuard.setShared(true)
+        val before = ShadowToast.shownToastCount()
+        root.dispatchTouchEvent(fingerDown(MotionEvent.FLAG_WINDOW_IS_OBSCURED))
+        assertEquals("the app's icon would show in the share", before, ShadowToast.shownToastCount())
+        ShareGuard.setShared(false)
+        assertSaysWhy(FloatingWindow.CAPTIONS, root)
+    }
+
+    @Test
+    fun `a plain tap on a floating window says nothing about screen filters`() {
+        DroppedTapNotice.reset()
+        captions()
+        val before = ShadowToast.shownToastCount()
+        val root = onScreenView(FloatingWindow.CAPTIONS)
+        root.dispatchTouchEvent(fingerDown(0))
+        root.dispatchTouchEvent(fingerDown(MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))
+        assertEquals(before, ShadowToast.shownToastCount())
+    }
+
+    @Test
+    fun `a tap outside Live Translate's toolbar closes it`() {
+        liveTranslate(toolbar = true)
+        val toolbar = onScreenView(FloatingWindow.LIVE_TRANSLATE_TOOLBAR)
+        toolbar.dispatchTouchEvent(MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0))
+        assertFalse("closed", FloatingWindow.LIVE_TRANSLATE_TOOLBAR.title in onScreen())
+        assertTrue("the box stays", FloatingWindow.LIVE_TRANSLATE.title in onScreen())
     }
 
     @Test
@@ -528,7 +599,7 @@ class PrivateWindowsTest : AppTest() {
     /** The semantics node labelled [label] in a Compose window (the toolbar's switch). */
     private fun toolbarNode(window: android.view.ViewGroup, label: String): androidx.compose.ui.semantics.SemanticsNode {
         idle()
-        val root = window.getChildAt(0) as androidx.compose.ui.node.RootForTest
+        val root = composeRootOf(window)
         fun walk(node: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.SemanticsNode? {
             val described = SemanticsProperties.ContentDescription in node.config &&
                 label in node.config[SemanticsProperties.ContentDescription]
@@ -629,8 +700,7 @@ class PrivateWindowsTest : AppTest() {
     /** The texts the captions window shows now. */
     private fun captionTexts(): List<String> {
         idle()
-        val compose = onScreenView(FloatingWindow.CAPTIONS) as android.view.ViewGroup
-        val root = compose.getChildAt(0) as androidx.compose.ui.node.RootForTest
+        val root = composeRootOf(onScreenView(FloatingWindow.CAPTIONS))
         val texts = mutableListOf<String>()
         fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
             val key = androidx.compose.ui.semantics.SemanticsProperties.Text

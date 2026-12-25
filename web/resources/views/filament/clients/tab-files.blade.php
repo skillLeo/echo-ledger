@@ -53,7 +53,7 @@
                             </span>
                             <span class="el-row-main">
                                 <span class="el-row-top">
-                                    <span class="el-row-title">{{ $file->name }}</span>
+                                    <span class="el-row-title" dir="auto">{{ $file->name }}</span>
                                     <time class="el-row-time">{{ \App\Filament\Support\ConsoleDates::day($file->created_at->copy()->setTimezone($zone)) }}</time>
                                 </span>
                                 <span class="el-row-sub">

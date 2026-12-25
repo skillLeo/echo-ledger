@@ -9,7 +9,7 @@
         @if ($stage === 'needs_receipt' && filled($proofRequest))
             <div class="el-set-box" style="padding:12px 16px;margin-bottom:12px;background:var(--warning-soft)" role="status">
                 <p class="el-set-title">{{ __('We need another receipt') }}</p>
-                <p class="el-set-sub el-pre" style="font-size:14px;line-height:20px;color:var(--text)">{{ $proofRequest }}</p>
+                <p class="el-set-sub el-pre" style="font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px;color:var(--text)">{{ $proofRequest }}</p>
             </div>
         @endif
         <p class="el-prose" style="padding:0;margin:0 0 16px">{{ __('A screenshot or PDF of your receipt. It should show the amount, date and time, and the transaction ID. You can cover your balance.') }}</p>
