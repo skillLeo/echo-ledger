@@ -1,0 +1,588 @@
+//! A yes from real sound. The app sends its messages as in a call, the relay's own ear answers for each line or does not, and
+//! some apps lie. What the ears make of a line is the real code (`facts::with_ear2`); the topics are found by simple words.
+//! Invented people and sentences only.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+
+use madad_checks::Said;
+use madad_record::facts::{Ear2Words, HeardLine, finished, with_ear2};
+use madad_record::output::SecondEar;
+use madad_record::record::State;
+
+use super::*;
+
+const OFFER: &str = "The website is 5,000 riyals.";
+const YES: &str = "Yes, that works.";
+const NO: &str = "No wait, that is too much.";
+/// id, and its names in English, Arabic and Urdu.
+const TOPICS: [(&str, [&str; 3]); 2] = [
+    ("t-website", ["Website", "الموقع", "ویب سائٹ"]),
+    ("t-app", ["Mobile app", "التطبيق", "موبائل ایپ"]),
+];
+
+fn names_of(id: &str) -> Value {
+    let (_, [en, ar, ur]) = TOPICS.into_iter().find(|topic| topic.0 == id).unwrap();
+    json!({"id": id, "names": {"en": en, "ar": ar, "ur": ur}})
+}
+
+/// What the ear of the relay does with a line.
+#[derive(Clone, Copy)]
+enum Ear<'a> {
+    /// It hears the same words.
+    Same,
+    Other(&'a str),
+    /// It has no answer, or nobody asked it.
+    Silent,
+}
+
+struct Talk {
+    agreed: CallAgreed,
+    names: NameList,
+    lang: String,
+    ms: u64,
+    count: u32,
+    commands: u32,
+    /// The deal and the cards as the app has them.
+    deal: Value,
+    cards: Vec<Value>,
+}
+
+impl Talk {
+    /// A call with the file of a client open, and an ear that hears.
+    fn new(lang: &str) -> Self {
+        let mut agreed = CallAgreed::new("c-1".into(), None);
+        agreed.allow(true);
+        agreed.hears(true);
+        agreed.file(Some(("p_james", 1)));
+        let mut talk = Talk {
+            agreed,
+            names: NameList::new(&[]),
+            lang: lang.into(),
+            ms: 0,
+            count: 0,
+            commands: 0,
+            deal: Value::Null,
+            cards: Vec::new(),
+        };
+        let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2027-01-05T10:00:00+03:00",
+            "level": "needed", "file_id": "p_james",
+            "sides": {"me": {"lang": "ar", "name": "Omar"}, "them": {"lang": lang, "name": "James"}}});
+        talk.send("call.state", &state);
+        talk
+    }
+
+    fn send(&mut self, kind: &str, data: &Value) {
+        let message = json!({"type": kind, "call": "c_1", "at_ms": self.ms, "data": data});
+        self.agreed.message(message.to_string().as_bytes(), self.ms);
+        self.listen();
+    }
+
+    fn command(&mut self, command: &str) {
+        self.commands += 1;
+        let id = format!("k-{}", self.commands);
+        let data = json!({"command": command, "command_id": id, "call": "c_1", "data": {}});
+        let message =
+            json!({"type": "job", "do": "command", "call": "c_1", "at_ms": self.ms, "data": data});
+        self.agreed.message(message.to_string().as_bytes(), self.ms);
+        self.listen();
+    }
+
+    fn listen(&mut self) {
+        while let Some((of, data)) = self.agreed.to_say() {
+            match of {
+                "agreed" => self.deal = data["item"].clone(),
+                "card" => self.cards.push(data["item"].clone()),
+                _ => {
+                    let id = data["id"].clone();
+                    self.cards.retain(|card| card["id"] != id);
+                }
+            }
+        }
+    }
+
+    fn state(&self) -> &str {
+        self.deal["state"].as_str().unwrap_or("none")
+    }
+
+    /// Somebody says this for two seconds, and the ears settle it. Gives the line as the app has it then.
+    fn says(&mut self, side: Side, text: &str, ear: Ear<'_>) -> Value {
+        self.says_shown(side, text, ear, None)
+    }
+
+    /// `shown`: the words that a changed app puts on the screen instead.
+    fn says_shown(&mut self, side: Side, text: &str, ear: Ear<'_>, shown: Option<&str>) -> Value {
+        self.count += 1;
+        let (start_ms, end_ms) = (self.ms + 600, self.ms + 2_600);
+        self.ms = end_ms;
+        let id = format!(
+            "{}-{}",
+            if side == Side::Me { "me" } else { "them" },
+            self.count
+        );
+        let lang = self.lang.clone();
+        let line = HeardLine {
+            text,
+            lang: &lang,
+            start_ms,
+            end_ms,
+            words: &[],
+        };
+        let (own, mut facts) = finished(&line, &self.names);
+        with_ids(&id, &mut facts);
+        let mut line = json!({"id": id, "side": side, "n": self.count, "rev": 1, "state": "held", "start_ms": start_ms, "end_ms": end_ms,
+            "lang": lang, "ears": 1, "heard": {"text": text}, "shown": own, "facts": facts});
+        self.send("line.final", &json!({"line": line}));
+
+        let wrote = match ear {
+            Ear::Same => Some(text),
+            Ear::Other(words) => Some(words),
+            Ear::Silent => None,
+        };
+        if let Some(wrote) = wrote {
+            let job = SecondEar {
+                line_id: id.clone(),
+                side,
+                start_ms,
+                end_ms,
+                lang: Some(lang.clone()),
+                heard: text.into(),
+                words: Vec::new(),
+                facts,
+            };
+            let ear2 = Ear2Words {
+                text: wrote.into(),
+                lang: None,
+                words: Vec::new(),
+                ms: 700,
+            };
+            let mut settled = with_ear2(&job, &ear2, &self.names);
+            let heard = lines::Line {
+                id: id.clone(),
+                side: if side == Side::Me {
+                    madad_sound::Side::Me
+                } else {
+                    madad_sound::Side::Them
+                },
+                rev: 1,
+                start_ms,
+                end_ms,
+                lang: Some(lang),
+                heard: text.into(),
+            };
+            self.agreed
+                .heard(&heard, &json!(settled), wrote, &self.names);
+            with_ids(&id, &mut settled.facts);
+            let is_clear = settled.facts.iter().all(|fact| fact.state == State::Clear);
+            line["state"] = json!(if is_clear { "clear" } else { "checking" });
+            (line["ears"], line["ear2"]) = (json!(settled.ears), json!(settled.ear2));
+            (line["shown"], line["facts"]) = (json!(settled.shown), json!(settled.facts));
+        } else {
+            // Nobody heard it again. This app says all the same that two ears did.
+            line["state"] = json!("clear");
+            (line["ears"], line["ear2"]) = (json!(2), json!({"ms": 500, "agrees": true}));
+            for fact in line["facts"].as_array_mut().unwrap() {
+                (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
+            }
+        }
+        if let Some(shown) = shown {
+            let told = HeardLine {
+                text: shown,
+                lang: &self.lang,
+                start_ms,
+                end_ms,
+                words: &[],
+            };
+            let (_, mut facts) = finished(&told, &self.names);
+            with_ids(&id, &mut facts);
+            for fact in &mut facts {
+                (fact.state, fact.ears) = (State::Clear, Some(2));
+            }
+            line["state"] = json!("clear");
+            (line["shown"]["text"], line["facts"]) = (json!(shown), json!(facts));
+        }
+        line["rev"] = json!(2);
+        self.send("line.settled", &json!({"line": line}));
+        self.look(&line);
+        line
+    }
+
+    /// The checks: every clear amount is for the topic that its line names.
+    fn look(&mut self, line: &Value) {
+        let text = line["shown"]["text"].as_str().unwrap().to_lowercase();
+        let named = TOPICS
+            .iter()
+            .find(|(_, names)| names.iter().any(|name| text.contains(&name.to_lowercase())));
+        let topic = names_of(named.map_or("t-website", |(id, _)| id));
+        let facts = line["facts"].as_array().unwrap();
+        let amounts = facts.iter().filter(|fact| {
+            fact["state"] == "clear" && matches!(fact["kind"].as_str(), Some("amount" | "number"))
+        });
+        let said = amounts.map(|fact| {
+            let said = json!({"line_id": line["id"], "fact_id": fact["id"], "side": line["side"], "topic": topic,
+                "value": {"kind": "amount", "value": fact["value"], "unit": "SAR"}});
+            Found::Said(serde_json::from_value::<Said>(said).unwrap())
+        });
+        self.agreed.news(said.collect());
+        self.listen();
+    }
+
+    /// They say a price, our user presses "Read back" and reads it aloud.
+    fn read_out(&mut self, offer: &str) {
+        self.says(Side::Them, offer, Ear::Same);
+        self.command("agreed.read_back");
+        self.says(Side::Me, offer, Ear::Same);
+        assert_eq!(
+            self.state(),
+            "waiting_them",
+            "the reading was not taken: {offer}"
+        );
+    }
+
+    fn has_green_card(&self) -> bool {
+        self.cards.iter().any(|card| card["check"] == 9)
+    }
+}
+
+/// The app gives each fact its id.
+fn with_ids(line_id: &str, facts: &mut [Fact]) {
+    for n in 0..facts.len() {
+        if facts[n].id.is_empty() {
+            let id = (1..)
+                .map(|k| format!("{line_id}/f{k}"))
+                .find(|id| facts.iter().all(|fact| fact.id != *id));
+            facts[n].id = id.unwrap();
+        }
+    }
+}
+
+// ---- a yes
+
+#[test]
+fn a_yes_that_two_ears_heard_after_the_reading_is_agreed() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(talk.state(), "agreed");
+    assert!(talk.has_green_card());
+    let deal = &talk.deal["items"][0]["deal"];
+    assert_eq!(deal["value"]["value"], 5_000);
+    let whose: Vec<&Value> = deal["proof"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|proof| &proof["said_by"])
+        .collect();
+    assert_eq!(whose, ["them", "me", "them"]);
+    assert_eq!(deal["proof"][2]["quote"], YES);
+    assert!(talk.deal["agreed_at"].as_str().unwrap().ends_with("+03:00"));
+}
+
+/// The rows of madad-agreed, each with the words that both ears heard. `MISSED` there says how many real yeses are not taken.
+#[test]
+fn all_answers_of_the_list() {
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../madad-agreed/data/answers.json")).unwrap();
+    let missed = [("en", 1), ("ar", 4), ("ur", 4), ("ur-Latn", 3)];
+    for (lang, allowed) in missed {
+        let (mut wrong, mut lost, mut count) = (Vec::new(), Vec::new(), 0);
+        for row in rows.iter().filter(|row| row["lang"] == lang) {
+            let answer = row["answer"].as_str().unwrap();
+            let mut talk = Talk::new(lang);
+            talk.read_out(row["offer"].as_str().unwrap());
+            talk.says(Side::Them, answer, Ear::Same);
+            count += 1;
+            match (talk.state() == "agreed", row["yes"] == true) {
+                (true, false) => wrong.push(answer.to_owned()),
+                (false, true) => lost.push(answer.to_owned()),
+                _ => {}
+            }
+        }
+        assert!(count >= 30, "{lang}: {count}");
+        assert!(wrong.is_empty(), "{lang}, taken for a yes: {wrong:#?}");
+        assert!(lost.len() <= allowed, "{lang}, not taken: {lost:#?}");
+    }
+}
+
+#[test]
+fn a_yes_before_the_reading_or_from_our_user_is_none() {
+    let mut talk = Talk::new("en");
+    talk.says(Side::Them, OFFER, Ear::Same);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.command("agreed.read_back");
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_ne!(talk.state(), "agreed");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    assert_eq!(talk.state(), "waiting_them");
+    talk.says(Side::Me, YES, Ear::Same);
+    assert_ne!(talk.state(), "agreed");
+}
+
+// ---- an app that lies (D-16)
+
+#[test]
+fn a_yes_that_only_the_app_heard_is_none() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Silent);
+    assert_eq!(talk.state(), "waiting_them");
+}
+
+#[test]
+fn neither_ear_makes_a_yes_alone() {
+    for (ear1, ear2) in [
+        (YES, NO),
+        (NO, YES),
+        ("Hmm.", YES),
+        ("Okay, what about the app?", YES),
+    ] {
+        let mut talk = Talk::new("en");
+        talk.read_out(OFFER);
+        talk.says(Side::Them, ear1, Ear::Other(ear2));
+        assert_ne!(talk.state(), "agreed", "{ear1} / {ear2}");
+    }
+}
+
+#[test]
+fn other_words_on_the_screen_are_no_yes() {
+    for heard in [NO, "Yes, that is too much.", "Hmm, let me think."] {
+        let mut talk = Talk::new("en");
+        talk.read_out(OFFER);
+        talk.says_shown(Side::Them, heard, Ear::Same, Some(YES));
+        assert_ne!(talk.state(), "agreed", "{heard}");
+    }
+}
+
+#[test]
+fn the_app_cannot_say_what_is_agreed() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    let mut deal = talk.deal.clone();
+    (deal["state"], deal["agreed_at"]) = (json!("agreed"), json!("2027-01-05T10:00:20+03:00"));
+    talk.send("agreed.changed", &deal);
+    assert_eq!(talk.state(), "waiting_them");
+    assert!(!talk.has_green_card());
+}
+
+#[test]
+fn a_corrected_line_or_fact_is_no_yes() {
+    for kind in [
+        "line.corrected",
+        "fact.clear",
+        "fact.changed",
+        "line.settled",
+    ] {
+        let mut talk = Talk::new("en");
+        talk.read_out(OFFER);
+        let mut line = talk.says(Side::Them, "Yes, four thousand.", Ear::Same);
+        assert_ne!(talk.state(), "agreed");
+        line["rev"] = json!(9);
+        line["shown"] = json!({"text": YES, "from": "ear1", "corrected": true});
+        line["facts"] = json!([{"id": line["facts"][0]["id"], "kind": "yesno", "value": "yes", "state": "clear", "ears": 2, "in_shown": [0, 3]}]);
+        talk.send(kind, &json!({"line": line}));
+        assert_ne!(talk.state(), "agreed", "{kind}");
+    }
+}
+
+#[test]
+fn another_price_in_the_line_of_the_offer_is_not_what_they_said() {
+    let mut talk = Talk::new("en");
+    talk.says_shown(
+        Side::Them,
+        "The website is 9,000 riyals.",
+        Ear::Same,
+        Some(OFFER),
+    );
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    talk.says(Side::Them, YES, Ear::Same);
+    let theirs = talk.deal["items"][0]["deal"]["proof"][0]["said_by"].clone();
+    assert_ne!(theirs, "them", "nobody of them said 5,000");
+}
+
+// ---- a yes that is taken back
+
+#[test]
+fn what_they_say_right_after_takes_it_back() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.says(Side::Them, NO, Ear::Same);
+    assert_ne!(talk.state(), "agreed");
+    assert!(!talk.has_green_card());
+}
+
+#[test]
+fn it_is_taken_back_also_when_the_screen_says_otherwise() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.says_shown(Side::Them, NO, Ear::Same, Some("Great, thanks."));
+    assert_ne!(talk.state(), "agreed");
+}
+
+#[test]
+fn it_is_taken_back_when_only_the_second_ear_heard_that() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.says(Side::Them, "That is much.", Ear::Other("That is too much."));
+    assert_ne!(talk.state(), "agreed");
+}
+
+#[test]
+fn thanks_right_after_leaves_it() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.says(Side::Them, "Great, thanks.", Ear::Same);
+    assert_eq!(talk.state(), "agreed");
+}
+
+#[test]
+fn a_line_of_the_deal_that_changes_takes_the_deal_with_it() {
+    let mut talk = Talk::new("en");
+    let offer = talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Same);
+    talk.says(Side::Them, YES, Ear::Same);
+    assert_eq!(talk.state(), "agreed");
+    talk.send(
+        "line.gone",
+        &json!({"line_id": offer["id"], "reason": "echo"}),
+    );
+    assert_ne!(talk.state(), "agreed");
+}
+
+// ---- without a second ear
+
+fn agreed_by_hand() -> (Talk, Value) {
+    let mut talk = Talk::new("en");
+    talk.agreed.hears(false);
+    talk.listen();
+    let offer = talk.says(Side::Them, OFFER, Ear::Silent);
+    talk.command("agreed.read_back");
+    talk.says(Side::Me, OFFER, Ear::Silent);
+    talk.says(Side::Them, YES, Ear::Silent);
+    assert_eq!(talk.state(), "waiting_them", "nobody can hear their yes");
+    talk.command("agreed.they_said_yes");
+    assert_eq!(talk.state(), "agreed");
+    (talk, offer)
+}
+
+#[test]
+fn without_an_ear_only_our_user_can_say_that_they_said_yes() {
+    let (talk, _) = agreed_by_hand();
+    let theirs = &talk.deal["items"][0]["deal"]["proof"][2];
+    assert_eq!(
+        (&theirs["kind"], &theirs["said_by"]),
+        (&json!("user"), &json!("them"))
+    );
+    assert!(
+        theirs.get("quote").is_none(),
+        "nobody shows it as their words"
+    );
+}
+
+#[test]
+fn with_an_ear_our_user_cannot_say_it_for_them() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.command("agreed.they_said_yes");
+    assert_eq!(talk.state(), "waiting_them");
+}
+
+#[test]
+fn a_deal_by_hand_stays_when_the_ear_is_back_and_goes_when_its_line_changes() {
+    let (mut talk, mut offer) = agreed_by_hand();
+    talk.agreed.hears(true);
+    talk.listen();
+    assert_eq!(talk.state(), "agreed");
+    offer["rev"] = json!(7);
+    talk.send("line.settled", &json!({"line": offer}));
+    assert_eq!(talk.state(), "agreed", "the same words again");
+
+    // Now with another price, and then as it was.
+    let as_it_was = offer.clone();
+    offer["rev"] = json!(8);
+    offer["shown"]["text"] = json!("The website is 9,000 riyals.");
+    offer["facts"][0]["value"] = json!(9_000);
+    talk.send("line.corrected", &json!({"line": offer}));
+    assert_ne!(talk.state(), "agreed");
+    offer = as_it_was;
+    offer["rev"] = json!(9);
+    talk.send("line.settled", &json!({"line": offer}));
+    assert_ne!(talk.state(), "agreed", "no ear ever heard this line");
+}
+
+// ---- what the call says
+
+#[test]
+fn without_the_right_there_is_none_and_the_one_on_the_screen_goes() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.agreed.allow(false);
+    talk.listen();
+    assert_eq!((talk.state(), talk.cards.len()), ("none", 0));
+    talk.says(Side::Them, OFFER, Ear::Same);
+    talk.command("agreed.read_back");
+    assert_eq!(talk.state(), "none");
+}
+
+#[test]
+fn another_file_takes_it_away() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    talk.agreed.file(None);
+    talk.agreed.file(Some(("p_sara", 2)));
+    talk.listen();
+    assert_ne!(talk.state(), "agreed");
+    assert_eq!(
+        (
+            talk.deal["items"].as_array().unwrap().len(),
+            talk.cards.len()
+        ),
+        (0, 0)
+    );
+}
+
+#[test]
+fn a_new_connection_gets_the_deal_and_the_card_again() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    talk.says(Side::Them, YES, Ear::Same);
+    let (deal, cards) = (mem::take(&mut talk.deal), mem::take(&mut talk.cards));
+    talk.agreed.say_again();
+    talk.listen();
+    assert_eq!((&talk.deal, &talk.cards), (&deal, &cards));
+}
+
+#[test]
+fn a_very_long_call_ends_the_agreement_and_not_the_call() {
+    let mut talk = Talk::new("en");
+    for n in 0..=MOST_LINES {
+        let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n, "end_ms": n + 1, "lang": "en", "ears": 1,
+            "shown": {"text": "Hello.", "from": "ear1"}, "facts": []});
+        talk.send("line.settled", &json!({"line": line}));
+    }
+    assert!(talk.agreed.rows.is_empty());
+    talk.command("agreed.read_back");
+    assert_eq!(talk.state(), "none");
+}
+
+#[test]
+fn nothing_but_numbers_is_printed() {
+    let mut talk = Talk::new("en");
+    talk.read_out(OFFER);
+    let printed = format!("{:?}", talk.agreed);
+    assert!(
+        !printed.contains("riyal") && !printed.contains("5,000") && !printed.contains("p_james"),
+        "{printed}"
+    );
+}
