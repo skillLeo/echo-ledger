@@ -34,6 +34,12 @@ data class CallPolicy(
     val openMs: Long = 10_000,
     /** How long an open connection may take to say `ready`. */
     val readyMs: Long = 10_000,
+    /**
+     * A connection that held for this long after its `ready` was a good one: the pauses start from the first again. A relay
+     * that says `ready` and closes at once would otherwise be asked without an end, each time with a new ticket, and the
+     * server counts those together with what the recording itself needs.
+     */
+    val heldMs: Long = 10_000,
     /** The next ticket is fetched this long before the old one ends, and never sooner than [ticketRetryMs] after it. */
     val ticketEarlyMs: Long = 120_000,
     val ticketRetryMs: Long = 10_000,
@@ -41,7 +47,8 @@ data class CallPolicy(
     val notYetMs: Long = 1_000,
     /**
      * OkHttp ends a connection whose ping has no answer when the next one is due. So a line that died without a word is
-     * noticed after 6 to 12 seconds, at the latest when the computer notices it.
+     * noticed after 6 to 12 seconds, at the latest when the computer notices it. A message that can't be written for this
+     * long ends it too: while sound stands in a full queue OkHttp sends no ping.
      */
     val pingMs: Long = 6_000,
     /** A phone that slept for this long has lost its connection, whatever the socket says. */
@@ -176,8 +183,9 @@ class CallRelay(
 
     private var opened = false
 
-    /** The relay said `ready` on this connection. */
+    /** The relay said `ready` on this connection, and when. */
     private var ready = false
+    private var readyAt = 0L
 
     /** The last message was a text: sound goes next. */
     private var textWent = false
@@ -234,7 +242,7 @@ class CallRelay(
     }
 
     private fun carry(): CallEnd {
-        // Tries in a row without a `ready`, and tickets refused in a row.
+        // Tries in a row without a connection that held, and tickets refused in a row.
         var attempt = 0
         var refused = 0
         while (true) {
@@ -243,7 +251,7 @@ class CallRelay(
             var needsTicket = used == null
             if (used != null) {
                 val served = serve(used, policy.openWithin(attempt))
-                if (ready) {
+                if (ready && clock() - readyAt >= policy.heldMs) {
                     attempt = 0
                     refused = 0
                 }
@@ -373,6 +381,7 @@ class CallRelay(
             talk.heard(text)
         } else if (isReady(text)) {
             ready = true
+            readyAt = clock()
             textWent = false
             talk.ready(text)
             // It came while this connection was being opened with the one before.
@@ -529,6 +538,7 @@ class CallRelay(
         val made = RelayClient.clientFor(RelayGrant(with.url, with.token, null, with.pins), base) ?: return null
         val own = made.newBuilder()
             .pingInterval(Duration.ofMillis(policy.pingMs))
+            .writeTimeout(Duration.ofMillis(policy.pingMs))
             .socketFactory(ShortQueue(made.socketFactory))
             .build()
         client?.second?.let(::release)

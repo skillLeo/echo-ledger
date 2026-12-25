@@ -112,8 +112,9 @@ class CallTicketAnswer(val url: String, val token: String, @SerialName("expires_
         return java.time.Duration.between(now, end).toMillis().coerceIn(0, LONGEST_MS)
     }
 
+    // Not private as a whole: what reads the answer (serializer()) stands in it too.
     companion object {
-        const val LONGEST_MS = 15 * 60_000L
+        private const val LONGEST_MS = 15 * 60_000L
     }
 }
 

@@ -110,7 +110,10 @@ internal fun cardText(card: CallCard, words: CallLanguage, name: String?, about:
                 "never" -> words.word("phone.never")
                 else -> null
             }
-            val both = pair(words.word("proof.rule"), limit, value("now"), card.topic?.names?.of(words.code))
+            // Contract 1.8.0: the same number is also another one than before, and there is no second card for it.
+            val agreed = value("agreed")?.let { words.word("phone.wasAgreed") + " " + own(it) }
+            val was = agreed ?: value("before")?.let { words.word("card.before") + " " + own(it) }
+            val both = pair(words.word("proof.rule"), limit, value("now"), card.topic?.names?.of(words.code), was)
             CardText(words.word("card.yourRule"), both)
         }
 

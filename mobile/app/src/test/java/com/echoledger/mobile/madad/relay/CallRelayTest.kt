@@ -29,7 +29,7 @@ class CallRelayTest {
     private val started = mutableListOf<CallRelay>()
 
     /** Everything ten to a hundred times as fast as in the app. */
-    private val quick = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150)
+    private val quick = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150, heldMs = 0)
 
     /** Time the phone slept, on top of the real one. */
     @Volatile private var slept = 0L
@@ -267,6 +267,45 @@ class CallRelayTest {
         assertEquals(1, talk.losses)
     }
 
+    /** The ping waits behind the sound that nobody takes: without a limit for a message OkHttp notices it after 10 seconds. */
+    @Test
+    fun `a line that dies while sound goes is noticed as soon`() {
+        sound = PretendSound(messageBytes = 3_000)
+        val call = call(quick.copy(pingMs = 400, heldMs = 60_000))
+        connected(1)
+        relay.freeze()
+        var at = 0L
+        waitFor("a new connection", seconds = 4) {
+            call.speak(at, at + 500)
+            at += 500
+            relay.connections.size == 2
+        }
+        // Had the dead line taken all of it, no message would have stood in the way of the ping.
+        assertTrue("the sound stood here", sound.thrownMs() > 0)
+    }
+
+    @Test
+    fun `a relay that says ready and closes at once is asked less and less often`() {
+        call(quick.copy(backoffMs = listOf(10, 100, 700, 5_000), heldMs = 60_000))
+        repeat(3) { connected(it + 1).socket!!.close(1011, null) }
+        val third = System.nanoTime()
+        connected(4)
+        assertTrue("the third pause", System.nanoTime() - third > 500_000_000L)
+        assertNull(ended())
+    }
+
+    /** A new ticket is no reason to come back without a pause, unless the connection before it was a good one. */
+    @Test
+    fun `a relay that says ready and then refuses the ticket costs few tickets`() {
+        call(quick.copy(backoffMs = listOf(100, 5_000), heldMs = 60_000))
+        repeat(3) { connected(it + 1).socket!!.close(4401, null) }
+        waitFor("the ticket after the third no") { asked.get() == 4 }
+        Thread.sleep(700)
+        assertEquals("connections", 3, relay.connections.size)
+        assertEquals("tickets", 4, asked.get())
+        assertNull(ended())
+    }
+
     @Test
     fun `a relay that opens and never says ready is given up and tried again`() {
         relay.saysReady = false
@@ -368,7 +407,7 @@ class CallRelayTest {
     fun `when something else has to stand in the ticket the next one comes at once, over the open connection`() {
         val call = call()
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         assertEquals(1, asked.get())
         call.wantsAnother()
         waitFor("the next ticket") { "ticket" in first.came }
@@ -386,7 +425,7 @@ class CallRelayTest {
             ticket(n)
         }
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         call.wantsAnother()
         waitFor("the second question") { asked.get() == 2 }
         call.wantsAnother()
@@ -414,7 +453,7 @@ class CallRelayTest {
     fun `a no to that leaves the ticket that is still good, and the checks go on`() {
         val call = call { if (it == 2) TicketAnswer.Never else ticket(it) }
         val first = connected(1)
-        waitFor("ready") { CallNews.Ready in news }
+        waitFor("ready") { talk.readies == 1 }
         call.wantsAnother()
         waitFor("the no") { asked.get() == 2 }
         Thread.sleep(200)
@@ -458,11 +497,12 @@ class CallRelayTest {
         assertEquals(1, talk.losses)
         relay.cut()
         waitFor("the loss") { talk.losses == 2 }
-        // The wait for the next try is counted from a moment after the loss was told.
-        // Between two steps the new connection has time to be let in: asleep meanwhile it would be cut off as lost again.
-        waitFor("the next try") {
+        // The wait for the next try is counted from a moment after the loss was told, so one jump may be too early for it.
+        // The phone looks at the clock once a second, and a jump while it opens a connection would lose that one too.
+        waitFor("the next try", seconds = 30) {
             slept += 600_000
-            Thread.sleep(500)
+            val until = System.nanoTime() + 3_000_000_000L
+            while (relay.connections.size < 3 && System.nanoTime() < until) Thread.sleep(5)
             relay.connections.size >= 3
         }
         connected(relay.connections.size)
@@ -684,5 +724,6 @@ class CallRelayTest {
         assertEquals(listOf(250L, 500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 30_000L), (1..9).map(policy::pause))
         assertEquals(listOf(10_000L, 20_000L, 30_000L, 30_000L), (0..3).map(policy::openWithin))
         assertTrue("noticed within 12 seconds", policy.pingMs * 2 <= policy.lostAfterMs)
+        assertTrue("a connection that held is a good one", policy.heldMs in 1_000..30_000)
     }
 }

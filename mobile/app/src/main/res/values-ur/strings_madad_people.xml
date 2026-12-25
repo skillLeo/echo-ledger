@@ -88,8 +88,8 @@
     <string name="md_pe_proof">ثبوت دکھائیں</string>
     <string name="md_pe_hear">سنیں</string>
     <string name="md_pe_hear_of">سنیں: %1$s</string>
-    <string name="md_pe_not_here">یہ کال ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
-    <string name="md_pe_no_sound">اس کال کی آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
+    <string name="md_pe_not_here">یہ ابھی اس فون کی لائبریری میں نہیں ہے۔</string>
+    <string name="md_pe_no_sound">آواز اب موجود نہیں۔ الفاظ باقی ہیں۔</string>
     <string name="md_pe_right">درست</string>
     <string name="md_pe_fix">ٹھیک کریں</string>
     <string name="md_pe_not_important">ضروری نہیں</string>
@@ -101,7 +101,7 @@
     <string name="md_pe_not_saved">یہ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔</string>
     <string name="md_pe_read_only">اس ورک اسپیس میں آپ صرف پڑھ سکتے ہیں۔</string>
     <string name="md_pe_meanwhile">یہ اس دوران بدل گیا۔ یہ تازہ ترین ہے۔</string>
-    <string name="md_pe_needs_value">ایک واضح قیمت لکھیں، جیسے 4,500۔</string>
+    <string name="md_pe_needs_value">ایک واضح رقم یا نمبر لکھیں، جیسے 4,500۔</string>
     <string name="md_pe_needs_included">لکھیں کہ یہ شامل ہے یا شامل نہیں۔</string>
     <string name="md_pe_needs_day">ایک واضح دن لکھیں، جیسے 15 جنوری۔</string>
 
