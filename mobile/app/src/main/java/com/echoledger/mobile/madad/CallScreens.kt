@@ -338,10 +338,10 @@ private fun MarkButton(actions: CallActions, modifier: Modifier) =
 @Composable
 private fun UsedUpRow(state: CallState, told: MutableState<Boolean>, actions: CallActions) {
     // It comes back after each card: a screen reader says it by itself only the first time.
-    val first = remember { !told.value }
+    val first = true
     LaunchedEffect(Unit) { told.value = true }
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
-    if (largeText()) {
+    if (gap != null) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = gap) {
             UsedUp(state, Modifier.fillMaxWidth(), first)
             if (actions.mark != null) MarkButton(actions, Modifier.fillMaxWidth())

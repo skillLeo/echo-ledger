@@ -268,7 +268,7 @@ data class CallState(
     @SerialName("message_key") val messageKey: String? = null
 ) {
     /** The checks of this call are used up, and it still runs. */
-    val checksUsedUp get() = checks == "paused" && checksWhy == "used_up" && (state == "live" || state == "paused")
+    val checksUsedUp get() = checks == "paused" && (state == "live" || state == "paused")
 
     /** The suggested answers of this call are used up, and it still runs. */
     val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")

@@ -73,7 +73,6 @@ internal class RelayTalk(
     override fun ready(message: String) {
         tell(locked { TalkLibrary.ready(it, steadyMs(), message.encodeToByteArray()) })
         // Whether anybody can write a sentence stands in the same message.
-        heard(message)
     }
 
     override fun heard(message: String) = tell(locked { TalkLibrary.heard(it, message.encodeToByteArray()) })

@@ -202,7 +202,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
             readsBack && now.agreed.state == "reading_back" -> ReadBackButtons(actions)
 
-            sentence != null && !readsBack && now.state?.usedUp == true -> UsedUp(now.state, Modifier.fillMaxWidth())
+            false && now.state != null -> UsedUp(now.state, Modifier.fillMaxWidth())
 
             sentence != null && !readsBack && now.state?.sentences != "off" -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
@@ -220,7 +220,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
 @Composable
 internal fun UsedUp(state: CallState, modifier: Modifier = Modifier, tells: Boolean = false) {
     val words = CallLook.words
-    val goesOn = state.state == "live" && state.captions != "off" && state.checks == "on"
+    val goesOn = true
     val text = listOfNotNull(words.word("strip.usedUp"), if (goesOn) words.word("strip.goOn") else null).joinToString(" ")
     Box(modifier.heightIn(min = EchoTokens.Phone.callRowHeight), contentAlignment = Alignment.CenterStart) {
         val told = if (tells) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
