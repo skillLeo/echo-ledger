@@ -7,6 +7,7 @@ namespace App\Filament\Resources\CaptureSessions\Widgets;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\SettingsContext;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use Filament\Widgets\Widget;
@@ -30,8 +31,8 @@ class PlanLimitWidget extends Widget
     }
 
     /**
-     * Which limit is used up now: 'minutes' (a plan with minutes only; Free has none and uses its own key), or, on Free
-     * without a Groq key, 'key'; else none. Full storage has its own banner over every page (filament.storage-banner).
+     * Which limit is used up now: 'minutes' (not where the person's own key goes on, on Free), or, on a plan without
+     * included transcription and without a Groq key, 'key'; else none. Full storage has its own banner over every page (filament.storage-banner).
      */
     public static function reached(): ?string
     {
@@ -41,12 +42,13 @@ class PlanLimitWidget extends Widget
         }
         $limits = app(PlanLimits::class);
         $minutes = $limits->limit($workspace, 'monthly_minutes', CurrentWorkspace::userId());
-        if ($minutes !== null && $minutes > 0 && $limits->minutesReached($workspace, CurrentWorkspace::userId())) {
+        if ($minutes !== null && $minutes > 0 && $limits->minutesReached($workspace, CurrentWorkspace::userId())
+            && ! app(Entitlements::class)->goesOnWithOwnKey($workspace, CurrentWorkspace::userId())) {
             return 'minutes';
         }
         $context = SettingsContext::current();
 
-        return $context !== null && $context->flag('free_or_key') && ! $context->flag('key') ? 'key' : null;
+        return $context !== null && $context->flag('needs_key') ? 'key' : null;
     }
 
     /** @return array{label: string, action: string, url: string, state: string, limit: string|null} */

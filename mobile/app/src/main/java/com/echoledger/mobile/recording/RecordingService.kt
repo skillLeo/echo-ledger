@@ -747,6 +747,8 @@ class RecordingService : LifecycleService() {
     }
 
     private fun disarm() {
+        // Its question goes with it: without auto-record nobody would hear the end of the call.
+        Notifications.cancelAskRecordPhoneCall(this)
         armed = false
         isArmed = false
         main.removeCallbacks(watchdog)
@@ -1051,15 +1053,32 @@ class RecordingService : LifecycleService() {
         if (event is CallEvent.CallEnded) lookAtStoppedCall()
     }
 
-    /** "Record" on the ask notification: the phone call still going on is recorded from now. */
+    /**
+     * "Record" on the ask notification: the phone call still going on is recorded from now, and a voice note gives way to it
+     * ([startCallCapture]). The question never closes without a word: a recording that can't start says so.
+     */
     private fun recordAskedPhoneCall() {
         Notifications.cancelAskRecordPhoneCall(this)
-        if (!phoneCallAsked || capture != null) return settle()
+        if (phoneCallAsked) return recordPhoneCallNow()
+        // The app was started again since the question. Auto-record comes back first: it is what hears the call's end.
+        lifecycleScope.launch {
+            settings = graph.settings.current()
+            val inCall = { getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_IN_CALL }
+            if (settings.autoRecordArmed && !armed && inCall()) arm()
+            if (armed && inCall()) recordPhoneCallNow() else settle()
+        }
+    }
+
+    private fun recordPhoneCallNow() {
+        if (capture?.fromCall == true) return settle()
         phoneCallAsked = false
         CaptureLog.add(this, "phone call", "recording (asked)")
         recordingAskedCall = true
-        // The journal's entry for this call becomes the recording's.
-        val id = askedCallId ?: UUID.randomUUID().toString()
+        // The journal's entry for this call becomes the recording's; the one of an app that was closed since is over.
+        val id = askedCallId ?: UUID.randomUUID().toString().also {
+            journalCallId = it
+            CallJournal.seen(this, it, SourceApp.PHONE_CALL.wire, CallJournal.Seen.BY_HAND)
+        }
         askedCallId = null
         reduceCall(CallEvent.CallStarted(SourceApp.PHONE_CALL, id, System.currentTimeMillis()))
         recordingAskedCall = false
@@ -1155,6 +1174,8 @@ class RecordingService : LifecycleService() {
             // A call detected without the helper cannot fall back to the mic from the background.
             if (fromCall) {
                 journalFailed(id, MissedReason.HELPER_NOT_ARMED)
+                // The person has just said Record: the answer is said now, not after the call.
+                if (recordingAskedCall) Notifications.captureNotReady(this)
                 settle()
             } else {
                 startMicCapture(id, from = from)
@@ -1174,6 +1195,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
+            if (recordingAskedCall) Notifications.noAudio(this, callNotRecorded = true)
             openTheAppIfAsked(from)
             settle()
             return
