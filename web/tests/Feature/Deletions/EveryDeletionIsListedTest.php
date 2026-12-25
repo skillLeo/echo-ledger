@@ -213,7 +213,6 @@ it('writes a line where something ends by a query or a quiet save, which tell no
     ]))->toEqual(array_map(count(...), [
         'Models/CaptureSession.php: media_erased_at' => ['purgeMedia() writes the line'],
         'Services/Accounts/AccountEraser.php: revoked_at' => ['the invite links the account made: it is erased again'],
-        'Services/Accounts/AccountEraser.php: role' => ['handOverTeams() writes the line'],
         'Services/Accounts/Avatars.php: avatar_version' => ['remove() writes the line', 'a new picture'],
         'Services/Deletions/DeletedKinds.php: audio_deleted_at' => [$again],
         'Services/Deletions/DeletedKinds.php: deleted_at' => [$again],
@@ -227,6 +226,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Sharing/RequestSubmissionFiling.php: client_file_id' => ['into a project; store() writes the line when it had left one'],
         'Services/Sharing/RequestSubmissionFiling.php: message_file_id' => ['into a project; storeMessage() writes the line when it had left one'],
         'Services/Workspaces/Workspaces.php: revoked_at' => ['links of someone removed, who is removed again', 'their request links too'],
-        'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'transfer() writes the new owner\'s', 'and the old one\'s'],
+        'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'ownerAfter() writes the new owner\'s', 'the other one\'s account is erased again',
+            'transfer() writes the new owner\'s', 'and the old one\'s'],
     ]), $what);
 });

@@ -200,7 +200,7 @@ final class DeletionWorld
     {
         $file = ClientFile::query()->create(['workspace_id' => (int) $w->person->current_workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'name' => $name,
             'mime' => 'application/pdf', 'size_bytes' => 9, 'status' => 'ready', 'text' => 'Words of '.$name]);
-        $path = 'client-files/2026/12/'.$file->id.'.elr';
+        $path = 'client-files/'.$w->project->id.'/'.$file->id.'.elr';
         $plain = RecordingFiles::tempPath('deletions-test');
         file_put_contents($plain, 'Words of '.$name);
         app(RecordingFiles::class)->encryptInto($plain, $path, $file->id);
