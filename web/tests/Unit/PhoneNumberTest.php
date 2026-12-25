@@ -110,3 +110,16 @@ it('leaves the numbers at home that begin with 011 as they are', function (strin
     'Delhi' => ['011 2345 6789', '+91 11 2345 6789'],
     'Leeds' => ['0113 496 0123', '+44 113 496 0123'],
 ]);
+
+it('compares the last of two numbers that stand in one field, and takes no country from the first', function (string $both, string $last) {
+    expect(PhoneNumber::read($both)?->country)->toBeNull()->and(sameNumbers($both, $last))->toBeTrue();
+})->with([
+    'with their country' => ['+92 300 1234567, +92 321 7654321', '+92 321 7654321'],
+    'one of them abroad' => ['+966 50 123 4567 / 0321 7654321', '0321 7654321'],
+    'after 011' => ['011 234 5678 / 0321 7654321', '+92 321 7654321'],
+    'after 00' => ['0092 300 1234567 0092 321 7654321', '+92 321 7654321'],
+]);
+
+it('takes a country from the longest number there is', function () {
+    expect(PhoneNumber::read('+49 1512 34567890 1')?->country)->toBe('49')->and(PhoneNumber::read('+49 1512 34567890 12')?->country)->toBeNull();
+});

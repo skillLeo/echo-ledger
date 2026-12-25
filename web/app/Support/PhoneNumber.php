@@ -16,8 +16,11 @@ final readonly class PhoneNumber
     /** Shorter than this is no number of a person. */
     private const MIN_DIGITS = 6;
 
-    /** The country codes of one and two digits; all others have three. */
-    private const COUNTRY = '/^(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d\d)0*(\d{'.self::MIN_DIGITS.',})$/';
+    /**
+     * The country codes of one and two digits; all others have three. No number in the world has more than 15 digits: more
+     * are two numbers in one field, and what they begin with says nothing about the last one, which is compared.
+     */
+    private const COUNTRY = '/^(?!\d{16})(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|[2-9]\d\d)0*(\d{'.self::MIN_DIGITS.',})$/';
 
     /** Codes people also write without + or 00, each with the length of a number there, so no local number is taken for one. */
     private const WITHOUT_PLUS = '/^(?:(?:92|44)0?\d{10}|9660?\d{9}|9710?\d{8,9}|(?:965|968|973|974)\d{8})$/';
