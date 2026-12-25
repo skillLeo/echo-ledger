@@ -383,13 +383,20 @@ final class AssistPrepWork
     /** One prepared answer in the person's own words, kept as "Your words" (no model call). */
     public function editAnswer(AssistPrep $prep, int $index, string $text): void
     {
-        $result = is_array($prep->prep_result) ? $prep->prep_result : null;
-        if ($result === null || ! isset($result['questions'][$index])) {
-            throw new NotFoundHttpException;
-        }
-        $result['questions'][$index]['answer'] = mb_substr(trim($text), 0, 900);
-        $result['questions'][$index]['own'] = true;
-        $prep->forceFill(['prep_result' => $result, 'prep_pack' => AssistPrepBuild::pack($prep, $result)])->save();
+        $asked = $prep->prep_result['questions'][$index]['q'] ?? null;
+        DB::transaction(function () use ($prep, $index, $text, $asked): void {
+            // The preparation as it is now, under its lock: an answer changed on another device at this moment stays, and an
+            // answer never lands under another question of a preparation made again meanwhile.
+            $now = AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->lockForUpdate()->find($prep->id);
+            $result = is_array($now?->prep_result) ? $now->prep_result : null;
+            if ($now === null || $result === null || ! isset($result['questions'][$index]) || ($result['questions'][$index]['q'] ?? null) !== $asked) {
+                throw new NotFoundHttpException;
+            }
+            $result['questions'][$index]['answer'] = mb_substr(trim($text), 0, 900);
+            $result['questions'][$index]['own'] = true;
+            $now->forceFill(['prep_result' => $result, 'prep_pack' => AssistPrepBuild::pack($now, $result)])->save();
+            $prep->setRawAttributes($now->getAttributes(), true);
+        });
     }
 
     /** "Use again for the next round": the prep and its bubbles' words (not their originals), not yet prepared. */

@@ -100,7 +100,8 @@ final class MakeAssistReportJob implements ShouldQueue
     public function handle(): void
     {
         $session = AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->find($this->sessionId);
-        if (! $session instanceof AssistSession || ! $session->ended()) {
+        // Only one that is asked for: End sent twice queues two jobs, and the second finds the report made.
+        if (! $session instanceof AssistSession || ! $session->ended() || $session->report_status !== 'queued') {
             return;
         }
         $rev = $session->report_rev;

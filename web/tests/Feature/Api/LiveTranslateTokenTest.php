@@ -156,9 +156,9 @@ it('from Soniox\'s cutoff tells an app that sends the key in the first message t
     $this->travelTo(CarbonImmutable::parse('2027-01-15T00:00:00Z'));
     $asked = Http::recorded()->count();
     $refused = $this->postJson('/api/live-translate/token', [...$older, 'protocols' => ['soniox_rt']])
-        ->assertStatus(403)->assertJsonPath('code', 'app_update_required')
+        ->assertStatus(403)->assertJsonPath('code', 'not_allowed')
         ->assertJsonPath('message', 'Live Translate needs the latest version of the app.');
-    $this->postJson('/api/live-translate/token', $older)->assertStatus(403)->assertJsonPath('code', 'app_update_required');
+    $this->postJson('/api/live-translate/token', $older)->assertStatus(403)->assertJsonPath('code', 'not_allowed');
     expect(Http::recorded()->count())->toBe($asked);
     // No provider's name, and nothing the phones out there read as a key or credit problem.
     expect($refused->getContent())->not->toMatch('/soniox|\bkey\b|credit|budget/i')

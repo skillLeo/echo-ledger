@@ -20,6 +20,7 @@ use App\Models\SentItem;
 use App\Models\SessionMarker;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
@@ -28,6 +29,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
@@ -81,6 +83,12 @@ final class Teammates
         $audited = mb_substr($target instanceof Client ? $target->name : $target->outsideTitle(), 0, 200);
 
         DB::transaction(function () use ($sender, $target, $people, $note, $kind, $title): void {
+            // The same thing sent twice at once: one after the other, so each person has one item of it, and Stop sharing on
+            // it takes all of their access away.
+            // The people before it, shared, as the new item points at them (docs/runbooks/DATABASE_LOCKS.md).
+            Workspace::query()->whereKey($target->workspace_id)->sharedLock()->value('id');
+            User::query()->whereKey([$sender->id, ...$people->modelKeys()])->orderBy('id')->sharedLock()->pluck('id');
+            $target->newQueryWithoutScopes()->whereKey($target->getKey())->lockForUpdate()->value('id');
             $held = $target instanceof Client ? $this->heldBy($target) : null;
             foreach ($people as $person) {
                 $item = SentItem::query()->firstOrNew([
@@ -308,44 +316,57 @@ final class Teammates
     {
         // Since v1.5 a viewer opens what was sent to them but keeps no library: `403 not_allowed`.
         app(Workspaces::class)->assertCanRecord($person, $workspaceId);
-        $sessions = $item->kind === 'project' && $item->client !== null
-            ? $this->inProject($item->client)->whereIn('id', $item->session_ids ?? [])->get()
-            : CaptureSession::acrossPeople()->whereKey($item->capture_session_id)->get();
-        // The audio and, since v1.5, the screen moments: the copy takes as much room as the original. A recording reading
-        // its maker's stored copy of the same file (STO-E) counts 0 for them, but the copy stores a file of its own.
-        $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')
-            ->sum(DB::raw('CASE WHEN stored_size_bytes > 0 THEN stored_size_bytes ELSE declared_size_bytes END'))
-            + (int) Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())->sum(DB::raw('COALESCE(stored_bytes, bytes)'));
-
         $this->written = [];
         try {
-            $result = DB::transaction(function () use ($person, $workspaceId, $item, $sessions, $bytes): array {
+            $result = DB::transaction(function () use ($person, $workspaceId, $item): array {
                 // One copy at a time in the workspace, with its projects' other changes waiting: two saves at once
                 // cannot both pass the plan's storage, and copied folders take names that are free (ProjectTree::place).
                 ProjectTree::lock($workspaceId);
+                User::query()->whereKey($person->id)->lockForUpdate()->value('id');
+                // As it is now: the sender may have stopped sharing it, and then nothing of it is copied any more.
+                $now = SentItem::query()->whereKey($item->id)->where('to_user_id', $person->id)->lockForUpdate()->first();
+                if ($now === null) {
+                    throw new ApiError(404, 'not_found', 'This recording is no longer available.');
+                }
+                // The person's storage with every copy saved until now in it.
+                app(StorageMeter::class)->settleLocked($person->id);
+                $key = $now->kind === 'project' && $now->client !== null ? 'client_id' : 'session_id';
+                // Save sent twice (a second tap, an app that waited too long): the copy made meanwhile is the answer.
+                if ($now->saved_id !== null && $now->saved_id !== $item->saved_id) {
+                    return [$key => (string) $now->saved_id];
+                }
+                $sessions = $now->kind === 'project' && $now->client !== null
+                    ? $this->inProject($now->client)->whereIn('id', $now->session_ids ?? [])->get()
+                    : CaptureSession::acrossPeople()->whereKey($now->capture_session_id)->get();
+                // The audio and, since v1.5, the screen moments: the copy takes as much room as the original. A recording reading
+                // its maker's stored copy of the same file (STO-E) counts 0 for them, but the copy stores a file of its own.
+                $bytes = (int) Recording::query()->whereIn('capture_session_id', $sessions->modelKeys())->whereNotNull('stored_path')
+                    ->sum(DB::raw('CASE WHEN stored_size_bytes > 0 THEN stored_size_bytes ELSE declared_size_bytes END'))
+                    + (int) Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())->sum(DB::raw('COALESCE(stored_bytes, bytes)'));
                 app(PlanLimits::class)->assertStorage($workspaceId, $bytes, $person->id);
-                if ($item->kind === 'project' && $item->client !== null) {
-                    $folders = $this->copyTree($item->client, null, $workspaceId, $person);
+                if ($key === 'client_id') {
+                    $folders = $this->copyTree($now->client, null, $workspaceId, $person);
                     foreach ($sessions as $session) {
                         $this->copySession($session, $workspaceId, $person, $folders[$session->client_id] ?? null);
                     }
-
-                    return ['client_id' => $folders[$item->client->id]];
+                    $id = $folders[$now->client->id];
+                } else {
+                    $session = $sessions->first();
+                    if (! $session instanceof CaptureSession) {
+                        throw new ApiError(404, 'not_found', 'This recording is no longer available.');
+                    }
+                    $id = $this->copySession($session, $workspaceId, $person, null)->id;
                 }
-                $session = $sessions->first();
-                if (! $session instanceof CaptureSession) {
-                    throw new ApiError(404, 'not_found', 'This recording is no longer available.');
-                }
+                // With the copy, so whoever waits at the lock finds it: the one id of the copy, a project's or a recording's.
+                $item->forceFill(['saved_at' => now(), 'saved_id' => $id])->save();
 
-                return ['session_id' => $this->copySession($session, $workspaceId, $person, null)->id];
+                return [$key => $id];
             });
         } catch (Throwable $e) {
             // The rows were rolled back: the encrypted copies already written must not stay behind.
             app(RecordingFiles::class)->erase($this->writtenFiles());
             throw $e;
         }
-        // The one id of the copy, a project's or a recording's.
-        $item->forceFill(['saved_at' => now(), 'saved_id' => array_values($result)[0]])->save();
 
         return $result;
     }

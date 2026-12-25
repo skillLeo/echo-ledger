@@ -14,6 +14,7 @@ use App\Models\Client;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ConsoleUploads;
 use App\Services\FinalTranscriptCoordinator;
@@ -22,6 +23,7 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -35,12 +37,18 @@ use Throwable;
  */
 final class RequestSubmissionFiling
 {
+    /** How long a part may be on its way (FileRequestSubmissionJob: three runs, the last 11 minutes after the first). */
+    public const FILING_MINUTES = 30;
+
+    /** A send saves its submission and that submission's uploads within this long of each other. */
+    private const SENT_SECONDS = 5;
+
     public function __construct(private readonly RequestLinks $links, private readonly RecordingFiles $files) {}
 
     /**
      * Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`); [$into]: into that
      * project, not where the submission is (a part move; else each part goes where the submission is as it is filed).
-     * [$since]: a run again (the queue's retry) leaves alone what changed after its job was queued, so a part its
+     * [$since]: a run again (FileRequestSubmissionJob) leaves alone what changed after its job was queued, so a part its
      * maker moved back to the submission stays there, and the message while the submission changed.
      */
     public function file(RequestSubmission $submission, ?string $only = null, ?Client $into = null, ?CarbonInterface $since = null): void
@@ -69,7 +77,7 @@ final class RequestSubmissionFiling
                     $failure ??= $e;
                 }
             }
-            // Once only: a message whose file its maker deleted (message_removed_at) is not filed again.
+            // Once only: a message taken out, or changed since (its file deleted from the project), is not filed again.
             if (($only === null || $only === RequestSubmissionView::MESSAGE_PART) && $project !== null && $submission->message_text !== null
                 && $submission->message_file_id === null && $submission->message_removed_at === null && ($since === null || ! $submission->updated_at?->gt($since))) {
                 $this->storeMessage($submission, $into);
@@ -180,6 +188,37 @@ final class RequestSubmissionFiling
         }
     }
 
+    /**
+     * The parts of [$submissions] still on their way to where they go: `<submission>/<part>` => true. Past FILING_MINUTES,
+     * or changed since it was sent (moved back, or its project's copy deleted), a part stays where it is.
+     *
+     * @param  Collection<int, RequestSubmission>  $submissions
+     * @return array<string, true>
+     */
+    public static function onTheWay(Collection $submissions): array
+    {
+        $since = now()->subMinutes(self::FILING_MINUTES);
+        $unchanged = static fn (RequestSubmission $submission, ?CarbonInterface $changed): bool => $changed?->lte($submission->created_at->copy()->addSeconds(self::SENT_SECONDS)) ?? true;
+        $new = $submissions->filter(fn (RequestSubmission $submission): bool => $submission->created_at->gt($since))->keyBy('id');
+        $waiting = [];
+        foreach ($new as $id => $submission) {
+            if ($submission->client_id !== null && $submission->message_file_id === null && $submission->message_removed_at === null && $unchanged($submission, $submission->updated_at)) {
+                $waiting[$id.'/'.RequestSubmissionView::MESSAGE_PART] = true;
+            }
+        }
+        // A recording also waits for the queue once it is put back, whenever it was sent.
+        $held = RequestUpload::query()->whereIn('request_submission_id', $submissions->pluck('id'))->whereNotNull('path')->whereNull('removed_at')
+            ->where(fn ($q) => $q->whereIn('request_submission_id', $new->keys())->orWhere('updated_at', '>', $since))->get(['id', 'request_submission_id', 'kind', 'updated_at']);
+        foreach ($held as $upload) {
+            $submission = $new->get((string) $upload->request_submission_id);
+            if ($upload->kind === 'recording' ? $upload->updated_at?->gt($since) : ($submission?->client_id !== null && $unchanged($submission, $upload->updated_at))) {
+                $waiting[$upload->request_submission_id.'/'.$upload->id] = true;
+            }
+        }
+
+        return $waiting;
+    }
+
     /** Where [$submission] is: its project while that is its maker's in its workspace, else none (the Inbox). */
     public function projectOf(RequestSubmission $submission): ?Client
     {
@@ -200,7 +239,14 @@ final class RequestSubmissionFiling
     public static function held(RequestSubmission $submission): ?RequestSubmission
     {
         // A plain locked select: a lock inside EXISTS (…) is not one every database takes.
-        return RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
+        $now = RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
+        // The workspace after it, shared, before any recording or file: a project deleted meanwhile waits, or is gone before
+        // (docs/runbooks/DATABASE_LOCKS.md).
+        if ($now !== null) {
+            Workspace::query()->whereKey($now->workspace_id)->sharedLock()->value('id');
+        }
+
+        return $now;
     }
 
     /**

@@ -65,17 +65,30 @@ final class UsageLedger
     }
 
     /**
+     * How much of a report not stored yet counts (StreamingGrants::take), for a caller that stores it inside a transaction
+     * of its own; null when it is stored already, so a repeat takes nothing.
+     *
+     * @param  array{report_id: string, streamed_ms: int|string}  $data
+     */
+    public function countStreaming(Device $device, array $data): ?int
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->where('report_id', $data['report_id'])->exists()
+            ? null : $this->grants->take($device, (int) $data['streamed_ms']);
+    }
+
+    /**
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
      * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
-     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes. [$counted] is
+     * what countStreaming() took for it already.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null, grant_id?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null, ?int $counted = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
         $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
@@ -87,8 +100,8 @@ final class UsageLedger
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
-                $counted = $this->grants->take($device, $streamed);
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data, $counted): array {
+                $counted ??= $this->grants->take($device, $streamed);
                 // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
                 $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted,
                     $this->clampedEnd($data['ended_at'] ?? null), is_string($data['grant_id'] ?? null) ? $data['grant_id'] : null);
@@ -163,9 +176,10 @@ final class UsageLedger
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
      * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
-     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes, and so has one whose words came too
+     * late to be kept ([$kept] false).
      */
-    public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
+    public function recordFinal(Transcript $transcript, NormalizedTranscript $result, bool $kept = true): ?UsageLedgerEntry
     {
         $provider = $transcript->providerKey();
         // The session may already be soft-deleted when a late webhook completes the job.
@@ -218,8 +232,8 @@ final class UsageLedger
                 'capture_session_id' => $session->id,
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
-                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
-                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
+                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable, $this->tokensCost($provider, $useCase, $meta)),
+                ...(! $kept || self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
@@ -357,14 +371,38 @@ final class UsageLedger
     }
 
     /**
+     * What a finished Gemini run cost by the tokens Google reported, on the model that wrote it and at today's price; null
+     * when the price table holds a price of the super admin's own, or no tokens were reported (then the hour counts).
+     *
+     * @param  array<string, mixed>  $meta  the transcript's
+     */
+    private function tokensCost(SttProviderKey $provider, SttUseCase $useCase, array $meta): ?float
+    {
+        if ($provider !== SttProviderKey::Gemini || ! is_array($meta['tokens'] ?? null) || ! is_string($meta['model'] ?? null)
+            || ! GeminiPrices::follows($this->settings->enteredPrice($provider, $useCase))) {
+            return null;
+        }
+
+        return GeminiPrices::ofTokens($meta['model'], $meta['tokens']);
+    }
+
+    /**
+     * [$cost]: what the run cost when that is known, whatever length it was given; the hour's price is then the one it
+     * comes to.
+     *
      * @return array{use_case: string, provider: string, duration_ms: int, channels: int, billed_ms: int,
      *     unit_price_usd: float, cost_usd: float, billable: bool}
      */
-    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null): array
+    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null, ?float $cost = null): array
     {
         $billable ??= self::isBillable($provider);
-        $price = $billable ? $this->settings->priceFor($provider, $useCase) : 0.0;
         $billed = $durationMs * $channels;
+        $price = match (true) {
+            ! $billable => 0.0,
+            // Under a second it would be no price an hour, and too long for its column.
+            $cost !== null && $billed >= 1000 => $cost / ($billed / self::MS_PER_HOUR),
+            default => $this->settings->priceFor($provider, $useCase),
+        };
 
         return [
             'use_case' => $useCase->value,
@@ -373,7 +411,7 @@ final class UsageLedger
             'channels' => $channels,
             'billed_ms' => $billed,
             'unit_price_usd' => round($price, 4),
-            'cost_usd' => round($billed / self::MS_PER_HOUR * $price, 6),
+            'cost_usd' => round($billable && $cost !== null ? $cost : $billed / self::MS_PER_HOUR * $price, 6),
             'billable' => $billable,
         ];
     }
