@@ -1,0 +1,549 @@
+//! The sound of a call on its way to the relay (`hearing`), against a stand-in relay on this computer: the recording is
+//! the same byte for byte whatever the relay does, what is sent is what is in the file at the same place, a gap stays a
+//! gap, a muted or paused side sends nothing, and a relay that is away is told once and found again.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use desktop_lib::assist::client::{EndReason, Refresh, RelayGrant};
+use desktop_lib::audio::recorder::{Piece, Recorder};
+use desktop_lib::audio::types::{AudioChunk, Channel};
+use desktop_lib::audio::writer::read_mono_i16;
+use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop};
+use desktop_lib::hearing::line::{KEEP_PACKETS, Line};
+use desktop_lib::hearing::sender::{self, Policy, Sender, SoundEvent};
+use futures_util::{SinkExt, StreamExt};
+use madad_sound::frame::{self, MAX_PACKET};
+use madad_sound::{Format, Side};
+use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+
+const RATE: u64 = 16_000;
+/// 10 ms, what a sound card gives at a time.
+const PACKET: u64 = 160;
+const SIDES: [Channel; 2] = [Channel::Mic, Channel::System];
+
+/// Sound that is different at every place: a sample found at another place than its own is seen.
+fn sample(side: Channel, at: u64) -> f32 {
+    let mut x = (at + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (side.index() as u64 + 1);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    ((x >> 40) as u16 as i16) as f32 / 40_000.0
+}
+
+fn chunk(side: Channel, first: u64, frames: u64, at_ns: u64) -> AudioChunk {
+    AudioChunk { channel: side, samples: (first..first + frames).map(|n| sample(side, n)).collect(), ts_ns: Some(1_000_000_000 + at_ns), discontinuity: false }
+}
+
+fn nanos(frames: u64) -> u64 {
+    frames * 1_000_000_000 / RATE
+}
+
+/// What the stand-in relay does with a connection.
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    /// Takes everything.
+    Listens,
+    /// Is not there: 503.
+    Away,
+    /// Says `ready` and then never reads again.
+    Sleeps,
+    /// Goes without a word after this many messages.
+    Dies(usize),
+    /// Closes with this code after this many messages.
+    Closes(usize, u16),
+}
+
+#[derive(Default)]
+struct Got {
+    /// Side, start on the recording clock, samples: only plain messages are opened.
+    messages: Vec<(Side, u64, Vec<i16>)>,
+    raw: usize,
+    tickets: Vec<String>,
+    closed: Option<u16>,
+}
+
+struct Relay {
+    url: String,
+    got: Arc<Mutex<Got>>,
+}
+
+impl Relay {
+    /// `does`: what it does with each connection in turn, the last one for all after it.
+    async fn start(does: Vec<Does>) -> Relay {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/v1/call", listener.local_addr().unwrap());
+        let got: Arc<Mutex<Got>> = Arc::default();
+        let kept = got.clone();
+        tokio::spawn(async move {
+            for index in 0.. {
+                let Ok((tcp, _)) = listener.accept().await else { return };
+                let does = does[index.min(does.len() - 1)];
+                tokio::spawn(serve(tcp, does, kept.clone()));
+            }
+        });
+        Relay { url, got }
+    }
+
+    fn grant(&self, ticket: &str) -> RelayGrant {
+        RelayGrant { url: self.url.clone(), token: ticket.into(), expires_at: Utc::now() + chrono::Duration::hours(1), pins: vec![] }
+    }
+
+    /// Hands out `t2`, `t3` and so on.
+    fn refresh(&self) -> Refresh {
+        let (grant, count) = (self.grant(""), Arc::new(Mutex::new(1)));
+        Arc::new(move || {
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            let next = RelayGrant { token: format!("t{count}"), ..grant.clone() };
+            Box::pin(async move { Ok(next) })
+        })
+    }
+}
+
+async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
+    let seen = got.clone();
+    // The handshake callback's type is tungstenite's own.
+    #[allow(clippy::result_large_err)]
+    let callback = move |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
+        let ticket = request.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        seen.lock().unwrap().tickets.push(ticket);
+        if does == Does::Away {
+            let mut refused = ErrorResponse::new(None);
+            *refused.status_mut() = 503.try_into().unwrap();
+            return Err(refused);
+        }
+        Ok(response)
+    };
+    let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(tcp, callback).await else { return };
+    let _ = ws.send(Message::Text(r#"{"type":"ready"}"#.into())).await;
+    if does == Does::Sleeps {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        return;
+    }
+    let mut taken = 0;
+    while let Some(Ok(message)) = ws.next().await {
+        match message {
+            Message::Binary(bytes) => {
+                let message = frame::read(&bytes).unwrap_or_else(|why| panic!("a broken message: {why}"));
+                let mut got = got.lock().unwrap();
+                got.raw += 1;
+                if message.format() == Format::Plain {
+                    let samples = message.packets().flat_map(|p| p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()).collect();
+                    got.messages.push((message.side(), message.start_ms(), samples));
+                }
+                taken += 1;
+            }
+            Message::Close(frame) => got.lock().unwrap().closed = frame.map(|f| f.code.into()),
+            _ => {}
+        }
+        match does {
+            Does::Dies(after) if taken == after => return,
+            Does::Closes(after, code) if taken == after => {
+                let _ = ws.send(Message::Close(Some(CloseFrame { code: code.into(), reason: "".into() }))).await;
+                while let Some(Ok(_)) = ws.next().await {}
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+type Events = Arc<Mutex<Vec<SoundEvent>>>;
+
+fn sender_to(relay: &Relay, policy: Policy) -> (Sender, Events) {
+    let events: Events = Arc::default();
+    let heard = events.clone();
+    (sender::spawn(relay.grant("t1"), relay.refresh(), policy, Arc::new(move |event| heard.lock().unwrap().push(event))), events)
+}
+
+/// Quick pauses between tries, and plain samples: they can be compared one by one.
+fn quick() -> Policy {
+    let mut policy = Policy { format: Format::Plain, ..Policy::default() };
+    policy.connection.backoff = vec![Duration::from_millis(50)];
+    policy
+}
+
+async fn until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A recorder on its own thread, as in the app. A packet is taken before the next one can be given (`sync_channel(0)`),
+/// so what is changed between two packets counts from the second one on.
+struct Recording {
+    dir: tempfile::TempDir,
+    link: RecorderLink,
+    chunks: SyncSender<AudioChunk>,
+    thread: std::thread::JoinHandle<PathBuf>,
+}
+
+impl Recording {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create(dir.path(), false).unwrap();
+        let link = RecorderLink::default();
+        let (chunks, taken) = sync_channel(0);
+        let own = link.clone();
+        let thread = std::thread::spawn(move || recorder_loop(recorder, taken, &own).unwrap().primary);
+        Self { dir, link, chunks, thread }
+    }
+
+    fn listen(&self, side: Channel, sender: Option<&Sender>) {
+        self.link.checks.lock().unwrap()[side.index()] = sender.map(Sender::sink);
+        self.link.live_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The three files: the microphone, the computer, the upload.
+    fn end(self) -> ([Vec<i16>; 2], [Vec<u8>; 3]) {
+        drop(self.chunks);
+        let upload = self.thread.join().unwrap();
+        let wavs = ["mic.wav", "system.wav"].map(|name| self.dir.path().join(name));
+        let bytes = |path: &Path| std::fs::read(path).unwrap();
+        (wavs.clone().map(|wav| read_mono_i16(&wav).unwrap()), [bytes(&wavs[0]), bytes(&wavs[1]), bytes(&upload)])
+    }
+}
+
+/// 20 seconds of a call as sound cards give it: packets that come a little early or late, a device clock that runs 200
+/// millionths off, a second in which the computer's side gives nothing, and one packet that got lost.
+fn a_call() -> Vec<AudioChunk> {
+    let mut chunks = Vec::new();
+    for packet in 0..2_000u64 {
+        let (first, late) = (packet * PACKET, (packet * 7_919 % 5) * 400_000);
+        for side in SIDES {
+            let gone = side == Channel::System && (700..800).contains(&packet) || side == Channel::Mic && packet == 1_200;
+            if !gone {
+                chunks.push(chunk(side, first, PACKET, nanos(first) * 1_000_200 / 1_000_000 + late));
+            }
+        }
+    }
+    chunks
+}
+
+/// Plays `chunks` into a recording about 20 times faster than a call.
+async fn play(recording: &Recording, chunks: Vec<AudioChunk>) {
+    for (n, chunk) in chunks.into_iter().enumerate() {
+        recording.chunks.send(chunk).unwrap();
+        if n % 40 == 39 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+/// Every message holds exactly what the file holds at its place; returns the places that were sent, in samples.
+fn compare(got: &Got, files: &[Vec<i16>; 2]) -> [Vec<bool>; 2] {
+    let mut sent = [vec![false; files[0].len()], vec![false; files[1].len()]];
+    for (side, start_ms, samples) in &got.messages {
+        let side = usize::from(*side == Side::Them);
+        let at = *start_ms as usize * 16;
+        assert!(files[side][at..at + samples.len()] == samples[..], "side {side} at {start_ms} ms is not what was recorded");
+        sent[side][at..at + samples.len()].fill(true);
+    }
+    sent
+}
+
+/// How many messages end at `ms` or later: with the end of the sound, one for each side.
+fn ends_at(relay: &Relay, ms: u64) -> usize {
+    relay.got.lock().unwrap().messages.iter().filter(|(_, start, samples)| start + samples.len() as u64 / 16 >= ms).count()
+}
+
+/// Runs of samples that were not sent: where they start and how long they are, in milliseconds.
+fn holes(sent: &[bool]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut from = None;
+    for (at, &there) in sent.iter().chain(std::iter::once(&true)).enumerate() {
+        match (there, from) {
+            (false, None) => from = Some(at),
+            (true, Some(start)) => {
+                found.push((start / 16, (at - start) / 16));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
+    async fn recorded(does: Option<Vec<Does>>) -> ([Vec<u8>; 3], usize) {
+        let recording = Recording::start();
+        let mut relay_got = 0;
+        if let Some(does) = does {
+            let relay = Relay::start(does).await;
+            let (sender, _events) = sender_to(&relay, Policy::default());
+            SIDES.map(|side| recording.listen(side, Some(&sender)));
+            play(&recording, a_call()).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            relay_got = relay.got.lock().unwrap().raw;
+        } else {
+            play(&recording, a_call()).await;
+        }
+        (recording.end().1, relay_got)
+    }
+    let (off, nothing) = recorded(None).await;
+    assert!(nothing == 0 && off.iter().all(|file| file.len() > 1_000));
+    let (listens, sleeps, dies, away) = tokio::join!(
+        recorded(Some(vec![Does::Listens])),
+        recorded(Some(vec![Does::Sleeps])),
+        recorded(Some(vec![Does::Dies(30), Does::Away])),
+        recorded(Some(vec![Does::Away])),
+    );
+    assert!(listens.1 > 200, "the relay that listens got the sound: {}", listens.1);
+    assert!(dies.1 >= 30 && away.1 == 0, "{} {}", dies.1, away.1);
+    for (what, files) in [("a relay that listens", listens.0), ("one that never reads", sleeps.0), ("one that dies", dies.0), ("none", away.0)] {
+        assert!(files == off, "the recording changed with {what}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_sent_is_what_is_in_the_file_at_the_same_place_and_a_gap_stays_a_gap() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (sender, events) = sender_to(&relay, quick());
+    let recording = Recording::start();
+    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    play(&recording, a_call()).await;
+    let (files, _) = recording.end();
+    sender.stop();
+    until("the end", || events.lock().unwrap().contains(&SoundEvent::Ended(EndReason::Closed))).await;
+    assert_eq!(*events.lock().unwrap(), [SoundEvent::Ended(EndReason::Closed)], "never paused");
+    until("the goodbye", || relay.got.lock().unwrap().closed == Some(1_000)).await;
+    let got = relay.got.lock().unwrap();
+    let sent = compare(&got, &files);
+    // The computer's second without sound is a gap at its place, the lost packet too; the steps of the clock are not. The
+    // last packet of a side that is not whole does not go.
+    let [mic, system] = sent.map(|sent| holes(&sent));
+    let inside = |holes: &[(usize, usize)], end: usize| holes.iter().copied().filter(|&(from, _)| from + 40 < end).collect::<Vec<_>>();
+    let (mic, system) = (inside(&mic, files[0].len() / 16), inside(&system, files[1].len() / 16));
+    assert!(matches!(mic[..], [(at, long)] if (11_960..12_040).contains(&at) && (5..45).contains(&long)), "{mic:?}");
+    assert!(matches!(system[..], [(at, long)] if (6_960..7_040).contains(&at) && (980..1_045).contains(&long)), "{system:?}");
+    let counts = sender.counts();
+    assert_eq!((counts.thrown, counts.missed), ([0, 0], [0, 0]), "{counts:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_is_away_is_told_once_the_last_five_seconds_wait_and_it_comes_back() {
+    let relay = Relay::start([vec![Does::Away; 40], vec![Does::Listens]].concat()).await;
+    let (sender, events) = sender_to(&relay, quick());
+    let recording = Recording::start();
+    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    // 12 seconds in a moment: the relay is still away.
+    for packet in 0..1_200 {
+        for side in SIDES {
+            recording.chunks.send(chunk(side, packet * PACKET, PACKET, nanos(packet * PACKET))).unwrap();
+        }
+        if packet % 50 == 49 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    until("the word that it is paused", || events.lock().unwrap().contains(&SoundEvent::Paused)).await;
+    assert_eq!(*events.lock().unwrap(), [SoundEvent::Paused], "said once");
+    until("the relay again", || events.lock().unwrap().contains(&SoundEvent::Back)).await;
+    // The call goes on.
+    for packet in 1_200..1_300 {
+        for side in SIDES {
+            recording.chunks.send(chunk(side, packet * PACKET, PACKET, nanos(packet * PACKET))).unwrap();
+        }
+    }
+    let (files, _) = recording.end();
+    until("the last sound of both sides", || ends_at(&relay, 12_990) == 2).await;
+    let sent = compare(&relay.got.lock().unwrap(), &files);
+    for side in sent {
+        assert_eq!(holes(&side), [(0, 7_000)], "the oldest 7 of 12 seconds are gone, everything after them is there");
+    }
+    assert_eq!(*events.lock().unwrap(), [SoundEvent::Paused, SoundEvent::Back]);
+    assert_eq!(sender.counts().thrown, [7_000, 7_000]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_never_reads_is_told_and_left() {
+    let relay = Relay::start(vec![Does::Sleeps, Does::Listens]).await;
+    let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(600), ..quick() };
+    let (sender, events) = sender_to(&relay, policy);
+    let recording = Recording::start();
+    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    // Until the network's own buffers are full nothing is seen; the missing answers to the pings end it.
+    play(&recording, a_call()).await;
+    until("a second connection with sound", || relay.got.lock().unwrap().raw > 0).await;
+    assert_eq!(relay.got.lock().unwrap().tickets.len(), 2);
+    assert!(!events.lock().unwrap().iter().any(|event| matches!(event, SoundEvent::Ended(_))));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ticket_that_ran_out_is_renewed_and_no_sound_is_lost() {
+    let relay = Relay::start(vec![Does::Closes(20, 4_401), Does::Listens]).await;
+    let (sender, events) = sender_to(&relay, quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    for packet in 0..600 {
+        recording.chunks.send(chunk(Channel::Mic, packet * PACKET, PACKET, nanos(packet * PACKET))).unwrap();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    until("the last sound", || relay.got.lock().unwrap().messages.iter().any(|(_, start, _)| *start >= 5_900)).await;
+    let (files, _) = recording.end();
+    let got = relay.got.lock().unwrap();
+    assert_eq!(got.tickets, ["Bearer t1", "Bearer t2"]);
+    let missing: usize = holes(&compare(&got, &files)[0]).iter().map(|(_, long)| long).sum();
+    // What was already on its way when the relay closed is gone; nothing of what waited here is.
+    assert!(missing <= 600, "{missing} ms");
+    assert!(events.lock().unwrap().is_empty(), "a renewed ticket is nothing to tell");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_that_refuses_the_call_ends_it_for_good() {
+    let over = EndReason::GaveUp("The relay has ended this call.".into());
+    for (code, reason) in [(4_403, EndReason::WrongSession), (4_409, EndReason::Replaced), (4_410, over)] {
+        let relay = Relay::start(vec![Does::Closes(1, code), Does::Listens]).await;
+        let (sender, events) = sender_to(&relay, quick());
+        let recording = Recording::start();
+        recording.listen(Channel::Mic, Some(&sender));
+        for packet in 0..100 {
+            recording.chunks.send(chunk(Channel::Mic, packet * PACKET, PACKET, nanos(packet * PACKET))).unwrap();
+        }
+        until("the end", || events.lock().unwrap().len() == 2).await;
+        assert_eq!(*events.lock().unwrap(), [SoundEvent::Paused, SoundEvent::Ended(reason)]);
+        // The recorder forgets a sink with nobody behind it and goes on.
+        recording.chunks.send(chunk(Channel::Mic, 100 * PACKET, PACKET, nanos(100 * PACKET))).unwrap();
+        assert_eq!(recording.end().0[0].len() as u64, 101 * PACKET);
+        assert_eq!(relay.got.lock().unwrap().tickets.len(), 1, "never asked again");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
+    const SECRET: f32 = 0.5;
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (sender, _events) = sender_to(&relay, quick());
+    let recording = Recording::start();
+    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    let give = |from: u64, to: u64, mic: f32| {
+        for packet in from..to {
+            for (side, value) in [(Channel::Mic, mic), (Channel::System, 0.1)] {
+                let samples = vec![value; PACKET as usize];
+                recording.chunks.send(AudioChunk { channel: side, samples, ts_ns: Some(1_000_000_000 + nanos(packet * PACKET)), discontinuity: false }).unwrap();
+            }
+        }
+    };
+    give(0, 100, 0.2);
+    recording.listen(Channel::Mic, None);
+    give(100, 200, SECRET);
+    recording.listen(Channel::Mic, Some(&sender));
+    give(200, 300, 0.2);
+    // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
+    recording.chunks.send(pause_marker()).unwrap();
+    give(300, 400, SECRET);
+    recording.link.resume_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    give(400, 500, 0.2);
+    let (files, _) = recording.end();
+    until("the last sound of both sides", || ends_at(&relay, 3_980) == 2).await;
+    let got = relay.got.lock().unwrap();
+    let loudest = got.messages.iter().flat_map(|(_, _, samples)| samples).max().copied().unwrap();
+    assert!(f32::from(loudest) / 32_767.0 < 0.3, "nothing of the muted or the paused time was sent");
+    let [mic, system] = compare(&got, &files).map(|sent| holes(&sent));
+    assert_eq!(system, [], "the other side goes on, and a pause is no gap: the file has none there either");
+    assert!(matches!(mic[..], [(1_000..=1_020, 960..=1_000)]), "the muted second stays a gap: {mic:?}");
+}
+
+/// A call of `seconds` on a device whose clock is `off` millionths wrong, through the recorder and the line that cuts
+/// it, without a relay: every packet against the file. Returns the last place sent and the length of the file, in ms.
+fn drift(seconds: u64, off: i64) -> (u64, u64) {
+    const CHUNK: u64 = 1_600;
+    let dir = tempfile::tempdir().unwrap();
+    let mut recorder = Recorder::create(dir.path(), false).unwrap();
+    let (sink, mut pieces) = tokio::sync::mpsc::channel::<Piece>(4);
+    recorder.set_check_sink(Channel::System, Some(sink));
+    let mut line = Line::new(Side::Them, Format::Plain);
+    let mut sent: Vec<(u64, Vec<u8>)> = Vec::new();
+    let mut end_ms = 0;
+    for n in 0..seconds * RATE / CHUNK {
+        let first = n * CHUNK;
+        let at = (nanos(first) as i128 * (1_000_000 + i128::from(off)) / 1_000_000) as u64;
+        recorder.push(chunk(Channel::System, first, CHUNK, at)).unwrap();
+        while let Ok(piece) = pieces.try_recv() {
+            line.push(&piece);
+        }
+        while let Some(ready) = line.take(false) {
+            assert!(end_ms == ready.start_ms, "a step of the clock is no gap: {end_ms} then {}", ready.start_ms);
+            end_ms = ready.end_ms;
+            // The first and the last minute are compared, and a second out of each minute between them.
+            if ready.start_ms < 60_000 || ready.start_ms + 60_000 > seconds * 1_000 || ready.start_ms % 60_000 < 1_000 {
+                let message = frame::read(ready.bytes.as_ref()).unwrap();
+                sent.push((ready.start_ms, message.packets().flatten().copied().collect()));
+            }
+        }
+    }
+    let recorded_ms = recorder.frames().1 / 16;
+    // Its files are complete once it is gone; there is nothing to upload here.
+    drop(recorder);
+    let mut file = std::fs::File::open(dir.path().join("system.wav")).unwrap();
+    assert!(sent.len() >= 1_200);
+    for (start_ms, samples) in sent {
+        use std::io::{Read, Seek, SeekFrom};
+        // 44 bytes of head, then 32 for each millisecond.
+        file.seek(SeekFrom::Start(44 + start_ms * 32)).unwrap();
+        let mut there = vec![0; samples.len()];
+        file.read_exact(&mut there).unwrap();
+        assert!(there == samples, "at {start_ms} ms of {seconds} s");
+    }
+    (end_ms, recorded_ms)
+}
+
+#[test]
+fn a_device_with_a_wrong_clock_never_moves_the_sound_away_from_its_place() {
+    for off in [300, -300] {
+        let (sent_to, recorded) = drift(180, off);
+        assert!(recorded - sent_to < 120, "{sent_to} of {recorded} ms");
+    }
+}
+
+/// Three hours, about 700 MB on the disk for as long as it runs: by hand.
+#[test]
+#[ignore]
+fn three_hours_with_a_wrong_clock() {
+    let started = Instant::now();
+    let (sent_to, recorded) = drift(3 * 3_600, 100);
+    println!("3 hours: sent up to {sent_to} ms, recorded {recorded} ms, every packet looked at is at its place, {:.0} s", started.elapsed().as_secs_f32());
+    assert!(recorded - sent_to < 120);
+}
+
+#[test]
+fn a_line_keeps_five_seconds_and_a_piece_that_got_lost_stays_a_gap() {
+    let piece = |start: u64, silence: u64, broken: bool| Piece { channel: Channel::Mic, start, silence, broken, samples: vec![7; 160] };
+    let mut line = Line::new(Side::Me, Format::Plain);
+    // 700 packets of 20 ms, nobody takes them.
+    for n in 0..1_400 {
+        line.push(&piece(n * 160, 0, false));
+    }
+    assert_eq!((line.trim(), line.waiting_ms()), (9_000, 5_000));
+    assert_eq!(line.oldest_ms(), Some(9_000));
+    let whole = line.take(false).unwrap();
+    assert_eq!((whole.start_ms, whole.end_ms, whole.bytes.as_ref().len()), (9_000, 9_100, 10 + 5 * (2 + MAX_PACKET)));
+    while line.take(false).is_some() {}
+    assert!(!line.has_message(true) && KEEP_PACKETS == 250);
+    // One piece never came (the way was full): the one after it starts a new message, at its own place.
+    let mut line = Line::new(Side::Me, Format::Opus);
+    for n in [0, 1, 2, 3, 5, 6, 7, 8] {
+        line.push(&piece(n * 160, 0, false));
+    }
+    assert_eq!(line.missed_ms(), 10);
+    let places: Vec<(u64, u64)> = std::iter::from_fn(|| line.take(true)).map(|m| (m.start_ms, m.end_ms)).collect();
+    assert_eq!(places, [(0, 40), (50, 90)]);
+    // 5 ms of silence are the recorder's own step of the clock, unless the device said that something is missing.
+    for (silence, broken, places) in [(80, false, vec![(0, 40)]), (80, true, vec![(0, 20), (25, 45)]), (160, false, vec![(0, 20), (30, 50)])] {
+        let mut line = Line::new(Side::Me, Format::Plain);
+        line.push(&piece(0, 0, false));
+        line.push(&piece(160, 0, false));
+        line.push(&piece(320 + silence, silence, broken));
+        line.push(&piece(480 + silence, 0, false));
+        let got: Vec<(u64, u64)> = std::iter::from_fn(|| line.take(true)).map(|m| (m.start_ms, m.end_ms)).collect();
+        assert_eq!(got, places, "{silence} {broken}");
+        assert_eq!(line.missed_ms(), 0, "the recorder wrote that silence itself");
+    }
+}
