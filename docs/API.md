@@ -2746,11 +2746,11 @@ Urdu and Hindi shaping right. `409 transcript_not_ready` until the transcript is
 
 With `view` = `english` or `urdu`, a translated line whose number, amount, percent, date or time still differs from what
 was said (the view's `check`) carries a mark behind it, with the original's words: `[Check amount: …]`, `[Check number: …]`
-(a plain number or a code), `[Check date: …]` or `[Check time: …]`; without the original's words when the translation
+(a plain number or a code), `[Check date: …]` (a month alone too) or `[Check time: …]`; without the original's words when the translation
 added a number. `html` also underlines the number.
 `json` leaves the line's `text` as it is and adds `check` to it: `[{"kind", "heard", "shown", "at"}]`, with `kind` =
-`amount` | `number` | `percent` | `duration` | `code` | `date` | `time`, `heard` the original's words (`null` when the
-translation added a number), `shown` the translation's (`null` when it left the number out), and `at` = `[start, end)` in
+`amount` | `number` | `percent` | `duration` | `code` | `date` | `month` | `time`, `heard` the original's words (`null`
+when the translation added a number), `shown` the translation's (`null` when it left the number out), and `at` = `[start, end)` in
 UTF-16 units of `text`, or `null`. The marks are in English, as the rest of the file. The meeting pack, the shared page
 and the WhatsApp text carry the same mark; `ai_zip` and `ai_pdf` hold the original words, so they have none. A line with
 nothing to check has no `check`, and a file without such a line is byte for byte what it was before.
