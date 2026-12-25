@@ -25,6 +25,7 @@ import { BadgeMark, LockedChip, PlanBadge, useLocked } from "./Upgrade";
 import { featureWords, lowestPlan, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { ProjectScreens } from "./ScreenMoments";
 import { NO_TARGET, type Notify } from "../../lib/notice";
+import { placeText } from "../../lib/placeNames";
 import { confirmAction } from "../../lib/confirm";
 import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { AnswerFeedback } from "../../v2/ask/AnswerFeedback";
@@ -178,7 +179,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
     <>
       {onOpenProject && (
         <nav className="crumbs" aria-label="Where this project is">
-          <button type="button" className="crumb" onClick={() => onOpenProject(null)}>Projects</button>
+          <button type="button" className="crumb" onClick={() => onOpenProject(null)}>{placeText("name")}</button>
           {crumbs.map((c) => (
             <span key={c.id} className="crumb-step">
               <ChevronRightIcon size={12} aria-hidden="true" />
