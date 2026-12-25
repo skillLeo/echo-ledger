@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cr (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cs (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
 2.0.0-cr (proposed 2026-12-25, accepted when merged; built on 2.0.0-co; see "Request messages (since 2.0.0-cc)", "Where the parts go"): what a request message brought is its own. Deleting its text file from a project (`DELETE /api/clients/{id}/files/{file}`) leaves the message, where before the message counted as taken out and was erased after 7 days; deleting a sent screenshot or document there, or deleting the project, gives the file back to its submission, where before it was gone and its part stayed without a file. No call and no field changes. Behind the flag `request_messages`.
 2.0.0-cq (proposed 2026-12-25, accepted when merged; BW-123, built on 2.0.0-cl; see "`PUT /api/sessions/{id}/speakers`"): a speaker whose name is `null` keeps the name it has; only an empty name removes it. The desktop up to 2.2.0 sends `null` for every blank field, also when it had not read the names yet, and took them away. No field changes.
 2.0.0-cp (proposed 2026-12-25, accepted when merged; BW-114 and BW-122, built on 2.0.0-cl; cm to co belong to the request links' branches; see "Usage and monthly limit"): every run of a transcript an engine is paid for is in the usage ledger once, also on Azure, Groq and Gemini, which give no job id. A transcript takes the person's monthly minutes once; what the server runs again by itself is counted in the monthly limit's US dollars only. The answered part of a run that fails half way is counted the same way. No endpoint and no field changes.
@@ -3084,7 +3085,8 @@ whitespace runs collapse) → `200` transcript. `422 segment_not_found` for an i
 
 - **Since v1.4:** for a recording filed under a client the answer also carries top-level `"learn": [{"from": "la
   ravel", "to": "Laravel", "client_id": "01JB…", "client_name": "Acme"}]`: the words the edit changed (1–4 words, not
-  just punctuation, at most 3, none the client already has a rule for). Apps ask "Always write *la ravel* as
+  just punctuation, at most 3, none the client already has a rule for, and since 2.0.0-cs none that changes a number, an
+  amount, a percent, a date or a time). Apps ask "Always write *la ravel* as
   *Laravel* for Acme?" and, on yes, send `POST /api/vocabulary/replacements` with that `client_id`. Empty for other
   recordings.
 
@@ -3459,7 +3461,9 @@ duplicate is not added twice). Terms are at most 50 characters and 5 words; 200 
 
 ### `POST /api/vocabulary/replacements` — `sessions:write` (since v1.1)
 `{"from": "acme limited", "to": "Acme Ltd", "match_case": false, "whole_word": true, "client_id": "optional"}` →
-`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each.
+`201 {"replacements": [...]}`. The newest rule comes first; at most 200 rules of 100 characters each. Since 2.0.0-cs
+`422 number_rule` for a rule that changes a number, an amount, a percent, a date or a time, in digits or in words: it is
+right in the line that was corrected, and as a rule it would change every later recording.
 
 ### Retention and the undo bin (since v1.1)
 Recordings older than their retention (the client's `retention_days`, else the general setting: 7, 14, 30 or a custom
