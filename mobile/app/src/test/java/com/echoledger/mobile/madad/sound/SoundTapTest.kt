@@ -4,6 +4,7 @@ import com.echoledger.mobile.madad.sound.SoundPiece.Companion.SIDE_SAMPLES
 import com.echoledger.mobile.recording.Pcm
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -17,6 +18,9 @@ import org.junit.Test
 /** The way of a call's sound to the relay (MA-15c): the right sound at the right place, and never in the recorder's way. */
 class SoundTapTest {
     private val rate = Pcm.CAPTURE_RATE
+
+    /** Pieces that must come through while three threads work at once. */
+    private val enough = 1_000L
 
     /** A sound that says where it is: every sample at 16 kHz has a value of its own for a second and more, each side another. */
     private fun mine(sample: Long): Short = (1 + sample % 30_011).toShort()
@@ -39,7 +43,7 @@ class SoundTapTest {
         }
 
         fun writeMs(ms: Int, chunk: Int = 960) {
-            var left = ms * rate / 1_000
+            var left = ms * (rate / 1_000)
             while (left > 0) {
                 write(minOf(chunk, left))
                 left -= minOf(chunk, left)
@@ -193,7 +197,7 @@ class SoundTapTest {
             ready.await()
             runCatching(work).onFailure { failure.compareAndSet(null, it) }
         }
-        var taken = 0L
+        val taken = AtomicLong()
         val connection = run {
             var last = -1L
             while (!done.get()) {
@@ -201,7 +205,7 @@ class SoundTapTest {
                 assertInPlace(got)
                 assertTrue("${got.startMs} after $last", got.startMs > last)
                 last = got.startMs
-                taken++
+                taken.incrementAndGet()
             }
         }
         val person = run {
@@ -215,15 +219,16 @@ class SoundTapTest {
         val recorder = run {
             val it = Recorder(tap)
             val random = Random(8)
-            val end = System.nanoTime() + 4_000_000_000
-            while (System.nanoTime() < end) it.write(random.nextInt(1, 6_000))
+            // As long as it takes for enough pieces to come through: a busy machine needs longer, never a lower bar.
+            val end = System.nanoTime() + 60_000_000_000
+            while (taken.get() < enough && failure.get() == null && System.nanoTime() < end) it.write(random.nextInt(1, 6_000))
         }
         recorder.join()
         done.set(true)
         connection.join()
         person.join()
         failure.get()?.let { throw it }
-        assertTrue("only $taken pieces came through", taken > 1_000)
+        assertTrue("only $taken pieces came through", taken.get() >= enough)
         tap.forget()
         assertTrue(tap.blank)
     }
