@@ -334,6 +334,13 @@ describe('the console\'s transcript', function () {
         expect(TranscriptPlayerEntry::views(app(TranscriptViews::class)->state($plain)))->not->toHaveKey('check');
     });
 
+    it('gives the page something to check only when there is, and never the model', function () {
+        $state = ['status' => 'ready', 'model' => 'x', 'check' => ['english' => (object) [0 => [['kind' => 'amount']]]]];
+
+        expect(TranscriptPlayerEntry::views($state))->toEqual(['status' => 'ready', 'check' => ['english' => (object) [0 => ['notes' => [['say' => 'Check amount', 'heard' => null]], 'text' => ' [Check amount]', 'at' => []]]]])
+            ->and(TranscriptPlayerEntry::views(['check' => (object) []] + $state))->toBe(['status' => 'ready']);
+    });
+
     it('shows and copies it in the new console: the page\'s own script on a real call (the Node test)', function () {
         foreach (InterfaceFlags::UI_V2 as $flag) {
             app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
