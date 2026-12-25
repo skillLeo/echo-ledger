@@ -1,0 +1,272 @@
+//! The first look: a small model points at things, it never writes a number (docs/MADAD_PACK.md, section 4). Here stands what it
+//! is asked, and how its answer is checked before anybody uses it.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+use madad_core::key_facts::said_numbers;
+use madad_core::text::{is_mark, tokens};
+use madad_record::record::{Side, Worth};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::known::Known;
+use crate::line::Seen;
+use crate::pack::{TopicKind, topic_kind};
+use crate::words::{self, List, Phrases};
+
+/// Which question an answer belongs to: these words of this line, asked while this file was open.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct LookId {
+    pub line_id: String,
+    /// The hash of the text and the values of its facts.
+    pub words: u64,
+    /// The number of the file choice, `Checks::pick`.
+    pub pick: u32,
+}
+
+/// The hash comes from what somebody said, so it is not printed.
+impl fmt::Debug for LookId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookId").field("line_id", &self.line_id).field("pick", &self.pick).finish_non_exhaustive()
+    }
+}
+
+/// The answer of the model as it came: any JSON. Nothing of it is used before it was compared with the question.
+pub struct Look(Value);
+
+impl Look {
+    pub fn new(answer: Value) -> Self {
+        Look(answer)
+    }
+}
+
+/// How far the first look at a line is.
+pub(crate) enum Looked {
+    NotAsked,
+    Waiting,
+    /// It does not come, or too late: the way without the model.
+    Late,
+    /// It does not fit the question: this line stays quiet.
+    Lies,
+    /// It fits. Its new topics get their ids when the words of the line are settled.
+    Fits(Fitting),
+    Answer(Answer),
+}
+
+// ---- the question
+
+/// The data part of the question. Never anything private, never the name of the file.
+#[derive(Serialize)]
+pub struct LookQuestion {
+    topics: Vec<AskedTopic>,
+    /// The lines before it, the oldest first.
+    lines: Vec<AskedLine>,
+    line: NewLine,
+}
+
+#[derive(Serialize)]
+struct AskedTopic {
+    id: String,
+    kind: TopicKind,
+    names: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    now: Option<Worth>,
+}
+
+#[derive(Serialize)]
+struct AskedLine {
+    side: Side,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct NewLine {
+    side: Side,
+    lang: String,
+    text: String,
+    facts: Vec<AskedFact>,
+}
+
+#[derive(Serialize)]
+struct AskedFact {
+    f: String,
+    kind: String,
+    text: String,
+}
+
+const LINES_BEFORE: usize = 40;
+
+pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
+    let seen = known.lines.get(at)?;
+    let topics = known.topics().map(|topic| AskedTopic { id: topic.id.clone(), kind: topic.kind, names: topic.names_as_written.clone(), now: known.value_now(topic, at).cloned() });
+    let words_of = |place: &std::ops::Range<usize>| seen.words[place.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
+    let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: words_of(&seen.places[i]) });
+    let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE).map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() });
+    let mut lines: Vec<AskedLine> = before.collect();
+    lines.reverse();
+    Some(LookQuestion {
+        topics: topics.collect(),
+        lines,
+        line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
+    })
+}
+
+// ---- the answer
+
+/// The words an answer may use for each field: another one, and the whole answer is thrown away.
+macro_rules! one_of {
+    ($(#[$about:meta])* $name:ident { $($word:literal => $variant:ident),+ $(,)? }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum $name { $($variant),+ }
+
+        impl $name {
+            fn read(value: &Value) -> Option<Self> {
+                match value.as_str()? {
+                    $($word => Some($name::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+one_of!(Act {
+    "offer" => Offer,
+    "accept" => Accept,
+    "refuse" => Refuse,
+    "question" => Question,
+    "promise" => Promise,
+    "condition" => Condition,
+    "statement" => Statement,
+    "small_talk" => SmallTalk,
+});
+one_of!(
+    /// `NotThis` stands only at a fact: the number they take back or deny.
+    Use { "now" => Now, "past" => Past, "example" => Example, "other_person" => OtherPerson, "not_this" => NotThis }
+);
+one_of!(
+    /// What a number is for its topic. Only a `Total` is ever compared.
+    Is { "total" => Total, "part" => Part, "change" => Change, "tax" => Tax, "unit" => Unit, "other" => Other }
+);
+
+pub(crate) struct Answer {
+    pub act: Act,
+    /// For the whole line.
+    pub when: Use,
+    pub facts: Vec<Pointed>,
+    /// Topics that the line puts inside the price or gives for free.
+    pub includes: Vec<String>,
+}
+
+pub(crate) struct Pointed {
+    /// Its place in `line.facts`.
+    pub fact: usize,
+    pub topic: Option<String>,
+    pub is: Is,
+    pub when: Use,
+    /// The topics this one number pays for.
+    pub covers: Vec<String>,
+}
+
+/// A topic that came up in this call for the first time.
+pub(crate) struct NewTopic {
+    key: String,
+    pub kind: TopicKind,
+    /// As it was spoken. Empty: the name cannot be trusted, and the topic counts as none.
+    pub name: Option<String>,
+}
+
+/// An answer that fits its question. The ids of its new topics are still the keys the model gave them.
+pub(crate) struct Fitting {
+    pub answer: Answer,
+    pub new_topics: Vec<NewTopic>,
+}
+
+/// `None`: it names a fact, a topic or a word it was not given, says one fact twice, or a field has another type.
+pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
+    let answer = look.0.as_object()?;
+    let new_topics = list(answer, "new_topics")?.iter().map(|topic| new_topic(topic, seen)).collect::<Option<Vec<_>>>()?;
+    let keys: HashSet<&str> = new_topics.iter().map(|topic| topic.key.as_str()).collect();
+    if new_topics.len() > 2 || keys.len() < new_topics.len() || keys.iter().any(|key| *key == "none" || known.topic(key).is_some()) {
+        return None;
+    }
+    let topic = |value: &Value| value.as_str().filter(|id| keys.contains(id) || known.topic(id).is_some()).map(str::to_string);
+    let topics = |part: &Map<String, Value>, field: &str| list(part, field)?.iter().map(topic).collect::<Option<Vec<_>>>();
+    let mut asked: Vec<(&str, usize)> = seen.pointable().map(|(i, fact)| (Seen::short_id(fact), i)).collect();
+    let mut facts = Vec::new();
+    for fact in list(answer, "facts")? {
+        let fact = fact.as_object()?;
+        let id = fact.get("f")?.as_str()?;
+        facts.push(Pointed {
+            // Each one is given once, so a second entry finds nothing.
+            fact: asked.swap_remove(asked.iter().position(|(given, _)| *given == id)?).1,
+            topic: if fact.get("topic")?.as_str()? == "none" { None } else { Some(topic(fact.get("topic")?)?) },
+            is: Is::read(fact.get("is")?)?,
+            when: Use::read(fact.get("use")?)?,
+            covers: topics(fact, "covers")?,
+        });
+    }
+    facts.sort_by_key(|pointed| pointed.fact);
+    let is_flag = answer.get("asks_me").is_none_or(Value::is_boolean);
+    let is_source = answer.get("answer_from").is_none_or(|from| matches!(from.as_str(), Some("file" | "web" | "user" | "none")));
+    let answer = Answer {
+        act: Act::read(answer.get("act")?)?,
+        when: Use::read(answer.get("use")?).filter(|when| *when != Use::NotThis)?,
+        facts,
+        includes: topics(answer, "includes")?,
+    };
+    (is_flag && is_source).then_some(Fitting { answer, new_topics })
+}
+
+/// A list that is missing is empty; anything else in its place is a lie.
+fn list<'a>(part: &'a Map<String, Value>, field: &str) -> Option<&'a [Value]> {
+    part.get(field).map_or(Some(&[]), |value| value.as_array().map(Vec::as_slice))
+}
+
+fn new_topic(topic: &Value, seen: &Seen) -> Option<NewTopic> {
+    let topic = topic.as_object()?;
+    let names = topic.get("names")?.as_object()?;
+    let name = names.values().map(Value::as_str).collect::<Option<Vec<_>>>()?.into_iter().find(|name| is_a_name(name, seen));
+    Some(NewTopic { key: topic.get("key")?.as_str()?.into(), kind: topic_kind(topic.get("kind")?)?, name: name.map(|name| name.trim().into()) })
+}
+
+/// What a card may show as the name of a topic, although only a model said it: at most three words that stand in the line, in
+/// words nobody doubts, without a digit, a number word, a link, a line break or an order to a machine.
+fn is_a_name(name: &str, seen: &Seen) -> bool {
+    let name = name.trim();
+    let words = tokens(name, seen.lang);
+    let is_plain = name.chars().all(|c| c.is_alphabetic() || is_mark(c) || matches!(c, ' ' | '-' | '\'' | '’' | '&'));
+    // A small number alone is an ordinary word for the reader ("one thing"). Said twice it is a number.
+    let has_number = |text: &str| !said_numbers(text, Some(seen.lang)).is_empty();
+    let has_numbers = has_number(name) || words.iter().any(|word| has_number(&format!("{0} {0}", word.text)));
+    if !(1..=3).contains(&words.len()) || name.chars().count() > 40 || !is_plain || has_numbers {
+        return false;
+    }
+    let mut named = Phrases::default();
+    named.put(name, seen.lang, true, ());
+    named.find(&seen.words).iter().any(|(at, ())| seen.is_sure(at)) && words::find(List::Orders, &words, seen.lang).is_empty()
+}
+
+impl Fitting {
+    /// The answer with the ids of this call in place of the keys. A topic without a name counts as none.
+    pub fn with_ids(mut self, id_of: impl FnMut(&NewTopic) -> Option<String>) -> Answer {
+        let keys: Vec<String> = self.new_topics.iter().map(|topic| topic.key.clone()).collect();
+        let ids: Vec<Option<String>> = self.new_topics.iter().map(id_of).collect();
+        let real = |id: String| match keys.iter().position(|key| *key == id) {
+            Some(new) => ids[new].clone(),
+            None => Some(id),
+        };
+        let each_once = |topics: Vec<String>| {
+            let mut seen = HashSet::new();
+            topics.into_iter().filter_map(real).filter(|id| seen.insert(id.clone())).collect::<Vec<_>>()
+        };
+        for pointed in &mut self.answer.facts {
+            pointed.topic = pointed.topic.take().and_then(real);
+            pointed.covers = each_once(std::mem::take(&mut pointed.covers));
+        }
+        self.answer.includes = each_once(self.answer.includes);
+        self.answer
+    }
+}
