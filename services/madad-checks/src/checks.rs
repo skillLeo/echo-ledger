@@ -654,6 +654,21 @@ impl Checks {
                 sent.extend(self.as_seen(id).map(Out::Card));
             }
         }
+        // One that came and went in the same step was on no screen: of a price that was put right a moment later nobody hears.
+        let mut at = 0;
+        while at < sent.len() {
+            let came = match &sent[at] {
+                Out::Gone(away) if !had.contains(&away.id) => sent[..at].iter().rposition(|out| matches!(out, Out::Card(card) if card.item.id == away.id)),
+                _ => None,
+            };
+            if let Some(came) = came {
+                sent.remove(at);
+                sent.remove(came);
+                at -= 1;
+            } else {
+                at += 1;
+            }
+        }
         sent
     }
 
