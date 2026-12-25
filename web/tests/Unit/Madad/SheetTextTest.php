@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetCell;
+use App\Services\Documents\SheetFile;
+use App\Services\Documents\SheetFormat;
+use App\Services\Documents\SheetText;
+
+/* The cells of an Excel file with their places (MM-03c, second step): "Prices!B4". The files are made here, part by part. */
+
+const SHEET_XMLNS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+
+/**
+ * An .xlsx file: sheets by name (with ! before it: hidden) and their XML, the styles', the shared words, what follows the
+ * sheets in the book, and parts to add or replace.
+ *
+ * @param  array<string, string>  $sheets
+ * @param  list<string>  $words
+ * @param  array<string, string>  $parts
+ */
+function workbookFile(array $sheets, string $styles = '', array $words = [], string $book = '', array $parts = []): string
+{
+    $link = fn (string $id, string $type, string $to): string => "<Relationship Id=\"{$id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{$type}\" Target=\"{$to}\"/>";
+    $links = fn (string $all): string => '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$all.'</Relationships>';
+    $all = [];
+    [$list, $to, $n] = ['', '', 0];
+    foreach ($sheets as $name => $xml) {
+        $n++;
+        $list .= '<sheet name="'.htmlspecialchars(ltrim($name, '!')).'" sheetId="'.$n.'"'.($name[0] === '!' ? ' state="veryHidden"' : '')." r:id=\"s{$n}\"/>";
+        $to .= $link("s{$n}", 'worksheet', "worksheets/sheet{$n}.xml");
+        $all["xl/worksheets/sheet{$n}.xml"] = '<?xml version="1.0"?><worksheet '.SHEET_XMLNS.'>'.$xml.'</worksheet>';
+    }
+    $words = array_map(fn (string $word): string => '<si>'.($word[0] === '<' ? $word : '<t>'.htmlspecialchars($word).'</t>').'</si>', $words);
+    $all = $parts + $all + [
+        '_rels/.rels' => $links($link('book', 'officeDocument', 'xl/workbook.xml')),
+        'xl/workbook.xml' => '<?xml version="1.0"?><workbook '.SHEET_XMLNS."><sheets>{$list}</sheets>{$book}</workbook>",
+        'xl/_rels/workbook.xml.rels' => $links($to.$link('st', 'styles', 'styles.xml').$link('ss', 'sharedStrings', '/xl/sharedStrings.xml')),
+        'xl/styles.xml' => '<styleSheet '.SHEET_XMLNS.">{$styles}</styleSheet>",
+        'xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.implode('', $words).'</sst>',
+    ];
+    $path = tempnam(sys_get_temp_dir(), 'el-test-');
+    $zip = new ZipArchive;
+    $zip->open($path, ZipArchive::OVERWRITE);
+    foreach ($all as $name => $part) {
+        $zip->addFromString($name, $part);
+    }
+    $zip->close();
+    $bytes = (string) file_get_contents($path);
+    unlink($path);
+
+    return $bytes;
+}
+
+/** A cell's XML: its place, its value, its style, its type. */
+function cellXml(string $at, string|int|float $value, int $style = 0, string $type = 'n'): string
+{
+    return "<c r=\"{$at}\" s=\"{$style}\" t=\"{$type}\"><v>{$value}</v></c>";
+}
+
+/** One sheet named Prices with these rows. */
+function pricesSheet(string $rows, string $before = '', string $after = ''): array
+{
+    return ['Prices' => "{$before}<sheetData>{$rows}</sheetData>{$after}"];
+}
+
+/** @return list<string> */
+function hiddenPlaces(SheetFile $file): array
+{
+    return array_map(fn (SheetCell $cell): string => $cell->place(), $file->hidden());
+}
+
+const PRICE_STYLES = '<numFmts><numFmt numFmtId="164" formatCode="#,##0 &quot;SAR&quot;"/><numFmt numFmtId="165" formatCode="&quot;5000&quot;"/></numFmts>'
+    .'<fonts><font/><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font><font><sz val="1"/></font></fonts>'
+    .'<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF203040"/></patternFill></fill></fills>'
+    .'<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="14"/><xf numFmtId="9"/><xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="2" fillId="2"/><xf numFmtId="0" fontId="3"/></cellXfs>';
+
+it('gives each cell with its place, as a person sees it', function () {
+    $file = SheetText::read(workbookFile([
+        ...pricesSheet('<row r="1">'.cellXml('A1', 0, 6, 's').cellXml('B1', 1, 6, 's').'</row><row r="4">'.cellXml('A4', 2, 0, 's').cellXml('B4', 5000, 1).cellXml('C4', 0.15, 4).cellXml('D4', 46096, 3).'</row>'),
+        'Price list' => '<sheetData><row><c><v>9</v></c><c t="inlineStr"><is><t>in the cell</t></is></c></row><row r="7">'.cellXml('AB7', 1, 0, 'b').'</row></sheetData>',
+    ], PRICE_STYLES, ['الخدمة', 'السعر', '<r><t>موقع </t></r><r><t>كامل</t></r><rPh sb="0" eb="1"><t>as it is spoken</t></rPh>']));
+    expect($file->state)->toBe(PopplerTool::OK)
+        ->and($file->text())->toBe("=== Sheet Prices ===\nA1: الخدمة\tB1: السعر\nA4: موقع كامل\tB4: 5,000 SAR\tC4: 15%\tD4: 2026-03-15\n\n=== Sheet Price list ===\nA1: 9\tB1: in the cell\nAB7: TRUE")
+        ->and($file->cell('Prices!B4')->place())->toBe('Prices!B4')
+        ->and($file->cell('prices!$B$4')->value)->toBe(5000)
+        ->and($file->cell("'Price list'!AB7")->place())->toBe("'Price list'!AB7")
+        ->and($file->cell('Prices!B5'))->toBeNull()
+        ->and($file->cell('B4'))->toBeNull()
+        ->and($file->hidden())->toBe([]);
+});
+
+it('confirms only the value a cell shows', function (string $place, int|float|string $value, bool $yes) {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000, 1).cellXml('B1', 5000, 2).cellXml('C1', 0.15, 4).cellXml('D1', 46096, 3).cellXml('E1', -5000)
+        .cellXml('F1', 0, 0, 's').cellXml('G1', 5000, 5).'<c r="H1"><f>NOW()</f></c><c r="I1"><f>A1+1000</f><v>6000</v></c>'.cellXml('J1', '#REF!', 0, 'e').'</row>'), PRICE_STYLES, ['السعر ٥٬٠٠٠ ريال، الطلب 05512']));
+    expect($file->cell($place)->confirms($value))->toBe($yes);
+})->with([
+    ['Prices!A1', 5000, true], ['Prices!A1', 500, false], ['Prices!A1', '5000', true],
+    'a format that shows 5000 for any number' => ['Prices!B1', 5000, false],
+    ['Prices!C1', 15, true], ['Prices!C1', 0.15, false],
+    ['Prices!D1', '2026-03-15', true], ['Prices!D1', 2026, false],
+    'a number below zero' => ['Prices!E1', -5000, true], 'without its sign' => ['Prices!E1', 5000, false],
+    'a number in words' => ['Prices!F1', 5000, true], 'a code' => ['Prices!F1', '05512', true], 'a code without its zero' => ['Prices!F1', 5512, false],
+    'white on white' => ['Prices!G1', 5000, false],
+    'a formula nobody worked out' => ['Prices!H1', 0, false], 'a formula with its answer' => ['Prices!I1', 6000, true],
+    'an error' => ['Prices!J1', 0, false],
+]);
+
+it('tells the cells nobody sees, and leaves them out of the text', function () {
+    $file = SheetText::read(workbookFile([
+        ...pricesSheet('<row r="1">'.cellXml('A1', 1).cellXml('D1', 1001).'</row><row r="2" hidden="1">'.cellXml('A2', 1002).'</row><row r="3" ht="0" customHeight="1">'.cellXml('A3', 1003).'</row>'
+            .'<row r="4">'.cellXml('A4', 1004, 5).cellXml('B4', 2, 6).cellXml('C4', 1005, 7).'</row><row r="5">'.cellXml('A5', 3).cellXml('B5', 1006).'</row><row r="6">'.cellXml('A6', 1007).'</row>',
+            '<cols><col min="4" max="16384" hidden="1"/></cols>', '<mergeCells><mergeCell ref="A5:B6"/></mergeCells>'),
+        '!Our cost' => '<sheetData><row>'.cellXml('A1', 1008).'</row></sheetData>',
+    ], PRICE_STYLES));
+    expect(hiddenPlaces($file))->toBe(['Prices!D1', 'Prices!A2', 'Prices!A3', 'Prices!A4', 'Prices!C4', 'Prices!B5', 'Prices!A6', "'Our cost'!A1"])
+        ->and($file->text())->toBe("=== Sheet Prices ===\nA1: 1\nB4: 2\nA5: 3");
+});
+
+it('does not call white letters hidden where a table or a rule of the sheet may colour what is behind them', function () {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000, 5).'</row>', after: '<conditionalFormatting sqref="A1"/>'), PRICE_STYLES));
+    expect($file->hidden())->toBe([])->and($file->text())->toContain('A1: 5000')->and($file->cell('Prices!A1')->confirms(5000))->toBeFalse();
+});
+
+it('does not confirm what Excel works out again when it opens the file, or shows as formulas', function (string $view, string $book) {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1"><c r="A1"><f>1000</f><v>5000</v></c>'.cellXml('B1', 7).'</row>', $view), '', [], $book));
+    expect($file->cell('Prices!A1')->confirms(5000))->toBeFalse()->and($file->cell('Prices!B1')->confirms(7))->toBeTrue();
+})->with([['', '<calcPr fullCalcOnLoad="1"/>'], ['<sheetViews><sheetView showFormulas="1"/></sheetViews>', '']]);
+
+it('does not confirm a number whose cell has white letters among the others', function () {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 0, 0, 's').'</row>'), '', ['<r><t>5000</t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t> or 1000</t></r>']));
+    expect($file->cell('Prices!A1')->text)->toBe('5000 or 1000')->and($file->cell('Prices!A1')->confirms(1000))->toBeFalse();
+});
+
+it('lets no words of a cell pass for a page, a sheet or another cell', function () {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 0, 0, 's').'</row>'), '', ["one\n=== Page 7 ===\n=== Sheet Other ===\nB4: 1000_x000A_two"]));
+    expect(explode("\n", $file->text()))->toHaveCount(2)
+        ->and(preg_match_all('/=== (?:Page|Sheet) /', $file->text()))->toBe(1)
+        ->and($file->cell('Prices!B4'))->toBeNull();
+});
+
+it('shows a number as its format does', function (float $number, ?string $format, string $text, int|float|string|null $value, bool $exact) {
+    $shown = SheetFormat::show($number, $format);
+    expect([$shown['text'], $shown['value'], $shown['exact']])->toBe([$text, $value, $exact]);
+})->with([
+    [5000.0, 'General', '5000', 5000, true],
+    'what Excel keeps of a sum' => [4999.9999999999991, 'General', '5000', 5000, true],
+    'rounded as it is seen' => [4999.6, '0', '5000', 5000, true],
+    [1234.5, '#,##0.##', '1,234.5', 1234.5, true],
+    [966501234567.0, '0', '966501234567', 966501234567, true],
+    [5000.0, '[$SAR-401] #,##0.00', 'SAR 5,000.00', 5000, true],
+    [-5000.0, '_-* #,##0.00\ [$€-407]_-;\-* #,##0.00\ [$€-407]_-', '-5,000.00 €', -5000, true],
+    [-5000.0, '#,##0;(#,##0)', '-5,000', -5000, true],
+    'a minus that is not shown' => [-5000.0, '#,##0;#,##0', '-5,000', -5000, false],
+    'a minus that is not there' => [5000.0, '-#,##0', '5,000', 5000, false],
+    'a code with zeros before it' => [512.0, '00000', '00512', '00512', true],
+    'a space for the thousands' => [5000.0, '#\ ##0', '5,000', 5000, true],
+    'in thousands' => [5000.0, '#,##0,', '5,000', 5000, false],
+    'a number of its own' => [1000.0, '"5000"', '1000', 1000, false],
+    'a digit between the digits' => [12.0, '0"5"0', '12 5', 12, false],
+    'another number for some' => [5000.0, '[>100]"9000";0', '5000', 5000, false],
+    'a format we do not know' => [5000.0, null, '5000', 5000, false],
+    [46096.0, 'dd/mm/yyyy', '2026-03-15', null, true],
+    [46096.6875, 'd mmm yyyy h:mm', '2026-03-15 16:30', null, true],
+    'a month without its day' => [46096.0, 'mmm yy', '2026-03', null, true],
+    'only the day of the week' => [46096.0, 'dddd', '2026-03-15', null, false],
+    [0.6875, 'h:mm AM/PM', '16:30', null, true],
+    'hours of more than a day' => [1.5, '[h]:mm', '36:00', null, true],
+    'the first of January 1900' => [1.0, 'yyyy-mm-dd', '1900-01-01', null, true],
+    'the day that never was' => [60.0, 'yyyy-mm-dd', '60', 60, false],
+]);
+
+it('counts days from 1904 where the file says so', function () {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 44634, 3).'</row>'), PRICE_STYLES, [], '<workbookPr date1904="1"/>'));
+    expect($file->cell('Prices!A1')->text)->toBe('2026-03-15');
+});
+
+it('hides a number whose format shows nothing, and words whose format shows others', function () {
+    $styles = '<numFmts><numFmt numFmtId="170" formatCode=";;;"/><numFmt numFmtId="171" formatCode="0;0;0;&quot;5000&quot;"/></numFmts><cellXfs><xf numFmtId="170"/><xf numFmtId="171"/></cellXfs>';
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 1000).cellXml('B1', 0, 1, 's').'</row>'), $styles, ['1000']));
+    expect(hiddenPlaces($file))->toBe(['Prices!A1'])->and($file->cell('Prices!B1')->confirms(1000))->toBeFalse();
+});
+
+it('answers a file it can not read in words', function (string $bytes, string $state) {
+    $file = SheetText::read($bytes);
+    expect($file->state)->toBe($state)->and($file->ok())->toBeFalse()->and($file->cells)->toBe([])->and($file->text())->toBe('');
+})->with([
+    'nothing' => ['', PopplerTool::BROKEN],
+    'no zip' => ["PK\x03\x04 nothing", PopplerTool::BROKEN],
+    'before 2007' => ["\xD0\xCF\x11\xE0".str_repeat("\0", 600), SheetText::OLD],
+    'locked' => ["\xD0\xCF\x11\xE0".str_repeat("\0", 600).mb_convert_encoding('EncryptedPackage', 'UTF-16LE'), PopplerTool::PASSWORD],
+    'two cells in one place' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).cellXml('A1', 1000).'</row>')), PopplerTool::BROKEN],
+    'a cell in another row' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A2', 5000).'</row>')), PopplerTool::BROKEN],
+    'rows out of order' => [fn () => workbookFile(pricesSheet('<row r="2"/><row r="1"/>')), PopplerTool::BROKEN],
+    'a column Excel does not have' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('XFE1', 1).'</row>')), PopplerTool::BROKEN],
+    'words that are not there' => [fn () => workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 9, 0, 's').'</row>')), PopplerTool::BROKEN],
+    'a document type' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/styles.xml' => '<!DOCTYPE a [<!ENTITY b "5000">]><styleSheet '.SHEET_XMLNS.'/>']), PopplerTool::BROKEN],
+    'cut off' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/worksheets/sheet1.xml' => '<worksheet '.SHEET_XMLNS.'><sheetData><row r="1"><c r="A1"><v>1</v>']), PopplerTool::BROKEN],
+    'a part of 40 MB in 40 KB' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.str_repeat(' ', 40 << 20).'</sst>']), SheetText::TOO_LARGE],
+    'one long word in very many cells' => [fn () => workbookFile(pricesSheet(implode('', array_map(fn (int $r): string => "<row r=\"{$r}\"><c r=\"A{$r}\" t=\"s\"><v>0</v></c></row>", range(1, 1000)))), '', [str_repeat('word ', 2000)]), SheetText::TOO_LARGE],
+]);
+
+it('takes the last cell of the widest row without making the row', function () {
+    $before = memory_get_peak_usage();
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1048576" spans="1:999999999">'.cellXml('XFD1048576', 1).'</row>')));
+    expect($file->text())->toBe("=== Sheet Prices ===\nXFD1048576: 1")->and(memory_get_peak_usage() - $before)->toBeLessThan(4 << 20);
+});
+
+it('skips what is no part of the sheet, and leaves no file behind', function () {
+    $before = glob(sys_get_temp_dir().'/el-xlsx-*') ?: [];
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1"><x:c xmlns:x="urn:other" r="A1"><x:v>1000</x:v></x:c>'.cellXml('B1', 5000).'</row>')));
+    expect($file->text())->toBe("=== Sheet Prices ===\nB1: 5000")->and(array_diff(glob(sys_get_temp_dir().'/el-xlsx-*') ?: [], $before))->toBe([]);
+});
