@@ -176,6 +176,7 @@ object PeopleRules {
         .map { FORMS[it] ?: it }
         .joinToString("")
         .lowercase()
+        .replace(SPACES, " ")
         .trim()
 
     private val FORMS = mapOf('ٱ' to 'ا', 'ى' to 'ي', 'ی' to 'ي', 'ک' to 'ك', 'ة' to 'ه', 'ہ' to 'ه', 'ھ' to 'ه')

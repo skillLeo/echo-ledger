@@ -25,6 +25,7 @@ uses(InteractsWithDeviceApi::class);
 
 beforeEach(fn () => madadOpen(base_path('routes/madad')));
 
+require_once dirname(__DIR__, 2).'/Support/left_behind.php';
 require_once __DIR__.'/Support/page_answers.php';
 require_once __DIR__.'/Support/page_pdf.php';
 require_once __DIR__.'/Support/project_papers.php';
@@ -206,21 +207,15 @@ it('shows the person the page a fact came from, and keeps nothing', function () 
     madadFlag('md_people', true);
     $file = projectPaper($device, pagePdf([plainLines(), letters(72, 700, 'Page two')]));
     $before = Storage::disk('recordings')->allFiles();
-    $kept = (array) glob(sys_get_temp_dir().'/el-pdf-*');
+    $kept = temporaryFiles('el-pdf-*');
     $this->asToken($token);
 
     $answer = $this->get(pageAddress($file, 2))->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('X-Content-Type-Options', 'nosniff');
 
     expect($answer->headers->get('Cache-Control'))->toContain('no-store')->toContain('private')->not->toContain('public')
         ->and(getimagesizefromstring((string) $answer->getContent())[1])->toBe(1568)
-        ->and(Storage::disk('recordings')->allFiles())->toBe($before);
-    // Tests beside this one have such files too, each for a moment. One that was left behind stays.
-    $left = array_diff((array) glob(sys_get_temp_dir().'/el-pdf-*'), $kept);
-    for ($tries = 0; $tries < 100 && ($left = array_filter($left, 'file_exists')) !== []; $tries++) {
-        usleep(50_000);
-        clearstatcache();
-    }
-    expect($left)->toBe([]);
+        ->and(Storage::disk('recordings')->allFiles())->toBe($before)
+        ->and(leftBehind('el-pdf-*', $kept))->toBe([]);
     foreach ([3, 0, 'x', '1.5', '-1'] as $page) {
         $this->getJson(pageAddress($file, $page))->assertNotFound();
     }

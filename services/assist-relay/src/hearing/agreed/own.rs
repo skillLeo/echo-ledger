@@ -303,6 +303,7 @@ pub(super) fn short(line: &Line) -> Line {
         dialect: None,
         speaker: None,
         echo: line.echo,
+        cut: line.cut,
         sound: None,
         ears: line.ears,
         ear2: line.ear2.as_ref().map(|ear2| Ear2 {

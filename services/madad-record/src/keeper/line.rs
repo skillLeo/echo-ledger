@@ -13,11 +13,13 @@ pub const KINDS: [&str; 17] = [
     "amount", "number", "percent", "duration", "time", "date", "weekday", "day", "month", "per", "prayer", "event", "code", "not", "name", "yesno", "word",
 ];
 
-/// The state of a finished line: the worst of its facts (section 5).
-pub fn state_of(facts: &[Fact], settled: bool) -> State {
+/// The state of a finished line: the worst of its facts (section 5). One that was cut is never clear, also without a fact.
+pub fn state_of(line: &Line, settled: bool) -> State {
+    let facts = &line.facts;
     let worst = [State::Ask, State::Checking, State::Unsure, State::NotChecked, State::Held].into_iter().find(|state| facts.iter().any(|fact| fact.state == *state));
     match worst {
         Some(state) => state,
+        None if line.cut && settled => State::NotChecked,
         None if settled || !facts.is_empty() => State::Clear,
         None => State::Held,
     }
@@ -247,7 +249,7 @@ pub fn in_order(mut facts: Vec<Fact>) -> Vec<Fact> {
 
 /// The facts this one waits for before it may be clear: the other end of its range, and the "every month" of an amount
 /// (section 4.3).
-fn waits_for<'a>(fact: &'a Fact, facts: &'a [Fact]) -> Vec<&'a Fact> {
+pub fn waits_for<'a>(fact: &'a Fact, facts: &'a [Fact]) -> Vec<&'a Fact> {
     let mut waits: Vec<&Fact> = Vec::new();
     if let Some(range) = &fact.range {
         waits.extend(facts.iter().find(|other| other.id == range.with));

@@ -468,6 +468,44 @@ describe('check of a line', () => {
     assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { readings: [heard, other] })), ['fact-state'], 'another value');
     assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { ears: 2, readings: [{ ...heard, ears: 2 }] })), ['fact-state'], 'the same value');
   });
+
+  test('in a line that was cut only a tap makes a value clear, each value by itself', () => {
+    /** The line with its two facts in these states, as `ears` heard them. */
+    const line = (states, more = {}, ears = 2) => {
+      const one = heardTwice('them-3', 5000, 'We pay {percent:15%} of {amount:900 riyals}', { percent: { value: 15 }, amount: { value: 900, unit: 'riyal' } });
+      one.facts.forEach((fact, i) => Object.assign(fact, { state: states[i], ears, readings: [{ ...fact.readings[0], ears }] }));
+      return { ...one, ...more };
+    };
+    const cut = { cut: true };
+    /** The rules that a step breaks, in a whole line and in one that was cut. `now`: the facts and what `cut` is after it. */
+    const both = (type, before, now, data = {}, sure = []) => [undefined, cut].map((final) =>
+      rulesOf((refuse) => checkStep({
+        type, before: line(before, data.had ?? final), final: line(['held', 'held'], final, 1), highest: 2, sure: new Set(sure),
+        data: { line: line(now, data.has ?? final), changed: false, ...(type.startsWith('fact.') && { fact_id: `them-3/f${data.k ?? 1}` }), by: data.by },
+      }, refuse)));
+
+    // What line.final says, line.settled says too.
+    const open = ['not_checked', 'not_checked'];
+    assert.deepEqual(both('line.settled', ['held', 'held'], open), [[], []]);
+    assert.deepEqual(both('line.settled', ['held', 'held'], open, { has: {} }), [[], ['cut']], 'gone too early');
+    assert.deepEqual(both('line.settled', ['held', 'held'], open, { has: cut }), [['cut'], []], 'come too late');
+
+    // Two ears are enough in a whole line, and nobody has to tap in it.
+    assert.deepEqual(both('fact.not_checked', ['held', 'held'], ['not_checked', 'held']), [['fact-state'], []]);
+    assert.deepEqual(both('fact.clear', open, ['clear', 'not_checked'], { by: 'tap', has: {} }), [['fact-state'], []]);
+    assert.deepEqual(both('fact.clear', ['held', 'held'], ['clear', 'held'], { by: 'ear2' }), [[], ['cut']]);
+
+    // The first value was tapped, so the line has no `cut` any more. The second one was only heard again.
+    const tapped = { had: {}, has: {}, by: 'listen_again' };
+    assert.deepEqual(both('fact.clear', ['clear', 'checking'], ['clear', 'clear'], { ...tapped, k: 2 }, ['them-3/f1']), [[], ['cut']]);
+    assert.deepEqual(both('fact.clear', ['checking', 'not_checked'], ['clear', 'not_checked'], tapped, ['them-3/f1']), [[], []], 'the tapped one, heard again');
+  });
+
+  test('a line without a fact is clear when it is whole, and not checked when it was cut', () => {
+    const line = (state, cut) => ({ ...heardTwice('them-3', 5000, 'We agree.'), state, ...(cut && { cut }) });
+    assert.deepEqual(['clear', 'not_checked'].map((state) => record(line(state))), [[], ['line-state']]);
+    assert.deepEqual(['clear', 'not_checked'].map((state) => record(line(state, true))), [['line-state'], []]);
+  });
 });
 
 describe('check of cards and the deal', () => {
@@ -794,6 +832,16 @@ describe('every rule', () => {
   /** All messages about one line, and the line in the newest of them. */
   const about = (rows, id) => rows.filter(({ data }) => data?.line?.id === id).map(({ data }) => data);
   const newest = (rows, id) => about(rows, id).at(-1).line;
+  /** These messages as if ear 1 had never finished their line, so nothing in it is clear. Gives those since its end. */
+  const cutOff = (messages) => {
+    const finished = messages.filter(({ line }) => line.end_ms !== undefined);
+    const notSure = (one) => Object.assign(one, one.state === 'clear' && { state: 'not_checked' });
+    for (const { line } of finished) {
+      line.cut = true;
+      [line, ...line.facts].forEach(notSure);
+    }
+    return finished;
+  };
   const remove = (rows, data) => rows.splice(rows.findIndex((row) => row.data === data), 1)[0];
 
   // A line of our user without a fact, whose translation came late enough to be a message of its own.
@@ -820,6 +868,11 @@ describe('every rule', () => {
     times: (rows) => (newest(rows, plain).end_ms -= 10),
     length: (rows) => about(rows, plain).forEach(({ line }) => (line.start_ms -= 20_000)),
     echo: (rows) => about(rows, plain).filter(({ line }) => line.heard).forEach(({ line }) => (line.echo = true)),
+    cut: (rows) => {
+      const { line } = cutOff(about(rows, plain)).at(-1);
+      delete line.cut;
+      line.state = 'clear';
+    },
     heard: (rows) => (newest(rows, plain).heard.text += ' x'),
     words: (rows) => (newest(rows, plain).shown.text += ' x'),
     changed: (rows) => (first(rows, 'line.settled').changed = true),
@@ -995,6 +1048,60 @@ describe('every rule', () => {
       for (const fact of facts) fact.ears = fact.readings.find(({ value }) => value === fact.value).ears = ears;
     });
     assert.deepEqual([quietly(3), quietly(4)], [[], ['ears']], 'nobody sees the quiet check of a word, and it brings one more at most');
+  });
+
+  test('a line that was cut says so until our user taps, and hearing it again makes nothing clear', () => {
+    // Without a fact, from its end to the end of the call.
+    assert.deepEqual(after((rows) => void cutOff(about(rows, plain))), []);
+    assert.deepEqual(after((rows) => (newest(rows, plain).cut = true) && void (newest(rows, plain).state = 'not_checked')), ['cut'], 'it is known at line.final or never');
+    // An open question, and the tap or the next line of the same side that closes it. The name beside the first one waits for its own tap.
+    const closed = (by, takesAll) => after((rows) => {
+      const clear = first(rows, 'fact.clear', (data) => data.by === by);
+      const messages = about(rows, clear.line.id);
+      cutOff(messages.slice(0, messages.indexOf(clear)));
+      const others = clear.line.facts.filter(({ id }) => id !== clear.fact_id && !takesAll);
+      if (others.length > 0) [clear.line, ...others].forEach((one) => (one.state = 'not_checked'));
+    });
+    assert.deepEqual([closed('tap'), closed('tap', true), closed('answer')], [[], ['fact-state'], ['cut']]);
+
+    /** A code that both ears heard, in a line that was cut, and one message more about it. `more` may change the row. */
+    const half = (type, more) => small(function* (app) {
+      yield app.line({ side: 'me', ...code }).speak().settle().settledAt + 3000;
+    }, (rows) => {
+      const line = rows.findLast(({ data }) => data?.line).data.line;
+      const finished = cutOff(about(rows, line.id));
+      const { facts: [fact], ...rest } = structuredClone(finished.at(-1).line);
+      const k = rows.findLastIndex(({ data }) => data?.line);
+      const row = { ...rows[k], type, data: { line: { ...rest, rev: rest.rev + 1, facts: [fact] }, fact_id: fact.id } };
+      if (more) rows.splice(k + 1, 0, more(row, row.data.line, fact, finished) ?? row);
+      rows.forEach((one, i) => i > 0 && (one.seq = i));
+    });
+    const clear = (by, isCut) => (row, line, fact) => {
+      Object.assign(row.data, { by, changed: false });
+      [line.state, fact.state] = ['clear', 'clear'];
+      if (!isCut) delete line.cut;
+    };
+    assert.deepEqual(half(), [], 'both ears heard it, and it is not checked');
+    assert.deepEqual(half('fact.clear', clear('tap')), [], 'a tap counts on a value that is not checked');
+    assert.deepEqual(half('fact.clear', clear('listen_again')), ['cut', 'fact-state']);
+    assert.deepEqual(half('fact.clear', clear('tap', true)), ['schema'], 'the tap takes the cut away');
+    // The quiet check of a value that both ears heard: one ear more, and it is not checked all the same.
+    const quietly = (ears) => half('fact.not_checked', (row, line, fact, finished) => {
+      for (const { line: before } of finished) before.state = before.facts[0].state = 'held';
+      fact.ears = fact.readings[0].ears = ears;
+    });
+    assert.deepEqual([quietly(3), quietly(4)], [[], ['ears']]);
+  });
+
+  test('nothing is used of a line that was cut, not even one without a fact', () => {
+    const answer = sample('say.text-answer').data;
+    const line = { id: answer.why.line_id, side: 'them', facts: [], shown: { text: 'Hello.' } };
+    const refused = (more) => {
+      const rules = [];
+      new Cards(new Map([[line.id, { line: { ...line, ...more }, phase: 'settled' }]]), (rule) => rules.push(rule)).say({ ...answer, purpose: 'reply', sources: undefined, file_id: undefined }, 0);
+      return rules;
+    };
+    assert.deepEqual([refused({}), refused({ cut: true })], [[], ['used']]);
   });
 
   test('no rule is without a case that breaks it alone', () => {
@@ -1256,6 +1363,8 @@ describe('numbers and days in words', () => {
       [[{ kind: 'time', value: { min: 315 } }, { kind: 'time', value: { min: 350 } }], '5:15 or five fifty?', 2],
     ]) assert.equal(countSaid(readings, words), count, words);
     for (const words of ['نصف مليون', 'half a million', 'ڈیڑھ لاکھ']) assert.equal(countSaid([thirteen], words), 1, `not sure about ${words}`);
+    for (const words of ['half past 4', 'الساعة 4 والنصف', 'الرابعة والنصف', 'ساڑھے چار بجے']) assert.equal(saysAnother({ kind: 'time', value: { min: 270 } }, words), false, words);
+    assert.equal(saysAnother({ kind: 'amount', value: 125, unit: 'riyal' }, 'المئة والخمسة والعشرين ريالًا'), false, 'every word with its "the"');
   });
 
   test('the day somebody said, worked out from the date of the call', () => {

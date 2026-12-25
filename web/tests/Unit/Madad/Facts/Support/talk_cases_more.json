@@ -1402,5 +1402,8 @@
 {"w": "two prices, one with its thing behind it, one in front", "l": "en", "t": ["me: Five thousand for the website and the app three thousand."], "c": [["L1", "Five thousand for the website", "price", ["website"]]], "x": "offered number 5000"},
 {"w": "two prices, one with its thing behind it, one in front", "l": "en", "t": ["me: Five thousand for the website and the app three thousand."], "c": [["L1", "the app three thousand", "price", ["app"]]], "x": "offered number 3000"},
 {"w": "two prices, one with its thing behind it, one in front", "l": "ur", "t": ["me: پانچ ہزار ویب سائٹ کے اور ایپ تین ہزار۔"], "c": [["L1", "ایپ تین ہزار", "price", ["ایپ", "app"]]], "x": "offered number 3000"},
-{"w": "two prices, one with its thing behind it, one in front", "l": "ar", "t": ["me: خمسة آلاف للموقع والتطبيق، وثلاثة آلاف للشعار."], "c": [["L1", "وثلاثة آلاف للشعار", "price", ["الشعار", "logo"]]], "x": "offered number 3000"}
+{"w": "two prices, one with its thing behind it, one in front", "l": "ar", "t": ["me: خمسة آلاف للموقع والتطبيق، وثلاثة آلاف للشعار."], "c": [["L1", "وثلاثة آلاف للشعار", "price", ["الشعار", "logo"]]], "x": "offered number 3000"},
+{"w": "\"take God's name\" asks for less, it is no yes", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: اللہ کا نام لیں بھائی۔"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "اللہ کا نام لیں"]], "x": "offered amount 5000 riyal"},
+{"w": "\"take God's name\" asks for less, it is no yes", "l": "ur-Latn", "t": ["them: website paanch hazaar riyal ki hai", "me: allah ka naam lein bhai"], "c": [["L1", "paanch hazaar riyal", "price", [], "L2", "allah ka naam lein"]], "x": "offered amount 5000 riyal"},
+{"w": "\"take God's name\" asks for less, it is no yes", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: اللہ کا نام لے کر شروع کریں۔"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "اللہ کا نام لے کر"]], "x": "accepted amount 5000 riyal"}
 ]

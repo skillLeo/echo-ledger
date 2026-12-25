@@ -217,7 +217,7 @@ it('refuses anything but known words and whole numbers, and then counts nothing'
     expect(MadadNumber::query()->count() + MadadScreenNumber::query()->count() + UsageLedgerEntry::query()->withoutGlobalScopes()->count())->toBe(0);
 })->with([
     'a language not on the list' => [['rows' => [['language' => 'xx']]]],
-    'an engine not on the list' => [['rows' => [['engine' => 'whisper-1']]]],
+    'an engine not on the list' => [['rows' => [['engine' => 'whisper-9']]]],
     'a job not on the list' => [['rows' => [['job' => 'ear3']]]],
     'a number as text' => [['rows' => [['asked' => '10']]]],
     'a fraction' => [['rows' => [['asked' => 10.5]]]],

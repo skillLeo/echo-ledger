@@ -62,11 +62,11 @@ const westernDigits = (text) =>
 /** 15,000 · 12,499.50 · 1,50,000 · 15.000 · 2.5 */
 const DIGITS = String.raw`\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)(?:\.\d+)?|\d{1,3}(?:\.\d{3})+(?!\d)|\d+(?:\.\d+)?`;
 
-/** One word → { value }, { times }, { part } or nothing; `and` when Arabic writes its "and" in one piece with it: وعشرون. */
+/** One word → { value }, { times }, { part } or nothing; `and` when Arabic writes its "and" in one piece with it: وعشرون, والنصف. */
 function numberWord(word) {
   if (/^\d/.test(word)) return { value: Number(word.replaceAll(',', '').replace(/\.(?=\d{3}(?:\.|$))/g, '')) };
   const name = fold(word);
-  for (const [start, and] of [['', false], ['و', true], ['ال', false], ['ب', false], ['ل', false]]) {
+  for (const [start, and] of [['', false], ['و', true], ['ال', false], ['وال', true], ['ب', false], ['ل', false]]) {
     const rest = name.startsWith(start) ? name.slice(start.length) : '';
     if (VALUES.has(rest)) return { value: VALUES.get(rest), and, teen: rest === 'عشر' || (rest === 'عشرة' && !and) };
     if (TIMES.has(rest)) return { times: TIMES.get(rest) };

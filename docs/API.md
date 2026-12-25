@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cx (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cy (2026-12-26; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cy (proposed 2026-12-26, accepted when merged; built on 2.0.0-cx; see "`POST /api/sessions`", "`GET /api/transcripts/{id}/views`", "`GET /api/sessions/{id}/notes`" and the error table): what Madad added, written down in one place. **A call read without saving:** `POST /api/sessions` takes `keep: "nothing"` while the interface flag `gt_read_only` is on for the person; whatever would keep something of such a call answers `409 keep_nothing`. **Numbers that differ:** the views and the notes gain `check`, the amounts, dates and times that are not what was said. **Translated captions:** the paid feature `call_translate`, on for Pro, Business and the trial and off for Free, listed only while `gt_captions` is on. Additions only: an app that sends no `keep` and reads no `check` needs no change.
 2.0.0-cx (proposed 2026-12-25, accepted when merged; built on 2.0.0-cw; see "`POST /api/clients/{id}/files`"): a project takes Excel files (.xlsx) and photos of papers (JPEG, PNG, WebP) too. An Excel file is read by the server's own code, sheet by sheet, and costs nothing; the words on a photo are read once, like a PDF's. What cannot be read is refused with what to do: an old .xls, a file with a password, a picture with too many pixels, a sound (import it as a recording). Additions only: no field, no code and no status is new. **Clients:** offer the new types in the file picker, and send a dropped voice note to the import with the project chosen.
 2.0.0-cw (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv; see "Your own transcription key" and "Usage and monthly limit"): Free is "120 minutes a month, then your own Groq key". On the free plan with transcription on EchoLedger, a final transcript that the month's minutes do not hold any more runs on the person's own Groq key when one is saved, bills nothing and counts no minutes; without a key it fails with `budget_exceeded`, as before. A paid plan never turns to the key. `plan.own_key_after_minutes` in `GET /api/me/entitlements` says whether the person's plan works so; the estimates of `POST /api/sessions/transcribe-estimate` and `transcribe_estimate` give 0 minutes for a recording the key takes. Clients need no change.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
@@ -178,8 +179,8 @@ Every addition below is marked **(since v1.1)**.
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker); since 2.0.0-ck, from Soniox's cutoff (`2027-01-14T10:00:00Z`), `live-translate/token` for an app that does not list `soniox_rt_header`: "Live Translate needs the latest version of the app." | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
-| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai` | Show the message; try again later, not in a loop |
-| 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
+| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai`; with Madad also `call_checks` and, for a call read without saving, `read_only` | Show the message; try again later, not in a loop |
+| 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`; since 2.0.0-cy also `call_translate`) | Hide the feature; show the message once |
 | 403 | `seat_limit_reached` | Since v1.5: an invitation would pass the plan's seats | Show the message |
 | 404 | `not_found` | Unknown route | Permanent |
 | 404 | `session_not_found` | Session unknown, deleted, or (finish, stt/token) not created by this device | finish: create a new session with a new `client_ref`; delete: treat as done |
@@ -218,6 +219,8 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `cannot_retranscribe` | `sessions/{id}/retranscribe`: the recording's audio is not on the server (not uploaded yet, or erased; since v1.2) | Retry once the upload has finished |
 | 409 | `ai_unavailable` | Since v1.4: client notes, brief or Ask without an Anthropic key in API Credentials | Show the message; retry after the key is added |
 | 409 | `no_client` | Since v1.4: `POST sessions/{id}/notes` for a recording not filed under a project | File it under a project first |
+| 409 | `keep_nothing` | Since 2.0.0-cy: the call is only read and nothing of it is kept, so nothing can be added to it, sent, shared or read later; also a create or an upload with the `client_ref` of such a call, up to 30 days after it | Throw away what was meant for it; do not retry |
+| 409 | `session_saved` | Since 2.0.0-cy: `DELETE sessions/{id}?forever=1` for a recording that is saved already | Say that it is deleted from the Library |
 | 409 | `ask_in_progress` | Since 2.0.0-bg: the same question (or `Idempotency-Key`) from the same person is still being answered | Wait a moment, then send it again with the same key |
 | 409 | `no_transcript` | Since 2.0.0-o: `POST sessions/{id}/ask` for a recording with no finished transcript, or `POST /api/ask` when none of the person's recordings has one | Say there is nothing to ask about yet; ask again once a transcript is ready |
 | 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended; since 2.0.0-cc also a submission part's restore after its 7 days; since 2.0.0-ce a list's restore after its minute | Permanent: the recording, part or list is gone |
@@ -561,7 +564,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   `student_offer` (see "Free trial and student offer (since 2.0.0-aq)").
 - Feature keys: free — `record`, `organise`, `search`, `share_links`, `export`, `ready_check`; paid —
   `platform_transcription`, `views` (Roman Urdu, English and Urdu views; until v1.6 never switched off),
-  `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`.
+  `double_check`, `screen_moments`, `connector`, `team`, `premium_engines`, `live_translate`, `ai_notes`; since 2.0.0-cy
+  `call_translate` (Translated captions: Pro, Business and the trial), listed only while the interface flag `gt_captions` is on.
 - Errors: `403 feature_not_in_plan` with `"feature"` and `"lowest_plan"` (the badge the app shows); `403
   limit_reached` with `"limit"` (a key above), replacing `budget_exceeded`, `storage_limit_reached` and
   `device_limit_reached` (still sent to apps older than v1.6 by their old codes).
@@ -997,7 +1001,7 @@ upload retries, the badge, states and the profile (since 2.0.0-r)".
            "minutes": 812.5, "cost_usd": 6.42,
            "limit_minutes": 3000, "limit_usd": null,
            "warn_at_percent": 80, "warn": false, "limit_reached": false},
- "live_translate": {"model": "stt-rt-v5", "monthly_usd": 10.0,
+ "live_translate": {"model": "stt-rt-v6", "monthly_usd": 10.0,
                     "game": {"target": "en", "spoken": ["ar", "en"], "speed": "fastest"},
                     "watch": {"target": "ur", "speed": "balanced"},
                     "budget": {"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}}}
@@ -1275,7 +1279,7 @@ projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_cou
 Live Translate on the phone (Phase B: game voice chat and videos). Body `{"mode": "game"|"watch", "target_language":
 "en", "language_hints": ["ar"]}` (two-letter codes). The server asks Soniox for a temporary key
 (`transcribe_websocket`, 10 minutes) and answers `200 {"provider": "soniox", "api_key": "temp:…", "expires_at": "…",
-"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v5", "translation": {"type":
+"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v6", "translation": {"type":
 "one_way", "target_language": "en"}, "language_hints": ["ar"]}` (`Cache-Control: no-store`). The phone streams to
 Soniox directly and asks again before `expires_at`; no audio passes through the server and the account key never
 leaves it. The answer also carries `budget`: `{"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}`,
@@ -1397,7 +1401,7 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
   `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
   `init_messages` holds one object, the
   stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
-  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v5", "audio_format": "pcm_s16le",
+  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v6", "audio_format": "pcm_s16le",
   "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"],
   "context": {"terms": ["Acme Holdings"]}}` (`language_hints` the choice's languages, Auto's list for Auto;
   `context` only with key terms). Replies are `{"tokens": [{"text", "start_ms", "end_ms", "confidence", "is_final",
@@ -1647,6 +1651,15 @@ have no recordings; they become tombstones like any delete. Sessions in status `
 
 ### `POST /api/sessions` — `sessions:write`
 Idempotent on `(device, client_ref)`: repeating the call returns `200` with the existing session.
+
+**A call read without saving (since 2.0.0-cy)**: with `keep: "nothing"`, `client_ref` and, if known, `language`, while the interface
+flag `gt_read_only` is on for the person. `201` (`200` for a repeat) with `{"session": {"id", "client_ref", "keep": "nothing", "status":
+"recording", "language", "started_at"}, "recordings": [], "required_artifacts": []}`. It is no recording: it is in no list, search or
+export, and it ends with `DELETE /api/sessions/{id}`, or by itself 4 hours after its start. Every other field of a create (`title`,
+`caller`, `client_id`, `artifacts`, `markers`, …) is `422 validation_failed`. `403 turned_off` with `feature: "read_only"` while the flag
+is off, `409 session_active` while the Call Assistant runs on this device (it keeps what it hears), `409 keep_nothing` for a call that
+has ended already. **Clients** check `session.keep == "nothing"` in the answer: an older server ignores the field and opens a normal
+recording, which the app then deletes. An app never turns such a call into a recording by itself.
 
 **One-shot create (v1, still valid)** — with `artifacts` (1–3), status `uploading`:
 ```json
@@ -3465,7 +3478,12 @@ the transcript: `roman` (Roman Urdu), `english` and `urdu` (translations).
 (not finished), `none`, `making`, `ready` or `failed` (with `error`); `available` lists the views this transcript can
 have (`roman`, `urdu` and `english` for Urdu, `urdu` for English, `english` and `urdu` for Arabic, `english` for the
 other languages; as made since v1.3);
-when ready, each available view is a list aligned with the segments (`null` for an empty line); `default` is the view
+when ready, each available view is a list aligned with the segments (`null` for an empty line); since 2.0.0-cy `check` is an object,
+view → line index → a list of `{"kind","heard","shown","at"}`: the numbers, amounts, percents, dates, months and times of that line that
+still differ from the original's after the second try (`{}` when there is nothing to check; the translation is kept). `kind` is `amount`,
+`percent`, `number`, `duration`, `time`, `date`, `month` or `code`; `heard` the original's words (`null` when the translation added it);
+`shown` the translation's words and `at` their place `[start, end)` in that line, in UTF-16 units (both `null` when it left them out).
+Apps mark the line "Check amount" with `heard` beside it; `default` is the view
 the apps open it in (console setting, `original` unless that view is available). An edit to the transcript makes the
 views stale (`none`) until they are made again. Every transcript carries `views: {"available", "status", "default"}`.
 Since 2.0.0-n (U19): `making` also while the default view is about to be made: for 20 minutes after the transcript is
@@ -3702,6 +3720,9 @@ with the last `notes` (0–20, default 5) call notes, ready to paste into a chat
 
 ### `GET /api/sessions/{id}/notes` — `library:read` (since v1.4)
 `200 {"data": <notes, with "session">}`; `404 notes_not_found` when none were written; `404 session_not_found`.
+Since 2.0.0-cy an item may have `check`, a list of `{"kind","shown","heard"}`: what the item says and none of its lines does (`kind` as in
+the transcript views, `shown` the item's words, `heard` the call's words or `null`). It is only there when there is something to check, and
+`verify` is then `true`.
 
 ### `POST /api/sessions/{id}/notes` — `sessions:write` (since v1.4)
 `{"language": "roman_urdu"}` (optional, en | roman_urdu): writes the recording's notes again on the queue.

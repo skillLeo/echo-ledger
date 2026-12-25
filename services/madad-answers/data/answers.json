@@ -137,6 +137,36 @@
     }
   ],
   "words": {
+    "title": {
+      "en": ["mr|mister|mrs|ms|miss|madam|sir|dr|doctor|engineer"],
+      "ar": ["السيد|السيدة|الاستاذ|استاذ|الاستاذة|استاذة|المهندس|المهندسة|الدكتور|الدكتورة|الاخ|الاخت"],
+      "ur": ["صاحب|صاحبہ|جناب|مسٹر|بھائی"],
+      "ur-Latn": ["sahab|sahib|saab|sahiba|janab|mr|mister|mrs|ms|miss|bhai"]
+    },
+    "wish": {
+      "en": ["how do|can|could|should|would|might|shall|must i|we _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase|remind|mention|thank|apologize|apologise|convince", "how do|can|could|should|would i|we _ push back", "how do|can|could|should|would i|we put|bring it|this|that|up", "how to _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase|remind|mention", "what do|should|can|could|would|shall|must i|we _ tell|say|ask|answer|reply|respond", "what to tell|say|ask|answer|reply|respond", "help me _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase", "sentence|line|reply|something to say|tell", "give|write me _ sentence|line|reply", "i want|need|like to _ tell|remind|ask|thank them|him|her", "i want|need|like to say|refuse|decline"],
+      "ar": ["كيف|شلون|ازاي _ اقول*|نقول*|ارد|نرد|اجاوب*|نجاوب*|اجيب*|نجيب*|اخبر*|نخبر*|ابلغ*|نبلغ*|اطلب*|نطلب*|اسال*|نسال*|اشرح*|نشرح*|اوضح*|نوضح*|ارفض|نرفض|اعتذر*|نعتذر*|اذكرهم|نذكرهم|اقنع*|نقنع*", "ماذا|بماذا|وش|ايش|شو|شنو|ايه _ اقول*|نقول*|ارد|نرد|اجاوب*|نجاوب*|اجيب*|نجيب*|اسالهم|اساله", "قل|قول|قولي|قولوا لهم|له|لها|للعميل|للزبون", "قلهم", "اكتب|اكتبي|اعطني|عطني|اعطيني|هات|ابغى|ابي|اريد|احتاج _ جملة|رد|ردا", "ساعدني|ساعديني _ ارد|اقول*|الرد|اجاوب*|اشرح*|ارفض", "جملة|رد اقولها|اقوله|مناسب|مناسبة"],
+      "ur": ["کیسے|طرح _ کہوں|بتاؤں|بولوں|پوچھوں|سمجھاؤں|مناؤں", "کیسے|طرح _ منع|انکار کروں|کریں", "کیسے|طرح _ جواب|یاد دوں|دیں|دلاؤں|دلائیں", "کیا کہوں|بولوں|بتاؤں|پوچھوں", "کیا جواب دوں|دیں", "کیا کہنا|بولنا چاہیے|چاہئے", "ان|اس سے|کو کہو|کہیے|کہہ|پوچھو|پوچھیے|بتاؤ|بتا|بولو", "انہیں|انھیں|اسے کہو|کہہ|بتاؤ|بتا|بولو", "جملہ|جواب _ لکھ|لکھو|بنا|بناؤ", "مجھے _ جملہ|جواب دو|دیں|چاہیے|چاہئے"],
+      "ur-Latn": ["kaise|kaisay|kese|kesy|kaisey|tarah _ kahun|kahoon|kahu|kahoun|bataun|bataoon|bataon|batau|bolun|boloon|bolu|puchun|poochun|puchoon|poochoon|samjhaun|samjhaoon|samjhau|manaun", "kaise|kaisay|kese|kesy|tarah _ mana|inkar|inkaar karun|karoon|karu|karen|karein", "kaise|kaisay|kese|kesy|tarah _ jawab|jawaab|yaad dun|doon|du|den|dein|dilaun|dilaoon", "kya kahun|kahoon|kahu|bolun|boloon|bolu|bataun|bataoon|batau|puchun|poochun", "kya jawab|jawaab dun|doon|du|den|dein", "kya kehna|kahna|bolna chahiye|chahie|chaiye|chahye", "un|us se|ko kaho|keh|kehdo|pucho|poocho|puch|batao|bata|bolo|bol", "unko|unhe|unhen|unhein|usko|use|usay kaho|keh|kehdo|batao|bata|bolo|bol|pucho|poocho", "jumla|jawab|jawaab _ likh|likho|bana|banao", "mujhe _ jumla|jawab|jawaab do|den|dein|chahiye|chaiye"]
+    },
+    "wish_first": {
+      "en": ["tell|ask|remind|thank|answer|refuse|convince", "reply|respond|explain to them|him|her", "reply|respond|say that|no|yes|sorry|thanks", "apologize|apologise|decline", "politely|nicely|kindly"],
+      "ar": ["اخبرهم|اخبره|اخبرها|اخبري|خبرهم|خبره|بلغهم|بلغه|اسالهم|اساله|اسالها|ذكرهم|ذكره|اشكرهم|اشكره|اشرح|وضح|اعتذر|ارفض", "رد عليهم|عليه|عليها"],
+      "ur": ["کہو|کہیے|پوچھو|پوچھیے|بتاؤ _ کہ"],
+      "ur-Latn": ["kaho|pucho|poocho|batao _ ke|k|ki|that"]
+    },
+    "not_to_them": {
+      "en": ["tell|ask|remind|show|answer|explain|say|repeat me|us", "tell|ask|explain|say|repeat to me|us", "say _ again"],
+      "ar": ["اشرح|وضح لي|لنا"],
+      "ur": ["مجھے|ہمیں بتاؤ|بتا|کہو"],
+      "ur-Latn": ["mujhe|humein|hamein|hume batao|bata|kaho"]
+    },
+    "before_a_wish": {
+      "en": ["please|ok|okay|hey|hi|so|now|and|just|then|well|madad|also|but|first", "can|could|would|will you"],
+      "ar": ["من فضلك", "لو سمحت", "طيب|الان|الحين|و|ممكن|ثم|بس|يلا", "هل يمكنك|يمكن"],
+      "ur": ["پلیز|براہ|کرم|اب|تو|اچھا|بس|ذرا|پھر"],
+      "ur-Latn": ["please|plz|ab|to|acha|achha|bas|zara|phir"]
+    },
     "limit": {
       "en": ["lowest|minimum|min|maximum|max|highest", "best|final|last price|offer|rate|number", "go|goes|come|get _ lower|down|below|under|higher|up", "any|bit|little lower|cheaper|less", "how low|far|flexible", "how much less|lower|cheaper", "cheaper|discount*|reduc*|budget*|limit*", "at least|most", "the|absolute|very least|most", "bottom line|price", "room for|to|in", "less than|for less", "drop|lower|cut|bring|knock _ price|down|off|it|that", "walk away", "better price|offer|rate|deal", "special price|offer|rate", "what is it worth", "rule|rules", "wiggle|some|any room", "negotiat*|flexib*|bargain*", "sharpen|stretch", "do|does any|better", "as low|high as", "highest|most you|we|i", "can|could you|we match"],
       "ar": ["أقل|أدنى|أقصى|أعلى|أرخص|آخر سعر|شي|شيء|مبلغ|حد|عرض|رقم|كلام", "أقل من", "حد|الحد|حدك|حدكم|حدود|حدودك|حدودكم", "تنزل*|ننزل*|نزل|نزلوا|ينزل|أنزل|تنزيل", "خصم|الخصم|خصومات|تخفيض*|تخفض*|نخفض|تخفيف", "ميزانية|الميزانية|ميزانيتك|ميزانيتكم", "أرخص", "راعنا|راعينا|راعوني|تراعينا|تراعوني|تراعوننا", "مجال", "سعر أفضل|أحسن|خاص|نهائي", "أفضل|أحسن سعر|عرض", "السعر النهائي|الأخير", "قاعدة|قاعدتك|قاعدتكم|قواعدك|قواعدكم|قواعد", "تفاوض|نتفاوض|تتفاوض|مفاوضة|التفاوض|قابل للتفاوض", "مرن|مرونة|مرنين", "تساعدنا|ساعدنا|تساعدوننا|ساعدونا في|ب|بالسعر|السعر", "سعر خاص|زين|حلو", "بأقل|أقل", "نهائي|النهائي", "تخفضون|تخفض|ينزل|ينخفض", "تخصم*|تخصمون*|يخصم*|نخصم*"],

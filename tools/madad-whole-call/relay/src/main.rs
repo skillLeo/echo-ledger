@@ -60,12 +60,17 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     let checks = Arc::new(Kit::at(&format!("http://127.0.0.1:{port}"), config.clone(), Arc::new(LogCosts)));
     state.calls = Calls::with_checks(config, settings.token_issuer, ears, checks);
     state.calls.fetch_keys(server.clone());
+    state.calls.for_website(&url);
     state.calls.fetch_engine_rows(server.clone());
     state.calls.fetch_engine_keys(server.clone());
     state.calls.fetch_packs(server.clone());
     state.calls.save_agreements(server.clone());
     state.calls.ask_who_must_stop(server.clone());
     state.calls.send_numbers(server);
+    // Otherwise the first line of the call waits for the lists of words, and the times of this call say so.
+    if state.calls.enabled() {
+        assist_relay::hearing::compare::get_ready();
+    }
 
     // As the real relay does, before it takes a call.
     assist_relay::hearing::compare::get_ready();

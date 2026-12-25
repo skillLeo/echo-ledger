@@ -5,6 +5,7 @@
 mod common;
 mod stage;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,6 +29,8 @@ const A_SEARCH: u64 = 7_000;
 /// What the pretend company was asked, and what each question cost.
 #[derive(Debug, Default)]
 struct Company {
+    /// The file says which of its names is the other side of the call (pack 1.2).
+    knows_james: AtomicBool,
     searches: Mutex<Vec<Value>>,
     lines: Mutex<Vec<CostLine>>,
 }
@@ -134,7 +137,7 @@ async fn company(Of(company): Of<Arc<Company>>, body: String) -> String {
 }
 
 /// The file of the questions of `madad-answers`: a website, hosting, a logo, a delivery, and a limit of our user.
-async fn pack() -> String {
+async fn pack(Of(company): Of<Arc<Company>>) -> String {
     let all: Value =
         serde_json::from_str(include_str!("../../madad-answers/tests/questions.json")).unwrap();
     let mut pack = all["pack"].clone();
@@ -142,6 +145,9 @@ async fn pack() -> String {
     let topics = pack["topics"].as_array_mut().unwrap();
     let logo = topics.iter_mut().find(|topic| topic["id"] == "t-logo");
     logo.unwrap()["last"]["status"] = json!("offered");
+    if company.knows_james.load(Ordering::SeqCst) {
+        pack["names"][0]["contact"] = json!(true);
+    }
     (pack["workspace_id"], pack["user_id"], pack["file_id"]) =
         (json!("ws-1"), json!("user-1"), json!("p_1"));
     pack.to_string()
@@ -346,6 +352,28 @@ async fn ten_questions_to_the_call() {
             // Our user named no price for it here.
             ("What did I say for the app?", NOT_SURE, &[]),
             ("How many apps did they order?", NOT_SURE, &[]),
+        ],
+    )
+    .await;
+    assert_eq!(company.searches(), 0);
+}
+
+/// The same question by the name of the other side, as soon as the file says who that is.
+#[tokio::test]
+async fn a_question_with_the_name_of_the_other_side() {
+    let (relay, company) = world().await;
+    company.knows_james.store(true, Ordering::SeqCst);
+    let mut app = in_call(&relay, RIGHTS).await;
+    hears(&relay, &mut app, Side::Them, "The app is 2,500 riyals.").await;
+    all_of(
+        &mut app,
+        &[
+            ("What did James say for the app?", "2,500", HERE),
+            (
+                "What did Sara say for the app?",
+                "Not sure. In the file",
+                FILE,
+            ),
         ],
     )
     .await;

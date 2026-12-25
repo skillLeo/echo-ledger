@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
  */
 
 require_once __DIR__.'/Support/page_pdf.php';
+require_once dirname(__DIR__, 2).'/Support/left_behind.php';
 require_once dirname(__DIR__, 2).'/Support/pdf_fixture.php';
 
 const PAGES = __DIR__.'/../../Fixtures/madad/pages';
@@ -457,13 +458,13 @@ describe('files that are not good', function () {
 
     it('makes a small picture of a page, and of a sheet of 200 inches', function () {
         requirePoppler();
-        $before = glob(sys_get_temp_dir().'/el-pdf-*') ?: [];
+        $before = temporaryFiles('el-pdf-*');
         foreach ([pagePdf([plainLines()]), samplePdf('hostile/huge')] as $pdf) {
             $size = getimagesizefromstring((string) app(PopplerTool::class)->picture($pdf, 1));
             expect($size['mime'])->toBe('image/png')->and(max($size[0], $size[1]))->toBe(1568);
         }
         expect(app(PopplerTool::class)->picture(pagePdf([plainLines()]), 2))->toBeNull()
-            ->and(array_diff(glob(sys_get_temp_dir().'/el-pdf-*') ?: [], $before))->toBe([]);
+            ->and(leftBehind('el-pdf-*', $before))->toBe([]);
     });
 
     it('shows the model what a person sees: nothing outside the crop box', function () {

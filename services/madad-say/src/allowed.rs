@@ -89,6 +89,8 @@ pub struct Allowed {
     pub(crate) free: Vec<usize>,
     /// A card is open that waits for an answer: "Okay" would be a yes to it.
     pub(crate) open: bool,
+    /// The one that waits is not what the sentence is about ([`Allowed::waits`]).
+    pub(crate) waits: bool,
     /// There is a deal to speak of, and a day off.
     pub(crate) deal: bool,
     pub(crate) off: bool,
@@ -108,7 +110,7 @@ impl Allowed {
     /// `today` is the day of the call where our user is, `2026-12-25`, taken at the start of the call. When a call runs over midnight
     /// it stays that day: "tomorrow" is then refused rather than wrong.
     pub fn new(today: &str) -> Allowed {
-        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, deal: false, off: false, expected: false, gap: None }
+        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, waits: false, deal: false, off: false, expected: false, gap: None }
     }
 
     /// The values, days and names of the card, each with its part. A private card gives nothing.
@@ -215,6 +217,12 @@ impl Allowed {
     pub fn apart(mut self, t: &Topic) -> Allowed {
         let t = self.topic(t);
         self.apart.push(t);
+        self
+    }
+
+    /// A card is open that this sentence is not about: "Great, thank you" would be a yes to it all the same.
+    pub fn waits(mut self) -> Allowed {
+        (self.open, self.waits) = (true, true);
         self
     }
 

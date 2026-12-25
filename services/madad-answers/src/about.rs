@@ -8,8 +8,8 @@ use madad_core::text::arabic_letters;
 use madad_say::Names;
 
 use crate::forms::{self, Meaning, Sort, Span, Who};
-use crate::input::{By, Question};
-use crate::table::{Word, table, words_of};
+use crate::input::{By, Named, Question};
+use crate::table::{Word, forms as word_forms, plain, table, words_of};
 
 pub(crate) enum About {
     /// No question that these facts can answer: an offer, small talk, a question about a limit. Nothing is shown, whatever is known.
@@ -61,6 +61,72 @@ impl Thing {
     }
 }
 
+/// Who the other side of this call is, by name.
+#[derive(Clone)]
+pub(crate) struct Contact {
+    /// The words of each way to say it that nobody else in the file has, the longest first.
+    names: Vec<Vec<String>>,
+}
+
+impl Contact {
+    /// None when no name is marked, or more than one: nobody knows then who is in this call.
+    pub fn of(all: &[Named]) -> Option<Contact> {
+        let whole = |named: &Named| -> Vec<Vec<String>> {
+            let names = [&named.names.en, &named.names.ar, &named.names.ur].into_iter().flatten();
+            names.map(|name| words_of(name).into_iter().map(|w| w.plain).collect()).filter(|words: &Vec<String>| !words.is_empty()).collect()
+        };
+        let mut marked = all.iter().filter(|named| named.contact);
+        let (Some(contact), None) = (marked.next(), marked.next()) else { return None };
+        let others: Vec<Vec<String>> = all.iter().filter(|named| !named.contact).flat_map(whole).collect();
+        let mut names = whole(contact);
+        // "James" and "Mr Carter" for James Carter. A company has one name.
+        if contact.kind == "person" {
+            let parts: Vec<Vec<String>> = names.iter().filter(|name| name.len() > 1).flat_map(|name| [vec![name[0].clone()], vec![name[name.len() - 1].clone()]]).collect();
+            names.extend(parts);
+        }
+        // James Carter and his colleague James Lee: "James" alone can be both.
+        names.retain(|name| !others.iter().any(|other| other.windows(name.len()).any(|part| part == name)));
+        names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+        (!names.is_empty()).then_some(Contact { names })
+    }
+
+    /// The words of the question with "they" in the place of this name, in each way that the forms have for it. The name stands there once
+    /// and as a word of its own: لجيمس is "to James".
+    fn as_they(&self, words: &[Word], langs: &[&str], things: &[(usize, usize, Vec<usize>)]) -> Vec<Vec<Word>> {
+        let is = |w: &Word, name: &String, last: bool| w.plain == *name || (last && w.plain.strip_suffix("'s") == Some(name));
+        let at = |name: &Vec<String>, i: usize| {
+            let n = name.len();
+            words.len() >= i + n && name.iter().zip(&words[i..]).enumerate().all(|(k, (part, w))| is(w, part, k + 1 == n) && (k == 0 || !w.pause))
+        };
+        // "The Harbor Foods website" is a thing, also when Harbor Foods is the other side.
+        let free = |i: usize, name: &Vec<String>| !things.iter().any(|thing| i < thing.1 && thing.0 < i + name.len());
+        let Some((mut from, mut to)) = self.names.iter().find_map(|name| (0..words.len()).find(|i| at(name, *i) && free(*i, name)).map(|i| (i, i + name.len()))) else { return Vec::new() };
+        let owns = words[to - 1].plain.ends_with("'s");
+        // "Mr Carter", "James sahab"
+        let found = table().find(langs, words);
+        let titles = found.get("title").map(Vec::as_slice).unwrap_or_default();
+        if from > 0 && !words[from].pause && titles.iter().any(|t| t == &[from - 1]) {
+            from -= 1;
+        }
+        if to < words.len() && !words[to].pause && titles.iter().any(|t| t == &[to]) {
+            to += 1;
+        }
+        let they: &[&str] = match (langs[0], owns) {
+            ("ar", _) => &["العميل"],
+            ("ur", _) => &["client"],
+            // "James's offer", and "the price for James's website"
+            (_, true) => &["their", "the"],
+            _ => &["they"],
+        };
+        let whole = |they: &&str| {
+            let one = |w: &Word| Word { plain: w.plain.clone(), forms: w.forms.clone(), ..*w };
+            let stands_in = Word { plain: plain(they), forms: word_forms(&plain(they)), end: words[to - 1].end, ..words[from] };
+            words[..from].iter().map(one).chain([stands_in]).chain(words[to..].iter().map(one)).collect()
+        };
+        they.iter().map(whole).collect()
+    }
+}
+
 /// The word without the Arabic "the": الموقع is موقع.
 fn without_the(word: &str) -> String {
     word.strip_prefix("ال").filter(|w| w.chars().count() > 1).unwrap_or(word).to_string()
@@ -81,7 +147,7 @@ fn languages(q: &Question) -> Vec<&'static str> {
     }
 }
 
-pub(crate) fn about(q: &Question, things: &[&Thing]) -> About {
+pub(crate) fn about(q: &Question, things: &[&Thing], contact: Option<&Contact>) -> About {
     let langs = languages(q);
     let words = words_of(q.text);
     let all = table().find(&langs, &words);
@@ -126,14 +192,22 @@ pub(crate) fn about(q: &Question, things: &[&Thing]) -> About {
     if look.is_some_and(|l| !matches!(l.time.as_str(), "" | "now") || !l.new_topics.is_empty()) {
         return unknown();
     }
-    let places: Vec<Span<usize>> = named.iter().enumerate().map(|(what, n)| Span { from: n.0, to: n.1, what }).collect();
-    let asked = forms::read(q.by, &langs, &words, &places, &values(&words, &facts)).and_then(|meaning| {
-        let things: Vec<Vec<usize>> = meaning.things.iter().flatten().map(|n| named[*n].2.clone()).collect();
-        // The website and the site are one thing.
-        let twice = things.len() == 2 && things[0] == things[1];
-        (!things.is_empty() && !twice).then_some(Asked { by: who(q.by, meaning.who)?, meaning, whole: meaning.whole.map(|n| named[n].2.clone()), named: things })
+    let asked = asked(q.by, &langs, &words, &named, &facts).or_else(|| {
+        // Our user says "James", and the forms know "they". The other side can speak of somebody else with that name.
+        let read = contact.filter(|_| q.by == By::Me)?.as_they(&words, &langs, &named);
+        read.iter().find_map(|words| asked(q.by, &langs, words, &self::named(words, things), &facts))
     });
     asked.map_or_else(unknown, About::Asked)
+}
+
+/// The question, when all of its words fit one form.
+fn asked(by: By, langs: &[&str], words: &[Word], named: &[(usize, usize, Vec<usize>)], facts: &[Fact]) -> Option<Asked> {
+    let places: Vec<Span<usize>> = named.iter().enumerate().map(|(what, n)| Span { from: n.0, to: n.1, what }).collect();
+    let meaning = forms::read(by, langs, words, &places, &values(words, facts))?;
+    let things: Vec<Vec<usize>> = meaning.things.iter().flatten().map(|n| named[*n].2.clone()).collect();
+    // The website and the site are one thing.
+    let twice = things.len() == 2 && things[0] == things[1];
+    (!things.is_empty() && !twice).then_some(Asked { by: who(by, meaning.who)?, meaning, whole: meaning.whole.map(|n| named[n].2.clone()), named: things })
 }
 
 /// Whose words are asked for. None: those of somebody who is not in this call, or of this program.

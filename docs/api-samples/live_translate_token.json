@@ -3,7 +3,7 @@
     "api_key": "tmp_key",
     "expires_at": "2026-11-06T18:38:34+00:00",
     "websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket",
-    "model": "stt-rt-v5",
+    "model": "stt-rt-v6",
     "translation": {
         "type": "one_way",
         "target_language": "en"

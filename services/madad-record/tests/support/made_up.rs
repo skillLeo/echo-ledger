@@ -310,6 +310,7 @@ impl Talk {
             dialect: None,
             speaker: None,
             echo: false,
+            cut: false,
             sound: None,
             translation: None,
         };

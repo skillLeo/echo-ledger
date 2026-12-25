@@ -10,7 +10,7 @@ import { CALLS, readCall } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine } from './machine.mjs';
-import { count, realChecks, realTable } from './measure.mjs';
+import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { COMPANIES } from './way-out.mjs';
 
@@ -52,7 +52,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   --folder   where everything of the run stands (a new folder when left out)
   --built    the two Rust programs are built already
   --real     the call goes out to these companies, and that COSTS MONEY. Then --call is the folder of one call of "voices", and
-             MADAD_STARTER the folder that the bench counts with. The keys come from the Keychain, and from nowhere else:
+             MADAD_STARTER the folder that the bench counts with. It reads the facts with the rules of this commit, which are built
+             the first time (MADAD_RULES: another program that is there). The keys come from the Keychain, and from nowhere else:
              el-secret --env ${KEY_IN.soniox}=<name> -- el-secret --env ${KEY_IN.assemblyai}=<name> -- node … run --real soniox,assemblyai
   --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
@@ -150,6 +151,7 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD })
   const most_usd = Number(most);
   if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2 for one call');
   if (practice ? !CALLS.includes(name) : !existsSync(join(name, 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
+  process.env.MADAD_RULES ??= await rulesOfThisBuild();
   await count([]); // before any money is spent: without the bench there would be no table
   const call = practice ? readCall(name) : readFolder(name);
   const place = join(folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-real-call-')), `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);

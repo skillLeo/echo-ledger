@@ -39,7 +39,7 @@ final class CallLines
      */
     private const LINE = [
         'id*' => 'line id', 'side*' => 'word', 'n*' => 'whole', 'rev*' => 'whole', 'state*' => 'word', 'start_ms*' => 'whole', 'end_ms' => 'whole',
-        'lang' => 'word', 'dialect' => 'word', 'speaker' => 'word', 'echo' => 'yes or no', 'sound' => 'word', 'ears*' => 'whole',
+        'lang' => 'word', 'dialect' => 'word', 'speaker' => 'word', 'echo' => 'yes or no', 'cut' => 'yes or no', 'sound' => 'word', 'ears*' => 'whole',
         'ear2' => ['ms*' => 'whole', 'agrees*' => 'yes or no', 'text' => 'text'],
         'heard' => ['text*' => 'text', 'conf' => 'number'],
         'shown*' => ['text*' => 'text', 'from*' => 'word', 'names' => 'yes or no', 'corrected' => 'yes or no', 'stable' => 'whole'],

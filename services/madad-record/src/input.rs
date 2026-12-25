@@ -195,6 +195,9 @@ pub struct End {
     /// Fewer than 3 words while the other side was loud at the same moment (section 4.1).
     #[serde(default)]
     pub echo: bool,
+    /// Its stream was over in the middle of it, and no other one heard the rest: these are only the words up to there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<Sound>,
     /// Ear 1's own translation of the whole line when it is there already; it may also come later as `own_translation`.

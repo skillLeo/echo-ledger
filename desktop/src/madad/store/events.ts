@@ -143,6 +143,8 @@ export interface FinishedLine extends AnyLine {
   state: FactState;
   end_ms: number;
   echo?: boolean;
+  /** Ear 1 never finished it, so nobody heard how its sentence goes on: not sure, and never a yes, a price or an agreement. */
+  cut?: true;
   sound?: "normal" | "quiet" | "clipped" | "gaps";
   ear2?: { ms: number; agrees: boolean; text?: string };
   heard: { text: string; conf?: number };

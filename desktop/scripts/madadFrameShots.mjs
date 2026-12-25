@@ -107,6 +107,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ]),
   // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
+  ["page-before-no-voice", "moment=before&page=ready&voice=0", 1440, 900],
+  ["page-before-no-voice-side", "moment=before&page=ready&voice=0", 418, 860],
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
   ["page-before-nobody", "moment=before&page=nobody&file=none", 1440, 900],
   ["page-before-no-sound", "moment=before&page=no-sound", 1440, 900],
