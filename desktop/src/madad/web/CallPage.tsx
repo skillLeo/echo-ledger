@@ -5,12 +5,12 @@
 // A tab is seen in a screen share, and a page can always be shared: so the title never says who is called, and of a card
 // with a rule of the person's own only its title is known here (follow.ts).
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { langProps } from "../bidi";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
 import { CheckCardView, SayCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";
+import { menuProps } from "../frame/menuText";
 import { LineStoreProvider, useCall, useLineStore } from "../store/hooks";
 import type { CallState } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -155,7 +155,7 @@ const Away = ({ href, wide, children }: { href: string; wide?: boolean; children
 /** Nothing of a call: fixed words and the way on. */
 function OnlyWords({ lang, says, home, again }: { lang: WindowLang; says: WordKey; home: string; again?: boolean }) {
   return (
-    <main className="mdw mdww-only" {...langProps(lang)}>
+    <main className="mdw mdww-only" {...menuProps(lang)}>
       <p role="alert">{word(says, lang)}</p>
       {again && <button type="button" className="mdww-away" onClick={() => window.location.reload()}>{word("web.again", lang)}</button>}
       <a className="mdww-away" href={home}>{word("web.home", lang)}</a>
