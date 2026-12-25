@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
+use App\Services\Deletions\DeletionLine;
+use App\Services\Deletions\DeletionList;
+use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\WorkspaceEraser;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Feature\Deletions\Support\SiteBackup;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/fact_world.php';
 
@@ -146,4 +152,45 @@ it('leaves nothing of a person or a workspace that is deleted, and touches nobod
     app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($files['B2X']['client']->workspace_id), $files['B2X']['user']->fresh());
     expect(leaveNothingFound($ids($of('B2'))))->toBe([])
         ->and($counts($of('B1')))->toBe($b1);
+});
+
+it('leaves nothing deleted before a restore that came back with it: a project, one rule of another, one link of a third', function () {
+    Fx::fakeRecordingsDisk();
+    $files = factsTwoOfEverything();
+    [$x, $y, $z] = [$files['A1X'], $files['A1Y'], $files['B1X']];
+    $door = fn (array $w): ProjectFacts => ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $kept = factsRule($y, ['text' => 'MARKRULEA1Y keep this one']);
+    $links = array_map(function () use ($z): array {
+        $agreement = factsAgreement($z, ['status' => 'sent', 'sent_at' => now(), 'shown' => ['en' => ['from' => 'Khalid', 'when' => 'Tuesday', 'points' => [['MARKDEALB1X hosting', '900 SAR']]]]]);
+
+        return ['agreement' => $agreement, ...app(AgreementLinks::class)->make($agreement->id, $z['client']->id, (int) $z['client']->workspace_id, (int) $z['user']->id)];
+    }, [0, 1]);
+    $over = fn (array $link): bool => ! $link['link']->fresh()->isOpen();
+    $backup = SiteBackup::make();
+
+    $this->travel(3)->hours();
+    app(ProjectTree::class)->delete($x['client'], $x['user']);
+    $door($y)->removeRule($y['rules'][0]);
+    app(AgreementLinks::class)->takeBack($links[0]['agreement']->id, (int) $z['client']->workspace_id, (int) $z['user']->id);
+    $counts = fn (): array => array_map(fn (array $w): array => factsCounts($w['client']->id), $files);
+    $site = $counts();
+
+    $this->travel(1)->hours();
+    $backup->restore();
+    // The copy has all of it again, and nobody gets in.
+    expect(SiteBackup::closed())->toBeTrue()->and($counts())->not->toBe($site)->and($over($links[0]))->toBeFalse();
+    $this->artisan('echoledger:after-restore', ['--apply' => true, '--force' => true])->assertSuccessful();
+
+    expect(SiteBackup::closed())->toBeFalse()
+        ->and(leaveNothingFound(leaveNothingIds($x)))->toBe([])
+        ->and($counts())->toBe($site)
+        ->and(array_column($door($y)->privateRules(), 'id'))->toBe([$kept->id])
+        ->and(array_map($over, $links))->toBe([true, false])
+        ->and($door($z)->agreements())->toHaveCount(4);
+
+    // The list that did it names kinds, ids and times, and not one word.
+    $list = implode("\n", array_map(fn (string $path): string => (string) file_get_contents($path), app(DeletionList::class)->files()));
+    $kinds = array_map(fn (string $line): ?string => DeletionLine::parse($line)?->kind, DeletionList::split($list));
+    expect($kinds)->toContain('project', 'own_rule', 'agreement_link')->not->toContain(null)
+        ->and($list)->toContain($x['client']->id)->not->toContain('MARK')->not->toContain($x['client']->name)->not->toContain('4321');
 });

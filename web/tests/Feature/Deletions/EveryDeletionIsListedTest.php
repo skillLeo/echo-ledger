@@ -14,7 +14,9 @@ use App\Models\AssistUsage;
 use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
+use App\Models\ClientAgreementAnswer;
 use App\Models\ClientBrief;
+use App\Models\ClientFactSource;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
 use App\Models\DevicePairingCode;
@@ -27,6 +29,9 @@ use App\Models\KnownBrowser;
 use App\Models\LabelColor;
 use App\Models\LabelListUndo;
 use App\Models\LiveTokenAnswer;
+use App\Models\MadadCall;
+use App\Models\MadadNumber;
+use App\Models\MadadScreenNumber;
 use App\Models\MissedRecording;
 use App\Models\Plan;
 use App\Models\PracticeSpeechGrant;
@@ -50,6 +55,7 @@ use App\Models\SttGrant;
 use App\Models\SttRefusal;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
+use App\Models\UnsavedCall;
 use App\Models\UpgradeRequest;
 use App\Models\UsageLedgerEntry;
 use App\Models\UserAddon;
@@ -84,7 +90,9 @@ function modelsWithoutAKind(): array
         AssistSuggestion::class => $sameContent,
         AssistTurn::class => $sameContent,
         CallNote::class => $sameContent,
+        ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientBrief::class => $sameContent,
+        ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
         Transcript::class => $sameContent.' (a second version holds the same words again)',
         TranscriptRevision::class => $sameContent,
@@ -109,12 +117,14 @@ function modelsWithoutAKind(): array
         RequestSend::class => $byDate,
         RetranscribeJob::class => $byDate,
         ShareCheckResult::class => $byDate,
+        UnsavedCall::class => $byDate.' (that a call read without saving was running: nothing of the call)',
 
         AdminNote::class => $books,
         AssistUncharged::class => $books,
         AssistUsage::class => $books,
         AuditEvent::class => $books,
         FreemiusLicense::class => $books,
+        MadadCall::class => $books.' (ids, times and cents of a call with captions)',
         PromoCodeUse::class => $books,
         StorageBonus::class => $books,
         SttGrant::class => $books,
@@ -127,6 +137,8 @@ function modelsWithoutAKind(): array
         Credential::class => $server,
         InterfaceFlag::class => $server,
         LiveTokenAnswer::class => $server,
+        MadadNumber::class => $server,
+        MadadScreenNumber::class => $server,
         Plan::class => $server,
         PromoCode::class => $server,
         ProviderRequest::class => $server,
@@ -219,6 +231,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Deletions/DeletedKinds.php: deleted_at' => [$again],
         'Services/Deletions/DeletedKinds.php: message_removed_at' => [$again, $again],
         'Services/Deletions/DeletedKinds.php: removed_at' => [$again, $again],
+        'Services/Madad/AgreementLinks.php: withdrawn_at' => [$told],
         'Services/RetentionPolicy.php: audio_deleted_at' => ['moveGuarded() writes the line'],
         'Services/RetentionPolicy.php: deleted_at' => ['moveGuarded() tells the model\'s events itself'],
         'Services/ShareLinks.php: revoked_at' => [$told],
@@ -228,5 +241,6 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Sharing/RequestSubmissionFiling.php: message_file_id' => ['into a project; storeMessage() writes the line when it had left one'],
         'Services/Workspaces/Workspaces.php: revoked_at' => ['links of someone removed, who is removed again', 'their request links too'],
         'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'transfer() writes the new owner\'s', 'and the old one\'s'],
+        'Services/Workspaces/Workspaces.php: withdrawn_at' => ['links to agreements of someone removed, who is removed again'],
     ]), $what);
 });

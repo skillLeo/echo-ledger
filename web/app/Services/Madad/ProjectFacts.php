@@ -16,6 +16,8 @@ use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
+use App\Services\Deletions\DeletedKind;
+use App\Services\Deletions\DeletionLine;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -440,6 +442,27 @@ final class ProjectFacts
             'agreements' => $this->rows(ClientAgreement::class)->count(),
             'sources' => $this->rows(ClientFactSource::class)->count(),
             'sources_read' => $this->rows(ClientFactSource::class)->where('state', 'read')->count(),
+        ];
+    }
+
+    // ---- After a restore -------------------------------------------------------------------------------------------
+
+    /**
+     * What goes or is taken back alone, for the list of deletions that a restored backup repeats (DeletedKinds). What went
+     * with its project, its call or its file goes with them again. No screen deletes a topic or a fact yet; the first one
+     * that does finds its line here.
+     *
+     * @return list<DeletedKind>
+     */
+    public static function deletions(): array
+    {
+        return [
+            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project'),
+            DeletedKind::deleted('topic', ClientTopic::class, 'topics of a project'),
+            DeletedKind::deleted('fact', ClientFact::class, 'facts of a project'),
+            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line): void {
+                $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
+            }),
         ];
     }
 

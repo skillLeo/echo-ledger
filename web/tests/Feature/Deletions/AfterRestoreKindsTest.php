@@ -20,6 +20,8 @@ use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
+use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
@@ -95,6 +97,10 @@ function deletedByThePerson(): array
         'contact' => fn (DeletionWorld $w) => $w->contact->delete(),
         'key_term' => fn (DeletionWorld $w) => $w->keyTerm->delete(),
         'memory_line' => fn (DeletionWorld $w) => $w->memoryLine->delete(),
+        'own_rule' => fn (DeletionWorld $w) => ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, $w->person->id)->removeRule($w->ownRule->id),
+        'topic' => fn (DeletionWorld $w) => $w->topic->delete(),
+        'fact' => fn (DeletionWorld $w) => $w->fact->delete(),
+        'agreement' => fn (DeletionWorld $w) => $w->agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]),
         'filing_rule' => fn (DeletionWorld $w) => $change(FilingRules::class)->remove($w->filingRule),
         'label_list' => fn (DeletionWorld $w) => $change(LabelLists::class)->delete($w->list->workspace_id, $w->person->id, $w->list->label_key),
         'saved_view' => fn (DeletionWorld $w) => CurrentWorkspace::runAs($w->view->workspace_id, fn () => app(SavedViews::class)->delete($w->view->workspace_id, $w->person->id, $w->view->id), $w->person->id),
@@ -110,6 +116,7 @@ function deletedByThePerson(): array
         'share_link' => fn (DeletionWorld $w) => $change(ShareLinks::class)->revoke($w->shareLink),
         'request_link' => fn (DeletionWorld $w) => $change(RequestLinks::class)->revoke($w->requestLink),
         'invite_link' => fn (DeletionWorld $w) => $w->inviteLink->forceFill(['revoked_at' => now()])->save(),
+        'agreement_link' => fn (DeletionWorld $w) => $change(AgreementLinks::class)->takeBack($w->agreement->id, (int) $w->project->workspace_id, $w->person->id),
         'invitation' => fn (DeletionWorld $w) => $w->invitation->delete(),
         'member' => fn (DeletionWorld $w) => $workspaces()->removeMember($w->team, $w->mate),
         'role_owner' => fn (DeletionWorld $w) => $workspaces()->setRole($w->team, $w->mate, WorkspaceRole::Owner),

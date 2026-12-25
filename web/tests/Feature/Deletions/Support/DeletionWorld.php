@@ -16,10 +16,16 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreement;
+use App\Models\ClientAgreementAnswer;
+use App\Models\ClientAgreementLink;
 use App\Models\ClientContact;
+use App\Models\ClientFact;
 use App\Models\ClientFile;
 use App\Models\ClientKeyterm;
 use App\Models\ClientMemoryItem;
+use App\Models\ClientRule;
+use App\Models\ClientTopic;
 use App\Models\Device;
 use App\Models\FilingRule;
 use App\Models\LabelList;
@@ -32,6 +38,7 @@ use App\Models\Screen;
 use App\Models\SentItem;
 use App\Models\SessionMarker;
 use App\Models\ShareLink;
+use App\Models\Transcript;
 use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
 use App\Models\User;
@@ -40,12 +47,15 @@ use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\Accounts\Avatars;
 use App\Services\Library\SavedViews;
+use App\Services\Madad\AgreementLinks;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once dirname(__DIR__, 2).'/Facts/Support/fact_world.php';
 
 /** One person with one of everything a person can delete, end or take back, and the team they own. */
 final class DeletionWorld
@@ -61,6 +71,17 @@ final class DeletionWorld
     public ClientKeyterm $keyTerm;
 
     public ClientMemoryItem $memoryLine;
+
+    /** What the project knows: a topic with a fact of the recording and one of the file, a rule of the person's own, and an agreement a client answered through its link. */
+    public ClientTopic $topic;
+
+    public ClientFact $fact;
+
+    public ClientRule $ownRule;
+
+    public ClientAgreement $agreement;
+
+    public ClientAgreementLink $agreementLink;
 
     public FilingRule $filingRule;
 
@@ -139,7 +160,8 @@ final class DeletionWorld
 
         $w->recording = Fx::session($w->person, $w->device, ['title' => $name.'\'s call', 'client_id' => $w->project->id]);
         Fx::readyRecording($w->recording, $name.' audio');
-        Fx::transcript($w->recording, $name.' said this');
+        $transcript = Fx::transcript($w->recording, $name.' said this');
+        self::knownOf($w, $transcript);
         $w->screen = Screen::query()->create(['workspace_id' => $ws, 'capture_session_id' => $w->recording->id, 'at_ms' => 1000, 'width' => 1, 'height' => 1,
             'trigger' => 'manual', 'sha256' => str_repeat('b', 64), 'mime' => 'image/png', 'bytes' => 1]);
         $w->screen->forceFill(['image_path' => 'screens/'.$w->screen->id.'.elr', 'thumb_path' => 'screens/'.$w->screen->id.'-thumb.elr'])->save();
@@ -194,6 +216,21 @@ final class DeletionWorld
         $w->person->refresh();
 
         return $w;
+    }
+
+    private static function knownOf(self $w, Transcript $transcript): void
+    {
+        $of = ['client' => $w->project, 'session' => $w->recording, 'transcript' => $transcript, 'file' => $w->file];
+        $w->topic = factsTopic($of);
+        $w->fact = factsFact($of, ['topic_id' => $w->topic->id]);
+        factsDocumentFact($of, ['topic_id' => $w->topic->id]);
+        factsFact($of, ['source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now(), 'capture_session_id' => null, 'transcript_id' => null]);
+        factsSource($of);
+        $w->ownRule = factsRule($of, ['topic_id' => $w->topic->id]);
+        $w->agreement = factsAgreement($of, ['status' => 'sent', 'sent_at' => now()]);
+        $w->agreementLink = app(AgreementLinks::class)->make($w->agreement->id, $w->project->id, (int) $w->project->workspace_id, $w->person->id)['link'];
+        ClientAgreementAnswer::query()->create(['link_id' => $w->agreementLink->id, 'agreement_id' => $w->agreement->id, 'version' => 1, 'fingerprint' => $w->agreement->text_hash,
+            'answer' => 'different', 'line' => 0, 'words' => 'Not 5,000', 'code_hash' => hash('sha256', 'answer-'.$w->person->id)]);
     }
 
     private static function file(self $w, string $name, ?RequestSubmission $from = null): ClientFile
