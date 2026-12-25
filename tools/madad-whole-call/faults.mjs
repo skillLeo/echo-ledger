@@ -5,7 +5,9 @@
 //   mutes     our user is muted from one moment to another
 //   ends_as   how the number of a line stands at the end, for the lines whose second ear is away; every other line has to
 //             come as in the whole call
-//   late      lines whose words may come later, because the live engine itself was away
+//   lost      lines that were said while the live engine was away
+//   late      lines whose first words were said then
+//   starts    so often the live streams start
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
@@ -25,8 +27,10 @@ export const FAULTS = {
   },
   'soniox-away': {
     says: 'the live engine is away for 5 s, while line 3 is said',
-    happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_300, ({ toSoniox }) => toSoniox.mend()]],
-    late: [3, 4],
+    happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_200, ({ toSoniox }) => toSoniox.mend()]],
+    lost: [3],
+    late: [4],
+    starts: 2,
   },
   'relay-away': {
     says: 'the relay is away for 5 s, from the middle of line 5 to line 6',
@@ -45,6 +49,8 @@ export const FAULTS = {
   sleep: {
     says: 'the computer sleeps for 60 s between lines 3 and 4',
     happens: [[12_400, (machine) => machine.sleep(60_000)]],
-    late: [4],
+    lost: [4],
+    late: [5],
+    starts: 2,
   },
 };

@@ -14,11 +14,13 @@ const FIRST_WORDS_WITHIN_MS = 1500;
 
 /** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
 export const MISSING = {
+  'a line said while the live engine is away': 'the app opens its streams again 5 s after they broke, and nobody hears what was said in between (desktop/src-tauri/src/stt)',
   'the money of the checks': 'the relay sends no cost of a call to the server yet (services/assist-relay)',
   'the numbers of the engines': 'the relay sends no counts of a call to the server yet (services/assist-relay)',
   'the ledger names the engine': 'the server writes stt-rt-v5 for a stream of stt-rt-v6 (web/app/Stt/SonioxFallback.php)',
 };
 
+const sumOf = (rows, name) => rows.reduce((sum, row) => sum + Number(row[name]), 0);
 const seconds = (ms) => (ms === undefined ? '-' : (ms / 1000).toFixed(2));
 
 /** What happened to each line, by the call's own clock. */
@@ -42,7 +44,8 @@ export function timesOf(call, bytes) {
     }
   }
   const inOrder = [...rows.values()].sort((a, b) => (a.line?.start_ms ?? 0) - (b.line?.start_ms ?? 0));
-  return { messages, rows: inOrder, said: call.lines.map((line, i) => ({ line, row: inOrder[i] })) };
+  const rowOf = (line) => inOrder.find(({ line: row }) => row?.side === line.side && row.start_ms < line.end_ms && (row.end_ms ?? Infinity) > line.start_ms);
+  return { messages, rows: inOrder, said: call.lines.map((line) => ({ line, row: rowOf(line) })) };
 }
 
 /** The table of the times: when each line's first word, end and check came, and when it was red. */
@@ -77,7 +80,7 @@ export function wayOf(log) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. */
 export function checksOf({ call, bytes, report, server, requests, folder, secrets, fault = {} }) {
-  const { ends_as = {}, late: may_be_late = [], mutes = [], happens = [] } = fault;
+  const { ends_as = {}, late: may_be_late = [], lost = [], mutes = [], happens = [], starts = 1 } = fault;
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
@@ -87,7 +90,7 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
 
   const faultsOfLines = said.flatMap(({ line, row }) => {
-    if (!row) return [`line ${line.n} is not there`];
+    if (!row) return lost.includes(line.n) ? [] : [`line ${line.n} is not there`];
     const heard = row.final?.heard?.text;
     return [
       row.final?.side !== line.side && `line ${line.n} is on the side of ${row.final?.side}`,
@@ -96,7 +99,8 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
       row.count['line.gone'] && `line ${line.n} was taken back`,
     ].filter(Boolean);
   });
-  add('every line is there once', [...faultsOfLines, ...(rows.length === said.length ? [] : [`${rows.length} lines for ${said.length} that were said`])], `${rows.length} lines, on their sides, in their order`);
+  add('every line is there once', [...faultsOfLines, ...(rows.length === said.filter(({ row }) => row).length ? [] : [`${rows.length} lines for ${said.length} that were said`])], `${rows.length} lines, on their sides, in their order`);
+  if (lost.length) add('a line said while the live engine is away', said.filter(({ line, row }) => !row && lost.includes(line.n)).map(({ line }) => `line ${line.n} is in no caption`), 'it came later');
 
   const late = said.filter(({ line, row }) => row && !may_be_late.includes(line.n)).flatMap(({ line, row }) => [
     !(row.words_at - line.start_ms <= FIRST_WORDS_WITHIN_MS) && `line ${line.n}: its first word came after ${seconds(row.words_at - line.start_ms)} s`,
@@ -150,12 +154,14 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
 
   const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
   const captions = ledger('live_captions');
+  const [billed_ms, streamed_ms] = [sumOf(captions, 'billed_ms'), sumOf(report.streams, 'streamed_ms')];
   add('the money of the captions stands once', [
-    captions.length !== 1 && `${captions.length} rows`,
-    report.usage.duplicate.join() !== 'false,true' && `the server called the reports ${report.usage.duplicate.join()}`,
-    captions[0]?.billed_ms !== report.usage.streamed_ms * 2 && `billed ${captions[0]?.billed_ms} ms for two streams of ${report.usage.streamed_ms} ms`,
+    report.streams.length !== starts && `the streams started ${report.streams.length} times`,
+    captions.length !== report.streams.length && `${captions.length} rows for ${report.streams.length} starts`,
+    ...report.streams.filter(({ duplicate }) => duplicate.join() !== 'false,true').map(({ duplicate }) => `the server called the reports ${duplicate.join()}`),
+    billed_ms !== streamed_ms * 2 && `billed ${billed_ms} ms for two streams of ${streamed_ms} ms`,
     !server.stt_grants.every((grant) => grant.reported_at) && 'a grant is still open',
-  ].filter(Boolean), `${captions[0]?.billed_ms} ms, $${captions[0]?.cost_usd}`);
+  ].filter(Boolean), `${billed_ms} ms, $${sumOf(captions, 'cost_usd').toFixed(4)}`);
   add('the ledger names the engine', captions.filter(({ model }) => model !== 'stt-rt-v6').map(({ model }) => `it says ${model}`), 'stt-rt-v6');
   const checked = ledger('call_checks');
   add('the money of the checks', checked.length === 1 ? [] : [`${checked.length} rows`], `$${checked[0]?.cost_usd}`);

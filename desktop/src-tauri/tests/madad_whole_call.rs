@@ -23,7 +23,7 @@ use desktop_lib::hearing::app::ticket;
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::{Calls, Here};
 use desktop_lib::madad::desk::{self, Desk};
-use desktop_lib::madad::door::{Order, Reader, Told};
+use desktop_lib::madad::door::{Door, Order, Reader, Told};
 use desktop_lib::madad::recorded::{Recorded, Time};
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::models::{Grant, OpenSessionRequest, UsageReport};
@@ -31,6 +31,7 @@ use desktop_lib::stt::caption_event;
 use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
 use desktop_lib::stt::heard::{Became, Ears, Recording};
+use desktop_lib::stt::one_stream::BACKOFF;
 use desktop_lib::stt::protocol::{SttEvent, keep_words};
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
@@ -42,6 +43,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot, watch};
+use tokio::task::JoinSet;
 
 /// One packet of a sound device.
 const PACKET_MS: u64 = 20;
@@ -114,17 +116,9 @@ async fn a_whole_call() {
         language: None,
     };
     let session = api.open_session(&request).await.unwrap().session.id;
-    let side = |speaks: &Person, reads: &Person| json!({"language": speaks.speaks, "into": reads.reads});
-    let streams = plan
-        .ask(
-            &format!("calls/{session}/ear1"),
-            json!({"sides": {"me": side(&plan.sides.me, &plan.sides.them), "client": side(&plan.sides.them, &plan.sides.me)},
-                "file_id": plan.project, "sample_rate": TARGET_RATE, "reports_all": true}),
-        )
-        .await;
 
     // ---- the record of the call, and its way to the relay
-    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), stood_ms: AtomicU64::new(0), over: OnceLock::new() });
+    let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), stood_ms: AtomicU64::new(0), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
     let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), link: link.clone(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
@@ -146,19 +140,14 @@ async fn a_whole_call() {
             to_desk.put(Order::Heard(Told { recording: told.recording, input: told.input }));
         }
     });
-    let captions = Arc::new(Captions::new(ears.start(&recording, false), app.clone()));
+    let plan = Arc::new(plan);
     let (stop, stopped) = watch::channel(false);
     let (started, mut starts) = mpsc::unbounded_channel();
-    let mut sockets = Vec::new();
-    for grant in serde_json::from_value::<Vec<Grant>>(streams["grants"].clone()).unwrap() {
-        let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
-        let grant = Grant { ws_url: Some(format!("ws://{}/transcribe-websocket", plan.companies)), ..grant };
-        let (pcm, sound) = mpsc::unbounded_channel();
-        link.live.lock().unwrap()[channel.index()] = Some(pcm);
-        sockets.push(tokio::spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone())));
-    }
-
-    for _ in &sockets {
+    let listening = tokio::spawn({
+        let ear1 = Ear1 { plan: plan.clone(), api, session: session.clone(), app: app.clone(), ears, link: link.clone(), door: door.clone() };
+        async move { ear1.listen(stopped, started).await }
+    });
+    for _ in CHANNELS {
         tokio::time::timeout(Duration::from_secs(10), starts.recv()).await.expect("a speech stream that starts").unwrap();
     }
 
@@ -176,14 +165,14 @@ async fn a_whole_call() {
             calls.names(names);
         }
     });
-    let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.mutes);
+    let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.clone());
     let recorded = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         let recorder = Recorder::create(&dir, false).unwrap();
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
         sound.play(&device, |at_ms, stood_ms| {
             playing.stood_ms.fetch_add(stood_ms, Ordering::SeqCst);
-            for mute in &mutes {
+            for mute in &mutes.mutes {
                 if at_ms == mute.from_ms || at_ms == mute.until_ms {
                     muting.mute(Channel::Mic, at_ms == mute.from_ms);
                 }
@@ -196,37 +185,19 @@ async fn a_whole_call() {
     .unwrap();
 
     // ---- its end
-    *link.live.lock().unwrap() = [None, None];
     let _ = stop.send(true);
-    let mut heard = Vec::new();
-    for socket in sockets {
-        heard.push(socket.await.unwrap());
-    }
+    let streams = listening.await.unwrap();
     let _ = app.over.set(());
     door.put(Order::Recorded(None, app.time()));
     // The desk waits for the last results before it says that the call has ended.
     tokio::time::timeout(Duration::from_secs(20), closed).await.expect("the last message of the call").unwrap();
     door.put(Order::Stop);
 
-    // One run of streams is one report, sent again when no answer came: it must count once.
-    let usage = UsageReport {
-        report_id: uuid::Uuid::new_v4().to_string(),
-        use_case: "live_captions".into(),
-        provider: "soniox".into(),
-        session_id: Some(session.clone()),
-        streamed_ms: heard.iter().map(|(usage, _)| usage.streamed_ms()).max().unwrap_or(0),
-        channels: heard.len() as u8,
-        ended_at: chrono::Utc::now().to_rfc3339(),
-        grant_id: streams["grant_id"].as_str().map(str::to_owned),
-    };
-    let receipts = [api.report_usage(&usage).await.unwrap().report, api.report_usage(&usage).await.unwrap().report];
-
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     let report = json!({
         "session": session,
-        "streams": heard.iter().map(|(usage, error)| json!({"open_ms": usage.streamed_ms(), "error": error})).collect::<Vec<_>>(),
-        "usage": {"streamed_ms": usage.streamed_ms, "duplicate": receipts.map(|receipt| receipt.duplicate)},
+        "streams": streams,
         "recording_ms": recorded.duration_ms,
     });
     std::fs::write(&plan.report, report.to_string()).unwrap();
@@ -281,6 +252,88 @@ impl Tapes {
 
 // ---- ear 1 -----------------------------------------------------------------------------------------------------------
 
+/// STAND-IN for the app's one stream (`stt::shared`), which needs its window: both sides are asked for and opened, and when
+/// one of them breaks, both start again after the waits of `stt::one_stream`. What is said meanwhile goes to no stream.
+struct Ear1 {
+    plan: Arc<Plan>,
+    api: ApiClient,
+    session: String,
+    app: Arc<TheApp>,
+    ears: Arc<Ears>,
+    link: RecorderLink,
+    door: Door,
+}
+
+impl Ear1 {
+    /// Until the call ends. Gives what each start came to.
+    async fn listen(self, mut call_ends: watch::Receiver<bool>, started: UnboundedSender<()>) -> Vec<Value> {
+        let sides = &self.plan.sides;
+        let side = |speaks: &Person, reads: &Person| json!({"language": speaks.speaks, "into": reads.reads});
+        let wanted = json!({"sides": {"me": side(&sides.me, &sides.them), "client": side(&sides.them, &sides.me)},
+            "file_id": self.plan.project, "sample_rate": TARGET_RATE, "reports_all": true});
+        let kept = Arc::new(Mutex::new(CaptionBuffer::default()));
+        let mut runs = Vec::new();
+        let mut waits = BACKOFF.into_iter();
+        loop {
+            let asked = self.plan.ask(&format!("calls/{}/ear1", self.session), wanted.clone()).await;
+            let captions = Arc::new(Captions::new(self.ears.start(&self.app.recording, false), kept.clone(), self.app.clone()));
+            let (stop, stopped) = watch::channel(false);
+            let mut sockets = JoinSet::new();
+            for grant in serde_json::from_value::<Vec<Grant>>(asked["grants"].clone()).unwrap() {
+                let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
+                let grant = Grant { ws_url: Some(format!("ws://{}/transcribe-websocket", self.plan.companies)), ..grant };
+                let (pcm, sound) = mpsc::unbounded_channel();
+                self.link.live.lock().unwrap()[channel.index()] = Some(pcm);
+                sockets.spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone()));
+            }
+            self.link.live_version.fetch_add(1, Ordering::SeqCst);
+            self.app.captions_are(HowCaptionsAre::On, &self.door);
+
+            // Until the call ends, or the first of the two breaks.
+            let broke = tokio::select! {
+                _ = call_ends.wait_for(|ends| *ends) => None,
+                ended = sockets.join_next() => ended,
+            };
+            *self.link.live.lock().unwrap() = [None, None];
+            self.link.live_version.fetch_add(1, Ordering::SeqCst);
+            let _ = stop.send(true);
+            let mut ended: Vec<_> = broke.into_iter().collect();
+            while let Some(one) = sockets.join_next().await {
+                ended.push(one);
+            }
+            runs.push(self.report(asked["grant_id"].as_str(), ended.into_iter().map(Result::unwrap).collect()).await);
+            if *call_ends.borrow() {
+                return runs;
+            }
+            self.app.captions_are(HowCaptionsAre::Reconnecting, &self.door);
+            let wait = waits.next().unwrap_or(BACKOFF[BACKOFF.len() - 1]);
+            if tokio::time::timeout(wait, call_ends.wait_for(|ends| *ends)).await.is_ok() {
+                return runs;
+            }
+        }
+    }
+
+    /// One start is one report to the server, sent again as when no answer came: it must count once.
+    async fn report(&self, grant_id: Option<&str>, sockets: Vec<(SessionUsage, Option<String>)>) -> Value {
+        let usage = UsageReport {
+            report_id: uuid::Uuid::new_v4().to_string(),
+            use_case: "live_captions".into(),
+            provider: "soniox".into(),
+            session_id: Some(self.session.clone()),
+            streamed_ms: sockets.iter().map(|(usage, _)| usage.streamed_ms()).max().unwrap_or(0),
+            channels: sockets.len() as u8,
+            ended_at: chrono::Utc::now().to_rfc3339(),
+            grant_id: grant_id.map(str::to_owned),
+        };
+        let mut duplicate = Vec::new();
+        for _ in 0..2 {
+            duplicate.push(self.api.report_usage(&usage).await.unwrap().report.duplicate);
+        }
+        let ended: Vec<_> = sockets.into_iter().filter_map(|(_, error)| error).collect();
+        json!({"streamed_ms": usage.streamed_ms, "duplicate": duplicate, "ended": ended})
+    }
+}
+
 /// The caption path of the app without its windows (`on_caption`, `keep_cut_half`).
 struct Captions {
     heard: Recording,
@@ -295,8 +348,8 @@ fn keep(captions: &mut CaptionBuffer, channel: Channel, words: &Words) -> Heard 
 }
 
 impl Captions {
-    fn new(heard: Recording, app: Arc<TheApp>) -> Self {
-        let (seams, kept) = (Arc::new(Seams::default()), Arc::new(Mutex::new(CaptionBuffer::default())));
+    fn new(heard: Recording, kept: Arc<Mutex<CaptionBuffer>>, app: Arc<TheApp>) -> Self {
+        let seams = Arc::new(Seams::default());
         let (keeping, of) = (kept.clone(), heard.clone());
         seams.keep_with(Arc::new(move |channel, words: Words| {
             let became = keep(&mut keeping.lock().unwrap(), channel, &words);
@@ -338,19 +391,23 @@ async fn listen(
     started: UnboundedSender<()>,
 ) -> (SessionUsage, Option<String>) {
     let ear = Arc::new(captions.heard.ear(channel, 0));
+    // Where the stream begins in the recording: at its start, or here when it starts again.
+    let base_ms = captions.app.elapsed_ms();
+    let opened = Instant::now();
     let hear = {
         let (captions, ear) = (captions.clone(), ear.clone());
         move |event: SttEvent| {
             let now = Instant::now();
-            let began = captions.app.began.get().copied().unwrap_or(now);
+            // The first streams open a moment before the first sample.
+            let since = if base_ms == 0 { captions.app.began.get().copied().unwrap_or(now) } else { opened };
             match event {
                 SttEvent::Started => {
                     let _ = started.send(());
                 }
-                SttEvent::Line(_) | SttEvent::Translated { .. } => ear.words(event, 0, false, now),
+                SttEvent::Line(_) | SttEvent::Translated { .. } => ear.words(event, base_ms, false, now),
                 event => {
-                    let caption = caption_event(channel, (0, began), &event);
-                    let part = ear.part(caption.as_ref(), (now - began).as_millis() as u64);
+                    let caption = caption_event(channel, (base_ms, since), &event);
+                    let part = ear.part(caption.as_ref(), base_ms + (now - since).as_millis() as u64);
                     let said = caption.as_ref().and_then(Said::of).map(|said| said.with(part.as_ref()));
                     captions.seams.hear(channel, 0, said, now, |treat| {
                         let Some(caption) = caption else { return };
@@ -380,10 +437,19 @@ struct TheApp {
     began: OnceLock<Instant>,
     /// For how long it stood still because the computer slept.
     stood_ms: AtomicU64,
+    captions: Mutex<HowCaptionsAre>,
     over: OnceLock<()>,
 }
 
 impl TheApp {
+    /// `recording:state` of the app: the record of the call hears of it.
+    fn captions_are(&self, now: HowCaptionsAre, door: &Door) {
+        *self.captions.lock().unwrap() = now;
+        if let Some(recorded) = self.recorded() {
+            door.put(Order::Recorded(Some(recorded), self.time()));
+        }
+    }
+
     fn elapsed_ms(&self) -> u64 {
         self.began.get().map_or(0, |began| began.elapsed().as_millis() as u64).saturating_sub(self.stood_ms.load(Ordering::SeqCst))
     }
@@ -397,7 +463,7 @@ impl TheApp {
             recording: self.recording.clone(),
             paused: false,
             elapsed_ms: self.elapsed_ms(),
-            captions: HowCaptionsAre::On,
+            captions: *self.captions.lock().unwrap(),
             app: None,
             reads: self.reads.clone(),
             speaks: Some(self.speaks.clone()),
