@@ -323,7 +323,7 @@ describe('nobody else reads them', function (): void {
         }
     });
 
-    it('is read in two places only, so no page can show them', function (): void {
+    it('is read in three places only: the export, and the one page that lays them beside the transcript', function (): void {
         $reads = $names = [];
         foreach ([app_path(), resource_path('views'), base_path('routes')] as $folder) {
             foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -338,10 +338,10 @@ describe('nobody else reads them', function (): void {
             }
         }
         sort($names);
-        // Who comes next: App\Services\Madad\AfterCall, what the call leaves for the person to confirm (MA-12). A page never.
+        // Who comes next: App\Services\Madad\AfterCall, what the call leaves for the person to confirm (MA-12). The page is its own person's alone (OnTheScreenPageTest).
         expect($names)->toBe(['app/Models/TranscriptLineRecords.php', 'app/Services/Madad/CallLines.php'])
             ->and(array_values(array_diff($reads, ['app/Services/Madad/AfterCall.php', 'app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
-                'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'routes/madad/MA-12b.api.php']);
+                'app/Filament/Pages/Madad/OnTheScreen.php', 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'app/Services/Madad/ScreenBesideBest.php', 'routes/madad/MA-12b.api.php']);
     });
 
     it('costs a page of 50 recordings nothing: no list loads them', function (): void {
