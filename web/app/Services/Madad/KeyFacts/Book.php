@@ -124,7 +124,7 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, round: array{0: int, 1: int}, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
 
     /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
@@ -248,6 +248,7 @@ final class Book
         $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
         $this->lateMoney = [
             'from' => $u['late_money']['from'],
+            'round' => $u['late_money']['round'],
             'words' => array_combine(
                 array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
                 array_values($u['late_money']['words']),

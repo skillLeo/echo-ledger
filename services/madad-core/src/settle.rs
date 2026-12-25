@@ -200,14 +200,15 @@ impl Table<'_> {
 
 /// Words that an engine wrote in its own way stand on the screen as everybody writes them: 76,000 ڈیرہمز is 76,000 درہم, and
 /// "750 reals" is "750 riyals". Only what the rules have read as such a word, never a number; a coin only where it is a price
-/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the `other` ear heard the coin.
+/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the `other` ear heard the coin. And one number
+/// that an engine wrote in two pieces stands there as one: "200 and 50 dirhams" is "250 dirhams".
 fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other: &[Fact]) -> Written {
     let (coins, book, toks) = (&number_words()["units"]["coin_on_screen"], book(lang), tokens(text, lang));
     let price = |t: &Token| facts.iter().find(|f| f.kind == "amount" && f.start <= t.start as i64 && f.end >= t.end as i64);
     let coin = |t: &Token| {
         let f = price(t)?;
         let sure = || other.iter().any(|g| g.kind == "amount" && g.unit == f.unit && !g.late);
-        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && sure());
+        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && (!f.late || sure()));
         let written = &coins["written"][if t.latin { "en" } else { lang }][f.unit.as_deref()?];
         written[usize::from(f.value != Value::Num(1.0))].as_str().filter(|_| heard)
     };
@@ -219,6 +220,12 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
             shown.put((t.start, t.end), word);
         } else if let Some((at, name)) = names::usual(&t.text, lang).filter(|_| !t.latin) {
             shown.put((t.start + at, t.end), name); // ادنان is عدنان, also when the call has no list
+        }
+    }
+    for f in facts {
+        let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
+        if let Some((end, one)) = f.pieces.as_ref().filter(|_| sure()) {
+            shown.put((f.start as usize, *end as usize), one);
         }
     }
     shown
