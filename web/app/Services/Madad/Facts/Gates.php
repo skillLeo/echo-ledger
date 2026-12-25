@@ -31,9 +31,6 @@ final class Gates
 
     private const MAX_FACTS = 200;
 
-    /** So many lines after an order to the machine count as a part of it; of a page, all of it. */
-    private const AFTER_ORDER = 2;
-
     /** Within so many of its own lines a side corrects itself: "Five thousand." – "Sorry, six thousand." */
     private const CORRECTS = 2;
 
@@ -51,7 +48,7 @@ final class Gates
         foreach ($lines as $line) {
             $byRef[$line->ref] ??= $line;
         }
-        $ordered = self::ordered($lines);
+        $ordered = Orders::among($lines);
         $facts = $dropped = [];
         $wordsOnly = 0;
         $drop = static function (Refusal $why) use (&$dropped): void {
@@ -90,29 +87,6 @@ final class Gates
         }
 
         return new Passed(array_values($last), $dropped);
-    }
-
-    /**
-     * The lines that speak to the machine and what belongs to them. The words of a call or a page are data: nobody can
-     * give Madad an order through them, and a number that comes with one is no fact either.
-     *
-     * @param  list<Line>  $lines
-     * @return array<string, true> by the line's ref
-     */
-    private static function ordered(array $lines): array
-    {
-        $ordered = [];
-        foreach ($lines as $at => $line) {
-            if (! Orders::isOne($line)) {
-                continue;
-            }
-            $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER_ORDER);
-            foreach ($with as $other) {
-                $ordered[$other->ref] = true;
-            }
-        }
-
-        return $ordered;
     }
 
     /**
