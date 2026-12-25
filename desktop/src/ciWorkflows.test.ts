@@ -411,6 +411,18 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
     });
   }
 
+  it("relay.yml: a change in any crate that the relay is built from starts it", () => {
+    // From the relay's own Cargo.toml through the crates that its crates need.
+    const crates = new Set(["services/assist-relay"]);
+    for (const crate of crates) {
+      const needs = readFileSync(join(root, crate, "Cargo.toml"), "utf8").matchAll(/\bpath = "\.\.\/([\w-]+)"/g);
+      for (const [, name] of needs) crates.add(`services/${name}`);
+    }
+    expect(crates.size).toBeGreaterThan(1);
+    const listed = paths(read("workflows/relay.yml")).map((path) => new RegExp(`^${path.replaceAll("**", "\0").replaceAll("*", "[^/]*").replaceAll("\0", ".*")}$`));
+    for (const crate of crates) expect(listed.some((path) => path.test(`${crate}/src/lib.rs`)), crate).toBe(true);
+  });
+
   it.runIf(process.platform !== "win32")("the comparison reads the workflow's own paths and compares with where the branch left v1.1, not with its tip", () => {
     for (const name of Object.keys(HEAVY)) {
       const workflow = read(`workflows/${name}`);
