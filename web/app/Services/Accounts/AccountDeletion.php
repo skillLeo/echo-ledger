@@ -49,8 +49,8 @@ final class AccountDeletion
 
                 // An account made with Google has a password nobody saw: the public page confirms with Google instead.
                 throw new ApiError(422, 'invalid_credentials', $user->google_id !== null && ! $user->hasTwoFactor()
-                    ? 'That password is wrong. Made your account with Google? Open '.route('account.delete').' and confirm with Google there.'
-                    : 'That password is wrong.');
+                    ? 'That password is wrong. Made your account with Google? Open :address and confirm with Google there.'
+                    : 'That password is wrong.', values: ['address' => route('account.delete')]);
             }
         } elseif (! filled($otp) || ! $this->codes->verify($user, (string) $otp)) {
             $this->guard->claimedFailed($user->email, $user->id);
