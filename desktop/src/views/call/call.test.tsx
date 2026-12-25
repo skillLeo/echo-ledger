@@ -108,11 +108,17 @@ describe("the small bar", () => {
 });
 
 describe("the parts", () => {
-  it("are the one index file of the frame's folder, or none", async () => {
-    const real = (await vi.importActual<typeof import("./frame")>("./frame")).loadFrame;
-    const made = parts.current as FrameParts;
-    expect(await real({})).toBeNull();
-    expect(await real({ "../../madad/frame/index.ts": async () => made })).toBe(made);
-    expect(loadFrame).toBeDefined();
+  it("are those of the frame's folder", async () => {
+    const real = await (await vi.importActual<typeof import("./frame")>("./frame")).loadFrame();
+    expect([typeof real.CallFrame, typeof real.SmallBar]).toEqual(["function", "function"]);
+  });
+
+  it("that cannot be loaded never keep the window away", async () => {
+    vi.mocked(loadFrame).mockRejectedValueOnce(new Error("not there"));
+    render(<CallApp />);
+    await flushAsync();
+    expect(asked()).toContain("ready");
+    await emitEvent("call:show", true);
+    expect(screen.getByRole("status")).toHaveTextContent("Recording continues");
   });
 });
