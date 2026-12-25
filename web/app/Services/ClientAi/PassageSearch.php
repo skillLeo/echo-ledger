@@ -180,8 +180,9 @@ final class PassageSearch
             $page = 1;
             $blocks = [];
             $where = [];
-            // Without "u", \R takes the second byte of the letter meem for the end of a line and cuts it in half.
-            foreach (preg_split('/\R{2,}|(?==== Page \d+ ===)/u', (string) $file->text) ?: [] as $chunk) {
+            // Without "u", \R takes the second byte of the letter meem for the end of a line and cuts it in half. With it, one
+            // broken byte in a text kept from before would leave the whole document out.
+            foreach (preg_split('/\R{2,}|(?==== Page \d+ ===)/u', mb_scrub((string) $file->text, 'UTF-8')) ?: [] as $chunk) {
                 if (preg_match('/^=== Page (\d+) ===/', $chunk, $m) === 1) {
                     $page = (int) $m[1];
                     $chunk = (string) preg_replace('/^=== Page \d+ ===\s*/u', '', $chunk);
