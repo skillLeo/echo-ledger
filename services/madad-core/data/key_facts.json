@@ -17769,6 +17769,307 @@
      "riyal"
     ]
    ]
+  },
+  {
+   "id": "R1379",
+   "lang": "ur",
+   "text": "ساڑھے 6,000 روپے ہیں۔",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "note": "the half belongs to the thousand that the digits stand for"
+  },
+  {
+   "id": "R1380",
+   "lang": "ur",
+   "text": "سوا 6,000 روپے",
+   "facts": [
+    [
+     "amount",
+     6250,
+     "rupee"
+    ]
+   ],
+   "note": "a quarter of a thousand more"
+  },
+  {
+   "id": "R1381",
+   "lang": "ur",
+   "text": "پونے 7,000 روپے",
+   "facts": [
+    [
+     "amount",
+     6750,
+     "rupee"
+    ]
+   ],
+   "note": "a quarter of a thousand less"
+  },
+  {
+   "id": "R1382",
+   "lang": "ur",
+   "text": "ساڑھے 700 روپے",
+   "facts": [
+    [
+     "amount",
+     750,
+     "rupee"
+    ]
+   ],
+   "note": "half of a hundred"
+  },
+  {
+   "id": "R1383",
+   "lang": "ur",
+   "text": "ساڑھے 300,000 روپے",
+   "facts": [
+    [
+     "amount",
+     350000,
+     "rupee"
+    ]
+   ],
+   "note": "half of a lakh"
+  },
+  {
+   "id": "R1384",
+   "lang": "ur",
+   "text": "ساڑھے 65,000 ریال",
+   "facts": [
+    [
+     "amount",
+     65500,
+     "riyal"
+    ]
+   ],
+   "note": "65 and a half thousand"
+  },
+  {
+   "id": "R1385",
+   "lang": "ur",
+   "text": "سوا 100,000 روپے",
+   "facts": [
+    [
+     "amount",
+     125000,
+     "rupee"
+    ]
+   ],
+   "note": "a lakh and a quarter"
+  },
+  {
+   "id": "R1386",
+   "lang": "ur",
+   "text": "ساڑھے 12 فیصد",
+   "facts": [
+    [
+     "percent",
+     12.5,
+     null
+    ]
+   ],
+   "note": "below a hundred it is a half of one"
+  },
+  {
+   "id": "R1387",
+   "lang": "ur",
+   "text": "ساڑھے 6 ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "note": "the thousand as a word"
+  },
+  {
+   "id": "R1388",
+   "lang": "ur",
+   "text": "سارے 6,000 روپے دے دیے",
+   "facts": [
+    [
+     "amount",
+     6000,
+     "rupee"
+    ]
+   ],
+   "note": "سارے before digits is \"all\""
+  },
+  {
+   "id": "R1389",
+   "lang": "ur-Latn",
+   "text": "sarhe 6,000 rupay",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "note": "Roman Urdu"
+  },
+  {
+   "id": "R1390",
+   "lang": "ur-Latn",
+   "text": "sare 500 rupay de diye",
+   "facts": [
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "\"all 500 rupees\""
+  },
+  {
+   "id": "R1391",
+   "lang": "ur",
+   "text": "ساتھ لاکھ ریال لگیں گے",
+   "facts": [
+    [
+     "amount",
+     700000,
+     "riyal"
+    ]
+   ],
+   "note": "سات heard as \"with\": nobody says \"with lakh\""
+  },
+  {
+   "id": "R1392",
+   "lang": "ur",
+   "text": "ٹوٹل ساتھ ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     7000,
+     "rupee"
+    ]
+   ],
+   "note": "سات heard as \"with\""
+  },
+  {
+   "id": "R1393",
+   "lang": "ur",
+   "text": "ایڈوانس کے ساتھ لاکھ روپے",
+   "facts": [
+    [
+     "amount",
+     100000,
+     "rupee"
+    ]
+   ],
+   "note": "\"with the advance a lakh\""
+  },
+  {
+   "id": "R1394",
+   "lang": "en",
+   "text": "The LAC unit is broken.",
+   "facts": [],
+   "note": "the AC unit"
+  },
+  {
+   "id": "R1395",
+   "lang": "ar",
+   "text": "الـ LAC unit خربان",
+   "facts": [],
+   "note": "the AC unit"
+  },
+  {
+   "id": "R1396",
+   "lang": "en",
+   "text": "It costs 5 lac rupees.",
+   "facts": [
+    [
+     "amount",
+     500000,
+     "rupee"
+    ]
+   ],
+   "note": "a lac behind a number"
+  },
+  {
+   "id": "R1397",
+   "lang": "en",
+   "text": "It costs a lac.",
+   "facts": [
+    [
+     "number",
+     100000,
+     null
+    ]
+   ],
+   "note": "a lac behind \"a\""
+  },
+  {
+   "id": "R1398",
+   "lang": "en",
+   "text": "Give me lac rupees.",
+   "facts": [
+    [
+     "amount",
+     100000,
+     "rupee"
+    ]
+   ],
+   "note": "a lac before money"
+  },
+  {
+   "id": "R1399",
+   "lang": "ur",
+   "text": "وہ 2 بارہ کال کریں گے",
+   "facts": [],
+   "note": "دوبارہ, \"again\", cut in two"
+  },
+  {
+   "id": "R1400",
+   "lang": "ur",
+   "text": "وہ دو بارہ کال کریں گے",
+   "facts": [],
+   "note": "the same in words"
+  },
+  {
+   "id": "R1401",
+   "lang": "ar",
+   "text": "والفان بيوصل باجر",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": "\"and the van\""
+  },
+  {
+   "id": "R1402",
+   "lang": "ar",
+   "text": "الفان درهم",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "dirham"
+    ]
+   ],
+   "note": "two thousand before money"
+  },
+  {
+   "id": "R1403",
+   "lang": "ar",
+   "text": "يوصل يوم 5 أقسطس",
+   "facts": [
+    [
+     "date",
+     "5-8",
+     null
+    ]
+   ],
+   "note": "August as it sounds"
   }
  ],
  "compare": [
