@@ -62,7 +62,10 @@ export async function build() {
   if (broken.length) throw new Error(`${broken.join(' and ')} did not build`);
 }
 
-/** A cable between two programs: everything goes through it as it is, until it is pulled. */
+/**
+ * A cable between two programs: everything goes through it as it is, until it is pulled. Only the port that the caller
+ * names becomes the one it reaches: the pretend companies answer nobody who asks for another address than theirs.
+ */
 class Cable {
   #server = createServer((from) => this.#join(from));
   #sockets = new Set();
@@ -81,8 +84,13 @@ class Cable {
     const on = connect(this.target, '127.0.0.1');
     for (const [socket, other] of [[from, on], [on, from]]) {
       this.#sockets.add(socket);
-      socket.setNoDelay(true).on('error', () => {}).on('close', () => { this.#sockets.delete(socket); other.destroy(); }).pipe(other);
+      socket.setNoDelay(true).on('error', () => {}).on('close', () => { this.#sockets.delete(socket); other.destroy(); });
     }
+    on.pipe(from);
+    from.once('data', (first) => {
+      on.write(Buffer.from(first.toString('latin1').replace(`127.0.0.1:${this.port}`, `127.0.0.1:${this.target}`), 'latin1'));
+      from.pipe(on);
+    });
   }
 
   /** Every connection breaks, and no new one comes through until `mend`. */

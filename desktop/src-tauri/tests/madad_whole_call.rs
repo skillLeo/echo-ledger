@@ -148,7 +148,7 @@ async fn a_whole_call() {
         async move { ear1.listen(stopped, started).await }
     });
     for _ in CHANNELS {
-        tokio::time::timeout(Duration::from_secs(10), starts.recv()).await.expect("a speech stream that starts").unwrap();
+        tokio::time::timeout(Duration::from_secs(10), starts.recv()).await.expect("a speech stream that starts").unwrap().unwrap();
     }
 
     // ---- the call, in its own time: its clock starts with the first sample
@@ -266,7 +266,7 @@ struct Ear1 {
 
 impl Ear1 {
     /// Until the call ends. Gives what each start came to.
-    async fn listen(self, mut call_ends: watch::Receiver<bool>, started: UnboundedSender<()>) -> Vec<Value> {
+    async fn listen(self, mut call_ends: watch::Receiver<bool>, started: UnboundedSender<Result<(), String>>) -> Vec<Value> {
         let sides = &self.plan.sides;
         let side = |speaks: &Person, reads: &Person| json!({"language": speaks.speaks, "into": reads.reads});
         let wanted = json!({"sides": {"me": side(&sides.me, &sides.them), "client": side(&sides.them, &sides.me)},
@@ -388,21 +388,21 @@ async fn listen(
     stop: watch::Receiver<bool>,
     captions: Arc<Captions>,
     channel: Channel,
-    started: UnboundedSender<()>,
+    started: UnboundedSender<Result<(), String>>,
 ) -> (SessionUsage, Option<String>) {
     let ear = Arc::new(captions.heard.ear(channel, 0));
     // Where the stream begins in the recording: at its start, or here when it starts again.
     let base_ms = captions.app.elapsed_ms();
     let opened = Instant::now();
     let hear = {
-        let (captions, ear) = (captions.clone(), ear.clone());
+        let (captions, ear, started) = (captions.clone(), ear.clone(), started.clone());
         move |event: SttEvent| {
             let now = Instant::now();
             // The first streams open a moment before the first sample.
             let since = if base_ms == 0 { captions.app.began.get().copied().unwrap_or(now) } else { opened };
             match event {
                 SttEvent::Started => {
-                    let _ = started.send(());
+                    let _ = started.send(Ok(()));
                 }
                 SttEvent::Line(_) | SttEvent::Translated { .. } => ear.words(event, base_ms, false, now),
                 event => {
@@ -424,6 +424,10 @@ async fn listen(
     let ended = run_session_into(grant, sound, stop, hear, SessionOptions::LIVE, &mut usage).await;
     captions.seams.ended(channel, 0);
     ear.ended(ended.is_err());
+    // Before the call begins, one that never started says why.
+    if let Err(error) = &ended {
+        let _ = started.send(Err(error.clone()));
+    }
     (usage, ended.err())
 }
 
