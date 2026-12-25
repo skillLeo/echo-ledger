@@ -316,3 +316,26 @@ it('asks once when the job of a next part comes twice', function () {
 
     expect($this->model->asked)->toHaveCount(2)->and(paperFacts($paper))->toBe(['L1 website-price 5000 ok', 'L900 app-price 3000 ok'])->and(paperState($paper)['state'])->toBe('read');
 });
+
+it('says to look only when no number of any part is sure', function (string $first, string $last, ?string $reason) {
+    $paper = paperOf($this->w, paperText(900, [1 => $first, 900 => $last]), null);
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    expect(paperFacts($paper))->toHaveCount(2)->and(paperState($paper))->toBe(['state' => 'read', 'reason' => $reason]);
+})->with([
+    // A sign that turns the letters round for the eye lets the number of its line wait.
+    'the first part has a sure one' => ['The website is 5,000 riyals.', "The app is 3,000 riyals.\u{202E}", null],
+    'the last part has one' => ["The website is 5,000 riyals.\u{202E}", 'The app is 3,000 riyals.', null],
+    'none has' => ["The website is 5,000 riyals.\u{202E}", "The app is 3,000 riyals.\u{202E}", 'look'],
+]);
+
+it('stops when the words are other ones by the next part', function () {
+    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
+    readPaper($this->w, $paper, paperReader($this->model), toItsEnd: false);
+    $paper->update(['text' => paperText(900, [1 => 'The website is 4,000 riyals.', 900 => 'The app is 2,000 riyals.'])]);
+
+    readPaper($this->w, $paper, paperReader($this->model), going: Queue::pushed(ReadForFactsJob::class)->sole()->going);
+
+    expect($this->model->asked)->toHaveCount(1)->and(paperFacts($paper))->toBe(['L1 website-price 5000 ok'])->and(paperState($paper)['state'])->toBe('reading');
+});

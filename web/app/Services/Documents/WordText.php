@@ -628,26 +628,28 @@ final class WordText
     }
 
     /** The lists, down to their levels. With anything in them this class does not know, no label is only a label. */
-    private function numbering(XMLReader $xml): void
+    private function numbering(XMLReader $xml, string $in = ''): void
     {
         foreach ($this->children($xml, true) as $name) {
             if (! in_array($name, self::LISTS, true) || $name === 'startOverride' && (int) ($this->values($xml)['val'] ?? 0) > self::FIRST) {
                 $this->plainNumbers = false;
             } elseif ($name === 'lvl') {
-                $this->level($xml);
+                $this->level($xml, $in === 'abstractNum');
             } elseif ($name === 'abstractNum' || $name === 'num' || $name === 'lvlOverride') {
-                $this->numbering($xml);
+                $this->numbering($xml, $name);
             }
         }
     }
 
     /**
      * "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. LibreOffice writes a list that
-     * counts with nothing into each of its files ("%1" and "none"): that shows nothing at all.
+     * counts with nothing into each of its files ("%1" and "none"): that shows nothing at all. [$isOwn]: the level stands in
+     * its list and not in a change of one, which can be the change of another level.
      */
-    private function level(XMLReader $xml): void
+    private function level(XMLReader $xml, bool $isOwn): void
     {
-        $own = '%'.((int) ($this->values($xml)['ilvl'] ?? -1) + 1);
+        $at = $this->values($xml)['ilvl'] ?? '';
+        $own = $isOwn && preg_match('/^[0-8]$/D', $at) === 1 ? '%'.((int) $at + 1) : null;
         $said = $par = $run = [];
         $isKnown = true;
         foreach ($this->children($xml, true) as $name) {

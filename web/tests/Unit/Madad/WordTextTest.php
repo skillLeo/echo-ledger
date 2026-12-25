@@ -459,6 +459,24 @@ it('reads a book in a moment', function () {
     expect(WordText::read($bytes, 120.0)->lines)->toHaveCount(20_000)->and($used() - $from)->toBeLessThan(5.0);
 });
 
+it('trusts a count that shows nothing only where it stands for its own level', function (string $lists, bool $sure) {
+    $numbered = '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>';
+
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR'), $numbered), ['numbering' => $lists])))->toBe(['5,000 SAR'.($sure ? '' : ' ?')]);
+})->with(function () {
+    $none = static fn (string $at, string $text): string => "<w:lvl w:ilvl=\"{$at}\"><w:numFmt w:val=\"none\"/><w:suff w:val=\"nothing\"/><w:lvlText w:val=\"{$text}\"/></w:lvl>";
+    $list = static fn (string $levels, string $change = ''): string => "<w:abstractNum w:abstractNumId=\"0\">{$levels}</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/>{$change}</w:num>";
+    $one = '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>';
+
+    return [
+        'its own' => [$list($one.$none('1', '%2')), true],
+        // Word would show the count of the first level right before the price: 15,000.
+        'the first level\'s, put in place of the second' => [$list($one.$none('1', '%2'), '<w:lvlOverride w:ilvl="1">'.$none('0', '%1').'</w:lvlOverride>'), false],
+        'a level that is no number' => [$list($one.$none('1x', '%2')), false],
+        'none told' => [$list($one.str_replace(' w:ilvl=""', '', $none('', '%0'))), false],
+    ];
+});
+
 it('reads a real letter of LibreOffice, with a logo, a page number, a dark head of a table and lists, and lets nothing in it wait', function () {
     $letter = (string) base64_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/madad/office/libreoffice-letter.docx.base64'), true);
 
