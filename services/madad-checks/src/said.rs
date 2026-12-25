@@ -3,13 +3,16 @@
 use std::ops::Range;
 
 use madad_core::text::tokens;
-use madad_record::record::{Fact, Side, Topic as Label, Worth};
+use madad_days::said::{When, fact as day_of};
+use madad_record::record::{Fact, Side, State, Topic as Label, Worth};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::known::{Known, Named};
 use crate::line::Seen;
-use crate::look::{Act, Answer, Is, Use};
+use crate::look::{Act, Answer, Is, Pointed, Use};
 use crate::pack::{Topic, TopicKind};
+use crate::quiet::quiet_when;
 use crate::value;
 use crate::words::{self, List};
 
@@ -58,27 +61,35 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
         let Some(topic) = own_first.or_else(|| covers.iter().copied().find(has_deal)).or(own).or(covers.first().copied()) else { continue };
         // A topic word beats the first look.
         let is_chosen = |topic: &Topic| own.is_some_and(|own| own.id == topic.id) || covers.iter().any(|covered| covered.id == topic.id);
-        let mut others: Vec<&str> = named.iter().filter(|named| !is_chosen(named.topic)).map(|named| named.topic.id.as_str()).collect();
+        // "Fifty. Can it be live on the fifteenth?": the day is what "live" is about.
+        let sentence = |word: usize| seen.sentence_of(word).map(|sentence| sentence.words.start);
+        let has_its_own = |named: &Named| {
+            let place = sentence(named.words.start);
+            let is_there = |other: &Pointed| other.topic.as_ref() == Some(&named.topic.id) && sentence(seen.places[other.fact].start) == place;
+            place != sentence(seen.places[pointed.fact].start) && answer.facts.iter().any(is_there)
+        };
+        let mut others: Vec<&str> = named.iter().filter(|named| !is_chosen(named.topic) && !has_its_own(named)).map(|named| named.topic.id.as_str()).collect();
         others.sort_unstable();
         others.dedup();
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
-        let rule = if pointed.is != Is::Total {
-            Some("not_the_whole_value")
-        } else if pointed.when != Use::Now {
-            Some("not_now")
-        } else if is_other_topic {
-            Some("word_of_another_topic")
-        } else if denied.contains(&pointed.fact) {
-            Some("not")
-        } else if fact.kind == "percent" && !is_a_share(known, at, topic) {
-            Some("percent_of_a_price")
-        } else {
-            is_unclear(fact).or_else(|| is_no_price(seen, &named, fact, topic))
-        };
-        let value = if rule.is_none() { stands_for(known, at, pointed.fact, topic) } else { None };
-        match value {
+        let rules = [
+            ("in_doubt", fact.state != State::Clear),
+            ("not_the_whole_value", pointed.is != Is::Total),
+            ("not_now", pointed.when != Use::Now),
+            ("word_of_another_topic", is_other_topic),
+            ("not", denied.contains(&pointed.fact)),
+            ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
+            ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
+        ];
+        let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic));
+        if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
+            kept_back.push(rule);
+            continue;
+        }
+        match stands_for(known, at, pointed.fact, topic) {
+            Some(value) if quiet_when("another_value_in_doubt", seen.has_a_rival(pointed.fact, &value.kind)) => kept_back.push("another_value_in_doubt"),
             Some(value) => numbers.push(Counted { fact: pointed.fact, topic, value, covers }),
-            None => kept_back.push(rule.unwrap_or("number_of_an_unknown_kind")),
+            None => kept_back.push("number_of_an_unknown_kind"),
         }
     }
     only_one_each(known, at, &mut numbers, &mut kept_back);
@@ -94,34 +105,33 @@ fn is_a_share(known: &Known, at: usize, topic: &Topic) -> bool {
     topic.kind == TopicKind::Payment || has_percent() || topic.names_as_written.iter().any(is_called)
 }
 
-fn is_unclear(fact: &Fact) -> Option<&'static str> {
-    if fact.range.is_some() {
-        Some("range")
-    } else if fact.soft {
-        Some("roughly")
-    } else if !fact.also.is_empty() || !fact.two_meanings.is_empty() {
-        Some("two_meanings")
-    } else {
-        None
-    }
+/// The number itself leaves open what it is.
+pub(crate) fn unclear(fact: &Fact) -> [(&'static str, bool); 3] {
+    [("range", fact.range.is_some()), ("roughly", fact.soft), ("two_meanings", !fact.also.is_empty() || !fact.two_meanings.is_empty())]
 }
 
 /// A part, a change, a year or a number beside a phone number is no price.
-fn is_no_price(seen: &Seen, named: &[Named], fact: &Fact, topic: &Topic) -> Option<&'static str> {
+fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topic) -> [(&'static str, bool); 3] {
+    let seen = &known.lines[line];
+    let (fact, place) = (&seen.line.facts[at], &seen.places[at]);
     let is_bare = fact.kind == "number";
     // "A discount of 900" changes no price when the discount is the topic: then the word is only its name.
     let is_its_name = |at: &Range<usize>| named.iter().any(|named| named.topic.id == topic.id && named.words.start < at.end && at.start < named.words.end);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at));
+    // "5,000 riyals, 50% in advance", when 5,000 is the agreed price: this word belongs to the percent. Of another number nobody
+    // knows it, it may be the advance itself.
+    let is_agreed = || known.deal(topic, line).zip(stands_for(known, line, at, topic)).is_some_and(|(deal, value)| value::same(&known.in_code(&deal.value), &value));
+    let between = |a: &Range<usize>, b: &Range<usize>| a.start.max(b.start).saturating_sub(a.end.min(b.end));
+    let is_of_a_percent = |word: &Range<usize>| {
+        let mut percents = seen.numbers().filter(|(other, fact)| *other != at && fact.kind == "percent").map(|(other, _)| between(&seen.places[other], word));
+        percents.any(|words| words <= 1 && words < between(place, word))
+    };
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !(list == List::Part && is_of_a_percent(at) && is_agreed()));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
-    if is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0 {
-        Some("year")
-    } else if is_bare && seen.line.facts.iter().any(|fact| fact.kind == "code") {
-        Some("beside_a_phone_number")
-    } else if topic.kind == TopicKind::Price && [List::Part, List::Change, List::Sends].into_iter().any(holds) {
-        Some("part_or_change")
-    } else {
-        None
-    }
+    [
+        ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
+        ("beside_a_phone_number", is_bare && seen.line.facts.iter().any(|fact| fact.kind == "code")),
+        ("part_or_change", topic.kind == TopicKind::Price && [List::Part, List::Change, List::Sends].into_iter().any(holds)),
+    ]
 }
 
 /// Several values for one topic in one line: the last one counts when one of them is the deal, or when all are the same.
@@ -131,7 +141,7 @@ fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, kept_back
         let all: Vec<usize> = (0..numbers.len()).filter(|i| numbers[*i].topic.id == first.topic.id).collect();
         let deal = known.deal(first.topic, at).map(|deal| &deal.value);
         let is_clear = all.iter().all(|i| value::same(&numbers[*i].value, &first.value)) || deal.is_some_and(|deal| all.iter().any(|i| value::same(&numbers[*i].value, deal)));
-        let keep = if is_clear { all.last().copied() } else { None };
+        let keep = if quiet_when("several_values", !is_clear) { None } else { all.last().copied() };
         kept_back.extend(all.iter().filter(|_| keep.is_none()).map(|_| "several_values"));
         for i in all.into_iter().rev().filter(|i| Some(*i) != keep) {
             numbers.remove(i);
@@ -150,6 +160,9 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
     let said = Worth { kind: fact.kind.clone(), value: fact.value.clone(), unit: fact.unit.clone(), per: fact.per.clone(), names: None };
     if fact.kind == "amount" {
         return Some(Worth { unit: said.unit.as_deref().map(|unit| known.money(unit).to_string()), ..said });
+    }
+    if fact.kind == "date" {
+        return Some(with_its_year(known, seen, said));
     }
     if fact.kind != "number" {
         return value::of(&said).is_some().then_some(said);
@@ -176,6 +189,20 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
     is_near.then(|| Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said })
 }
 
+/// "The fifteenth" with the month and the year it means on the day of the call, for the one who says it. As it was said when that is
+/// not sure.
+fn with_its_year(known: &Known, seen: &Seen, date: Worth) -> Worth {
+    let country = known.call().and_then(|call| if seen.line.side == Side::Me { &call.sides.me } else { &call.sides.them }.country.as_deref());
+    let day = known.today(seen.line.start_ms).zip(date.value.as_ref()).map(|(today, value)| day_of(&date.kind, value, date.unit.as_deref(), today, country));
+    match day.map(|day| (day.when, day.open)) {
+        Some((When::Day(day), false)) => {
+            let (year, month, day) = day.ymd();
+            Worth { value: Some(json!({"day": day, "month": month, "year": year})), ..date }
+        }
+        _ => date,
+    }
+}
+
 /// All that line `at` says for its topics, as it is given out.
 pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     let seen = &known.lines[at];
@@ -194,7 +221,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     // What else the number pays for, and what the line puts inside the price or gives for free, is included.
     let named = known.named(seen);
     let covered = numbers.iter().flat_map(|number| number.covers.iter().map(|topic| (*topic, Some(number.fact))));
-    let included = included_by(known, seen, answer).into_iter().map(|topic| (topic, None));
+    let included = included_by(known, seen, answer).unwrap_or_default().into_iter().map(|topic| (topic, None));
     for (topic, fact) in covered.chain(included) {
         if all.iter().any(|said| said.topic.id == topic.id) {
             continue;
@@ -206,12 +233,22 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
     all
 }
 
-/// What the line puts inside a price. A mere question puts nothing there, whatever the first look makes of it.
-fn included_by<'a>(known: &'a Known, seen: &Seen, answer: &Answer) -> Vec<&'a Topic> {
-    if answer.when != Use::Now || !may_say(known, seen) {
-        return Vec::new();
+/// What the line puts inside a price. A mere question puts nothing there, and neither does "not included", whatever the first look
+/// makes of it. `Err`: the rule that keeps it out.
+pub(crate) fn included_by<'a>(known: &'a Known, seen: &Seen, answer: &Answer) -> Result<Vec<&'a Topic>, &'static str> {
+    let for_free = words::find(List::ForFree, &seen.words, seen.lang);
+    // بدون is "without", and بدون مقابل is "for free".
+    let is_free = |at: &Range<usize>| for_free.iter().any(|(free, _)| free.start < at.end && at.start < free.end);
+    let is_out = words::find(List::NotIncluded, &seen.words, seen.lang).iter().any(|(at, _)| !is_free(at));
+    if answer.includes.is_empty() || !may_say(known, seen) {
+        return Ok(Vec::new());
     }
-    answer.includes.iter().filter_map(|id| known.topic(id)).collect()
+    for (rule, holds) in [("inside_another_story", answer.when != Use::Now), ("not_included", is_out)] {
+        if quiet_when(rule, holds) {
+            return Err(rule);
+        }
+    }
+    Ok(answer.includes.iter().filter_map(|id| known.topic(id)).collect())
 }
 
 /// Whether a line needs the first look (section 2). Most lines stop here. A question of the other side needs it also when it says

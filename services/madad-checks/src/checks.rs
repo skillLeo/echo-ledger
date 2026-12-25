@@ -4,8 +4,10 @@
 //! known. "Fifty." means something only after "How much is the first payment?", and "four thousand" is bargaining only when our
 //! side spoke in between.
 
+mod deals;
+
 use madad_record::input::{Away, FromChecks, Reason};
-use madad_record::record::{Agreed, CallState, Card, Line, State};
+use madad_record::record::{Agreed, CallState, Card, Fact, Line, State};
 use serde::Serialize;
 
 use crate::card::{Finding, Proofs, What};
@@ -16,7 +18,7 @@ use crate::line::Seen;
 use crate::look::{self, Look, LookId, LookQuestion, Looked};
 use crate::pack::{Deal, Pack};
 use crate::promises::Promises;
-use crate::quiet::Quiet;
+use crate::quiet::{Quiet, quiet_when};
 use crate::rules::Rules;
 use crate::said::{self, Counted, Said};
 
@@ -90,13 +92,25 @@ pub(crate) struct Found {
     pub kept_quiet: Vec<&'static str>,
 }
 
+impl Found {
+    /// Whether this rule keeps a check quiet. Then it is counted.
+    pub fn stays_quiet(&mut self, rule: &'static str, holds: bool) -> bool {
+        let is_quiet = quiet_when(rule, holds);
+        if is_quiet {
+            self.kept_quiet.push(rule);
+        }
+        is_quiet
+    }
+}
+
 /// A card that was given out.
 pub(crate) struct Open {
     pub id: String,
     pub line_id: String,
     pub finding: Finding,
-    /// Every line of this call it stands on.
+    /// Every line of this call it stands on, and every fact.
     stands_on: Vec<String>,
+    facts: Vec<String>,
 }
 
 /// So long after its end a line may still wait for the second ear (1.5 s) and for the first look (1.2 s). The lines behind it
@@ -120,7 +134,7 @@ impl Checks {
             self.promises.forget();
             self.rules.forget();
             self.quiet.forget();
-            self.close(Reason::FileChanged, |_| true, &mut out);
+            self.close(Reason::FileChanged, None, |_| true, &mut out);
         }
         out
     }
@@ -155,7 +169,8 @@ impl Checks {
             });
             // Both said yes to another value: a card about it has its answer.
             let closed = self.known.take_deals(deals.collect());
-            self.close(Reason::Answered, |open| open.finding.topic.as_ref().is_some_and(|topic| closed.contains(&topic.id)), &mut out);
+            let now = self.known.lines.len().checked_sub(1);
+            self.close(Reason::Answered, now, |open| closed.iter().any(|topic| open.finding.is_about(topic)), &mut out);
         }
         out
     }
@@ -176,7 +191,7 @@ impl Checks {
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out> {
         let mut out = Vec::new();
         if let Some(at) = self.known.position(line_id) {
-            self.take_back(at, Reason::LineGone, &mut out);
+            self.take_back(at, None, Reason::LineGone, &mut out);
             self.known.lines.remove(at);
             self.go_on(&mut out);
         }
@@ -201,17 +216,25 @@ impl Checks {
             return None;
         }
         let is_same = old.hash == seen.hash;
+        // The same words have the same facts.
+        let is_clear = |fact: &Fact| fact.state == State::Clear;
+        let changes = || old.line.facts.iter().zip(&seen.line.facts).filter(|(old, new)| is_clear(old) != is_clear(new));
+        let doubted: Vec<String> = changes().filter(|(old, _)| is_clear(old)).map(|(old, _)| old.id.clone()).collect();
+        let is_changed = changes().next().is_some();
+        // What stood on it goes before anything new comes.
         if !is_same || !seen.counts() {
-            // What stood on it goes before anything new comes.
-            self.take_back(at, Reason::FactChanged, out);
+            self.take_back(at, None, Reason::FactChanged, out);
+        } else if !doubted.is_empty() {
+            self.take_back(at, Some(&doubted), Reason::FactChanged, out);
         }
         let old = &mut self.known.lines[at];
         if is_same {
             // An answer belongs to words. It is still good when only a state changed or a translation came.
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
-            seen.is_checked = old.is_checked;
+            seen.is_checked = old.is_checked && !is_changed;
             seen.said = std::mem::take(&mut old.said);
             seen.kept_quiet = std::mem::take(&mut old.kept_quiet);
+            seen.held_back = std::mem::take(&mut old.held_back);
         }
         seen.cards = old.cards;
         *old = seen;
@@ -270,12 +293,12 @@ impl Checks {
 
     /// The card came back in the stream: our user can see it.
     pub fn shown(&mut self, card_id: &str) {
-        self.quiet.shown(card_id);
+        self.quiet.shown(&self.known, card_id);
     }
 
     /// The recording app has taken the card away already.
     pub fn tap(&mut self, card_id: &str, tap: Tap) -> Vec<Out> {
-        self.quiet.tapped(card_id, tap);
+        self.quiet.tapped(&self.known, card_id, tap);
         self.cards.retain(|open| open.id != card_id);
         Vec::new()
     }
@@ -321,7 +344,7 @@ impl Checks {
         // An answer that does not fit its question: the whole line stays quiet.
         if known.may_speak() && !matches!(known.lines[at].look, Looked::Lies) {
             let case = Case { known, at, seen: &known.lines[at], numbers: &numbers, cards: &self.cards };
-            for found in [self.days.check(&case), self.promises.check(&case), self.rules.check(&case)] {
+            for found in [deals::check(&case), self.days.check(&case), self.promises.check(&case), self.rules.check(&case)] {
                 findings.extend(found.cards);
                 answered.extend(found.answered);
                 kept_quiet.extend(found.kept_quiet);
@@ -335,7 +358,7 @@ impl Checks {
         if !self.known.is_off() {
             self.tell(at, said, out);
         }
-        self.close(Reason::Answered, |open| answered.contains(&open.id), out);
+        self.close(Reason::Answered, Some(at), |open| answered.contains(&open.id), out);
         self.show(at, findings, out);
     }
 
@@ -358,37 +381,42 @@ impl Checks {
     /// Gives out the cards of the line, and takes back those of it that are not right any more.
     fn show(&mut self, at: usize, findings: Vec<Finding>, out: &mut Vec<Out>) {
         let line_id = self.known.lines[at].line.id.clone();
-        self.close(Reason::FactChanged, |open| open.line_id == line_id && !findings.contains(&open.finding), out);
+        self.close(Reason::FactChanged, None, |open| open.line_id == line_id && !findings.contains(&open.finding), out);
         for finding in findings {
             if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {
                 continue;
             }
             let seen = &self.known.lines[at];
-            let id = match self.quiet.speaks(&self.known, seen, &finding) {
-                Ok(instead_of) => instead_of.unwrap_or_else(|| format!("card-{line_id}-{}", seen.cards + 1)),
+            let (is_new, id) = match self.quiet.speaks(&self.known, seen, &finding) {
+                Ok(instead_of) => (instead_of.is_none(), instead_of.unwrap_or_else(|| format!("card-{line_id}-{}", seen.cards + 1))),
                 Err(rule) => {
-                    self.counts.kept_quiet(rule);
+                    let held_back = &mut self.known.lines[at].held_back;
+                    if !held_back.contains(&rule) {
+                        held_back.push(rule);
+                        self.counts.kept_quiet(rule);
+                    }
                     continue;
                 }
             };
             let Some(card) = finding.card(&id, seen, &self.known) else { continue };
-            let is_new = self.cards.iter().all(|open| open.id != id);
             self.cards.retain(|open| open.id != id);
             self.counts.cards += u32::from(is_new);
+            self.quiet.given(&id, seen, &finding);
             self.known.lines[at].cards += u32::from(is_new);
-            self.quiet.given(&id, &finding);
             let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
-            self.cards.push(Open { id, line_id: line_id.clone(), finding, stands_on });
+            let facts = finding.facts();
+            self.cards.push(Open { id, line_id: line_id.clone(), finding, stands_on, facts });
             out.push(Out::Card(card));
         }
     }
 
     // ---- taking back
 
-    /// What the line said counts no more, and every card that stands on it goes.
-    fn take_back(&mut self, at: usize, reason: Reason, out: &mut Vec<Out>) {
+    /// What the line said counts no more, and every card that stands on it goes: on the line, or only on these facts of it.
+    fn take_back(&mut self, at: usize, facts: Option<&[String]>, reason: Reason, out: &mut Vec<Out>) {
         let id = self.known.lines[at].line.id.clone();
-        self.close(reason, |open| open.stands_on.contains(&id), out);
+        let is_on = |open: &Open| facts.is_none_or(|facts| open.facts.iter().any(|fact| facts.contains(fact)));
+        self.close(reason, None, |open| open.stands_on.contains(&id) && is_on(open), out);
         let seen = &mut self.known.lines[at];
         seen.is_checked = false;
         if !seen.said.is_empty() {
@@ -398,12 +426,13 @@ impl Checks {
         }
     }
 
-    /// Its line is checked again, because a card may still be right on other ground. Not when it has its answer.
-    fn close(&mut self, reason: Reason, goes: impl Fn(&Open) -> bool, out: &mut Vec<Out>) {
+    /// Its line is checked again, because a card may still be right on other ground. Not when it has its answer, `by` a line.
+    fn close(&mut self, reason: Reason, by: Option<usize>, goes: impl Fn(&Open) -> bool, out: &mut Vec<Out>) {
         for open in self.cards.extract_if(.., |open| goes(open)) {
             if reason != Reason::Answered {
                 self.known.check_again(&open.line_id);
             }
+            self.quiet.gone(&open.id, reason, by.and_then(|at| self.known.lines.get(at)));
             out.push(Out::Gone(Away { id: open.id, reason }));
         }
     }
@@ -512,6 +541,9 @@ mod tests {
 
         let mut checks = open_call();
         show(&mut checks, vec![one.clone()]);
+        show(&mut checks, vec![]);
+        assert_eq!(show(&mut checks, vec![one.clone()])[0]["card"]["item"]["id"], "card-them-2-1", "nobody has seen it");
+        checks.shown("card-them-2-1");
         show(&mut checks, vec![]);
         assert_eq!(show(&mut checks, vec![one])[0]["card"]["item"]["id"], "card-them-2-2");
         // Our user closed it: the recording app has taken it away, so nothing goes a second time.
