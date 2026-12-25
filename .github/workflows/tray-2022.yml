@@ -1,0 +1,70 @@
+# Finding out why Windows Server 2022 sometimes "knows no place" for the tray icon in the MSIX check
+# (desktop/scripts/tray-look.ps1): the package run 51737826940 built, installed and started on five fresh machines and
+# looked at from outside. Runs only for a push to ci/tray-2022, holds no secret, only reads; never merged.
+name: Tray icon on Server 2022
+
+on:
+  push:
+    branches: ['ci/tray-2022']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tray-2022
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: Look ${{ matrix.machine }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64-msix
+          path: msix
+          run-id: 51737826940
+          github-token: ${{ github.token }}
+
+      # Not read here: fetched because the check's job fetches it, so the machine is as old and as busy as there.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64-pdb
+          path: pdb
+          run-id: 51737826940
+          github-token: ${{ github.token }}
+
+      - name: A virtual sound card (VB-Cable), as in the check
+        id: sound
+        shell: pwsh
+        run: ./desktop/scripts/install-test-audio.ps1
+
+      - name: Install the package as the check does and look at its tray icon
+        shell: pwsh
+        env:
+          SOUND: ${{ steps.sound.outputs.sound }}
+        run: |
+          $msix = Get-ChildItem msix -Filter 'EchoLedger-test-x64.msix' -Recurse | Select-Object -First 1
+          $cert = Get-ChildItem msix -Filter 'EchoLedger-test.cer' -Recurse | Select-Object -First 1
+          if (-not $msix -or -not $cert) { throw 'No test MSIX or certificate in the artifact.' }
+          ./desktop/scripts/tray-look.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test -Sound:($env:SOUND -eq 'true')
+
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tray-look-${{ matrix.machine }}
+          path: ${{ runner.temp }}/tray-look
+          if-no-files-found: ignore
+          retention-days: 14
