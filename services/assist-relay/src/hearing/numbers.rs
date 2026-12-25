@@ -362,7 +362,8 @@ impl Numbers {
         };
         let is_one = part.rows.len() == 1;
         let mut lost = 0;
-        for line in part.rows {
+        // The last one of `alone` leaves first.
+        for line in part.rows.into_iter().rev() {
             if !is_one {
                 self.alone.push(line);
                 continue;

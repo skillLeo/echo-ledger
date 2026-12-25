@@ -429,6 +429,7 @@ async fn until(is_there: impl Fn() -> bool) {
         }
         sleep(Duration::from_millis(50)).await;
     }
+    panic!("it did not come within five seconds");
 }
 
 /// One line on the test's clock. Then the real one goes on.
@@ -458,6 +459,8 @@ async fn the_server_hears_every_minute_at_the_end_of_a_call_and_before_the_relay
     let _first = heard(&relay, "c-1").await;
     tokio::time::resume();
     relay.calls.send_numbers(listens(Arc::clone(&parts)).await);
+    // Its minute begins when it runs for the first time.
+    sleep(Duration::from_millis(10)).await;
     after(Duration::from_secs(50)).await;
     assert_eq!(calls(), Vec::<String>::new(), "not with every line");
     after(Duration::from_secs(10)).await;
