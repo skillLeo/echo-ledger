@@ -234,6 +234,9 @@ Every addition below is marked **(since v1.1)**.
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
+Any other failure of the server (5xx) is `server_error`: retry later. Any other refusal that has no row here answers
+`http_error` with its own status: show the message and do not retry.
+
 ## Enumerations
 | Field | Values |
 |---|---|
