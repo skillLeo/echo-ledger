@@ -2422,6 +2422,7 @@ token; the page then uploads each file with the calls of "Request links" (`POST 
 `complete`; resumed as before) and sends the submission. Every call under `/r/{token}/files` and `POST
 /r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
 one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
+Once its send made its submission, a file call on it is `409 already_sent` ("Send more" starts a new send).
 - `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per network:
   an IPv4 address, or an IPv6 address's /64):
   `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
@@ -2438,7 +2439,8 @@ one older than 24 hours is `403 send_token_invalid` ("Open the page again to sen
   server refuse a note that says it is too long at once; it is never believed otherwise. While the server cannot read
   voice notes (no ffmpeg), the page offers none.
 - Nothing is filed before its submission is sent: sound, video, documents and images are checked and kept on their
-  upload, and an upload not sent within 24 hours is erased, as an abandoned upload is. Once sent, sound and video
+  upload, and an upload not sent within 24 hours is erased, as an abandoned upload is (one still coming is erased once
+  its send token ends). Once sent, sound and video
   become recordings, transcribed like any recording (language Auto, or the project's).
 - `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per network and 100 a day
   per link, `429 rate_limited`):
@@ -2458,7 +2460,10 @@ one older than 24 hours is `403 send_token_invalid` ("Open the page again to sen
   - A send makes one submission. Sent again with the same `upload_ids` (a retry after a dropped connection), it gets
     the first answer with `200`; anything else on that send is `409 already_sent`.
   - Storage: a file the maker's storage cannot hold is refused at `POST /r/{token}/files` (`507 storage_full`, "This
-    link cannot take more files right now."), as before; a message alone is still taken.
+    link cannot take more files right now."), as before. A file still coming holds room only as its chunks come, so
+    a chunk that no longer fits is refused the same way, and a finished file is kept at `complete` only if it still
+    fits (else it is refused). A message needs room too: the words of the messages kept, as stored, count against
+    the maker's storage, and one that does not fit is `507 storage_full` ("This link cannot take messages right now.").
 
 **Where the parts go.** With a project: voice notes and other sound and video go to its Recordings; the message (a
 text file named from the sender, holding the plain-text copy), screenshots and documents go to its Files, read like
