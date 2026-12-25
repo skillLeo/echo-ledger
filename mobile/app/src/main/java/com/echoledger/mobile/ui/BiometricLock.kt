@@ -38,6 +38,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -323,13 +324,13 @@ fun LockScreen(onUnlock: () -> Unit) {
 @Composable
 fun AppMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(LocalEchoColors.current.accentStrong),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(BrandIndigo),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             androidx.compose.ui.res.painterResource(com.echoledger.mobile.R.drawable.ic_mark),
             contentDescription = null,
-            tint = LocalEchoColors.current.onAccent,
+            tint = Color.White,
             modifier = Modifier.size(size * 0.6f)
         )
     }

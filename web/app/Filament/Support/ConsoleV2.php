@@ -77,6 +77,16 @@ final class ConsoleV2
         return self::frame() && self::flag('v21_panel_flyout');
     }
 
+    /**
+     * Since 2.0.0-cf (row_menu_v2, ROW_MENU.md): the Library's rows like a chat app's: no hover buttons or box, one arrow
+     * under the time opening the row's menu (also a right-click, Shift+F10 or the Menu key), every menu kept 8 px inside
+     * the window, the row's state drawn on it, and selection mode. Only with the new Library; off, the rows are as before.
+     */
+    public static function rowMenu(): bool
+    {
+        return self::library() && self::flag(InterfaceFlags::ROW_MENU_V2);
+    }
+
     /** Whether any of the console's v2.0 parts is on: the design values load then. */
     public static function any(): bool
     {
