@@ -1,0 +1,1061 @@
+{
+ "version": 1,
+ "about": "Shared test table: a line and its translation, and the key facts that are not the same in both ([kind, heard, shown]; none = the translation may be shown as it is). Right answers were written by hand. All sentences are invented. Times are minutes after 12 (3:30 = 210).",
+ "cases": [
+  {
+   "id": "T01",
+   "lang": "ar",
+   "to": "en",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "The budget is 15,000 riyals",
+   "doubts": [],
+   "note": "Gulf 15"
+  },
+  {
+   "id": "T02",
+   "lang": "ar",
+   "to": "en",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "The budget is 50,000 riyals",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T03",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر تسعة آلاف ريال",
+   "translation": "The price is nine thousand riyals",
+   "doubts": []
+  },
+  {
+   "id": "T04",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر تسعة آلاف ريال",
+   "translation": "The price is 7,000 riyals",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     7000
+    ]
+   ]
+  },
+  {
+   "id": "T05",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة مليون ريال",
+   "translation": "We need three million riyals",
+   "doubts": []
+  },
+  {
+   "id": "T06",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة مليون ريال",
+   "translation": "We need 30 million riyals",
+   "doubts": [
+    [
+     "amount",
+     3000000,
+     30000000
+    ]
+   ]
+  },
+  {
+   "id": "T07",
+   "lang": "ar",
+   "to": "en",
+   "source": "المشروع بمليون ونص ريال",
+   "translation": "The project is 1.5 million riyals",
+   "doubts": [],
+   "note": "and a half"
+  },
+  {
+   "id": "T08",
+   "lang": "ar",
+   "to": "en",
+   "source": "المشروع بمليون ونص ريال",
+   "translation": "The project is one million riyals",
+   "doubts": [
+    [
+     "amount",
+     1500000,
+     1000000
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T09",
+   "lang": "ar",
+   "to": "en",
+   "source": "نص مليون درهم",
+   "translation": "Half a million dirhams",
+   "doubts": []
+  },
+  {
+   "id": "T10",
+   "lang": "ar",
+   "to": "en",
+   "source": "نص مليون درهم",
+   "translation": "One million dirhams",
+   "doubts": [
+    [
+     "amount",
+     500000,
+     1000000
+    ]
+   ]
+  },
+  {
+   "id": "T11",
+   "lang": "ar",
+   "to": "en",
+   "source": "ألفين ريال شهريا",
+   "translation": "2,000 riyals a month",
+   "doubts": [],
+   "note": "dual"
+  },
+  {
+   "id": "T12",
+   "lang": "ar",
+   "to": "en",
+   "source": "ألفين ريال شهريا",
+   "translation": "1,000 riyals a month",
+   "doubts": [
+    [
+     "amount",
+     2000,
+     1000
+    ]
+   ]
+  },
+  {
+   "id": "T13",
+   "lang": "ar",
+   "to": "en",
+   "source": "عطنا خصم عشرة بالمية",
+   "translation": "Give us a 10% discount",
+   "doubts": []
+  },
+  {
+   "id": "T14",
+   "lang": "ar",
+   "to": "en",
+   "source": "عطنا خصم عشرة بالمية",
+   "translation": "Give us a 20% discount",
+   "doubts": [
+    [
+     "percent",
+     10,
+     20
+    ]
+   ]
+  },
+  {
+   "id": "T15",
+   "lang": "ar",
+   "to": "en",
+   "source": "الدفعة الأولى ثلاثين بالمية والباقي سبعين بالمية",
+   "translation": "The first payment is 30% and the rest is 70%",
+   "doubts": []
+  },
+  {
+   "id": "T16",
+   "lang": "ar",
+   "to": "en",
+   "source": "الدفعة الأولى ثلاثين بالمية والباقي سبعين بالمية",
+   "translation": "The first payment is 70% and the rest is 30%",
+   "doubts": [
+    [
+     "percent",
+     30,
+     null
+    ],
+    [
+     "percent",
+     null,
+     30
+    ]
+   ],
+   "note": "the two numbers changed places"
+  },
+  {
+   "id": "T17",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاث ونص العصر",
+   "translation": "The meeting is at 3:30 pm",
+   "doubts": []
+  },
+  {
+   "id": "T18",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاث ونص العصر",
+   "translation": "The meeting is at 4:30 pm",
+   "doubts": [
+    [
+     "time",
+     210,
+     270
+    ]
+   ]
+  },
+  {
+   "id": "T19",
+   "lang": "ar",
+   "to": "en",
+   "source": "الموعد الساعة خمسة إلا ربع",
+   "translation": "The appointment is at quarter to five",
+   "doubts": []
+  },
+  {
+   "id": "T20",
+   "lang": "ar",
+   "to": "en",
+   "source": "الموعد الساعة خمسة إلا ربع",
+   "translation": "The appointment is at quarter past five",
+   "doubts": [
+    [
+     "time",
+     285,
+     315
+    ]
+   ]
+  },
+  {
+   "id": "T21",
+   "lang": "ar",
+   "to": "en",
+   "source": "التسليم خلال أسبوعين",
+   "translation": "Delivery within two weeks",
+   "doubts": []
+  },
+  {
+   "id": "T22",
+   "lang": "ar",
+   "to": "en",
+   "source": "التسليم خلال أسبوعين",
+   "translation": "Delivery within two months",
+   "doubts": [
+    [
+     "duration",
+     2,
+     2
+    ]
+   ],
+   "note": "the unit changed"
+  },
+  {
+   "id": "T23",
+   "lang": "ar",
+   "to": "en",
+   "source": "موعد التسليم خمستعش يناير",
+   "translation": "The delivery date is 15 January",
+   "doubts": []
+  },
+  {
+   "id": "T24",
+   "lang": "ar",
+   "to": "en",
+   "source": "موعد التسليم خمستعش يناير",
+   "translation": "The delivery date is 15 February",
+   "doubts": [
+    [
+     "date",
+     "15-1",
+     "15-2"
+    ]
+   ]
+  },
+  {
+   "id": "T25",
+   "lang": "ar",
+   "to": "en",
+   "source": "رقم الطلب صفر خمسة خمسة واحد اثنين",
+   "translation": "The order number is 05512",
+   "doubts": []
+  },
+  {
+   "id": "T26",
+   "lang": "ar",
+   "to": "en",
+   "source": "رقم الطلب صفر خمسة خمسة واحد اثنين",
+   "translation": "The order number is 05521",
+   "doubts": [
+    [
+     "code",
+     "05512",
+     "05521"
+    ]
+   ]
+  },
+  {
+   "id": "T27",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة أسابيع",
+   "translation": "We need some time",
+   "doubts": [
+    [
+     "duration",
+     3,
+     null
+    ]
+   ],
+   "note": "left out"
+  },
+  {
+   "id": "T28",
+   "lang": "ar",
+   "to": "en",
+   "source": "السلام عليكم كيف الحال",
+   "translation": "Hello, how are you?",
+   "doubts": [],
+   "note": "nothing to check"
+  },
+  {
+   "id": "T29",
+   "lang": "ar",
+   "to": "en",
+   "source": "السلام عليكم كيف الحال",
+   "translation": "Hello, the price is 500 riyals",
+   "doubts": [
+    [
+     "amount",
+     null,
+     500
+    ]
+   ],
+   "note": "added"
+  },
+  {
+   "id": "T30",
+   "lang": "ar",
+   "to": "en",
+   "source": "المِيزانِيّة خَمسَتَعش ألف رِيال",
+   "translation": "The budget is 15,000 riyals",
+   "doubts": [],
+   "note": "combining marks"
+  },
+  {
+   "id": "T31",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "بجٹ پندرہ ہزار ریال ہے",
+   "doubts": []
+  },
+  {
+   "id": "T32",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "بجٹ پچاس ہزار ریال ہے",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T33",
+   "lang": "ar",
+   "to": "ur",
+   "source": "السعر مليون ريال",
+   "translation": "قیمت دس لاکھ ریال ہے",
+   "doubts": [],
+   "note": "a million is ten lakh"
+  },
+  {
+   "id": "T34",
+   "lang": "ar",
+   "to": "ur",
+   "source": "السعر مليون ريال",
+   "translation": "قیمت ایک لاکھ ریال ہے",
+   "doubts": [
+    [
+     "amount",
+     1000000,
+     100000
+    ]
+   ],
+   "note": "a million is not a lakh"
+  },
+  {
+   "id": "T35",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خصم خمسة وعشرين بالمية",
+   "translation": "پچیس فیصد رعایت",
+   "doubts": []
+  },
+  {
+   "id": "T36",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خصم خمسة وعشرين بالمية",
+   "translation": "پینتیس فیصد رعایت",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T37",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الساعة ثلاث ونص",
+   "translation": "ساڑھے تین بجے",
+   "doubts": []
+  },
+  {
+   "id": "T38",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الساعة ثلاث ونص",
+   "translation": "ساڑھے چار بجے",
+   "doubts": [
+    [
+     "time",
+     210,
+     270
+    ]
+   ]
+  },
+  {
+   "id": "T39",
+   "lang": "ar",
+   "to": "ur",
+   "source": "بتاريخ 15 مارس",
+   "translation": "پندرہ مارچ کو",
+   "doubts": []
+  },
+  {
+   "id": "T40",
+   "lang": "ar",
+   "to": "ur",
+   "source": "بتاريخ 15 مارس",
+   "translation": "پانچ مارچ کو",
+   "doubts": [
+    [
+     "date",
+     "15-3",
+     "5-3"
+    ]
+   ]
+  },
+  {
+   "id": "T41",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خلال أسبوعين",
+   "translation": "دو ہفتے میں",
+   "doubts": []
+  },
+  {
+   "id": "T42",
+   "lang": "ur",
+   "to": "en",
+   "source": "قیمت پندرہ ہزار روپے ہے",
+   "translation": "The price is 15,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T43",
+   "lang": "ur",
+   "to": "en",
+   "source": "قیمت پندرہ ہزار روپے ہے",
+   "translation": "The price is 50,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T44",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 150,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T45",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 1.5 lakh rupees",
+   "doubts": []
+  },
+  {
+   "id": "T46",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 100,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     150000,
+     100000
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T47",
+   "lang": "ur",
+   "to": "en",
+   "source": "بجٹ ڈھائی کروڑ روپے ہے",
+   "translation": "The budget is 25 million rupees",
+   "doubts": [],
+   "note": "a crore is ten million"
+  },
+  {
+   "id": "T48",
+   "lang": "ur",
+   "to": "en",
+   "source": "بجٹ ڈھائی کروڑ روپے ہے",
+   "translation": "The budget is 2.5 million rupees",
+   "doubts": [
+    [
+     "amount",
+     25000000,
+     2500000
+    ]
+   ],
+   "note": "a crore is not a million"
+  },
+  {
+   "id": "T49",
+   "lang": "ur",
+   "to": "en",
+   "source": "ساڑھے تین لاکھ روپے",
+   "translation": "Three and a half lakh rupees",
+   "doubts": []
+  },
+  {
+   "id": "T50",
+   "lang": "ur",
+   "to": "en",
+   "source": "ساڑھے تین لاکھ روپے",
+   "translation": "Three lakh rupees",
+   "doubts": [
+    [
+     "amount",
+     350000,
+     300000
+    ]
+   ]
+  },
+  {
+   "id": "T51",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے دو لاکھ روپے دے دیں",
+   "translation": "Please pay 175,000 rupees",
+   "doubts": [],
+   "note": "a quarter less than two"
+  },
+  {
+   "id": "T52",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے دو لاکھ روپے دے دیں",
+   "translation": "Please pay 225,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     175000,
+     225000
+    ]
+   ],
+   "note": "a quarter more, not less"
+  },
+  {
+   "id": "T53",
+   "lang": "ur",
+   "to": "en",
+   "source": "سوا سو روپے",
+   "translation": "125 rupees",
+   "doubts": [],
+   "note": "a quarter more than a hundred"
+  },
+  {
+   "id": "T54",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچیس فیصد ایڈوانس",
+   "translation": "25% in advance",
+   "doubts": []
+  },
+  {
+   "id": "T55",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچیس فیصد ایڈوانس",
+   "translation": "35% in advance",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T56",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے چار بجے ملتے ہیں",
+   "translation": "Let's meet at quarter to four",
+   "doubts": []
+  },
+  {
+   "id": "T57",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے چار بجے ملتے ہیں",
+   "translation": "Let's meet at quarter past four",
+   "doubts": [
+    [
+     "time",
+     225,
+     255
+    ]
+   ]
+  },
+  {
+   "id": "T58",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ جنوری کو دیں گے",
+   "translation": "We will deliver on 15 January",
+   "doubts": []
+  },
+  {
+   "id": "T59",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ جنوری کو دیں گے",
+   "translation": "We will deliver on 15 June",
+   "doubts": [
+    [
+     "date",
+     "15-1",
+     "15-6"
+    ]
+   ]
+  },
+  {
+   "id": "T60",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ مہینہ لگے گا",
+   "translation": "It will take a month and a half",
+   "doubts": []
+  },
+  {
+   "id": "T61",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ مہینہ لگے گا",
+   "translation": "It will take a month",
+   "doubts": [
+    [
+     "duration",
+     1.5,
+     1
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T62",
+   "lang": "ur",
+   "to": "en",
+   "source": "دو اعشاریہ پانچ فیصد",
+   "translation": "2.5 percent",
+   "doubts": []
+  },
+  {
+   "id": "T63",
+   "lang": "ur",
+   "to": "en",
+   "source": "دو اعشاریہ پانچ فیصد",
+   "translation": "25 percent",
+   "doubts": [
+    [
+     "percent",
+     2.5,
+     25
+    ]
+   ],
+   "note": "the point was lost"
+  },
+  {
+   "id": "T64",
+   "lang": "ur",
+   "to": "en",
+   "source": "۲۵۰۰۰ روپے",
+   "translation": "25,000 rupees",
+   "doubts": [],
+   "note": "Urdu digits"
+  },
+  {
+   "id": "T65",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچاس ہزار روپے بھیج دیے",
+   "translation": "The money was sent",
+   "doubts": [
+    [
+     "amount",
+     50000,
+     null
+    ]
+   ],
+   "note": "left out"
+  },
+  {
+   "id": "T66",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کیسے ہیں",
+   "translation": "How are you?",
+   "doubts": [],
+   "note": "nothing to check"
+  },
+  {
+   "id": "T67",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "budget pachees hazar rupay hai",
+   "translation": "The budget is 25,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T68",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "budget pachees hazar rupay hai",
+   "translation": "The budget is 35,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     25000,
+     35000
+    ]
+   ]
+  },
+  {
+   "id": "T69",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "saat lakh rupay",
+   "translation": "700,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T70",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "saat lakh rupay",
+   "translation": "60 lakh rupees",
+   "doubts": [
+    [
+     "amount",
+     700000,
+     6000000
+    ]
+   ],
+   "note": "saat is 7, saath is 60"
+  },
+  {
+   "id": "T71",
+   "lang": "en",
+   "to": "ur",
+   "source": "The fee is 15,000 rupees",
+   "translation": "فیس پندرہ ہزار روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T72",
+   "lang": "en",
+   "to": "ur",
+   "source": "The fee is 15,000 rupees",
+   "translation": "فیس پچاس ہزار روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T73",
+   "lang": "en",
+   "to": "ur",
+   "source": "The budget is 10 million rupees",
+   "translation": "بجٹ ایک کروڑ روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T74",
+   "lang": "en",
+   "to": "ur",
+   "source": "The budget is 10 million rupees",
+   "translation": "بجٹ دس کروڑ روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     10000000,
+     100000000
+    ]
+   ]
+  },
+  {
+   "id": "T75",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs half a million rupees",
+   "translation": "اس کی قیمت پانچ لاکھ روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T76",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs half a million rupees",
+   "translation": "اس کی قیمت پچاس لاکھ روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     500000,
+     5000000
+    ]
+   ]
+  },
+  {
+   "id": "T77",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give a 15% discount",
+   "translation": "ہم پندرہ فیصد رعایت دیتے ہیں",
+   "doubts": []
+  },
+  {
+   "id": "T78",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give a 15% discount",
+   "translation": "ہم پچاس فیصد رعایت دیتے ہیں",
+   "doubts": [
+    [
+     "percent",
+     15,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "T79",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at half past three",
+   "translation": "کال ساڑھے تین بجے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T80",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at half past three",
+   "translation": "کال تین بجے ہے",
+   "doubts": [
+    [
+     "time",
+     210,
+     180
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T81",
+   "lang": "en",
+   "to": "ur",
+   "source": "The deadline is 20 February 2027",
+   "translation": "آخری تاریخ 20 فروری 2027 ہے",
+   "doubts": []
+  },
+  {
+   "id": "T82",
+   "lang": "en",
+   "to": "ur",
+   "source": "The deadline is 20 February 2027",
+   "translation": "آخری تاریخ 20 فروری 2028 ہے",
+   "doubts": [
+    [
+     "date",
+     "20-2",
+     "20-2"
+    ]
+   ],
+   "note": "the year changed"
+  },
+  {
+   "id": "T83",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need three weeks and 5,000 dollars",
+   "translation": "ہمیں تین ہفتے اور پانچ ہزار ڈالر چاہئیں",
+   "doubts": []
+  },
+  {
+   "id": "T84",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need three weeks and 5,000 dollars",
+   "translation": "ہمیں تین مہینے اور پانچ ہزار ڈالر چاہئیں",
+   "doubts": [
+    [
+     "duration",
+     3,
+     3
+    ]
+   ],
+   "note": "the unit changed"
+  },
+  {
+   "id": "T85",
+   "lang": "en",
+   "to": "ur",
+   "source": "It is 9,000 dollars",
+   "translation": "یہ نو ہزار روپے ہیں",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     9000
+    ]
+   ],
+   "note": "the money changed"
+  },
+  {
+   "id": "T86",
+   "lang": "en",
+   "to": "ar",
+   "source": "The price is 15,000 riyals",
+   "translation": "السعر خمسة عشر ألف ريال",
+   "doubts": []
+  },
+  {
+   "id": "T87",
+   "lang": "en",
+   "to": "ar",
+   "source": "The price is 15,000 riyals",
+   "translation": "السعر خمسين ألف ريال",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T88",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need two million riyals",
+   "translation": "نحتاج مليونين ريال",
+   "doubts": [],
+   "note": "dual"
+  },
+  {
+   "id": "T89",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need two million riyals",
+   "translation": "نحتاج مليون ريال",
+   "doubts": [
+    [
+     "amount",
+     2000000,
+     1000000
+    ]
+   ]
+  },
+  {
+   "id": "T90",
+   "lang": "en",
+   "to": "ar",
+   "source": "The discount is 25%",
+   "translation": "الخصم خمسة وعشرون بالمئة",
+   "doubts": [],
+   "note": "written Arabic"
+  },
+  {
+   "id": "T91",
+   "lang": "en",
+   "to": "ar",
+   "source": "The discount is 25%",
+   "translation": "الخصم خمسة وثلاثون بالمئة",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T92",
+   "lang": "ur",
+   "to": "ar",
+   "source": "قیمت پندرہ ہزار ریال ہے",
+   "translation": "السعر خمسة عشر ألف ريال",
+   "doubts": []
+  },
+  {
+   "id": "T93",
+   "lang": "ur",
+   "to": "ar",
+   "source": "قیمت پندرہ ہزار ریال ہے",
+   "translation": "السعر خمسون ألف ريال",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "written Arabic 50"
+  }
+ ]
+}
