@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\MadadCall;
 use App\Models\MadadNumber;
@@ -177,6 +178,32 @@ it('books a call whose recording was put in the trash meanwhile', function (): v
 
     expect(UsageLedgerEntry::query()->withoutGlobalScopes()->sole()->device_id)->toBe($this->device->id);
 });
+
+it('books what a running call spent after its recording was erased for good', function (): void {
+    $before = app(CallTicket::class)->left($this->device->user);
+    $part = fn (int $no): array => ['call' => $this->call, 'part' => $no, 'rows' => [numbersRow(['cost_micro_usd' => 250_000])]];
+    sendNumbers($part(1))->assertOk();
+    CaptureSession::acrossPeople()->findOrFail($this->call)->forceDelete();
+    sendNumbers($part(2))->assertOk()->assertExactJson(['counted' => true]);
+    sendNumbers($part(2))->assertOk()->assertExactJson(['counted' => false]);
+
+    $booked = UsageLedgerEntry::query()->withoutGlobalScopes()->where('report_id', "checks/{$this->call}/2")->sole();
+    expect($booked->only(['user_id', 'workspace_id', 'device_id', 'capture_session_id', 'use_case', 'billable']))->toBe(['user_id' => $this->device->user_id,
+        'workspace_id' => $this->device->workspace_id, 'device_id' => null, 'capture_session_id' => null, 'use_case' => CallTicket::USE_CASE, 'billable' => true])
+        ->and((float) $booked->cost_usd)->toBe(0.25)
+        ->and($before)->toBe(300)->and(app(CallTicket::class)->left($this->device->user))->toBe(250)
+        ->and(MadadNumber::query()->sole()->asked)->toBe(20);
+});
+
+it('takes the numbers of the jobs that are asked about no facts, and of a language that is not listed', function (string $job): void {
+    sendNumbers(['call' => $this->call, 'part' => 1, 'rows' => [['language' => 'other', 'engine' => 'claude-sonnet-5-6', 'job' => $job, 'tries' => 3, 'within_6000' => 2, 'no_timeout' => 1, 'cost_micro_usd' => 9_000]]])
+        ->assertOk()->assertExactJson(['counted' => true]);
+    sendNumbers(['call' => $this->call, 'part' => 2, 'rows' => [['language' => 'other', 'engine' => 'claude-sonnet-5-6', 'job' => $job.'s', 'tries' => 1]]])->assertUnprocessable();
+
+    $line = CallNumbers::report('2027-03-08')[0];
+    expect($line['name'])->toBe('Other languages')->and($line['lines'][0])->job->toBe(config("madad.MA-13a.jobs.{$job}"))->asked->toBe(0)->tries->toBe(3)
+        ->and((float) UsageLedgerEntry::query()->withoutGlobalScopes()->sole()->cost_usd)->toBe(0.009);
+})->with(['checks', 'answers', 'missed']);
 
 it('refuses anything but known words and whole numbers, and then counts nothing', function (array $change): void {
     sendNumbers(array_replace_recursive(['call' => $this->call, 'part' => 1, 'rows' => [numbersRow()], 'screen' => [['language' => 'ur']]], $change))->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
