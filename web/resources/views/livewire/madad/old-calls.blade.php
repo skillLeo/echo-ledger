@@ -23,6 +23,9 @@
         .el-old > section + section { border-top: 1px solid var(--border); }
         .el-old .el-old-title { font-size: 1rem; line-height: 1.5rem; font-weight: 600; color: var(--text); }
         .el-old .el-old-muted { font-size: .875rem; line-height: 1.375rem; color: var(--text-muted); }
+        .el-old .el-old-title:lang(ur) { line-height: 2.1; }
+        .el-old .el-old-muted:lang(ur), .el-old .el-old-told:lang(ur) { line-height: 2; }
+        .el-old .el-old-who { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-old .el-old-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); }
         .el-old .el-old-line > div:first-child { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
         .el-old .el-old-sum { font-variant-numeric: tabular-nums; color: var(--text); }
@@ -109,7 +112,7 @@
 
         @foreach ($questions as $question)
             <section wire:key="who-{{ $question['recording_id'] }}" aria-labelledby="who-{{ $question['recording_id'] }}" data-old-question>
-                <div>
+                <div class="el-old-who">
                     <h4 class="el-old-title" id="who-{{ $question['recording_id'] }}">{{ __('Which one is you?') }}</h4>
                     <p class="el-old-muted"><bdi>{{ $question['name'] }}</bdi> · {{ ConsoleDates::dateTime(\Illuminate\Support\Carbon::parse($question['at'])->setTimezone($zone), Shell::timeFormat()) }}</p>
                 </div>
