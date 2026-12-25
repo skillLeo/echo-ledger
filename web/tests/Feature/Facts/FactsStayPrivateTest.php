@@ -649,7 +649,7 @@ it('keeps the words of rules, facts and agreements out of every table, the queue
     Log::warning(PRIVATE_DOORS_PLANT.' in the log');
 
     $raw = [];
-    foreach (Schema::getTables() as $table) {
+    foreach (Schema::getTables(Schema::getCurrentSchemaListing()) as $table) {
         foreach (DB::table($table['name'])->get() as $row) {
             foreach ((array) $row as $column => $value) {
                 $raw["{$table['name']}.{$column}"] = ($raw["{$table['name']}.{$column}"] ?? '').' '.$value;

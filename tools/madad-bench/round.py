@@ -2,6 +2,7 @@
 talk, the five mistakes that cost most, and one line for the book of rounds.
 
     python3 round.py 7 --rules <commit> --ear2 B [--ear1 A] [--each 230] [--changed "what changed since the last round"] [--book ROUNDS.md]
+    python3 round.py 7 --rules <commit> --count runs/<folder>      counts a finished run again, after the counting itself was mended
 
 The same number again with another commit gives the same sentences: that shows whether something got worse, it proves nothing new (a rule may have
 been made for exactly these mistakes). Answers of the engines are kept, so it takes seconds. Only the first hearing of a round counts.
@@ -14,19 +15,20 @@ import json
 import os
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OPEN = ("ar", "ur", "en", "ur-en", "ar-en")
-NAMES = {"ar": "Arabic", "ur": "Urdu", "en": "English", "ur-en": "Urdu + English", "ar-en": "Arabic + English"}
+NAMES = {"ar": "Arabic", "ur": "Urdu", "en": "English", "ur-en": "Urdu mixed with English", "ar-en": "Gulf Arabic mixed with English"}
 NAMES |= {f"locked-{t}": f"{name}, locked" for t, name in NAMES.items()}
 TALKS = (*OPEN, *(f"locked-{t}" for t in OPEN))
 # What a mistake costs the user, so that the worst one is mended first: a price before a "not", then dates, names, the coin, all others.
 COST = {"amount": 100, "percent": 95, "not": 90, "date": 70, "weekday": 70, "month": 65, "day": 65, "name": 60, "coin": 55, "per": 50, "time": 45, "duration": 45, "number": 35, "code": 35}
 WEIGHT = {"wrong": 1.0, "never said": 1.0, "lost": 0.5, "part lost": 0.4, "not understood": 0.3}
 A, B, C, D, E = ("right of the facts without a red line %", "right on the screen, of all facts said %", "mistakes with a red line %", "wrong price or not, no red line", "words right %")
+F = "two prices in two coins, each at its own place %"
 GOALS = {A: "99", B: "not decided yet", C: "95", D: "0", E: "90 to 95", "1 in 100": "inside", "red lines a minute": "at most 2 on a clear call", "red lines gone in 6 s % (times assumed)": "80"}
 
 
@@ -54,6 +56,18 @@ def judge(row: dict) -> list[dict]:
     return out
 
 
+def two_coins(rows: list[dict]) -> dict[str, dict]:
+    """The sentences with two prices in two coins, for each kind of talk: in how many does each price stand at its own place? A translation can let
+    the two change places without a wrong number, so these are also the lines in which that would be seen."""
+    import bench_score
+    good, every = Counter(), Counter()
+    for r in rows:
+        if len({unit for kind, _, unit in r["truth_facts"] if kind == "amount"}) > 1:
+            every[r["voice"]] += 1
+            good[r["voice"]] += all(f["verdict"] in ("right", "not understood") for f in judge(r) if f["fact"] and f["fact"][0] == "amount")
+    return {t: bench_score.share(good[t], n) for t, n in every.items()}
+
+
 def worst(rows: list[dict], folder: Path, many: int = 5) -> tuple[list[dict], list[dict]]:
     """The mistakes nobody was warned of, the dearest first; the same kind of mistake is one entry with its number."""
     found, every = defaultdict(list), []
@@ -76,13 +90,26 @@ def short(case: dict) -> str:
     return f"{NAMES[case['talk']]}, {case['kind']}: {said}{shows} ({case['cause']}; {case['how often']}x)"
 
 
-def page(number: int, tables: dict, five: list[dict], about: list[str]) -> str:
+def kinds_table(kinds: dict[str, dict], talks: list[str]) -> list[str]:
+    every = list(dict.fromkeys(k for t in talks for k in kinds.get(t, {})))
+
+    def cell(x: dict | None) -> str:
+        if not x or not x["said"]:
+            return ""
+        shown = x["right"] + x["wrong"]
+        return (f"{x['right']} of {shown} right" if shown else "all with a red line") + "".join(f", {x[k]} {k}" for k in ("wrong", "gone") if x[k]) + f"; {round(100 * x['on the screen'] / x['said'])}% of {x['said']}"
+    return ["| |" + "".join(f" {NAMES[t]} |" for t in talks), "|---|" + "---|" * len(talks), *(f"| {k} |" + "".join(f" {cell(kinds.get(t, {}).get(k))} |" for t in talks) for k in every), ""]
+
+
+def page(number: int, tables: dict, five: list[dict], about: list[str], kinds: dict[str, dict]) -> str:
     from bench_score import text
     out = [f"# Round {number}", "", *about, ""]
     for talks in ([t for t in OPEN if t in tables], [t for t in TALKS if t.startswith("locked") and t in tables]):
         if talks:
             out += ["| |" + "".join(f" {NAMES[t]} |" for t in talks) + " goal |", "|---|" + "---|" * (len(talks) + 1)]
             out += [f"| {k} |" + "".join(f" {text(tables[t].get(k))} |" for t in talks) + f" {GOALS.get(k, '')} |" for k in tables[talks[0]] if k not in ("lang", "engine", "condition")] + [""]
+    out += ["## By kind of fact", "", "First what stands on the screen without a red line: how many are right, how many are wrong, and what is gone without a sign. Then: right on the screen, of all that were said. Names are not in it yet.", ""]
+    out += [x for talks in (OPEN, TALKS[len(OPEN):]) if (some := [t for t in talks if t in tables]) for x in kinds_table(kinds, some)]
     out += ["## The next five", "", *(f"{i}. {short(c)}\n   - said: {c['truth']}\n   - screen: {c['on the screen']}\n   - ear 1: {c['ear 1']}\n   - ear 2: {c['ear 2']}" for i, c in enumerate(five, 1))]
     return "\n".join(out) + "\n"
 
@@ -93,8 +120,9 @@ def line(number: int, tables: dict, five: list[dict], commit: str, changed: str,
 
     def one(t: str) -> str:
         x = tables[t]
+        ears = " and ".join(x[f"ear {n} alone: right, of all facts said %"]["%"].__str__() for n in "12" if x.get(f"ear {n} alone: right, of all facts said %"))
         return (f"**{NAMES[t]}**: right without a red line {text(x[A])} · on the screen at all {text(x[B])} · mistakes with a red line {text(x[C])} · wrong price or “not” {x[D]} · {x['red lines a minute']} red a minute, "
-                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · {x['1 in 100']}")
+                f"gone in 6 s {text(x['red lines gone in 6 s % (times assumed)'])} · words right {text(x[E])} · the two ears alone {ears} of 100 facts right · two prices in two coins {text(x.get(F)) or 'none said'} · {x['1 in 100']}")
     return f"| {number} | {datetime.now():%d %b %H:%M} | {commit} | " + "<br>".join(one(t) for t in TALKS if t in tables) + f"<br>{note} | {changed} | " + "<br>".join(f"{i}. {short(c)}" for i, c in enumerate(five, 1)) + " |\n"
 
 
@@ -103,14 +131,17 @@ def main() -> int:
     ap.add_argument("number", type=int)
     ap.add_argument("--rules", required=True, help="the commit whose rules are measured")
     ap.add_argument("--ear1", default="whisper-large-v3-mlx")
-    ap.add_argument("--ear2", required=True)
+    ap.add_argument("--ear2", default="")
     ap.add_argument("--others", default="")
     ap.add_argument("--each", type=int, default=230, help="sentences with facts for each kind of talk: 230 have about 300 facts")
     ap.add_argument("--sound", default="clean")
     ap.add_argument("--changed", default="")
     ap.add_argument("--note", default="computer voices, local engines, times assumed: no claim")
     ap.add_argument("--book", help="add the round's line to this file")
+    ap.add_argument("--count", type=Path, help="the folder of a finished run: only count it again, nobody hears anything")
     a = ap.parse_args()
+    if not a.ear2 and not a.count:
+        ap.error("--ear2: which engine is the second ear?")
     import rules
     work = Path(os.environ["MADAD_BENCH_WORK"]).expanduser()
     os.environ["MADAD_RULES"] = str(rules.build(a.rules, HERE.parents[1], work / "rules"))
@@ -119,28 +150,42 @@ def main() -> int:
     import new_sentences
     import round_sound
     sentences = WORK / f"rounds/{a.number:03}.jsonl"
-    again = any((WORK / "runs").glob(f"round-{a.number:03}-*/round.json"))
+    ran = a.count and (a.count if a.count.is_absolute() else WORK / a.count)
+    again = json.loads((ran / "round.json").read_text(encoding="utf-8"))["again"] if ran else any((WORK / "runs").glob(f"round-{a.number:03}-*/round.json"))
     if not sentences.exists():
         new_sentences.write(a.number, a.each, WORK / "rounds")
-    round_sound.make(a.number)
     commit = Path(os.environ["MADAD_RULES"]).parent.name
     out = WORK / f"runs/round-{a.number:03}-{commit[:9]}-{datetime.now():%m%d-%H%M}"
+    if ran:
+        import shutil
+        out.mkdir(parents=True)
+        for name in ("rows.jsonl", "reds.jsonl", "manifest.json"):
+            shutil.copy2(ran / name, out / name)
+        about = json.loads((ran / "manifest.json").read_text(encoding="utf-8"))
+        if about["rules"] != os.environ["MADAD_RULES"]:
+            sys.exit(f"that run was made with other rules: {about['rules']}")
+        a.ear1, a.ear2 = (about["ears"].get(k, {}).get("name", "") for k in ("ear 1", "ear 2"))
+    else:
+        round_sound.make(a.number)
     cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
-    done = subprocess.run(cmd, stdout=subprocess.DEVNULL)
-    if done.returncode:
-        return done.returncode
+    if not ran and (code := subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode):
+        return code
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))
     minutes = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["minutes"]
     made = bench.way_table(rows, reds, {(r["voice"], r["engine"], r["condition"]): minutes[r["voice"]] for r in rows}, "voice")
-    tables = {t: x for t in TALKS for x in made if x["lang"] == t}
+    two = two_coins(rows)
+    tables = {t: {**x, F: two.get(t)} for t in TALKS for x in made if x["lang"] == t}
     folder, hidden = SOUND / f"clean/round-{a.number:03}", lambda r: r["voice"].startswith("locked")
     five, every = worst([r for r in rows if not hidden(r)], folder)
     about = [f"Rules of {commit}; ear 1 {a.ear1}, ear 2 {a.ear2}{', then ' + a.others if a.others else ''}; sound: {a.sound}. {a.note[:1].upper()}{a.note[1:]}." + (" **Heard before: shows only whether something got worse.**" if again else " First hearing of new sentences."),
-             "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. Names, translations and talking over one another are not in it yet.",
+             "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. Names and talking over one another are not in it yet.",
+             "Translations: not measured, no translator can be called yet. Two prices that change places would be seen in the lines with two prices in two coins.",
              "The sound is denser with facts than a real call, so the red lines a minute are only for comparing rounds.",
              "“Locked”: sentences in a wording that no builder of the rules has seen."]
-    (out / "round.md").write_text(page(a.number, tables, five, about), encoding="utf-8")
-    (out / "round.json").write_text(json.dumps({"round": a.number, "rules": commit, "again": again, "tables": tables, "five": five, "mistakes": every}, ensure_ascii=False, indent=1), encoding="utf-8")
+    import bench_score
+    kinds = {t: bench_score.by_kind([r for r in rows if r["voice"] == t]) for t in tables}
+    (out / "round.md").write_text(page(a.number, tables, five, about, kinds), encoding="utf-8")
+    (out / "round.json").write_text(json.dumps({"round": a.number, "rules": commit, "again": again, "tables": tables, "kinds": kinds, "five": five, "mistakes": every}, ensure_ascii=False, indent=1), encoding="utf-8")
     if any(map(hidden, rows)):
         (out / "locked.json").write_text(json.dumps(worst([r for r in rows if hidden(r)], folder, 20)[1], ensure_ascii=False, indent=1), encoding="utf-8")
     print((out / "round.md").read_text(encoding="utf-8"), f"\n-> {out}")
