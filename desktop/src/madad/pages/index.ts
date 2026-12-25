@@ -7,4 +7,5 @@ export { Before, type BeforeProps } from "./Before";
 export { FilePicker, type FilePickerProps } from "./FilePicker";
 export { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
 export type { LearnedAnswer } from "./LearnedCards";
+export { useGoal, type GoalCore } from "./useGoal";
 export type * from "./data";
