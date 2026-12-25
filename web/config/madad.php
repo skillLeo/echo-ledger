@@ -197,8 +197,9 @@ return [
     // What a call may ask a model for (App\Services\Madad\AiSteps). Nothing is switched on here: that is Admin › AI in calls.
     'MM-14b' => [
         // The models of each kind, the second only when the first has no answer that can be used, and the numbers its row
-        // begins with: about three times what the made-up hour of `php artisan echoledger:call-costs` takes. A kind that
-        // is not here cannot be switched on.
+        // begins with: at least 2.9 times what the made-up hour of `php artisan echoledger:call-costs` takes of it. Three
+        // kinds are not in that hour, so nothing stands behind their numbers yet: short_reply, missed and keep_warm. A kind
+        // that is not here cannot be switched on.
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
             'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],

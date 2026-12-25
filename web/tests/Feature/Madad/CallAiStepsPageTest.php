@@ -213,6 +213,59 @@ it('names only the models that are open, and says of keeping the file ready that
         ->not->toContain('then claude-sonnet-5-6');
 });
 
+it('says what happens at a limit, and counts what all limits together cost for one call', function () {
+    openEngines();
+    app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);
+    $this->signInAsAdmin();
+    $page = ($this->openPage)();
+    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$5.25 for one call at the most. The kinds that are on now: US$0.15.');
+
+    $page->fillForm(['asks' => ['first_look' => ['cents' => 1000], 'sentence' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
+    expect(($this->text)($page))->toContain('together: US$15.10 for one call at the most. The kinds that are on now: US$11.30.');
+});
+
+it('shows a kind whose saved number is out of its range as off, as calls have it, and says why', function (string $part, int $saved, string $id, string $name) {
+    openEngines();
+    $usual = app(AiSteps::class)->usual($id);
+    app(SettingsRepository::class)->set("madad.ask.{$id}", ['on' => true, ...$usual, $part => $saved, 'by' => 0, 'at' => now()->toIso8601String()]);
+    $this->signInAsAdmin();
+    $why = "It was saved as on, but calls do not ask it, because what is saved is out of its range ({$name}): the usual number stands there now.";
+
+    $page = ($this->openPage)()->assertSetStrict("data.asks.{$id}.on", false)->assertFormFieldEnabled("asks.{$id}.on");
+    expect(app(AiSteps::class)->give())->toBe([])->and(substr_count(($this->text)($page), $why))->toBe(1)->and(($this->text)($page))->toContain('The kinds that are on now: US$0.00.');
+    $page->call('save')->assertNotified('Nothing to save');
+
+    // Switched on again it has the number that stands there, and calls ask it.
+    $page->fillForm(['asks' => [$id => ['on' => true]]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+    expect(($this->row)($id))->toMatchArray(['on' => true, ...$usual])->and(array_keys(app(AiSteps::class)->give()))->toBe([$id])->and(($this->text)($page))->not->toContain('out of its range')
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toContain(' off → on, ');
+})->with([
+    'too many questions' => ['most_asks', 9_000, 'first_look', 'Most questions in one call'], 'too much money' => ['most_cents', 5_000, 'first_look', 'Most money in one call'],
+    'too long' => ['timeout_ms', 60_000, 'first_look', 'Time limit'], 'too long to the first words' => ['timeout_ms', 60_000, 'sentence', 'Time to the first words'],
+]);
+
+it('says nothing of a range for a kind that is off anyway', function () {
+    openEngines();
+    app(SettingsRepository::class)->set('madad.ask.first_look', ['on' => false, 'timeout_ms' => 1200, 'most_asks' => 9_000, 'most_cents' => 15, 'by' => 0, 'at' => now()->toIso8601String()]);
+    $this->signInAsAdmin();
+
+    expect(($this->text)(($this->openPage)()->assertSetStrict('data.asks.first_look', ['on' => false, 'seconds' => 1.2, 'asks' => 1000, 'cents' => 15])))->not->toContain('out of its range');
+});
+
+it('says what its limits do in Urdu too', function () {
+    openEngines();
+    app(SettingsRepository::class)->set('madad.ask.first_look', ['on' => true, 'timeout_ms' => 1200, 'most_asks' => 9_000, 'most_cents' => 15, 'by' => 0, 'at' => now()->toIso8601String()]);
+    $this->signInAsAdmin();
+    app()->setLocale('ur');
+    $text = ($this->text)(($this->openPage)());
+
+    $filled = ['all' => 'US$5.25', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
+    foreach (CallAiSteps::LIMITS as $sentence) {
+        $said = __($sentence, $filled);
+        expect($said)->toMatch('/\p{Arabic}/u')->not->toMatch('/:[a-z]/')->and($text)->toContain($said)->not->toContain(__($sentence, $filled, 'en'));
+    }
+});
+
 it('says On or Off beside each switch, as it is', function () {
     openEngines();
     app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);

@@ -725,8 +725,21 @@ models is open on Admin › Engines for calls (MA-14a); which models it asks sta
 ### What the server asks itself
 
 `before_call` and `after_call` are never in `asks`. The server calls `AiSteps::ask()` right before every single question, with
-how often this call was asked and what that has cost. It reads the switch again each time, also in a job that runs for minutes.
-`null`: the question is not sent.
+how often this call was asked and what that has cost. It reads the switch and the company's key again each time, also in a job
+that runs for minutes, and names no model of a company that told us to wait (`wait_seconds`, MA-14a). `null`: the question is
+not sent.
+
+**Count first, then ask.** `AiSteps::ask()` keeps no count, it trusts the one it is given: two questions of one call at the same
+moment would both hear yes for the last free place. So whatever calls it takes its place before it sends anything, in one
+transaction:
+
+1. Lock a row of this call that exists already (`lockForUpdate`), and only then read how often the kind was asked and what that
+   has cost. All jobs of the call lock the same row.
+2. Call `AiSteps::ask()` with these two numbers and the most that this question can cost. `null`: end here, nothing is counted.
+3. Write one question more and that most to what it has cost, and commit.
+
+Only then is the model asked, outside of the transaction. With its answer the real cost takes the place of the most. A question
+that was sent stays counted, also without an answer.
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
