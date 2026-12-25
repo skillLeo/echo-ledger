@@ -14,6 +14,11 @@ final class Answers
     /** So many small words may stand between "send" and "the contract". */
     private const BETWEEN = 3;
 
+    private const TEXTS_KEPT = 500;
+
+    /** @var array<string, list<array{0: string, 1: int, 2: int}>> the answers of the shared book in the last texts, and where they stand */
+    private static array $answers = [];
+
     /**
      * Where a yes stands: the shared answer book and our own lists. "No problem" and "ما في مشكلة" are one, whatever
      * words they hold.
@@ -58,17 +63,22 @@ final class Answers
     /** @return list<array{0: int, 1: int}> */
     private static function inBook(string $wanted, string $text, string $lang): array
     {
-        $tokens = Text::tokens($text, $lang);
-        $book = Book::for($lang);
-        $spans = [];
-        for ($i = 0; $i < count($tokens); $i += $length) {
-            [$answer, $length] = $book->at('answer', $tokens, $i) ?? [null, 1];
-            if ($answer === $wanted) {
-                $spans[] = [$tokens[$i]->start, $tokens[$i + $length - 1]->end];
+        $key = "{$lang} {$text}";
+        if (! isset(self::$answers[$key])) {
+            $tokens = Text::tokens($text, $lang);
+            $book = Book::for($lang);
+            $answers = [];
+            for ($i = 0, $count = count($tokens); $i < $count; $i += $length) {
+                [$answer, $length] = $book->at('answer', $tokens, $i) ?? [null, 1];
+                if ($answer !== null) {
+                    $answers[] = [$answer, $tokens[$i]->start, $tokens[$i + $length - 1]->end];
+                }
             }
+            self::$answers = count(self::$answers) < self::TEXTS_KEPT ? self::$answers : [];
+            self::$answers[$key] = $answers;
         }
 
-        return $spans;
+        return array_values(array_map(static fn (array $one): array => [$one[1], $one[2]], array_filter(self::$answers[$key], static fn (array $one): bool => $one[0] === $wanted)));
     }
 
     /** The next thing they say is about the papers or the start. */

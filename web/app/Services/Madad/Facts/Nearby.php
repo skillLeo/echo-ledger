@@ -193,6 +193,12 @@ final class Nearby
      */
     public static function free(string $list, Line $line): array
     {
+        return $line->once("free {$list}", static fn (): array => self::findFree($list, $line));
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function findFree(string $list, Line $line): array
+    {
         $harmless = Words::spans('harmless', $line->text, $line->lang());
         $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true)));
         $spans = [...Words::spans($list, $line->text, $line->lang()), ...($list === 'elsewhere' ? Others::spans($line) : []), ...($list === 'past' ? Verbs::were($line) : []), ...($list === 'condition' ? Verbs::conditions($line) : [])];
@@ -237,14 +243,24 @@ final class Nearby
     public static function nots(Span $here, array $free = []): array
     {
         [$line, $clause] = [$here->line, $here->clause()];
+
+        return array_values(array_filter($line->once('nots', static fn (): array => self::allNots($line)),
+            static fn (array $not): bool => $clause->holds($not[0], $not[1]) && ! self::isInside($not[0], $not[1], $free, touching: true)));
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function allNots(Line $line): array
+    {
         $lang = $line->lang();
-        array_push($free, ...Answers::yes($line->text, $lang), ...Words::spans('harmless', $line->text, $lang), ...Words::spans('tags', $line->text, $lang));
         $nots = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not')));
         foreach (Words::spans('not_words', $line->text, $lang) as $not) {
-            $nots = self::isInside($not[0], $not[1], $nots, touching: true) ? $nots : [...$nots, $not];
+            if (! self::isInside($not[0], $not[1], $nots, touching: true)) {
+                $nots[] = $not;
+            }
         }
+        $free = [...Answers::yes($line->text, $lang), ...Words::spans('harmless', $line->text, $lang), ...Words::spans('tags', $line->text, $lang)];
 
-        return array_values(array_filter($nots, static fn (array $not): bool => $clause->holds($not[0], $not[1]) && ! self::isInside($not[0], $not[1], $free, touching: true)));
+        return array_values(array_filter($nots, static fn (array $not): bool => ! self::isInside($not[0], $not[1], $free, touching: true)));
     }
 
     /**
@@ -355,29 +371,31 @@ final class Nearby
     /** @return array{0: int, 1: int}|null */
     public static function wordBefore(Span $area, int $at): ?array
     {
-        $tokens = Text::tokens(mb_substr($area->line->text, $area->from, max(0, $at - $area->from), 'UTF-8'), $area->line->lang());
-
-        return $tokens === [] ? null : [$area->from + end($tokens)->start, $area->from + end($tokens)->end];
+        return $area->line->between($area->from, $at)[2];
     }
 
     /** @return array{0: int, 1: int}|null */
     public static function wordAfter(Span $area, int $at): ?array
     {
-        $token = Text::tokens(mb_substr($area->line->text, $at, max(0, $area->to - $at), 'UTF-8'), $area->line->lang())[0] ?? null;
-
-        return $token === null ? null : [$at + $token->start, $at + $token->end];
+        return $area->line->between($at, $area->to)[1];
     }
 
     /** @param  list<array{0: int, 1: int}>  $spans */
     public static function isInside(int $from, int $to, array $spans, bool $touching = false): bool
     {
-        return array_filter($spans, static fn (array $span): bool => $touching ? $from < $span[1] && $to > $span[0] : $from >= $span[0] && $to <= $span[1]) !== [];
+        foreach ($spans as $span) {
+            if ($touching ? $from < $span[1] && $to > $span[0] : $from >= $span[0] && $to <= $span[1]) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** How many words stand between two places of the line. */
     public static function words(Line $line, int $from, int $to): int
     {
-        return count(Text::tokens(mb_substr($line->text, $from, max(0, $to - $from), 'UTF-8'), $line->lang()));
+        return $line->between($from, $to)[0];
     }
 
     /**

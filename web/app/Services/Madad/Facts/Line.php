@@ -7,10 +7,15 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
+use Closure;
 
 /** One line a fact can be quoted from: of a finished transcript, or of a page. Its text is ours, never a model's. */
 final class Line
 {
+    /** Ten minutes of speech without a break. What is longer is no line of a call or a page: nothing is read from it. */
+    private const LONGEST = 8000;
+
     /** @var list<Fact>|null */
     private ?array $facts = null;
 
@@ -18,6 +23,9 @@ final class Line
     private ?array $read = null;
 
     private ?string $lang = null;
+
+    /** @var array<string, mixed> what was found out about this line: a hundred questions ask for the same */
+    private array $known = [];
 
     /** Whether the side of this line is the one that sells; null: nobody can tell. Found out from the whole source (Seller). */
     public ?bool $sells = null;
@@ -95,9 +103,68 @@ final class Line
     public function with(array $facts): self
     {
         $line = clone $this;
-        [$line->read, $line->facts] = [$this->read ?? $this->facts(), $facts];
+        [$line->read, $line->facts, $line->known] = [$this->read ?? $this->facts(), $facts, []];
 
         return $line;
+    }
+
+    /** The line itself; one that nobody understood when it is longer than any line can be. */
+    public function orUnread(): self
+    {
+        return strlen($this->text) <= self::LONGEST || mb_strlen($this->text, 'UTF-8') <= self::LONGEST ? $this
+            : new self($this->ref, '', $this->side, $this->speaker, $this->language, $this->index, $this->page, $this->startMs, $this->endMs, clear: false, written: $this->written);
+    }
+
+    /**
+     * Found out once for this line: only what hangs on its words and its facts, not on who sells.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $find
+     * @return T
+     */
+    public function once(string $what, Closure $find): mixed
+    {
+        return array_key_exists($what, $this->known) ? $this->known[$what] : $this->known[$what] = $find();
+    }
+
+    /**
+     * The words between two places of the line. They are only cut out anew when a place stands in the middle of a word.
+     *
+     * @return array{0: int, 1: array{0: int, 1: int}|null, 2: array{0: int, 1: int}|null} how many, and where the first and the last one stand
+     */
+    public function between(int $from, int $to): array
+    {
+        $tokens = $this->once('tokens', fn (): array => Text::tokens($this->text, $this->lang()));
+        $first = self::search($tokens, static fn (Token $token): bool => $token->end > $from);
+        $behind = self::search($tokens, static fn (Token $token): bool => $token->start >= $to);
+        $isWhole = $behind <= $first || ($tokens[$first]->start >= $from && $tokens[$behind - 1]->end <= $to);
+        if (! $isWhole) {
+            $tokens = Text::tokens(mb_substr($this->text, $from, max(0, $to - $from), 'UTF-8'), $this->lang());
+            $at = static fn (Token $token): array => [$from + $token->start, $from + $token->end];
+
+            return $tokens === [] ? [0, null, null] : [count($tokens), $at($tokens[0]), $at(end($tokens))];
+        }
+        $at = static fn (Token $token): array => [$token->start, $token->end];
+
+        return $behind <= $first ? [0, null, null] : [$behind - $first, $at($tokens[$first]), $at($tokens[$behind - 1])];
+    }
+
+    /**
+     * The first word for which it is true; from there on it is true for all.
+     *
+     * @param  list<Token>  $tokens
+     * @param  Closure(Token): bool  $is
+     */
+    private static function search(array $tokens, Closure $is): int
+    {
+        [$low, $high] = [0, count($tokens)];
+        while ($low < $high) {
+            $middle = intdiv($low + $high, 2);
+            [$low, $high] = $is($tokens[$middle]) ? [$low, $middle] : [$middle + 1, $high];
+        }
+
+        return $low;
     }
 
     /** The reader found it, it was not added. */

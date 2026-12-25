@@ -285,6 +285,28 @@ it('reads on a page what the client pays and what the one who offers does', func
     'an order' => [['Purchase order, quotation 12', 'The soil is on you.'], 'The soil is on you', ['soil'], 'value'],
 ]);
 
+it('is done with a very long line at once, whatever is said in it again and again', function (string $part) {
+    $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) $n, $part), range(1, 200)));
+    $words = array_slice(explode(' ', $text), 300, 8);
+    $lines = Lines::ofCall(gateSegments(['them: And the frames?', "me: {$text}", 'them: Yes, okay, deal.']));
+    $from = microtime(true);
+
+    foreach (['price', 'scope', 'date', 'quantity', 'promise'] as $kind) {
+        Gates::run('call', $lines, [new Claim('L2', implode(' ', $words), $kind, topic: 'T1', topicWords: ['frames', 'hooks'], yesRef: 'L3', yesQuote: 'Yes, okay, deal.')]);
+    }
+
+    // It takes about a second. When every "no" asked again for all that stands before it, it never came to an end.
+    expect(microtime(true) - $from)->toBeLessThan(40.0);
+})->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,']);
+
+it('reads nothing from a line that is longer than any line can be', function () {
+    $lines = static fn (int $words): array => Lines::ofCall(gateSegments(['me: The app is 5,000 dollars. '.str_repeat('okay ', $words), 'them: Yes, okay, deal.']));
+    $claim = [new Claim('L1', '5,000 dollars', 'price', topic: 'T1', topicWords: ['app'])];
+
+    expect(gateOutcome(Gates::run('call', $lines(1500), $claim)))->toStartWith('said')
+        ->and(gateOutcome(Gates::run('call', $lines(1600), $claim)))->toBe('unclear');
+});
+
 it('counts what it throws away and keeps none of its words', function () {
     $lines = Lines::ofCall(gateSegments(['them: Maybe 7,654 riyals?', 'them: I will not pay 7,654 riyals.'], 'en'));
 

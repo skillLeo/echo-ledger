@@ -285,10 +285,10 @@ final class ScopeGate
         $found = [];
         foreach (Sentences::parts($line->text) as [$from, $to]) {
             foreach ($sentence->holds($from, $to) ? Nearby::nots(new Span($line, $from, $to)) : [] as [$no, $not]) {
-                $without = mb_substr($line->text, 0, $no, 'UTF-8').str_repeat(' ', $not - $no).mb_substr($line->text, $not, null, 'UTF-8');
+                $without = mb_substr($line->text, $from, $no - $from, 'UTF-8').str_repeat(' ', $not - $no).mb_substr($line->text, $not, $to - $not, 'UTF-8');
                 foreach (Words::spans('included', $without, $line->lang()) as [$start, $end]) {
-                    if ($start < $no && $end > $not) {
-                        $found[] = ['not_included', $start, $end];
+                    if ($from + $start < $no && $from + $end > $not) {
+                        $found[] = ['not_included', $from + $start, $from + $end];
                     }
                 }
             }
@@ -321,8 +321,7 @@ final class ScopeGate
                 $told ??= self::told($line, self::words(new Span($line, 0, $sentence->to)));
                 $end = $no > $from && Nearby::words($line, $from, $no) > 0 ? $from : $before;
                 $said = array_values(array_filter($told, static fn (array $words): bool => $words[2] <= $end));
-                $rest = new Span($line, $to, $sentence->to);
-                $isTakenBack = array_filter(['included', 'for_free', 'take_back'], static fn (string $list): bool => Words::has($list, $rest->text(), $line->lang())) !== [];
+                $isTakenBack = array_any(['included', 'for_free', 'take_back'], static fn (string $list): bool => array_any(Words::spans($list, $line->text, $line->lang()), static fn (array $words): bool => $words[0] >= $to && $words[1] <= $sentence->to));
                 if ($said !== [] && end($said)[0] === 'included' && ! $isTakenBack) {
                     $found[] = ['bare_no', $no, $not];
                 }
@@ -479,11 +478,14 @@ final class ScopeGate
         // At the same distance the words behind the name are meant for it.
         $far = static fn (int $from, int $to, array $words): int => 2 * ($words[1] >= $to ? Nearby::words($line, $to, $words[1]) : Nearby::words($line, $words[2], $from)) + ($words[1] >= $to ? 0 : 1);
         foreach (Thing::places($topicWords, $line) as [$from, $to]) {
+            if (! $sentence->holds($from, $to)) {
+                continue;
+            }
             // What is said behind the next comma is nearer to nothing in this part.
             $part = (new Span($line, $from, $to))->clause();
             $isHere = $part->holds($mine[1], $mine[2]);
-            $others = array_filter($said, static fn (array $words): bool => $words[0] !== $mine[0] && (! $isHere || $part->holds($words[1], $words[2])) && $far($from, $to, $words) < $far($from, $to, $mine));
-            if ($sentence->holds($from, $to) && $others === []) {
+            $near = $far($from, $to, $mine);
+            if (! array_any($said, static fn (array $words): bool => $words[0] !== $mine[0] && (! $isHere || $part->holds($words[1], $words[2])) && $far($from, $to, $words) < $near)) {
                 return true;
             }
         }

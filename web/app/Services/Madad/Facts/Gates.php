@@ -44,6 +44,7 @@ final class Gates
      */
     public static function run(string $source, array $lines, array $claims, ?Carbon $on = null): Passed
     {
+        $lines = array_map(static fn (Line $line): Line => $line->orUnread(), $lines);
         $byRef = [];
         foreach ($lines as $line) {
             $byRef[$line->ref] ??= $line;
