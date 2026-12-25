@@ -90,11 +90,12 @@ export function LiveBefore(props: LiveBeforeProps) {
   return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
 }
 
-const isRead = ({ read }: BeforeAnswer) => read.done < read.of;
+/** Something is still being read, or somebody writes the sentences: the server is asked again. */
+const goesOn = ({ read, sentences }: BeforeAnswer) => read.done < read.of || sentences?.state === "writing";
 
 /** What the server knows about the picked file, and the answers to its questions. */
 function useFile(id: string | null, lang: WindowLang) {
-  const { data: answer, gone, again } = useLooks(id, () => api.madadBefore(id!) as Promise<BeforeAnswer>, isRead);
+  const { data: answer, gone, again } = useLooks(id, () => api.madadBefore(id!) as Promise<BeforeAnswer>, goesOn);
   const { answered, onAnswer } = useAnswers(id, (fact, given) => api.madadAnswer(fact, given), again);
   const [places, setPlaces] = useState<{ of: string; choices: Choices } | null>(null);
   /** The answer that was given to "Is James in London?": the question goes at once, and comes back only when it was not kept. */
@@ -115,8 +116,7 @@ function useFile(id: string | null, lang: WindowLang) {
   const known = answer && beforeFrom(answer, lang);
   return {
     gone, find, onWhere, onAnswer,
-    // Nobody prepares sentences yet, so none is announced.
-    known: known && { ...known, sentences: null, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm) },
+    known: known && { ...known, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm) },
   };
 }
 
