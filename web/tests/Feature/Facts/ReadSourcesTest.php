@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\Transcript;
 use App\Services\Madad\ProjectFacts;
@@ -66,16 +67,18 @@ it('gives a call to one of two jobs, and never again once these words were read'
     expect($door->takeToRead(readCall($w), [...READ_WITH, 'prompt' => 'p-2']))->toMatchArray(['try' => 1])->and(readRows())->toBe(['reading 1']);
 });
 
-it('gives it again after a failure, and when the job never came back', function () {
+it('gives it again when somebody asks after a failure, and when the job never came back', function () {
     $w = factsWorld();
     $door = readDoor($w['client']);
     $first = $door->takeToRead(readCall($w), READ_WITH);
     expect($door->wasRead($first, 'failed', ['reason' => 'refused']))->toBeTrue()->and($door->reading())->toMatchArray(['done' => 0, 'of' => 1]);
 
-    $second = $door->takeToRead(readCall($w), READ_WITH);
+    // It costs money each time, so what failed is not tried again by itself; other words or another question are.
+    expect($door->takeToRead(readCall($w), READ_WITH))->toBeNull();
+    $second = $door->takeToRead(readCall($w), READ_WITH, again: true);
     expect($second)->toMatchArray(['id' => $first['id'], 'try' => 2]);
     $this->travel(29)->minutes();
-    expect($door->takeToRead(readCall($w), READ_WITH))->toBeNull();
+    expect($door->takeToRead(readCall($w), READ_WITH, again: true))->toBeNull();
     $this->travel(2)->minutes();
     $third = $door->takeToRead(readCall($w), READ_WITH);
     expect($third)->toMatchArray(['try' => 3]);
@@ -100,6 +103,90 @@ it('takes new words at once, and saves nothing of the old ones', function () {
 
     // A line was edited: the same transcript with other words.
     expect($door->takeToRead([...readCall($w), 'transcript_id' => $words->id], [...READ_WITH, 'text_hash' => 'h3']))->toMatchArray(['try' => 1]);
+});
+
+it('asks anew who of two voices the person is when the call gets new words', function () {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $door->wasRead($door->takeToRead(readCall($w), READ_WITH), 'waiting');
+    ClientFactSource::query()->sole()->update(['my_speaker' => 'Speaker 2']);
+    // A line was edited: the same voices.
+    expect($door->takeToRead(readCall($w), [...READ_WITH, 'text_hash' => 'h2']))->toMatchArray(['my_speaker' => 'Speaker 2']);
+
+    $words = readNewWords($w);
+    expect($door->takeToRead([...readCall($w), 'transcript_id' => $words->id], [...READ_WITH, 'text_hash' => 'h3']))->toMatchArray(['my_speaker' => null]);
+});
+
+it('adds the parts of a long call, and nobody takes it between two of them', function () {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $taken = $door->takeToRead(readCall($w), READ_WITH);
+    $this->travel(20)->minutes();
+    expect($door->wasRead($taken, 'reading', ['kept' => 3, 'dropped' => ['quote' => 2, 'use' => 1]]))->toBeTrue()->and(readRows())->toBe(['reading 1']);
+    readFound($w, 2);
+    $this->travel(20)->minutes();
+
+    expect($door->takeToRead(readCall($w), READ_WITH))->toBeNull()
+        ->and($door->reading())->toMatchArray(['done' => 0])
+        ->and($door->wasRead($taken, 'read', ['kept' => 4, 'dropped' => ['quote' => 1]], first: false))->toBeTrue()
+        // The second part takes nothing away that the first one found.
+        ->and(count($door->facts()))->toBe(1);
+    expect(ClientFactSource::query()->sole()->only(['state', 'kept', 'dropped']))->toBe(['state' => 'read', 'kept' => 7, 'dropped' => ['quote' => 3, 'use' => 1]])
+        ->and($door->wasRead($taken, 'read', first: false))->toBeFalse();
+});
+
+/** What a reading found in line [$line] of the call of [$w]; its id, or null when it is there already. */
+function readFound(array $w, int $line, array $more = []): ?string
+{
+    return readDoor($w['client'])->addFact(['kind' => 'price', 'status' => 'said', 'said_by' => 'them', 'quote' => '5,000 riyals', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'],
+        'source_type' => 'call', 'made_by' => 'after_call', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'segment_index' => $line,
+        'start_ms' => $line * 1000, 'end_ms' => $line * 1000 + 900, 'happened_at' => $w['session']->started_at->copy()->addSeconds($line), ...$more]);
+}
+
+it('takes what nobody answered away when the same words are read again, and nothing else', function (array $facts, bool $stays) {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $door->wasRead($door->takeToRead(readCall($w), READ_WITH), 'read');
+    $id = (string) readFound($w, 1, $facts);
+    $paper = (string) $door->addFact(['kind' => 'price', 'status' => 'said', 'quote' => 'Website 5,000 SAR', 'source_type' => 'document', 'made_by' => 'import', 'client_file_id' => $w['file']->id, 'page' => 1]);
+
+    $again = $door->takeToRead(readCall($w), [...READ_WITH, 'prompt' => 'p-2']);
+    expect(ClientFact::query()->whereKey($id)->exists())->toBeTrue()
+        ->and($door->wasRead($again, 'read'))->toBeTrue()
+        ->and(ClientFact::query()->whereKey($id)->exists())->toBe($stays)
+        // Another source of the project is not touched.
+        ->and(ClientFact::query()->whereKey($paper)->exists())->toBeTrue();
+})->with([
+    'a guess' => [[], false],
+    'a guess about an old call' => [['made_by' => 'import'], false],
+    'a yes that waits' => [['status' => 'accepted', 'answer' => ['quote' => 'yes']], false],
+    'heard during the call' => [['made_by' => 'live'], true],
+    'a deal closed in the call' => [['status' => 'agreed', 'closed_by' => 'read_back', 'answer' => ['quote' => 'yes']], true],
+    'right, the person said' => [['verdict' => 'right', 'confirmed_at' => '2026-12-20 10:00'], true],
+    'not important to them' => [['verdict' => 'not_important'], true],
+    'a promise they marked as kept' => [['kind' => 'promise', 'outcome' => 'kept'], true],
+    'behind another fact' => [['status' => 'accepted', 'answer' => ['quote' => 'yes'], 'replaced_at' => '2026-12-20 10:00'], true],
+]);
+
+it('leaves what was found alone while a reading failed, waits or was skipped', function (string $state) {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $door->wasRead($door->takeToRead(readCall($w), READ_WITH), 'read');
+    $id = (string) readFound($w, 1);
+
+    $door->wasRead($door->takeToRead(readCall($w), [...READ_WITH, 'prompt' => 'p-2']), $state, ['reason' => 'busy']);
+    expect(ClientFact::query()->whereKey($id)->exists())->toBeTrue();
+})->with(['failed', 'waiting', 'skipped']);
+
+it('knows the same fact of the same line again, and another value or answer in it as another one', function () {
+    $w = factsWorld();
+    expect(readFound($w, 1))->not->toBeNull()
+        ->and(readFound($w, 1, ['quote' => '5,000  Riyals']))->toBeNull()
+        ->and(readFound($w, 2))->not->toBeNull()
+        ->and(readFound($w, 1, ['value' => ['kind' => 'amount', 'value' => 3000, 'unit' => 'riyal']]))->not->toBeNull()
+        ->and(readFound($w, 1, ['status' => 'offered']))->not->toBeNull()
+        ->and(readFound($w, 1, ['kind' => 'payment']))->not->toBeNull()
+        ->and(count(readDoor($w['client'])->facts()))->toBe(5);
 });
 
 it('reads a call in the file it was moved to, and has one row for it', function () {

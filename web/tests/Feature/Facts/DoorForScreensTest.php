@@ -97,11 +97,12 @@ it('gives what was heard in one call, with what the person answered, and how far
     $source = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $w['transcript']->id];
     $taken = $door->takeToRead($source, $read);
     expect($door->heardIn($call)['state'])->toBe('reading');
+    // A job says first that it read the call, and saves what it found in the same transaction.
+    $door->wasRead($taken, 'read', ['kept' => 4]);
     $first = screensYes($w, $topic, 3, 5000);
     $second = screensYes($w, $topic, 9, 5200);
     $third = screensYes($w, $topic, 12, 700);
     $offer = screensYes($w, $topic, 15, 650, ['status' => 'offered', 'answer' => null]);
-    $door->wasRead($taken, 'read', ['kept' => 4]);
 
     // Another call of the same file, and one of another file of the same person.
     $other = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id]);
@@ -702,11 +703,12 @@ it('locks before it reads in everything it saves, from the top down', function (
         'removeRule' => fn () => $door->removeRule('x'),
         'addAgreement' => fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $w['session']->id]),
         'markSent' => fn () => $door->markSent('x'),
+        'takeBack' => fn () => $door->takeBack('x'),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
         'wasRead' => fn () => $door->wasRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 'read'),
     ];
-    // Every way in is here, or only reads.
-    $reads = ['topics', 'nameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage'];
+    // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other.
+    $reads = ['topics', 'nameForms', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 

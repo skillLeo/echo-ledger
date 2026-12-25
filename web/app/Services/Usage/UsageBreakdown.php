@@ -52,6 +52,7 @@ final class UsageBreakdown
         // Since v1.9 (L1): what the relay's suggestions cost.
         'live_assist' => 'Call Assistant',
         'call_checks' => 'Checks during calls',
+        'sentence_tries' => 'Try a sentence',
         // Since 2.0.0-ax: the speech a practice's answers were heard with.
         'practice' => 'Practice',
     ];

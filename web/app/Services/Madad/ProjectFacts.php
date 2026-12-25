@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
+use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -63,7 +64,7 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
  * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string, links: array<string, string>}
@@ -322,7 +323,7 @@ final class ProjectFacts
      * again: what the person said about it since holds (keepTheirWord).
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
-     * @return string|null its id; null when this very fact is there already (the same fingerprint)
+     * @return string|null its id; null when this very fact is there already (its fingerprint)
      */
     public function addFact(array $fact): ?string
     {
@@ -330,6 +331,7 @@ final class ProjectFacts
             // Its own savepoint: a fact that is there already must not end the caller's transaction.
             return $this->saving(function () use ($fact): string {
                 $new = new ClientFact([...$fact, ...$this->keys()]);
+                $new->fill(['fingerprint' => $fact['fingerprint'] ?? self::fingerprint($new)]);
                 $place = in_array($new->source_type, ['call', 'voice_note', 'document'], true) ? $this->keepTheirWord($new) : null;
                 $new->save();
                 $place === null ? $this->settle($new) : $place->update(['replaced_at' => now(), 'replaced_by' => $new->id]);
@@ -339,6 +341,21 @@ final class ProjectFacts
         } catch (UniqueConstraintViolationException) {
             return null;
         }
+    }
+
+    /**
+     * What makes a fact of a source the same one, so reading it twice adds nothing twice: the line and its words, what they
+     * are about and what they say. The same line of a new transcript is another one, because the old one's proof is gone.
+     */
+    private static function fingerprint(ClientFact $fact): ?string
+    {
+        $source = $fact->transcript_id ?? $fact->client_file_id ?? $fact->source_url;
+        if ($source === null || $fact->source_type === 'user') {
+            return null;
+        }
+
+        return ClientFact::fingerprint($fact->source_type, $source, (string) ($fact->segment_index ?? $fact->line_ref), $fact->kind, (string) $fact->topic_id,
+            $fact->status, json_encode($fact->value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), Text::fold((string) preg_replace('/\s+/u', ' ', $fact->quote)));
     }
 
     /**
@@ -788,6 +805,64 @@ final class ProjectFacts
     }
 
     /**
+     * Takes a version back: it stays readable and is agreed no more, and the client's page shows nothing of it. A fact it had
+     * closed is again what it was before the read back, a yes that waits for the person; one they said "Right" to is their
+     * own word and stays.
+     *
+     * @return bool false when it was taken back before, and nothing changed
+     */
+    public function takeBack(string $agreementId): bool
+    {
+        return $this->saving(function () use ($agreementId): bool {
+            $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
+            if ($agreement->withdrawn_at !== null) {
+                return false;
+            }
+            $closed = $this->rows(ClientFact::class)->where(['agreement_id' => $agreement->id, 'status' => 'agreed', 'closed_by' => 'read_back'])->whereNull('confirmed_at');
+            foreach ($closed->lockForUpdate()->get() as $fact) {
+                $fact->update(['status' => 'accepted', 'closed_by' => null]);
+            }
+
+            return $agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]);
+        });
+    }
+
+    /**
+     * Takes back all that one call agreed, in every version of it: up to the moment [$until], and in every file of its person
+     * that [$in] lets through, because another one may have been chosen since. Whose it is comes from the recording's own
+     * row, and which call an agreement is of from its lines: it names no recording that is filed elsewhere.
+     *
+     * @param  string|null  $until  as `at` stands in the lines
+     * @param  (Closure(string): bool)|null  $in  asked with the id of a file; null: in all of them
+     * @return array{id: string, version: int}|null the last of what it had agreed, also when it was taken back before
+     */
+    public static function takeBackOfCall(CaptureSession $recording, ?string $until = null, ?Closure $in = null): ?array
+    {
+        [$workspaceId, $userId] = [(int) $recording->workspace_id, (int) $recording->user_id];
+
+        return DB::transaction(function () use ($recording, $until, $in, $workspaceId, $userId): ?array {
+            $files = ClientAgreement::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where(['workspace_id' => $workspaceId, 'user_id' => $userId])
+                ->where('created_at', '>=', $recording->created_at)->distinct()->orderBy('client_id')->pluck('client_id')->all();
+            $made = [];
+            foreach ($in === null ? $files : array_filter($files, $in) as $file) {
+                $door = new self($file, $workspaceId, $userId);
+                $made = [...$made, ...$door->saving(function () use ($door, $recording, $until): array {
+                    $here = array_values(array_filter($door->agreements(), static fn (array $agreement): bool => ($agreement['lines']['call'] ?? null) === $recording->id
+                        && ($until === null || $agreement['lines']['at'] <= $until)));
+                    foreach ($here as $agreement) {
+                        $door->takeBack($agreement['id']);
+                    }
+
+                    return $here;
+                })];
+            }
+            usort($made, static fn (array $one, array $other): int => $other['lines']['at'] <=> $one['lines']['at']);
+
+            return $made === [] ? null : ['id' => $made[0]['id'], 'version' => $made[0]['version']];
+        }, self::ATTEMPTS);
+    }
+
+    /**
      * For the client's page and nothing else (the test of this door names its one caller): the newest sent version of one
      * agreement. The page is open to whoever has the link, also to somebody signed in to another account, so it never
      * opens this door. The ids are those of the link's own row: [$agreementId] is version 1.
@@ -847,13 +922,14 @@ final class ProjectFacts
      * A job takes a call, a voice note or a file to read it for facts. Of two jobs at one moment one gets it, so nothing is
      * asked or paid twice. Null for the other one, when these very words were read already by this reader with this question,
      * and when they are not in this file (any more). Other words are taken at once, also while the old ones are being read;
-     * the same ones again when the job that took them did not come back within [$minutes].
+     * the same ones again when the job that took them did not come back within [$minutes]. What failed or was skipped waits
+     * for somebody who asks for it [$again].
      *
      * @param  Source  $source
      * @param  array{text_hash: string, reader: string, prompt: string}  $with  a keyed hash of the words, and who reads them how
      * @return Taken|null
      */
-    public function takeToRead(array $source, array $with, int $minutes = 30): ?array
+    public function takeToRead(array $source, array $with, int $minutes = 30, bool $again = false): ?array
     {
         $links = array_filter(Arr::only($source, ['capture_session_id', 'transcript_id', 'client_file_id']));
         $which = Arr::only($links, isset($links['client_file_id']) ? ['client_file_id'] : ['capture_session_id']);
@@ -861,11 +937,15 @@ final class ProjectFacts
             throw new LogicException('What is read is a call, a voice note or a file.');
         }
 
-        return $this->saving(function () use ($source, $with, $links, $which, $minutes): ?array {
+        return $this->saving(function () use ($source, $with, $links, $which, $minutes, $again): ?array {
             $row = $this->rows(ClientFactSource::class)->where($which)->lockForUpdate()->first();
             $same = $row !== null && $row->transcript_id === ($links['transcript_id'] ?? null) && $row->only(array_keys($with)) === $with;
-            if ($same && (in_array($row->state, ['read', 'skipped'], true) || ($row->state === 'reading' && $row->updated_at > now()->subMinutes($minutes)))) {
+            if ($same && ($row->state === 'read' || (! $again && in_array($row->state, ['failed', 'skipped'], true)) || ($row->state === 'reading' && $row->updated_at > now()->subMinutes($minutes)))) {
                 return null;
+            }
+            // Another transcript has its own labels: who of them is the person must be asked again.
+            if ($row !== null && $row->transcript_id !== ($links['transcript_id'] ?? null)) {
+                $row->my_speaker = null;
             }
             $row ??= new ClientFactSource([...$this->keys(), ...$source]);
             $row->fill([...$links, ...$with, 'state' => 'reading', 'reason' => null, 'tries' => $same ? $row->tries + 1 : 1]);
@@ -881,23 +961,48 @@ final class ProjectFacts
     }
 
     /**
-     * What became of it: `read`, `failed`, `skipped` (nothing in it to read) or `waiting` (once more, later). The reason is a
-     * fixed word, and the numbers are counts: nothing of what was said stands here. A job that saves facts says this first,
-     * in the same transaction, and saves nothing when the answer is false.
+     * What became of it: `read`, `failed`, `skipped` (nothing in it to read) or `waiting` (once more, later); `reading` when
+     * a part of it is read and the next one follows. The reason is a fixed word, and the numbers are counts: nothing of what
+     * was said stands here. A job that saves facts says this first, in the same transaction, and saves nothing when the
+     * answer is false. With its [$first] part it finds the place empty (letGo); the counts of the next ones are added.
      *
      * @param  Taken  $taken  what takeToRead gave
      * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null}  $counts
      * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
      */
-    public function wasRead(array $taken, string $state, array $counts = []): bool
+    public function wasRead(array $taken, string $state, array $counts = [], bool $first = true): bool
     {
-        return $this->saving(function () use ($taken, $state, $counts): bool {
+        return $this->saving(function () use ($taken, $state, $counts, $first): bool {
             $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
-
-            return $row !== null && $this->isThere($row) && $row->update([
-                'reason' => null, 'kept' => 0, 'dropped' => null, ...Arr::only($counts, ['reason', 'kept', 'dropped']), 'state' => $state, 'read_at' => $state === 'read' ? now() : null,
+            if ($row === null || ! $this->isThere($row)) {
+                return false;
+            }
+            if ($first && in_array($state, ['reading', 'read'], true)) {
+                $this->letGo($row);
+            }
+            $dropped = $first ? [] : $row->dropped ?? [];
+            foreach ($counts['dropped'] ?? [] as $why => $many) {
+                $dropped[$why] = ($dropped[$why] ?? 0) + $many;
+            }
+            $row->fill([
+                'state' => $state, 'reason' => $counts['reason'] ?? null, 'kept' => ($first ? 0 : $row->kept) + ($counts['kept'] ?? 0), 'dropped' => $dropped === [] ? null : $dropped,
+                'read_at' => $state === 'read' ? now() : null,
             ]);
+
+            // While parts follow nobody else takes it: that counts from the last one.
+            return $row->touch();
         }, $taken['links']);
+    }
+
+    /**
+     * A source is read anew: what its last reading found and nobody answered goes, so an old guess never stands beside a new
+     * one. What was heard during the call stays, and what the person answered, closed or marked as kept or broken; and what
+     * stands behind another fact, because the new ones may not bring it back (keepTheirWord).
+     */
+    private function letGo(ClientFactSource $source): void
+    {
+        $this->rows(ClientFact::class)->where(array_filter($source->only(['capture_session_id', 'client_file_id'])))->whereIn('made_by', ['after_call', 'import'])
+            ->whereNull(['verdict', 'confirmed_at', 'closed_by', 'outcome', 'agreement_id', 'replaced_at'])->delete();
     }
 
     /** The words that were taken to be read are still the ones this file shows: not in Trash, not moved, not written anew. */
@@ -931,6 +1036,22 @@ final class ProjectFacts
     public function counts(): array
     {
         return $this->overview()[$this->projectId];
+    }
+
+    /**
+     * How far the reading is of each source that has a reader: `waiting`, `reading`, `read`, `failed` or `skipped`, a call by
+     * the transcript that was read and a document by its file. One that is not here was never given to a reader.
+     *
+     * @return array{transcripts: array<string, string>, files: array<string, string>}
+     */
+    public function sourceStates(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->get(['transcript_id', 'client_file_id', 'state']);
+
+        return [
+            'transcripts' => $sources->whereNotNull('transcript_id')->pluck('state', 'transcript_id')->all(),
+            'files' => $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id')->all(),
+        ];
     }
 
     /**
@@ -1073,8 +1194,8 @@ final class ProjectFacts
 
     /**
      * What goes or is taken back alone, for the list of deletions that a restored backup repeats (DeletedKinds). What went
-     * with its project, its call or its file goes with them again. No screen deletes a topic or a fact yet; the first one
-     * that does finds its line here.
+     * with its project, its call or its file goes with them again. No screen deletes a topic, a fact or a draft of an
+     * agreement yet; the first one that does finds its line here.
      *
      * @return list<DeletedKind>
      */
@@ -1091,6 +1212,7 @@ final class ProjectFacts
             new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
                 $place->forceFill(['country' => null, 'city' => null])->save();
             }), columns: ['country'], lost: static fn (ClientPlace $place): bool => $place->country === null),
+            DeletedKind::deleted('agreement_deleted', ClientAgreement::class, 'agreements deleted'),
         ];
     }
 
@@ -1218,6 +1340,7 @@ final class ProjectFacts
                 'quote_end' => $fact->quote_end,
             ],
             'proof' => FactProof::of($fact, $this->zone()),
+            'second' => $fact->second,
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,

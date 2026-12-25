@@ -7,8 +7,7 @@ use madad_record::record::{Fact, Line, Proof, Side};
 
 use crate::words::Said;
 
-// ---- what our user confirmed by hand. Contract 1.3.0 has `said_by` for it; `Proof::User` of the call record does not yet, so
-// its text says whose yes it is. When it has, only these two functions change.
+// ---- what our user confirmed by hand
 
 const BY_HAND: [(Side, &str); 2] = [
     (Side::Me, "You read it aloud"),
@@ -24,6 +23,7 @@ pub fn by_hand(side: Side, wall: &str) -> Proof {
     Proof::User {
         text: text.to_string(),
         at: wall.to_string(),
+        said_by: Some(side),
     }
 }
 
@@ -33,10 +33,7 @@ pub fn said_by(proof: &Proof) -> Option<Side> {
     match proof {
         Proof::ThisCall { said_by, .. } => Some(*said_by),
         Proof::Call(old) | Proof::VoiceNote(old) => Some(old.said_by),
-        Proof::User { text, .. } => BY_HAND
-            .iter()
-            .find(|(_, known)| known == text)
-            .map(|(side, _)| *side),
+        Proof::User { said_by, .. } => *said_by,
         _ => None,
     }
 }

@@ -58,7 +58,16 @@ impl Asked<'_> {
             fact.value.as_ref().and_then(|v| v.as_str()) == Some("yes")
                 && fact.ears.is_some_and(|ears| ears >= 2)
         };
-        if line.state != State::Clear || answers.peek().is_none() || !answers.all(is_heard) {
+        // "Sounds good to me" has no word that makes a fact, so the ears never compared one. Then both must have written a
+        // whole yes.
+        let both_wrote_it = || {
+            let wrote = line.ear2.as_ref().and_then(|ear| ear.text.as_deref());
+            line.ears >= 2 && wrote.is_some_and(|text| self.is_only_yes(text, lang))
+        };
+        if line.state != State::Clear
+            || (answers.peek().is_none() && !both_wrote_it())
+            || !answers.all(is_heard)
+        {
             return Verdict::Unclear;
         }
         // Ear 2 heard other words. Which ones is known only in test calls.
@@ -152,7 +161,16 @@ impl Asked<'_> {
         if is_unclear {
             return true;
         }
-        let said = Said::new(&line.shown.text, line.lang.as_deref());
+        // The other ear may have heard the "too much" that is not on the screen.
+        let ear2 = line.ear2.as_ref().and_then(|ear2| ear2.text.as_deref());
+        [Some(line.shown.text.as_str()), ear2.filter(|_| by_ear)]
+            .into_iter()
+            .flatten()
+            .any(|text| self.speaks_against(yes, text, line.lang.as_deref()))
+    }
+
+    fn speaks_against(&self, yes: &str, text: &str, lang: Option<&str>) -> bool {
+        let said = Said::new(text, lang);
         let then = said.hits(List::ThenNext);
         if !then.is_empty() {
             let mut known = Known::new(&said, &[List::Yes, List::Filler, List::Thanks]);

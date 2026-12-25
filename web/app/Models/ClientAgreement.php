@@ -8,6 +8,7 @@ use App\Models\Concerns\BelongsToClient;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasFixedValues;
 use App\Models\Concerns\OwnedByMaker;
+use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\AgreementOnPage;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -117,6 +118,8 @@ class ClientAgreement extends Model
                 throw new LogicException('A version of an agreement never changes, and neither does a yes to it; a change is a new version.');
             }
         });
+        static::created(static fn (self $agreement) => $agreement->sent_at === null ? null : AgreementLinks::newVersionSent($agreement->root_id, $agreement->workspace_id, $agreement->user_id));
+        static::updated(static fn (self $agreement) => $agreement->sent_at === null || ! $agreement->wasChanged('sent_at') ? null : AgreementLinks::newVersionSent($agreement->root_id, $agreement->workspace_id, $agreement->user_id));
     }
 
     /** Whoever reads only the status must not be told of a yes, a sending or an end that did not happen. */
