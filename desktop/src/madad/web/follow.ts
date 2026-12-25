@@ -1,7 +1,8 @@
 // Follows one call from a source: keeps its lines in a store, says how the line to the call stands, and gets what is
 // missing. It lives outside React, so a page that draws again never opens a second stream. It only listens.
+// The call window and the web page both follow with it. What a web page may not know is taken out before (withoutRules.ts).
 import { browserClock, createLineStore, type Clock, type LineStore } from "../store/lineStore";
-import type { Agreed, CallEvent, CheckCard, HiddenCard, Proof, Say } from "../store/events";
+import type { CallEvent } from "../store/events";
 import type { CallSource } from "./source";
 
 /** `refused`: this page may not see the call, or not any more. Then nothing of the call is kept. */
@@ -23,43 +24,6 @@ export const WAIT_MS = { first: 2_000, most: 30_000 } as const;
  *  messages at once: the page is told the time this often at most. */
 const DRIFT_MS = 1_000;
 const TELL_TIME_MS = 100;
-
-/** The person's own rules never stand on a web page. The way to this page takes them out (contract 6.1); if it ever does
- *  not, they end here, before anything keeps them. Of a card with a rule in it only the title may be known. */
-export function cutCard(card: CheckCard | HiddenCard): CheckCard | HiddenCard {
-  if (card.private !== true && card.check !== 6 && !hasRule(card.proof)) return card;
-  const { id, check, level, title_key } = card;
-  return { id, check, level, title_key, private: true };
-}
-
-const isRule = (proof: Proof | undefined) => proof?.kind === "rule";
-const hasRule = (proof: unknown) => Array.isArray(proof) && proof.some(isRule);
-/** A sentence that leans on a rule may say it in its own words: it does not come at all. */
-const cutSay = (say: Say | undefined) => (hasRule(say?.sources) ? undefined : say);
-const cutAgreed = (agreed: Agreed | undefined): Agreed | undefined => {
-  const without = <T extends { proof: Proof[] }>(part: T) => ({ ...part, proof: part.proof.filter((proof) => !isRule(proof)) });
-  const items = Array.isArray(agreed?.items) ? agreed.items : [];
-  if (!agreed || !items.some(({ deal, offer }) => hasRule(deal?.proof) || hasRule(offer?.proof))) return agreed;
-  return { ...agreed, items: items.map((item) => ({ ...item, ...(item.deal && { deal: without(item.deal) }), ...(item.offer && { offer: without(item.offer) }) })) };
-};
-
-/** What the store may get of a message. Without its sentence a `say.text` only takes the one before it away. */
-function cut(message: CallEvent): CallEvent {
-  switch (message.type) {
-    case "check.card":
-      return { ...message, data: { card: cutCard(message.data.card) } };
-    case "say.text":
-      return { ...message, data: cutSay(message.data) as Say };
-    case "agreed.changed":
-      return { ...message, data: cutAgreed(message.data) as Agreed };
-    case "call.snapshot": {
-      const { card, say, agreed } = message.data;
-      return { ...message, data: { ...message.data, card: card && cutCard(card), say: cutSay(say), agreed: cutAgreed(agreed) } };
-    }
-    default:
-      return message;
-  }
-}
 
 export interface Follower {
   /** Another one after the page lost its right: whoever draws takes it from here each time. */
@@ -119,7 +83,7 @@ export function follow(source: CallSource, clock: Clock = browserClock): Followe
         if (current !== mine) return;
         // While a long answer comes, only its parts count: new messages go on also when one of them was lost.
         if (message.type === "call.snapshot" || store.askFrom() !== undefined) heard = clock.now();
-        take(cut(message));
+        take(message);
       },
       found: mineOnly(() => now.status === "lost" && status("following")),
       lost: mineOnly(() => status("lost")),
