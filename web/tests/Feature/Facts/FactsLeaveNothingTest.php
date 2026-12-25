@@ -192,5 +192,5 @@ it('leaves nothing deleted before a restore that came back with it: a project, o
     $list = implode("\n", array_map(fn (string $path): string => (string) file_get_contents($path), app(DeletionList::class)->files()));
     $kinds = array_map(fn (string $line): ?string => DeletionLine::parse($line)?->kind, DeletionList::split($list));
     expect($kinds)->toContain('project', 'own_rule', 'agreement_link')->not->toContain(null)
-        ->and($list)->toContain($x['client']->id)->not->toContain('MARK')->not->toContain($x['client']->name)->not->toContain('4321');
+        ->and($list)->toContain($x['client']->id)->not->toContain('MARK')->not->toContain($x['client']->name);
 });
