@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # Checks that an APK is a release build fit for people's phones (mobile/RELEASE.md, "Before publishing").
-# Usage: check-release-apk.sh <apk> [--unsigned-ok]
+# Usage: check-release-apk.sh <apk> [--unsigned-ok] [--library <SHA256SUMS>]
 #   --unsigned-ok  for CI, which builds without the release key: the signature checks are skipped when unsigned.
+#   --library      the list services/madad-phone/build.sh wrote in this run: the APK must carry exactly those libraries.
 # Needs the Android SDK's build-tools (aapt2, apksigner) and unzip and strings. Exits 1 on the first failure.
 set -euo pipefail
 
 apk=${1:?usage: check-release-apk.sh <apk> [--unsigned-ok]}
+shift
 unsigned_ok=false
-[ "${2:-}" = "--unsigned-ok" ] && unsigned_ok=true
+library_sums=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --unsigned-ok) unsigned_ok=true ;;
+    --library) library_sums=${2:?--library needs the file with the checksums}; shift ;;
+    *) echo "FAIL  unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 tools=$(ls -d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -1)
@@ -36,6 +46,22 @@ grep -qx "DebugProbesKt.bin" <<<"$(unzip -Z1 "$apk")" && fail "carries kotlinx-c
 pass "no debug agent"
 grep -q "10\.0\.2\.2" <<<"$dex" && fail "names the emulator's host (10.0.2.2): a debug-only path is in the release code"
 pass "no emulator host"
+
+# The library with the rules of a call runs inside the app beside the recording: a release has it for both processors,
+# never the one made for tests, and never one that this source did not give.
+files=$(unzip -Z1 "$apk")
+for abi in arm64-v8a armeabi-v7a; do
+  grep -qx "lib/$abi/libmadad_phone.so" <<<"$files" || fail "no library with the call's rules for $abi (services/madad-phone/build.sh)"
+  if unzip -p "$apk" "lib/$abi/libmadad_phone.so" | grep -aq "KeeperLibrary_breakDown"; then
+    fail "the call's library for $abi is the one made for tests"
+  fi
+  [ -n "$library_sums" ] || continue
+  built=$(awk -v file="./$abi/libmadad_phone.so" '$2 == file { print $1 }' "$library_sums")
+  packed=$(unzip -p "$apk" "lib/$abi/libmadad_phone.so" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+  [ -n "$built" ] && [ "$built" = "$packed" ] || fail "the call's library for $abi is not the one this run built"
+done
+grep -q "^lib/x86" <<<"$(grep libmadad_phone <<<"$files")" && fail "carries the virtual phone's library"
+pass "has the call's library for both processors${library_sums:+, as built in this run}"
 
 if ! verify=$("$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1); then
   $unsigned_ok && echo "$verify" | grep -qi "no signature\|not signed\|DOES NOT VERIFY.*signature" && { pass "unsigned (signature checks left to the signer)"; exit 0; }

@@ -1,0 +1,36 @@
+[package]
+name = "madad-phone"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "The phone's way into the crates of a call: madad-record and madad-sound for Kotlin. Holds no rule of its own."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# For tests only: lets Kotlin break the rules or end the app on purpose. A release that carries it fails its check
+# (mobile/scripts/check-release-apk.sh).
+trial = []
+
+[dependencies]
+madad-record = { path = "../madad-record" }
+madad-sound = { path = "../madad-sound" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+jni = { version = "=0.21.1", default-features = false }
+
+[dev-dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# A fault in the rules must never end the app: the recording runs in the same process. So no panic = "abort".
+panic = "unwind"
+
+[lints.rust]
+unused_must_use = "deny"

@@ -18,6 +18,8 @@ val keystoreProperties = Properties().apply {
 
 fun signingValue(property: String, env: String): String? = keystoreProperties.getProperty(property) ?: System.getenv(env)
 
+val madadLibrary: File = rootProject.file("../services/madad-phone/out")
+
 android {
     namespace = "com.echoledger.mobile"
     compileSdk = 37
@@ -131,7 +133,17 @@ android {
         }
     }
 
+    // The library with the rules of a call (services/madad-phone, made by its build.sh, never in git). Without it the app
+    // builds, records and shows captions, and the call says that its checks are paused. The virtual phone's processor is
+    // in debug builds only: it can break the library on purpose, which no release may.
+    sourceSets {
+        getByName("main").jniLibs.srcDir(madadLibrary.resolve("release"))
+        getByName("debug").jniLibs.srcDir(madadLibrary.resolve("debug"))
+    }
+
     packaging {
+        // Packed as build.sh made it, so that check-release-apk.sh can compare it with what that run built.
+        jniLibs.keepDebugSymbols += "**/libmadad_phone.so"
         // DebugProbesKt.bin is kotlinx-coroutines' debugger agent: never wanted in an app.
         resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*", "DebugProbesKt.bin")
     }
@@ -251,6 +263,11 @@ tasks.withType<Test>().configureEach {
         rootProject.file("../desktop/src/i18n/ur.json"),
         rootProject.file("../web/lang/ur.json")
     ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The same library for this computer, and the crate's own answers (services/madad-phone/build.sh --here): the tests of
+    // madad/keeper ask it. On GitHub they fail without it, on a computer without Rust they are skipped.
+    systemProperty("madad.library", madadLibrary.resolve("here").absolutePath)
+    inputs.files(rootProject.fileTree(madadLibrary.resolve("here")), rootProject.file("../services/madad-phone/tests/call.jsonl"))
+        .withPropertyName("madadLibrary").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.
     if (name.startsWith("testPlay")) {
