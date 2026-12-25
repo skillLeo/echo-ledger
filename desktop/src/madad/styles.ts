@@ -1,0 +1,12 @@
+// The call window's styles: the design values (tokens.css, shared with the v2 screens, loaded once) and its own.
+import "../tokens.css";
+import "./captions.css";
+
+/** The faces come with the app, but the browser reads each one only when a first word needs it. Such a word is drawn in another
+ *  face first, and its line jumps when the right one is there. So they are read at once: every face in every weight. */
+const FACES: [face: string, letters: string, weights: number[]][] = [
+  ["Inter", "a", [400]],
+  ["IBM Plex Sans Arabic", "ا", [400, 500, 600]],
+  ["Noto Nastaliq Urdu", "ا", [400]],
+];
+for (const [face, letters, weights] of FACES) for (const weight of weights) void document.fonts?.load(`${weight} 1em "${face}"`, letters).catch(() => {});

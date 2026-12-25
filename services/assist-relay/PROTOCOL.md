@@ -1110,6 +1110,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. A missing list, a missing name and an unknown name are each a no |
+| `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
@@ -1131,9 +1132,11 @@ its ticket until that ends, whatever the keys do.
 
 A call in `stop` is over within 20 seconds: its sound goes, the app gets one message (`checks`, `stopped`) and the close
 code `4401`. `without` takes one right away, or the person's `file`: what the call knows from it, and results made from it,
-are not kept and not sent any more. Both count for every ticket up to the one the call had when the relay asked, and for
-every ticket signed before the answer came, whatever its number (30 seconds are added, because two clocks differ). A ticket
-signed after that says anew what the call may do. The answer gives no reason. No answer, or one in any other form, changes nothing, and
+are not kept and not sent any more. A stop and a right count for every ticket up to the one the call had when the relay
+asked, and for every ticket signed before the answer came, whatever its number (30 seconds are added, because two clocks
+differ). A ticket signed after that says anew what the call may do. `file` counts for the choice the call had when the relay
+asked (`file_v` of its ticket) and those before it: the next person our user picks is another choice, and may be picked right
+after. The answer gives no reason. No answer, or one in any other form, changes nothing, and
 the relay asks again; a name in `right` that it does not know is left alone.
 
 **The engines.** Which engines and judges may hear anything, and how much room they have, only the server says,
@@ -1162,8 +1165,12 @@ the call has used of its limits stays used. A connection may name 20 records; on
   gap. Sound is taken only while `call.state` says `live` (or `before`) with `checks: on`.
 - `call.state`: the first message after `ready`. `paused` and `after`: no new sound, and the last is kept `last_lines_secs`
   (8 s) for the line that is just ending. `checks: off` and `ended`: all sound goes at once; `ended` also ends the call.
+  `file_id` is the person our user picked. The checks use a file only while the newest ticket names the same one.
 - `line.*` and `fact.*`: the relay keeps the line as it is now, for 90 seconds. `line.gone` takes it back. Two of them
-  start something: `line.settled` and `fact.checking` with `by: "ears"` ("Listening again", below).
+  start something: `line.settled` and `fact.checking` with `by: "ears"` ("Listening again", below). The checks read every one
+  with a finished line in it ("The checks", below), so it holds the whole line of the contract.
+- `check.card` and `check.gone`: what our user sees of the cards. The checks count a card as seen from then on; one that is
+  gone is not said again to a new connection.
 - `job`: something to do for a line. The app says it with `do` and what stands in `data`
   (services/madad-record/README.md); it has no `seq`.
 - `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
@@ -1180,6 +1187,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too. The others are left alone | For `card.day` the same card with that day, when it can be. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1201,6 +1209,13 @@ ordinary word). When nobody may or can listen (no right, switched off, no engine
 comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six
 seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
 about who, which call or which file it is. relay.toml, `[again]`.
+
+**The checks.** They need the right `checks`. The relay fetches the pack of the open file from the server
+(docs/MADAD_PACK.md), again when `call.state.pack` changes, and compares every finished line with it. A small model points at
+what a number is for (docs/MADAD_CHECKS.md); it has 1.2 seconds and is asked only while the server names `first_look` in
+`asks`, there is room at its company, and the call has money. Without its answer the code decides alone, and stays quiet more
+often. When another file is opened, everything of the old one goes at once: its cards, its pack, and every question that is
+on its way. The checks pause with `call.state` `checks`; what is said meanwhile is remembered.
 
 ### What the server is told
 
@@ -1231,7 +1246,12 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound"}`: `rights` are the ones that count, `sound` whether sound is wanted at all.
+- `ready` `{"resumed", "rights", "sound", "sentences"?}`: `rights` are the ones that count, `sound` whether sound is wanted at
+  all. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
+- `sentences` `{"state": "off" | "on"}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
+  right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
+  `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
+  a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
@@ -1243,6 +1263,12 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
+  - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
+    (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
+    app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the
+    same card, changed. A new connection is told every open card once more, after the app has named its record.
+  - `of: "card_gone"`, without `line_id` and `text`: `{"id", "reason"}`, with a reason of the contract (section 6): `answered`,
+    `fact_changed`, `line_gone`, `file_changed`, or `expired` when the ticket allows no checks any more.
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
