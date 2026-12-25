@@ -5262,11 +5262,12 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-submission-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
-.el-submission-head .el-row-meta { margin: 0; }
+.el-submission-head .el-row-meta { margin: 0; overflow-wrap: anywhere; }
 /* A card's head with its ⋮ menu at the end, and a part row with its own, as the desktop's Submissions. */
 .el-submission-head.has-menu { flex-direction: row; align-items: flex-start; gap: var(--space-2); }
 .el-submission-head-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .el-submission-menu { flex: none; }
+.el-submission-pages { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .el-submission .el-row-item.has-menu { display: flex; align-items: center; gap: var(--space-1); }
 .el-submission .el-row-item.has-menu > .el-row { flex: 1; min-width: 0; }
 /* A part in Trash reads quieter than a live one. */
@@ -5281,12 +5282,15 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message :is(ul, ol) { padding-inline-start: 1.4em; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
+/* An English list in a message on an Urdu page: its dots right before the words, not at the card's other side. */
+html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }
 .el-message h2 { font-size: 20px; font-weight: 600; }
 .el-message h3 { font-size: 16px; font-weight: 600; }
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
 .el-message a { color: var(--accent); text-decoration: underline; }
-.el-message table { border-collapse: collapse; }
-.el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; }
+/* A table wider than its card scrolls inside it: its words stay whole, where breaking anywhere made columns of single letters. */
+.el-message table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; overflow-wrap: break-word; }
 .el-message [data-size="small"] { font-size: 12px; }
 .el-message [data-size="large"] { font-size: 16px; }
 .el-message [data-color="gray"] { color: var(--el-msg-gray); }

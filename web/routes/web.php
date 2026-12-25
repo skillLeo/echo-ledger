@@ -37,6 +37,7 @@ use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AccountLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
+use App\Http\Middleware\LimitRequestSends;
 use App\Http\Middleware\NoReferrerOnInvites;
 use App\Http\Middleware\VisitorLanguage;
 use App\Services\Passkeys;
@@ -194,10 +195,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
 // reads in the visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as sign-in does.
 Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware(['throttle:share', VisitorLanguage::class, AccountLanguage::class])->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
-Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
-// The same 10 an hour per network as a send (they count together); 100 a day per link (RequestSubmissions).
+Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', LimitRequestSends::class.':start'])->name('request.sends');
+// Counted apart from the starts (LimitRequestSends); 100 a day per link besides (RequestSubmissions).
 Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
-    ->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.submissions');
+    ->middleware(['throttle:request-upload', LimitRequestSends::class.':send'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {
     Route::post('/', [RequestLinkPageController::class, 'store'])->name('store');
     Route::post('/{upload}/chunks/{index}', [RequestLinkPageController::class, 'chunk'])->whereNumber('index')->name('chunk');

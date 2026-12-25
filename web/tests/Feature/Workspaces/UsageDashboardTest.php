@@ -9,6 +9,8 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
+use App\Services\Usage\CaptionTime;
+use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageReport;
 use App\Services\Usage\UsageSummary;
 use Filament\Facades\Filament;
@@ -78,6 +80,31 @@ it('adds up to the usage ledger exactly: totals, providers, streaming vs final, 
     expect($september['totals']['minutes'])->toEqualWithDelta(1.0, 1e-9)
         ->and($november['totals']['minutes'])->toEqualWithDelta(1.0, 1e-9);
 });
+
+it('counts a live stream the server had to count itself as streaming, not as a final transcript', function (string $useCase, string $model) {
+    $owner = Fx::user();
+    $phone = Fx::device($owner);
+    $call = Fx::session($owner, $phone);
+    usageReportRow($owner, ['device_id' => $phone->id, 'capture_session_id' => $call->id, 'use_case' => 'final_transcript', 'billed_ms' => 3_600_000, 'duration_ms' => 3_600_000, 'cost_usd' => 0.15]);
+    // Another recording, of which only the live side is known.
+    usageReportRow($owner, ['device_id' => $phone->id, 'capture_session_id' => Fx::session($owner, $phone)->id, 'use_case' => $useCase, 'model' => $model,
+        'report_id' => 'grant/'.Str::ulid(), 'billed_ms' => 1_800_000, 'duration_ms' => 900_000, 'channels' => 2, 'cost_usd' => 0.225]);
+
+    $report = app(UsageReport::class)->forMonth($owner->current_workspace_id, '2026-10');
+
+    expect($report['totals']['streaming_minutes'])->toEqualWithDelta(30.0, 1e-9)
+        ->and($report['totals']['final_minutes'])->toEqualWithDelta(60.0, 1e-9)
+        ->and($report['totals']['minutes'])->toEqualWithDelta(90.0, 1e-9)
+        ->and($report['all']['recordings'])->toBe(1)
+        ->and($report['all']['per_hour_usd'])->toEqualWithDelta(0.15, 1e-9);
+})->with([
+    'captions with fewer minutes than their lines' => ['live_captions', CaptionTime::MODEL],
+    'captions never reported' => ['live_captions', SttGrants::CHARGE_MODEL],
+    'dictation never reported' => ['dictation', SttGrants::CHARGE_MODEL],
+    'Game translate never reported' => ['game_translate', SttGrants::CHARGE_MODEL],
+    'Watch translate never reported' => ['watch_translate', SttGrants::CHARGE_MODEL],
+    'a practice never reported' => ['practice', SttGrants::CHARGE_MODEL],
+]);
 
 it('says per engine how many recordings it transcribed, what a recorded hour cost, and the Double-check part', function () {
     $owner = Fx::user();

@@ -230,7 +230,7 @@ final class UsageBreakdown
         $rows = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
             ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())
-            ->toBase()->select(['provider', 'source', 'billable', 'billed_ms', 'input_tokens', 'output_tokens', 'cost_usd', 'occurred_at'])->cursor();
+            ->toBase()->select(['provider', 'use_case', 'source', 'billable', 'billed_ms', 'input_tokens', 'output_tokens', 'cost_usd', 'occurred_at'])->cursor();
         foreach ($rows as $row) {
             $key = Carbon::parse($row->occurred_at, 'UTC')->setTimezone($zone)->format('Y-m-d');
             if (! isset($days[$key])) {
@@ -288,7 +288,7 @@ final class UsageBreakdown
             // (it has no single price an hour): what the ledger stored.
             $cost = (float) $row->cost_usd;
         } else {
-            $hour = $row->source === UsageLedgerEntry::SOURCE_DEVICE ? $table['live_hour'] : $table['final_hour'];
+            $hour = UsageLedgerEntry::isLive((string) $row->source, (string) $row->use_case) ? $table['live_hour'] : $table['final_hour'];
             $cost = $billed / 3_600_000 * $hour + $in / 1_000_000 * $table['input_mtok'] + $out / 1_000_000 * $table['output_mtok'] + (float) $row->stored_only_usd;
         }
 

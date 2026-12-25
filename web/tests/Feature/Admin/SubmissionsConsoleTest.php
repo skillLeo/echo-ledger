@@ -7,8 +7,10 @@ use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\Shell;
+use App\Livewire\Shell\Sidebar;
 use App\Livewire\Submissions;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
@@ -20,12 +22,14 @@ use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
@@ -69,6 +73,27 @@ it('shows what came through a project\'s request links on its Submissions tab', 
         ->toContain('Screenshot')->toContain('2.4 MB')->toContain('Being filed');
 });
 
+it('says a part is being filed only while it is, and shows no words of a message in Trash', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $upload = $submission->uploads()->sole();
+    $upload->update(['path' => 'request-held/a.elr']);
+    $card = fn (): string => $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    expect(substr_count($card(), 'Being filed'))->toBe(2);
+
+    // Moved back to the message, or its copy deleted from the project: it stays with the message.
+    $this->travel(1)->minutes();
+    $upload->touch();
+    expect(substr_count($card(), 'Being filed'))->toBe(1)->and($card())->toContain('No project');
+    // What the queue could not file by then (no room) stays too; a recording put back waits for the queue.
+    $this->travel(1)->hours();
+    expect($card())->not->toContain('Being filed');
+    $upload->update(['kind' => 'recording', 'part' => null]);
+    expect(substr_count($card(), 'Being filed'))->toBe(1);
+
+    $submission->update(['message_removed_at' => now()]);
+    expect($card())->toContain('The message is in Trash.')->toContain('In Trash')->not->toContain('<strong>invoices</strong>')->not->toContain('data-copy-message');
+});
+
 it('shows the Submissions tab on the new project page too, before Members and Settings', function () {
     consoleSubmission($this, $this->project);
     foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
@@ -92,7 +117,8 @@ it('shows a stored message larger than a page may send, cleaned as any', functio
     $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
     consoleSubmission($this, $this->project, str_repeat('<p>a</p>', $paragraphs).'<script>alert(1)</script>');
 
-    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    // Longer than a list carries: whole once it is opened.
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->call('openMessage', RequestSubmission::acrossPeople()->sole()->id)->html();
     expect(substr_count($html, '<p>a</p>'))->toBe($paragraphs)->and($paragraphs * 2)->toBeGreaterThan(RequestMessage::MAX_ELEMENTS)
         ->and($html)->not->toContain('<script>alert(1)');
 });
@@ -129,13 +155,62 @@ it('shows nothing of submissions while the flag is off', function () {
         ->and($this->panelComponent(ViewClient::class, ['record' => $this->project->id])->html())->not->toContain('client-tab-submissions');
 });
 
-it('shows 30 cards more with each Show more, and never takes how many from the page', function () {
+it('shows 30 cards more with Show more up to 60, turns the page past that, and never takes how many from the page', function () {
+    $first = consoleSubmission($this, null);
+    $row = $first->only(['request_link_id', 'workspace_id', 'user_id', 'message_html', 'message_text', 'message_chars']);
+    foreach (range(1, 61) as $n) {
+        RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    RequestSubmission::acrossPeople()->whereKey($first->id)->update(['created_at' => now()->subDay()]);
+    $cards = fn ($component): int => substr_count($component->html(), 'data-submission-menu');
     $component = $this->panelComponent(Submissions::class, ['clientId' => null]);
 
-    expect($component->call('showMore')->get('shown'))->toBe(Submissions::PAGE * 2)
+    expect($cards($component))->toBe(30)->and($component->html())->toContain('wire:click="showMore"')->not->toContain('wire:click="next"')->not->toContain('wire:click="previous"')
+        ->and($cards($component->call('showMore')))->toBe(60)->and($component->html())->toContain('wire:click="next"')->not->toContain('wire:click="showMore"')
+        // Asked for again (a second click): never past 60.
+        ->and($cards($component->call('showMore')))->toBe(60)
+        ->and($cards($component->call('next')))->toBe(2)->and($component->html())->toContain('Submission from Ahmed')->toContain('wire:click="previous"')->not->toContain('wire:click="next"')
         ->and(fn () => $component->set('shown', 1_000_000))->toThrow(CannotUpdateLockedPropertyException::class)
-        ->and($component->get('shown'))->toBe(Submissions::PAGE * 2);
+        ->and(fn () => $component->set('start', 1))->toThrow(CannotUpdateLockedPropertyException::class);
+
+    // The last cards of a page gone: the page before it, never an empty one.
+    RequestSubmission::acrossPeople()->orderBy('created_at')->orderBy('id')->limit(2)->get()->each->delete();
+    expect($cards($component->call('$refresh')))->toBe(60)->and($component->get('start'))->toBe(0)
+        ->and($cards($component->call('previous')))->toBe(60);
 });
+
+it('draws 60 of the longest messages in under a second and under 2 MB, each cut to its first words until it is opened', function (string $html, string $text) {
+    $worst = app(RequestMessage::class)->clean($html);
+    expect(app(RequestMessage::class)->storable($worst))->toBeTrue();
+    $row = [...consoleSubmission($this, $this->project)->only(['request_link_id', 'workspace_id', 'user_id', 'client_id']), 'message_html' => $worst, 'message_text' => $text, 'message_chars' => mb_strlen($text)];
+    foreach (range(1, 60) as $n) {
+        $last = RequestSubmission::acrossPeople()->create([...$row, 'sender_name' => 'Sender '.$n]);
+    }
+    $spent = static function (): float {
+        $use = getrusage() ?: [];
+
+        return ($use['ru_utime.tv_sec'] ?? 0) + ($use['ru_stime.tv_sec'] ?? 0) + (($use['ru_utime.tv_usec'] ?? 0) + ($use['ru_stime.tv_usec'] ?? 0)) / 1e6;
+    };
+    $component = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
+
+    // The time the server works on it, which other programs on the computer do not change.
+    $before = $spent();
+    $component->call('showMore');
+    $time = $spent() - $before;
+    expect(substr_count($component->html(), 'data-submission-menu'))->toBe(60)
+        ->and($time)->toBeLessThan(1.0)->and(strlen($component->html()))->toBeLessThan(2_000_000);
+
+    // One opened is whole and the only one; Copy message gives any of them whole.
+    $before = $spent();
+    $component->call('openMessage', $last->id);
+    expect($spent() - $before)->toBeLessThan(1.0)->and($component->html())->toContain($worst)
+        ->and($component->instance()->messageText($last->id))->toBe($text);
+})->with([
+    'links' => ['<p>'.str_repeat('<a href="https://example.com/aaaaaaaaaaaaaaaaaaaa">x</a>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags' => ['<p>'.str_repeat('<b>x</b>', 4998).'</p>', str_repeat('x', 4998)],
+    'tags, just within what a list carries' => ['<p>'.str_repeat('<b>x</b>', 2200).'</p>', str_repeat('x', 2200)],
+    'long words' => ['<p>'.str_repeat('a', 280_000).'</p>', str_repeat('a', 280_000)],
+]);
 
 it('says what comes here before anything has', function () {
     expect($this->panelComponent(Submissions::class, ['clientId' => null])->html())->toContain('No submissions yet')
@@ -274,6 +349,29 @@ it('changes only the person\'s own submissions in this list, and only in the who
         ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
         ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
     $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
+});
+
+it('says in each delete dialog that what a message brought stays in Submissions, and only where such a file is', function () {
+    $file = fn (string $name, ?string $submission): ClientFile => ClientFile::query()->create(['workspace_id' => $this->project->workspace_id, 'user_id' => $this->admin->id,
+        'client_id' => $this->project->id, 'name' => $name, 'mime' => 'text/plain', 'size_bytes' => 5, 'status' => 'ready', 'request_submission_id' => $submission]);
+    $stays = 'What came with request messages stays in Submissions.';
+    $said = function (string $action, array $arguments = []): string {
+        $page = Livewire::test(ViewClient::class, ['record' => $this->project->getRouteKey()])->mountAction(TestAction::make($action)->arguments($arguments));
+
+        return (string) $page->instance()->getMountedAction()?->getModalDescription();
+    };
+    $sidebar = fn (): string => (string) Livewire::test(Sidebar::class)->mountAction('deleteProject', ['id' => $this->project->id])->instance()->getMountedAction()?->getModalDescription();
+    $own = $file('Notes.txt', null);
+
+    expect($said('removeFile', ['file' => $own->id]))->toContain('the text read from it are deleted')
+        ->and($said('deleteProject'))->toContain('Its files, brief, notes')->not->toContain('Submissions')
+        ->and($sidebar())->toContain('Its files, brief, notes')->not->toContain('Submissions');
+
+    $sent = $file('scope.txt', consoleSubmission($this, $this->project)->id);
+    expect($said('removeFile', ['file' => $sent->id]))->toBe('It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.')
+        ->and($said('removeFile', ['file' => $own->id]))->toContain('the text read from it are deleted')
+        ->and($said('deleteProject'))->toEndWith($stays)
+        ->and($sidebar())->toEndWith($stays);
 });
 
 it('downloads a submission as one ZIP from the console, and lets the next one go once it is sent', function () {

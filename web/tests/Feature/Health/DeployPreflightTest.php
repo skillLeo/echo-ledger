@@ -15,11 +15,13 @@ use Composer\InstalledVersions;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\MariaDbConnection;
 use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Client\Request;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
@@ -157,6 +159,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Soniox key (the captions fallback): set.')
         ->expectsOutputToContain('OK       AssemblyAI new live sessions per minute: 5, as the AssemblyAI plan allows.')
         ->expectsOutputToContain('OK       Database migrations: none pending.')
+        ->expectsOutputToContain('OK       Database locks: ')
         ->expectsOutputToContain('OK       Anti-bot check (Turnstile): on.')
         ->expectsOutputToContain('OK       Session cookie (Secure): sent over HTTPS only.')
         ->expectsOutputToContain('OK       Debug mode (APP_DEBUG): off.')
@@ -174,7 +177,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(24);
+    expect(preflightChecks())->toHaveCount(25);
 });
 
 it('is red in production while the anti-bot check does not run, and says how to turn it on, never naming its keys', function () {
@@ -339,6 +342,37 @@ it('needs the AssemblyAI new live sessions a minute stored as the plan allows', 
     config(['echoledger.preflight.assemblyai_starts_per_minute' => 200]);
     expect(preflightChecks()['AssemblyAI new live sessions per minute']['ok'])->toBeTrue();
 });
+
+it('says what innodb_snapshot_isolation and the isolation really are for the app\'s own connection, and is red when one is not as we set it', function (string $version, ?string $value, array $level, string $line) {
+    $before = config('database.default');
+    DB::extend('preflight_maria', fn (array $config): MariaDbConnection => new class($version, array_filter(['innodb_snapshot_isolation' => $value, ...$level]), $config) extends MariaDbConnection
+    {
+        /**
+         * @param  array<string, string>  $variables
+         * @param  array<string, mixed>  $config
+         */
+        public function __construct(private readonly string $version, private readonly array $variables, array $config)
+        {
+            parent::__construct(fn () => throw new LogicException('No server is asked here.'), config: $config);
+        }
+
+        public function select($query, $bindings = [], $useReadPdo = true, array $fetchUsing = [])
+        {
+            return $query === 'select version()' ? [(object) ['version()' => $this->version]]
+                : array_map(fn (string $name): object => (object) ['Variable_name' => $name, 'Value' => $this->variables[$name]], array_keys($this->variables));
+        }
+    });
+    config(['database.connections.preflight_maria' => ['driver' => 'mariadb'], 'database.default' => 'preflight_maria']);
+    $check = preflightChecks()['Database locks'];
+    config(['database.default' => $before]);
+
+    expect($check['line'])->toBe($line)->and($check['ok'])->toBe(str_starts_with($line, 'OK'));
+})->with([
+    'off, as config/database.php sets it' => ['12.3.4-MariaDB', 'OFF', ['transaction_isolation' => 'READ-COMMITTED'], 'OK       Database locks: innodb_snapshot_isolation is OFF for this connection (12.3.4-MariaDB, READ-COMMITTED): a lock reads the newest row.'],
+    'on, as the server comes' => ['12.3.4-MariaDB', 'ON', ['transaction_isolation' => 'READ-COMMITTED'], 'MISSING  Database locks: innodb_snapshot_isolation is ON (12.3.4-MariaDB): two saves that meet can end in an error. config/database.php switches it off: run php artisan config:cache.'],
+    'a server without it' => ['10.4.28-MariaDB', null, ['tx_isolation' => 'READ-COMMITTED'], 'OK       Database locks: 10.4.28-MariaDB has no innodb_snapshot_isolation: a lock reads the newest row (READ-COMMITTED).'],
+    'older rows inside a transaction, as the server comes' => ['12.3.4-MariaDB', 'OFF', ['transaction_isolation' => 'REPEATABLE-READ'], 'MISSING  Database locks: the isolation is REPEATABLE-READ (12.3.4-MariaDB): inside a transaction the app may decide from older rows. config/database.php sets READ COMMITTED: run php artisan config:cache.'],
+]);
 
 it('names a pending migration', function () {
     mkdir($this->tmp.'/migrations');

@@ -86,6 +86,18 @@ describe('the numbers', function () {
             ->and($report['totals']['minutes'])->toBe(60.0);
     });
 
+    it('prices a live stream the server had to count itself as live, in the month and on each day', function () {
+        $user = Fx::user();
+        $breakdown = app(UsageBreakdown::class);
+        $breakdown->savePrices(['assemblyai' => ['final_hour' => 1.0, 'live_hour' => 2.0]]);
+        ledger($user, ['billed_ms' => 30 * 60000, 'source' => 'server', 'use_case' => 'live_captions', 'report_id' => 'captions/'.Str::ulid()]);
+
+        [$from, $to] = monthRange();
+
+        expect($breakdown->report($from, $to, $user->current_workspace_id)['totals']['cost_usd'])->toBe(1.0)
+            ->and(array_sum(array_column($breakdown->daily($from, $to, $user->current_workspace_id), 'cost_usd')))->toEqualWithDelta(1.0, 1e-9);
+    });
+
     it('makes one Anthropic of the ledger\'s claude and anthropic, with each use case apart', function () {
         $user = Fx::user();
         $breakdown = app(UsageBreakdown::class);

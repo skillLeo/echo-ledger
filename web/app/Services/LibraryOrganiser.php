@@ -27,6 +27,7 @@ use App\Support\Brand;
 use App\Support\Translation\IsolatingTranslator;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -324,6 +325,7 @@ final class LibraryOrganiser
         $spelt = (string) $carriers->firstOrFail()->label;
         $color = $color !== null ? strtolower($color) : null;
         DB::transaction(function () use ($workspaceId, $userId, $spelt, $color, $carriers): void {
+            app(LabelLists::class)->hold($workspaceId, $userId);
             // Since 2.0.0-m the colour is the list's (made here when the label has none yet).
             app(LabelLists::class)->setColour($workspaceId, $userId, $spelt, $color);
             // A plain list of ids: MySQL refuses an UPDATE that reads its own table in a subquery (error 1093).
@@ -356,10 +358,12 @@ final class LibraryOrganiser
     {
         $askTitle = false;
         DB::transaction(function () use ($session, $data, &$askTitle): void {
+            $this->hold($session, array_key_exists('labels', $data));
             $learn = false;
             if (array_key_exists('client_id', $data)) {
                 $before = $session->client_id;
-                $session->client_id = $this->ownedClient($session->workspace_id, $data['client_id'])?->id;
+                // Locked: two recordings of one new caller moved there at once make one contact of them (learn()).
+                $session->client_id = $this->ownedClient($session->workspace_id, $data['client_id'], locked: true)?->id;
                 $learn = $session->client_id !== null && $session->client_id !== $before;
             }
             // Since 2.0.0-k: "Call with …" sent back as it is shown (an app's pre-filled rename box) changes nothing: it
@@ -399,6 +403,23 @@ final class LibraryOrganiser
         }
 
         return $session->refresh();
+    }
+
+    /**
+     * [$session] as it is now, its row locked until the transaction ends (the person's lists first when labels change, as
+     * LabelLists locks them): the change is made to what another device, an upload or a transcript has saved since it was
+     * read. Deleted meanwhile, it is `404`.
+     */
+    private function hold(CaptureSession $session, bool $labels): void
+    {
+        if ($labels) {
+            app(LabelLists::class)->hold((int) $session->workspace_id, (int) $session->user_id);
+        }
+        $now = CaptureSession::acrossPeople()->withTrashed()->whereKey($session->id)->lockForUpdate()->first();
+        if ($now === null || ($now->trashed() && ! $session->trashed())) {
+            throw (new ModelNotFoundException)->setModel(CaptureSession::class, [$session->id]);
+        }
+        $session->setRawAttributes($now->getAttributes(), true);
     }
 
     /** @param list<mixed> $labels */
@@ -454,9 +475,21 @@ final class LibraryOrganiser
         if (in_array($action, ['label', 'unlabel'], true) && $label === null) {
             throw new ApiError(422, 'validation_failed', 'The label is required.', ['errors' => ['label' => ['The label is required.']]]);
         }
-        $client = $action === 'move' ? $this->ownedClient($workspaceId, $clientId) : null;
+        if ($action === 'move') {
+            $this->ownedClient($workspaceId, $clientId);
+        }
+        $people = $sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique();
 
-        DB::transaction(function () use ($sessions, $action, $client, $label, $adding): void {
+        return DB::transaction(function () use ($workspaceId, $sessions, $people, $action, $clientId, $label, $adding): int {
+            if ($action === 'label') {
+                foreach ($people as $person) {
+                    app(LabelLists::class)->hold(...array_map('intval', explode('|', $person)));
+                }
+            }
+            // Read again, locked, always in the same order: an upload that ended or a transcript stored since is seen, two
+            // devices wait for each other, and one deleted meanwhile is left alone.
+            $sessions = CaptureSession::acrossPeople()->whereKey($sessions->modelKeys())->orderBy('id')->lockForUpdate()->get();
+            $client = $action === 'move' ? $this->ownedClient($workspaceId, $clientId, locked: true) : null;
             foreach ($sessions as $session) {
                 match ($action) {
                     'move' => $session->client_id = $client?->id,
@@ -481,13 +514,13 @@ final class LibraryOrganiser
             // Since 2.0.0-m: a new label is a new list of each person whose recordings got it.
             if ($action === 'label') {
                 foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
-                    [$workspaceId, $userId] = array_map('intval', explode('|', $person));
-                    app(LabelLists::class)->ensure($workspaceId, $userId, [(string) $label], $adding[$person] ?? false);
+                    [$personWorkspace, $personId] = array_map('intval', explode('|', $person));
+                    app(LabelLists::class)->ensure($personWorkspace, $personId, [(string) $label], $adding[$person] ?? false);
                 }
             }
-        });
 
-        return $sessions->count();
+            return $sessions->count();
+        });
     }
 
     private function addLabel(CaptureSession $session, string $label): void
@@ -503,12 +536,12 @@ final class LibraryOrganiser
     }
 
     /** The workspace's client, or null for "no client"; another workspace's or a missing client is 404 client_not_found. */
-    private function ownedClient(int $workspaceId, mixed $clientId): ?Client
+    private function ownedClient(int $workspaceId, mixed $clientId, bool $locked = false): ?Client
     {
         if ($clientId === null || $clientId === '') {
             return null;
         }
-        $client = Client::query()->where('workspace_id', $workspaceId)->ofPerson()->find((string) $clientId);
+        $client = Client::query()->where('workspace_id', $workspaceId)->ofPerson()->when($locked, fn (Builder $q) => $q->lockForUpdate())->find((string) $clientId);
         if (! $client instanceof Client) {
             throw new ApiError(404, 'client_not_found', 'Project not found.');
         }

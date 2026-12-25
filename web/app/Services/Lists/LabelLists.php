@@ -10,6 +10,7 @@ use App\Models\LabelColor;
 use App\Models\LabelList;
 use App\Models\LabelListUndo;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\AuditLog;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
@@ -94,6 +95,21 @@ final class LabelLists
     public function rows(int $workspaceId, int $userId): Collection
     {
         return LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->orderBy('position')->orderBy('id')->get();
+    }
+
+    /**
+     * The person's lists as they are now, all locked until the transaction ends: the first thing a change of labels reads,
+     * before the recordings, so that two devices wait for each other here and never each for the other. The workspace and the
+     * person before them, shared: a new list points at both (docs/runbooks/DATABASE_LOCKS.md).
+     *
+     * @return Collection<int, LabelList>
+     */
+    public function hold(int $workspaceId, int $userId): Collection
+    {
+        Workspace::query()->whereKey($workspaceId)->sharedLock()->value('id');
+        User::query()->whereKey($userId)->sharedLock()->value('id');
+
+        return LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
     }
 
     /**
@@ -311,7 +327,8 @@ final class LabelLists
             // Read again under the lock, and worked on as it is now: when two devices delete it at once, the second
             // finds it gone (and keeps no empty Undo over the first one's); when another device renamed it meanwhile,
             // its new name comes off the recordings with it.
-            $list = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->whereKey($found->id)->lockForUpdate()->first();
+            // All of them are locked, for the row is put in order again at the end.
+            $list = $this->hold($workspaceId, $userId)->find($found->id);
             if (! $list instanceof LabelList) {
                 throw new ApiError(404, 'list_not_found', 'List not found.');
             }
@@ -495,14 +512,15 @@ final class LabelLists
     {
         $this->ensure($workspaceId, $userId, $this->carried($workspaceId, $userId, true));
         $wanted = array_map(fn (mixed $k): string => self::key(LibraryOrganiser::cleanLabel($k) ?? (is_string($k) ? $k : '')), $keys);
-        $rows = $this->rows($workspaceId, $userId)->keyBy('label_key');
-        $have = $rows->keys()->map(fn ($k): string => (string) $k)->sort()->values()->all();
         $given = $wanted;
         sort($given);
-        if ($given !== $have) {
-            throw new ApiError(422, 'validation_failed', 'Name each of your lists once.', ['errors' => ['keys' => ['Name each of your lists once.']]]);
-        }
-        DB::transaction(function () use ($wanted, $rows): void {
+        DB::transaction(function () use ($workspaceId, $userId, $wanted, $given): void {
+            // Compared and moved under the lock: a list made or deleted by another device meanwhile is one of them too.
+            $rows = $this->hold($workspaceId, $userId)->keyBy('label_key');
+            $have = $rows->keys()->map(fn ($k): string => (string) $k)->sort()->values()->all();
+            if ($given !== $have) {
+                throw new ApiError(422, 'validation_failed', 'Name each of your lists once.', ['errors' => ['keys' => ['Name each of your lists once.']]]);
+            }
             foreach ($wanted as $position => $key) {
                 $list = $rows[$key];
                 if ($list->position !== $position) {
@@ -708,10 +726,13 @@ final class LabelLists
                 $ids[(string) $id] = true;
             }
         }
-        // Still there, and still this person's in this workspace: nothing else is ever labelled.
+        // Still there, and still this person's in this workspace: nothing else is ever labelled. Locked before their labels
+        // are read: a transcript stored or a rename in the same moment waits, and never stops an Undo that has a minute.
         $mine = [];
-        foreach (array_chunk(array_keys($ids), 500) as $chunk) {
-            foreach (DB::table('capture_sessions')->whereIn('id', $chunk)->where('workspace_id', $workspaceId)->where('user_id', $userId)->pluck('id') as $id) {
+        ksort($ids);
+        foreach (array_chunk(array_map(strval(...), array_keys($ids)), 500) as $chunk) {
+            foreach (DB::table('capture_sessions')->whereIn('id', $chunk)->where('workspace_id', $workspaceId)->where('user_id', $userId)
+                ->orderBy('id')->lockForUpdate()->pluck('id') as $id) {
                 $mine[(string) $id] = true;
             }
         }

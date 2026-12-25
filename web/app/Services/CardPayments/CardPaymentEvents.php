@@ -319,7 +319,7 @@ final class CardPaymentEvents
 
             return self::STAFF_TOLD;
         }
-        if (UpgradeRequests::waitingFor($workspace->id) instanceof UpgradeRequest) {
+        if (UpgradeRequests::waitingFor($workspace->id, lock: true) instanceof UpgradeRequest) {
             $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." has {$plan->name} by card (license {$row->fs_license_id})"
                 .($until !== null ? ' until '.$until->toDateString() : '').', but a plan change waits to start in their workspace, so it was not applied by itself. Change it by hand.', $customer);
 

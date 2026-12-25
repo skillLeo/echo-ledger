@@ -10,12 +10,14 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\Device;
 use App\Models\SttGrant;
+use App\Models\User;
 use App\Services\Assist\AssistPlans;
 use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingGrant;
 use App\Support\Brand;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -502,6 +504,8 @@ final class SttGrants
 
                 return $countedMs;
             });
+        } catch (DeadlockException $e) {
+            throw $e; // The transaction around this one is undone: whoever began it runs it again.
         } catch (Throwable $e) {
             // The report is stored whatever happens here: the spend happened.
             Log::warning('Streaming grant not matched to its report', ['device' => $device->id, 'error' => $e::class]);
@@ -540,10 +544,12 @@ final class SttGrants
         $charge = $this->chargesUnreported();
         $charged = 0;
         SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '<', now()->subSeconds(self::CHARGE_AFTER_SECONDS))
-            ->orderBy('open_until')->limit(self::CHARGE_BATCH)->pluck('id')
-            ->each(function (string $id) use ($charge, &$charged): void {
+            ->orderBy('open_until')->limit(self::CHARGE_BATCH)->pluck('user_id', 'id')
+            ->each(function (int $userId, string $id) use ($charge, &$charged): void {
                 $row = null;
-                $grant = DB::transaction(function () use ($id, $charge, &$charged, &$row): ?SttGrant {
+                $grant = DB::transaction(function () use ($userId, $id, $charge, &$charged, &$row): ?SttGrant {
+                    // The person before the grant, as PracticeSpeech::report: a charge and a late report never wait on each other.
+                    User::query()->whereKey($userId)->lockForUpdate()->value('id');
                     $grant = SttGrant::query()->lockForUpdate()->find($id);
                     if (! $grant instanceof SttGrant || ! $grant->unsettled()) {
                         return null;
