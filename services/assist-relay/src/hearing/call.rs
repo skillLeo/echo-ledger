@@ -247,7 +247,7 @@ impl Call {
         let config = place.calls.config();
         let limits = &config.calls;
         let held = Meter::for_call(limits.call_bytes, &place.calls.held);
-        let names = Arc::new(Names::new(Vec::new(), Hold::none(&held)));
+        let names = Arc::new(Names::none(&held));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
         Call {
             sound: CallSound::new(&held, place.calls.cutter),
@@ -442,9 +442,15 @@ impl Call {
     }
 
     /// The call forgets all it knows from the person's file, and what was made from it: a result that is kept for the next
-    /// connection may be. A part that brings a file into the call drops it here.
+    /// connection may be. A part that brings a file into the call drops it here. The names of the call may come from it too,
+    /// and an engine that hears a line now has them: nobody waits for that one any more.
     fn forget_file(&mut self) {
         self.lines.forget_results();
+        self.names = Arc::new(Names::none(&self.held));
+        for (_, end) in &self.ends {
+            end.abort();
+        }
+        self.pausing.forget();
     }
 
     fn stop_hearing(&mut self) {
