@@ -5,6 +5,8 @@
 //! side spoke in between.
 
 mod deals;
+#[cfg(test)]
+mod left_out;
 
 use madad_record::input::{Away, FromChecks, Reason};
 use madad_record::record::{Agreed, CallState, Card, Fact, Line, State};
