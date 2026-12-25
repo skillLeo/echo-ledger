@@ -365,6 +365,18 @@ describe('check of a line', () => {
     const answer = next(checking, 'clear', { tries: 1, ears: 2, readings: [{ value: 15, text: '15%', ears: 2 }, { value: 50, text: '50%', ears: 1 }] });
     assert.deepEqual(step('fact.clear', checking, answer, { changed: false, by: 'listen_again' }), [], 'the good way');
   });
+
+  test('when our user taps Listen again and nobody hears more, the fact is not checked again, and only then', () => {
+    const [{ line: before }, { line: after }] = ['fact.not_checked', 'fact.not_checked-after-listen-again'].map((name) => sample(name).data);
+    const as = (state, fact) => ({ ...after, state, facts: [{ ...after.facts[0], state, ...fact }] });
+    const step = (type, from, line, by) => rulesOf((refuse) => checkStep({ type, data: { line, fact_id: 'them-31/f1', by }, before: from, highest: 1 }, refuse));
+    const [heard] = after.facts[0].readings;
+    assert.deepEqual(step('fact.checking', before, as('checking'), 'user'), []);
+    assert.deepEqual(step('fact.not_checked', as('checking'), after), []);
+    const other = { ...heard, value: 50_000, text: '50,000 درہم' };
+    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { readings: [heard, other] })), ['fact-state'], 'another value');
+    assert.deepEqual(step('fact.not_checked', as('checking'), as('not_checked', { ears: 2, readings: [{ ...heard, ears: 2 }] })), ['fact-state'], 'the same value');
+  });
 });
 
 describe('check of cards and the deal', () => {

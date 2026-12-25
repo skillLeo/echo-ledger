@@ -275,12 +275,17 @@
           "else": {"properties": {"question": false}}
         },
         {
-          "$comment": "Two ears that differ are a doubt: such a fact is checking, never held or not checked. Only a word may wait for its quiet check.",
+          "$comment": "No other ear answered, so there is one reading.",
+          "if": {"properties": {"state": {"const": "not_checked"}}},
+          "then": {"properties": {"readings": {"maxItems": 1}}}
+        },
+        {
+          "$comment": "Two ears that differ are a doubt: such a fact is checking, never held. Only a word may wait for its quiet check.",
           "if": {"properties": {"kind": {"const": "word"}}},
           "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}},
           "else": {
             "properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}},
-            "if": {"properties": {"state": {"enum": ["held", "not_checked"]}}},
+            "if": {"properties": {"state": {"const": "held"}}},
             "then": {"properties": {"readings": {"maxItems": 1}}}
           }
         }

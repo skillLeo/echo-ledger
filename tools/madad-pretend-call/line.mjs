@@ -224,7 +224,7 @@ const FROM = {
   'fact.clear': ['held', 'checking', 'ask'],
   'fact.ask': ['checking'],
   'fact.unsure': ['held', 'checking'],
-  'fact.not_checked': ['held'],
+  'fact.not_checked': ['held', 'checking'],
 };
 const BECOMES = { 'fact.checking': 'checking', 'fact.clear': 'clear', 'fact.ask': 'ask', 'fact.unsure': 'unsure', 'fact.not_checked': 'not_checked' };
 
@@ -350,6 +350,10 @@ function checkLater({ type, data, before, final, fact }, refuse) {
   if (fact && type !== 'fact.checking') {
     const old = before.facts.find((one) => one.id === fact.id);
     if (old && !FROM[type].includes(old.state)) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
+    // Nobody else heard it: not in time, or not when our user wanted it heard again.
+    if (type === 'fact.not_checked' && (fact.readings.length > 1 || fact.ears > 1)) {
+      refuse('fact-state', `${fact.id} is not_checked with ${fact.readings.length} readings and ears ${fact.ears}: another ear did answer`);
+    }
     if (type === 'fact.clear') {
       if (changed === same(fact, readingsOf(fact)[0])) refuse('changed', `${fact.id}: changed is ${changed}, and its value is ${changed ? 'the one' : 'not the one'} ear 1 wrote`);
       if (old?.state === 'ask' && !['answer', 'tap'].includes(by)) refuse('fact-state', `${fact.id} was an open question, and ${by} does not close it`);

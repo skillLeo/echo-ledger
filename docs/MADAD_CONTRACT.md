@@ -265,6 +265,7 @@ fact:  held ─► clear
   `in_translation` cover it. No reader builds this sentence.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
   "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
+- From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
 **Time limits**, on the steady clock of the recording app, never on `at_ms`:
@@ -514,7 +515,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
-| 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear` |
+| 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear`. `checking` may end as `not_checked` when the fact has only one reading: Listen again heard nothing new |
 | 1.2.0 | 2026-12-25 | A reading may say its own `kind`: two engines can hear a time and a price for the same words, and a tap must find the right one |
 | 1.1.0 | 2026-12-25 | Before any reader existed: every message carries the whole line; one part gives the numbers; `line.settled`, `line.gone`, `say.gone`, `not_checked`; kinds of the shared tables; a lost "not"; a wrong translation; values only as they were said; deal and offer apart; private cards; proof that opens; commands; snapshots in parts |
 | 1.0.0 | 2026-12-25 | First version |
