@@ -1234,16 +1234,17 @@ mod tests {
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
         let nowhere = std::path::Path::new("no such folder");
+        let one = |runs| goal::Of { call: Some("one"), runs };
         goal::goal_now().starts(nowhere, "one");
-        goal::goal_now().set(nowhere, "a lower price");
+        assert!(goal::goal_now().set(nowhere, one(Some("one")), "a lower price"));
         note(Event::Close);
-        assert!(stands() && goal::goal_now().text() == "a lower price");
+        assert!(stands() && goal::goal_now().text(one(Some("one"))) == "a lower price");
         note(Event::Open);
         // After the call it stands on the window's page, and goes with it.
         note(Event::Recording(Recording::Off));
-        assert_eq!(goal::goal_now().text(), "a lower price");
+        assert_eq!(goal::goal_now().text(one(None)), "a lower price");
         note(Event::Close);
-        assert!(goal::goal_now().text().is_empty() && !stands());
+        assert!(*goal::goal_now() == goal::Goal::default() && !stands());
         assert!(hear(&call(100)), "the next call starts");
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
