@@ -132,9 +132,11 @@ it('pairs the two cheapest engines and keeps the paid ones for ties', function (
     expect($check->checkerFor($groq))->toBe(SttProviderKey::Soniox)
         ->and($check->tieBreakerFor($groq, SttProviderKey::Soniox))->toBeNull();
 
-    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key-1234567890');
     app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
     expect($check->tieBreakerFor($groq, SttProviderKey::Soniox))->toBe(SttProviderKey::Gemini);
+    // Gemini 3.1 Pro costs about 0.47 an hour with its answer, Scribe 0.27: with both keys the tie goes to Scribe.
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key-1234567890');
+    expect($check->tieBreakerFor($groq, SttProviderKey::Soniox))->toBe(SttProviderKey::ElevenLabs);
 
     $arabic = voiceNoteTranscript($this, 'ar', 'elevenlabs');
     expect($check->checkerFor($arabic))->toBe(SttProviderKey::Soniox)

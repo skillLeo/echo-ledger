@@ -11,6 +11,7 @@ use App\Models\Transcript;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
@@ -505,7 +506,7 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
     private function chunks(string $path, ?Recording $recording, string $mime, int $channel, int $sides, array &$temps): array
     {
         if (! $this->prep->available()) {
-            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => ($recording->duration_ms ?? 0) / 1000, 'keep_from' => 0.0]];
+            return [['path' => $path, 'mime' => $mime, 'start' => 0.0, 'end' => PlanLimits::fileMs($recording) / 1000, 'keep_from' => 0.0]];
         }
         $wav = $temps[] = $this->uploads->tempPath('gemini-side');
         $this->prep->extractChannel($path, $sides === 2 && $recording === null ? $channel : null, $wav);

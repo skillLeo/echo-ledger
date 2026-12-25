@@ -365,7 +365,8 @@ final class UsageLedger
     }
 
     /**
-     * [$cost]: what the run cost when that is known; the hour's price is then the one it comes to.
+     * [$cost]: what the run cost when that is known, whatever length it was given; the hour's price is then the one it
+     * comes to.
      *
      * @return array{use_case: string, provider: string, duration_ms: int, channels: int, billed_ms: int,
      *     unit_price_usd: float, cost_usd: float, billable: bool}
@@ -376,7 +377,8 @@ final class UsageLedger
         $billed = $durationMs * $channels;
         $price = match (true) {
             ! $billable => 0.0,
-            $cost !== null && $billed > 0 => $cost / ($billed / self::MS_PER_HOUR),
+            // Under a second it would be no price an hour, and too long for its column.
+            $cost !== null && $billed >= 1000 => $cost / ($billed / self::MS_PER_HOUR),
             default => $this->settings->priceFor($provider, $useCase),
         };
 
@@ -387,7 +389,7 @@ final class UsageLedger
             'channels' => $channels,
             'billed_ms' => $billed,
             'unit_price_usd' => round($price, 4),
-            'cost_usd' => round($billed / self::MS_PER_HOUR * $price, 6),
+            'cost_usd' => round($billable && $cost !== null ? $cost : $billed / self::MS_PER_HOUR * $price, 6),
             'billable' => $billable,
         ];
     }

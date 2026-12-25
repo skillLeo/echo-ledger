@@ -7,6 +7,7 @@ use App\Enums\SttUseCase;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Mail\SpendAlertMail;
+use App\Models\Recording;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\SettingsRepository;
@@ -135,6 +136,24 @@ it('counts Carbon at its own price, not at half of it', function () {
 it('counts the hour when Google reported no tokens', function (?array $tokens) {
     expect((float) geminiHour($this, $tokens)->cost_usd)->toBe(0.1614);
 })->with(['no tokens' => [null], 'tokens of nothing' => [['prompt' => 0, 'output' => 0, 'thoughts' => 0]]]);
+
+it('counts what Google charged also when the device declared no length, or hardly any', function (int $ms) {
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['final_provider' => 'gemini', 'duration_ms' => $ms], ['channels' => 1, 'duration_ms' => $ms]);
+    /** @var Transcript $transcript */
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'gemini', 'status' => TranscriptStatus::Pending]);
+    $meta = ['model' => 'gemini-3.6-flash', 'billed_audio_ms' => $ms, 'tokens' => ['prompt' => 2_000_000, 'output' => 1_000_000, 'thoughts' => 0]];
+
+    $row = app(UsageLedger::class)->recordFinal($transcript, new NormalizedTranscript('x', [], 'ur', $meta))->refresh();
+
+    expect((float) $row->cost_usd)->toBe(5.25)->and((float) $row->unit_price_usd)->toBeLessThan(1_000_000.0);
+})->with([0, 1, 999, 1000]);
+
+it('counts a file that is sent whole as long as its size plays, at least', function () {
+    $length = fn (int $declared): int => PlanLimits::fileMs(new Recording(['mime' => 'audio/ogg', 'channels' => 1, 'duration_ms' => $declared, 'declared_size_bytes' => 1_250_000]));
+
+    // 1.25 MB at the highest bitrate of its type is ten seconds.
+    expect([$length(0), $length(60_000), $length(PHP_INT_MAX), PlanLimits::fileMs(null)])->toBe([10_000, 60_000, 86_400_000, 0]);
+});
 
 it('uses a price the super admin typed, for every model and on both sides of midnight', function () {
     app(SettingsRepository::class)->set('budget.prices', ['gemini' => ['final_transcript' => 0.4, 'voice_note' => 0.23]]);
