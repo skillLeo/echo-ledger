@@ -468,6 +468,7 @@ fn heard_the_same(call: &Value, job: &Value) -> Value {
         .map(|fact| {
             let mut fact = fact.clone();
             (fact["state"], fact["ears"]) = (json!("clear"), json!(2));
+            fact["readings"][0]["ears"] = json!(2);
             fact
         })
         .collect();
