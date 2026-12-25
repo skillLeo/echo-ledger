@@ -3,18 +3,21 @@
 //! on the screen), and compared between the two ears. The list never decides what was said; it only knows how a name is
 //! written.
 //!
-//! - `same`: the same sounds, and vowels that fit. The window may write it the way the list writes it.
+//! - `same`: the same name, perhaps in another spelling. The window may write it the way the list writes it.
 //! - `near`: a sound is different (Hamad / Hamdan) or a vowel (Khulood / Khalid), or the name fits two names of the list.
 //!   Never changed quietly.
 //!
-//! Vowels: one name is written with many vowels (Mohammed, Muhammad), and other vowels make another name (Hamid, Hamad).
-//! The vowels after each consonant are compared one by one:
-//! - i, y and ee are one vowel, and so are o, u, oo and ou. An e is a weak vowel: Ahmed is Ahmad, Khaled is Khalid.
-//! - The second vowel of a word of three consonants tells names apart (Hamad, Hamid, Humaid; Rashid, Rasheed, Rashad), so
-//!   there an e stands for i only, and a vowel is not left out. Only a helping a may come and go: Fahd, Fahad.
-//! - A vowel at the end counts: Karim is not Karima.
+//! Nobody's name is ever written over with the name of another person, whether that person is on the list or not:
+//! - The vowels after each consonant are compared one by one. i, y and ee are one vowel, and so are o, u, oo and ou. An e
+//!   is weak before the last consonant: Ahmed is Ahmad, Khaled is Khalid.
+//! - The second vowel of a word of three consonants tells names apart (Hamad, Hamid, Humaid), so there an e stands for i
+//!   only, and a vowel is not left out. Only a helping a may come and go: Fahd, Fahad.
+//! - A vowel at the end counts (Karim is not Karima), and so does the only vowel of a name (Ross, Russ).
 //! - Arabic letters write the long vowels only: خالد fits Khalid, خلود does not.
-//! - What a name sounds like an ordinary word may be too (Walid, valid): see [`ORDINARY`].
+//! - What no rule can tell stands in `data/names.json`: names that sound alike and are different people (Salem, Saleem),
+//!   and one name whose spellings are far apart (Usman, Othman). It is asked first, word by word. A name that may be two
+//!   (Salim) is near to both, unless the list writes it in Arabic letters too.
+//! - Ordinary words that sound like a name (valid, کریں) stand there as well.
 //!
 //! The sounds, the letters and the order of the hits are those of the Python reference:
 //! - Python never raises in `names.py` for text input: `p[0]` comes after `not n or`, `max(forms)` after `forms and`,
@@ -29,10 +32,13 @@
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
+use serde_json::Value as J;
 use unicode_normalization::char::decompose_canonical;
 
+use crate::data::strings;
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Doubt, Fact, language};
 use crate::text::{Token, arabic_letters, fold, is_decimal, is_space, is_word_letter, slice, tokens_of};
@@ -258,14 +264,14 @@ fn word_letters(word: &[char]) -> (bool, Vec<char>) {
     (false, folded[from..].to_vec())
 }
 
-/// The letters of the words already seen in one call: folding is the slow part of `sounds`, and the pieces of a line
-/// share their words. A word's letters depend on the word alone, so this changes nothing.
-type Memo = std::collections::HashMap<Vec<char>, (bool, Vec<char>)>;
-
-/// One step through a word: the sound it makes ("" for none) and the vowel letters it writes.
+/// One step through a word: a letter or a pair of letters, and the sound it makes ("" for none).
 struct Step<'w> {
     sound: &'static str,
-    vowels: &'w [char],
+    letters: &'w [char],
+    /// The letters are vowels.
+    vowels: bool,
+    /// The letter after them.
+    next: Option<char>,
     first: bool,
 }
 
@@ -290,7 +296,7 @@ fn read_word<'w>(latin: bool, w: &'w [char], mut each: impl FnMut(Step<'w>)) {
         } else if (matches!(one, 'h' | '\u{0647}') && last) || (latin && matches!(one, 'y' | 'w') && !first) {
             sound = ""; // the silent h at the end (Noura = نورة), and y, w as vowels
         }
-        let vowel = match one {
+        let vowels = match one {
             'u' if i > 0 && w[i - 1] == 'q' && matches!(w.get(i + 1), Some('e' | 'i')) => false, // Siddiqui
             'a' | 'e' | 'i' | 'o' | 'u' => latin,
             'y' | 'w' => latin && !first,
@@ -298,7 +304,7 @@ fn read_word<'w>(latin: bool, w: &'w [char], mut each: impl FnMut(Step<'w>)) {
             'ه' => last, // ة and ه at the end are an a
             _ => false,
         };
-        each(Step { sound, vowels: if vowel { &w[i..i + step] } else { &[] }, first });
+        each(Step { sound, letters: &w[i..i + step], vowels, next: w.get(i + step).copied(), first });
         first = false;
         i += step;
     }
@@ -313,8 +319,9 @@ fn word_sounds(latin: bool, w: &[char], out: &mut Vec<&'static str>) {
     });
 }
 
-/// The words of a name in small letters, without vowel marks and without al, el, bin, ibn and بن.
-fn each_word(name: &str, mut each: impl FnMut(&[char])) {
+/// The words of a name in small letters, without vowel marks and without al, el, bin, ibn and بن. `each` also learns
+/// whether al or el stands right before the word.
+fn each_word(name: &str, mut each: impl FnMut(&[char], bool)) {
     // re.sub(r"[\u064b-\u0652\u0640\u0670'’]", "", name.lower()).replace("-", " ")
     let mut chars: Vec<char> = Vec::with_capacity(name.len());
     lower_chars(name, |c| match c {
@@ -322,7 +329,7 @@ fn each_word(name: &str, mut each: impl FnMut(&[char])) {
         '-' => chars.push(' '),
         _ => chars.push(c),
     });
-    let mut i = 0;
+    let (mut i, mut article) = (0, false);
     while i < chars.len() {
         if !is_word_letter(chars[i]) {
             i += 1;
@@ -334,34 +341,28 @@ fn each_word(name: &str, mut each: impl FnMut(&[char])) {
             i += 1;
         }
         let word = &chars[from..i];
-        if !["al", "el", "bin", "ibn", "بن"].iter().any(|s| is_word(word, s)) {
-            each(word);
+        let small = ["al", "el", "bin", "ibn", "بن"].iter().position(|s| is_word(word, s));
+        if small.is_none() {
+            each(word, article);
         }
+        article = matches!(small, Some(0 | 1));
     }
 }
 
-/// `names.sounds` as table strings, with the letters of words already seen taken from `memo`.
-fn sounds_with(name: &str, mut memo: Option<&mut Memo>) -> Vec<&'static str> {
+/// The words of a name as `word_letters` gives them.
+fn words_of(name: &str) -> Vec<(bool, Vec<char>)> {
     let mut out = Vec::new();
-    each_word(name, |word| match memo.as_deref_mut() {
-        Some(memo) => match memo.get(word) {
-            Some((latin, w)) => word_sounds(*latin, w, &mut out),
-            None => {
-                let (latin, w) = word_letters(word);
-                word_sounds(latin, &w, &mut out);
-                memo.insert(word.to_vec(), (latin, w));
-            }
-        },
-        None => {
-            let (latin, w) = word_letters(word);
-            word_sounds(latin, &w, &mut out);
-        }
-    });
+    each_word(name, |word, _| out.push(word_letters(word)));
     out
 }
 
+/// `names.sounds` as table strings.
 fn sound_list(name: &str) -> Vec<&'static str> {
-    sounds_with(name, None)
+    let mut out = Vec::new();
+    for (latin, w) in words_of(name) {
+        word_sounds(latin, &w, &mut out);
+    }
+    out
 }
 
 /// `names.sounds`: the sounds of a name without its vowels. Khalid, Khaled and خالد all give x-l-d, and so does Khulood:
@@ -386,29 +387,18 @@ fn masks(sounds: &[&'static str]) -> Vec<u64> {
     sounds.iter().map(|s| letters(s)).collect()
 }
 
-/// `names.distance`: how many sounds are different. A sound replaces another for free when they share a letter.
-fn distance(a: &[u64], b: &[u64]) -> usize {
-    let mut small = [0usize; 48];
-    let mut big;
-    let row: &mut [usize] = if b.len() < small.len() {
-        &mut small[..=b.len()]
-    } else {
-        big = vec![0usize; b.len() + 1];
-        &mut big
-    };
-    for (j, r) in row.iter_mut().enumerate() {
-        *r = j;
+/// How many sounds are different: 0, 1, or 2 for all that is more (`names.distance` counts on; no name may differ in two).
+/// A sound replaces another for free when they share a letter.
+fn differences(a: &[u64], b: &[u64]) -> usize {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let fit = |a: &[u64], b: &[u64]| a.iter().zip(b).all(|(x, y)| x & y != 0);
+    let same = short.iter().zip(long).take_while(|(x, y)| *x & *y != 0).count(); // from the start
+    match long.len() - short.len() {
+        0 if same == short.len() => 0,
+        0 if fit(&short[same + 1..], &long[same + 1..]) => 1, // another sound
+        1 if fit(&short[same..], &long[same + 1..]) => 1,     // one more
+        _ => 2,
     }
-    for (i, &x) in a.iter().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, &y) in b.iter().enumerate() {
-            let v = (row[j + 1] + 1).min(row[j] + 1).min(prev + usize::from(x & y == 0));
-            prev = row[j + 1];
-            row[j + 1] = v;
-        }
-    }
-    row[b.len()]
 }
 
 // ---------------------------------------------------------------- vowels
@@ -416,60 +406,57 @@ fn distance(a: &[u64], b: &[u64]) -> usize {
 /// More vowels than any name writes after one consonant; the rest of a longer row is left out.
 const MOST: usize = 6;
 
-/// The vowels a name writes after one consonant, and where that is. The vowel that starts a word stands in a slot of its
-/// own, with the sound "a". A consonant that comes back after a vowel (Leila, Khalil) has its own slot, although `sounds`
-/// counts it once.
+/// One consonant of a name with the vowels written after it, and where that is. The vowel that starts a word stands in a
+/// slot of its own, with the sound "a". A consonant that comes back after a vowel (Leila, Khalil) has its own slot,
+/// although `sounds` counts it once.
 #[derive(Clone, Copy, Debug)]
 struct Slot {
     sound: &'static str,
-    /// a, e, i (i, y), I (ee: a long i), j (an i that is always short), o, u, U (oo, ou, ow), A (a long a), * (any).
-    /// From Arabic letters: a (ا), i (ي), u (و).
+    /// The consonant as it is spoken, one letter for each: see [`spoken`].
+    spoken: char,
+    /// a, e, i (i, y), I (ee: a long i), o, u, U (oo, ou, ow), * (any). From Arabic letters: a (ا), i (ي), u (و).
     vowels: [u8; MOST],
     len: usize,
-    place: u8,
-    /// The consonant is written twice: Hammad.
+    place: u16,
+    /// The consonant is written twice: Ammar.
     double: bool,
+    /// The word it stands in, counted as `name_keys` counts them.
+    word: usize,
 }
 
 /// Where a slot stands (`Slot::place`).
 mod place {
     /// The same consonant again after a vowel: the second l of Leila.
-    pub const AGAIN: u8 = 1;
+    pub const AGAIN: u16 = 1;
     /// The vowel that starts the word.
-    pub const FIRST: u8 = 2;
+    pub const FIRST: u16 = 1 << 1;
     /// After the last consonant.
-    pub const END: u8 = 4;
+    pub const END: u16 = 1 << 2;
     /// Before the last consonant, when no vowel follows it.
-    pub const LAST: u8 = 8;
+    pub const LAST: u16 = 1 << 3;
     /// In a word of one or two consonants.
-    pub const SHORT: u8 = 16;
+    pub const SHORT: u16 = 1 << 4;
     /// The second vowel of a word of three consonants, after a or e. It tells Hamad, Hamid and Humaid apart.
-    pub const MIDDLE: u8 = 32;
+    pub const MIDDLE: u16 = 1 << 5;
     /// A helping a may stand here: Fahd, Fahad; Zahra, Zahara. Never after a double consonant: Nassar is not Nasr.
-    pub const HELP: u8 = 64;
+    pub const HELP: u16 = 1 << 6;
     /// After a consonant with u or o: Yousef, Yusuf.
-    pub const AFTER_U: u8 = 128;
+    pub const AFTER_U: u16 = 1 << 7;
+    /// Before an h: Rahman, Rehman.
+    pub const BEFORE_H: u16 = 1 << 8;
+    /// The only vowel of the word. An e at the end is silent and does not count: Rose.
+    pub const ONLY: u16 = 1 << 9;
+    /// The word lost an al or an el that was written with it. It may be a part of the name: Alfred is not Fred.
+    pub const LOST_AL: u16 = 1 << 10;
+    pub const LOST_EL: u16 = 1 << 11;
+    /// Al or el stands before the word: Al Futtaim is Alfuttaim.
+    pub const ARTICLE: u16 = 1 << 12;
 }
-use place::{AFTER_U, AGAIN, END, FIRST, HELP, LAST, MIDDLE, SHORT};
-
-/// Names whose second vowel is a long i, however it is written: Amir (Ameer), Salim, Samir. Amer, Salem and Samer are
-/// other people.
-const LONG_I: [&str; 3] = ["amr", "slm", "smr"];
-/// Names whose i is short: Adil, Hafiz, Hamid, Majid, Nasir, Qadir, Rashid, Shahid, Zahir. With ee they are other people:
-/// Adeel, Hafeez, Hameed.
-const SHORT_I: [&str; 9] = ["adl", "hfz", "hmd", "mjd", "nsr", "qdr", "rSd", "Shd", "zhr"];
+use place::{AFTER_U, AGAIN, ARTICLE, BEFORE_H, END, FIRST, HELP, LAST, LOST_AL, LOST_EL, MIDDLE, ONLY, SHORT};
 
 impl Slot {
-    fn new(sound: &'static str, place: u8) -> Self {
-        Slot { sound, vowels: [0; MOST], len: 0, place, double: false }
-    }
-
     fn vowels(&self) -> &[u8] {
         &self.vowels[..self.len]
-    }
-
-    fn set(&mut self, vowel: u8) {
-        (self.vowels[0], self.len) = (vowel, 1);
     }
 
     fn push(&mut self, vowel: u8) {
@@ -517,10 +504,35 @@ fn plain(c: char) -> char {
     base.filter(|b| matches!(b, 'a' | 'e' | 'i' | 'o' | 'u')).unwrap_or(c)
 }
 
-/// The vowels of a name, one slot for each consonant that is written.
+/// The consonant of a step as it is spoken: k for c, k, q and ck, but s for the c of Cyril; x for kh, S for sh, C for ch,
+/// T for th, D for dh, G for gh, f for ph; J for a g before e, i or y. An Arabic letter is itself.
+fn spoken(step: &Step) -> char {
+    let soft = matches!(step.next, Some('e' | 'i' | 'y'));
+    match *step.letters {
+        ['c', 'k'] | ['q'] => 'k',
+        ['k', 'h'] => 'x',
+        ['p', 'h'] => 'f',
+        [one, 'h'] => one.to_ascii_uppercase(),
+        ['c'] if soft => 's',
+        ['c'] => 'k',
+        ['g'] if soft => 'J',
+        ['x'] if step.first => 's',
+        ['x'] => 'X',
+        [one] => one,
+        _ => ' ',
+    }
+}
+
+/// Two consonants that people write for one: th and t, dh and d, gh and g, a soft g and j, v and w.
+fn one_consonant(a: char, b: char) -> bool {
+    let pair = (a.min(b), a.max(b));
+    a == b || matches!(pair, ('T', 't') | ('D', 'd') | ('G', 'g') | ('J', 'g') | ('J', 'j') | ('G', 'J') | ('v', 'w'))
+}
+
+/// The consonants of a name with their vowels, one slot for each that is written.
 fn slots(name: &str) -> Vec<Slot> {
-    let mut out: Vec<Slot> = Vec::new();
-    each_word(name, |word| {
+    let (mut out, mut words): (Vec<Slot>, usize) = (Vec::new(), 0);
+    each_word(name, |word, article| {
         let mut word: Vec<char> = word.iter().map(|&c| plain(c)).collect();
         if word.len() > 1 && word.last() == Some(&'ى') {
             word.pop(); // a long a at the end (ليلى), before `fold` makes it a ي
@@ -534,60 +546,67 @@ fn slots(name: &str) -> Vec<Slot> {
                 let again = !step.first && out.last().is_some_and(|s| s.sound == step.sound);
                 match out[from..].last_mut() {
                     Some(slot) if again && before.is_none() => slot.double = true,
-                    _ => out.push(Slot::new(step.sound, if again { AGAIN } else { 0 })),
+                    _ => out.push(Slot {
+                        sound: step.sound,
+                        spoken: if step.sound == "a" { 'a' } else { spoken(&step) },
+                        vowels: [0; MOST],
+                        len: 0,
+                        place: if again { AGAIN } else { 0 },
+                        double: false,
+                        word: words,
+                    }),
                 }
             }
-            if !step.sound.is_empty() || step.vowels.is_empty() {
+            if !step.sound.is_empty() || !step.vowels {
                 before = None;
             }
-            if let Some(slot) = out[from..].last_mut() {
-                for &c in step.vowels {
+            if let Some(slot) = out[from..].last_mut()
+                && step.vowels
+            {
+                for &c in step.letters {
                     slot.add(c, before);
                     before = Some(c);
                 }
             }
         });
-        finish_word(&mut out[from..], latin);
+        if let Some(first) = out[from..].first_mut() {
+            // a family name with an i at the end has a real article: Almansouri is Mansouri
+            if latin && w.len() < word.len() && !(w.len() >= 5 && w.ends_with(&['i'])) {
+                first.place |= if word[0] == 'a' { LOST_AL } else { LOST_EL };
+            }
+            if article {
+                first.place |= ARTICLE;
+            }
+        }
+        finish_word(&mut out[from..]);
+        words += usize::from(!is_servant(&word_key(&word)));
     });
     out
 }
 
-/// What only the whole word can tell: the vowels of a few names, and where every slot stands.
-fn finish_word(word: &mut [Slot], latin: bool) {
-    let reads = |slots: &[Slot], sounds: &str| {
-        slots.len() >= sounds.len() && slots.iter().zip(sounds.chars()).all(|(s, c)| s.sound.contains(c))
-    };
+/// What only the whole word can tell: where every slot stands.
+fn finish_word(word: &mut [Slot]) {
     let mut from = 0;
-    if reads(word, "abdl") {
-        word[2].set(b'*'); // Abdullah, Abdallah, Abdelaziz
+    if word.len() >= 4 && word.iter().zip("abdl".chars()).all(|(s, c)| s.sound.contains(c)) {
+        (word[2].vowels[0], word[2].len) = (b'*', 1); // Abdullah, Abdallah, Abdelaziz
         if word.len() > 4 {
             from = 4; // Abdulqadir: Qadir is a name of its own
         }
     }
     let n = word.len() - from;
     let after_a = n > 0 && matches!(word[from].vowels(), b"a" | b"e");
-    if let [one, two, three] = &word[from..] {
-        let name = &word[from..];
-        let vowel = match (one.vowels(), two.vowels()) {
-            (b"a", _) if three.vowels() == b"a" && reads(name, "ftm") => Some(b'*'), // Fatima, Fatma
-            (_, b"i") if latin && after_a && LONG_I.iter().any(|s| reads(name, s)) => Some(b'I'),
-            (_, b"i") if latin && after_a && SHORT_I.iter().any(|s| reads(name, s)) => Some(b'j'),
-            (b"" | b"a", b"a") if (two.double || !latin) && reads(name, "hmd") => Some(b'A'), // Hammad, حماد
-            _ => None,
-        };
-        if let Some(vowel) = vowel {
-            word[from + 1].set(vowel);
-        }
-    }
     let last = word.len().saturating_sub(1);
     let closed = word.last().is_some_and(|s| s.len == 0);
+    let has_vowel = |k: usize, s: &Slot| s.len > 0 && (k == 0 || k < last || s.vowels() != b"e");
+    let only = word.iter().enumerate().filter(|(k, s)| has_vowel(*k, s)).count() == 1;
     for k in 0..word.len() {
         let before: &[u8] = if k > 0 { word[k - 1].vowels() } else { b"" };
         let (after_ae, after_u) = (matches!(before, b"a" | b"e"), matches!(before, b"u" | b"o" | b"U"));
         let slot = &word[k];
         let last_vowel = k >= from && k + 1 == last && closed;
         let middle = n == 3 && k == from + 1 && after_a;
-        let help = (middle && last_vowel && word[from].sound != "a" && !slot.double) || (slot.sound == "h" && after_ae && k < last);
+        let help =
+            (middle && last_vowel && word[from].sound != "a" && !slot.double) || (slot.sound == "h" && after_ae && k < last);
         let mut place = slot.place;
         for (here, flag) in [
             (k == 0 && slot.sound == "a", FIRST),
@@ -597,6 +616,8 @@ fn finish_word(word: &mut [Slot], latin: bool) {
             (middle, MIDDLE),
             (help, HELP),
             (after_u, AFTER_U),
+            (word.get(k + 1).is_some_and(|s| s.sound == "h"), BEFORE_H),
+            (only && has_vowel(k, slot), ONLY),
         ] {
             if here {
                 place |= flag;
@@ -609,7 +630,7 @@ fn finish_word(word: &mut [Slot], latin: bool) {
 /// One letter for the vowels that sound alike: i for i, ee; u for o, u, oo.
 fn kind(vowel: u8) -> u8 {
     match vowel {
-        b'I' | b'j' => b'i',
+        b'I' => b'i',
         b'o' | b'U' => b'u',
         v => v,
     }
@@ -620,17 +641,20 @@ fn kind(vowel: u8) -> u8 {
 enum Weak {
     /// What it stands for in one name with two spellings.
     Strict,
-    /// Also ee, as the second vowel: Salem, Saleem.
-    Long,
     /// Any vowel: Hamed is perhaps Hamid and perhaps Hamad.
     Any,
 }
 
-/// Do the vowels after one consonant fit, in two names in Latin letters? `seam`: after this consonant another word of a
+/// Are two slots of names in Latin letters the same, consonant and vowels? `seam`: after this consonant another word of a
 /// company, place or product follows.
 fn fits(x: &Slot, y: &Slot, weak: Weak, seam: bool) -> bool {
-    if (x.place ^ y.place) & AGAIN != 0 {
+    let at = |place: u16| (x.place | y.place) & place != 0;
+    let both_at = |place: u16| x.place & y.place & place != 0;
+    if (x.place ^ y.place) & AGAIN != 0 || !one_consonant(x.spoken, y.spoken) {
         return false;
+    }
+    if at(LOST_AL | LOST_EL) && !at(ARTICLE) && !both_at(LOST_AL | LOST_EL) {
+        return false; // Alfred is not Fred, and Almira is not Elmira
     }
     let (mut v, mut w) = (x.vowels(), y.vowels());
     if v == w || v == b"*" || w == b"*" {
@@ -639,8 +663,6 @@ fn fits(x: &Slot, y: &Slot, weak: Weak, seam: bool) -> bool {
     if v.len() > w.len() || (v.len() == w.len() && w == b"e") {
         (v, w) = (w, v); // v is the shorter one, or the e
     }
-    let at = |place: u8| (x.place | y.place) & place != 0;
-    let both_at = |place: u8| x.place & y.place & place != 0;
     let kinds = |v: &[u8]| {
         let mut out = [0; MOST];
         out.iter_mut().zip(v).for_each(|(k, &c)| *k = kind(c));
@@ -648,52 +670,50 @@ fn fits(x: &Slot, y: &Slot, weak: Weak, seam: bool) -> bool {
     };
     let (a, b) = (kinds(v), kinds(w));
     let (a, b) = (&a[..v.len()], &b[..w.len()]);
-    let short_i = matches!(a, b"i" | b"e");
     let ai = |v: &[u8]| matches!(v, b"ai" | b"ei" | b"ae");
     match (v, w) {
-        // a vowel in one of the names only
-        (b"", _) => (w == b"a" && both_at(HELP)) || (seam && at(END) && matches!(w, b"a" | b"e")), // Nora Trading
-        (b"j", b"I") | (b"I", b"j") => false,                                                   // Rashid, Rasheed
-        (b"o", b"u" | b"U") | (b"u" | b"U", b"o") if both_at(SHORT) && both_at(LAST) => false,  // Ross, Russ
+        // a vowel in one of the names only: Fahd, Fahad; Noor Trading, Nora Trading
+        (b"", _) => (w == b"a" && both_at(HELP)) || (seam && at(END) && matches!(w, b"a" | b"e")),
+        (_, &[_]) if a == b => !both_at(ONLY), // Ross, Russ; Quinn, Queen
         (b"e", &[vowel]) => match kind(vowel) {
             _ if at(END) => false, // Marie, Maria
             _ if weak == Weak::Any => true,
-            k if at(FIRST) => k == b'i', // Ehsan, Ihsan, and not Ahsan
-            k if at(MIDDLE) => k == b'i' && (vowel != b'I' || weak == Weak::Long),
-            k if at(SHORT) => k == b'i' && !at(LAST),
-            b'u' => both_at(AFTER_U),
-            _ => true,
+            b'a' if both_at(BEFORE_H) && !at(FIRST) => true, // Rehman, Rahman; not Ehsan, Ahsan
+            _ if !at(LAST) || at(SHORT) || vowel == b'I' => false, // Kelvin, Calvin; Ben, Bin; Colleen, Cullen
+            b'u' => both_at(AFTER_U),                        // Yousef, Yusuf
+            k => k == b'i' || !at(MIDDLE),                   // Hamed is not Hamad
         },
-        (_, &[_]) => a == b,
+        (_, &[_]) => false,
         _ if a.len() == b.len() => {
-            let e = |p: u8, q: u8| p == b'e' && matches!(q, b'a' | b'i');
-            if at(FIRST) {
-                a == b || (ai(a) && ai(b) && a[0] == b[0]) // Aiman is not Eiman
-            } else if at(END | SHORT) {
-                a == b || (ai(a) && ai(b)) // Leila, Layla
-            } else {
-                a.iter().zip(b).all(|(&p, &q)| p == q || e(p, q) || e(q, p))
+            let e = |p: u8, q: u8| p == b'e' && q != b'u';
+            let mut other = a.iter().zip(b).filter(|(p, q)| p != q);
+            match (other.next(), other.next()) {
+                (None, _) => true,
+                _ if ai(a) && ai(b) => !at(FIRST) || a[0] == b[0], // Leila, Layla; Aiman is not Eiman
+                (Some((&p, &q)), None) => at(LAST) && !at(SHORT) && (e(p, q) || e(q, p)), // Daniel, Danial
+                _ => false,
             }
         }
         _ => match b {
-            b"au" => a == b"u" && v != b"u" && !(at(SHORT) && at(LAST)), // Tawfiq, Tofiq; not Saud, Sood
-            b"ei" if short_i => at(FIRST) || if at(END) { a == b"i" } else { !at(LAST | SHORT) }, // Eisa, Isa
-            b"ai" if short_i => !at(FIRST | END | LAST | SHORT), // Sulaiman, Suliman; not Umair, Umar
+            b"au" => matches!(v, b"o" | b"U") && !(at(SHORT) && at(LAST)), // Tawfiq, Tofiq; not Saud, Sood
+            b"ei" => a == b"i" && at(FIRST | END),                         // Eisa, Isa; Tracey, Tracy
+            b"ai" => a == b"e" && both_at(BEFORE_H),                       // Raihan, Rehan
             b"aie" => matches!(a, b"ai" | b"ae") && (at(FIRST) || !at(LAST | END)), // Ayesha, Aisha; not Zayed, Zaid
-            b"eia" => a == b"ia", // Zeyad, Ziad
+            b"eia" => a == b"ia" && !at(END),                              // Zeyad, Ziyad
             _ => false,
         },
     }
 }
 
-/// Two names in Latin letters whose sounds are the same: do all their vowels fit?
-fn vowels_fit(x: &[Slot], y: &[Slot], weak: Weak, person: bool) -> bool {
-    x.len() == y.len() && x.iter().zip(y).enumerate().all(|(k, (p, q))| fits(p, q, weak, !person && k + 1 < x.len()))
+/// Two names in Latin letters whose sounds are the same: are they one name? `one`: the words that the table has as one.
+fn vowels_fit(x: &[Slot], y: &[Slot], weak: Weak, person: bool, one: Words) -> bool {
+    let fit = |k: usize, p: &Slot, q: &Slot| one.both(p, q) || fits(p, q, weak, !person && k + 1 < x.len());
+    x.len() == y.len() && x.iter().zip(y).enumerate().all(|(k, (p, q))| fit(k, p, q))
 }
 
 /// The same for a name in Latin letters and one in Arabic letters, which write the long vowels only. With one or two
 /// consonants a long vowel must prove it: ليلى is Leila, and هنا (here) is not Hana.
-fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot]) -> bool {
+fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot], one: Words) -> bool {
     let n = latin.len();
     if n != arabic.len() {
         return false;
@@ -701,9 +721,13 @@ fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot]) -> bool {
     let mut proof = n >= 3;
     for (k, (x, y)) in latin.iter().zip(arabic).enumerate() {
         let (v, w) = (x.vowels(), y.vowels());
-        let at = |place: u8| x.place & place != 0;
-        if (x.place ^ y.place) & AGAIN != 0 {
-            return false;
+        let at = |place: u16| x.place & place != 0;
+        if one.both(x, y) {
+            proof = true;
+            continue;
+        }
+        if (x.place ^ y.place) & AGAIN != 0 || matches!((x.spoken, y.spoken), ('w', 'ف') | ('T', 'ٹ')) {
+            return false; // Wael is not فائل (file), Layth is not لائٹ (light)
         }
         if v == b"*" || w == b"*" {
             continue;
@@ -713,14 +737,13 @@ fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot]) -> bool {
         for &c in v.iter().rev() {
             let written = left > 0
                 && match (c, w[left - 1]) {
-                    (b'j', _) => false,
                     (b'e', b'i') => v.len() > 1 || !at(LAST), // Seif; not Salem (سليم)
                     (c, long) => c == long || kind(c) == long,
                 };
             if written {
                 (left, found) = (left - 1, true);
-            } else if matches!(c, b'I' | b'U' | b'A')
-                || (v.len() > 1 && !found && (kind(c) == b'i' || kind(c) == b'u' || (at(SHORT) && at(LAST))))
+            } else if matches!(c, b'I' | b'U')
+                || (v.len() > 1 && !found && (matches!(c, b'i' | b'o' | b'u') || (at(SHORT) && at(LAST))))
                 || (at(END) && c != b'e')
             {
                 return false; // Arabic letters would write this vowel. Not the last e of Lahore: nobody says it.
@@ -732,36 +755,160 @@ fn vowels_fit_arabic(latin: &[Slot], arabic: &[Slot]) -> bool {
         proof |= !w.is_empty() && k + 1 < n;
         if w.is_empty() && k > 0 {
             let after_long_a = arabic[k - 1].vowels() == b"a";
-            if at(MIDDLE) && matches!(v, b"i" | b"e" | b"j") != after_long_a {
+            if at(MIDDLE) && matches!(v, b"i" | b"e") != after_long_a {
                 return false; // Hamid is not حمد, Rashad is not راشد
             }
-            // Salama and Ammar write their long a, Hassan has none
-            let hassan = x.sound == "s" && latin[k - 1].sound == "h";
-            if n == 3 && k == 1 && v == b"a" && (latin[2].len > 0 || (x.double && !hassan)) {
-                return false;
+            if n == 3 && k == 1 && v == b"a" && (latin[2].len > 0 || x.double) {
+                return false; // Salama and Ammar write their long a
             }
         }
     }
     proof
 }
 
+// ---------------------------------------------------------------- known names
+
+/// `data/names.json`: what the sounds and vowels of a name cannot tell, and the lines that prove it.
+const NAMES: &str = include_str!("../data/names.json");
+
+/// Where a word stands in the table: the row, and which name of the row.
+type Entry = (usize, usize);
+
+/// The part of the table that is asked at work.
+struct Known {
+    /// `never_the_same` and `one_name`: every spelling, as `name_keys` writes it.
+    names: HashMap<String, Vec<Entry>>,
+    /// `ordinary_words`, in the same form: words that sound like a name of the list and are none (will, valid, کریں).
+    ordinary: HashSet<String>,
+}
+
+fn known() -> &'static Known {
+    static KNOWN: OnceLock<Known> = OnceLock::new();
+    KNOWN.get_or_init(|| {
+        let table: J = serde_json::from_str(NAMES).expect("data/names.json is valid JSON");
+        let several = table["never_the_same"].as_array().into_iter().flatten().map(strings);
+        let single = strings(&table["one_name"]).into_iter().map(|name| vec![name]);
+        let mut names: HashMap<String, Vec<Entry>> = HashMap::new();
+        for (row, people) in several.chain(single).enumerate() {
+            for (who, spellings) in people.iter().enumerate() {
+                for (key, _) in name_keys(spellings) {
+                    names.entry(key).or_default().push((row, who));
+                }
+            }
+        }
+        let ordinary = strings(&table["ordinary_words"]).iter().map(|w| word_key(&w.chars().collect::<Vec<_>>())).collect();
+        Known { names, ordinary }
+    })
+}
+
+/// A word of a name in the form the table is asked with: folded, small letters, no accents on vowels.
+fn word_key(word: &[char]) -> String {
+    let text: String = word.iter().collect();
+    if text.is_ascii() { text } else { fold(&text, "ar").chars().map(plain).collect() }
+}
+
+/// Abdul in its spellings: half a name. It belongs to the word after it.
+fn is_servant(key: &str) -> bool {
+    matches!(key, "abd" | "abdul" | "abdel" | "abdal" | "عبد" | "عبدال")
+}
+
+/// Every word of a name as the table is asked for it: with Abdul before it, and alone. "Abdul Qadir", "Abdelqadir" and
+/// "Abdulqadir" are one word: ("abdulqadir", "qadir").
+fn name_keys(name: &str) -> Vec<(String, String)> {
+    let (mut out, mut servant) = (Vec::new(), false);
+    each_word(name, |word, _| {
+        let mut key = word_key(word);
+        if is_servant(&key) {
+            servant = true;
+            return;
+        }
+        // what follows a prefix, when enough of the word is left to be a name
+        let after = |head: &str| key.strip_prefix(head).filter(|rest| rest.chars().count() >= 3).map(str::to_string);
+        if let Some(rest) = ["abdul", "abdel", "abdal", "عبدال"].iter().find_map(|head| after(head)) {
+            (key, servant) = (rest, true);
+        } else if let Some(rest) = after("ال") {
+            key = rest;
+        }
+        out.push((if servant { format!("abdul{key}") } else { key.clone() }, key));
+        servant = false;
+    });
+    out
+}
+
+/// One word of a name and its places in the table.
+#[derive(Clone, Debug)]
+struct Word {
+    key: String,
+    entries: Vec<Entry>,
+}
+
+fn known_words(name: &str) -> Vec<Word> {
+    let names = &known().names;
+    let entries = |key: &str, alone: &str| names.get(key).or_else(|| names.get(alone)).cloned().unwrap_or_default();
+    name_keys(name).into_iter().map(|(key, alone)| Word { entries: entries(&key, &alone), key }).collect()
+}
+
+/// Words of two names, a bit for each: the ones that are the same word, or one name in the table.
+#[derive(Clone, Copy, PartialEq)]
+struct Words(u64);
+
+impl Words {
+    const NONE: Words = Words(0);
+
+    fn has(self, word: usize) -> bool {
+        word < 64 && (self.0 >> word) & 1 == 1
+    }
+
+    /// The slots stand in the same word, and that word is one name.
+    fn both(self, x: &Slot, y: &Slot) -> bool {
+        x.word == y.word && self.has(x.word)
+    }
+
+    /// Every word of the name.
+    fn all(self, words: &[Word]) -> bool {
+        !words.is_empty() && (0..words.len()).all(|k| self.has(k))
+    }
+}
+
+/// What the table says of two names, word by word. None: two people.
+fn one_name(x: &[Word], y: &[Word]) -> Option<Words> {
+    if x.len() != y.len() {
+        return Some(Words::NONE);
+    }
+    let mut one = 0;
+    for (k, (p, q)) in x.iter().zip(y).enumerate() {
+        if p.key == q.key || p.entries.iter().any(|e| q.entries.contains(e)) {
+            one |= 1u64.checked_shl(k as u32).unwrap_or(0);
+        } else if p.entries.iter().any(|(row, _)| q.entries.iter().any(|(other, _)| row == other)) {
+            return None;
+        }
+    }
+    Some(Words(one))
+}
+
 /// One name in two spellings: Khaled and Khalid. Never true for two Arabic words: their letters tell names apart.
-fn spelled_alike(one: &str, two: &str, weak: Weak) -> bool {
+fn spelled_alike(one: &str, two: &str) -> bool {
     let (one_ar, two_ar) = (arabic_letters(one), arabic_letters(two));
-    if one.is_empty() || two.is_empty() || (one_ar && two_ar) {
+    if one_ar && two_ar {
         return false;
     }
-    let sounds = sound_list(one);
-    if sounds.is_empty() || sounds != sound_list(two) {
+    let (words, sounds) = (known_words(one), sound_list(one));
+    let Some(same) = one_name(&words, &known_words(two)).filter(|_| !sounds.is_empty()) else {
+        return false;
+    };
+    if same.all(&words) {
+        return true;
+    }
+    if sounds != sound_list(two) {
         return false;
     }
     let (x, y) = (slots(one), slots(two));
     if one_ar {
-        vowels_fit_arabic(&y, &x)
+        vowels_fit_arabic(&y, &x, same)
     } else if two_ar {
-        vowels_fit_arabic(&x, &y)
+        vowels_fit_arabic(&x, &y, same)
     } else {
-        vowels_fit(&x, &y, weak, true)
+        vowels_fit(&x, &y, Weak::Strict, true, same)
     }
 }
 
@@ -796,28 +943,6 @@ fn alike(a: &[char], b: &[char]) -> f64 {
     SequenceMatcher::new(a, b).ratio()
 }
 
-// ---------------------------------------------------------------- ordinary words
-
-/// Ordinary English words that sound exactly like a first or a family name: valid (Walid), thing (Singh), an (Ann), but
-/// (Butt), same (Sameh). In small letters or at the start of a sentence they are no name in another spelling. Sorted.
-/// Found by reading the words of everyday calls against a long list of names.
-#[rustfmt::skip]
-const ORDINARY: [&str; 169] = [
-    "about", "alike", "always", "an", "any", "areas", "auto", "back", "bags", "bar", "bare", "bars", "being", "below",
-    "bite", "blank", "body", "book", "boot", "boys", "broke", "brown", "buddy", "but", "buyer", "caller", "calm",
-    "car", "care", "carry", "cart", "ceiling", "cent", "channel", "check", "close", "cloud", "colon", "data", "deny",
-    "done", "down", "edit", "else", "fail", "feel", "fill", "fires", "flow", "for", "four", "free", "fun", "games",
-    "graph", "gray", "grey", "growth", "hand", "has", "heater", "hence", "her", "hero", "hidden", "holes", "home",
-    "hook", "hope", "hour", "in", "inner", "july", "just", "keep", "kilo", "lack", "lean", "less", "letter", "line",
-    "lock", "long", "look", "loop", "make", "man", "manual", "many", "march", "mark", "merge", "meter", "miles",
-    "min", "mode", "money", "more", "mother", "mouse", "nine", "non", "nor", "offer", "okay", "on", "open", "ours",
-    "out", "own", "pack", "paying", "pen", "pick", "polish", "price", "relay", "rely", "roof", "root", "rows", "sad",
-    "said", "sale", "same", "saying", "seed", "seek", "seem", "seen", "sender", "sent", "shell", "shown", "sick",
-    "sink", "slide", "son", "soon", "sooner", "sorry", "star", "storm", "stuck", "summer", "sun", "sunny", "tall",
-    "thank", "thing", "tone", "took", "town", "tray", "tree", "try", "tune", "valid", "vector", "waiting", "wallet",
-    "ways", "web", "why", "will", "winter", "won", "wood", "young",
-];
-
 // ---------------------------------------------------------------- the list
 
 /// One written form of the list (`NameList.forms`), prepared once.
@@ -829,8 +954,6 @@ struct Row {
     ar: bool,
     /// `arabic_letters(form)` of this form itself.
     has_ar: bool,
-    /// The list writes this name in both alphabets (`id_ in self.both`).
-    both: bool,
     masks: Vec<u64>,
     /// `_bare(form, lang)`: [every language but Urdu, Urdu].
     bare: [Vec<char>; 2],
@@ -842,6 +965,45 @@ struct Row {
     initial: bool,
     slots: Vec<Slot>,
     person: bool,
+    /// Its words in the table of known names, read with the forms of the name in other letters.
+    known: Vec<Word>,
+}
+
+impl Row {
+    fn new(id: &str, form: &str, ar: bool, person: bool) -> Self {
+        Row {
+            id: id.to_string(),
+            form: form.to_string(),
+            ar,
+            has_ar: arabic_letters(form),
+            masks: masks(&sound_list(form)),
+            bare: [bare(form, "ar"), bare(form, "ur")],
+            len: form.chars().count(),
+            spaces: form.chars().filter(|&c| c == ' ').count(),
+            words: form.split(is_space).filter(|w| !w.is_empty()).count(),
+            initial: has_initial(form),
+            slots: slots(form),
+            person,
+            known: known_words(form),
+        }
+    }
+}
+
+/// The forms of one name in two alphabets tell more than each alone: Salim may be Salem and Saleem, and with سالم he is
+/// Salem. Word by word; a first or last name alone is read with the same word of the other form (`places`).
+fn read_together(rows: &mut [Row], places: &[Option<(usize, usize)>]) {
+    let alone: Vec<Vec<Word>> = rows.iter().map(|r| r.known.clone()).collect();
+    for k in 0..rows.len() {
+        for other in 0..rows.len() {
+            let (one, two) = (&rows[k], &rows[other]);
+            let pair = one.ar != two.ar && one.has_ar != two.has_ar && places[k] == places[other];
+            if pair && one.known.len() == alone[other].len() {
+                for (word, more) in rows[k].known.iter_mut().zip(&alone[other]) {
+                    word.entries.extend(&more.entries);
+                }
+            }
+        }
+    }
 }
 
 /// A piece of the line (1 to 4 tokens), prepared once for all the forms. Its bare letters and its vowels are read only when
@@ -849,7 +1011,8 @@ struct Row {
 struct Piece<'a> {
     text: &'a str,
     ar: bool,
-    masks: Vec<u64>,
+    /// The letters of every sound.
+    sounds: &'a [u64],
     spaces: usize,
     lang: &'a str,
     /// The line has words with a capital first letter, so its names have one too.
@@ -858,7 +1021,8 @@ struct Piece<'a> {
     inside: bool,
     bare: OnceCell<Vec<char>>,
     slots: OnceCell<Vec<Slot>>,
-    may_be_name: OnceCell<bool>,
+    known: OnceCell<Vec<Word>>,
+    ordinary: OnceCell<bool>,
 }
 
 impl Piece<'_> {
@@ -870,16 +1034,25 @@ impl Piece<'_> {
         self.slots.get_or_init(|| slots(self.text))
     }
 
-    /// Whether Latin letters that are not the list's own may be a name: not a word in small letters among words with
-    /// capitals, and not an ordinary word.
-    fn may_be_name(&self) -> bool {
-        *self.may_be_name.get_or_init(|| {
-            let capital = self.text.chars().any(char::is_uppercase);
-            if !capital && self.capitals {
-                return false;
-            }
-            (capital && self.inside) || ORDINARY.binary_search(&lower(self.text).as_str()).is_err()
+    fn known(&self) -> &[Word] {
+        self.known.get_or_init(|| known_words(self.text))
+    }
+
+    fn has_capital(&self) -> bool {
+        self.text.chars().any(char::is_uppercase)
+    }
+
+    /// An ordinary word (will, valid, کریں). Not when it has a capital inside a sentence, where only a name has one.
+    fn ordinary(&self) -> bool {
+        *self.ordinary.get_or_init(|| {
+            let word = || word_key(&lower(self.text).chars().collect::<Vec<_>>());
+            self.spaces == 0 && !(self.inside && self.has_capital()) && known().ordinary.contains(&word())
         })
+    }
+
+    /// Whether it may be a name in another spelling: no ordinary word, and not in small letters among words with capitals.
+    fn may_be_name(&self) -> bool {
+        (self.ar || !self.capitals || self.has_capital()) && !self.ordinary()
     }
 
     /// Layla, and not layla or LAYLA.
@@ -926,31 +1099,65 @@ fn has_initial(text: &str) -> bool {
     text.split(is_space).any(|w| w.chars().count() == 1)
 }
 
+/// In "Khalid's office" the name ends before the 's. How many characters of this word are no part of a name.
+fn possessive(word: &str) -> usize {
+    let mut from_the_end = word.chars().rev();
+    if matches!((from_the_end.next(), from_the_end.next()), (Some('s' | 'S'), Some('\'' | '\u{2019}'))) { 2 } else { 0 }
+}
+
 /// Khalid, and not khalid, I or SAR.
 fn starts_with_capital(word: &str) -> bool {
     let mut c = word.chars();
     c.next().is_some_and(char::is_uppercase) && c.next().is_some_and(char::is_lowercase)
 }
 
-/// The words that differ, and the listed name they belong to (`names._part`).
+/// The names that touch these words.
+fn inside<'f>(toks: &[Token], found: &'f [Found]) -> Vec<&'f Found> {
+    let (Some(first), Some(last)) = (toks.first(), toks.last()) else {
+        return Vec::new();
+    };
+    found.iter().filter(|f| f.start < last.end && f.end > first.start).collect()
+}
+
+/// Two names that were found, one by each ear: are they one name of the list?
+fn same_name(x: &Found, y: &Found) -> bool {
+    share_id(x, y) && ((x.how == "same" && y.how == "same") || spelled_alike(&x.text, &y.text))
+}
+
+fn share_id(x: &Found, y: &Found) -> bool {
+    x.ids.iter().any(|id| y.ids.contains(id))
+}
+
+/// The next name that both ears have: how many names stand before it on each side. All of them when there is none.
+fn next_same(one: &[&Found], two: &[&Found]) -> (usize, usize) {
+    let pairs = (0..one.len()).flat_map(|p| (0..two.len()).map(move |q| (p, q)));
+    pairs.filter(|&(p, q)| same_name(one[p], two[q])).min_by_key(|&(p, q)| (p + q, p)).unwrap_or((one.len(), two.len()))
+}
+
+/// One side of a doubt: a listed name, or the words that were heard instead of one.
+#[derive(Default)]
 struct Part<'f> {
     text: String,
     name: Option<&'f Found>,
     start: usize,
 }
 
-fn part<'f>(chars: &[char], toks: &[Token], found: &'f [Found]) -> Part<'f> {
-    let (Some(first), Some(last)) = (toks.first(), toks.last()) else {
-        return Part { text: String::new(), name: None, start: 0 };
-    };
-    let (start, end) = (first.start, last.end);
-    match found.iter().find(|f| f.start < end && f.end > start) {
-        Some(name) => Part { text: name.text.clone(), name: Some(name), start: name.start },
-        None => Part { text: slice(chars, start, end), name: None, start },
+impl<'f> Part<'f> {
+    fn name(f: &'f Found) -> Self {
+        Part { text: f.text.clone(), name: Some(f), start: f.start }
     }
-}
 
-impl Part<'_> {
+    /// The first of these names, or else all these words.
+    fn first_of(names: &[&'f Found], toks: &[Token], chars: &[char]) -> Self {
+        match (names.first(), toks.first(), toks.last()) {
+            (Some(f), ..) => Part::name(f),
+            (None, Some(first), Some(last)) => {
+                Part { text: slice(chars, first.start, last.end - possessive(&last.text)), name: None, start: first.start }
+            }
+            _ => Part::default(),
+        }
+    }
+
     /// `names._fact`.
     fn fact(&self) -> Option<Fact> {
         if self.text.is_empty() {
@@ -968,20 +1175,24 @@ impl Part<'_> {
 #[derive(Clone, Debug)]
 pub struct NameList {
     rows: Vec<Row>,
-    /// `by_len[k]`: (row, letters of its first sound) of the forms with k sounds, in list order. A piece is only
-    /// compared with the forms that have one sound more or less, or as many (`_match` drops all others at once).
-    by_len: Vec<Vec<(usize, u64)>>,
+    /// `by_len[in Arabic letters?][k]`: (row, letters of its first sound) of the forms with k sounds that a piece in these
+    /// letters is compared with. When the list writes a name in both alphabets, only the form in the same letters counts.
+    by_len: [Vec<Vec<(usize, u64)>>; 2],
 }
 
 impl NameList {
     pub fn new(names: &[NameIn]) -> Self {
-        let mut forms: Vec<(String, String, bool, bool)> = Vec::new(); // id, written form, in Arabic letters?, a person?
+        let mut rows: Vec<Row> = Vec::new();
         for n in names {
+            let first = rows.len();
+            // of a first or last name alone: which word of the whole form it is, and of how many
+            let mut places: Vec<Option<(usize, usize)>> = Vec::new();
             for form in &n.forms {
                 // re.split(r"[\s\-]+", form), empty words dropped
                 let words: Vec<&str> = form.split(|c: char| is_space(c) || c == '-').filter(|w| !w.is_empty()).collect();
                 let (ar, person) = (arabic_letters(form), n.kind.as_deref() == Some("person"));
-                forms.push((n.id.clone(), form.clone(), ar, person));
+                rows.push(Row::new(&n.id, form, ar, person));
+                places.push(None);
                 if person && words.len() > 1 {
                     // people say the first or the last name alone
                     for (k, w) in words.iter().enumerate() {
@@ -991,61 +1202,75 @@ impl NameList {
                             } else {
                                 w.to_string()
                             };
-                            forms.push((n.id.clone(), alone, ar, person));
+                            rows.push(Row::new(&n.id, &alone, ar, person));
+                            places.push(Some((name_keys(&words[..k].join(" ")).len(), name_keys(form).len())));
                         }
                     }
                 }
             }
+            read_together(&mut rows[first..], &places);
         }
-        let arabic: HashSet<&str> = forms.iter().filter(|f| f.2).map(|f| f.0.as_str()).collect();
-        let other: HashSet<&str> = forms.iter().filter(|f| !f.2).map(|f| f.0.as_str()).collect();
-        let rows: Vec<Row> = forms
-            .iter()
-            .map(|(id, form, ar, person)| Row {
-                id: id.clone(),
-                form: form.clone(),
-                ar: *ar,
-                has_ar: arabic_letters(form),
-                both: arabic.contains(id.as_str()) && other.contains(id.as_str()),
-                masks: masks(&sound_list(form)),
-                bare: [bare(form, "ar"), bare(form, "ur")],
-                len: form.chars().count(),
-                spaces: form.chars().filter(|&c| c == ' ').count(),
-                words: form.split(is_space).filter(|w| !w.is_empty()).count(),
-                initial: has_initial(form),
-                slots: slots(form),
-                person: *person,
-            })
-            .collect();
-        let mut by_len: Vec<Vec<(usize, u64)>> = Vec::new();
+        let arabic: HashSet<&str> = rows.iter().filter(|r| r.ar).map(|r| r.id.as_str()).collect();
+        let other: HashSet<&str> = rows.iter().filter(|r| !r.ar).map(|r| r.id.as_str()).collect();
+        let longest = rows.iter().map(|r| r.masks.len()).max().unwrap_or(0);
+        let mut by_len = [vec![Vec::new(); longest + 1], vec![Vec::new(); longest + 1]];
         for (r, row) in rows.iter().enumerate() {
-            if let Some(&first) = row.masks.first() {
-                let k = row.masks.len();
-                if by_len.len() <= k {
-                    by_len.resize(k + 1, Vec::new());
+            let Some(&first) = row.masks.first() else {
+                continue; // a form with no sounds never matches
+            };
+            let both = arabic.contains(row.id.as_str()) && other.contains(row.id.as_str());
+            for (ar, forms) in [false, true].into_iter().zip(&mut by_len) {
+                if row.ar == ar || !both {
+                    forms[row.masks.len()].push((r, first));
                 }
-                by_len[k].push((r, first)); // a form with no sounds never matches (n == 0)
             }
         }
         NameList { rows, by_len }
     }
 
+    /// Has the list this name in the letters of a language? Without one, a translation keeps the name as it was heard.
+    pub fn has_form(&self, id: &str, lang: &str) -> bool {
+        let arabic = match language(lang).split('-').next().unwrap_or_default() {
+            "ar" | "ur" if !lang.to_ascii_lowercase().contains("latn") => true,
+            "fa" | "ps" | "sd" | "ug" | "ckb" => true,
+            "hi" | "bn" | "pa" | "gu" | "mr" | "ne" | "ta" | "te" | "kn" | "ml" | "si" | "th" | "zh" | "ja" | "ko" | "ru" | "uk" | "bg" | "el" | "he" | "am" => return false,
+            _ => false,
+        };
+        self.rows.iter().any(|r| r.id == id && r.ar == arabic)
+    }
+
+    /// The forms a piece may be: they start with the same sound, as a misheard name nearly always does, and have one sound
+    /// more or less, or as many. The first tests of `NameList._match`.
+    fn forms_like(&self, sounds: &[u64], ar: bool) -> impl Iterator<Item = (usize, &Row)> {
+        let first = sounds.first().copied().unwrap_or(0); // no sounds: no form
+        let forms = &self.by_len[usize::from(ar)];
+        let counts = sounds.len().saturating_sub(1)..forms.len().min(sounds.len() + 2);
+        counts.flat_map(move |k| &forms[k]).filter(move |(_, sound)| sound & first != 0).map(move |&(r, _)| (r, &self.rows[r]))
+    }
+
     /// `NameList._match`: how well a piece of the line fits a form, and how alike the letters are. None: another word.
-    fn matches(&self, piece: &Piece, row: &Row, ur: usize) -> Option<(Fit, f64)> {
-        let (p, f) = (&piece.masks, &row.masks);
-        let n = p.len().min(f.len());
-        if n == 0 || p.len().abs_diff(f.len()) > 1 || p[0] & f[0] == 0 {
-            return None; // a misheard name nearly always keeps its first sound
+    fn matches(piece: &Piece, row: &Row, ur: usize) -> Option<(Fit, f64)> {
+        let (n, d) = (piece.sounds.len().min(row.masks.len()), differences(piece.sounds, &row.masks));
+        if d > 1 {
+            return None;
         }
-        if piece.ar != row.ar && row.both {
-            return None; // compare like with like when the list has both alphabets
-        }
+        // the table is asked only when the sounds are the same
+        let asked = || if d == 0 { one_name(piece.known(), &row.known) } else { None };
+        let as_many_words = || if d == 0 { piece.known().len() == row.known.len() } else { piece.spaces == row.spaces };
         if piece.ar != row.ar {
-            let fit = match distance(p, f) {
-                0 if piece.ar && vowels_fit_arabic(&row.slots, piece.slots()) => Fit::Same,
-                0 if !piece.ar && vowels_fit_arabic(piece.slots(), &row.slots) => Fit::Same,
-                0 if n >= 3 => Fit::Near,
-                1 if n >= 5 => Fit::Near,
+            if !piece.may_be_name() {
+                return None;
+            }
+            let same = |one: Words| {
+                let (latin, arabic) = if piece.ar { (&row.slots[..], piece.slots()) } else { (piece.slots(), &row.slots[..]) };
+                vowels_fit_arabic(latin, arabic, one)
+            };
+            // a vowel at the end is written in every alphabet: خالدة is not near Khalid
+            let ends_with_vowel = |slots: &[Slot]| slots.last().is_some_and(|s| s.len > 0);
+            let fit = match d {
+                0 if asked().is_some_and(same) => Fit::Same,
+                0 if n >= 3 && as_many_words() && ends_with_vowel(piece.slots()) == ends_with_vowel(&row.slots) => Fit::Near,
+                1 if n >= 5 && as_many_words() => Fit::Near,
                 _ => return None,
             };
             return Some((fit, 0.5));
@@ -1061,128 +1286,132 @@ impl NameList {
             if one == two {
                 return Some((Fit::Exact, 1.0));
             }
-            return (n >= 4 && distance(p, f) <= 1 && alike(one, two) >= 0.85).then(|| (Fit::Near, alike(one, two)));
+            let x = if n >= 4 { alike(one, two) } else { 0.0 };
+            return (x >= 0.85).then_some((Fit::Near, x));
         }
-        let d = distance(p, f);
-        if d > 1 || (piece.spaces > 0 && !row.initial && has_initial(piece.text)) {
+        if piece.spaces > 0 && !row.initial && has_initial(piece.text) {
             return None;
         }
         let one = piece.bare();
         if d == 0 && one == two {
-            return Some((Fit::Exact, 1.0));
+            return (piece.text == row.form || !piece.ordinary()).then_some((Fit::Exact, 1.0)); // will is not Will
         }
         if !piece.may_be_name() || (n <= 2 && d > 0) {
             return None;
         }
         let x = alike(one, two);
         if d > 0 {
-            return (x >= 0.7 && piece.spaces == row.spaces).then_some((Fit::Near, x));
+            return (x >= 0.7 && as_many_words()).then_some((Fit::Near, x));
         }
-        if n > 2 && x < 0.6 {
+        let same = asked();
+        let known = same.is_some_and(|same| same.all(&row.known)); // the table has every word: Usman, Othman
+        if n > 2 && x < 0.6 && !known {
             return None;
         }
-        let fit = if vowels_fit(piece.slots(), &row.slots, Weak::Strict, row.person) {
+        let fit = if same.is_some_and(|same| vowels_fit(piece.slots(), &row.slots, Weak::Strict, row.person, same)) {
             Fit::Same
-        } else if vowels_fit(piece.slots(), &row.slots, Weak::Any, row.person) {
+        } else if vowels_fit(piece.slots(), &row.slots, Weak::Any, row.person, Words::NONE) {
             Fit::Maybe
         } else {
             Fit::Near
         };
         if n > 2 {
-            return Some((fit, x));
+            return (fit > Fit::Near || as_many_words()).then_some((fit, x));
         }
-        // short names have little to go by: nearly the same letters, or the same sounds and vowels in a word that is
-        // written as a name and has two consonants (Leila, Layla)
-        let as_name = fit == Fit::Same && row.slots.len() > 1 && piece.written_as_name() && piece.spaces == row.spaces;
-        let same_sounds = || piece.slots().iter().map(|s| s.sound).eq(row.slots.iter().map(|s| s.sound));
-        ((row.len >= 5 && x >= 0.9) || (as_name && same_sounds())).then_some((fit, x))
-    }
-
-    /// Has the list this name in the letters of a language? Without one, a translation keeps the name as it was heard.
-    pub fn has_form(&self, id: &str, lang: &str) -> bool {
-        let arabic = match language(lang).split('-').next().unwrap_or_default() {
-            "ar" | "ur" if !lang.to_ascii_lowercase().contains("latn") => true,
-            "fa" | "ps" | "sd" | "ug" | "ckb" => true,
-            "hi" | "bn" | "pa" | "gu" | "mr" | "ne" | "ta" | "te" | "kn" | "ml" | "si" | "th" | "zh" | "ja" | "ko" | "ru" | "uk" | "bg" | "el" | "he" | "am" => return false,
-            _ => false,
-        };
-        self.rows.iter().any(|r| r.id == id && r.ar == arabic)
+        // short names have little to go by: nearly the same letters, or, in a word that is written as a name, the table
+        // or the same sounds and vowels of two consonants (Leila, Layla)
+        let as_name = fit == Fit::Same && piece.written_as_name() && piece.spaces == row.spaces;
+        let same_sounds = || row.slots.len() > 1 && piece.slots().iter().map(|s| s.sound).eq(row.slots.iter().map(|s| s.sound));
+        ((row.len >= 5 && x >= 0.9) || (as_name && (known || same_sounds()))).then_some((fit, x))
     }
 
     /// The listed names in a line, in the order of the line.
     pub fn find(&self, text: &str, lang: &str) -> Vec<Found> {
-        let lang = language(lang);
-        let chars: Vec<char> = text.chars().collect();
+        self.search(text, lang).found
+    }
+
+    /// The same for a line that is compared and written too: its names are looked for only once.
+    pub fn search<'t>(&'t self, text: &'t str, lang: &'t str) -> Searched<'t> {
+        let (lang, chars): (&str, Vec<char>) = (language(lang), text.chars().collect());
+        let toks = tokens_of(&chars, lang);
+        let found = self.find_in(text, &chars, &toks, lang);
+        Searched { list: self, text, lang, chars, toks, found }
+    }
+
+    fn find_in(&self, text: &str, chars: &[char], toks: &[Token], lang: &str) -> Vec<Found> {
         let mut at: Vec<usize> = text.char_indices().map(|(b, _)| b).collect(); // byte offset of each character
         at.push(text.len());
-        let toks = tokens_of(&chars, lang);
         let ur = usize::from(lang == "ur");
         // Roman Urdu is often written without capitals, its names too
         let capitals = lang != "ur-Latn" && toks.iter().any(|t| starts_with_capital(&t.text));
-        let mut memo = Memo::new();
-        let (mut hits, mut near_rows): (Vec<Hit>, Vec<usize>) = (Vec::new(), Vec::new());
-        for k in 0..toks.len() {
-            let inside = k > 0 && !toks[k].gap.contains(['.', '!', '?', ':', '\u{061f}', '\u{06d4}', '\n']);
-            for size in 1..=4.min(toks.len() - k) {
-                let (start, end) = (toks[k].start, toks[k + size - 1].end);
-                if chars[start..end].iter().any(|&c| stops_name(c)) {
-                    break;
-                }
-                let text = &text[at[start]..at[end]];
-                let masks = masks(&sounds_with(text, Some(&mut memo)));
-                let Some(&first) = masks.first() else {
-                    continue; // no sounds: no form matches (n == 0)
-                };
-                // the forms that pass _match's first test (sound counts, first sound), in list order
-                near_rows.clear();
-                for count in masks.len() - 1..=masks.len() + 1 {
-                    if let Some(rows) = self.by_len.get(count) {
-                        near_rows.extend(rows.iter().filter(|(_, m)| m & first != 0).map(|&(r, _)| r));
-                    }
-                }
-                if near_rows.is_empty() {
-                    continue;
-                }
-                near_rows.sort_unstable();
-                let piece = Piece {
-                    text,
-                    ar: arabic_letters(text),
-                    masks,
-                    spaces: text.matches(' ').count(),
-                    lang,
-                    capitals,
-                    inside,
-                    bare: OnceCell::new(),
-                    slots: OnceCell::new(),
-                    may_be_name: OnceCell::new(),
-                };
-                for &r in &near_rows {
-                    let row = &self.rows[r];
-                    if let Some((fit, x)) = self.matches(&piece, row, ur) {
-                        let rank = (i64::from(fit < Fit::Same), -(row.words as i64), -py_round(x, 2));
-                        hits.push(Hit { rank, fit, start, end, row: r });
-                    }
+        // the letters of every word, read once: the pieces of a line share their words
+        let words: Vec<_> = toks.iter().map(|t| words_of(&t.text)).collect();
+        let (mut hits, mut sounds, mut masks): (Vec<Hit>, Vec<&str>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
+        // one piece of the line, from one character up to another, against the list
+        let mut look = |start: usize, end: usize, sounds: &[&'static str], inside: bool| {
+            let text = &text[at[start]..at[end]];
+            masks.clear();
+            masks.extend(sounds.iter().map(|s| letters(s)));
+            let piece = Piece {
+                text,
+                ar: arabic_letters(text),
+                sounds: &masks,
+                spaces: text.matches(' ').count(),
+                lang,
+                capitals,
+                inside,
+                bare: OnceCell::new(),
+                slots: OnceCell::new(),
+                known: OnceCell::new(),
+                ordinary: OnceCell::new(),
+            };
+            for (r, row) in self.forms_like(&masks, piece.ar) {
+                if let Some((fit, x)) = Self::matches(&piece, row, ur) {
+                    let rank = (i64::from(fit < Fit::Same), -(row.words as i64), -py_round(x, 2));
+                    hits.push(Hit { rank, fit, start, end, row: r });
                 }
             }
+        };
+        for k in 0..toks.len() {
+            let inside = k > 0 && !toks[k].gap.contains(['.', '!', '?', ':', '\u{061f}', '\u{06d4}', '\n']);
+            sounds.clear();
+            for last in k..toks.len().min(k + 4) {
+                let (start, end) = (toks[k].start, toks[last].end);
+                let new = if last > k { toks[last - 1].end } else { start };
+                if chars[new..end].iter().any(|&c| stops_name(c)) {
+                    break;
+                }
+                // Khalid's: the name alone, and the whole word, for a name that is written with it (Barlow's)
+                let own = possessive(&toks[last].text);
+                if own > 0 {
+                    look(start, end - own, &sound_list(&text[at[start]..at[end - own]]), inside);
+                }
+                if last == k || toks[last].gap.contains(|c: char| c != '\'' && c != '\u{2019}') {
+                    words[last].iter().for_each(|(latin, w)| word_sounds(*latin, w, &mut sounds));
+                } else {
+                    sounds = sound_list(&text[at[start]..at[end]]); // an apostrophe alone makes two words one
+                }
+                look(start, end, &sounds, inside);
+            }
         }
-        let mut order: Vec<&Hit> = hits.iter().collect();
-        order.sort_by(|x, y| rank_order(&x.rank, &y.rank)); // stable, like sorted()
+        // the best first; of equals the first in the line, the shorter one, the first of the list (Python's sort is stable)
+        hits.sort_by(|x, y| rank_order(&x.rank, &y.rank).then((x.start, x.end, x.row).cmp(&(y.start, y.end, y.row))));
         let mut out: Vec<Found> = Vec::new();
-        for h in &order {
+        for h in &hits {
             if out.iter().any(|f| h.start < f.end && h.end > f.start) {
                 continue;
             }
             // every name this piece may be: the one with these letters, or else all whose sounds and vowels fit; when
             // none does, those that are as near as the best one
-            let here = |o: &&&Hit| o.start == h.start && o.end == h.end;
-            let best = order.iter().filter(here).map(|o| o.fit).max().unwrap_or(h.fit);
-            let counts = |o: &&&Hit| match best {
+            let here = |o: &&Hit| o.start == h.start && o.end == h.end;
+            let best = hits.iter().filter(here).map(|o| o.fit).max().unwrap_or(h.fit);
+            let counts = |o: &&Hit| match best {
                 Fit::Exact => o.fit == Fit::Exact,
                 Fit::Same | Fit::Maybe => o.fit >= Fit::Maybe,
                 Fit::Near => o.rank == h.rank,
             };
             let mut ids: Vec<String> = Vec::new();
-            for o in order.iter().filter(here).filter(counts) {
+            for o in hits.iter().filter(here).filter(counts) {
                 let id = &self.rows[o.row].id;
                 if !ids.contains(id) {
                     ids.push(id.clone());
@@ -1204,21 +1433,7 @@ impl NameList {
 
     /// The same line, and where everything went: the positions of facts and doubts point into the text before it.
     pub fn write_with_map(&self, text: &str, lang: &str) -> Written {
-        let chars: Vec<char> = text.chars().collect();
-        let mut out = Written { text: String::with_capacity(text.len()), changes: Vec::new() };
-        let (mut from, mut len) = (0, 0); // the old text is copied up to `from`; the new one has `len` characters
-        for f in self.find(text, lang) {
-            let Some(row) = self.other_spelling(&f, lang) else {
-                continue;
-            };
-            out.text.extend(&chars[from..f.start]);
-            out.text.push_str(&row.form);
-            let start = len + f.start - from;
-            (from, len) = (f.end, start + row.len);
-            out.changes.push(Change { from: (f.start, f.end), to: (start, len) });
-        }
-        out.text.extend(&chars[from..]);
-        out
+        self.search(text, lang).write()
     }
 
     /// How the list writes a name that was found, when the line writes it in another way.
@@ -1226,15 +1441,16 @@ impl NameList {
         if f.how != "same" {
             return None;
         }
-        let ur = usize::from(language(lang) == "ur");
+        let ur = usize::from(lang == "ur");
         let (f_ar, f_masks, f_slots) = (arabic_letters(&f.text), masks(&sound_list(&f.text)), slots(&f.text));
+        let (f_bare, f_known) = (bare(&f.text, lang), known_words(&f.text));
         let mut best: Option<(&Row, f64)> = None;
-        let f_bare = bare(&f.text, language(lang));
-        for r in self.rows.iter().filter(|r| r.id == f.ids[0] && r.ar == f_ar && distance(&r.masks, &f_masks) == 0) {
+        for r in self.rows.iter().filter(|r| r.id == f.ids[0] && r.ar == f_ar && differences(&r.masks, &f_masks) == 0) {
             if r.form == f.text {
                 return None;
             }
-            if f_ar || vowels_fit(&f_slots, &r.slots, Weak::Strict, r.person) {
+            let same = one_name(&f_known, &r.known);
+            if f_ar || same.is_some_and(|same| vowels_fit(&f_slots, &r.slots, Weak::Strict, r.person, same)) {
                 // max(forms, key=_alike(o, f.text)): the first of the best
                 let x = alike(&r.bare[ur], &f_bare);
                 if best.is_none_or(|(_, y)| x > y) {
@@ -1245,35 +1461,92 @@ impl NameList {
         best.map(|(r, _)| r).filter(|r| !r.has_ar || r.bare[ur] != f_bare)
     }
 
-    /// Doubts about names: the two ears differ, and at least one of them heard something from the list.
+    /// Doubts about names: the two ears differ, and at least one of them heard something from the list. Two names of the list
+    /// always give one.
     pub fn compare(&self, ear1: &str, ear2: &str, lang: &str) -> Vec<Doubt> {
-        let lang = language(lang);
-        let (c1, c2): (Vec<char>, Vec<char>) = (ear1.chars().collect(), ear2.chars().collect());
-        let (a, b) = (tokens_of(&c1, lang), tokens_of(&c2, lang));
-        let (f, g) = (self.find(ear1, lang), self.find(ear2, lang));
+        self.search(ear1, lang).compare(&self.search(ear2, lang))
+    }
+}
+
+/// A line and the names of the list in it, from one search ([`NameList::search`]).
+#[derive(Clone, Debug)]
+pub struct Searched<'t> {
+    list: &'t NameList,
+    text: &'t str,
+    lang: &'t str,
+    chars: Vec<char>,
+    toks: Vec<Token>,
+    found: Vec<Found>,
+}
+
+impl Searched<'_> {
+    /// As [`NameList::find`] gives them.
+    pub fn found(&self) -> &[Found] {
+        &self.found
+    }
+
+    /// As [`NameList::write_with_map`].
+    pub fn write(&self) -> Written {
+        let mut out = Written { text: String::with_capacity(self.text.len()), changes: Vec::new() };
+        let (mut from, mut len) = (0, 0); // the old text is copied up to `from`; the new one has `len` characters
+        for f in &self.found {
+            let Some(row) = self.list.other_spelling(f, self.lang) else {
+                continue;
+            };
+            out.text.extend(&self.chars[from..f.start]);
+            out.text.push_str(&row.form);
+            let start = len + f.start - from;
+            (from, len) = (f.end, start + row.len);
+            out.changes.push(Change { from: (f.start, f.end), to: (start, len) });
+        }
+        out.text.extend(&self.chars[from..]);
+        out
+    }
+
+    /// As [`NameList::compare`]; this line is ear 1's.
+    pub fn compare(&self, ear2: &Searched) -> Vec<Doubt> {
+        let (a, b) = (&self.toks, &ear2.toks);
         let words_a: Vec<&str> = a.iter().map(|t| t.word.as_str()).collect();
         let words_b: Vec<&str> = b.iter().map(|t| t.word.as_str()).collect();
-        let mut out = Vec::new();
+        let (mut out, mut told) = (Vec::new(), Vec::new());
+        let mut doubt = |one: Part, two: Part| {
+            let names = (one.name.map(|f| f.start), two.name.map(|f| f.start));
+            if told.contains(&names) {
+                return; // a name of several words that differs in two of them
+            }
+            told.push(names);
+            out.push(Doubt::new("name", one.fact(), two.fact()));
+        };
         for (tag, i1, i2, j1, j2) in SequenceMatcher::new(&words_a, &words_b).get_opcodes() {
             if tag == "equal" {
                 continue;
             }
-            let (one, two) = (part(&c1, &a[i1..i2], &f), part(&c2, &b[j1..j2], &g));
-            let (same_name, both_listed) = match (one.name, two.name) {
-                (None, None) => continue,
-                (Some(x), Some(y)) if x.how == "same" && y.how == "same" => (x.ids.iter().any(|i| y.ids.contains(i)), true),
-                _ => (false, false),
-            };
-            // the same name in two spellings; two names of the list may also be e and ee: Salem, Saleem
-            if same_name || spelled_alike(&one.text, &two.text, if both_listed { Weak::Long } else { Weak::Strict }) {
+            let (one, two) = (inside(&a[i1..i2], &self.found), inside(&b[j1..j2], &ear2.found));
+            if one.is_empty() || two.is_empty() {
+                // at most one ear has a name here, and the other one other words
+                let (x, y) = (Part::first_of(&one, &a[i1..i2], &self.chars), Part::first_of(&two, &b[j1..j2], &ear2.chars));
+                if x.name.or(y.name).is_some() && !spelled_alike(&x.text, &y.text) {
+                    doubt(x, y);
+                }
                 continue;
             }
-            let reason = match (one.text.is_empty(), two.text.is_empty()) {
-                (false, false) => "differs",
-                (false, true) => "only first",
-                _ => "only second",
-            };
-            out.push(Doubt { reason, ..Doubt::new("name", one.fact(), two.fact()) });
+            // the names of both in their order; those before one that is the same are different names
+            let (mut p, mut q) = (0, 0);
+            while p < one.len() || q < two.len() {
+                let (to_p, to_q) = next_same(&one[p.min(one.len())..], &two[q.min(two.len())..]);
+                for k in 0..to_p.max(to_q) {
+                    let x = one.get(p + k).filter(|_| k < to_p);
+                    let y = two.get(q + k).filter(|_| k < to_q);
+                    match (x, y) {
+                        (Some(x), Some(y)) => doubt(Part::name(x), Part::name(y)),
+                        // the first name and the last name of one person are no other name
+                        (Some(x), None) if !two.iter().any(|y| share_id(x, y)) => doubt(Part::name(x), Part::default()),
+                        (None, Some(y)) if !one.iter().any(|x| share_id(x, y)) => doubt(Part::default(), Part::name(y)),
+                        _ => {}
+                    }
+                }
+                (p, q) = (p + to_p + 1, q + to_q + 1);
+            }
         }
         out
     }
@@ -1294,23 +1567,51 @@ mod tests {
         assert_eq!(sounds("Al Mansoori"), sounds("المنصوري"));
     }
 
+    /// `names.distance`, the whole number.
+    fn distance(a: &[u64], b: &[u64]) -> usize {
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, &x) in a.iter().enumerate() {
+            let mut prev = row[0];
+            row[0] = i + 1;
+            for (j, &y) in b.iter().enumerate() {
+                let v = (row[j + 1] + 1).min(row[j] + 1).min(prev + usize::from(x & y == 0));
+                (prev, row[j + 1]) = (row[j + 1], v);
+            }
+        }
+        row[b.len()]
+    }
+
+    #[test]
+    fn differences_count_sounds_up_to_two() {
+        let m = |s: &str| masks(&sound_list(s));
+        assert_eq!(differences(&m("Hamad"), &m("Hamdan")), 1);
+        assert_eq!(differences(&m("Khalid"), &m("خالد")), 0);
+        assert_eq!(differences(&m(""), &m("Hamdan")), 2);
+        #[rustfmt::skip]
+        let names = [
+            "", "a", "Hamad", "Hamdan", "Hamadan", "Ahmad", "Mahmoud", "Khalid", "Khaldoun", "خالد", "Ali", "علي", "Sasha", "Tasha", "Qasim",
+            "Kasim", "Ghassan", "Hassan", "Gibran", "Jibran", "Abdul Aziz", "عبد العزيز", "Abdul Aziza", "Mansour", "Mansoori", "Almas",
+        ];
+        for a in names {
+            for b in names {
+                assert_eq!(differences(&m(a), &m(b)), distance(&m(a), &m(b)).min(2), "{a} {b}");
+            }
+        }
+    }
+
     #[test]
     fn a_form_in_the_letters_of_a_language() {
-        let one = |id: &str, forms: &[&str]| NameIn { id: id.into(), kind: Some("person".into()), forms: forms.iter().map(|f| f.to_string()).collect() };
+        let one = |id: &str, forms: &[&str]| NameIn {
+            id: id.into(),
+            kind: Some("person".into()),
+            forms: forms.iter().map(|f| f.to_string()).collect(),
+        };
         let list = NameList::new(&[one("both", &["Khalid", "خالد"]), one("latin", &["Khalid"]), one("arabic", &["خالد"])]);
         let has = |id: &str| ["ar-AE", "ur", "ur-Latn", "en", "fr", "hi"].map(|lang| list.has_form(id, lang));
         assert_eq!(has("both"), [true, true, true, true, true, false]);
         assert_eq!(has("latin"), [false, false, true, true, true, false]);
         assert_eq!(has("arabic"), [true, true, false, false, false, false]);
         assert!(!list.has_form("nobody", "en"));
-    }
-
-    #[test]
-    fn distance_counts_sounds() {
-        let m = |s: &str| masks(&sound_list(s));
-        assert_eq!(distance(&m("Hamad"), &m("Hamdan")), 1);
-        assert_eq!(distance(&m("Khalid"), &m("خالد")), 0);
-        assert_eq!(distance(&m(""), &m("Hamdan")), 4);
     }
 
     #[test]
@@ -1362,8 +1663,34 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_words_are_sorted() {
-        assert!(ORDINARY.is_sorted_by(|a, b| a < b));
+    fn a_possessive_is_no_part_of_the_name() {
+        let ends = ["Khalid's", "Khalid’s", "KHALID'S", "Khalids", "Barlow", "'s", "s", "", "James'", "خالد's"].map(possessive);
+        assert_eq!(ends, [2, 2, 2, 0, 0, 2, 0, 0, 0, 2]);
+    }
+
+    #[test]
+    fn a_name_is_asked_for_word_by_word() {
+        let keys =
+            |name: &str| name_keys(name).into_iter().map(|(key, alone)| format!("{key}/{alone}")).collect::<Vec<_>>().join(" ");
+        assert_eq!(keys("Khalid Al Mansoori"), "khalid/khalid mansoori/mansoori");
+        assert_eq!(keys("Abdul Qadir Khan"), "abdulqadir/qadir khan/khan");
+        assert_eq!(keys("Abdelqadir"), "abdulqadir/qadir");
+        assert_eq!(keys("Abdullah"), keys("Abdallah"));
+        assert_eq!(keys("عبد القادر"), keys("عبدالقادر"));
+        assert_eq!(keys("خالد المنصوري"), "خالد/خالد منصوري/منصوري");
+        assert_eq!(keys("Abdul"), "");
+        assert_eq!(keys("7 -"), "");
+    }
+
+    #[test]
+    fn the_table_tells_one_name_from_two() {
+        let ask = |a: &str, b: &str| one_name(&known_words(a), &known_words(b)).map(|w| w.0);
+        assert_eq!(ask("Salem", "Saleem"), None);
+        assert_eq!(ask("Khalid Haddad", "Khaled Hadad"), Some(1)); // the first word; it does not say of the second
+        assert_eq!(ask("Usman", "عثمان"), Some(1));
+        assert_eq!(ask("Khalid", "Khalid Haddad"), Some(0));
+        let many = "Khalid ".repeat(70);
+        assert_eq!(ask(&many, &many), Some(u64::MAX));
     }
 
     type Range = (usize, usize);
