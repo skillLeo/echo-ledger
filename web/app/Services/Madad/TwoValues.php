@@ -22,7 +22,7 @@ final class TwoValues
 {
     /**
      * @return array{topic_id: string, topic: array{id: string, kind: string, names: array<string, string>}, facts: list<array<string, mixed>>}|null
-     *                                                                                                                                            `topic_id` is what the answer goes to; `facts` are two entries, the newer one first
+     *                                                                                                                                               `topic_id` is what the answer goes to; `facts` are two entries, the newer one first
      */
     public static function ask(Known $known): ?array
     {
