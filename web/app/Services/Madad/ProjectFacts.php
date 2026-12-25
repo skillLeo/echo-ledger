@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Enums\SessionStatus;
+use App\Enums\TranscriptStatus;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
+use App\Models\ClientFile;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\User;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -37,8 +43,8 @@ use LogicException;
  * It gives plain rows, not models, so no caller can walk from a row to another one. Ids passed in must be of this
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
  *
- * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
+ * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string}
  *
  * @phpstan-import-type Shown from AgreementOnPage
@@ -53,6 +59,8 @@ final class ProjectFacts
 
     /** How a rule limits: "not below", "not above", "never". */
     public const RULE_OPS = ClientRule::OPS;
+
+    private ?string $zone = null;
 
     private function __construct(
         private readonly string $projectId,
@@ -93,6 +101,7 @@ final class ProjectFacts
                 'words' => $topic->words ?? [],
                 'holds' => array_values($topic->covers->modelKeys()),
                 'made_by' => $topic->made_by,
+                'made_at' => $topic->created_at,
                 'confirmed_at' => $topic->confirmed_at,
                 'asked_at' => $topic->asked_at,
             ])->all());
@@ -134,9 +143,9 @@ final class ProjectFacts
      */
     public function facts(?string $topicId = null): array
     {
-        return array_values($this->rows(ClientFact::class)->withOpenProof()
+        return array_values($this->openFacts()
             ->when($topicId !== null, fn (Builder $q) => $q->where('topic_id', $this->one(ClientTopic::class, (string) $topicId)->id))
-            ->newestFirst()->get()->map(self::factRow(...))->all());
+            ->get()->map($this->factRow(...))->all());
     }
 
     /**
@@ -147,14 +156,14 @@ final class ProjectFacts
      */
     public function deal(): array
     {
-        $waiting = $this->rows(ClientFact::class)->waiting()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()->unique('topic_id')->keyBy('topic_id');
+        $waiting = $this->openFacts()->waiting()->whereNotNull('topic_id')->get()->unique('topic_id')->keyBy('topic_id');
 
-        return $this->rows(ClientFact::class)->standing()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()
+        return $this->openFacts()->standing()->whereNotNull('topic_id')->get()
             ->unique('topic_id')
             ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
                 && ($fact->value === null || $other->value != $fact->value)
                 && ($fact->happened_at === null || $other->happened_at === null || $other->happened_at->greaterThanOrEqualTo($fact->happened_at)))
-            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => self::factRow($fact)])->all();
+            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => $this->factRow($fact)])->all();
     }
 
     /**
@@ -165,7 +174,7 @@ final class ProjectFacts
      */
     public function waiting(): array
     {
-        return array_values($this->rows(ClientFact::class)->waiting()->withOpenProof()->newestFirst()->get()->map(self::factRow(...))->all());
+        return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
     }
 
     /**
@@ -334,7 +343,40 @@ final class ProjectFacts
         });
     }
 
-    // ---- Counts --------------------------------------------------------------------------------------------------
+    // ---- What is read, and counts --------------------------------------------------------------------------------
+
+    /**
+     * How much of the project is read for facts: its finished calls and voice notes that have words, and its documents. A
+     * call that is still being sent or written down counts already, as one that is not read. `newest_unread` is when the
+     * newest call began that nobody read: it may hold a change, so nothing agreed before it is sure.
+     *
+     * @return array{done: int, of: int, newest_unread: ?Carbon}
+     */
+    public function reading(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->whereIn('state', ['read', 'skipped'])->get();
+        $unread = $done = [];
+        $calls = $this->own(CaptureSession::class)->whereIn('status', [SessionStatus::Uploading, SessionStatus::Processing, SessionStatus::Completed])
+            ->with('finalTranscript:id,capture_session_id,status')->get(['id', 'status', 'started_at']);
+        foreach ($calls as $call) {
+            $words = $call->finalTranscript?->status === TranscriptStatus::Completed ? $call->finalTranscript->id : null;
+            $source = $sources->firstWhere('capture_session_id', $call->id);
+            $isThis = $call->status === SessionStatus::Completed && $source?->transcript_id === $words;
+            if (($call->status === SessionStatus::Completed && $words === null) || ($isThis && $source?->state === 'skipped')) {
+                continue; // Nothing in it to read.
+            }
+            $isThis ? $done[] = $call->id : $unread[] = $call->started_at;
+        }
+        $files = $this->own(ClientFile::class)->whereIn('status', ['ready', 'extracting'])->whereNotNull('path')->pluck('id');
+        $states = $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id');
+        $documents = $files->reject(fn (string $id): bool => $states->get($id) === 'skipped');
+
+        return [
+            'done' => count($done) + $documents->filter(fn (string $id): bool => $states->get($id) === 'read')->count(),
+            'of' => count($done) + count($unread) + $documents->count(),
+            'newest_unread' => $unread === [] ? null : max($unread),
+        ];
+    }
 
     /**
      * How much is known, for a screen that shows numbers only.
@@ -376,6 +418,25 @@ final class ProjectFacts
     }
 
     /**
+     * The same for the calls and files the facts were read from.
+     *
+     * @template TModel of CaptureSession|ClientFile
+     *
+     * @param  class-string<TModel>  $model
+     * @return Builder<TModel>
+     */
+    private function own(string $model): Builder
+    {
+        return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
+    }
+
+    /** @return Builder<ClientFact> the facts whose proof opens now, newest said first, with what shows their proof */
+    private function openFacts(): Builder
+    {
+        return $this->rows(ClientFact::class)->withOpenProof()->with(FactProof::WITH)->newestFirst();
+    }
+
+    /**
      * One row of this project by its id; an id of another project is refused like one that does not exist.
      *
      * @template TModel of Model
@@ -401,8 +462,10 @@ final class ProjectFacts
     }
 
     /** @return FactRow */
-    private static function factRow(ClientFact $fact): array
+    private function factRow(ClientFact $fact): array
     {
+        $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
+
         return [
             'id' => $fact->id,
             'topic_id' => $fact->topic_id,
@@ -430,6 +493,7 @@ final class ProjectFacts
                 'quote_start' => $fact->quote_start,
                 'quote_end' => $fact->quote_end,
             ],
+            'proof' => FactProof::of($fact, $this->zone),
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,

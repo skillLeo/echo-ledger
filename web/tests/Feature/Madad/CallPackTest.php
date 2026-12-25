@@ -1,0 +1,339 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SessionStatus;
+use App\Enums\SourceApp;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientFact;
+use App\Models\ClientRule;
+use App\Models\User;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Projects\ProjectTree;
+use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+require_once __DIR__.'/Support/pack_world.php';
+
+/*
+| The call pack (docs/MADAD_PACK.md, App\Services\Madad\Pack\CallPack): what the checks of a call may know. A deal in it
+| that is not sure makes a wrong warning in front of a client, and a pack of another person tells them somebody else's
+| price. So most of these tests are about what is NOT in it.
+*/
+
+beforeEach(fn () => assistRelaySetUp());
+
+/** @return array<string, mixed> */
+function packOf(Client $file): array
+{
+    return json_decode((string) json_encode(CallPack::of($file->fresh())), true, flags: JSON_THROW_ON_ERROR);
+}
+
+/** @return array<string, mixed>|null */
+function packTopicOf(Client $file, string $slug): ?array
+{
+    return collect(packOf($file)['topics'])->firstWhere('id', $slug);
+}
+
+/** The example on the page, which the tests of the checks read too. */
+function packExample(): array
+{
+    preg_match('/^## 2\. An example.*?^```json\n(.+?)\n```$/ms', (string) file_get_contents(base_path('../docs/MADAD_PACK.md')), $found);
+
+    return json_decode($found[1] ?? '', true, flags: JSON_THROW_ON_ERROR);
+}
+
+it('is the example of docs/MADAD_PACK.md, field by field', function () {
+    $story = packStory();
+    packDoor();
+    $answer = packAsk($story['now']->id, $story['file']->id)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+
+    $names = [$story['file']->id => 'p_james', $story['paper']->id => 'f_q2', 'n-c'.$story['file']->contacts()->value('id') => 'n-c1'];
+    foreach (['first' => 'r_1dec', 'second' => 'r_8dec', 'third' => 'r_15dec'] as $call => $name) {
+        $names[$story['calls'][$call]->id] = $name;
+    }
+    foreach (['facts' => 'k', 'rules' => 'r'] as $what => $letter) {
+        foreach ($story[$what] as $name => $row) {
+            $names[$row->id ?? $row] = "{$letter}_{$name}";
+        }
+    }
+    $pack = json_decode(strtr($answer->getContent(), $names), true, flags: JSON_THROW_ON_ERROR);
+
+    expect([$pack['workspace_id'], $pack['user_id']])->toBe([$story['file']->workspace_id, $story['user']->id])
+        ->and([...$pack, 'workspace_id' => 12, 'user_id' => 31])->toBe(packExample());
+});
+
+it('has a deal only while nothing speaks against it', function (Closure $change, int|float|null $amount) {
+    $story = packStory();
+    $change($story);
+
+    expect(packTopicOf($story['file'], 'website')['deal']['value']['value'] ?? null)->toBe($amount);
+})->with([
+    'the story as it is, with a call that runs now' => [fn (array $s) => null, 5000],
+    'a call after it is still sent' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false)->update(['status' => SessionStatus::Uploading]), null],
+    'a call after it is being written down' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false)->update(['status' => SessionStatus::Processing]), null],
+    'a call after it is written down and not read' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false), null],
+    'a call after it was read, then written down again' => [fn (array $s) => packNewWords($s['calls']['third']), null],
+    'an unread call from before it' => [fn (array $s) => packCall($s['file'], '2026-11-25 10:00', read: false), 5000],
+    'the person said "Right" after the unread call' => [function (array $s) {
+        packCall($s['file'], '2026-12-20 10:00', read: false);
+        $s['facts']['website']->update(['confirmed_at' => packTime('2026-12-21 09:00')]);
+    }, 5000],
+    'a call after it with no words at all' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false)->transcripts()->delete(), 5000],
+    'a call after it that has nothing to read for facts' => [fn (array $s) => packRead(packCall($s['file'], '2026-12-20 10:00', read: false), state: 'skipped'), 5000],
+    'an unread call of another file' => [fn (array $s) => packCall(Client::factory()->create(['user_id' => $s['user']->id]), '2026-12-20 10:00', read: false), 5000],
+    'a yes to another price waits for the person' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]), null],
+    'somebody only said another price later' => [fn (array $s) => packSaid($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand.', ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal']]), 5000],
+    'a newer deal took its place' => [fn (array $s) => ProjectFacts::of($s['file']->id, $s['file']->workspace_id, $s['user']->id)->replaceFact($s['facts']['website']->id, packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand eight hundred.', 4800)->id), 4800],
+    'it was "about five thousand"' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal', 'soft' => true]]), null],
+    'it is a day, which means another day by now' => [fn (array $s) => $s['facts']['website']->update(['value' => ['kind' => 'weekday', 'value' => 'thursday']]), null],
+    'the person said that it is not important' => [fn (array $s) => $s['facts']['website']->update(['verdict' => 'not_important']), null],
+    'its words were edited and wait for the gates' => [fn (array $s) => $s['facts']['website']->update(['proof_state' => 'waiting']), null],
+    'its call is in Trash' => [fn (array $s) => $s['calls']['first']->delete(), null],
+    'its call was moved to another file' => [fn (array $s) => $s['calls']['first']->update(['client_id' => Client::factory()->create(['user_id' => $s['user']->id])->id]), null],
+]);
+
+/** The words of [$call] are written down again: a new final transcript, the old one is put aside. */
+function packNewWords(CaptureSession $call): void
+{
+    $call->transcripts()->update(['kind' => 'previous']);
+    factsTranscript($call);
+}
+
+it('keeps the newest price somebody only said beside the deal, for the first look', function () {
+    $story = packStory();
+    expect(packTopicOf($story['file'], 'website'))->not->toHaveKey('last');
+    packSaid($story['calls']['third'], $story['topics']['website'], 1000, 'About four thousand.', ['said_by' => 'me', 'value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'soft' => true, 'per' => 'month']]);
+
+    expect(packTopicOf($story['file'], 'website')['last'])->toBe(['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal', 'per' => 'month'], 'by' => 'me', 'at' => '2026-12-15T10:00:01+03:00']);
+});
+
+it('says of a price that it stands apart only while the newest word about it says so', function (string $how, ?string $apart) {
+    $story = packStory();
+    packSaid($story['calls']['third'], $story['topics']['app'], 1000, 'About the app.', ['kind' => 'scope', 'value' => ['kind' => 'scope', 'value' => $how]]);
+
+    expect(packTopicOf($story['file'], 'mobile-app')['apart']['how'] ?? null)->toBe($apart);
+})->with([['not_included', 'not_included'], ['own_price', 'own_price'], ['included', null], ['cancelled', null]]);
+
+it('counts a promise once for each side, with its newest day and its newest proofs', function () {
+    $story = packStory();
+    ['calls' => $calls, 'topics' => $topics, 'file' => $file] = $story;
+    packSaid($calls['second'], $topics['logo'], 5000, 'Logo money soon.', ['value' => ['kind' => 'day', 'value' => 'next week']]);
+    packSaid($calls['second'], $topics['logo'], 9000, 'For the logo, next week.', ['value' => ['kind' => 'day', 'value' => 'next week', 'due' => '2026-12-20']]);
+    $mine = packSaid($calls['second'], $topics['logo'], 15_000, 'I send you the logo on Monday.', ['said_by' => 'me', 'speaker' => 'Me', 'value' => ['kind' => 'weekday', 'value' => 'monday']]);
+    packSaid($calls['third'], null, 1000, 'I will call you.', ['kind' => 'promise']);
+
+    $promises = packOf($file)['promises'];
+    expect(array_column($promises, 'by'))->toBe(['them', 'me'])
+        ->and(array_column($promises, 'times'))->toBe([4, 1])
+        ->and($promises[0]['due'])->toBe('2026-12-27')
+        ->and(array_column($promises[0]['proof'], 'start_ms'))->toBe([224_000, 9000, 5000])
+        ->and($promises[1])->toMatchArray(['id' => $mine->id, 'topic' => 'logo-payment'])
+        ->and($promises[1])->not->toHaveKey('due');
+});
+
+it('has no promise that was kept or taken back, nor one made before it was kept', function (array $end) {
+    $story = packStory();
+    $story['facts']['logo']->update($end);
+    expect(packOf($story['file'])['promises'])->toBe([]);
+
+    // Promised once more after that: open again, and only this one counts.
+    packSaid($story['calls']['third'], $story['topics']['logo'], 900_000, 'The second logo, next week.');
+    expect(array_column(packOf($story['file'])['promises'], 'times'))->toBe([1]);
+})->with([
+    'kept' => [['outcome' => 'kept', 'outcome_at' => '2026-12-20 10:00:00']],
+    'taken back' => [['status' => 'cancelled', 'closed_by' => 'user', 'answer' => ['quote' => 'Okay.', 'start_ms' => 230_000]]],
+]);
+
+it('knows which money a word means only when the file leaves no doubt', function (array $units, array $money) {
+    $user = User::factory()->create();
+    $file = Client::factory()->create(['user_id' => $user->id]);
+    $call = packCall($file, '2026-12-01 10:00');
+    foreach ($units as $n => $unit) {
+        packSaid($call, null, 1000 * $n, 'A price.', ['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 100 + $n, 'unit' => $unit]]);
+    }
+
+    expect(packOf($file)['money'])->toBe($money);
+})->with([
+    'nothing said' => [[], []],
+    'riyals, and the code on a paper' => [['riyal', 'SAR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'riyals, and no code anywhere' => [['riyal'], ['bare' => 'riyal']],
+    'riyals of two countries' => [['riyal', 'SAR', 'QAR'], []],
+    'riyals and dollars' => [['riyal', 'SAR', 'USD'], ['riyal' => 'SAR', 'dollar' => 'USD']],
+    'dirhams only' => [['AED'], ['bare' => 'AED', 'dirham' => 'AED']],
+]);
+
+it('gives the ears names, and never one with a number in it', function () {
+    $user = User::factory()->create();
+    $file = Client::factory()->create(['user_id' => $user->id, 'name' => 'خالد · Studio 54 · Blue Dunes', 'kind' => 'client', 'speaker_names' => ['1' => 'Sara Malik', '2' => 'خالد']]);
+    foreach ([['Bilal Fifty', 'en'], ['بلال أحمد', 'ur'], ['Line 2', null]] as [$name, $language]) {
+        $file->contacts()->create(['name' => $name, 'language' => $language]);
+    }
+    foreach (['Blue Dunes', 'Falcon CRM', 'iPhone 15', 'Two hundred riyals'] as $term) {
+        $file->keyterms()->create(['term' => $term]);
+    }
+    packTopic($file, 'nadia', 'person', ['en' => 'Nadia Hussain', 'ar' => 'نادية حسين']);
+    packTopic($file, 'agent-7', 'person', ['en' => 'Agent 7']);
+
+    $names = array_map(fn (array $name): array => array_diff_key($name, ['id' => 0]), packOf($file)['names']);
+    expect($names)->toBe([
+        ['kind' => 'person', 'ur' => 'بلال أحمد'],
+        ['kind' => 'person', 'ar' => 'خالد'],
+        ['kind' => 'company', 'en' => 'Blue Dunes'],
+        ['kind' => 'person', 'en' => 'Nadia Hussain', 'ar' => 'نادية حسين'],
+        ['kind' => 'person', 'en' => 'Sara Malik'],
+        ['kind' => 'product', 'en' => 'Falcon CRM'],
+    ])->and(array_unique(array_column(packOf($file)['names'], 'id')))->toHaveCount(6);
+});
+
+it('leaves out the oldest when there is too much, and says so', function () {
+    $story = packStory();
+    expect(packOf($story['file']))->not->toHaveKey('cut');
+
+    $story['topics']['website']->update(['words' => ['en' => array_map(fn (int $n): string => "word{$n}", range(1, 25)), 'ar' => []]]);
+    $pack = packOf($story['file']);
+    expect($pack['cut'])->toBeTrue()->and(collect($pack['topics'])->firstWhere('id', 'website')['words'])->toBe(['en' => array_map(fn (int $n): string => "word{$n}", range(1, 20))]);
+
+    // 210 more topics, each spoken of after the one before, the last ones with a lot of words: 200 stay, or what fits in 256 KiB.
+    $everything = packTopic($story['file'], 'everything', 'scope', ['en' => 'Everything']);
+    foreach (range(1, 210) as $n) {
+        $topic = packTopic($story['file'], "part-{$n}", 'price', ['en' => "Part {$n}"]);
+        packSaid($story['calls']['third'], $topic, 1_000_000 + $n, 'This part is one hundred riyals.', ['value' => ['kind' => 'amount', 'value' => 100, 'unit' => 'riyal']]);
+        if (in_array($n, [1, 210], true)) {
+            $everything->cover($topic);
+        }
+    }
+    $pack = packOf($story['file']);
+    $ids = array_column($pack['topics'], 'id');
+    expect($ids)->toHaveCount(200)->and($pack['cut'])->toBeTrue()->and($ids)->toContain('part-210')->not->toContain('part-1')->not->toContain('mobile-app')
+        ->and(collect($pack['topics'])->firstWhere('id', 'everything')['holds'])->toBe(['part-210']);
+
+    ClientFact::query()->withoutGlobalScopes()->where('client_id', $story['file']->id)->where('start_ms', '>', 1_000_150)->get()
+        ->each(fn (ClientFact $fact) => $fact->topic->update(['names' => ['en' => Str::repeat('long name ', 600)]]));
+    $pack = packOf($story['file']);
+    expect(strlen((string) json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)))->toBeLessThanOrEqual(256 * 1024)
+        ->and(count($pack['topics']))->toBeGreaterThan(30)->toBeLessThan(60)->and($pack['cut'])->toBeTrue();
+});
+
+it('shows a private rule in one place only, and nothing else tells that there is one', function () {
+    $story = packStory();
+    $with = packOf($story['file']);
+    expect(array_column($with['private']['rules'], 'text'))->toBe(['No discount over 700', 'Never below 4,321 riyals'])
+        ->and(array_column($with['private']['rules'], 'topic'))->toBe(['discount', 'website'])
+        // Nobody spoke of a discount yet: the topic is there with its words, so that a line about it is still found.
+        ->and(collect($with['topics'])->firstWhere('id', 'discount'))->toBe(['id' => 'discount', 'kind' => 'price', 'names' => ['en' => 'Discount', 'ar' => 'الخصم'], 'words' => ['en' => ['discount', 'less'], 'ar' => ['خصم']]]);
+
+    ClientRule::query()->withoutGlobalScopes()->delete();
+    $without = packOf($story['file']);
+    expect(array_diff_key($without, ['private' => 0]))->toBe(array_diff_key($with, ['private' => 0]))
+        ->and($without['private'])->toBe(['rules' => []])
+        ->and((string) json_encode(array_diff_key($with, ['private' => 0])))->not->toContain('"value":4321')->not->toContain('4,321')->not->toContain('"value":700')->not->toContain('over 700');
+});
+
+it('holds nothing any more that was deleted, moved, renamed or taken back a moment ago', function () {
+    $story = packStory();
+    ['file' => $file, 'topics' => $topics, 'calls' => $calls] = $story;
+    packDoor();
+    $ask = fn (): string => (string) packAsk($story['now']->id, $file->id)->assertOk()->getContent();
+    expect($ask())->toContain('Five thousand for the website', 'separate price', 'The logo, next week', 'Fifty percent', 'James Carter', 'Never below 4,321', 'Website');
+
+    $calls['first']->delete();
+    expect($ask())->not->toContain('Five thousand for the website');
+    $story['paper']->delete();
+    expect($ask())->not->toContain('separate price');
+    $calls['third']->update(['client_id' => Client::factory()->create(['user_id' => $story['user']->id])->id]);
+    expect($ask())->not->toContain('The logo, next week');
+    $story['facts']['payment']->update(['verdict' => 'not_important']);
+    expect($ask())->not->toContain('Fifty percent');
+    $file->contacts()->delete();
+    expect($ask())->not->toContain('James Carter');
+    ClientRule::query()->withoutGlobalScopes()->delete();
+    expect($ask())->not->toContain('Never below 4,321');
+    $topics['website']->update(['names' => ['en' => 'Online shop']]);
+    expect($ask())->toContain('Online shop')->not->toContain('"Website"');
+
+    app(ProjectTree::class)->delete($file->fresh(), $story['user']);
+    packAsk($story['now']->id, $file->id)->assertNotFound();
+});
+
+it('opens a file only for a call that runs, of the same person in the same workspace, and only when it is named', function () {
+    $files = factsTwoOfEverything();
+    packDoor();
+    $calls = [];
+    foreach ($files as $name => $w) {
+        $calls[$name] = CaptureSession::factory()->open()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id, 'client_id' => $w['client']->id,
+            'caller_name' => $w['client']->name, 'title' => $w['client']->name])->id;
+    }
+    $opened = 0;
+    foreach ($files as $name => $w) {
+        foreach ($files as $other => $o) {
+            $answer = packAsk($calls[$name], $o['client']->id);
+            if (substr($name, 0, 2) === substr($other, 0, 2)) {
+                expect(factsForeignMarkers($answer->assertOk()->getContent(), $files, $other))->toBe([], "{$name} with {$other}")
+                    ->and($answer->getContent())->toContain("MARKFACT{$other}", "MARKRULE{$other}")
+                    ->and($answer->json())->toMatchArray(['file_id' => $o['client']->id, 'workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id]);
+                $opened++;
+            } else {
+                expect(factsForeignMarkers($answer->assertNotFound()->getContent(), $files, 'none'))->toBe([]);
+            }
+        }
+        // The call is filed in it, and the one who calls has its name: the file still opens only when it is named.
+        foreach ([packAsk($calls[$name], null), packAsk(null, $w['client']->id), packAsk($calls[$name], $w['client']->name), packAsk($w['client']->id, $calls[$name])] as $answer) {
+            expect($answer->status())->toBeIn([404, 422])->and(factsForeignMarkers($answer->getContent(), $files, 'none'))->toBe([]);
+        }
+    }
+    expect($opened)->toBe(16);
+
+    // A call that is over, and one in Trash.
+    ['session' => $over, 'client' => $file] = $files['A1X'];
+    foreach ([SessionStatus::Completed, SessionStatus::Processing, SessionStatus::Uploading] as $status) {
+        $over->update(['status' => $status]);
+        packAsk($over->id, $file->id)->assertNotFound();
+    }
+    CaptureSession::acrossPeople()->whereKey($calls['A1X'])->firstOrFail()->delete();
+    packAsk($calls['A1X'], $file->id)->assertNotFound();
+});
+
+it('gives a teammate nothing of a file that was shared with them', function () {
+    $story = packStory();
+    packDoor();
+    $mate = User::factory()->create();
+    app(Workspaces::class)->addMember($story['file']->workspace, $mate);
+    $theirs = CaptureSession::factory()->open()->create(['user_id' => $mate->id, 'workspace_id' => $story['file']->workspace_id, 'client_id' => $story['file']->id]);
+
+    packAsk($theirs->id, $story['file']->id)->assertNotFound();
+});
+
+it('writes nothing, and asks the database as often for many facts as for few', function () {
+    $story = packStory();
+    packDoor();
+    $asked = function () use ($story): array {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        packAsk($story['now']->id, $story['file']->id)->assertOk();
+        DB::disableQueryLog();
+
+        return array_column(DB::getQueryLog(), 'query');
+    };
+    $asked(); // The settings are read once for all.
+    $few = $asked();
+    foreach (range(1, 60) as $n) {
+        $call = $n % 6 === 0 ? packCall($story['file'], '2026-12-0'.(2 + $n % 5).' 08:00') : $story['calls']['second'];
+        packSaid($call, $story['topics'][['website', 'app', 'logo'][$n % 3]], 2_000_000 + $n, 'Something more.', ['value' => ['kind' => 'amount', 'value' => 10 + $n, 'unit' => 'riyal']]);
+    }
+    $many = $asked();
+
+    expect(count($many))->toBe(count($few))->and(count($few))->toBeLessThan(40)
+        ->and(array_values(array_filter($many, fn (string $query): bool => ! str_starts_with($query, 'select'))))->toBe([]);
+});
+
+it('takes a voice note for what it is', function () {
+    $story = packStory();
+    $note = packCall($story['file'], '2026-12-22 10:00', app: SourceApp::VoiceNote);
+    packSaid($note, $story['topics']['logo'], 2000, 'I pay the logo tomorrow.', ['value' => ['kind' => 'day', 'value' => 'tomorrow', 'due' => '2026-12-23']]);
+
+    expect(packOf($story['file'])['promises'][0]['proof'][0])->toMatchArray(['kind' => 'voice_note', 'recording_id' => $note->id, 'said_by' => 'them', 'playable' => true]);
+});

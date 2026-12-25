@@ -22,10 +22,14 @@ require_once __DIR__.'/Support/fact_world.php';
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php'];
+    'app/Models/ClientAgreement.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/ProjectFacts.php', 'database/migrations/2027_03_01_000001_create_client_facts_tables.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
-const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_CALLERS = [
+    // What the relay gets for a call that runs, and the person's own page before one.
+    'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    'app/Services/Madad/ProjectFacts.php',
+];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
@@ -34,7 +38,7 @@ const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
 const ONE_DOOR_PAGE = [];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array
