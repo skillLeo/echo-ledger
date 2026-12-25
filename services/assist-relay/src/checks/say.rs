@@ -628,6 +628,11 @@ impl Facts {
         }
     }
 
+    /// What stands beside a wish of our user: its words stay here while one of these is about money.
+    fn open_cards(&self) -> Vec<Card> {
+        self.cards.iter().filter(|card| card.left.is_none()).map(|card| card.from.item.clone()).collect()
+    }
+
     /// What our user typed, on the newest line that counts, whoever said it: a sentence needs one to stand on. Its card says something
     /// else, so it has no part in this.
     fn about_wish(&self, wish: &Wish) -> Option<About> {
@@ -635,8 +640,7 @@ impl Facts {
         let line = newest(Counts::Yes).or_else(|| newest(Counts::NotYet))?;
         let made_from = vec![MadeFrom { line_id: line.id.clone(), text: line.text.clone() }];
         let about = self.about(Form::Wish, Purpose::Answer, None, Why { line_id: line.id.clone(), fact_id: None }, made_from);
-        let beside = self.cards.iter().filter(|card| card.left.is_none()).map(|card| card.from.item.clone()).collect();
-        Some(About { wish: Some(wish.clone()), beside, ..about })
+        Some(About { wish: Some(wish.clone()), beside: self.open_cards(), ..about })
     }
 
     /// `None`: it is not open, or it is one that no sentence belongs to. A card about a rule is only for our user's own eyes.
@@ -869,7 +873,8 @@ impl About {
         }
         let card = self.card.as_ref().and_then(|card| facts.card(&card.id));
         let made_from = card.map_or_else(|| self.made_from.clone(), |card| card.from.made_from.clone());
-        About { wish: self.wish.clone(), ..facts.about(self.form, self.purpose, card, self.why.clone(), made_from) }
+        let beside = if self.wish.is_some() { facts.open_cards() } else { Vec::new() };
+        About { wish: self.wish.clone(), beside, ..facts.about(self.form, self.purpose, card, self.why.clone(), made_from) }
     }
 
     /// The same wish with the words of now: their line as it stands, or their newest one when it is gone.

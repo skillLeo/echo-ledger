@@ -68,3 +68,11 @@ weeks | tell them three wks
 weeks | tell them 21 days
 weeks | unko batao teen hafte
 weeks | قل لهم ثلاث اسابيع
+# One word that gives in, beside a rule about a price
+price | how do I tell them we are flexible
+price | how do I say it is negotiable
+price | how do I tell them we reduced it
+price | how do I tell them we can make an exception
+price | how do I say there are discounts
+price | كيف أقول لهم فيه خصم
+price | ان کو کیسے بتاؤں کہ رعایت ہے

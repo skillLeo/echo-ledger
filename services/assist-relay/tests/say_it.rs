@@ -1789,6 +1789,28 @@ async fn a_wish_that_tells_a_rule_is_asked_nobody() {
     assert_eq!((call.next().await.json(), claude.times()), (None, 2));
 }
 
+/// No rule at all, and a card about a price opens after the first sentence. Its words stay here as well: for a new wish, and for "Another"
+/// of the old one, which is asked with what is open now.
+#[tokio::test]
+async fn a_wish_beside_an_open_price_is_asked_nobody_either() {
+    let claude = Claude::says(SAY_AGAIN).await;
+    let private = Some(WhyNot::NotShown(Refused::Private));
+    let wish = "how do I tell them the invoice came fri/sat";
+    let mut call = Call::with(&claude, &json!([]));
+    call.line("them-1", "So the website is 4,000 riyals.");
+    let id = call.ask_wish(wish);
+    assert_eq!((text(&call.next().await), claude.times()), (first_line(SAY_AGAIN), 1));
+    call.card(&price_card("card-1", "them-1", 4_000));
+    call.ask_another(&id);
+    assert_eq!((call.next().await.why_not(), claude.times()), (private, 1), "Another");
+    call.ask_wish(wish);
+    assert_eq!((call.next().await.why_not(), claude.times()), (private, 1), "a new one");
+    call.card_leaves("card-1", "closed");
+    claude.now_says(CHANGED);
+    call.ask_wish(wish);
+    assert_eq!((text(&call.next().await), claude.times()), (first_line(CHANGED), 2), "nothing is open any more");
+}
+
 // ---- a kind yes without a day
 
 /// The card that says what a word means, for somebody who may not know it.

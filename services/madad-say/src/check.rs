@@ -12,7 +12,7 @@ use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
 use crate::rule::{Calendar, tells};
 use crate::table::{Known, Phrases, bare, cover, words};
-use crate::typed::{has_more_than_plain_words, stem};
+use crate::typed::{has_more_than_plain_words, is_doubtful, stem};
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -795,7 +795,7 @@ fn unexplained(c: &Ctx) -> Option<Reason> {
         None if c.v.pers.iter().any(|p| p.at.has(i)) => Known::VALUE.and(Known::OURS, true),
         None if w.named.is_some() => Known::NAME,
         None if w.latin && t.proper.contains(w.plain()) => Known::FINE,
-        None if w.forms.iter().any(|form| c.allowed.typed.contains(stem(form))) => Known::FINE,
+        None if w.forms.iter().any(|form| c.allowed.typed.contains(stem(form))) && !is_doubtful(w) => Known::FINE,
         None => Known::NO,
     };
     let known: Vec<Known> = c.v.words.iter().enumerate().map(what).collect();

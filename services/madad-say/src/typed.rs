@@ -30,8 +30,10 @@ struct Lists {
     /// They tell nothing, also when a rule has them.
     little: HashSet<String>,
     plain: HashSet<String>,
-    /// Words that make a yes, praise or an offer. Our user may type them, and they still explain nothing in a sentence.
+    /// Words that make a yes, praise or an offer, and their stems. Our user may type them, and they still explain nothing in a sentence.
     doubtful: HashSet<String>,
+    /// One word that speaks of a limit or gives in: "discount", "flexib*". None of them is plain, in any form.
+    giving: Vec<String>,
 }
 
 fn lists() -> &'static Lists {
@@ -83,7 +85,13 @@ impl Lists {
         let mut doubtful = all(&given.doubtful);
         doubtful.extend(alone.iter().flat_map(|text| text.split('|')).map(plain));
         doubtful.retain(|word| !little.contains(word));
-        Lists { value, little, plain: known, doubtful }
+        // "Offered" is "offer", but "willing" is not "will".
+        let stems: Vec<String> = doubtful.iter().map(|word| stem(word).to_string()).filter(|word| !little.contains(word)).collect();
+        doubtful.extend(stems);
+        let mut giving = Vec::new();
+        ["limit", "gives_in"].iter().for_each(|table| texts(&tables[*table], &mut giving));
+        let giving = giving.iter().filter(|phrase| !phrase.contains(' ')).flat_map(|phrase| phrase.split('|')).map(|word| if word.ends_with('*') { format!("{}*", plain(word.trim_end_matches('*'))) } else { plain(word) }).collect();
+        Lists { value, little, plain: known, doubtful, giving }
     }
 }
 
@@ -153,7 +161,12 @@ pub(crate) fn has_more_than_plain_words(text: &str, rules: &[Rule], cards: &[Car
 pub(crate) fn plain_words(text: &str, rules: &[Rule], cards: &[Card]) -> HashSet<String> {
     let secret = secret_words(rules, cards);
     let all = words_of(text, Lang::Ar).into_iter().enumerate();
-    all.filter(|(i, word)| is_plain(word, *i == 0, &secret) && !word.forms.iter().any(|form| lists().doubtful.contains(form))).flat_map(|(_, word)| word.forms).map(|form| stem(&form).to_string()).collect()
+    all.filter(|(i, word)| is_plain(word, *i == 0, &secret) && !is_doubtful(word)).flat_map(|(_, word)| word.forms).map(|form| stem(&form).to_string()).collect()
+}
+
+/// Whether a sentence needs more than our user's own typing for this word.
+pub(crate) fn is_doubtful(word: &Word) -> bool {
+    word.forms.iter().any(|form| lists().doubtful.contains(form) || lists().doubtful.contains(stem(form)))
 }
 
 /// "Changed", "changes" and "changing" are "change".
@@ -180,7 +193,8 @@ fn is_plain(word: &Word, first: bool, secret: &[String]) -> bool {
     };
     let names = |lang: Lang| word.forms.iter().any(|form| words().names[&lang].contains(bare(form)));
     let name = if word.latin { !first && word.raw.starts_with(char::is_uppercase) && names(Lang::En) } else { names(Lang::Ar) || names(Lang::Ur) };
-    fine && !name && !word.forms.iter().any(|form| secret.iter().any(|other| is_near(form, other)))
+    let gives = |form: &str| lists.giving.iter().any(|word| word.strip_suffix('*').map_or(form == word, |start| form.starts_with(start)) || (word.len() > 3 && stem(form) == stem(word)));
+    fine && !name && !word.forms.iter().any(|form| gives(form)) && !word.forms.iter().any(|form| secret.iter().any(|other| is_near(form, other)))
 }
 
 /// Without "them", "our", "your" and the like behind an Arabic word.

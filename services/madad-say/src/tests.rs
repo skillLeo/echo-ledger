@@ -1025,8 +1025,21 @@ fn a_sentence_may_say_the_plain_words_that_our_user_typed() {
         ("how do I tell them about James", "I will ask James."),
         ("how do I tell them 5", "It is 4,500 riyals."),
         ("how do I tell them it is not less", "We can do it for less."),
+        ("how do I tell them the photos will come later", "We are willing."),
+        ("how do I ask what they offered", "Please offer."),
     ] {
         assert!(refused(typed, text).is_some(), "{text}");
+    }
+}
+
+/// "They offered it" makes no "offer" known: the words are compared by their stems on both sides.
+#[test]
+fn another_form_of_a_doubtful_word_explains_nothing_either() {
+    let rules: Vec<Rule> = from(json!([a_price_rule()]));
+    let words = crate::typed::plain_words("how do I tell them they offered the photos at the opening, priced and agreed", &rules, &[]);
+    assert!(words.contains("photo"));
+    for word in ["offer", "open", "pric", "agre", "agreed", "price"] {
+        assert!(!words.contains(word), "{word}");
     }
 }
 
