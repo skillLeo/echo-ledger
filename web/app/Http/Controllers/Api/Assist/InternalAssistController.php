@@ -18,6 +18,7 @@ use App\Services\CredentialVault;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -46,8 +47,10 @@ final class InternalAssistController extends Controller
         }
         $models = [];
         foreach ((array) config('assist.models', []) as $id => $model) {
-            // The relay reads each model strictly: optional parts are left out rather than sent empty.
-            $models[(string) $id] = array_filter((array) $model, fn (mixed $v): bool => $v !== null && $v !== []);
+            // The relay reads each model strictly: optional parts are left out rather than sent empty, and so are the
+            // prices no released relay knows. It would refuse the whole list for one (an hour's cache it prices itself).
+            $model = Arr::except((array) $model, ['fast', 'price.cache_write_1h', 'long_context.cache_write_1h']);
+            $models[(string) $id] = array_filter($model, fn (mixed $v): bool => $v !== null && $v !== []);
         }
         $modes = [];
         foreach ((array) config('assist.modes', []) as $mode => $plan) {

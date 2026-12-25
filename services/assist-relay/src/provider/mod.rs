@@ -47,6 +47,8 @@ pub struct Usage {
     pub input_tokens: u32,
     pub cached_input_tokens: u32,
     pub cache_write_tokens: u32,
+    /// Those of `cache_write_tokens` the provider keeps for an hour (dearer to write than for five minutes).
+    pub cache_write_hour_tokens: u32,
     pub output_tokens: u32,
 }
 
