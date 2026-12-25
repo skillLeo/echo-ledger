@@ -193,6 +193,8 @@ pub struct Private {
 #[derive(Deserialize)]
 struct File {
     pack: String,
+    #[serde(default, deserialize_with = "maybe")]
+    kind: Option<String>,
     #[serde(default, deserialize_with = "each")]
     topics: Vec<PackTopic>,
     #[serde(default, deserialize_with = "each")]
@@ -206,6 +208,9 @@ struct File {
 /// The call pack, version 1. Everything a question needs again and again is made ready once, when it is read.
 #[derive(Clone)]
 pub struct Pack {
+    /// The file is about one person, so "they" is the other side of this call. A project or a team can hold calls with a client and
+    /// with a supplier: "you said 800" could go to somebody who never said it. A kind that is missing or not known counts as such a file.
+    pub(crate) one_person: bool,
     pub(crate) topics: Vec<PackTopic>,
     pub(crate) promises: Vec<Promise>,
     /// What a question can be about: each topic, then each promise.
@@ -224,7 +229,8 @@ impl Pack {
         let promises = f.promises.iter().map(|p| (Topic { id: p.id.clone(), names: p.what.clone() }, Thing::new(&p.what, std::iter::empty())));
         let things = topics.chain(promises).collect();
         let people = f.names.iter().map(|n| Thing::new(n, std::iter::empty())).collect();
-        Some(Pack { things, people, topics: f.topics, promises: f.promises, private: f.private })
+        let one_person = matches!(f.kind.as_deref(), Some("client" | "supplier" | "developer" | "interview"));
+        Some(Pack { one_person, things, people, topics: f.topics, promises: f.promises, private: f.private })
     }
 }
 

@@ -522,6 +522,41 @@ fn what_this_call_put_inside_the_price_is_not_called_apart() {
     }
 }
 
+/// A project or a team can hold calls with a client and with a supplier: who "they" were is not known.
+#[test]
+fn from_the_file_of_a_project_nothing_is_said_to_the_other_side() {
+    let w = world();
+    let of_kind = |kind: J| {
+        let mut p = w.pack.clone();
+        p["kind"] = kind;
+        Pack::read(p).unwrap()
+    };
+    let (none, busy) = (Call::default(), call(&w.calls["busy"]));
+    let promised: Asked = [("en", "When did I promise the logo payment?"), ("ar", "متى وعدت لكم بدفعة الشعار؟"), ("ur", "میں نے لوگو کی ادائیگی کا کب وعدہ کیا تھا؟")];
+    let from_file = [(WEBSITE, "deal.count", "5,000"), (LOGO, "they.file", "800"), (ABOUT_APP, "apart.own_price", ""), (promised, "they.file", "8")];
+    for ((questions, row, value), n) in from_file.iter().flat_map(|f| [0, 1, 2].map(|n| (f, n))) {
+        let (code, text) = questions[n];
+        let of = |kind: J, by: By| ask(Some(&of_kind(kind)), &none, &w.today, code, by, text, &asks());
+        for one in ["client", "supplier", "developer", "interview"] {
+            assert_eq!(rows(&of(json!(one), By::Them)), [*row], "{one}: {text}");
+        }
+        let Answer::Found(_, known) = of(json!("client"), By::Them) else { unreachable!() };
+        for many in [json!("project"), json!("team"), json!("something_new"), J::Null] {
+            let a = of(many.clone(), By::Them);
+            assert!(only_for_us(&a, row, value, &json!(known.sources)), "{many}: {text} -> {a:?} {:?}", all_texts(&a));
+        }
+    }
+    // What our user typed is answered as before, and so is everything from this call.
+    for kind in ["project", "team"] {
+        let p = of_kind(json!(kind));
+        for (n, (code, text)) in LOGO.iter().enumerate() {
+            assert_eq!(rows(&ask(Some(&p), &none, &w.today, code, By::Me, text, &asks())), ["they.file"], "{text}");
+            let (code, text) = APP[n];
+            assert_eq!(rows(&ask(Some(&p), &busy, &w.today, code, By::Them, text, &asks())), ["they.call"], "{text}");
+        }
+    }
+}
+
 #[test]
 fn nothing_prints_what_it_holds() {
     let w = world();

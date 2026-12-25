@@ -60,6 +60,9 @@ own: a price that one side named does not say what is inside it.
   sure", not the price before it.
 - **A value from a document is for our user alone.** The pack does not say who has seen it, and it can be what our user pays a supplier.
   A value without a speaker is a paper only when every proof of it is a document; otherwise nobody knows who said it.
+- **From a file that is not about one person nothing is said to the other side,** only from this call. A project or a team can hold calls
+  with a client and with a supplier, and "you said 800" could go to somebody who never said it. Our user gets the note. A file whose kind
+  is missing or not known is treated like a project; `client`, `supplier`, `developer` and `interview` are about one person.
 - **What this call put inside the price is not called apart,** whatever the quotation says.
 - **Called off is off.** After a `cancelled` nothing older counts any more, also no deal. A value said as "about" is not told: no sentence
   may say "about", and the bare number is more than was said. A state that is not known here tells nothing.

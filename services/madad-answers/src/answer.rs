@@ -97,9 +97,9 @@ impl Told<'_> {
         self.sure && !(price && words.any(|w| table().says("tax", w)))
     }
 
-    /// The other side may never have seen it.
-    fn is_ours(&self) -> bool {
-        self.value.is_some() && self.sources.iter().any(paper)
+    /// The other side may never have seen or said it. `one_person`: everything in the file is about them.
+    fn is_ours(&self, one_person: bool) -> bool {
+        (self.value.is_some() && self.sources.iter().any(paper)) || (self.from == From::File && !one_person)
     }
 }
 
@@ -136,7 +136,8 @@ pub fn answer(q: &Question, k: &Known, speak: Lang, read: Lang) -> Answer {
         // Too long for one breath: the days go first, they stand in the proof.
         let mut short = f.clone();
         short.iter_mut().for_each(|t| t.on = None);
-        let by = if f.iter().any(Told::is_ours) { By::Me } else { q.by };
+        let one_person = k.pack.is_some_and(|p| p.one_person);
+        let by = if f.iter().any(|t| t.is_ours(one_person)) { By::Me } else { q.by };
         let of = |f: &[Told]| reply(f, by, k.today, rules, (speak, read));
         Some((from(&f), by, of(&f).or_else(|| of(&short).filter(|_| f.len() > 1))?))
     });
