@@ -27,9 +27,12 @@
       "ago": ["ago"],
       "day_after": ["day after"],
       "day_before": ["day before"],
-      "start": ["start", "beginning", "early", "the beginning"],
+      "start": ["early"],
+      "start+of": ["start of", "beginning of"],
       "middle": ["middle", "mid"],
-      "end": ["end"],
+      "end+of": ["end of"],
+      "month+end": ["month end"],
+      "year+end": ["year end"],
       "last_day": ["last day", "final day"],
       "week": ["week"],
       "month": ["month"],
@@ -104,7 +107,7 @@
       "within": ["کے اندر", "اندر", "کے اندر اندر"],
       "mein": ["میں"],
       "from": ["سے"],
-      "start": ["شروع", "آغاز", "ابتدا"],
+      "of+start": ["کے شروع", "کے آغاز", "کی ابتدا"],
       "middle": ["درمیان", "وسط", "بیچ"],
       "end": ["آخر", "اختتام", "اینڈ"],
       "last_day": ["آخری دن", "آخری تاریخ"],
@@ -138,7 +141,8 @@
       "within": ["ke andar", "kay andar", "k andar", "andar", "ke andar andar"],
       "mein": ["mein", "me", "main"],
       "from": ["se", "say"],
-      "start": ["shuru", "shuruat"],
+      "of+start": ["ke shuru", "kay shuru", "k shuru", "ki shuruat", "ke start", "kay start"],
+      "of+end": ["ke end", "kay end", "k end"],
       "middle": ["beech", "darmiyan"],
       "end": ["akhir", "aakhir"],
       "last_day": ["aakhri din", "akhri din", "aakhri tareekh", "akhri tareekh"],
@@ -155,6 +159,11 @@
       "of": ["ke", "kay", "k"],
       "skip": ["ki", "ka", "din", "tareekh", "tarikh", "wale", "wali", "hi", "par", "roz"]
     }
+  },
+  "ranges": {
+    "says": "'11 to 15 January' is more than one day, and only the second number is a date. 'to' joins a number and a date on either side, 'and' only a number before the date; a dash is a 'to'. 'We start on Monday' is no part of a Monday: in words, 'start' and 'end' count only with their 'of'.",
+    "to": {"en": ["to", "till", "until", "through", "thru"], "ar": ["إلى", "لين", "لحد", "لغاية", "حتى", "ل"], "ur": ["سے", "تا"], "ur-Latn": ["se", "say", "ta"]},
+    "and": {"en": ["and"], "ar": ["و"], "ur": ["اور"], "ur-Latn": ["aur"]}
   },
   "weeks": {
     "says": "The first day of the week, and how many days later than the seventh it may end. Saudi Arabia ends on Saturday, every other country on Sunday (decided 25 Dec 2026), so that 'not kept' never comes too early. 'other' has two weeks: on a Sunday nobody can say which one is running.",
