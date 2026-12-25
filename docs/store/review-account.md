@@ -67,6 +67,15 @@ prompt and play a video.
 Every AI answer has thumbs up, thumbs down and "Report this answer".
 ```
 
+While screen help is on for the review account, add these lines before the last one. A practice can't show it: Look at
+screen needs a recording with its captions on.
+
+```
+Look at screen: tap Record, then tap Captions in the recording's notification. Assistant tab > Get help on this call;
+let EchoLedger appear on top of other apps when it asks. On the card: "..." menu > Screen help > Turn on. Tap Look at
+screen, accept Android's screen-capture prompt, then tap Send anyway.
+```
+
 ### Microsoft Store (Submission options › Notes for certification)
 
 ```
