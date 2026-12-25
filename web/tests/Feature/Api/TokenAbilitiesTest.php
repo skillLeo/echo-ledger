@@ -132,6 +132,8 @@ function abilityRoutes(): array
         'add filing rule' => ['POST', "/api/clients/{$id}/rules", 'sessions:write'],
         'delete filing rule' => ['DELETE', "/api/clients/{$id}/rules/{$id}", 'sessions:write'],
         'client workspace' => ['GET', "/api/clients/{$id}/workspace", 'library:read'],
+        // Since 2.0.0-cd: a project's Overview.
+        'project overview' => ['GET', "/api/clients/{$id}/overview", 'library:read'],
         'copy for AI bundle' => ['GET', "/api/clients/{$id}/bundle", 'library:read'],
         'edit brief' => ['PUT', "/api/clients/{$id}/brief", 'sessions:write'],
         'refresh brief' => ['POST', "/api/clients/{$id}/brief/refresh", 'sessions:write'],

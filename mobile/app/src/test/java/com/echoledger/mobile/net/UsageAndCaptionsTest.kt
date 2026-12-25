@@ -250,6 +250,19 @@ class UsageAndCaptionsTest : AppTest() {
     }
 
     @Test
+    fun `captions refused for the plan name the plan that has them, and a key that is no plan's names none`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        val refusal = """{"message":"Live captions are not in your plan.","code":"feature_not_in_plan","feature":"live_captions""""
+        server.on("POST", "/api/stt/token", FakeServer.json(403, """$refusal,"lowest_plan":"pro"}"""))
+        val named = CaptionTokens.Outcome.Refused(CaptionTokens.Why.NOT_IN_PLAN, ServerFixtures.SESSION_ID, "pro")
+        assertEquals(named, fetch(v11 = true))
+        server.on("POST", "/api/stt/token", FakeServer.json(403, """$refusal,"lowest_plan":"pro plan!"}"""))
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.NOT_IN_PLAN, ServerFixtures.SESSION_ID), fetch(v11 = true))
+        server.on("POST", "/api/stt/token", FakeServer.json(403, "$refusal}"))
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.NOT_IN_PLAN, ServerFixtures.SESSION_ID), fetch(v11 = true))
+    }
+
+    @Test
     fun `a client deleted on the server is forgotten and the request repeated without it`() {
         var cleared = false
         var calls = 0

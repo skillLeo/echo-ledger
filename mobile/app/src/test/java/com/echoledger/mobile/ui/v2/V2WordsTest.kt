@@ -361,4 +361,33 @@ class V2WordsTest {
             for (name in listOf("Bilal", "Traders", "Acme", "بلال", "ٹریڈرز")) assertFalse("$folder: “$hint” names $name", name in hint)
         }
     }
+
+    /**
+     * BW-80: a file type after Urdu words ("ورڈ (.docx)") sits in a left-to-right isolate (U+2066 … U+2069), as on the
+     * website, or a right-to-left line turns its brackets and dot round to "(docx.)". Every Urdu line, the classic ones
+     * too; and the isolates reach the screen (aapt keeps them).
+     */
+    @Test
+    fun fileTypesAfterUrduWordsKeepTheirDotInFront() {
+        val dotted = Regex("""\(\.[A-Za-z0-9]+\)""")
+        val turned = resDir.resolve("values-ur").listFiles { f -> f.name.endsWith(".xml") }!!
+            .flatMap { f ->
+                Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""").findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] }
+            }
+            .filter { (_, line) ->
+                dotted.findAll(line).any { m ->
+                    val before = line.substring(0, m.range.first)
+                    val isolated = before.endsWith("\\u2066") && line.startsWith("\\u2069", m.range.last + 1)
+                    before.any { it in '\u0600'..'\u06FF' } && !isolated
+                }
+            }
+            .map { it.first }
+        assertEquals("Urdu lines whose file type a right-to-left line turns round", emptyList<String>(), turned)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("ورڈ \u2066(.docx)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_lib_fmt_docx))
+        assertEquals("ویب صفحہ \u2066(.html)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_rec_export_html))
+        assertEquals("سب ٹائٹلز محفوظ کریں \u2066(.srt)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_vd_srt))
+        // A file type with no Urdu before it ("JSON (.json)") reads left to right on its own.
+        assertEquals("JSON (.json)", ur.getString(com.echoledger.mobile.R.string.v2_lib_fmt_json))
+    }
 }
