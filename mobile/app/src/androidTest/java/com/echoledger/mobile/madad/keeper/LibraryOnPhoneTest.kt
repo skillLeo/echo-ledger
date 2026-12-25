@@ -134,7 +134,13 @@ class LibraryOnPhoneTest {
         Log.i("LibraryOnPhone", "the call ran without the library")
     }
 
-    private fun loaded() = File("/proc/self/maps").readLines().any { "libmadad_phone" in it }
+    /** Asks it for something that does nothing. The phone's list of loaded files only names the app: the library is read out of it. */
+    private fun loaded() = try {
+        KeeperLibrary.close(0)
+        true
+    } catch (missing: LinkageError) {
+        false
+    }
 
     private companion object {
         /** Nowhere else in the app: the phone's log is searched for it. */

@@ -12,8 +12,10 @@ import com.echoledger.mobile.madad.sound.CallSound.Hole
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,15 +53,10 @@ class CallSoundTest {
     /** Where the recording's sound comes from: from this frame of it on, that far ahead in what was sent. */
     private val moved = mutableListOf(0L to 0L)
 
-    /** Each side has a tone of its own that sweeps up or down again and again, so a clip fits at one place only. */
-    private fun tone(side: Int, frame: Long): Double {
-        val t = frame / 48_000.0
-        val (length, from, to) = if (side == 0) Triple(0.7, 250.0, 1_900.0) else Triple(0.9, 2_100.0, 300.0)
-        val at = t % length
-        return sin(2 * PI * (from * at + (to - from) * at * at / (2 * length)) + (t / length).toLong())
-    }
+    /** Each side is a voice that nobody has: what a speaker says at this moment of the call. */
+    private fun said(side: Int, frame: Long): Short = VOICES[side].let { it[(frame % it.size).toInt()] }
 
-    private fun stereo(frames: Int) = ShortArray(2 * frames) { (tone(it % 2, piped + it / 2) * 9_000).toInt().toShort() }
+    private fun stereo(frames: Int) = ShortArray(2 * frames) { said(it % 2, piped + it / 2) }
 
     /** The recorder writes [ms] of sound, then hands it on; [without]: a side the helper had nothing of. */
     private fun record(ms: Int, without: Int? = null) {
@@ -101,7 +98,10 @@ class CallSoundTest {
     private fun place(side: Int, fromMs: Long, got: ShortArray): Pair<Int, Double> {
         val reach = 640
         val ahead = moved.last { it.first <= fromMs * 48 }.second
-        val said = DoubleArray(got.size + 2 * reach) { tone(side, fromMs * 48 + ahead + (it - reach) * 3L) }
+        val said = DoubleArray(got.size + 2 * reach) { sample ->
+            // Three frames of the recording are one sample here.
+            (0..2).sumOf { said(side, fromMs * 48 + ahead + (sample - reach) * 3L + it).toInt() } / 3.0
+        }
         val loud = sqrt(got.sumOf { it.toDouble() * it })
         return (-reach..reach).map { lag ->
             var both = 0.0
@@ -258,12 +258,12 @@ class CallSoundTest {
             talk = PretendTalk(),
             sound = sound,
             networks = { AutoCloseable {} },
-            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150)
+            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 2_000)
         ) { news += it }
-        fun waitFor(what: String, check: () -> Boolean) {
+        fun waitFor(what: () -> String, check: () -> Boolean) {
             val until = System.nanoTime() + 10_000_000_000
             while (!check() && System.nanoTime() < until) Thread.sleep(20)
-            assertTrue(what, check())
+            assertTrue(what(), check())
         }
         call.start()
         try {
@@ -277,7 +277,7 @@ class CallSoundTest {
             }
             fun all() = relay.connections.flatMap { it.sounds }
             // 240 pieces, less what was on its way when the cable was cut.
-            waitFor("the sound") { all().size >= 225 }
+            waitFor({ "240 pieces, less what was cut, not ${relay.connections.map { it.sounds.size }}" }) { all().size >= 225 }
             Thread.sleep(200)
             assertEquals(3, relay.connections.size)
             val refused = all().map { SoundEar.hears(ear, it.toByteArray()) }.filter { it !in 0..1 }
@@ -286,8 +286,45 @@ class CallSoundTest {
         } finally {
             call.leave()
             // The library's sound may be closed only when the connection's thread has gone.
-            waitFor("the end") { news.lastOrNull() is CallNews.Ended }
+            waitFor({ "the end" }) { news.lastOrNull() is CallNews.Ended }
             relay.close()
+        }
+    }
+
+    private companion object {
+        /** Longer than any two places a test compares, and no two of a length. */
+        val VOICES = listOf(voice(seed = 1, ms = 13_700), voice(seed = 2, ms = 11_300))
+
+        /**
+         * Syllables of 60 to 220 ms, each with its own pitch and vowel, some of them hissed (services/madad-sound,
+         * tests/common): the packer is made for a voice, and no two places sound alike. At the recording's 48 kHz.
+         */
+        fun voice(seed: Int, ms: Int): ShortArray {
+            val random = Random(seed)
+            val out = ShortArray(ms * 48)
+            var phase = 0.0
+            var next = 0
+            while (next < out.size) {
+                val length = random.nextInt(60, 220) * 48
+                val pitch = random.nextDouble(90.0, 230.0)
+                val glide = random.nextDouble(-0.2, 0.2)
+                val first = random.nextDouble(300.0, 800.0)
+                val second = random.nextDouble(900.0, 2_400.0)
+                val loud = random.nextDouble(3_000.0, 9_000.0)
+                val hiss = if (random.nextInt(4) == 0) 0.6 else 0.03
+                val vowel = DoubleArray(20) {
+                    val at = pitch * (it + 1)
+                    1 / (1 + ((at - first) / 120).pow(2)) + 0.6 / (1 + ((at - second) / 160).pow(2))
+                }
+                for (n in 0 until minOf(length, out.size - next)) {
+                    val along = n.toDouble() / length
+                    phase += 2 * PI * pitch * (1 + glide * along) / 48_000
+                    val tone = vowel.withIndex().sumOf { (harmonic, strong) -> strong * sin(phase * (harmonic + 1)) }
+                    val noise = hiss * random.nextDouble(-1.0, 1.0)
+                    out[next++] = (loud * sqrt(sin(PI * along)) * (tone + noise)).toInt().toShort()
+                }
+            }
+            return out
         }
     }
 }

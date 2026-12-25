@@ -174,6 +174,13 @@ class RecordingEarTest : AppTest() {
         override fun over() {
             over.incrementAndGet()
         }
+
+        /** Whether nothing comes for longer than the recorder needs for a piece. */
+        fun isQuiet(): Boolean {
+            val before = got.size
+            Thread.sleep(40 + 5 * holdMs)
+            return got.size == before
+        }
     }
 
     /** Every piece is what the helper sent at the place it is said to be, and the recording has no hole. */
@@ -221,6 +228,7 @@ class RecordingEarTest : AppTest() {
         call(talk, ear, during = {
             pumpUntil("some talk") { ear.got.size > 60 }
             press(RecordingService.ACTION_PAUSE)
+            pumpUntil("the pause") { ear.isQuiet() }
             press(RecordingService.ACTION_RESUME)
             Thread.sleep(3_200)
         })
@@ -427,8 +435,11 @@ class RecordingEarTest : AppTest() {
             runCatching { System.load(File(MadadLibrary.folder, name).copyTo(copy).absolutePath) }.isSuccess
         }
 
-        /** What the recorder writes while it records (Robolectric's encoder hands the sound on as it is). */
-        val RECORDING = Regex("rec-.*\\.ogg")
+        /**
+         * The recording itself: what the recorder writes, and what the store keeps of it. Both are plain sound only in a
+         * test: Robolectric's encoder hands it on as it is, and these stores have no key (the real one: TinkCiphersTest).
+         */
+        val RECORDING = Regex("""rec-.*\.ogg|.*\.elr""")
 
         /** Of a message: its kind, side and place (services/madad-sound/src/frame.rs). */
         const val HEAD = 10
