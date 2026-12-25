@@ -148,7 +148,7 @@ struct Work {
     /// The words of ear 1 with their times, until the line is settled.
     words: Vec<crate::input::HeardWord>,
     /// Facts that both ears heard in the same way, but only after the line was settled, and that wait for a quiet check.
-    agreed: Vec<Fact>,
+    agreed: Vec<doubts::Change>,
     doubts: Vec<doubts::Open>,
     translating: translate::Translating,
 }

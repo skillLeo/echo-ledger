@@ -311,7 +311,7 @@ impl Keeper {
                     // Both ears agree, but the word waits for its quiet check. When that does not come, two ears are enough.
                     (State::Held, State::Held) if !is_new => {
                         if let Some(work) = &mut self.lines[i].work {
-                            work.agreed.push(fact);
+                            work.agreed.push(Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Clear, By::Ear2) });
                         }
                     }
                     _ => {}
@@ -403,7 +403,13 @@ impl Keeper {
                 // Only our user and the one who said it can close a question, so nobody else can say that they did.
                 let by = if news.by == By::ListenAgain || old.state == State::Checking { By::ListenAgain } else { By::Ear2 };
                 let words = self.words_for(i, &fact, news.words);
-                self.change(i, Change { words, ..Change::new(fact, State::Clear, by) });
+                // Who listened again is one engine a try, and one for a quiet check. Whoever else heard the value has heard the whole
+                // line, also when that never came here. The tries start again when our user asks, so then they say nothing.
+                let known = self.lines[i].work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.fact.id == old.id)?.heard_by.clone());
+                let again = fact.tries.unwrap_or(0).max(u32::from(by == By::ListenAgain));
+                let others = fact.ears.unwrap_or(1).saturating_sub(again);
+                let heard_by = (news.round == 1).then(|| known.map_or((others, None), |(ears, ear2)| (ears.max(others), ear2)));
+                self.change(i, Change { words, heard_by, ..Change::new(fact, State::Clear, by) });
             }
             (State::Checking, State::Ask | State::Unsure) | (State::Held, State::Unsure) => {
                 self.record_readings(i, &old, fact);
@@ -784,11 +790,12 @@ impl Keeper {
         }
         let entry = &self.lines[i];
         let Some(fact) = entry.fact(id).filter(|fact| fact.state == State::Held).cloned() else { return };
-        let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.id == *id)).cloned();
-        let best = Fact { in_shown: fact.in_shown, ..agreed.unwrap_or_else(|| fact.clone()) };
+        let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.fact.id == *id)).cloned();
+        let heard_by = agreed.as_ref().and_then(|one| one.heard_by.clone());
+        let best = Fact { in_shown: fact.in_shown, ..agreed.map_or_else(|| fact.clone(), |one| one.fact) };
         let is_clear = best.ears.unwrap_or(1) >= 2 && may_be_clear(&best) && best.readings.len() == 1;
         if is_clear || entry.waiting.iter().any(|one| one.id == *id) {
-            let change = Change::new(best, State::Clear, By::Ear2);
+            let change = Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) };
             self.put(i, &change, None);
             if self.lines[i].fact(id).is_none_or(|fact| fact.state != State::Held) {
                 return;
@@ -1129,6 +1136,43 @@ mod tests {
                 call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
             assert_eq!(news, [("fact.clear", clear)]);
         }
+    }
+
+    #[test]
+    fn whoever_heard_a_value_late_is_counted_in_its_line_too() {
+        // Both ears agree, but only after the line was settled without ear 2. Then the quiet check: it never comes, or it comes and
+        // knows of both ears, or it comes and ear 2's own answer was lost on the way.
+        for (answer, check, ears, clear_at) in [(true, None, [2, 2], 7_950), (true, Some(3), [2, 3], 5_000), (false, Some(3), [2, 3], 5_000), (false, Some(2), [1, 2], 5_000)] {
+            let mut call = Call::new();
+            call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": TEXT, "lang": "en"}));
+            call.until(3_900);
+            assert_eq!(call.newest("line.settled")["line"]["ears"], 1);
+            let fact = |state: &str, ears: u64| {
+                let mut fact = percent(15, state, [ears, 1]);
+                (fact["tries"], fact["readings"]) = (json!(0), json!([{"value": 15, "text": "fifteen percent", "ears": ears}]));
+                fact
+            };
+            if answer {
+                let ear2 = json!({"ms": 2_000, "agrees": true});
+                call.put(4_000, "settled", json!({"line_id": "them-1", "made_from": TEXT, "shown": {"text": TEXT, "from": "ear1"}, "ears": 2, "ear2": ear2, "facts": [fact("held", 2)]}));
+            }
+            if let Some(ears) = check {
+                news(&mut call, 5_000, 1, fact("clear", ears));
+            }
+            call.until(20_000);
+            let clear = call.sent.iter().find(|message| message["type"] == "fact.clear").expect("the end of the waiting");
+            let line = &clear["data"]["line"];
+            assert_eq!((&clear["at_ms"], &line["ears"], &line["facts"][0]["ears"]), (&json!(clear_at), &json!(ears[0]), &json!(ears[1])));
+            assert_eq!(line["ear2"]["agrees"].as_bool(), answer.then_some(true));
+        }
+        // The same when they do not agree: the relay says that it listens again and what came of it, and ear 2's own answer is lost.
+        let mut call = Call::new();
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": TEXT, "lang": "en"}));
+        call.until(3_900);
+        news(&mut call, 4_000, 1, percent(15, "checking", [1, 1]));
+        news(&mut call, 5_000, 1, percent(50, "clear", [1, 3]));
+        let line = &call.newest("fact.clear")["line"];
+        assert_eq!((&line["ears"], &line["facts"][0]["ears"], &line["facts"][0]["tries"]), (&json!(2), &json!(3), &json!(1)));
     }
 
     #[test]
