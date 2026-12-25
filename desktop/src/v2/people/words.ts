@@ -239,6 +239,7 @@ const LINES = {
   "why.fact_changed": ["This was changed somewhere else. Look at it again.", "تغيّر هذا في مكان آخر. راجعه مرة أخرى.", "یہ کہیں اور بدل دیا گیا ہے۔ دوبارہ دیکھیں۔"],
   "why.fix_needs_value": ["Write one clear value, for example 4,500.", "اكتب قيمة واحدة واضحة، مثل 4,500.", "ایک صاف قیمت لکھیں، جیسے 4,500۔"],
   "why.fix_needs_day": ["Write one clear day, for example 12 January.", "اكتب يومًا واحدًا واضحًا، مثل 12 يناير.", "ایک صاف دن لکھیں، جیسے 12 جنوری۔"],
+  "why.fix_needs_included": ["Write “included” or “not included”.", "اكتب «شامل» أو «غير شامل».", "«شامل ہے» یا «شامل نہیں» لکھیں۔"],
   "why.rule_needs_number": ["Write a number in it, for example 4,500 SAR.", "اكتب فيها رقمًا، مثل 4,500 SAR.", "اس میں رقم لکھیں، جیسے 4,500 SAR۔"],
   "why.rule_one_number": ["Write only one clear number in it.", "اكتب فيها رقمًا واحدًا واضحًا فقط.", "اس میں صرف ایک صاف رقم لکھیں۔"],
   "why.rule_needs_money": ["Which money is it? Write it in, for example 4,500 SAR.", "ما العملة؟ اكتبها، مثل 4,500 SAR.", "کون سی کرنسی؟ وہ بھی لکھیں، جیسے 4,500 SAR۔"],

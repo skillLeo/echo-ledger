@@ -28,7 +28,7 @@ function app(flags: Record<string, boolean>) {
     bin_list: { data: [] }, client_screens: null, search_library: { data: [], next_page: null }, mic_users: [], session_detail: {}, request_links: { data: [] },
     account_get: { name: "Ayesha", email: "ayesha@example.test", email_verified: true, two_factor: false, google: false, created_at: null, deletes_at: null },
     ui_flags: { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, projects_v2: true, ...flags }, ui_classic: false },
-    client_workspace: { data: { client: { id: "c0", name: "Omar Trading", ai_notes: true }, ai: { configured: true, spent_usd: 0, budget_usd: 5, client_spent_usd: 0 }, brief: null, memory: [], files: [] } },
+    client_workspace: { data: { client: { id: "c0", name: "Omar Trading", ai_notes: true }, ai: { configured: true, spent_usd: 0, budget_usd: 5, client_spent_usd: 0 }, brief: null, memory: [], notes: [], files: [] } },
     client_rules: { data: [] }, project_members: null,
     people_list: {
       projects: [{ id: "c0", parent_id: null, name: "Omar Trading", kind: "client", ...COUNTS, last_call_at: "2026-12-01T10:00:00Z", next_call_at: null, last_agreed: [], to_settle: [] }],
@@ -54,7 +54,8 @@ const fromMenu = async (item: string) => {
   fireEvent.click(await screen.findByRole("menuitem", { name: item }));
   await settle();
 };
-const list = () => screen.findByRole("list", { name: "People & projects" }, WAIT);
+// The column beside the page has a list of the same name: this is the page's.
+const list = () => waitFor(() => { const grid = document.querySelector<HTMLElement>(".el-people-grid"); expect(grid).not.toBeNull(); return grid!; }, WAIT);
 const back = async (name: string) => { fireEvent.click(within(document.querySelector<HTMLElement>(".el-people-today")!).getByRole("button", { name })); await settle(); };
 
 describe("People & projects in the app", () => {
