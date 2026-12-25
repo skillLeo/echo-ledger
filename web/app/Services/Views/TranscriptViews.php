@@ -817,11 +817,18 @@ final class TranscriptViews
      */
     private function suggestMisheard(Transcript $transcript, array $misheard): void
     {
-        $fresh = Transcript::query()->find($transcript->id);
-        if ($fresh === null) {
-            return;
-        }
-        $suggestions = $fresh->meta['suggestions'] ?? [];
+        $transcript->changeMeta(fn (array $meta, Transcript $fresh): array => self::withMisheard($meta, $fresh->segments ?? [], $misheard));
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     * @param  list<array<string, mixed>>  $segments
+     * @param  array<int, list<array{from: string, to: string}>>  $misheard
+     * @return array<string, mixed>
+     */
+    private static function withMisheard(array $meta, array $segments, array $misheard): array
+    {
+        $suggestions = $meta['suggestions'] ?? [];
         $suggestions = is_array($suggestions) ? $suggestions : [];
         $changed = false;
         foreach ($suggestions as $n => $s) {
@@ -830,7 +837,6 @@ final class TranscriptViews
                 $changed = true;
             }
         }
-        $segments = $fresh->segments ?? [];
         $added = 0;
         $seen = [];
         foreach ($misheard as $line => $words) {
@@ -848,10 +854,8 @@ final class TranscriptViews
                 $changed = true;
             }
         }
-        if ($changed) {
-            $fresh->forceFill(['meta' => [...($fresh->meta ?? []), 'suggestions' => $suggestions]])->save();
-            $transcript->setRawAttributes($fresh->getAttributes(), true);
-        }
+
+        return $changed ? [...$meta, 'suggestions' => $suggestions] : $meta;
     }
 
     /**

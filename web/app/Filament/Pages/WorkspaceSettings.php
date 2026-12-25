@@ -43,6 +43,7 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
@@ -448,17 +449,22 @@ class WorkspaceSettings extends Page implements HasTable
 
             return;
         }
-        try {
-            app(PlanLimits::class)->assertFeature($workspace->id, 'team', $this->user()->id);
-            app(PlanLimits::class)->assertSeat($workspace->id, null, $this->user()->id);
-        } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
-
-            return;
-        }
         $password = Str::password(20, symbols: false);
-        $user = User::query()->create(['name' => $name ?: Str::before($email, '@'), 'email' => $email, 'password' => $password]);
-        if (! $this->attempt(fn () => app(Workspaces::class)->addMember($workspace, $user, $role), __(':name added', ['name' => $user->name]))) {
+        $name = $name ?: Str::before($email, '@');
+        $user = null;
+        // The seat is counted with the workspace's row locked, and the person is only there when they are in the team too.
+        $added = $this->attempt(function () use ($workspace, $name, $email, $password, $role, &$user): void {
+            $user = DB::transaction(function () use ($workspace, $name, $email, $password, $role): User {
+                Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+                app(PlanLimits::class)->assertFeature($workspace->id, 'team', $this->user()->id);
+                app(PlanLimits::class)->assertSeat($workspace->id, null, $this->user()->id);
+                $person = User::query()->create(['name' => $name, 'email' => $email, 'password' => $password]);
+                app(Workspaces::class)->addMember($workspace, $person, $role);
+
+                return $person;
+            });
+        }, __(':name added', ['name' => $name]));
+        if (! $added || ! $user instanceof User) {
             return;
         }
         app(Invitations::class)->tellAdded($workspace, $this->user(), $user);
