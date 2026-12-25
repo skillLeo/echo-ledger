@@ -272,10 +272,14 @@ pub enum Pinned {
     Captions,
     /// The Live Assist answer card (in its header).
     Card,
+    /// The call window with its small bar (its own page only): what it says of prices and offers is for the person, so
+    /// the captions' switch never shows it. No page can name it, and no list has it ([`Pinned::ALL`]).
+    #[serde(skip_deserializing)]
+    Call,
 }
 
 impl Pinned {
-    /// The four, in the order Settings and the menus list them.
+    /// The four, in the order Settings and the menus list them (the call window has its switch in itself alone).
     pub const ALL: [Pinned; 4] = [Pinned::Main, Pinned::Pill, Pinned::Captions, Pinned::Card];
 
     pub fn of_label(label: &str) -> Option<Self> {
@@ -283,8 +287,8 @@ impl Pinned {
             crate::lifecycle::MAIN => Some(Pinned::Main),
             crate::overlay::PILL => Some(Pinned::Pill),
             super::ASSIST => Some(Pinned::Card),
-            // The call window and its small bar show the captions and more: one switch for all, never two that disagree.
-            crate::overlay::OVERLAY | crate::overlay::call::CALL | crate::overlay::call::BAR => Some(Pinned::Captions),
+            crate::overlay::OVERLAY => Some(Pinned::Captions),
+            crate::overlay::call::CALL | crate::overlay::call::BAR => Some(Pinned::Call),
             _ => None,
         }
     }
@@ -295,14 +299,15 @@ impl Pinned {
             Pinned::Pill => crate::overlay::PILL,
             Pinned::Card => super::ASSIST,
             Pinned::Captions => crate::overlay::OVERLAY,
+            Pinned::Call => crate::overlay::call::CALL,
         }
     }
 
     /// The window's own switch, in its own words.
     pub fn switch_label(self, shown: bool) -> &'static str {
         match (self, shown) {
-            (Pinned::Main, false) => "Show this window in screen shares",
-            (Pinned::Main, true) => "Hide this window from screen shares",
+            (Pinned::Main | Pinned::Call, false) => "Show this window in screen shares",
+            (Pinned::Main | Pinned::Call, true) => "Hide this window from screen shares",
             (Pinned::Pill, false) => "Show the controls in screen shares",
             (Pinned::Pill, true) => "Hide the controls from screen shares",
             (Pinned::Card, false) => "Show this card in screen shares",
@@ -320,7 +325,7 @@ impl Pinned {
     pub fn shown_by_default(self, in_call: bool, private: bool) -> bool {
         match self {
             Pinned::Main => !(in_call && private),
-            Pinned::Pill | Pinned::Captions | Pinned::Card => in_call && !private,
+            Pinned::Pill | Pinned::Captions | Pinned::Card | Pinned::Call => in_call && !private,
         }
     }
 
@@ -725,6 +730,8 @@ mod tests {
         assert_eq!(Pinned::of_label(crate::overlay::PILL), Some(Pinned::Pill));
         assert_eq!(Pinned::of_label(crate::overlay::REVIEW), None, "the after-call card has no toggle");
         assert_eq!(Pinned::of_label(crate::overlay::DICTATION), None);
+        assert_eq!(crate::overlay::call::WINDOWS.map(Pinned::of_label), [Some(Pinned::Call); 2], "the call window's own, never the captions'");
+        assert!(!Pinned::ALL.contains(&Pinned::Call), "in no menu");
         for which in Pinned::ALL {
             assert_eq!(Pinned::of_label(which.label()), Some(which));
         }
@@ -741,7 +748,7 @@ mod tests {
             assert!(!which.shown(None, true, true));
         }
         assert!(Pinned::Main.shown_by_default(false, true), "outside a call the main window is shown");
-        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card] {
+        for which in [Pinned::Pill, Pinned::Captions, Pinned::Card, Pinned::Call] {
             assert!(!which.shown_by_default(false, true), "{which:?} belongs to calls: hidden by default whenever it is open");
         }
         // The person's choice wins, during a call and outside one.
