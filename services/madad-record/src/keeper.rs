@@ -121,6 +121,9 @@ struct Entry {
     picked: Vec<String>,
     /// Facts that are clear by themselves and wait for another one.
     waiting: Vec<doubts::Waiting>,
+    /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of
+    /// this line any more (section 2, rule 5).
+    is_unsure: bool,
     /// The translation without the open questions in it, while there is one.
     plain: Option<String>,
     /// How good the settled translation is.
@@ -490,6 +493,13 @@ pub struct Counts {
     pub unreadable: u64,
     /// Lines and facts that nobody could hear again.
     pub not_heard_again: u64,
+}
+
+impl Counts {
+    /// How many results could not be used.
+    fn lost(&self) -> u64 {
+        self.old_text + self.late + self.unreadable
+    }
 }
 
 #[cfg(test)]

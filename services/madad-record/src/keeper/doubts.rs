@@ -2,7 +2,8 @@
 //! answers (contract, section 5).
 
 use super::line::{
-    add_votes, as_it_stands, close_ranges, follow_per, is_changed, is_said, is_used, may_be_clear, may_stay_clear, mend, note_missing, partners, put_words, reading_of, standing, with_partners, with_reading,
+    add_votes, as_it_stands, close_ranges, follow_per, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, with_partners,
+    with_reading,
 };
 use super::places::{at, fits, overlap, tidy, units, word_places};
 use super::row::{MOST_FACTS, MOST_OPEN, MOST_UNITS};
@@ -212,12 +213,11 @@ impl Keeper {
             fact.state = State::Held;
         }
         let mut own = own.to_vec();
-        for k in (0..own.len()).filter(|k| matches!(own[*k], State::Held | State::Checking)).skip(MOST_OPEN).collect::<Vec<_>>() {
+        // The ears look first at what may turn the whole line. The others keep what was heard, so nothing looks surer than it is.
+        let mut open: Vec<usize> = (0..own.len()).filter(|k| matches!(own[*k], State::Held | State::Checking)).collect();
+        open.sort_by_key(|k| !is_line_open(&line.facts[*k]));
+        for k in open.into_iter().skip(MOST_OPEN) {
             own[k] = State::NotChecked;
-            // Nobody will ask which one it is, so it is what stands there.
-            if reading_of(&line.facts[k]) == Some(0) {
-                line.facts[k].readings.truncate(1);
-            }
         }
         let waiting = with_partners(&mut line.facts, &own);
         note_missing(&mut line);
@@ -258,7 +258,8 @@ impl Keeper {
             return;
         }
         if entry.phase == Phase::Final {
-            if let Some((line, own)) = self.heard_twice(i, &settled) {
+            if let Some((line, own, is_unsure)) = self.heard_twice(i, &settled) {
+                self.lines[i].is_unsure |= is_unsure;
                 self.settle(i, line, &own);
             } else {
                 self.counts.unreadable += 1;
@@ -273,8 +274,9 @@ impl Keeper {
         }
     }
 
-    /// The line as both ears heard it, and what each fact is by itself. `None`: the answer does not fit this line.
-    fn heard_twice(&self, i: usize, settled: &Settled) -> Option<(Line, Vec<State>)> {
+    /// The line as both ears heard it, what each fact is by itself, and whether a "not" or a yes that only ear 2 heard has no place in
+    /// it. `None`: the answer does not fit this line.
+    fn heard_twice(&self, i: usize, settled: &Settled) -> Option<(Line, Vec<State>, bool)> {
         let entry = &self.lines[i];
         let mut line = entry.line.clone();
         let text = &settled.shown.text;
@@ -284,16 +286,18 @@ impl Keeper {
             return None;
         }
         let mut found = Vec::with_capacity(settled.facts.len());
+        let mut is_unsure = false;
         for fact in named(settled.facts.clone()) {
             let old = entry.fact(&fact.id);
             if old.is_none() && !fact.id.starts_with('#') {
                 return None;
             }
             // A new fact that cannot be used is left out. One the readers know already has to stay.
+            let turns = may_turn(&fact, old);
             match mend(fact, old, &line, text, &lang) {
                 Some(fact) => found.push(fact),
                 None if old.is_some() => return None,
-                None => {}
+                None => is_unsure |= turns,
             }
         }
         found.sort_by_key(|fact| fact.in_shown);
@@ -333,46 +337,68 @@ impl Keeper {
         line.ears = settled.ears.max(if settled.ear2.is_some() { 2 } else { 1 });
         line.ear2.clone_from(&settled.ear2);
         line.facts = found;
-        Some((line, own))
+        Some((line, own, is_unsure))
     }
 
     /// The line is settled already: its words stay, but another value still opens a doubt, until 6 s after its end.
     fn late_ear2(&mut self, i: usize, settled: Settled) {
         let ended_at = self.passed(self.lines[i].line.end_ms.unwrap_or(self.at_ms));
-        if self.now.steady_ms > ended_at + limit::HELD {
-            self.counts.late += 1;
-            return;
-        }
+        let is_over = self.now.steady_ms > ended_at + limit::HELD;
+        self.counts.late += u64::from(is_over);
         let heard_by = Some((settled.ears.max(2), settled.ear2));
-        let lang = self.lang_of(&self.lines[i].line);
         for fact in named(settled.facts) {
-            let entry = &self.lines[i];
-            let wanted = fact.state;
-            let line = &entry.line;
-            if let Some(old) = entry.fact(&fact.id).cloned() {
-                let Some(fact) = mend(Fact { in_shown: old.in_shown, ..fact }, Some(&old), line, &line.shown.text, &lang) else {
-                    self.counts.unreadable += 1;
-                    continue;
-                };
-                let is_new = fact.readings.len() > old.readings.len();
-                match (old.state, wanted) {
-                    (State::Held, State::Clear) if fact.state == State::Clear && !is_new => {
-                        self.change(i, Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Clear, By::Ear2) });
-                    }
-                    (State::Held | State::Clear, State::Checking) if is_new => {
-                        self.doubt(i, &old, Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Checking, By::Ears) });
-                    }
-                    // Both ears agree, but the word waits for its quiet check. When that does not come, two ears are enough.
-                    (State::Held, State::Held) if !is_new => {
-                        if let Some(work) = &mut self.lines[i].work {
-                            work.agreed.push(Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Clear, By::Ear2) });
-                        }
-                    }
-                    _ => {}
-                }
-            } else if fact.id.starts_with('#') && wanted == State::Checking {
-                self.new_doubt(i, fact, heard_by.clone());
+            let old = self.lines[i].fact(&fact.id);
+            // A new one that is clear stands in the words of the line: ear 1 heard it too.
+            let turns = (old.is_some() || fact.state != State::Clear) && may_turn(&fact, old);
+            if !is_over {
+                self.take_or_doubt(i, turns, |keeper| keeper.late_fact(i, fact, heard_by.clone()));
+            } else if turns {
+                self.doubt_line(i);
             }
+        }
+    }
+
+    /// One fact as ear 2 heard it, when the line is settled already.
+    fn late_fact(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>) {
+        let entry = &self.lines[i];
+        let (wanted, line) = (fact.state, &entry.line);
+        let Some(old) = entry.fact(&fact.id).cloned() else {
+            match wanted {
+                State::Checking if fact.id.starts_with('#') => self.new_doubt(i, fact, heard_by),
+                State::Clear => {}
+                _ => self.counts.unreadable += 1,
+            }
+            return;
+        };
+        let Some(fact) = mend(Fact { in_shown: old.in_shown, ..fact }, Some(&old), line, &line.shown.text, &self.lang_of(line)) else {
+            self.counts.unreadable += 1;
+            return;
+        };
+        let is_new = fact.readings.len() > old.readings.len();
+        match (old.state, wanted) {
+            (State::Held, State::Clear) if fact.state == State::Clear && !is_new => {
+                self.change(i, Change { heard_by, ..Change::new(fact, State::Clear, By::Ear2) });
+            }
+            (State::Held | State::Clear | State::Checking, State::Checking) if is_new => {
+                self.doubt(i, &old, Change { heard_by, ..Change::new(fact, State::Checking, By::Ears) });
+            }
+            // Both ears agree, but the word waits for its quiet check. When that does not come, two ears are enough.
+            (State::Held, State::Held) if !is_new => {
+                if let Some(work) = &mut self.lines[i].work {
+                    work.agreed.push(Change { heard_by, ..Change::new(fact, State::Clear, By::Ear2) });
+                }
+            }
+            _ if is_new || may_turn(&fact, Some(&old)) => self.counts.late += 1,
+            _ => {}
+        }
+    }
+
+    /// Takes news into the line. When it cannot be used and may turn the line, the line is not as sure any more as it looks.
+    fn take_or_doubt(&mut self, i: usize, turns: bool, take: impl FnOnce(&mut Self)) {
+        let lost = self.counts.lost();
+        take(self);
+        if turns && self.counts.lost() > lost {
+            self.doubt_line(i);
         }
     }
 
@@ -411,11 +437,23 @@ impl Keeper {
 
     /// News from the relay about one fact.
     pub(super) fn news(&mut self, news: FactNews) {
-        let Some(&i) = self.by_id.get(&news.line_id).filter(|i| self.lines[**i].phase == Phase::Settled) else {
+        let Some(&i) = self.by_id.get(&news.line_id).filter(|i| matches!(self.lines[**i].phase, Phase::Final | Phase::Settled)) else {
             self.counts.late += 1;
             return;
         };
+        let (entry, id) = (&self.lines[i], &news.fact.id);
+        // What an older round found says nothing about a fact that our user has chosen since.
+        let is_over = news.round < entry.round(id) && entry.picked.contains(id);
+        let turns = !is_over && may_turn(&news.fact, entry.fact(id));
+        self.take_or_doubt(i, turns, |keeper| keeper.news_of(i, news, turns));
+    }
+
+    fn news_of(&mut self, i: usize, news: FactNews, turns: bool) {
         let entry = &self.lines[i];
+        if entry.phase != Phase::Settled {
+            self.counts.late += 1;
+            return;
+        }
         let line = &entry.line;
         if news.fact.id.is_empty() {
             let Some(fact) = self.in_present_text(i, &news.made_from, news.fact) else {
@@ -429,7 +467,9 @@ impl Keeper {
             self.counts.unreadable += 1;
             return;
         };
-        if news.round < entry.round(&old.id) {
+        // An older round ends nothing that began after it, but a "not" that it heard was heard.
+        let is_older = news.round < entry.round(&old.id);
+        if is_older && !(turns && old.state == State::Checking) {
             self.counts.late += 1;
             return;
         }
@@ -437,11 +477,14 @@ impl Keeper {
             self.counts.old_text += 1;
             return;
         }
-        let wanted = news.fact.state;
+        let wanted = if is_older { State::Checking } else { news.fact.state };
         let Some(mut fact) = mend(Fact { in_shown: old.in_shown, ..news.fact }, Some(&old), line, &line.shown.text, &self.lang_of(line)) else {
             self.counts.unreadable += 1;
             return;
         };
+        if is_older {
+            fact.tries = old.tries;
+        }
         match (old.state, wanted) {
             (State::Held | State::Clear | State::Checking, State::Checking) => {
                 let by = if news.by == By::User { By::User } else { By::Ears };
@@ -466,10 +509,21 @@ impl Keeper {
                 self.change(i, Change { words, heard_by, ..Change::new(fact, State::Clear, by) });
             }
             // Also when it is called clear and too few ears have heard it: then only our user knows.
-            (State::Checking, State::Clear | State::Ask | State::Unsure) | (State::Held, State::Unsure) => {
+            (State::Checking, State::Clear | State::Ask | State::Unsure) => {
                 self.record_readings(i, &old, fact);
                 self.give_up(i, &old.id);
             }
+            // Nobody has to look at a grey word before its end, so what was found comes with the end.
+            (State::Held, State::Unsure) if fact.kind == "word" && fact.readings.len() > 1 => {
+                self.forget_pending(i, &old.id);
+                let fact = self.in_doubt(i, fact);
+                self.leave(i, Fact { state: State::Held, tries: old.tries, ..fact });
+            }
+            (State::Held, State::Unsure) if fact.readings.len() > 1 => {
+                self.doubt(i, &old, Change::new(fact, State::Checking, By::Ears));
+                self.give_up(i, &old.id);
+            }
+            (State::Held, State::Unsure) => self.end_held(i, &old.id),
             (State::Held, State::Clear) if fact.readings.len() > 1 => {
                 self.doubt(i, &old, Change::new(fact, State::Checking, By::Ears));
                 self.give_up(i, &old.id);
@@ -510,7 +564,9 @@ impl Keeper {
         let line = &self.lines[i].line;
         let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
         let is_open = matches!(old.state, State::Held | State::Checking);
-        if !is_open && (room_for_doubts(line) == 0 || (change.by == By::Ears && is_late)) {
+        // What may turn the line always finds a place.
+        let is_full = room_for_doubts(line) == 0 && !may_turn(&change.fact, Some(old));
+        if !is_open && (is_full || (change.by == By::Ears && is_late)) {
             self.counts.late += 1;
             return;
         }
@@ -547,7 +603,8 @@ impl Keeper {
         let entry = &self.lines[i];
         let line = &entry.line;
         let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
-        if is_late || !has_room_for_a_fact(line) {
+        let has_room = has_room_for_a_fact(line) || (line.facts.len() < MOST_FACTS && may_turn(&fact, None));
+        if is_late || !has_room {
             self.counts.late += 1;
             return;
         }
@@ -582,6 +639,7 @@ impl Keeper {
 
     /// Readings that came with the end of a doubt.
     fn record_readings(&mut self, i: usize, old: &Fact, fact: Fact) {
+        self.forget_pending(i, &old.id);
         let fact = self.in_doubt(i, fact);
         if fact.readings != old.readings {
             self.put(i, &Change::new(Fact { tries: old.tries, ..fact }, State::Checking, By::Ears), None);
@@ -685,7 +743,7 @@ impl Keeper {
         let id = &change.fact.id;
         self.lines[i].waiting.retain(|one| one.id != *id);
         match self.lines[i].fact(id).map(|fact| fact.state) {
-            Some(State::Held) => self.leave(i, id),
+            Some(State::Held) => self.leave_as_it_is(i, id),
             Some(State::Checking) => self.give_up(i, id),
             _ => self.counts.unreadable += 1,
         }
@@ -873,14 +931,19 @@ impl Keeper {
         let entry = &self.lines[i];
         let is_in = |id: &str, states: &[State]| entry.fact(id).is_some_and(|fact| states.contains(&fact.state));
         if is_in(id, &[State::Checking]) && !with.iter().any(|id| is_in(id, &[State::Held, State::Checking])) {
-            self.leave(i, id);
+            self.leave_as_it_is(i, id);
+        }
+    }
+
+    fn leave_as_it_is(&mut self, i: usize, id: &str) {
+        if let Some(fact) = self.lines[i].fact(id).cloned() {
+            self.leave(i, fact);
         }
     }
 
     /// A fact ends without being clear: it cannot wait any longer, for an ear or for the one beside it.
-    fn leave(&mut self, i: usize, id: &str) {
-        let entry = &mut self.lines[i];
-        let Some(fact) = entry.fact(id).cloned() else { return };
+    fn leave(&mut self, i: usize, fact: Fact) {
+        let (entry, id) = (&mut self.lines[i], fact.id.clone());
         let state = match (fact.readings.len() > 1, fact.kind.as_str(), fact.state) {
             (true, "word", _) => State::Unsure,
             (true, _, State::Checking) => State::Ask,
@@ -916,7 +979,7 @@ impl Keeper {
             self.put(i, &change, None);
         }
         if self.lines[i].fact(id).is_some_and(|fact| fact.state == State::Held) {
-            self.leave(i, id);
+            self.leave_as_it_is(i, id);
         }
     }
 
@@ -963,7 +1026,8 @@ impl Keeper {
     fn answered(&mut self, i: usize) {
         let now = self.now.steady_ms;
         let answer = &self.lines[i].line;
-        if answer.echo || !is_used(answer) || answer.ears < 2 {
+        // "Fifty" may be "not fifty" as long as something may turn the line.
+        if answer.echo || !is_used(answer) || answer.ears < 2 || self.may_be_turned(i) {
             return;
         }
         let (side, n) = (answer.side, answer.n);
@@ -975,7 +1039,7 @@ impl Keeper {
         for (k, id) in open {
             let answer = &self.lines[i].line;
             let Some(fact) = self.lines[k].fact(&id).filter(|fact| fact.state == State::Ask) else { continue };
-            let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && fact.ears.unwrap_or(1) >= 2).cloned().collect();
+            let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
             let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear) else { continue };
             let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
             if fact.readings.get(reading).is_some_and(says) {
@@ -1312,6 +1376,68 @@ mod tests {
                 assert_eq!(news, [(wanted, at)], "{end:?}");
             }
         }
+    }
+
+    /// "I said fifty percent." answers "fifteen or fifty?", but not as long as somebody may have heard "I never said" in it.
+    #[test]
+    fn a_line_that_may_be_a_not_answers_no_question() {
+        const ANSWER: &str = "I said fifty percent.";
+        // Ear 2 heard nothing but these words, or a "not" in them. Then somebody listens again: nobody said it, or they did.
+        for (is_open, was_said) in [(false, false), (true, false), (true, true)] {
+            let mut call = Call::new();
+            call.line(1_000, TEXT, json!([percent(15, "checking", [1, 1])]));
+            news(&mut call, 2_950, 1, percent(15, "ask", [1, 1]));
+            let fifty = json!({"id": "them-2/f1", "kind": "percent", "value": 50, "state": "clear", "ears": 2, "tries": 0, "in_heard": [7, 20], "in_shown": [7, 20],
+                "sound": [3_300, 3_900], "readings": [{"value": 50, "text": "fifty percent", "ears": 2}]});
+            let not = |id: &str, state: &str, ears: [u64; 2]| json!({"id": id, "kind": "not", "value": if ears[0] > ears[1] { Value::Null } else { json!("not") }, "state": state,
+                "ears": ears[0].max(ears[1]), "tries": 1, "in_heard": [2, 6], "in_shown": [2, 6], "sound": [3_100, 3_300],
+                "readings": [{"value": null, "text": "said", "ears": ears[0]}, {"value": "not", "text": "never said", "ears": ears[1]}]});
+            call.line(3_000, ANSWER, if is_open { json!([not("#2", "checking", [1, 1]), fifty]) } else { json!([fifty]) });
+            let state = |call: &Call| call.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line["id"] == "them-1").expect("the line")["facts"][0]["state"].clone();
+            assert_eq!(state(&call), if is_open { "ask" } else { "clear" }, "{is_open}");
+            if is_open {
+                let id = call.newest("line.settled")["line"]["facts"][0]["id"].clone();
+                let fact = not(id.as_str().unwrap(), "clear", if was_said { [1, 2] } else { [2, 1] });
+                let data = json!({"line_id": "them-2", "made_from": ANSWER, "round": 1, "by": "listen_again", "words": was_said.then_some("never said"), "fact": fact});
+                call.put(6_000, "fact", data);
+                call.until(9_000);
+                assert_eq!(state(&call), if was_said { "ask" } else { "clear" }, "{was_said}");
+            }
+        }
+    }
+
+    /// Our user asks for a value again, and what was heard before that comes a little later. Its "not" was heard all the same. When our user
+    /// has chosen the value himself since, it says nothing any more.
+    #[test]
+    fn a_not_of_an_older_round_is_not_lost() {
+        let not = |state: &str| {
+            let mut fact = percent(15, state, [2, 1]);
+            fact["readings"][1] = json!({"kind": "not", "value": "not", "text": "not fifteen percent", "ears": 1});
+            fact
+        };
+        for older in ["clear", "ask", "checking"] {
+            let mut call = Call::new();
+            let mut clear = percent(15, "clear", [2, 1]);
+            clear["readings"].as_array_mut().unwrap().truncate(1);
+            call.line(1_000, TEXT, json!([clear]));
+            command(&mut call, 4_000, "line.listen_again", json!({"line_id": "them-1", "at": [10, 25]}));
+            assert_eq!(round(&call), 2);
+            news(&mut call, 4_100, 1, not(older));
+            let line = &call.newest("fact.checking")["line"];
+            assert_eq!((&line["facts"][0]["state"], line["facts"][0]["readings"].as_array().unwrap().len()), (&json!("checking"), 2), "{older}");
+            // It goes on, and ends when its own round does.
+            call.until(9_900);
+            assert_eq!(now(&call).2, "checking");
+            call.until(20_000);
+            assert_eq!(call.newest("fact.ask")["line"]["shown"]["text"], "I can pay 15% or not fifteen percent? first.");
+        }
+        let mut call = asked_again(true);
+        command(&mut call, 5_500, "fact.pick", json!({"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}));
+        let sent = call.sent.len();
+        news(&mut call, 5_600, 1, not("clear"));
+        assert_eq!((call.sent.len(), call.keeper.counts().late), (sent, 1));
+        crate::keeper::cards::tests::say(&mut call, 6_000, "say-1", json!({"text": "Fifteen is fine.", "why": {"line_id": "them-1", "fact_id": "them-1/f1"}}));
+        assert_eq!(call.newest("say.text")["id"], "say-1");
     }
 
     #[test]

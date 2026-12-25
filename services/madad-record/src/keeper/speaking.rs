@@ -281,6 +281,7 @@ impl Keeper {
             asked: Vec::new(),
             picked: Vec::new(),
             waiting: Vec::new(),
+            is_unsure: false,
             plain: None,
             trust: Trust::default(),
             work: None,
