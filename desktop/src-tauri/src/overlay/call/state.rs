@@ -137,6 +137,16 @@ pub fn heard(payload: &str) -> Option<(Recording, u64)> {
     Some((recording, told.elapsed_ms))
 }
 
+/// The recording a `recording:state` payload is about (its client ref, the name of its folder).
+pub fn recording_id(payload: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Told {
+        recording_id: Option<String>,
+    }
+    serde_json::from_str::<Told>(payload).ok()?.recording_id
+}
+
 /// A call first heard of when it has run for this long began before anybody listened here.
 const BEGAN_BEFORE_MS: u64 = 5_000;
 
@@ -257,6 +267,15 @@ mod tests {
         assert_eq!(heard(r#"{"active":false,"switching":true}"#), None, "a note being saved for a call: wait for the call");
         for broken in ["", "null", "[]", r#"{"paused":true}"#, r#"{"active":true,"mode":"later"}"#] {
             assert_eq!(heard(broken), None, "{broken}");
+        }
+    }
+
+    #[test]
+    fn the_recording_s_own_name_is_read_from_the_app_s_own_words() {
+        let now = crate::commands::RecordingState { active: true, recording_id: Some("01J8Z".into()), ..Default::default() };
+        assert_eq!(recording_id(&serde_json::to_string(&now).unwrap()).as_deref(), Some("01J8Z"));
+        for without in ["", "{}", r#"{"recordingId":null}"#] {
+            assert_eq!(recording_id(without), None, "{without}");
         }
     }
 }

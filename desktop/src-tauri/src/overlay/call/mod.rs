@@ -11,6 +11,7 @@
 //! held while something waits for the main thread (`main_thread`).
 
 pub mod crash;
+pub mod goal;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod place;
@@ -191,7 +192,7 @@ fn inner() -> MutexGuard<'static, Inner> {
 /// Notes what happened; the task does the rest. With the switch off nothing counts, and going off is one step: nothing
 /// comes in between the end of what shows and the end of listening.
 fn note(event: Event) {
-    let changed = {
+    let (changed, gone) = {
         let mut inner = inner();
         match event {
             Event::TurnedOff => inner.on = false,
@@ -201,8 +202,11 @@ fn note(event: Event) {
         let after = inner.call.after(event);
         let before = std::mem::replace(&mut inner.call, after);
         inner.raise = after.shows == Shows::Window && (inner.raise || state::comes_in_front(before, event, after));
-        before != after || inner.raise
+        (before != after || inner.raise, after.recording == Recording::Off && after.shows == Shows::Nothing)
     };
+    if gone {
+        goal::goal_now().window_closed();
+    }
     if changed {
         NEWS.notify_one();
     }
@@ -237,6 +241,9 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         app.listen_any("recording:state", move |event| {
             if hear(event.payload()) {
                 crate::privacy::call_window_private_again(&starts);
+                if let (Some(state), Some(call)) = (starts.try_state::<crate::AppState>(), state::recording_id(event.payload())) {
+                    goal::goal_now().starts(&crate::net::sync::paths::recordings(&state.data_dir), &call);
+                }
             }
         }),
         app.listen_any("privacy:changed", move |_| tell_changed(&changed)),
@@ -314,6 +321,7 @@ async fn follow(app: AppHandle) {
             keep_place(&app);
             if look {
                 keep_on_a_display(&app);
+                stand_bar(&app);
             }
         })
         .await;
@@ -364,6 +372,9 @@ fn carry_out<R: Runtime>(app: &AppHandle<R>) {
     }
     for (label, now) in [(CALL, window), (BAR, bar)] {
         if let Some((wanted, drawn)) = now {
+            if wanted && label == BAR {
+                stand_bar(app);
+            }
             show(app, label, wanted, drawn);
         }
     }
@@ -741,6 +752,26 @@ pub async fn call_share(window: WebviewWindow, shown: bool) -> crate::error::App
     call_facts(window).await
 }
 
+/// "What do you want from this call?" ([`goal`]): what the person typed, empty when nothing.
+#[tauri::command]
+pub async fn call_goal(window: WebviewWindow) -> crate::error::AppResult<String> {
+    if window.label() != CALL {
+        return Err(crate::error::AppError::msg("Only the call window can do that."));
+    }
+    Ok(goal::goal_now().text().to_owned())
+}
+
+/// Keeps it, at most [`goal::MOST`] letters; empty takes it back.
+#[tauri::command]
+pub async fn call_goal_set(window: WebviewWindow, text: String) -> crate::error::AppResult<()> {
+    if window.label() != CALL {
+        return Err(crate::error::AppError::msg("Only the call window can do that."));
+    }
+    let recordings = crate::net::sync::paths::recordings(&window.state::<crate::AppState>().data_dir);
+    goal::goal_now().set(&recordings, &text);
+    Ok(())
+}
+
 /// Above ordinary windows, or only where the last click leaves it.
 fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
@@ -909,7 +940,7 @@ fn put_on<R: Runtime>(window: &WebviewWindow<R>, area: WorkArea, scale: f64, bod
     let unit = unit_for(scale);
     let work = compact::local_work(area, unit);
     let body = if window.label() == BAR {
-        place::bar(work)
+        place::bar(work, captions_there(window.app_handle(), area, unit))
     } else {
         let mut inner = inner();
         let display = compact::display_key(area);
@@ -929,6 +960,30 @@ fn put_on<R: Runtime>(window: &WebviewWindow<R>, area: WorkArea, scale: f64, bod
     }
     let (at, size) = frame_on(body, area, unit);
     super::set_frame(window, at, place::page_of(size, edges_of(window)), Some(scale));
+}
+
+/// Where the captions stand on this display now; none when they are not on the screen, or on another one.
+fn captions_there<R: Runtime>(app: &AppHandle<R>, area: WorkArea, unit: f64) -> Option<Rect> {
+    let captions = app.get_webview_window(super::OVERLAY).filter(|captions| captions.is_visible().unwrap_or(false))?;
+    let (at, size) = super::frame_of(&captions)?;
+    super::geometry::contains(area, super::centre(at, size)).then(|| body_on(at, size, area, unit))
+}
+
+/// The small bar at its place as the captions stand now: as it comes on, and while it stands there. Moved only when that
+/// is another place.
+fn stand_bar<R: Runtime>(app: &AppHandle<R>) {
+    let (display, stands) = {
+        let inner = inner();
+        (inner.display, inner.call.bar().is_some())
+    };
+    let Some(bar) = app.get_webview_window(BAR).filter(|_| stands) else { return };
+    let (Some(desk), Some((at, size))) = (super::Desk::read(&bar), super::frame_of(&bar)) else { return };
+    let Some(&(area, scale)) = desk.areas.iter().find(|(area, _)| Some(compact::display_key(*area)) == display) else { return };
+    let unit = unit_for(scale);
+    let wanted = place::bar(compact::local_work(area, unit), captions_there(app, area, unit));
+    if !place::same(body_on(at, size, area, unit), wanted) {
+        put_on(&bar, area, scale, None);
+    }
 }
 
 /// What the system draws around the page, in CSS px: a Mac's title strip. A body is all of a window, a size set is the
@@ -1113,9 +1168,18 @@ mod tests {
         assert!(!hear(&call(3_600_000)));
         assert_eq!(inner().call.shows, Shows::Window);
         // Closed, the small bar still stands for it: a choice to hide it in screen shares holds.
+        let nowhere = std::path::Path::new("no such folder");
+        goal::goal_now().starts(nowhere, "one");
+        goal::goal_now().set(nowhere, "a lower price");
         note(Event::Close);
-        assert!(stands());
+        assert!(stands() && goal::goal_now().text() == "a lower price");
         note(Event::Open);
+        // After the call it stands on the window's page, and goes with it.
+        note(Event::Recording(Recording::Off));
+        assert_eq!(goal::goal_now().text(), "a lower price");
+        note(Event::Close);
+        assert!(goal::goal_now().text().is_empty() && !stands());
+        assert!(hear(&call(100)), "the next call starts");
         // Off in the middle of a call: nothing is left, and what still comes in counts no more.
         note(Event::TurnedOff);
         assert!(!inner().on && !stands());
