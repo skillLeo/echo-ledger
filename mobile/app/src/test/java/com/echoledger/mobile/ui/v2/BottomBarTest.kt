@@ -245,7 +245,7 @@ class BottomBarTest : AppTest() {
         val most = AtomicInteger(0)
         val secondDrawn = CountDownLatch(1)
         server.on("PUT", path) { request ->
-            most.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            most.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
             // The first answer waits until the second choice is drawn, so a second PUT sent meanwhile would overlap it.
             if (server.requestsTo("PUT", path).size == 1) secondDrawn.await(5, TimeUnit.SECONDS)
             keep(sent(request))

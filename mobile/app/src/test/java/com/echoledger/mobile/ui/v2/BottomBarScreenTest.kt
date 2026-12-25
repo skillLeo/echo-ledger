@@ -1,9 +1,12 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +23,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -31,6 +35,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.SettingsIndex
@@ -170,6 +175,21 @@ class BottomBarScreenTest : ScreenTest() {
         val r = words()
         val read = r.getString(R.string.v2_bar_preview, "Ask, Activity, Record, Library")
         compose.onNode(hasContentDescription(read)).assertExists()
+    }
+
+    @Test
+    fun `a swipe that starts on the preview scrolls the page, and a tap on it does nothing`() {
+        val scroll = ScrollState(0)
+        page { Column(Modifier.height(EchoTokens.Space.s64 * 4).verticalScroll(scroll)) { choices() } }
+        val read = words().getString(R.string.v2_bar_preview, "Library, Projects, Record, Assistant, Ask")
+        compose.onNode(hasContentDescription(read)).performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals("a tap moves nothing", 0, scroll.value)
+        assertTrue("a tap chooses nothing", chosen.isEmpty())
+        compose.onNode(hasContentDescription(read)).performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue("scrolled to ${scroll.value}", scroll.value > 0)
+        assertTrue("a swipe chooses nothing", chosen.isEmpty())
     }
 
     @Test
