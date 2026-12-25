@@ -218,7 +218,7 @@ final class UsageLedger
                 'capture_session_id' => $session->id,
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
-                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
+                ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable, $this->tokensCost($provider, $useCase, $meta)),
                 ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
@@ -357,14 +357,38 @@ final class UsageLedger
     }
 
     /**
+     * What a finished Gemini run cost by the tokens Google reported, on the model that wrote it and at today's price; null
+     * when the price table holds a price of the super admin's own, or no tokens were reported (then the hour counts).
+     *
+     * @param  array<string, mixed>  $meta  the transcript's
+     */
+    private function tokensCost(SttProviderKey $provider, SttUseCase $useCase, array $meta): ?float
+    {
+        if ($provider !== SttProviderKey::Gemini || ! is_array($meta['tokens'] ?? null) || ! is_string($meta['model'] ?? null)
+            || ! GeminiPrices::follows($this->settings->enteredPrice($provider, $useCase))) {
+            return null;
+        }
+
+        return GeminiPrices::ofTokens($meta['model'], $meta['tokens']);
+    }
+
+    /**
+     * [$cost]: what the run cost when that is known, whatever length it was given; the hour's price is then the one it
+     * comes to.
+     *
      * @return array{use_case: string, provider: string, duration_ms: int, channels: int, billed_ms: int,
      *     unit_price_usd: float, cost_usd: float, billable: bool}
      */
-    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null): array
+    private function pricing(SttProviderKey $provider, SttUseCase $useCase, int $durationMs, int $channels, ?bool $billable = null, ?float $cost = null): array
     {
         $billable ??= self::isBillable($provider);
-        $price = $billable ? $this->settings->priceFor($provider, $useCase) : 0.0;
         $billed = $durationMs * $channels;
+        $price = match (true) {
+            ! $billable => 0.0,
+            // Under a second it would be no price an hour, and too long for its column.
+            $cost !== null && $billed >= 1000 => $cost / ($billed / self::MS_PER_HOUR),
+            default => $this->settings->priceFor($provider, $useCase),
+        };
 
         return [
             'use_case' => $useCase->value,
@@ -373,7 +397,7 @@ final class UsageLedger
             'channels' => $channels,
             'billed_ms' => $billed,
             'unit_price_usd' => round($price, 4),
-            'cost_usd' => round($billed / self::MS_PER_HOUR * $price, 6),
+            'cost_usd' => round($billable && $cost !== null ? $cost : $billed / self::MS_PER_HOUR * $price, 6),
             'billable' => $billable,
         ];
     }
