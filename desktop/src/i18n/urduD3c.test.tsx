@@ -188,10 +188,11 @@ describe("Settings in Urdu", () => {
     await act(flushAsync);
     const value = screen.getByTestId("meter-monthly_minutes").querySelector(".el-meter-row__value")!;
     expect(value).toHaveAttribute("dir", "rtl");
-    expect(value).toHaveTextContent(`${iso(600)} میں سے ${iso(230)} منٹ`);
+    expect(value).toHaveTextContent(`${iso(600)} میں سے ${iso(370)} منٹ باقی`);
     // Said in full, the reset day without a stray comma ("1 دسمبر"): the year isn't cut from an Urdu date by an English rule.
     const spoken = within(screen.getByTestId("meter-monthly_minutes")).getByRole("meter").getAttribute("aria-label")!;
-    expect(spoken).toContain(`${iso(`${iso(600)} میں سے ${iso(230)} منٹ`)} استعمال ہوا`);
+    expect(spoken).toContain(iso(`${iso(600)} میں سے ${iso(370)} منٹ باقی ہیں`));
+    expect(spoken).not.toContain("استعمال ہوا");
     expect(spoken).toContain(iso(new Date(2026, 11, 1).toLocaleDateString("ur-PK", { day: "numeric", month: "long" })));
     const business = screen.getByTestId("plan-business");
     // "Rs 12,499" in one isolate: right to left it still reads Rs 12,499, never 12,499 Rs.

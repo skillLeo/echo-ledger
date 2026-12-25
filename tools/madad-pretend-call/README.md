@@ -1,20 +1,58 @@
 # The pretend call
 
-A saved phone call that plays as if two people were talking now. It sends the messages of
+A phone call that plays as if two people were talking now. It sends the messages of
 [docs/MADAD_CONTRACT.md](../../docs/MADAD_CONTRACT.md) at their real pace, with no speech engine and no internet, and
 always in the same order. Build and test every window, phone screen and check against it.
 
 You need Node 22 or newer. There is nothing to install. Run the commands from the main folder of the repository.
 
 ```
-node tools/madad-pretend-call/cli.mjs check call.jsonl        is this call right?
-node tools/madad-pretend-call/cli.mjs play  call.jsonl        print its messages, in real time
-node tools/madad-pretend-call/cli.mjs serve call.jsonl        send them to every program that connects
-node tools/madad-pretend-call/cli.mjs state call.jsonl        what a window knows at the end
+node tools/madad-pretend-call/cli.mjs play  story-en        print its messages, in real time
+node tools/madad-pretend-call/cli.mjs serve story-en        send them to every program that connects
+node tools/madad-pretend-call/cli.mjs state story-en        what a window knows at the end
+node tools/madad-pretend-call/cli.mjs check call.jsonl      is this call right?
+node tools/madad-pretend-call/cli.mjs make  all-wrong       write a made call, to save it in a file
 ```
 
-`call.jsonl` is a file with one message in each row (section 10 of the contract). Write `-` to read it from standard
-input.
+Each command takes the name of a call from the next table, a file with one message in each row (section 10 of the
+contract), or `-` to read one from standard input.
+
+## The calls
+
+| Name | What happens in it |
+|---|---|
+| `story-en`, `story-ar`, `story-ur` | Ten minutes about a website, the same story in three languages: a price that changed, a question, a day off, and a deal both sides say yes to |
+| `all-wrong` | Five minutes in which everything goes wrong, one thing after the other. The table below says what |
+| `three-hours` | Three hours of talk, with a pause of ten minutes and a lost connection |
+| `fast-speaker` | Two people who speak very fast, often at the same time, with ten messages a second for each of them |
+
+- All people, firms and prices are invented.
+- The stories are saved in `calls/`. Beside each stands `<name>.end.json`, what a window has to know at the end.
+- The other three are made anew each time, always with the same bytes. `--seed 2` makes another call of the same kind.
+- `check all-wrong` proves that what looks wrong in it is still a good call: a real one can go like that.
+
+What happens in `all-wrong`, in this order. `trouble.mjs` is its script; read it to see what a window should do.
+
+| Trouble | What comes of it |
+|---|---|
+| A noise that is no word | the line is taken back (`line.gone`, `empty`) |
+| The first ear heard another price | it is heard again and changes; a card, a sentence, then a private card from a rule |
+| The microphone hears the loudspeaker | a short word is marked `echo`; a whole line goes, and the card made from it goes first |
+| A "not" is lost, and one is there that nobody said | the fact comes at `line.settled`; the other one ends with the value `null` |
+| The second ear is late, hears something else, or never comes | clear later, a doubt, `not_checked`; Listen again finds nothing new |
+| The translation says another number, or a "yes" nobody said | it stands there with a `doubt` |
+| Nobody can tell what was said | a question, answered by the other side, by a tap, or never; an ordinary word is only marked |
+| The connection is lost in the middle of a line | `reconnecting`, facts are not checked, the translation waits |
+| A late ear doubts a price that is already used | the card, the sentence and the offer go first, and return with the right price |
+| A day on which the other office is closed | a card; our user takes another day of the week on it, so the same card comes again, and then another sentence |
+| Our user looked away and asks what was said | three points, each with its line; then a late ear doubts one of these lines, and the points go first |
+| The file of the wrong person was open | the card, the sentence and the deal go, then another file is read |
+| A pause while a line is still being finished | its last messages come while the recording stands still (`wait_ms`) |
+| One microphone hears everybody | lines of `both`: a price and a "yes" that nobody may use |
+| The read back is stopped | its points are only proposed again, and nothing is agreed |
+| "Yes, but", and the echo of a "yes" | neither is a yes; then a real one makes the deal |
+| The second ear cannot be asked while they say yes | nobody uses that "yes"; our user says by hand that it was heard, and the deal says so |
+| The recording ends too early | the last results still come, then the call is over |
 
 ## Check a call
 
@@ -56,14 +94,18 @@ parts of at most 64 KiB, and then the call goes on. An event stream that loses t
 missed. To see it:
 
 ```
-node tools/madad-pretend-call/cli.mjs play call.jsonl --from 200 --speed max | head -1
+node tools/madad-pretend-call/cli.mjs play story-en --from 200 --speed max | head -1
 ```
 
 ## What a window has to know at the end
 
 `state` follows the rules of section 3 the way every reader should, and prints the result: the state of the call, the
 deal, the open card, the sentence and every line, one line on each row. Let your reader read the same call, write down the
-same, and compare.
+same, and compare. When a story in `calls/` changes, its end is written again:
+
+```
+node tools/madad-pretend-call/cli.mjs state story-en > tools/madad-pretend-call/calls/story-en.end.json
+```
 
 ## The schema and the samples
 
@@ -80,5 +122,5 @@ same, and compare.
 node --test tools/madad-pretend-call.test.mjs
 ```
 
-They also take the examples and the names in the tables out of the contract and compare them with the schema, so the two
-cannot say different things.
+They take the examples and the names in the tables out of the contract and compare them with the schema, so the two cannot
+say different things. Every rule of `check` has a call that breaks it and no other rule.
