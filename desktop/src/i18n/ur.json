@@ -4299,5 +4299,6 @@
   "upgrade_context.page_title": "اپ گریڈ",
   "upgrade_context.requested_on": "درخواست کی تاریخ",
   "upgrade_context.step_not_approved": "منظور نہیں ہوئی",
-  "upgrade_context.step_requested": "درخواست کی"
+  "upgrade_context.step_requested": "درخواست کی",
+  "Voice notes are not set up on the server yet.": "سرور پر وائس نوٹ ابھی سیٹ اپ نہیں ہوئے۔"
 }
