@@ -1374,12 +1374,20 @@ fn answer(far: &Far, dice: &mut Dice) -> Option<(Arc<str>, FromRelay)> {
     ))
 }
 
+/// The call whose record is gone: it broke after the end of the recording, or once too often. Who asks now gets nothing.
+fn without_record(desk: &Desk) -> Option<Arc<str>> {
+    let call = desk.call.as_ref().filter(|call| call.record.is_none())?;
+    Some(call.id.clone())
+}
+
 /// One call after another in which anything happens at any time. `Window` itself fails on every gap and every repeat.
 fn anything(seed: u64) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut rig = Rig::new();
     let first = rig.follow(0, "first", None);
     let (mut windows, mut ear) = (Vec::<Window>::new(), Ear::default());
+    // What each window asked last, when nobody could answer: of this call it has less than the others.
+    let mut unanswered = Vec::<Option<Arc<str>>>::new();
     let (mut at, mut recordings) = (0, 0);
     for step in 0..150 {
         at += dice.one(&[0, 5, 60, 200, 400, 900, 4_000]);
@@ -1436,6 +1444,7 @@ fn anything(seed: u64) {
                     },
                 );
                 windows.push(window);
+                unanswered.push(without_record(&rig.desk));
             }
             (9, _) if !windows.is_empty() => {
                 let k = dice.throw(windows.len() as u64) as usize;
@@ -1457,6 +1466,7 @@ fn anything(seed: u64) {
                         reader,
                     },
                 );
+                unanswered[k] = without_record(&rig.desk);
             }
             (11, _) => {
                 let call = lock(&rig.far)
@@ -1512,6 +1522,7 @@ fn anything(seed: u64) {
                         reader,
                     },
                 );
+                unanswered[k] = without_record(&rig.desk);
             }
         }
     }
@@ -1584,14 +1595,21 @@ fn anything(seed: u64) {
             }
         }
     }
-    // Everybody who is there and follows sees the same.
+    // Everybody who is there and follows sees the same, but for who asked when nobody could answer any more.
     for (k, window) in windows.iter().enumerate() {
         let label = format!("window-{k}");
         let follows = rig.desk.readers.iter().any(|(name, _)| *name == label);
-        if follows && window.is_there() && window.count() > 0 {
-            assert_eq!(window.place(), first.place(), "{label}");
-            assert_eq!(window.lines(), first.lines(), "{label}");
+        let (call, last) = first.place();
+        if !follows || !window.is_there() || window.count() == 0 {
+            continue;
         }
+        if unanswered[k].as_deref() == Some(call.as_str()) {
+            let has = window.place();
+            assert!(has.0 != call || has.1 <= last, "{label}: {has:?}");
+            continue;
+        }
+        assert_eq!(window.place(), (call, last), "{label}");
+        assert_eq!(window.lines(), first.lines(), "{label}");
     }
     // And when nobody is there any more, it sleeps for good.
     for window in windows.iter().chain([&first]) {
@@ -1601,14 +1619,12 @@ fn anything(seed: u64) {
     assert!(rig.desk.call.is_none() && rig.desk.due().is_none());
 }
 
-/// More of them by hand: `RANDOM_CALLS=20000`.
+/// More of them by hand: `RANDOM_CALLS=200`, and the next ones: `RANDOM_CALLS=201-400`.
 #[test]
 fn whatever_happens_every_window_sees_true_calls_without_a_gap() {
-    let rounds = std::env::var("RANDOM_CALLS")
-        .ok()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(12);
-    for seed in 1..=rounds {
+    let asked = std::env::var("RANDOM_CALLS").unwrap_or_default();
+    let (from, to) = asked.split_once('-').unwrap_or(("1", &asked));
+    for seed in from.parse().unwrap_or(1)..=to.parse().unwrap_or(12) {
         println!("round {seed}");
         anything(seed);
     }
