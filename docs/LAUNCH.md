@@ -652,10 +652,11 @@ One account serves Google, Apple and Microsoft reviewers. About 30 minutes.
 5. **Plan and limits.** Admin panel → Customers → the account → Change plan → a paid plan with an end date 6–12 months
    ahead; Features and limits → raise the number of devices, because reviewers sign in on several phones
    (docs/ADMIN_GUIDE.md, "Customers" and "Sign-up").
-6. **Sample content, nothing real.** On a test phone, record two or three short scripted voice notes (for example a
-   staged meeting read by colleagues who agree), share one sample audio file into the app, and create a project
-   "Sample project" with a short text file. Mark each recording **Keep** so the retention period does not erase it
-   (README, "Retention"). No customer recordings, real names or phone numbers.
+6. **Sample content, nothing real.** On the server, run `php artisan echoledger:review-sample <review mailbox>` first:
+   it only says what it would add. Then run it again with `--apply`. It adds a project "Sample project" with a short
+   text file, three recordings with transcripts, and one share link, all invented. The recordings are kept forever, so
+   the retention period does not erase them. The whole account, step by step:
+   [docs/store/review-account.md](store/review-account.md). No customer recordings, real names or phone numbers.
 7. **Staff note.** Admin panel → Customers → Notes: "Store review account. Do not delete or suspend."
 8. **Lockout.** Five failed password attempts lock the address for 15 minutes, so give reviewers the exact password.
 9. **Before each submission:** sign in once with the account to confirm the password still works; Google may reject an
