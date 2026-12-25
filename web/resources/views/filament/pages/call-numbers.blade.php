@@ -1,0 +1,84 @@
+{{-- How well calls are heard, one week (App\Filament\Admin\Pages\CallNumbersPage). Counts only; never a line for all languages. --}}
+@php
+    $head = 'padding:.5rem .75rem;text-align:right;white-space:nowrap';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid color-mix(in oklab, currentColor 11%, transparent);vertical-align:top;';
+    $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
+    $muted = 'display:block;font-size:.75rem;color:var(--text-muted)';
+    $n = fn (int $v): string => number_format($v);
+    $usd = fn (float $v): string => '$'.number_format($v, $v > 0 && $v < 1 ? 4 : 2);
+    $of = fn (int $part, int $all): string => $all > 0 ? number_format(100 * $part / $all, 0).'%' : '—';
+    $time = fn (float $s): string => $s < 60 ? number_format($s, 0).' s' : ($s < 3600 ? number_format($s / 60, 1).' min' : number_format($s / 3600, 1).' h');
+    $reasons = ['timeout' => 'too late', 'rate_limited' => 'too busy', 'auth' => 'key refused', 'refused' => 'refused', 'network' => 'not reached', 'bad_answer' => 'not readable', 'cannot_tell' => 'could not tell', 'other' => 'other'];
+@endphp
+<div style="display:flex;flex-direction:column;gap:1.5rem" data-call-numbers>
+    @if ($languages === [])
+        <x-filament::section>
+            <p style="margin:0">Nothing was counted in this week.</p>
+        </x-filament::section>
+    @endif
+    @foreach ($languages as $l)
+        <x-filament::section :heading="$l['name']" data-language="{{ $l['language'] }}">
+            @if ($l['screen'] !== null)
+                @php($s = $l['screen'])
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:1rem;margin-bottom:1.25rem" data-screen>
+                    @foreach ([
+                        ['Wrong without a mark', $s['checked'] > 0 ? $n($s['wrong']).' of '.$n($s['checked']) : '—', $s['checked'] === 0 ? 'nobody knows yet: no clear fact was checked later'
+                            : number_format(100 - $s['share']['range'][1], 1).' to '.number_format(100 - $s['share']['range'][0], 1).'% · '.($s['share']['proven'] ? 'proven: at most 1 in 100' : 'not proven yet')],
+                        ['Shown clear', $n($s['clear']), 'key facts'],
+                        ['With a red line or a question', $n($s['marked'] + $s['question']), $n($s['marked']).' red, '.$n($s['question']).' asked'],
+                        ['Not checked', $n($s['unchecked']), 'key facts'],
+                        ['Red lines gone within 6 s', $of($s['red_gone'], $s['red_lines']), $n($s['red_gone']).' of '.$n($s['red_lines'])],
+                        ['Speech', $n((int) round($s['minutes'])).' min', 'heard in this language'],
+                    ] as [$label, $value, $hint])
+                        <div>
+                            <div style="font-size:.8125rem;color:var(--text-muted)">{{ $label }}</div>
+                            <div style="font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
+                            <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+            @if ($l['lines'] !== [])
+                <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ $l['name'] }}: engines"><table style="width:100%;font-size:.875rem;border-collapse:collapse">
+                    <thead><tr><th scope="col" style="padding:.5rem .75rem;text-align:left">Engine</th>
+                        @foreach (['Right', 'Wrong', 'Could not tell', 'Right of those told', 'Tries', 'In 1.2 s', 'In 2.5 s', 'In 6 s', 'No answer', 'Same after the call', 'Sound', 'Money'] as $label)
+                            <th scope="col" style="{{ $head }}">{{ $label }}</th>
+                        @endforeach
+                    </tr></thead>
+                    <tbody>
+                    @foreach ($l['lines'] as $line)
+                        <tr>
+                            <th scope="row" style="{{ $cell }}text-align:left;font-weight:500;white-space:nowrap">{{ $line['engine'] }} <span style="{{ $muted }};font-weight:400">{{ $line['job'] }}</span></th>
+                            <td style="{{ $num }}">{{ $n($line['right']) }}</td>
+                            <td style="{{ $num }}">{{ $n($line['wrong']) }}</td>
+                            <td style="{{ $num }}">{{ $n($line['unknown']) }}</td>
+                            <td style="{{ $num }}">
+                                @if ($line['share']['percent'] === null)
+                                    —
+                                @else
+                                    {{ number_format($line['share']['percent'], 1) }}%
+                                    <span style="{{ $muted }}">of {{ $n($line['share']['of']) }}: {{ number_format($line['share']['range'][0], 1) }} to {{ number_format($line['share']['range'][1], 1) }}%</span>
+                                    @unless ($line['share']['proven'])<span style="{{ $muted }}">not proven yet</span>@endunless
+                                @endif
+                            </td>
+                            <td style="{{ $num }}">{{ $n($line['tries']) }}</td>
+                            @foreach ($line['within'] as $answers)
+                                <td style="{{ $num }}">{{ $of($answers, $line['tries']) }}</td>
+                            @endforeach
+                            <td style="{{ $num }}">{{ $n(array_sum($line['silent'])) }}
+                                @foreach ($line['silent'] as $reason => $count)
+                                    <span style="{{ $muted }}">{{ $n($count) }} {{ $reasons[$reason] }}</span>
+                                @endforeach
+                            </td>
+                            <td style="{{ $num }}">{{ $of($line['final_same'], $line['final_checked']) }} @if ($line['final_checked'] > 0)<span style="{{ $muted }}">of {{ $n($line['final_checked']) }}</span>@endif</td>
+                            <td style="{{ $num }}">{{ $time($line['seconds']) }}</td>
+                            <td style="{{ $num }}">{{ $usd($line['cost_usd']) }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table></div>
+            @endif
+        </x-filament::section>
+    @endforeach
+    <p style="margin:0;font-size:.8125rem;color:var(--text-muted)">"Not proven yet": the count does not show with 95% certainty that at most 1 in 100 is wrong. That takes 299 facts without a mistake, 473 with one, 628 with two. The range under a percentage is where the true one lies, 95 times in 100.</p>
+</div>
