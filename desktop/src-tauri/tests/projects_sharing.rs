@@ -322,3 +322,30 @@ async fn a_link_that_is_not_the_caller_s_resolves_to_not_found() {
     let err = client(&server).resolve_link(&format!("{}/p/tok", server.base_url())).await.unwrap_err();
     assert_eq!(err.status(), Some(404));
 }
+
+#[tokio::test]
+async fn archived_projects_are_listed_on_request_and_archived_or_brought_back() {
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", "/api/clients", Reply::json(200, json!({"data": [{"id": ACME, "name": "Acme", "archived_at": null}, {"id": ZED, "name": "Zed", "archived_at": "2026-12-01T10:00:00Z"}]})))
+            .fixed("POST", &format!("/api/clients/{ZED}/unarchive"), Reply::json(200, json!({"data": {"id": ZED, "name": "Zed", "archived_at": null}})))
+            .fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(200, json!({"data": {"id": ACME, "name": "Acme", "archived_at": "2026-12-24T10:00:00Z"}}))),
+    );
+    let api = client(&server);
+
+    assert_eq!(api.clients_with_archived().await.unwrap()["data"][1]["archived_at"], "2026-12-01T10:00:00Z");
+    assert_eq!(common::query_value(server.requests()[0].query(), "archived").as_deref(), Some("1"));
+    api.clients().await.unwrap();
+    assert_eq!(server.requests()[1].query(), None, "the usual list asks for no archived projects");
+    assert_eq!(api.archive_client(ZED, false).await.unwrap()["data"]["archived_at"], serde_json::Value::Null);
+    assert!(api.archive_client(ACME, true).await.unwrap()["data"]["archived_at"].is_string());
+    assert_eq!(server.requests()[3].path(), format!("/api/clients/{ACME}/archive"));
+}
+
+#[tokio::test]
+async fn a_server_without_archiving_is_told_apart_from_a_refusal() {
+    let old = MockServer::start(Router::new().fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(404, json!({"message": "Not found.", "code": "not_found"}))));
+    assert!(client(&old).archive_client(ACME, true).await.unwrap_err().is_missing_route());
+    let viewer = MockServer::start(Router::new().fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(403, json!({"message": "Viewers can't change projects.", "code": "not_allowed"}))));
+    assert!(!client(&viewer).archive_client(ACME, true).await.unwrap_err().is_missing_route());
+}

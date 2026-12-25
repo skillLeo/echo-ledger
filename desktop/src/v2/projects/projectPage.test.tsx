@@ -1,0 +1,262 @@
+// A project's page in the redesigned Projects (flag projects_v2, PROJECTS_REDESIGN.md 3): the header (mark, name that
+// renames, line, counts, Record here), Overview first (summary from the brief and memory, Ask box, recent recordings,
+// first steps), Settings last (name, line and colour saved; Keep forever and filing rules moved there; Delete), and
+// the page without the flag unchanged.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup as cleanupPage, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ClientFolder, ClientWorkspace, MemoryLine } from "../../lib/ipc";
+import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { makeItem } from "../../test/fixtures";
+import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { WorkspaceV2 } from "../workspace/WorkspaceV2";
+import { overviewSummary } from "./ProjectOverview";
+import { defaultColorToken } from "./looks";
+import { PICKABLE_COLOURS, ProjectSettings, shownAs } from "./ProjectSettings";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+// As a 2.0.0-cd server answers: color_token always (the name's default until one is chosen), and the line.
+const PROJECT = { id: "c1", name: "Qureshi Textiles", ai_notes: true, keep_forever: false, color_token: "red", description: "Cotton lawn exports to Rotterdam" };
+const PROJECTS: ClientFolder[] = [{ id: "c1", name: "Qureshi Textiles" }];
+const line = (id: string, kind: MemoryLine["kind"], text: string, over: Partial<MemoryLine> = {}): MemoryLine =>
+  ({ id, kind, text, happened_on: null, pinned: false, source: null, ...over });
+const WS: ClientWorkspace = {
+  client: { id: "c1", name: "Qureshi Textiles", ai_notes: true },
+  ai: { configured: true, spent_usd: 1.2, budget_usd: 5, client_spent_usd: 0.4 },
+  brief: { sections: { goal: "Ship 40,000 metres of cotton lawn in March." }, edited: false, status: "ready", error: null, generated_at: null, updated_at: null },
+  memory: [
+    line("m1", "decision", "40% in advance", { source: { type: "call", id: "bilal", at_ms: 31_000 }, happened_on: "2026-11-14" }),
+    line("m2", "question", "Which bank opens the LC?"),
+    line("m3", "decision", "Packing done by 21 March", { pinned: true }),
+    line("m4", "change", "Delivery moved to the 25th"),
+  ],
+  notes: [],
+  files: [{ id: "f1", name: "Proforma March.pdf", mime: "application/pdf", size_bytes: 120_000, pages: 2, status: "ready", error: null, instructions: false }],
+};
+const ITEMS = Array.from({ length: 7 }, (_, i) => makeItem(`r${i}`, {
+  title: `Call ${i}`, started_at: new Date(Date.UTC(2026, 10, 20 - i, 9)).toISOString(), client: { id: "c1", name: "Qureshi Textiles" } as never,
+}));
+
+beforeEach(() => {
+  resetTauriMock();
+  resetEntitlementsForTests(null);
+  respond("library_list", ITEMS);
+  respond("client_workspace", { data: WS });
+  respond("client_screens", null);
+  respond("client_rules", { data: [] });
+  respond("search_library", { data: [], next_page: null });
+  respond("project_members", null);
+  respond("client_update", { data: { ...PROJECTS[0], name: "Qureshi Textiles", color_token: "green", description: "Lawn exports" } });
+});
+
+const show = async (over: Record<string, unknown> = {}) => {
+  const p = {
+    project: PROJECT, projects: PROJECTS, parent: null, folders: [], rules: true, v2: true,
+    menu: [{ label: "Rename", onPick: vi.fn() }, { label: "Delete project…", danger: true, onPick: vi.fn() }],
+    onShare: vi.fn(), onRequest: vi.fn(), onRename: vi.fn(), onRecordHere: vi.fn(), onDelete: vi.fn(),
+    onBack: vi.fn(), onOpenRecording: vi.fn(), onLibrary: vi.fn(), onOpenProject: vi.fn(), onMoveRecordings: vi.fn(), onProjectChanged: vi.fn(),
+    ...over,
+  };
+  render(<WorkspaceV2 {...p} />);
+  await act(flushAsync);
+  return p;
+};
+const openTab = async (name: string) => {
+  fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+  await act(flushAsync);
+};
+
+describe("a project's page with projects_v2", () => {
+  it("its header: the mark, the name (a click renames), its line and counts, Record here first, Copy for AI in the menu", async () => {
+    const p = await show();
+    const heading = screen.getByRole("heading", { level: 1, name: "Qureshi Textiles" });
+    expect(document.querySelector(".el-pv2-project__head .el-project-icon--lg")).toHaveTextContent("QT");
+    fireEvent.click(within(heading).getByRole("button", { name: "Qureshi Textiles" }));
+    expect(p.onRename).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Cotton lawn exports to Rotterdam")).toBeInTheDocument();
+    expect(screen.getByTestId("project-summary")).toHaveTextContent(/^7 recordings · 1 file · Last call/);
+    const record = screen.getByRole("button", { name: "Record here" });
+    expect(record).toHaveClass("el-button--primary");
+    fireEvent.click(record);
+    expect(p.onRecordHere).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Copy for AI" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
+    expect(screen.getByRole("menuitem", { name: "Copy for AI" })).toBeInTheDocument();
+  });
+
+  it("tabs Overview (first, open), Recordings, Files, Ask, Memory & instructions, Members, Settings", async () => {
+    await show();
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent?.replace(/\d+$/, ""));
+    expect(tabs).toEqual(["Overview", "Recordings", "Files", "Ask", "Memory & instructions", "Members", "Settings"]);
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("Overview: what it is, the open questions and decisions (pinned first) from the brief and memory, with Open at the call", async () => {
+    const p = await show();
+    const summary = within(screen.getByRole("region", { name: "Summary" }));
+    expect(summary.getByText("Ship 40,000 metres of cotton lawn in March.")).toBeInTheDocument();
+    expect(summary.getByText("Which bank opens the LC?")).toBeInTheDocument();
+    const decisions = summary.getAllByRole("listitem").map((li) => li.textContent);
+    expect(decisions.findIndex((d) => d?.startsWith("Packing done"))).toBeLessThan(decisions.findIndex((d) => d?.startsWith("40% in advance")));
+    expect(summary.queryByText("Delivery moved to the 25th")).toBeNull();
+    fireEvent.click(summary.getByRole("button", { name: "Open the call at 0:31" }));
+    expect(p.onOpenRecording).toHaveBeenCalledWith("bilal", 31_000);
+  });
+
+  it("the summary is read only while the project's AI runs; off, the Overview has the recent recordings and no summary", async () => {
+    expect(overviewSummary({ brief: null, memory: [] })).toBeNull();
+    respond("client_workspace", { data: { ...WS, client: { ...WS.client, ai_notes: false } } });
+    await show({ project: { ...PROJECT, ai_notes: false }, aiNotesInPlan: true });
+    expect(screen.queryByRole("region", { name: "Summary" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Recent" })).toBeInTheDocument();
+  });
+
+  it("the five newest recordings, View all opens Recordings; the Ask box opens Ask with the question asked", async () => {
+    respond("client_ask", { data: { answer: "Meezan Bank.", citations: [] } });
+    const p = await show();
+    const recent = within(screen.getByRole("region", { name: "Recent" }));
+    const rows = recent.getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent("Call 0");
+    fireEvent.click(recent.getByRole("button", { name: /Call 0/ }));
+    expect(p.onOpenRecording).toHaveBeenCalledWith("r0");
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask anything about this project" }), { target: { value: "Which bank opens the LC?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await act(flushAsync);
+    expect(screen.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true");
+    expect(callsOf("client_ask")[0]).toMatchObject({ id: "c1", question: "Which bank opens the LC?" });
+    await openTab("Overview");
+    fireEvent.click(within(screen.getByRole("region", { name: "Recent" })).getByRole("button", { name: "View all" }));
+    expect(screen.getByRole("tab", { name: /^Recordings/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("a project with nothing in it: three first steps (Record here, Request files, Add a filing rule → Settings)", async () => {
+    respond("library_list", []);
+    respond("client_workspace", { data: { ...WS, files: [], memory: [], brief: null } });
+    const p = await show();
+    const steps = within(screen.getByRole("region", { name: "Get started" }));
+    fireEvent.click(steps.getByRole("button", { name: "Record here" }));
+    expect(p.onRecordHere).toHaveBeenCalledTimes(1);
+    fireEvent.click(steps.getByRole("button", { name: "Request files" }));
+    expect(p.onRequest).toHaveBeenCalledTimes(1);
+    fireEvent.click(steps.getByRole("button", { name: "Add a filing rule" }));
+    await act(flushAsync);
+    expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Filing rules" })).toBeInTheDocument();
+  });
+
+  it("Keep forever and the filing rules are in Settings, not Recordings", async () => {
+    await show();
+    await openTab("Recordings");
+    expect(screen.queryByRole("checkbox", { name: "Keep this project's recordings forever" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Filing rules" })).toBeNull();
+    await openTab("Settings");
+    expect(screen.getByRole("switch", { name: "Keep this project's recordings forever" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Filing rules" })).toBeInTheDocument();
+  });
+
+  it("Settings saves the name, the line and the colour in one change; an empty name says so; Delete opens the dialog", async () => {
+    const p = await show();
+    await openTab("Settings");
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(PICKABLE_COLOURS.map((c) => c.label));
+    // Qureshi Textiles' default is red; a project drawn in a colour that isn't offered shows the swatch it looks like.
+    expect(screen.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "  " } });
+    fireEvent.click(save);
+    expect(screen.getByText("Give the project a name.")).toBeInTheDocument();
+    expect(callsOf("client_update")).toHaveLength(0);
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Qureshi Textiles" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "What is this project?" }), { target: { value: " Lawn exports " } });
+    fireEvent.click(screen.getByRole("radio", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update")[0]).toEqual({ id: "c1", patch: { description: "Lawn exports", color_token: "green" } });
+    expect(p.onProjectChanged).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", color_token: "green", description: "Lawn exports" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete project…" }));
+    expect(p.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("Archive is in the menu and in Settings; an archived project says Unarchive", async () => {
+    const onArchive = vi.fn();
+    await show({ onArchive });
+    fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(onArchive).toHaveBeenCalledTimes(1);
+    await openTab("Settings");
+    fireEvent.click(within(screen.getByRole("region", { name: "Archive" })).getByRole("button", { name: "Archive" }));
+    expect(onArchive).toHaveBeenCalledTimes(2);
+    cleanupPage();
+    await show({ onArchive, archived: true });
+    await openTab("Settings");
+    expect(within(screen.getByRole("region", { name: "Unarchive" })).getByRole("button", { name: "Unarchive" })).toBeInTheDocument();
+  });
+
+  it("indigo and purple, drawn as blue and pink, show those swatches as chosen", () => {
+    expect(shownAs("indigo")).toBe("blue");
+    expect(shownAs("purple")).toBe("pink");
+    expect(shownAs("teal")).toBe("teal");
+  });
+
+  it("without the flag the page is as before: Recordings first, Copy for AI a button, no Overview, Settings or Record here", async () => {
+    await show({ v2: false });
+    expect(screen.getAllByRole("tab")[0]).toHaveTextContent(/^Recordings/);
+    expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record here" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy for AI" })).toBeInTheDocument();
+    expect(document.querySelector(".el-project-icon")).toBeNull();
+  });
+});
+
+describe("a project's Settings on today's server (before 2.0.0-cd)", () => {
+  // Today's server keeps neither the colour nor the line: it drops both without a word and answers without them.
+  const OLD = { id: "c1", name: "Qureshi Textiles", ai_notes: true };
+  const settings = (project: Record<string, unknown>, onProjectChanged = vi.fn(), say = vi.fn()) => {
+    const view = render(<ProjectSettings project={project as never} onProjectChanged={onProjectChanged} say={say} />);
+    return { ...view, onProjectChanged, say, rerenderWith: (next: Record<string, unknown>) => view.rerender(<ProjectSettings project={next as never} onProjectChanged={onProjectChanged} say={say} />) };
+  };
+
+  it("offers neither the colour nor the line; a rename sends the name only and shows what the server answered", async () => {
+    respond("client_update", { data: { id: "c1", name: "Acme", ai_notes: true } });
+    const p = settings(OLD);
+    expect(screen.queryByRole("radiogroup", { name: "Colour" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "What is this project?" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { name: "Acme" } }]);
+    expect(p.onProjectChanged).toHaveBeenLastCalledWith({ id: "c1", name: "Acme", ai_notes: true });
+    expect(p.say).toHaveBeenLastCalledWith("Saved");
+    // The page passes the renamed project back: the mark takes the new name's colour and nothing is left to save.
+    p.rerenderWith({ ...OLD, name: "Acme" });
+    expect(document.querySelector(".el-pv2-settings__looks .el-project-icon")).toHaveClass(`el-project-icon--${shownAs(defaultColorToken("Acme"))}`);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("with the colour offered, a rename elsewhere moves a colour never chosen with it: Save stays off and sends no colour", async () => {
+    // A 2.0.0-cd answer for a project with no colour chosen: the name's default.
+    const p = settings({ ...OLD, color_token: defaultColorToken("Qureshi Textiles") });
+    expect(screen.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
+    p.rerenderWith({ ...OLD, name: "Acme", color_token: defaultColorToken("Acme") });
+    expect(screen.getByRole("radio", { name: titleCase(shownAs(defaultColorToken("Acme"))) })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("a colour or line the server answers without is not said as saved", async () => {
+    respond("client_update", { data: { id: "c1", name: "Qureshi Textiles", ai_notes: true } });
+    const p = settings({ ...OLD, color_token: "red", description: null });
+    fireEvent.click(screen.getByRole("radio", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { color_token: "green" } }]);
+    expect(p.onProjectChanged).toHaveBeenLastCalledWith({ id: "c1", name: "Qureshi Textiles", ai_notes: true });
+    expect(p.say).not.toHaveBeenCalled();
+    expect(screen.getByText("This server didn't keep the colour or the line. Ask the person who runs it to update.")).toBeInTheDocument();
+  });
+});
+
+const titleCase = (word: string) => word[0].toUpperCase() + word.slice(1);
+

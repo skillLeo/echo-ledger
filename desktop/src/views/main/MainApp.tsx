@@ -138,6 +138,8 @@ const ImportSheetV2 = lazy(() => v2().then((m) => ({ default: m.ImportSheetV2 })
 const DropHintV2 = lazy(() => v2().then((m) => ({ default: m.DropHintV2 })));
 const ProjectsListV2 = lazy(() => v2().then((m) => ({ default: m.ProjectsListV2 })));
 const NameDialogV2 = lazy(() => v2().then((m) => ({ default: m.NameDialogV2 })));
+const AllProjectsV2 = lazy(() => v2().then((m) => ({ default: m.AllProjectsV2 })));
+const NewProjectDialogV2 = lazy(() => v2().then((m) => ({ default: m.NewProjectDialogV2 })));
 const AppToastV2 = lazy(() => v2().then((m) => ({ default: m.AppToastV2 })));
 const OnboardingV2 = lazy(() => v2().then((m) => ({ default: m.OnboardingV2 })));
 const WorkspaceV2 = lazy(() => v2().then((m) => ({ default: m.WorkspaceV2 })));
@@ -461,8 +463,8 @@ export default function MainApp() {
   useEffect(() => setPickedHandler(runPicked), []);
   const menuCommands = useRef<Partial<Record<(typeof MENU_COMMANDS)[number], () => void>>>({});
   // The panel tree's project menu (3b): what the window can do for a project from there; the rest are the Projects page's.
-  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members") => void }>({
-    open: () => undefined, requestFiles: () => undefined, tab: () => undefined,
+  const projectCommands = useRef<{ open: (id: string) => void; requestFiles: (id: string) => void; tab: (id: string, tab: "memory" | "members") => void; archive: (id: string, archived: boolean) => Promise<void> }>({
+    open: () => undefined, requestFiles: () => undefined, tab: () => undefined, archive: async () => undefined,
   });
   /** A project opened on one of its tabs (the project menu's Instructions & memory… and Members…, UX-09). */
   const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members"; seq: number } | null>(null);
@@ -751,20 +753,29 @@ export default function MainApp() {
   useEffect(() => {
     if (restored) rememberMainView({ tab });
   }, [restored, tab]);
-  const rememberRecording = useCallback((id: string | null) => rememberMainView({ recordingId: id }), []);
+  // The recording open in the Library: kept for the next start, and marked in its project's row of the redesigned
+  // Projects sidebar (projects_v2).
+  const [openRecordingId, setOpenRecordingId] = useState<string | null>(null);
+  const rememberRecording = useCallback((id: string | null) => {
+    setOpenRecordingId(id);
+    rememberMainView({ recordingId: id });
+  }, []);
   const paired = status?.paired === true;
   const unlocked = !lock?.locked;
 
   // The projects are read once the app is open, and again shortly after the library changes (a move changes counts).
+  // The redesigned Projects (projects_v2) list the archived projects in a section of their own: read with the others,
+  // each marked archived (archived_at, since 2.0.0-ai); without it the server's usual list, as before.
+  const withArchived = !!ui.flags.projects_v2;
   const loadProjects = useCallback(async () => {
     try {
-      const r = await api.clients();
-      setProjects(r.data ?? []);
+      const r = await api.clients(withArchived);
+      setProjects((r.data ?? []).map((p) => (withArchived && p.archived_at ? { ...p, archived: true } : p)));
       setProjectsError(null);
     } catch (e) {
       setProjectsError(errorMessage(e));
     }
-  }, []);
+  }, [withArchived]);
   // How many recordings the Library holds (All in the column), from what is saved on this computer.
   const [libraryTotal, setLibraryTotal] = useState(0);
   // The smart folders' counts; a server older than v1.5 sends none and the sidebar lists no smart folders.
@@ -1017,9 +1028,11 @@ export default function MainApp() {
       // UX-09: the project's page has a tab for each (Memory & instructions, Members).
       registerAction("project.instructions", (ctx) => { const id = target(ctx); if (id) projectCommands.current.tab(id, "memory"); }),
       registerAction("project.members", (ctx) => { const id = target(ctx); if (id) projectCommands.current.tab(id, "members"); }),
+      // projects_v2: Archive and Unarchive (archived projects have a section of their own only there).
+      ...(withArchived ? [registerAction("project.archive", (ctx) => { const id = target(ctx); if (id) void projectCommands.current.archive(id, !ctx.state?.archived); })] : []),
     ];
     return () => offs.forEach((off) => off());
-  }, [inApp]);
+  }, [inApp, withArchived]);
   // The Mac menu bar's leaf (FIX-05), in every screen of the new design's window; classic keeps the core's own bar.
   // The Mac menu bar, and the core's own words (the tray, the Dock, the Jump List) in the window's language (D-252).
   const menuBarView = <>{status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null}<CoreWords decided={decidedLanguage} /></>;
@@ -1251,6 +1264,11 @@ export default function MainApp() {
       openProject(id);
       setProjectTab({ id, tab: which, seq: ++navigations.current });
     },
+    archive: async (id, archived) => {
+      const name = projects?.find((p) => p.id === id)?.name ?? t("a project");
+      await run(() => api.archiveClient(id, archived), () => (archived ? t(":name archived", { name }) : t(":name is back in Projects", { name })), { kind: "project", id });
+      await loadProjects();
+    },
   };
   menuCommands.current = {
     "app.accountPlan": () => openAccount("plan"),
@@ -1420,18 +1438,31 @@ export default function MainApp() {
           renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
-                <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
-                  onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
+                {ui.flags.projects_v2 ? (
+                  <AllProjectsV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} onOpen={ctx.onOpenProject} onNew={ctx.onNew}
+                    onRequest={ctx.onRequest} onOpenShared={ui.flags["ui_v2.shell"] ? (id) => { openShared("with-me"); setSharedFocus(id); } : null} />
+                ) : (
+                  <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
+                    onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
+                )}
               </div>
             </Suspense>
           ) : null}
           renderNameDialog={ui.flags["ui_v2.ask"] ? (props) => (
             <Suspense fallback={null}><div className="el-root el-embedded"><NameDialogV2 {...props} /></div></Suspense>
           ) : null}
+          renderNewProject={ui.flags["ui_v2.ask"] && ui.flags.projects_v2 ? (props) => (
+            <Suspense fallback={null}><div className="el-root el-embedded"><NewProjectDialogV2 {...props} /></div></Suspense>
+          ) : null}
           renderPage={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
-                <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever }} parent={ctx.parent} folders={ctx.folders}
+                <WorkspaceV2 key={ctx.project.id} parent={ctx.parent} folders={ctx.folders}
+                  project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever,
+                    ...(ui.flags.projects_v2 ? { avatar: ctx.project.avatar, icon: ctx.project.icon, color_token: ctx.project.color_token, description: ctx.project.description } : {}) }}
+                  v2={ui.flags.projects_v2} onRename={ctx.onRename} onDelete={ctx.onDelete}
+                  archived={!!ctx.project.archived} onArchive={ui.flags.projects_v2 ? () => void projectCommands.current.archive(ctx.project.id, !ctx.project.archived) : null}
+                  onRecordHere={canRecord && !status.recording ? () => void run(() => api.recordInto(ctx.project.id)) : null}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
                   rules={ctx.rules} submissions={ui.flags.request_messages} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
@@ -1600,7 +1631,8 @@ export default function MainApp() {
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
-            projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at }))}
+            projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at,
+              avatar: p.avatar, icon: p.icon, color_token: p.color_token }))}
             shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
             onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={openHelp}
             library={ui.flags["ui_v2.library"] ? (
@@ -1620,6 +1652,7 @@ export default function MainApp() {
               panelFlyout: ui.flags.v21_panel_flyout,
               sidebarCustom: ui.flags.sidebar_custom,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
+              projectsV2: ui.flags.projects_v2 ? { items: libraryItems?.items ?? null, currentItem: openRecordingId, onOpenItem: (id: string) => openRecording(id) } : null,
               projectsLoading: projects === null && !projectsError,
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,

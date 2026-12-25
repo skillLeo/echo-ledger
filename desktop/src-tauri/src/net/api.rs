@@ -1154,6 +1154,20 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `GET /api/clients?archived=1` (since 2.0.0-ai): every project, the archived ones included (their `archived_at`
+    /// set). An older server answers its usual list.
+    pub async fn clients_with_archived(&self) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("clients")).query(&[("archived", "1")]))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai), with every subproject in it: `{"data": <client>}`.
+    pub async fn archive_client(&self, id: &str, archived: bool) -> AppResult<serde_json::Value> {
+        let action = if archived { "archive" } else { "unarchive" };
+        let resp = self.authed(self.http.post(self.url(&format!("clients/{id}/{action}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/stt/token`. `session_id` (the open session, since v1.1) is required by v1.1 servers for
     /// `live_captions` and is only sent when `Some`, so v1 servers see the v1 body. `language` (since v1.1.2) is the
     /// recording's language chip; none lets the server use the session's, the client's or the console default.
