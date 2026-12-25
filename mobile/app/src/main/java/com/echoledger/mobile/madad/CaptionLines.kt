@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -117,13 +118,19 @@ private fun SmallRow(line: PaintedLine) {
     Said(row, style, CallLook.colors.app.textSecondary, Modifier.fillMaxWidth(), align = side, fine = true)
 }
 
-/** The small words under the newest line. Their place is always there, so they come and go without moving a word. */
+/**
+ * The small words under the newest line. Their place is always there, so they come and go without moving a word. With the
+ * largest letters a question may need a second row: it is read whole, never cut.
+ */
 @Composable
 private fun NoteRow(note: LineNote?) {
     Box(Modifier.fillMaxWidth().heightIn(min = EchoTokens.Phone.callNoteRoom), contentAlignment = Alignment.CenterStart) {
         Word("", EchoTokens.Phone.callNote, Color.Transparent)
         if (note != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
                 NoteWords(note)
             }
         }
@@ -161,7 +168,7 @@ private fun NoteWords(note: LineNote) {
 }
 
 @Composable
-private fun NoteWord(text: String, color: Color) = Word(text, EchoTokens.Phone.callNote, color, maxLines = 1)
+private fun NoteWord(text: String, color: Color) = Word(text, EchoTokens.Phone.callNote, color)
 
 /** A small picture before words that say the same. */
 @Composable
