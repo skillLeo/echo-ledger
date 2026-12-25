@@ -21,6 +21,16 @@
         "$type": "color",
         "$value": "{color.ink.875}",
         "$description": "Side panels: the sidebar and the player bar"
+      },
+      "call": {
+        "$type": "color",
+        "$value": "{color.ink.900}",
+        "$description": "The call window: behind our user's own captions"
+      },
+      "call-raised": {
+        "$type": "color",
+        "$value": "{color.ink.875}",
+        "$description": "The call window: behind the other person's captions, in both themes the lighter of the two"
       }
     },
     "border": {

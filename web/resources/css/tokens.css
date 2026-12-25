@@ -207,6 +207,16 @@
   --el-call-caption-note-line-urdu: 28px;
   --el-call-caption-note-gap: 6px;
   --el-call-caption-note-room: 34px;
+  --el-call-box-side-min: 240px;
+  --el-call-box-fade: 64px;
+  --el-call-box-column-max: 860px;
+  --el-call-box-column-less: 4px;
+  --el-call-box-face: 30px;
+  --el-call-box-focus-max: 980px;
+  --el-call-box-focus-more: 14px;
+  --el-call-box-focus-original: 17px;
+  --el-call-box-focus-original-line: 26px;
+  --el-call-box-focus-face: 36px;
   --el-call-mark-wave: 2px;
   --el-call-mark-wave-offset: 9px;
   --el-call-mark-wave-offset-small: 5px;
@@ -397,6 +407,8 @@
   --el-role-bg-subtle: #F4F4F2;
   --el-role-bg-overlay: #FFFFFF;
   --el-role-bg-panel: #F4F4F2;
+  --el-role-bg-call: #F4F4F2;
+  --el-role-bg-call-raised: #FFFFFF;
   --el-role-border-default: #E4E4E0;
   --el-role-border-strong: #B8B8B2;
   --el-role-border-control: #B8B8B2;
@@ -503,6 +515,8 @@
     --el-role-bg-subtle: #1F1F23;
     --el-role-bg-overlay: #1F1F23;
     --el-role-bg-panel: #141416;
+    --el-role-bg-call: #111113;
+    --el-role-bg-call-raised: #141416;
     --el-role-border-default: #2C2C31;
     --el-role-border-strong: #6E6E73;
     --el-role-border-control: #2C2C31;
@@ -609,6 +623,8 @@
   --el-role-bg-subtle: #1F1F23;
   --el-role-bg-overlay: #1F1F23;
   --el-role-bg-panel: #141416;
+  --el-role-bg-call: #111113;
+  --el-role-bg-call-raised: #141416;
   --el-role-border-default: #2C2C31;
   --el-role-border-strong: #6E6E73;
   --el-role-border-control: #2C2C31;
@@ -714,6 +730,8 @@
   --color-el-bg-subtle: var(--el-role-bg-subtle);
   --color-el-bg-overlay: var(--el-role-bg-overlay);
   --color-el-bg-panel: var(--el-role-bg-panel);
+  --color-el-bg-call: var(--el-role-bg-call);
+  --color-el-bg-call-raised: var(--el-role-bg-call-raised);
   --color-el-border-default: var(--el-role-border-default);
   --color-el-border-strong: var(--el-role-border-strong);
   --color-el-border-control: var(--el-role-border-control);
