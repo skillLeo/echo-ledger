@@ -195,6 +195,12 @@ describe('the label editor', function () {
         expect(labelRow($this))->toBe(['clients' => '#e15f56', 'family' => '#1a2b3c']);
     });
 
+    it('ties Create and Save to the editor\'s form, so a click saves as Enter does', function () {
+        // The footer sits outside the form: Filament 4 writes the HTML form link from form-id, not form.
+        Livewire::test(LabelWindows::class)->call('openNew')->assertSeeHtml('form="el-label-editor-form"')
+            ->assertSeeHtml('<form wire:submit="save" class="v2-label-editor" id="el-label-editor-form"');
+    });
+
     it('keeps a suggested label\'s icon when its name or colour changes', function () {
         app(LabelLists::class)->addDefaults($this->ws, $this->owner->id, 'en');
 
