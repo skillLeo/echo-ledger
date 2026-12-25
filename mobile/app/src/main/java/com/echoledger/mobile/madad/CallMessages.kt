@@ -252,6 +252,10 @@ data class CallState(
     val captions: String = "on",
     /** on, paused or off. */
     val checks: String = "on",
+    /** Whether anybody can write a sentence to say: on or off. */
+    val sentences: String = "on",
+    /** used_up beside off: this call has had as many suggested answers as it may. */
+    @SerialName("sentences_why") val sentencesWhy: String? = null,
     /** The time of day at this message. */
     val wall: String? = null,
     /** captions, needed or every_line. */
@@ -261,6 +265,9 @@ data class CallState(
     val app: String? = null,
     @SerialName("message_key") val messageKey: String? = null
 ) {
+    /** The suggested answers of this call are used up, and it still runs. */
+    val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")
+
     @Serializable
     data class Sides(val me: Side, val them: Side)
 
