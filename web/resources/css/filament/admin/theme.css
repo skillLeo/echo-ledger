@@ -5225,7 +5225,7 @@ html[lang='ur'] .el-auth-btn {
 .el-submission-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
 .el-submission-head { display: flex; flex-direction: column; gap: 2px; }
-.el-submission-head .el-row-meta { margin: 0; }
+.el-submission-head .el-row-meta { margin: 0; overflow-wrap: anywhere; }
 /* A card's head with its ⋮ menu at the end, and a part row with its own, as the desktop's Submissions. */
 .el-submission-head.has-menu { flex-direction: row; align-items: flex-start; gap: var(--space-2); }
 .el-submission-head-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -5250,7 +5250,7 @@ html[lang='ur'] .el-auth-btn {
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
 .el-message a { color: var(--accent); text-decoration: underline; }
 .el-message table { border-collapse: collapse; }
-.el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; }
+.el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; overflow-wrap: break-word; }
 .el-message [data-size="small"] { font-size: 12px; }
 .el-message [data-size="large"] { font-size: 16px; }
 .el-message [data-color="gray"] { color: var(--el-msg-gray); }

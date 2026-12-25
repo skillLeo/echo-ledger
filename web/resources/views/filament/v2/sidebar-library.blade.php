@@ -34,10 +34,10 @@
                 </li>
             @endforeach
             @foreach ($nav['shared'] as $item)
-                {{-- Shared (UX-05): one place; With me · By me are the tabs of its pages. --}}
+                {{-- Shared (UX-05): one place; With me · By me are the tabs of its pages. Then Submissions (request_messages). --}}
                 <li>
                     <a href="{{ $item['url'] }}" @class(['v2-sb-subitem', 'is-on' => $item['active']]) @if ($item['active']) aria-current="page" @endif data-place="{{ $item['key'] }}">
-                        <x-el.v2.icon name="users" />
+                        <x-el.v2.icon :name="$item['icon']" />
                         <span class="v2-sb-label">{{ $item['label'] }}</span>
                         @if ($item['count'] > 0)
                             <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($item['count']) }}</span>
