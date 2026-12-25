@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.5. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.6. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -154,10 +154,22 @@ Which card is on the screen, one at a time, how long one waits: that is the reco
 `data/words.json`: "included", "agreed", part and change, tax, past and example, for Arabic, English, Urdu and Urdu in Latin letters. They are compared after the shared folding, as whole words, and without the Arabic letters
 that grow onto a word. Each list carries the date of its native check. A word is never written into the code. It is the same table as `web/resources/madad/facts/words.json`, which reads finished calls; a test keeps the two equal.
 
-**A yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
+**In the checks a yes is counted by every word of the answer, not by one.** "Okay, I will ask my boss" and "yes, that is too much" begin with a yes. No list can name everything that takes a yes back, so it is the other way round: every word
 must be known to belong to a yes. Those are the yes itself (`answer` of `madad-core`), a filler, the same value again, the name of the topic, and the words of the list `with_yes` ("that works for me", "let's do it"). One word
 more, and it is no yes. The same holds for a price that nobody has read (section 7). When the same person goes on within 4 seconds, no word of `hesitates`, `condition` or `rejected` and no other number may follow.
 Behind a question that wants a value (section 8, point 7) some words more are a yes: "I can do that", "إي", "ہو جائے گا" (list `yes_to_a_wish`).
+
+**In the agreement it is counted by the whole line.** A deal that nobody made is worse than a card too many, and words that are harmless alone are not harmless together: "he agrees" is somebody else's yes, "if it is good, then
+done" is a condition. So the whole line must be a known form of a yes, from its first word to its last, and both ears must have heard one. The forms stand in
+`services/madad-agreed/data/yes.json`: the yes itself, the value and the topic that were read back, the name of our user, a thank you. Anything left over, and our user asks again.
+- The value said again with an okay is a yes. "Good", "perfect" and «چلیں» alone are none.
+- With several points a yes that names one must name all, each value with its own topic. One price of two points names neither.
+- **The next line is read the same way.** When the same person goes on within 4 seconds, only what adds nothing leaves the yes as it is: a thank you, the same value, "when can you start?", "send me the contract". Everything else opens it again.
+- Later, "I take that back" ends the agreement at any time, and a plain "no" within 30 seconds. The "no" is about something else only when our user has just asked about something else: every word of the question is known, and it names a thing that is not in the deal
+  ("anything else?", "do you need the hosting?") or another point of the call. After "so we have a deal?" and "do you want to move forward?", after a question they have answered already, and in doubt, it ends the agreement.
+- One such line, later than those 4 seconds, takes back one yes: the last one that stood when it was said. A "no" also takes back an earlier one when the question names its point ("do you still want the website?"). When it is heard again and says something else, the agreement stands again, unless our user has asked again since then.
+- When only his tap says that our user read the points aloud, no other number may stand between the press and their yes, also when it is heard late.
+- A value without "per month" is paid once. "5,000 a month" and "per month it is 5,000" are new offers.
 
 ## 10. A soft yes without a day
 
@@ -191,6 +203,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.6 | 2026-12-26 | Agreed in the call: a yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · a "no" keeps the deal only behind a question that names something else · another number around a tap · a price without "per month" is paid once |
 | 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
 | 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |
 | 1.3 | 2026-12-25 | Section 8, point 7: a value that is only asked for makes no card until our side says yes to it or both agree on it · a question about what was said is one, whatever else stands in it |

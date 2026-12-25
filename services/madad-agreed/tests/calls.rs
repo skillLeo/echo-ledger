@@ -4,7 +4,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{Call, WELL, call_state, from, line, text_value, topic};
+use common::{Call, Hearing, WELL, call_state, from, line, text_value, topic};
 use madad_agreed::{Deals, Event, FilePoint, News, Now, Out, Said, by_hand, next, said_by};
 use madad_record::record::*;
 use serde_json::{Value, json};
@@ -67,6 +67,7 @@ fn the_table_in_the_readme_is_the_table_of_the_code() {
         Event::PointChanged,
         Event::NewOffer,
         Event::ProofLost,
+        Event::YesStands,
         Event::OtherFile,
     ];
     let name = |state: AgreedState| json!(state).as_str().expect("a name").to_string();
@@ -493,6 +494,185 @@ fn a_yes_without_a_fact_needs_the_words_of_both_ears() {
     }
 }
 
+/// The screen shows the words of one ear. What the other one wrote behind the yes counts as well.
+#[test]
+fn both_ears_count_behind_a_yes() {
+    for (wrote, stands) in [("Thank you so much.", true), ("That is too much.", false), ("Thank you, but the app is free.", false)] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        let from = call.ms + 600;
+        let mut next = line("them-9", Side::Them, [from, from + 1_000], "Thank you.", "en", WELL);
+        next.ear2 = Some(common::from(json!({"ms": 700, "agrees": stands, "text": wrote})));
+        call.give(next);
+        assert_eq!(call.deal("t-website").is_some(), stands, "{wrote}");
+    }
+}
+
+/// "Per month" belongs to the price that it stands beside.
+#[test]
+fn a_month_that_belongs_to_the_price_before_it() {
+    let monthly = json!({"kind": "amount", "value": 500, "unit": "SAR", "per": "month"});
+    let mut call = Call::new("en");
+    let id = call.them("The app is 500 riyals a month, and the website is 5,000 riyals.");
+    let pick = call.deals.pick();
+    let news = vec![
+        said(&id, topic("t-website"), riyals(5_000)),
+        said(&id, topic("t-app"), from(monthly)),
+    ];
+    let news = [vec![News::Unsaid(id.clone())], news].concat();
+    call.act(|deals, now| deals.said(now, pick, news));
+    call.act(|deals, now| deals.read_back(now));
+    assert_eq!(call.seen.read_backs[0].0.len(), 2);
+    call.me("The mobile app is 500 riyals a month, and the website is 5,000 riyals.");
+    assert!(call.state_now() == AgreedState::WaitingThem);
+}
+
+/// "From 14 January per month it is 5,000" is no reading of a day and of 5,000 paid once.
+#[test]
+fn a_month_between_a_day_and_a_price() {
+    for (lang, read, taken) in [
+        ("en", "From 14 January the website is 5,000 riyals.", true),
+        ("en", "From 14 January per month the website is 5,000 riyals.", false),
+        ("ar", "من 14 يناير شهريا الموقع 5000 ريال.", false),
+        ("ur", "14 جنوری ہر مہینے ویب سائٹ 5000 ریال ہے۔", false),
+        ("ur-Latn", "14 January har mahine website 5000 riyal hai.", false),
+    ] {
+        let mut call = Call::new(lang);
+        let id = call.them("From 14 January the website is 5,000 riyals.");
+        let pick = call.deals.pick();
+        let day = from(json!({"kind": "date", "value": {"day": 14, "month": 1}}));
+        let news = vec![
+            News::Unsaid(id.clone()),
+            said(&id, topic("t-website"), riyals(5_000)),
+            said(&id, named("t-start", "Start"), day),
+        ];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.act(|deals, now| deals.read_back(now));
+        assert_eq!(call.seen.read_backs[0].0.len(), 2);
+        call.me(read);
+        assert_eq!(call.state_now() == AgreedState::WaitingThem, taken, "{read}");
+    }
+}
+
+/// A point is read back and agreed, then our user asks something and they say no. Tells whether the deal still stands.
+fn no_behind(lang: &str, name: &str, aloud: &str, question: &str, no: &str) -> bool {
+    let mut call = Call::new(lang);
+    let id = call.them(aloud);
+    let pick = call.deals.pick();
+    let news = vec![News::Unsaid(id.clone()), said(&id, named("t-one", name), riyals(300))];
+    call.act(|deals, now| deals.said(now, pick, news));
+    call.act(|deals, now| deals.read_back(now));
+    call.me(aloud);
+    call.them(YES);
+    assert_eq!(call.deal("t-one"), Some(300.0), "{name}: {aloud}");
+    call.ms += 5_000;
+    call.me(question);
+    call.them(no);
+    call.deal("t-one").is_some()
+}
+
+/// "Do you need the hosting?" is a question about the deal when the deal has a hosting, whatever it is called there.
+#[test]
+fn a_thing_of_the_deal_is_no_other_thing() {
+    let price = "It is 300 riyals.";
+    for (lang, name, aloud, question, no, stays) in [
+        ("en", "Logo", price, "Do you need the hosting?", "No.", true),
+        ("en", "Web hosting", price, "Do you need the hosting?", "No.", false),
+        ("en", "Hosting and domain", price, "Do you want a domain?", "No.", false),
+        ("en", "Logo", "It is 300 riyals with the hosting.", "Do you need the hosting?", "No.", false),
+        ("en", "Web hosting", price, "Do you have any other questions?", "No.", true),
+        ("en", "Web hosting", price, "Any questions about the web hosting?", "No.", true),
+        ("ar", "Hosting", price, "تحتاج استضافة؟", "لا.", false),
+        ("ur", "Hosting", price, "کیا آپ کو ہوسٹنگ چاہیے؟", "نہیں۔", false),
+    ] {
+        assert_eq!(no_behind(lang, name, aloud, question, no), stays, "{name}: {aloud} {question}");
+    }
+}
+
+/// Another point of the call is something else, unless it sounds like one of the deal.
+#[test]
+fn a_no_to_another_point_of_the_call_changes_nothing() {
+    for (name, question, stays) in [
+        ("Mobile app", "Do you want the mobile app too?", true),
+        ("Mobile app", "Do you want the logo too?", false),
+        ("Website colours", "Do you want the website colours too?", false),
+        ("Mobile app", "Do you want the website too?", false),
+    ] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        call.ms += 5_000;
+        let id = call.them("It is 2,000 riyals.");
+        let pick = call.deals.pick();
+        let news = vec![News::Unsaid(id.clone()), said(&id, named("t-other", name), riyals(2_000))];
+        call.act(|deals, now| deals.said(now, pick, news));
+        call.me(question);
+        call.them("No.");
+        assert_eq!(call.deal("t-website").is_some(), stays, "{question}");
+    }
+}
+
+/// With two agreements a "no" takes back the one that the question names, and the last one when nobody can tell.
+#[test]
+fn a_no_takes_back_the_agreement_that_the_question_names() {
+    for (question, website, app) in [
+        ("Do you still want the website?", false, true),
+        ("Do you still want the mobile app?", true, false),
+        ("Is the website still okay for you?", false, false),
+        ("Do you want to move forward?", true, false),
+        ("Do you need a receipt?", true, true),
+    ] {
+        let mut call = Call::new("en");
+        for (id, line, price) in [
+            ("t-website", "The website is 5,000 riyals.", 5_000),
+            ("t-app", "The mobile app is 2,000 riyals.", 2_000),
+        ] {
+            let line_id = call.them(line);
+            let pick = call.deals.pick();
+            let news = vec![News::Unsaid(line_id.clone()), said(&line_id, topic(id), riyals(price))];
+            call.act(|deals, now| deals.said(now, pick, news));
+            call.act(|deals, now| deals.read_back(now));
+            call.me(line);
+            call.them(YES);
+            call.ms += 5_000;
+        }
+        assert!(call.deal("t-website").is_some() && call.deal("t-app").is_some());
+        call.me(question);
+        call.them("No.");
+        assert_eq!(call.deal("t-website").is_some(), website, "website: {question}");
+        assert_eq!(call.deal("t-app").is_some(), app, "app: {question}");
+    }
+}
+
+/// Nobody can say forty prices in one yes, and nobody may stop the call with them.
+#[test]
+fn a_long_line_is_read_fast_and_too_many_values_are_no_yes() {
+    for (count, taken) in [(3, true), (40, false)] {
+        let mut call = Call::new("en");
+        call.read_out(PRICE);
+        call.them(&format!("Yes, {}.", vec!["5,000 riyals"; count].join(", ")));
+        assert_eq!(call.state_now() == AgreedState::Agreed, taken, "{count} prices");
+    }
+    let lines = [
+        ("5,000 riyals ", 60),
+        ("5,000 riyals ", 1_000),
+        ("the website ", 1_000),
+        ("5,000 riyals for the website, ", 500),
+        ("yes ", 2_000),
+        ("the ", 2_000),
+        ("no ", 2_000),
+    ];
+    for (words, count) in lines {
+        let mut call = Call::new("en");
+        call.read_out(PRICE);
+        let at = [call.ms + 500, call.ms + 2_500];
+        let long = line("them-9", Side::Them, at, &format!("Yes, {}", words.repeat(count)), "en", WELL);
+        let begin = Instant::now();
+        call.act(|deals, now| deals.line(now, &long));
+        let took = begin.elapsed();
+        assert!(took < Duration::from_secs(1), "{count} times {words:?} took {took:?}");
+    }
+}
+
 /// One fact of a line can be in doubt while the others are clear.
 #[test]
 fn a_not_or_a_yes_in_doubt_stops_the_value_beside_it() {
@@ -639,6 +819,125 @@ fn a_yes_by_hand_says_whose_it_is() {
         ))
         .is_none()
     );
+}
+
+/// A price without a "per" is paid once.
+#[test]
+fn the_same_price_every_month_is_another_offer() {
+    let mut monthly = riyals(5_000);
+    monthly.per = Some("month".to_string());
+    let mut call = Call::new("en");
+    agree(&mut call);
+    let id = call.says(Side::Them, 20_000, "So it is 5,000 riyals every month for the website.");
+    let pick = call.deals.pick();
+    call.act(|deals, now| deals.said(now, pick, vec![said(&id, topic("t-website"), monthly.clone())]));
+    assert!(call.state_now() == AgreedState::Draft && call.seen.green.is_none());
+
+    // The other way round it is only short for it.
+    let mut call = Call::new("en");
+    let id = call.them("The website is 5,000 riyals every month.");
+    call.act(|deals, now| deals.said(now, pick, vec![said(&id, topic("t-website"), monthly)]));
+    call.act(|deals, now| deals.read_back(now));
+    call.me("The website is 5,000 riyals every month.");
+    call.them("Yes, 5,000 a month.");
+    assert!(call.state_now() == AgreedState::Agreed);
+    call.says(Side::Me, 20_000, "Great, 5,000 riyals for the website.");
+    assert!(call.state_now() == AgreedState::Agreed);
+}
+
+fn paper(price: u32) -> FilePoint {
+    let quote = format!("The website is {price}.");
+    from(json!({"topic": topic("t-website"), "offer": {"value": riyals(price), "by": "me", "state": "proposed", "proof": [{
+        "kind": "call", "recording_id": "r_1", "start_ms": 1000, "end_ms": 3000, "said_by": "me", "quote": quote,
+        "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]}}))
+}
+
+/// The file comes again for the same person, and its price is another one now.
+#[test]
+fn a_file_that_comes_again_with_another_price() {
+    for is_agreed in [false, true] {
+        let mut call = Call::new("en");
+        call.file(vec![paper(5_000)]);
+        call.act(|deals, now| deals.read_back(now));
+        call.me(PRICE);
+        if is_agreed {
+            call.them(YES);
+            assert!(call.state_now() == AgreedState::Agreed);
+        }
+        call.file(vec![paper(5_000)]);
+        let same = if is_agreed { AgreedState::Agreed } else { AgreedState::WaitingThem };
+        assert!(call.state_now() == same);
+        call.file(vec![paper(4_000)]);
+        assert!(call.state_now() == AgreedState::Draft && call.seen.green.is_none());
+        call.them(YES);
+        assert!(call.state_now() == AgreedState::Draft && call.deal("t-website").is_none());
+    }
+}
+
+/// The ears take their time with the yes, and before they are done it is taken back. Nobody may see "agreed" for a moment.
+#[test]
+fn a_yes_that_was_taken_back_before_the_check_is_never_shown() {
+    for (next, wanted) in [("Thank you.", AgreedState::Agreed), ("Sorry, I take that back.", AgreedState::Draft)] {
+        let mut call = Call::new("en");
+        call.read_out(PRICE);
+        let from = call.ms + 600;
+        call.give(line("them-9", Side::Them, [from, from + 1_500], YES, "en", Hearing { state: State::Checking, ears: 1 }));
+        call.says(Side::Them, 5_000, next);
+        let before = call.seen.deals.len();
+        let yes = Line { rev: 2, ..line("them-9", Side::Them, [from, from + 1_500], YES, "en", WELL) };
+        call.give(yes);
+        assert!(call.state_now() == wanted, "{next}");
+        let is_shown = call.seen.deals[before..].iter().any(|deal| deal.state == AgreedState::Agreed);
+        assert_eq!((is_shown, call.seen.cards.len()), (wanted == AgreedState::Agreed, usize::from(is_shown)), "{next}");
+    }
+}
+
+/// A yes comes from the sound.
+#[test]
+fn a_yes_without_a_sound_is_none() {
+    for (without, wanted) in [("nothing", AgreedState::Agreed), ("line", AgreedState::WaitingThem), ("fact", AgreedState::WaitingThem)] {
+        let mut call = Call::new("en");
+        call.read_out(PRICE);
+        let from = call.ms + 600;
+        let mut yes = line("them-9", Side::Them, [from, from + 1_500], YES, "en", WELL);
+        match without {
+            "line" => yes.end_ms = Some(from),
+            "fact" => yes.facts.iter_mut().for_each(|fact| fact.sound = None),
+            _ => {}
+        }
+        call.give(yes);
+        assert!(call.state_now() == wanted, "{without}");
+    }
+}
+
+/// While they still speak, the words that may still change say nothing yet.
+#[test]
+fn only_stable_words_count_while_they_speak() {
+    for (stable, wanted) in [(Some(9), AgreedState::Agreed), (None, AgreedState::Draft)] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        let from = call.ms + 300;
+        let mut next = line("them-9", Side::Them, [from, from + 900], "Thank you, the app", "en", WELL);
+        (next.state, next.end_ms, next.shown.stable) = (State::Moving, None, stable);
+        next.facts.clear();
+        call.give(next);
+        assert!(call.state_now() == wanted);
+    }
+}
+
+/// Only a tap says that our user read the price, and the checks say late that another value was named before it.
+#[test]
+fn what_was_said_before_a_tap_counts_when_it_comes_late() {
+    let mut call = Call::new("en");
+    call.them(PRICE);
+    call.act(|deals, now| deals.read_back(now));
+    let id = call.them("We leave out the website, it is cancelled.");
+    call.act(|deals, now| deals.i_said_it(now));
+    call.them(YES);
+    assert!(call.state_now() == AgreedState::Agreed);
+    let pick = call.deals.pick();
+    call.act(|deals, now| deals.said(now, pick, vec![said(&id, topic("t-website"), text_value("Cancelled"))]));
+    assert!(call.state_now() == AgreedState::Draft && call.deal("t-website").is_none());
 }
 
 #[test]
