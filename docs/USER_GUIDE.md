@@ -1040,10 +1040,11 @@ which task and on what terms is in the Privacy Policy.
 
 **Computer: Account → Notifications.** Every notification belongs to one kind, the same list as the phone's:
 **Recording**, **Transcription**, **Enhancement** (Roman Urdu and other views, briefs, call notes), **Uploads**,
-**Call capture & readiness**, **Sharing**, **Account & security**, **Usage & limits**, **Live Translate**, **App updates**
-and **Other**. Turn each kind on or off, choose **Sound** or **Silent**, and press **Test** to see one. **Show
-notifications** turns them all off. **Quiet hours** (from and to) hold notifications back, except **Call capture &
-readiness**, which is Critical: a call that will not be recorded is always said.
+**Call capture & readiness**, **Sharing**, **Account & security**, **Usage & limits**, **Plan & payments** (your plan
+request, payment checks and your plan ending), **Live Translate**, **App updates** and **Other**. Turn each kind on or
+off, choose **Sound** or **Silent**, and press **Test** to see one. **Show notifications** turns them all off. **Quiet
+hours** (from and to) hold notifications back, except **Call capture & readiness**, which is Critical: a call that
+will not be recorded is always said.
 
 **On the phone (since v1.6)**, **Settings → Notifications → Kinds of notification** lists each kind with its own switch,
 **Test** (one sample notification) and **Sound & vibration** (Android's own page for that kind). If you switched a kind off

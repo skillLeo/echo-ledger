@@ -673,7 +673,9 @@ pub struct AudioSpec {
 }
 
 /// One streaming credential (docs/API.md "POST /api/stt/token"). Contains short-lived tokens only, in its address
-/// (AssemblyAI, ElevenLabs) or its first message (Soniox's key): its Debug leaves both out, so no log ever holds one.
+/// (AssemblyAI, ElevenLabs), its `api_key` (Soniox's key since API 2.0.0-ck, sent with the connection) or, from an older
+/// server, its first message (Soniox's key, which the app moves to the connection): its Debug leaves all of them out, so
+/// no log ever holds one.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Grant {
     pub channel: String,
@@ -692,6 +694,10 @@ pub struct Grant {
     pub audio: Option<AudioSpec>,
     #[serde(default)]
     pub init_messages: Vec<serde_json::Value>,
+    /// Soniox's temporary key (`soniox_rt_header` grants, API 2.0.0-ck): it goes with the connection as
+    /// `Authorization: Bearer`, never in a message (`stt::stream::soniox_opening`).
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 impl std::fmt::Debug for Grant {
@@ -705,6 +711,7 @@ impl std::fmt::Debug for Grant {
             .field("redeem_by", &self.redeem_by)
             .field("audio", &self.audio)
             .field("init_messages", &self.init_messages.len())
+            .field("api_key", &self.api_key.as_ref().map(|_| "…"))
             .finish()
     }
 }

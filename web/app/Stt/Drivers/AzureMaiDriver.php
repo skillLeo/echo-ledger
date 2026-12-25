@@ -150,6 +150,7 @@ final class AzureMaiDriver implements SttProvider
         if ($mai !== null && $request->hasChannelArtifacts()) {
             foreach ([1 => [$request->channel1Path, $request->channel1Mime], 2 => [$request->channel2Path, $request->channel2Mime]] as $channel => [$path, $mime]) {
                 $phrasesJson = $this->transcribe((string) $path, (string) $mime, $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai));
+                $request->paid->side($model);
                 array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
             }
         } elseif ($mai !== null && ! $request->isStereo()) {
@@ -162,7 +163,9 @@ final class AzureMaiDriver implements SttProvider
             try {
                 WavFile::open($request->primaryPath)->splitStereo($left, $right);
                 foreach ([1 => $left, 2 => $right] as $channel => $path) {
-                    array_push($segments, ...$this->mapPhrases($this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai)), $channel, 2));
+                    $phrasesJson = $this->transcribe($path, 'audio/wav', $this->maiDefinition($phrases, LanguageChoice::single($request->language), $mai));
+                    $request->paid->side($model);
+                    array_push($segments, ...$this->mapPhrases($phrasesJson, $channel, 2));
                 }
             } finally {
                 @unlink($left);
@@ -277,6 +280,11 @@ final class AzureMaiDriver implements SttProvider
     public function fetchResult(Transcript $transcript, ?array $webhookPayload = null): ?NormalizedTranscript
     {
         return null; // sync: results are stored by TranscribeFinalJob directly
+    }
+
+    public function keepsCopy(): bool
+    {
+        return false;
     }
 
     public function deleteRemote(Transcript $transcript): void

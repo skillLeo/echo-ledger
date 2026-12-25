@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+| Everything Madad adds to the server (docs/MADAD_API.md): the door, and one array for each card, read as
+| config('madad.<card>.<name>'). A card writes only inside its own array, so two cards never change the same line. A card
+| that has none here yet puts its array where its name belongs, with an empty line on both sides.
+*/
+
+return [
+
+    // The doors of routes/madad (App\Providers\MadadServiceProvider). Shut, none of its addresses answers. Anything but a
+    // clear yes (true, 1, on, yes) keeps them shut. After changing it on a server, run `php artisan config:cache` and
+    // `php artisan route:cache` again (the deploy does both).
+    'open' => filter_var(env('MADAD_OPEN', false), FILTER_VALIDATE_BOOL),
+
+    // The companies' keys for calls (App\Services\Madad\EngineKeys): nothing to set here, they are typed in Admin › Keys
+    // for calls. Which company may be used stands in MA-04d.
+    'MA-14b' => [
+    ],
+
+    // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
+    'MA-04d' => [
+        // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
+        // until real calls are measured.
+        'month_cents' => 300,
+        'ticket_cents' => 50,
+        'tickets_per_minute' => 30,
+        // What each right needs (App\Services\Madad\CallRights): its flag, its plan feature, and one of its engines open.
+        'rights' => [
+            'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq']],
+            'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini']],
+            'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+            'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+            'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+            'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic']],
+        ],
+        // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
+        // switch in our account is not set. Take one out only when all of that is done.
+        'engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'gemini', 'elevenlabs'],
+    ],
+
+    // The weekly numbers of the calls (App\Services\Madad\CallNumbers): the only words the relay may send, each with its name
+    // on the page. A new engine gets its line here before it hears its first clip.
+    'MA-13a' => [
+        // Arabic also by country, when it is known. `mixed` is with English words inside.
+        'languages' => [
+            'ar' => 'Arabic', 'ar-AE' => 'Arabic, Emirates', 'ar-SA' => 'Arabic, Saudi Arabia', 'ar-QA' => 'Arabic, Qatar', 'ar-KW' => 'Arabic, Kuwait',
+            'ar-OM' => 'Arabic, Oman', 'ar-BH' => 'Arabic, Bahrain', 'ar-mixed' => 'Arabic with English', 'ur' => 'Urdu', 'ur-Latn' => 'Urdu in Latin letters',
+            'ur-mixed' => 'Urdu with English', 'en' => 'English', 'bn' => 'Bengali', 'de' => 'German', 'es' => 'Spanish', 'fa' => 'Persian', 'fil' => 'Filipino',
+            'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
+            'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
+            'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+        ],
+        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
+        // company that is paid.
+        'engines' => [
+            'soniox-rt-v6' => ['name' => 'Soniox v6, live', 'provider' => 'soniox'],
+            'soniox-async-v6' => ['name' => 'Soniox v6', 'provider' => 'soniox'],
+            'mai-2.5' => ['name' => 'MAI-Transcribe-2.5', 'provider' => 'azure_mai'],
+            'assemblyai-sync' => ['name' => 'AssemblyAI', 'provider' => 'assemblyai'],
+            'scribe-v3' => ['name' => 'Scribe v3', 'provider' => 'elevenlabs'],
+            'gpt-transcribe' => ['name' => 'GPT Transcribe', 'provider' => 'openai'],
+            'groq-whisper' => ['name' => 'Whisper on Groq', 'provider' => 'groq'],
+            'sada' => ['name' => 'Sada', 'provider' => 'echonova'],
+            'munsit' => ['name' => 'Munsit', 'provider' => 'munsit'],
+            'munsit-en-ar' => ['name' => 'Munsit, Arabic with English', 'provider' => 'munsit'],
+            'gemini-3.8-flash' => ['name' => 'Gemini 3.8 Flash', 'provider' => 'gemini'],
+            'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
+            'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
+            'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
+        ],
+        // How long after its last ticket a call's numbers are still taken: the relay tries again while the server was away.
+        'hours_late' => 24,
+    ],
+
+    // The web page that follows a call.
+    'MC-13' => [
+    ],
+
+    // The text of a PDF, page by page: the folder of the PDF programs (deploy/poppler), which holds bin/ and fonts.conf.
+    // Empty: the ones on the PATH.
+    'MM-03c' => [
+        'poppler' => env('MADAD_POPPLER_DIR'),
+    ],
+
+    // The checks and their steps.
+    'MM-06c' => [
+    ],
+
+    // The card, the link and the client's page.
+    'MM-13a' => [
+    ],
+
+    // Teach Madad: add, check, try.
+    'MM-15' => [
+    ],
+
+    // Change the file in the call.
+    'MM-16' => [
+    ],
+
+];

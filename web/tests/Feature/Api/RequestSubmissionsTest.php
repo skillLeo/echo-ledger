@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Jobs\FileRequestSubmissionJob;
 use App\Models\Plan;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
@@ -10,10 +11,15 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSends;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Support\WavFile;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -124,6 +130,43 @@ it('refuses nothing to send, a message past the link\'s limit and HTML too large
     submitPost($this, ['message_html' => '<p>'.str_repeat('a', 1000).'</p>'])->assertCreated();
 });
 
+it('keeps a message only as large as it is shown again whole: cleaned past 1 MB is message_too_long, and 1 MB is kept and shown as it was', function () {
+    RequestLink::acrossPeople()->update(['message_max_chars' => 50_000]);
+    // White space counts as one character and is kept as it was sent, and each "+" is kept as "&#43;": HTML a page may
+    // send cleans to more than it was, past what the sanitizer reads when the message is shown again.
+    $message = fn (int $cleanBytes): string => '<p>'.str_repeat(' ', $cleanBytes - 8 - 12 * 300).'x</p>'.str_repeat('<p>+', 300);
+    $over = $message(RequestMessage::MAX_HTML_BYTES + 1);
+    expect(strlen($over))->toBeLessThan(RequestMessage::MAX_HTML_BYTES)->and(app(RequestMessage::class)->fits($over))->toBeTrue();
+
+    submitPost($this, ['message_html' => $over])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 50_000);
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    submitPost($this, ['message_html' => $message(RequestMessage::MAX_HTML_BYTES)])->assertCreated();
+    $stored = (string) RequestSubmission::acrossPeople()->sole()->message_html;
+    expect(strlen($stored))->toBe(RequestMessage::MAX_HTML_BYTES)->and(substr_count($stored, '<p>&#43;</p>'))->toBe(300)
+        ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+});
+
+it('keeps no more elements than a stored message may have once cleaned: past it is message_too_long, and at it is kept and shown as it was', function () {
+    RequestLink::acrossPeople()->update(['message_max_chars' => 50_000]);
+    // Each cell is read into a table body and a row of its own: three elements for every one the page sent.
+    $cells = intdiv(RequestMessage::MAX_STORED_ELEMENTS - 1, 3);
+    expect(app(RequestMessage::class)->fits('<table>'.str_repeat('<td>a</tbody>', $cells + 1)))->toBeTrue();
+    submitPost($this, ['message_html' => '<table>'.str_repeat('<td>a</tbody>', $cells + 1)])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('limit', 50_000);
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    submitPost($this, ['message_html' => '<table>'.str_repeat('<td>a</tbody>', $cells)])->assertCreated();
+    $stored = (string) RequestSubmission::acrossPeople()->sole()->message_html;
+    expect(substr_count($stored, '<tbody><tr><td>a</td></tr></tbody>'))->toBe($cells)
+        ->and(app(RequestMessage::class)->shown($stored))->toBe($stored);
+
+    // The most elements a page may send, each made twice by cleaning (a paragraph's end tag), still fit.
+    submitPost($this, ['message_html' => str_repeat('<p>a', RequestMessage::MAX_ELEMENTS)], submitNewSend($this))->assertCreated();
+    expect(RequestSubmission::acrossPeople()->count())->toBe(2);
+});
+
 it('asks for the sender\'s name and email when the link says so, and checks them', function () {
     RequestLink::acrossPeople()->sole()->update(['name_required' => true, 'email_required' => true]);
 
@@ -139,14 +182,67 @@ it('answers a retry of the same send with the first submission, and anything els
     $doc = submitUpload($this, 'Scope of work', 'scope.txt');
     $first = submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertCreated();
 
+    // Sent again once its filing is long done, nothing is filed again: a part its maker moved back stays where it is.
+    $this->travel(2)->hours();
     submitPost($this, ['message_html' => '<p>Once</p>', 'upload_ids' => [$doc]])->assertOk()->assertJsonPath('data.id', $first->json('data.id'))
         ->assertJsonPath('data.files', 1);
+    Queue::assertPushed(FileRequestSubmissionJob::class, 1);
     submitPost($this, ['message_html' => '<p>Twice</p>'])->assertStatus(409)->assertJsonPath('code', 'already_sent');
     expect(RequestSubmission::acrossPeople()->count())->toBe(1)->and(RequestLink::acrossPeople()->sole()->submissions)->toBe(1);
 
     $this->sendToken = submitNewSend($this);
     submitPost($this, ['message_html' => '<p>Send more</p>'])->assertCreated();
     expect(RequestLink::acrossPeople()->sole()->submissions)->toBe(2);
+});
+
+it('takes no more files on a send once it made its submission, and still answers its retry', function () {
+    $sent = submitUpload($this, 'Scope of work', 'scope.txt');
+    $waiting = submitUpload($this, 'Invoice', 'invoice.txt', finish: false);
+    submitPost($this, ['upload_ids' => [$sent]])->assertCreated();
+
+    // A new file, a chunk or a finish on that send: "Send more" starts a new send.
+    app('auth')->forgetGuards();
+    $page = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken]);
+    $page->postJson($this->path.'/files', ['name' => 'more.txt', 'size' => 4, 'sha256' => hash('sha256', 'more')])
+        ->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    $this->call('POST', $this->path.'/files/'.$waiting.'/chunks/0', [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json',
+        'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', 'Invoice'), 'HTTP_SEND_TOKEN' => $this->sendToken], 'Invoice')
+        ->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    $page->postJson($this->path.'/files/'.$waiting.'/complete')->assertStatus(409)->assertJsonPath('code', 'already_sent');
+    expect(RequestUpload::query()->count())->toBe(2)->and(RequestUpload::query()->findOrFail($waiting)->received_chunks)->toBe([]);
+
+    submitPost($this, ['upload_ids' => [$sent]])->assertOk();
+    $this->sendToken = submitNewSend($this);
+    submitUpload($this, 'more', 'more.txt');
+});
+
+it('takes messages only while their maker\'s storage has room for them, with the messages kept before', function () {
+    Plan::personal()->update(['storage_bytes' => 10]);
+    $message = ['message_html' => '<p>Here are the invoices for March.</p>'];
+    submitPost($this, $message)->assertStatus(507)
+        ->assertJsonPath('code', 'storage_full')->assertJsonPath('message', 'This link cannot take messages right now.');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(0);
+
+    Plan::personal()->update(['storage_bytes' => 1000]);
+    submitPost($this, $message)->assertCreated();
+    // As stored (encrypted): room for one more as large, so the third does not fit with the two kept.
+    $bytes = (int) DB::table('request_submissions')->selectRaw('LENGTH(message_html) + LENGTH(message_text) AS bytes')->value('bytes');
+    Plan::personal()->update(['storage_bytes' => 2 * $bytes + 10]);
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, $message)->assertCreated();
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, $message)->assertStatus(507)->assertJsonPath('code', 'storage_full');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(2);
+});
+
+it('reads and cleans a message before it locks anything', function () {
+    $begun = 0;
+    Event::listen(TransactionBeginning::class, function () use (&$begun): void {
+        $begun++;
+    });
+    submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertUnprocessable()->assertJsonPath('code', 'message_too_long');
+
+    expect($begun)->toBe(0);
 });
 
 it('needs the flag and the send token', function () {
@@ -209,4 +305,51 @@ it('keeps counting a sent voice note in the maker\'s recordings a day until it i
     $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken])
         ->postJson($this->path.'/files', ['name' => 'again.wav', 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'part' => 'voice_note'])
         ->assertForbidden()->assertJsonPath('limit', 'uploads_per_day');
+});
+
+it('sends a send\'s files only while they still fit the link\'s number, since sends not sent yet hold none of it', function () {
+    RequestLink::query()->update(['max_files' => 2]);
+    $first = $this->sendToken;
+    $mine = [submitUpload($this, 'Order one', 'one.txt'), submitUpload($this, 'Order two', 'two.txt')];
+    // The first send is not sent yet, so the second can hold the link's two files too.
+    $this->sendToken = submitNewSend($this);
+    $theirs = [submitUpload($this, 'Order three', 'three.txt'), submitUpload($this, 'Order four', 'four.txt')];
+
+    submitPost($this, ['upload_ids' => $mine], $first)->assertCreated();
+    submitPost($this, ['upload_ids' => $theirs])->assertUnprocessable()->assertJsonPath('code', 'too_many_files');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(1)
+        ->and(RequestUpload::query()->whereIn('id', $theirs)->whereNotNull('request_submission_id')->count())->toBe(0)
+        ->and(RequestLink::query()->value('received'))->toBe(2);
+    // A message alone still goes.
+    submitPost($this, ['message_html' => '<p>The other two are in the post.</p>'])->assertCreated();
+});
+
+it('locks the link before any plain read of the send, so the link\'s counts see every submission made before', function () {
+    $ids = [submitUpload($this, 'Order one', 'one.txt')];
+    // SQLite drops FOR UPDATE: this grammar marks locking reads, to check the order MariaDB (REPEATABLE READ) needs.
+    $connection = DB::connection();
+    $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
+    {
+        protected function compileLock(Builder $query, $value)
+        {
+            return $value === true ? '/* for update */' : '';
+        }
+    });
+    $log = [];
+    Event::listen(TransactionBeginning::class, function () use (&$log): void {
+        $log[] = 'BEGIN';
+    });
+    DB::listen(function ($query) use (&$log): void {
+        $log[] = $query->sql;
+    });
+
+    submitPost($this, ['upload_ids' => $ids])->assertCreated();
+
+    $inTransaction = array_slice($log, (int) array_search('BEGIN', $log, true) + 1);
+    $locked = fn (string $sql): bool => str_contains($sql, '/* for update */');
+    $first = fn (callable $match): ?int => array_keys(array_filter($inTransaction, $match))[0] ?? null;
+    $linkLock = $first(fn (string $sql): bool => str_contains($sql, 'from "request_links"') && $locked($sql));
+    $plainRead = $first(fn (string $sql): bool => str_starts_with($sql, 'select') && ! $locked($sql));
+    expect($linkLock)->not->toBeNull()->and($plainRead)->not->toBeNull()
+        ->and($linkLock < $plainRead)->toBeTrue('a plain read came before the link\'s lock: '.($inTransaction[$plainRead] ?? ''));
 });

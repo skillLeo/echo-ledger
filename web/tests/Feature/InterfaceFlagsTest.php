@@ -81,6 +81,8 @@ it('answers every flag by default, off but aud_win10_follow, in the contract\'s 
         'sidebar_custom',
         // Since 2.0.0-cj.
         'projects_v2',
+        // Since 2.0.0-ce.
+        'labels_v2',
     ])->and($classic)->toBeFalse();
 });
 
@@ -379,11 +381,12 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
 
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
-        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cc request_messages, 2.0.0-cf row_menu_v2, 2.0.0-cg sidebar_custom, 2.0.0-cj projects_v2).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::PROJECTS_V2]), 'ui_classic' => true,
+        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cc request_messages, 2.0.0-cf row_menu_v2, 2.0.0-cg sidebar_custom,
+        // 2.0.0-cj projects_v2, 2.0.0-ce labels_v2).
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::PROJECTS_V2, InterfaceFlags::LABELS_V2]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::PROJECTS_V2]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::PROJECTS_V2, InterfaceFlags::LABELS_V2]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);
@@ -629,5 +632,126 @@ describe('the redesigned Projects (contract 2.0.0-cj, proposed in 2.0.0-cd)', fu
 
         Livewire::test(InterfaceFlagsPage::class)->set('data.projects_v2.availability', 'everyone')->call('save')->assertHasNoErrors()->assertNotified('Saved');
         expect(InterfaceFlag::query()->where('flag', 'projects_v2')->value('availability'))->toBe('everyone')->and($on())->toBeTrue();
+    });
+});
+
+describe('labels v2: suggested labels, the label editor, the limit and Undo (contract 2.0.0-ce)', function () {
+    it('starts off for everyone, turns on for the admin\'s lists or everyone, never opt-in', function () {
+        [$listed, $other] = [Fx::user(['name' => 'Listed Person', 'email' => 'listed.labels@example.test']), Fx::user(['name' => 'Other Person', 'email' => 'other.labels@example.test'])];
+        $flags = app(InterfaceFlags::class);
+
+        expect(InterfaceFlags::names())->toContain('labels_v2')
+            ->and(InterfaceFlags::defaultAvailability('labels_v2'))->toBe('off')
+            ->and(InterfaceFlags::hasOptIn('labels_v2'))->toBeFalse()
+            ->and(uiFlagsOf($listed)[0]['labels_v2'])->toBeFalse();
+
+        $flags->set('labels_v2', false, 0, [], [$listed->id], 'opt_in');
+        expect(InterfaceFlag::query()->where('flag', 'labels_v2')->value('availability'))->toBe('off')
+            ->and(uiFlagsOf($listed)[0])->toBe(flagsWith(['labels_v2']))
+            ->and(uiFlagsOf($other)[0])->toBe(flagsWith());
+
+        $flags->set('labels_v2', true, 0, [], []);
+        expect(uiFlagsOf($other)[0]['labels_v2'])->toBeTrue()->and($flags->forEveryone('labels_v2'))->toBeTrue();
+    });
+
+    it('is not the design: "Switch back to classic" leaves it as it is', function () {
+        $user = Fx::user(['name' => 'Classic Person', 'email' => 'classic.labels@example.test']);
+        $api = $this->api(Fx::token(Fx::device($user, ['workspace_id' => $user->current_workspace_id])));
+        app(InterfaceFlags::class)->set('labels_v2', true, 0, [], []);
+
+        $api->putJson('/api/account/ui', ['design' => 'classic'])->assertOk()->assertJsonPath('ui_flags.labels_v2', true);
+    });
+
+    it('says what it does in plain words, in English and Urdu', function () {
+        $english = InterfaceFlags::LABELS['labels_v2'];
+        app()->setLocale('ur');
+        $urdu = __($english);
+        app()->setLocale('en');
+
+        expect($english)->toBe('Labels: suggested labels, the label editor with icons and more colours, at most 100 labels, and Undo after a delete')
+            ->and($urdu)->not->toBe($english)->toContain('لیبل');
+    });
+
+    it('is listed on the admin page with its line, Off until the admin switches it on for everyone', function () {
+        $admin = Fx::user(['name' => 'Server Admin', 'email' => 'server.admin.labels@example.test']);
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user(['name' => 'Some Person', 'email' => 'some.person.labels@example.test']);
+        $this->actingAs($admin, 'web');
+        $on = fn (): bool => app(InterfaceFlags::class)->active('labels_v2', $person);
+
+        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('labels_v2')->assertSee(InterfaceFlags::LABELS['labels_v2'])
+            ->assertSet('data.labels_v2.availability', 'off')->call('save')->assertHasNoErrors();
+        expect($on())->toBeFalse();
+
+        Livewire::test(InterfaceFlagsPage::class)->set('data.labels_v2.availability', 'everyone')->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect(InterfaceFlag::query()->where('flag', 'labels_v2')->value('availability'))->toBe('everyone')->and($on())->toBeTrue();
+    });
+});
+
+describe('the nine Madad flags, which only the server reads (gt_ and md_)', function () {
+    $nine = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed'];
+
+    it('starts every one off, turns each on by itself for the admin\'s lists or everyone, never opt-in', function () use ($nine) {
+        [$listed, $other] = [Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+        $on = fn (User $person): array => array_values(array_filter($nine, fn (string $flag): bool => $flags->active($flag, $person)));
+
+        expect([InterfaceFlags::GT_CAPTIONS, InterfaceFlags::GT_DOUBT, InterfaceFlags::GT_VOICE, InterfaceFlags::GT_READ_ONLY, InterfaceFlags::MD_WINDOW,
+            InterfaceFlags::MD_EAR2, InterfaceFlags::MD_CHECK, InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_AGREED])->toBe($nine)
+            ->and(array_values(array_diff($nine, InterfaceFlags::SERVER_ONLY)))->toBe([])
+            ->and(array_values(array_intersect($nine, InterfaceFlags::names())))->toBe([])
+            ->and($on($listed))->toBe([]);
+        foreach ($nine as $flag) {
+            expect(InterfaceFlags::defaultAvailability($flag))->toBe('off', $flag)->and($flags->forEveryone($flag))->toBeFalse($flag);
+
+            $flags->set($flag, false, 0, [], [$listed->id], 'opt_in');
+            expect(InterfaceFlag::query()->where('flag', $flag)->value('availability'))->toBe('off', $flag)
+                ->and($on($listed))->toBe([$flag])->and($on($other))->toBe([]);
+
+            $flags->set($flag, true, 0, [], []);
+            expect($on($other))->toBe([$flag])->and($flags->forEveryone($flag))->toBeTrue($flag);
+            $flags->set($flag, false, 0, [], [], 'off');
+        }
+    });
+
+    it('never sends one to the apps, not even with all nine on for everyone', function () use ($nine) {
+        $person = Fx::user();
+        $api = $this->api(Fx::token(Fx::device($person, ['workspace_id' => $person->current_workspace_id])));
+        $expectNone = function () use ($api, $nine): void {
+            foreach ([$api->getJson('/api/config'), $api->getJson('/api/account/ui'), $api->putJson('/api/account/ui', ['design' => null])] as $answer) {
+                expect($answer->assertOk()->json('ui_flags'))->toBe(flagsWith());
+                foreach ($nine as $flag) {
+                    expect((string) $answer->getContent())->not->toContain($flag);
+                }
+            }
+        };
+
+        $expectNone();
+        foreach ($nine as $flag) {
+            app(InterfaceFlags::class)->set($flag, true, 0, [], []);
+        }
+        $expectNone();
+    });
+
+    it('lists each on the admin page with its own line, Off until the admin switches it on', function () use ($nine) {
+        Filament::setCurrentPanel('admin');
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user();
+        $this->actingAs($admin, 'web');
+        $on = fn (): array => array_values(array_filter($nine, fn (string $flag): bool => app(InterfaceFlags::class)->active($flag, $person)));
+
+        $page = Livewire::test(InterfaceFlagsPage::class)->assertOk();
+        foreach ($nine as $flag) {
+            expect(InterfaceFlags::LABELS[$flag] ?? '')->toStartWith('Madad: ')->not->toContain('_');
+            $page->assertSee($flag)->assertSee(InterfaceFlags::LABELS[$flag])->assertSet("data.{$flag}.availability", 'off');
+        }
+        // Saving the page as it opens leaves all nine off.
+        $page->call('save')->assertHasNoErrors();
+        expect($on())->toBe([]);
+
+        Livewire::test(InterfaceFlagsPage::class)->set('data.gt_doubt.people', [$person->id])->set('data.md_window.availability', 'everyone')
+            ->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect($on())->toBe(['gt_doubt', 'md_window']);
     });
 });

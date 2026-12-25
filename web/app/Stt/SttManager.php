@@ -20,6 +20,7 @@ use App\Stt\Drivers\ParakeetLocalDriver;
 use App\Stt\Drivers\SonioxDriver;
 use App\Stt\Drivers\WhisperCppLocalDriver;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Support\Facades\Log;
 
 /** Resolves STT drivers per use-case (admin-selected on the Settings page). */
 final class SttManager
@@ -50,17 +51,24 @@ final class SttManager
 
     /**
      * The client's keyterms, then the global vocabulary (duplicates dropped). Each provider trims the list to what it
-     * accepts, so the client's terms are kept first.
+     * accepts, so the client's terms are kept first. No number is among them (KeytermPolicy::forEngines()); how many terms
+     * had one is logged, never which.
      *
      * @return list<string>
      */
     public function keytermsFor(?Client $client): array
     {
-        return KeytermPolicy::sanitize([
+        $terms = KeytermPolicy::sanitize([
             ...($client?->keytermList() ?? []),
             ...($client !== null ? self::learnedTerms($client) : []),
             ...app(SettingsRepository::class)->globalKeyterms(),
         ]);
+        $numbered = count(array_filter($terms, KeytermPolicy::carriesNumber(...)));
+        if ($numbered > 0) {
+            Log::info('Numbers taken out of word hints', ['count' => $numbered]);
+        }
+
+        return KeytermPolicy::forEngines($terms);
     }
 
     /**
