@@ -159,7 +159,7 @@ final class SessionController extends Controller
             return $this->sessionCreatedResponse($session, $stt, 200);
         }
 
-        return $this->sessionCreatedResponse($session, $stt, 201);
+        return $this->sessionCreatedResponse($session, $stt, $session->wasRecentlyCreated ? 201 : 200);
     }
 
     /**
