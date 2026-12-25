@@ -32,8 +32,8 @@ impl Speed {
     }
 }
 
-/// `POST /api/live-translate/token`: a temporary key and how to open the stream.
-#[derive(Debug, Clone, Deserialize)]
+/// `POST /api/live-translate/token`: a temporary key and how to open the stream. Printed without the key.
+#[derive(Clone, Deserialize)]
 pub struct LiveTranslateToken {
     pub api_key: String,
     pub expires_at: String,
@@ -45,6 +45,17 @@ pub struct LiveTranslateToken {
     /// The grant the server keeps for this key (API 2.0.0-bx), named by the key's one usage report.
     #[serde(default)]
     pub grant_id: Option<String>,
+}
+
+impl std::fmt::Debug for LiveTranslateToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveTranslateToken")
+            .field("api_key", &"…")
+            .field("expires_at", &self.expires_at)
+            .field("model", &self.model)
+            .field("grant_id", &self.grant_id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -209,5 +220,16 @@ mod tests {
             Some(402)
         );
         assert_eq!(parse("not json").error_code, Some(-1));
+    }
+
+    #[test]
+    fn a_printed_token_never_holds_the_key() {
+        let token: LiveTranslateToken = serde_json::from_str(
+            r#"{"api_key":"temp-key-1","expires_at":"2026-12-25T10:00:00Z","websocket_url":"wss://example.test/ws","model":"m",
+                "translation":{"type":"one_way","target_language":"en"},"grant_id":"grant-1"}"#,
+        )
+        .unwrap();
+        let printed = format!("{token:?}");
+        assert!(!printed.contains("temp-key-1") && printed.contains("grant-1"), "{printed}");
     }
 }
