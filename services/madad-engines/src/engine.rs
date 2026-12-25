@@ -151,7 +151,7 @@ impl fmt::Debug for Terms {
 }
 
 /// What a driver gives back.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Answer {
     pub text: String,
     pub words: Vec<Word>,
@@ -197,6 +197,12 @@ pub trait Driver: Send + Sync {
 /// A confidence as the shape has it: 0 to 1, or none at all when the vendor's number is no confidence.
 pub fn confidence(value: Option<f64>) -> Option<f64> {
     value.filter(|v| (0.0..=1.0).contains(v))
+}
+
+/// The lowest of a clip's pieces that have a confidence: words, phrases or tokens. It is the clip's confidence; a mean would
+/// hide one weak piece among many good ones.
+pub fn lowest(pieces: impl IntoIterator<Item = Option<f64>>) -> Option<f64> {
+    pieces.into_iter().filter_map(confidence).reduce(f64::min)
 }
 
 /// A time in milliseconds from a vendor's number; a negative one is the start of the clip.
@@ -310,9 +316,9 @@ impl FrontDoor {
         let pass = if self.waits { self.gate.wait().await } else { self.gate.enter()? };
 
         let started = Instant::now();
-        let code = language.code.clone();
+        let (code, names) = (language.code.clone(), checked.terms.clone());
         let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
-        let answer = answer::checked(self.in_time(Arc::clone(driver), call, pass).await?, clip_ms, &code)?;
+        let answer = answer::checked(self.in_time(Arc::clone(driver), call, pass).await?, clip_ms, &code, &names)?;
         Ok(Heard {
             engine: self.info.id,
             model: self.model,

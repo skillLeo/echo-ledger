@@ -39,7 +39,7 @@ pub static INFO: Info = Info {
     max_ms: 10 * 60 * 1000,
     keeps_copy: true,
     price: Price {
-        rate: Rate::Sound { per_hour: 210_000, min_billed_ms: 600, terms_per_hour: 0, per_term: 0 },
+        rate: Rate::Steps { per_hour: 210_000, step_ms: 600 },
         note: "100 credits a minute at 3.50 USD for 100000, at least 1 credit",
         page: "https://echonova.ai/pricing",
         read_on: "2026-12-25",
