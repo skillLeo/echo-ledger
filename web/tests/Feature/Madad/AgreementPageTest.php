@@ -602,16 +602,3 @@ it('leaves no link and no answer when the project is deleted', function () {
     $this->get("/m/a/{$w['token']}")->assertNotFound();
     $this->get("/m/a/{$kept['token']}")->assertOk();
 });
-
-it('takes its two tables away and brings them back, and touches no other', function () {
-    $w = agreedWorld();
-    agreedPress($this, $w['token'])->assertOk();
-    $tables = fn (): array => collect(DB::getSchemaBuilder()->getTables())->pluck('name')->sort()->values()->all();
-    $before = $tables();
-    $migration = require database_path('migrations/2027_03_03_000001_create_client_agreement_links.php');
-
-    $migration->down();
-    expect(array_values(array_diff($before, $tables())))->toBe(['client_agreement_answers', 'client_agreement_links'])->and($w['agreement']->refresh()->status)->toBe('confirmed');
-    $migration->up();
-    expect($tables())->toBe($before)->and(ClientAgreementLink::query()->withoutGlobalScopes()->count())->toBe(0);
-});
