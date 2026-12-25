@@ -308,7 +308,8 @@ mod tests {
         assert!(!held.began("rec-1", &start.yes));
         assert!(held.stopped("rec-1") && held.given().is_none());
         held.start_ended(Some(start.yes), Some("waits".into()));
-        assert_eq!((held.why(), held.step().unwrap().answers()), (None, &[(Q, None)][..]), "no yes comes back over a no");
+        assert_eq!(held.why(), None);
+        assert_eq!(held.step().unwrap().answers(), [(Q, None)], "no yes comes back over a no");
         assert!(held.step().unwrap().refused());
     }
 
