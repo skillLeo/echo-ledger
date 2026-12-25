@@ -9,6 +9,9 @@
 //! line" a line of the other side without a card asks for a short reply, once the first look is done with it. After every
 //! change of what is known, a sentence that is not right any more is taken back before anything new is said.
 //!
+//! **"What did I miss?"** The lines of the last minute are kept for that button ([`super::missed`]) as soon as the ticket allows
+//! sentences, also without the right to checks. They stay when another file is opened, and go with the record.
+//!
 //! **Whose file.** `call.state` names the person our user picked. The checks get the file that is open instead: the one a
 //! ticket allows too. When it becomes another one, they are told "no file" first and then the new one, before anything else
 //! happens, and every card of the old one goes. A card is sent only while the file is open that it was made from.
@@ -36,9 +39,10 @@ use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
+use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
-use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -141,6 +145,8 @@ struct OpenSentence {
     file_id: Option<String>,
     card_id: Option<String>,
     is_reply: bool,
+    /// The answer to "What did I miss?".
+    is_missed: bool,
     data: Value,
 }
 
@@ -155,6 +161,8 @@ struct Asked {
 pub(crate) enum Back {
     Look(Answered),
     Sentence(Answer),
+    /// The points of "What did I miss?".
+    Missed(Value),
 }
 
 #[derive(Clone)]
@@ -210,6 +218,10 @@ pub(crate) struct CallChecks {
     opened: VecDeque<Instant>,
     open: Vec<OpenCard>,
     sentences: Vec<OpenSentence>,
+    /// For "What did I miss?".
+    minute: Minute,
+    /// The last press of that button.
+    missed_for: Option<String>,
     /// Only ends.
     gone: VecDeque<Word>,
     say: VecDeque<Word>,
@@ -274,6 +286,8 @@ impl CallChecks {
             opened: VecDeque::new(),
             open: Vec::new(),
             sentences: Vec::new(),
+            minute: Minute::default(),
+            missed_for: None,
             gone: VecDeque::new(),
             say: VecDeque::new(),
             news: Vec::new(),
@@ -291,6 +305,7 @@ impl CallChecks {
         (self.state, self.file_id, self.pack, self.began) = (None, None, AskedPack::default(), None);
         self.open.clear();
         self.sentences.clear();
+        self.minute.begin();
         self.gone.clear();
         self.say.clear();
         self.news.clear();
@@ -338,6 +353,8 @@ impl CallChecks {
         // What was asked for the old one has been stopped.
         self.pack = AskedPack { wanted: file_id.is_some(), ..AskedPack::default() };
         (self.points, self.reply_to) = (None, None);
+        // The lines stay: they were said in this call, whoever is picked.
+        self.minute.stop();
         self.tell_state(Reason::FileChanged);
     }
 
@@ -351,10 +368,30 @@ impl CallChecks {
                 Err(_) => self.unread += 1,
             };
         }
-        if !self.allowed {
+        if !self.allowed && !self.may_write {
             return;
         }
         self.began.get_or_insert_with(|| now.checked_sub(Duration::from_millis(at_ms)).unwrap_or(now));
+        let has_line = !matches!(&*kind, "line.words" | "line.gone") && (kind.starts_with("line.") || kind.starts_with("fact."));
+        let line = if has_line { read(data).map(|WithLine { line }| line) } else { None };
+        // The last minute needs no checks, only the right to sentences.
+        if let Some(line) = &line {
+            self.minute.line(line, at_ms);
+        } else if kind == "line.gone"
+            && let Some(id) = text(data, "/line_id")
+        {
+            self.minute.gone(&id);
+        }
+        if kind == "job" && job.as_deref() == Some("command") {
+            match read(data) {
+                Some(command) => self.on_command(&command, at_ms),
+                None => self.unread += 1,
+            }
+            return;
+        }
+        if !self.allowed {
+            return;
+        }
         let read = match &*kind {
             // Words that still move: nobody checks them.
             "line.words" => Some(()),
@@ -371,8 +408,7 @@ impl CallChecks {
                 self.has_left(&card_id, reason);
                 self.keep_sentences(reason);
             }),
-            "job" if job.as_deref() == Some("command") => read(data).map(|command| self.on_command(&command)),
-            kind if kind.starts_with("line.") || kind.starts_with("fact.") => read(data).map(|WithLine { line }| self.on_line(&line)),
+            _ if has_line => line.map(|line| self.on_line(&line)),
             _ => Some(()),
         };
         self.unread += u32::from(read.is_none());
@@ -420,7 +456,7 @@ impl CallChecks {
         self.reply();
     }
 
-    fn on_command(&mut self, command: &Command) {
+    fn on_command(&mut self, command: &Command, at_ms: u64) {
         let word = |name: &str| command.data.get(name).and_then(Value::as_str);
         let command_id = command.command_id.clone();
         if self.commands.contains(&command_id) {
@@ -430,6 +466,12 @@ impl CallChecks {
             self.commands.pop_front();
         }
         self.commands.push_back(command_id.clone());
+        if command.command == "say.missed" {
+            return self.ask_missed(command_id, at_ms);
+        }
+        if !self.allowed {
+            return;
+        }
         match (command.command.as_str(), word("id")) {
             // A question in words has another way.
             ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => return self.ask_for(say::Reason::Ask { command_id }),
@@ -500,7 +542,7 @@ impl CallChecks {
 
     /// The next answer of the model. It may be dropped and called again at any time; without a question it waits for ever.
     pub async fn next(&mut self) -> Back {
-        let (looks, sayings) = (&mut self.looks, &mut self.sayings);
+        let (looks, sayings, minute) = (&mut self.looks, &mut self.sayings, &mut self.minute);
         let look = async {
             match looks {
                 Some(looks) => looks.next().await,
@@ -516,6 +558,7 @@ impl CallChecks {
         tokio::select! {
             answered = look => Back::Look(answered),
             answer = sentence => Back::Sentence(answer),
+            points = minute.next() => Back::Missed(points),
         }
     }
 
@@ -527,6 +570,7 @@ impl CallChecks {
                 self.reply();
             }
             Back::Sentence(answer) => self.say_it(&answer),
+            Back::Missed(points) => self.say_missed(points),
         }
     }
 
@@ -567,7 +611,27 @@ impl CallChecks {
         // stays, and the side panel keeps every answer.
         let is_off = |old: &OpenSentence| old.is_reply && (old.card_id == say.card_id || !self.open.iter().any(|card| Some(&card.id) == old.card_id.as_ref()));
         self.sentences.retain(|old| !is_off(old));
-        self.sentences.push(OpenSentence { id: id.clone(), file_id: self.file_id.clone(), card_id: say.card_id.clone(), is_reply, data });
+        self.sentences.push(OpenSentence { id: id.clone(), file_id: self.file_id.clone(), card_id: say.card_id.clone(), is_reply, is_missed: false, data });
+        self.say.push_back(Word::Sentence(id));
+    }
+
+    /// "What did I miss?", pressed at `at_ms` of the recording.
+    fn ask_missed(&mut self, command_id: String, at_ms: u64) {
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && state.checks == record::Checks::On) else { return };
+        let began = self.began.unwrap_or_else(Instant::now);
+        let asker = Asker::new(self.door.clone(), self.kit.look.books(), &self.whose.call, began);
+        self.minute.ask(Some(&asker), &self.kit.look, at_ms, &state.sides.me.lang);
+        self.missed_for = Some(command_id);
+    }
+
+    /// They stand on lines of this call and on no card, so only the app takes them back, when one of the lines changes.
+    fn say_missed(&mut self, mut data: Value) {
+        let Some(id) = data["item"]["id"].as_str().map(str::to_owned) else { return };
+        if let Some(command_id) = self.missed_for.take() {
+            data["item"]["command_id"] = command_id.into();
+        }
+        self.sentences.retain(|old| !old.is_missed);
+        self.sentences.push(OpenSentence { id: id.clone(), file_id: self.file_id.clone(), card_id: None, is_reply: false, is_missed: true, data });
         self.say.push_back(Word::Sentence(id));
     }
 
@@ -600,6 +664,7 @@ impl CallChecks {
 
     fn stop_writing(&mut self) {
         self.reply_to = None;
+        self.minute.stop();
         for asked in mem::take(&mut self.asked) {
             if let Some(sayings) = &mut self.sayings {
                 sayings.stop(&asked.id);
@@ -719,7 +784,7 @@ impl CallChecks {
     /// An app is connected: it is told the newest ends, every card that is open, and the sentences.
     pub fn say_again(&mut self) {
         if let Some(sayings) = &self.sayings {
-            self.sentences.retain(|open| sayings.still_good(&open.id.as_str().into(), &self.facts));
+            self.sentences.retain(|open| open.is_missed || sayings.still_good(&open.id.as_str().into(), &self.facts));
         }
         let cards = self.open.iter().map(|open| Word::Card(open.id.clone()));
         let sentences = self.sentences.iter().map(|open| Word::Sentence(open.id.clone()));

@@ -13,7 +13,7 @@ use checks::{A_MOMENT, World, james, price, say_price, state, total_of, with_fil
 use hearing::{App, number, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep};
 
 const KEEP: &str = "For the website we agreed on 5,000 riyals. Shall we stay with that?\nاتفقنا على 5,000 ريال للموقع. هل نبقى على اتفاقنا؟";
 const FINE: &str = "I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟";
@@ -215,6 +215,8 @@ async fn a_new_connection_is_told_the_sentence_again() {
     world.sentences(|_| Some(KEEP.into()));
     let (app, card, say) = with_a_sentence(&world).await;
     drop(app);
+    // A call opens one connection in a second.
+    sleep(Duration::from_millis(1_100)).await;
     let mut app = world.relay.open(&number(2, james())).await.expect("a place");
     assert_eq!(app.next().await["type"], "ready");
     app.say("call.state", state(Some("p_james"))).await;
@@ -328,5 +330,95 @@ async fn a_model_that_says_what_it_may_not_is_not_heard() {
         let text = say.to_string();
         assert!(!["4,567", "9,999", "is fine"].iter().any(|word| text.contains(word)), "{text}");
         assert_eq!(world.model.wrote_for().len(), n + 1);
+    }
+}
+
+// ---- "What did I miss?"
+
+/// Two lines of the last minute, and the recording is at 6 s.
+async fn say_two_lines(app: &mut App<DuplexStream>) {
+    app.at_ms = 6_000;
+    app.say("line.settled", json!({"line": plain(1, "The office moved to the second floor.")})).await;
+    app.say("line.settled", json!({"line": price(2, 5_000, "clear", 1)})).await;
+}
+
+async fn missed(app: &mut App<DuplexStream>, id: &str) {
+    command(app, "say.missed", id, json!({})).await;
+}
+
+/// Which lines the points of these results open.
+fn opens(results: &[(String, Value)]) -> Vec<Vec<&str>> {
+    of(results, "say").into_iter().map(|say| say["item"]["points"].as_array().expect("points").iter().map(|point| point["line_id"].as_str().expect("a line")).collect()).collect()
+}
+
+#[tokio::test]
+async fn what_did_i_miss_brings_points_for_each_press_and_a_new_connection_has_the_last_ones() {
+    let world = World::simple().await;
+    let mut app = world.call(&james()).await;
+    say_two_lines(&mut app).await;
+    // Switched off, so the code chooses: the newest lines with a number.
+    for _ in 0..2 {
+        missed(&mut app, "k-1").await;
+    }
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(opens(&came), [["them-2"]], "a command counts once: {came:?}");
+    let first = of(&came, "say")[0]["item"].clone();
+    assert_eq!((&first["purpose"], &first["command_id"], &first["lang"]), (&json!("missed"), &json!("k-1"), &json!("ar")));
+    // And with the model, which chooses the first thing that was said.
+    world.missed();
+    app.at_ms = 7_000;
+    missed(&mut app, "k-2").await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!((opens(&came), &of(&came, "say")[0]["item"]["command_id"]), (vec![vec!["them-1"]], &json!("k-2")));
+    drop(app);
+    // A call opens one connection in a second.
+    sleep(Duration::from_millis(1_100)).await;
+    let mut app = world.relay.open(&number(2, james())).await.expect("a place");
+    assert_eq!(app.next().await["type"], "ready");
+    app.say("call.state", state(Some("p_james"))).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(opens(&came), [["them-1"]], "{came:?}");
+}
+
+#[tokio::test]
+async fn what_was_missed_is_never_of_the_record_before_or_for_another_person() {
+    let world = World::simple().await;
+    world.files.has(&checks::pack("p_sara", 5_000));
+    world.missed();
+    let mut app = world.call(&james()).await;
+    say_two_lines(&mut app).await;
+    // The answer is on its way when our user picks another person.
+    world.model.takes_ms.store(500, Ordering::SeqCst);
+    missed(&mut app, "k-1").await;
+    app.say("ticket", json!({"token": hearing::signed(&with_file(2, "p_sara", number(2, ticket("31", "12", "c-1"))))})).await;
+    app.say("call.state", state(Some("p_sara"))).await;
+    let came = results(&app.stay(Duration::from_millis(2_000)).await);
+    assert!(of(&came, "say").is_empty(), "{came:?}");
+    // Another record in the same connection, whose clock begins again. The press before it brings nothing either.
+    missed(&mut app, "k-2").await;
+    app.call = hearing::record("c-9");
+    app.at_ms = 3_000;
+    app.say("call.state", state(Some("p_sara"))).await;
+    missed(&mut app, "k-3").await;
+    let came = results(&app.stay(Duration::from_millis(2_000)).await);
+    assert!(of(&came, "say").is_empty(), "nothing was said in this record: {came:?}");
+    say_two_lines(&mut app).await;
+    missed(&mut app, "k-4").await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!((opens(&came), &of(&came, "say")[0]["item"]["command_id"]), (vec![vec!["them-1"]], &json!("k-4")));
+}
+
+#[tokio::test]
+async fn what_did_i_miss_needs_the_right_to_sentences_and_no_checks() {
+    let world = World::simple().await;
+    for (n, right, times) in [(1, "sentences", 1), (2, "checks", 0)] {
+        let mut claims = with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")));
+        claims.rights = Some(vec!["ear2".into(), right.into()]);
+        let mut app = world.relay.open(&claims).await.expect("a place");
+        app.say("call.state", state(Some("p_james"))).await;
+        say_two_lines(&mut app).await;
+        missed(&mut app, "k-1").await;
+        let came = if times == 0 { results(&app.stay(A_MOMENT * 3).await) } else { until(&mut app, "say", times).await };
+        assert_eq!((of(&came, "say").len(), of(&came, "card").len()), (times, 0), "{right}: {came:?}");
     }
 }

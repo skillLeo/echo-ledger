@@ -1187,7 +1187,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `second_ear` | `line_id`, `side`, `start_ms`, `end_ms`, `lang`, `heard`, `words` with their confidence, `facts`; and `ear1`, the name of the engine that wrote the words, when the app says it | A `result` for the line, once its sound is there (at most 1 s later). Up to 6 s after it a further one may come |
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
-| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, and `say.ask` with an empty `text`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and `say.ask` a sentence, when there is one. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
+| `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with an empty `text`, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` and `say.ask` a sentence, when there is one. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
 | `translate` | `line_id`, and more | `not_here`: this relay does not do it yet, and the app ends it itself |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
@@ -1295,7 +1295,8 @@ it passes on.
     `item` is what stands in `say.text` (section 6.2), with the `command_id` of the tap that it answers. It comes after its
     card. Asked for by the card itself, by `say.another`, by `say.ask` with an empty `text`, by `card.day`, and at the level
     `every_line` by a line of the other side. A new connection is told every sentence that can still be on the screen once more;
-    the app knows its `id` and takes it only once.
+    the app knows its `id` and takes it only once. With the purpose `missed` it has the points for the newest `say.missed`. The
+    app itself takes those back when one of their lines changes.
   - `of: "say_gone"`, without `line_id` and `text`: `{"id", "reason"}`: the sentence is not right any more (`fact_changed`,
     `line_gone`, `file_changed`, `wrong`, `replaced` for another day on the card), or `expired` when the ticket allows no
     checks any more. It comes before whatever takes its place.

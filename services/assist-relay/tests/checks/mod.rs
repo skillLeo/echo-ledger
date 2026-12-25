@@ -75,7 +75,9 @@ pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
         return write(&model, &asked).await;
     }
     model.asked.lock().unwrap().push(body);
-    let text = (model.knows)(&block(&asked, 1, "call")).to_string();
+    // "What did I miss?" has no block of a file: it takes the first thing it may choose.
+    let is_missed = asked["messages"][0]["content"].as_array().is_some_and(|parts| parts.len() == 1);
+    let text = if is_missed { json!({"points": [1]}) } else { (model.knows)(&block(&asked, 1, "call")) }.to_string();
     sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage})
@@ -202,6 +204,11 @@ impl World {
         self.model.writes(writes);
         let row = |model: &str| json!({"models": [model], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15});
         self.switch(|rows| (rows["asks"]["sentence"], rows["asks"]["short_reply"]) = (row(say::MODEL), row(say::SHORT_MODEL)));
+    }
+
+    /// "What did I miss?" is on too.
+    pub fn missed(&self) {
+        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
     }
 
     pub fn switch(&self, change: impl FnOnce(&mut Value)) {
