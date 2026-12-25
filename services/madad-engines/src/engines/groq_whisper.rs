@@ -153,7 +153,7 @@ impl From<Transcript> for Answer {
 fn is_in_latin_letters(text: &str, language: &str) -> bool {
     let count = |is: fn(&char) -> bool| text.chars().filter(|c| c.is_alphabetic()).filter(is).count();
     let latin = count(|c| *c <= '\u{024F}');
-    let own = count(|c| matches!(c, '\u{0600}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'));
+    let own = count(|c| matches!(*c, '\u{0600}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'));
     matches!(language, "ar" | "ur") && latin > own
 }
 
