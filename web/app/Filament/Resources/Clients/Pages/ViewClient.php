@@ -420,7 +420,7 @@ class ViewClient extends ViewRecord
             if ($field !== null) {
                 $this->addError($field, $e->getMessage());
             } else {
-                Notification::make()->title($e->getMessage())->danger()->send();
+                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
             }
 
             return false;

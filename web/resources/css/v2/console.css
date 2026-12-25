@@ -3440,6 +3440,14 @@ button.v2-pp-name:hover {
     gap: var(--el-space-2);
 }
 
+/* The Recordings tab's search, sort and folders' switch on one row (the field's own width is the whole row). */
+.v2-pp-tools > select.el-field-input {
+    inline-size: auto;
+}
+.v2-pp-tools > .el-include-folders {
+    white-space: nowrap;
+}
+
 .v2-pp-desc {
     color: var(--el-role-text-primary);
     overflow-wrap: anywhere;
@@ -3527,12 +3535,18 @@ button.v2-pp-name:focus-visible,
     color: var(--el-role-text-primary);
 }
 
-/* A summary line's day and its call, after it in the caption size. */
+/* A summary line's day and its call, after it in the caption size; wrapped, they start where the line's words do. */
+.v2-po-lines > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--el-space-8);
+}
+
 .v2-po-line-meta {
     display: inline-flex;
     flex-wrap: wrap;
     gap: var(--el-space-8);
-    margin-inline-start: var(--el-space-8);
 }
 
 .v2-po-at {
