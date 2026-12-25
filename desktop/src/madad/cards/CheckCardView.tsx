@@ -1,7 +1,7 @@
 // One card of a check: its title, the two values, one sentence and the proof. It has no button of its own: whoever puts it
 // on the screen gives them their places. A web page that only follows gives none.
 import type { ReactNode } from "react";
-import { langProps } from "../bidi";
+import { langProps, localDigits } from "../bidi";
 import type { CheckCard } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon, type CardIconName } from "./CardIcon";
@@ -109,10 +109,12 @@ function Week({ days, asked, better, lang, digits, onDay }: { days: DayOff["days
             <Said className="mdc-small" text={off ? word("card.isOff", lang) : good ? word("card.isGood", lang) : "\u00A0"} lang={lang} />
           </>
         );
+        // Its name begins with what stands on it, so "click Tue 23" finds it.
+        const pick = [[name, digits === "local" ? localDigits(number, langProps(lang)["data-face"]) : number, good && word("card.isGood", lang)].filter(Boolean).join(" "), word("card.pickDay", lang, { day: dayText(date, lang) ?? "" })].join(lang === "en" ? ", " : "، ");
         const look = { className: "mdc-day", "data-off": off ? "" : undefined, "data-good": good ? "" : undefined, "data-asked": date === asked ? "" : undefined };
         return (
           <li key={date}>
-            {onDay && !off ? <button type="button" {...look} aria-pressed={good} aria-label={word("card.pickDay", lang, { day: dayText(date, lang) ?? "" })} onClick={() => onDay(date)}>{says}</button> : <div {...look}>{says}</div>}
+            {onDay && !off ? <button type="button" {...look} aria-pressed={good} aria-label={pick} onClick={() => onDay(date)}>{says}</button> : <div {...look}>{says}</div>}
           </li>
         );
       })}
