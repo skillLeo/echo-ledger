@@ -18,7 +18,9 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Sharing\RequestLinks;
 use App\Services\TempFileSweeper;
 use App\Stt\Support\WavFile;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -487,6 +489,15 @@ describe('the page', function () {
         expect(Route::getRoutes()->getByName('request.show')->gatherMiddleware())->toContain('throttle:share');
         foreach (['request.files.store', 'request.files.chunk', 'request.files.complete'] as $name) {
             expect(Route::getRoutes()->getByName($name)->gatherMiddleware())->toContain('throttle:request-upload');
+        }
+    });
+
+    it('counts the upload calls and the sends of a network together: an IPv6 address by its /64', function () {
+        $key = fn (string $limiter, string $ip): string => RateLimiter::limiter($limiter)(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]))->key;
+        foreach (['request-upload', 'request-send'] as $limiter) {
+            expect($key($limiter, '2001:db8:5:6::1'))->toBe($key($limiter, '2001:db8:5:6:ffff::9'))
+                ->not->toBe($key($limiter, '2001:db8:5:7::1'))
+                ->and($key($limiter, '203.0.113.7'))->not->toBe($key($limiter, '203.0.113.8'));
         }
     });
 });

@@ -13,6 +13,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
@@ -165,6 +166,10 @@ final class ConsoleV2Nav
         }
         if (RequestLinksPage::canAccess()) {
             $places[] = ['key' => 'requests', 'label' => __('Request links'), 'url' => RequestLinksPage::getUrl(), 'active' => $is('filament.app.pages.request-links')];
+        }
+        // Since 2.0.0-cc: what came through request links with no project (a project's are on its Submissions tab).
+        if (SubmissionsPage::canAccess()) {
+            $places[] = ['key' => 'submissions', 'label' => __('Submissions'), 'url' => SubmissionsPage::getUrl(), 'active' => $is('filament.app.pages.submissions')];
         }
         if (RecentlyDeleted::canAccess()) {
             $places[] = ['key' => 'trash', 'label' => __('Trash'), 'url' => RecentlyDeleted::getUrl(), 'active' => $is('filament.app.pages.recently-deleted')];
