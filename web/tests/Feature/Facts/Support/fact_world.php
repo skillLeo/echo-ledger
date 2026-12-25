@@ -31,7 +31,8 @@ function factsMigration(): object
 }
 
 /**
- * A project of [$user] (a new person when null) with one finished call, its final transcript and one file.
+ * A project of [$user] (a new person when null) with one finished call of two months ago, its final transcript and one
+ * file.
  *
  * @param  array<string, mixed>  $project
  * @return array{user: User, client: Client, session: CaptureSession, transcript: Transcript, file: ClientFile}
@@ -40,7 +41,8 @@ function factsWorld(?User $user = null, array $project = []): array
 {
     $user ??= User::factory()->create();
     $client = Client::factory()->create(['user_id' => $user->id, 'name' => 'Invented Trading '.Str::random(6), ...$project]);
-    $session = CaptureSession::factory()->create(['user_id' => $user->id, 'client_id' => $client->id, 'workspace_id' => $client->workspace_id]);
+    $session = CaptureSession::factory()->create(['user_id' => $user->id, 'client_id' => $client->id, 'workspace_id' => $client->workspace_id,
+        'started_at' => now()->subDays(60), 'ended_at' => now()->subDays(60)->addMinutes(10)]);
 
     return [
         'user' => $user,

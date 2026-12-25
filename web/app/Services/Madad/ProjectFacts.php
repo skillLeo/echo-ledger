@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Enums\SessionStatus;
+use App\Enums\TranscriptStatus;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
+use App\Models\ClientFile;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
@@ -108,14 +112,15 @@ final class ProjectFacts
      */
     public function saveTopic(string $slug, string $kind, array $names, string $madeBy, ?array $words = null): string
     {
-        $there = fn (): ?string => $this->rows(ClientTopic::class)->where('slug', $slug)->value('id');
+        $there = $this->rows(ClientTopic::class)->where('slug', $slug);
         try {
-            return $there() ?? (string) DB::transaction(fn (): string => ClientTopic::query()->create([
+            return $there->clone()->value('id') ?? DB::transaction(fn (): string => ClientTopic::query()->create([
                 ...$this->keys(), 'slug' => $slug, 'kind' => $kind, 'names' => $names, 'words' => $words, 'made_by' => $madeBy,
             ])->id);
         } catch (UniqueConstraintViolationException) {
-            // Two calls of the project were read at the same moment.
-            return (string) $there();
+            // Two calls of the project were read at the same moment. With a lock, or a caller's transaction still sees the
+            // table as it was when it began.
+            return $there->sharedLock()->firstOrFail(['id'])->id;
         }
     }
 
@@ -140,20 +145,25 @@ final class ProjectFacts
     }
 
     /**
-     * The deal: for each topic its newest standing fact whose proof opens. A topic where another value waits for the
-     * person, said later, has no sure deal and is left out: a warning with the older value could be wrong.
+     * The deal: for each topic its newest closed fact, when that one is agreed and its proof opens. A topic has no sure
+     * deal, and is left out, while another value waits for the person that was said later, and while a call waits to be
+     * read that began later: a warning with the older value could be wrong. "Right" after that call makes it sure again
+     * (confirm).
      *
      * @return array<string, FactRow> by topic id
      */
     public function deal(): array
     {
-        $waiting = $this->rows(ClientFact::class)->waiting()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()->unique('topic_id')->keyBy('topic_id');
+        $open = $this->rows(ClientFact::class)->withOpenProof()->whereNotNull('topic_id')->newestFirst();
+        $waiting = $open->clone()->waiting()->get()->unique('topic_id')->keyBy('topic_id');
+        $unread = $this->reading()['unread'];
 
-        return $this->rows(ClientFact::class)->standing()->withOpenProof()->whereNotNull('topic_id')->newestFirst()->get()
+        return $open->standing()->get()
             ->unique('topic_id')
+            ->filter(fn (ClientFact $fact): bool => $fact->status === 'agreed'
+                && ($unread === null || $fact->happened_at >= $unread['from'] || $fact->confirmed_at >= $unread['to']))
             ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
-                && ($fact->value === null || $other->value != $fact->value)
-                && ($fact->happened_at === null || $other->happened_at === null || $other->happened_at->greaterThanOrEqualTo($fact->happened_at)))
+                && ($fact->value === null || $other->value != $fact->value) && $other->happened_at >= $fact->happened_at)
             ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => self::factRow($fact)])->all();
     }
 
@@ -169,7 +179,8 @@ final class ProjectFacts
     }
 
     /**
-     * Saves one fact. Its project, workspace and person are this door's; a row it points to must be of this project.
+     * Saves one fact. Its project, workspace and person are this door's; a row it points to must be of this project. A
+     * deal takes the place of the one before it, or finds that a later one is there already (settle).
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
      * @return string|null its id; null when this very fact is there already (the same fingerprint)
@@ -178,28 +189,54 @@ final class ProjectFacts
     {
         try {
             // Its own savepoint: a fact that is there already must not end the caller's transaction.
-            return DB::transaction(fn (): string => ClientFact::query()->create([...$fact, ...$this->keys()])->id);
+            return DB::transaction(function () use ($fact): string {
+                $this->lockTopic($fact['topic_id'] ?? null);
+                $new = ClientFact::query()->create([...$fact, ...$this->keys()]);
+                $this->settle($new);
+
+                return $new->id;
+            });
         } catch (UniqueConstraintViolationException) {
             return null;
         }
     }
 
     /**
-     * [$newId] takes the place of [$oldId]: only a deal (agreed or cancelled) replaces one, and only about the same
-     * topic. What was only said, offered, accepted or written never does.
+     * The person taps "Right": what was accepted in the call is a deal from now on, and what is a deal already is sure
+     * again. What was only said or offered is heard right, and stays what it is.
      */
-    public function replaceFact(string $oldId, string $newId): void
+    public function confirm(string $factId): void
     {
-        DB::transaction(function () use ($oldId, $newId): void {
-            $old = $this->one(ClientFact::class, $oldId, lock: true);
-            $new = $this->one(ClientFact::class, $newId, lock: true);
-            if ($old->is($new) || ! in_array($new->status, ClientFact::DEAL_STATUSES, true) || $old->topic_id !== $new->topic_id) {
-                throw new LogicException('Only a deal about the same topic replaces a fact.');
-            }
-            if ($old->replaced_at === null) {
-                $old->update(['replaced_at' => now(), 'replaced_by' => $new->id]);
-            }
+        DB::transaction(function () use ($factId): void {
+            $this->lockTopic($this->one(ClientFact::class, $factId)->topic_id);
+            $fact = $this->one(ClientFact::class, $factId, lock: true);
+            $fact->update(['verdict' => 'right', 'confirmed_at' => now(), ...($fact->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
+            $this->settle($fact);
         });
+    }
+
+    /**
+     * One closed fact stands for a topic: the one that was said last, whatever order the calls are read in; at the same
+     * moment the one that came last ("Fix"). What was only said, offered or accepted replaces nothing, and what was
+     * replaced once stays so.
+     */
+    private function settle(ClientFact $new): void
+    {
+        if ($new->topic_id === null || $new->replaced_at !== null || ! in_array($new->status, ClientFact::DEAL_STATUSES, true)) {
+            return;
+        }
+        $others = $this->rows(ClientFact::class)->standing()->where('topic_id', $new->topic_id)->whereKeyNot($new->id)->newestFirst()->lockForUpdate()->get();
+        $last = $others->first(fn (ClientFact $other): bool => $other->happened_at > $new->happened_at) ?? $new;
+        $others->push($new)->reject(fn (ClientFact $fact): bool => $fact->is($last))
+            ->each(fn (ClientFact $fact) => $fact->update(['replaced_at' => now(), 'replaced_by' => $last->id]));
+    }
+
+    /** One deal of a topic after the other, so that each sees the one before. */
+    private function lockTopic(?string $topicId): void
+    {
+        if ($topicId !== null) {
+            $this->one(ClientTopic::class, $topicId, lock: true);
+        }
     }
 
     // ---- The person's own rules: for their screen "Your rules" and the checks of their own call --------------------
@@ -330,11 +367,55 @@ final class ProjectFacts
             // The first yes stays with its time: whoever has the link later cannot take it away, only say what is different.
             $first = $agreement->client_answer === 'yes' ? [] : ['client_answer' => $answer, 'client_answered_at' => now()];
 
-            return $agreement->update(['status' => $answer === 'yes' ? 'confirmed' : 'different', 'client_note' => $words, ...$first]);
+            // And what they wrote stays when they say yes after it.
+            $note = $words === null ? [] : ['client_note' => $words];
+
+            return $agreement->update(['status' => $answer === 'yes' ? 'confirmed' : 'different', ...$note, ...$first]);
         });
     }
 
-    // ---- Counts --------------------------------------------------------------------------------------------------
+    // ---- What is read, and counts --------------------------------------------------------------------------------
+
+    /**
+     * How much of the project is read for facts: its calls and voice notes that are over, and its documents. A call that is
+     * still sent or written down counts as not read, and so does one that failed or was kept as sound only; one without a
+     * sound or without words any more does not count. `unread` is when the newest call began that nobody read, and when the
+     * last of them ended: they may hold a change, so nothing is sure that was agreed before the one or confirmed before the
+     * other.
+     *
+     * @return array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}
+     */
+    public function reading(): array
+    {
+        $sources = $this->rows(ClientFactSource::class)->whereIn('state', ['read', 'skipped'])->get();
+        $began = $ended = [];
+        $done = 0;
+        $calls = $this->own(CaptureSession::class)->where(fn (Builder $over) => $over->where('status', '!=', SessionStatus::Recording)->orWhereNotNull('ended_at'))
+            ->with('finalTranscript:id,capture_session_id,status,error_code')->get(['id', 'status', 'started_at', 'ended_at', 'duration_ms']);
+        foreach ($calls as $call) {
+            $words = $call->finalTranscript;
+            $finished = $call->status === SessionStatus::Completed;
+            $source = $finished && $words?->status === TranscriptStatus::Completed ? $sources->firstWhere('transcript_id', $words->id) : null;
+            if ($call->hasNoAudio() || ($finished && $words === null) || $source?->state === 'skipped') {
+                continue; // Nothing in it to read.
+            }
+            if ($source !== null) {
+                $done++;
+            } else {
+                $began[] = $call->started_at;
+                $ended[] = $call->ended_at ?? $call->started_at->addMilliseconds($call->duration_ms ?? 0);
+            }
+        }
+        $files = $this->own(ClientFile::class)->whereIn('status', ['ready', 'extracting'])->whereNotNull('path')->pluck('id');
+        $states = $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id');
+        $documents = $files->reject(fn (string $id): bool => $states->get($id) === 'skipped');
+
+        return [
+            'done' => $done + $documents->filter(fn (string $id): bool => $states->get($id) === 'read')->count(),
+            'of' => $done + count($began) + $documents->count(),
+            'unread' => $began === [] ? null : ['from' => max($began), 'to' => max($ended)],
+        ];
+    }
 
     /**
      * How much is known, for a screen that shows numbers only.
@@ -371,6 +452,19 @@ final class ProjectFacts
      * @return Builder<TModel>
      */
     private function rows(string $model): Builder
+    {
+        return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
+    }
+
+    /**
+     * The same for the calls and files the facts are read from.
+     *
+     * @template TModel of CaptureSession|ClientFile
+     *
+     * @param  class-string<TModel>  $model
+     * @return Builder<TModel>
+     */
+    private function own(string $model): Builder
     {
         return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
     }
