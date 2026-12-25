@@ -404,7 +404,7 @@ final class LibraryOrganiser
             }
         }
         if (count($clean) > self::MAX_LABELS) {
-            throw new ApiError(422, 'too_many_labels', 'A recording can have at most '.self::MAX_LABELS.' labels.', ['errors' => ['labels' => ['Too many labels.']]]);
+            throw new ApiError(422, 'too_many_labels', 'A recording can have at most :count labels.', ['errors' => ['labels' => ['Too many labels.']]], values: ['count' => self::MAX_LABELS]);
         }
         $session->labels()->delete();
         foreach ($clean as $label) {
@@ -477,7 +477,7 @@ final class LibraryOrganiser
             return;
         }
         if (count($existing) >= self::MAX_LABELS) {
-            throw new ApiError(422, 'too_many_labels', 'A recording can have at most '.self::MAX_LABELS.' labels.', ['errors' => ['label' => ['Too many labels.']]]);
+            throw new ApiError(422, 'too_many_labels', 'A recording can have at most :count labels.', ['errors' => ['label' => ['Too many labels.']]], values: ['count' => self::MAX_LABELS]);
         }
         $session->labels()->create(['label' => $label]);
     }

@@ -361,10 +361,10 @@ final class LabelLists
             throw new ApiError(422, 'validation_failed', 'The name is required.', ['errors' => ['name' => ['The name is required.']]]);
         }
         if (mb_strlen($raw) > self::MAX_NAME) {
-            throw new ApiError(422, 'validation_failed', 'The name is at most '.self::MAX_NAME.' characters.', ['errors' => ['name' => ['The name is at most '.self::MAX_NAME.' characters.']]]);
+            throw new ApiError(422, 'validation_failed', 'The name is at most :max characters.', ['errors' => ['name' => ['The name is at most '.self::MAX_NAME.' characters.']]], values: ['max' => self::MAX_NAME]);
         }
         if (self::reserved(self::key($raw))) {
-            throw new ApiError(422, 'name_reserved', "{$raw} is one of the fixed lists. Choose another name.", ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]]);
+            throw new ApiError(422, 'name_reserved', ':name is one of the fixed lists. Choose another name.', ['errors' => ['name' => ["{$raw} is one of the fixed lists."]]], values: ['name' => $raw]);
         }
         $other = LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->where('label_key', self::key($raw))
             ->when($self !== null, fn ($q) => $q->whereKeyNot($self->id))->first();
@@ -377,7 +377,7 @@ final class LabelLists
 
     private static function exists(string $name): ApiError
     {
-        return new ApiError(409, 'list_exists', "You already have a list called {$name}.", ['name' => $name]);
+        return new ApiError(409, 'list_exists', 'You already have a list called :name.', ['name' => $name], values: ['name' => $name]);
     }
 
     private static function paletteColour(string $color): string

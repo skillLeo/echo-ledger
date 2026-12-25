@@ -67,7 +67,8 @@ final class SupportMessages
             $wait = 60;
         }
         if ($wait !== null) {
-            throw new ApiError(429, 'too_many_attempts', 'Too many messages for now. Try again in '.max(1, (int) ceil($wait / 60)).' minutes, or write to '.$this->address().'.', [], ['Retry-After' => (string) $wait]);
+            throw new ApiError(429, 'too_many_attempts', 'Too many messages for now. Try again in :minutes minutes, or write to :address.', headers: ['Retry-After' => (string) $wait],
+                values: ['minutes' => max(1, (int) ceil($wait / 60)), 'address' => $this->address()]);
         }
         $reports = [];
         if ($includeReport) {

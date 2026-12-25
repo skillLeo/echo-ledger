@@ -81,8 +81,8 @@ final class ShareLinks
         $links = $target instanceof Client ? ShareLink::query()->where('client_id', $target->id) : $target->shareLinks();
         $active = $links->whereNull('revoked_at')->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->count();
         if ($active >= self::MAX_ACTIVE_PER_SESSION) {
-            $what = $target instanceof Client ? 'project' : 'recording';
-            throw new ApiError(409, 'too_many_shares', "This {$what} already has 20 active links. Revoke one first.");
+            throw new ApiError(409, 'too_many_shares', $target instanceof Client
+                ? 'This project already has 20 active links. Revoke one first.' : 'This recording already has 20 active links. Revoke one first.');
         }
         $view = $options['view'] ?? null;
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');

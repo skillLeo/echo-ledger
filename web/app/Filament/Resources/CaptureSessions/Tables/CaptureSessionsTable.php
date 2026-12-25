@@ -22,6 +22,7 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
 use App\Filament\Support\V2Glyph;
@@ -860,7 +861,7 @@ final class CaptureSessionsTable
                 }
                 Notification::make()->title($changed === 1 ? __('1 recording updated') : __(':count recordings updated', ['count' => $changed]))->success()->send();
             } catch (ApiError $e) {
-                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                Refusal::notice($e)->send();
             }
         };
 
@@ -928,7 +929,7 @@ final class CaptureSessionsTable
                     ->body(__('Pick fewer recordings to export the rest.'))->warning()->send();
             }
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return null;
         }
