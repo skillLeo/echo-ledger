@@ -306,6 +306,22 @@ Whose it is comes from the server's own row of the call. So the person's next ti
 After the call the server adds `final_checked` and `final_same` (what the best engine heard in the whole recording) with
 `CallNumbers::count()`; the relay cannot send them.
 
+## MM-03d
+
+### `GET /api/madad/projects/{project}/files/{file}/pages/{page}`
+
+One page of a PDF as a picture, for "Check this": the person looks at the page a fact came from. App token, right
+`library:read`, flag `md_people`. `page` counts from 1; it is the number in a fact's place (`P2:L14` is line 14 of page 2).
+
+Answers `200` with `image/png`, at most 1568 pixels on the long side, and `Cache-Control: no-store, private`. The server makes
+the picture for this answer and keeps it nowhere; the app must not keep it either.
+
+| Answer | When |
+|---|---|
+| `404 page_not_found` | Not the person's own project in this workspace, not a file they added to it, not a PDF, or a page it does not have. All of these say the same |
+| `429 rate_limited` | More than 20 pages in a minute, from all the person's devices together. `Retry-After` says when to ask again |
+| `503 not_available` | This server cannot read PDFs at the moment |
+
 ## MC-13
 
 No address yet.
