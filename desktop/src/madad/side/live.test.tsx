@@ -2,13 +2,19 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callsOf, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { CallEvent, CallState, Proof } from "../store/events";
 import { LineStoreProvider, useCall } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { callState } from "../store/testCall";
-import { SideOf, type SidePanelOf } from ".";
+import { SideOf, stopHearing, type SidePanelOf } from ".";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+beforeEach(() => { resetTauriMock(); respondAll({ madad_hear_ready: { cannot: null, levels: [] }, madad_hear: null, madad_hear_stop: undefined }); });
+afterEach(async () => { cleanup(); await stopHearing(); });
 
 const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
@@ -16,6 +22,8 @@ const sample = (name: string) => (JSON.parse(readFileSync(join(SAMPLES, `${name}
 const rule: Proof = { kind: "rule", rule_id: "r-1", text: "Never under 4,500 riyals" };
 const said: Proof = { kind: "call", recording_id: "r_1", start_ms: 872_000, end_ms: 875_400, said_by: "them", at: "2026-12-01T15:12:00+03:00", playable: true, quote: "Five thousand is fine.", quote_lang: "en" };
 const FILE = "p_james";
+const spoken: Proof = { kind: "this_call", line_id: "them-1", start_ms: 3000, end_ms: 5000, said_by: "them", quote: "Four thousand.", quote_lang: "en" };
+const older: Proof = { kind: "call", recording_id: "r_9", start_ms: 1000, end_ms: 2000, said_by: "them", quote: "Five thousand.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true };
 
 /** The panel as the window has it: both pages at once, the opened proof, and a card's "Open". */
 function start(given: Partial<SidePanelOf> = {}) {
@@ -25,13 +33,15 @@ function start(given: Partial<SidePanelOf> = {}) {
   const store = createLineStore({ clock: { now: () => 0, later: () => {}, frame: (run) => { paint = run; } } });
   const Side = (props: Partial<SidePanelOf>) => (
     <SideOf lang="en" digits="latin" assistant="Madad" call={useCall()} them="James" live privacy="private" ask={null} {...given} {...props}>
-      {({ panel, proof, open, hear, ask }) => (
+      {({ panel, proof, open, ask, hear, again }) => (
         <>
           <div data-testid="file">{panel("file")}</div>
           <div data-testid="ask">{panel("ask")}</div>
           <div data-testid="agreed">{panel("agreed")}</div>
           <div data-testid="proof">{proof?.body}</div>
           <button type="button" onClick={() => open(rule)}>Open the rule</button>
+          <button type="button" onClick={() => hear(spoken)}>Hear the card</button>
+          <button type="button" onClick={() => again({ line_id: "them-6", fact_id: "them-6/f3" })}>Hear the question</button>
           <button type="button" onClick={() => hear(said)}>Hear it on the card</button>
           <button type="button" onClick={() => ask?.("From the strip?")}>Ask from the strip</button>
           <button type="button" onClick={() => ask?.("")}>Help me answer</button>
@@ -112,15 +122,17 @@ describe("the side panel in the real window", () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it("opens what is to be heard, and plays it as soon as something can", () => {
-    const hear = vi.fn();
-    const { say, show } = start();
+  it("opens what is to be heard, and plays it as soon as something can", async () => {
+    respond("madad_hear_ready", { cannot: "off", levels: [] });
+    const { say } = start();
     say("call.state", state());
-    press("Hear it on the card");
+    const tap = () => act(async () => { press("Hear it on the card"); await flushAsync(); });
+    await tap();
     expect(text("proof")).toContain("Five thousand is fine.");
-    show({ hear });
-    press("Hear it on the card");
-    expect(hear.mock.calls).toEqual([[said]]);
+    expect(callsOf("madad_hear")).toEqual([]);
+    respond("madad_hear_ready", { cannot: null, levels: [] });
+    await tap();
+    expect(callsOf("madad_hear")).toEqual([{ proof: { kind: "call", recording_id: "r_1", start_ms: 872_000, end_ms: 875_400, playable: true } }]);
   });
 
   it("shows no rule, and no answer that leans on one, in a window others may see", () => {
@@ -155,5 +167,52 @@ describe("the side panel in the real window", () => {
     next("c_2");
     say("call.state", state());
     expect([text("ask").includes("From the strip?"), text("ask").includes("15%"), text("proof"), screen.getByRole<HTMLInputElement>("textbox").value]).toEqual([false, false, "", ""]);
+  });
+});
+
+describe("the sound of a proof", () => {
+  const story = readFileSync(join(SAMPLES, "../../tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => JSON.parse(line) as CallEvent);
+  const asked = story.flatMap((one) => (one.type === "line.final" && one.data.line.id === "them-6" ? [one.data] : []))[0];
+  const plays = () => callsOf("madad_hear").map(({ proof }) => proof);
+  const tap = (name: string) => act(async () => { press(name); await flushAsync(); });
+  const forEver = () => respondWith("madad_hear", () => new Promise(() => {}));
+
+  it("a card's words open and play, and stop with the panel's X or the next call", async () => {
+    forEver();
+    const { say, next } = start();
+    say("call.state", state());
+    await tap("Hear the card");
+    expect(plays()).toEqual([{ kind: "this_call", call: "c_1", said_by: "them", start_ms: 3000, end_ms: 5000 }]);
+    expect(text("proof")).toContain("Four thousand.");
+    expect(callsOf("madad_hear_stop")).toEqual([]);
+    next("c_2");
+    say("call.state", state());
+    await act(flushAsync);
+    expect([text("proof"), callsOf("madad_hear_stop").length]).toEqual(["", 1]);
+  });
+
+  it("the words of a question play without opening, and open where they cannot be heard", async () => {
+    const { say } = start();
+    say("call.state", state());
+    await tap("Hear the question");
+    expect(callsOf("madad_hear_ready")).toEqual([]);
+    say("line.final", asked);
+    const fact = asked.line.facts.find((one) => one.id === "them-6/f3")!;
+    await tap("Hear the question");
+    expect(plays()).toEqual([{ kind: "this_call", call: "c_1", said_by: "them", start_ms: fact.sound[0], end_ms: fact.sound[1] }]);
+    expect(text("proof")).toBe("");
+    respond("madad_hear_ready", { cannot: "headphones", levels: [] });
+    await tap("Hear the question");
+    expect(plays()).toHaveLength(1);
+    expect(text("proof")).toContain(asked.line.shown.text);
+  });
+
+  it("an old recording is fetched as soon as a card or a sentence leans on it", async () => {
+    const { say } = start();
+    say("call.state", state());
+    say("say.text", { ...sample("say.text-answer"), file_id: FILE, sources: [older, spoken] });
+    await act(flushAsync);
+    expect(callsOf("madad_hear_ready")).toEqual([{ proof: { kind: "call", recording_id: "r_9", start_ms: 1000, end_ms: 2000, playable: true } }]);
+    expect(plays()).toEqual([]);
   });
 });

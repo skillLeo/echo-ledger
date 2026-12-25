@@ -672,7 +672,9 @@ its account, and every renewal after that would come to you.
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
   the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
   for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
-  in January and change it here if it went up.
+  in January and, if it went up, change it in **Settings → Monthly limit → Prices**, which the monthly limit counts by.
+  Gemini has a price for each model, some with the day they start (3.6 Flash costs twice as much from 1 January 2027),
+  and each transcript counts by the tokens Google reports: leave its price at 0.23, or type your own price an hour.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
@@ -982,8 +984,8 @@ then `php artisan config:cache`.
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
   the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
-  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
-  already with the recordings key. Only those encrypted files go: upload parts
+  payment receipts, profile pictures, the Call Assistant's saved documents and prep files, and the files of request
+  messages that are in no project (once sent), which are encrypted already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50

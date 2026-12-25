@@ -2520,6 +2520,24 @@
       "ar": "قائمة عامة بأيام العطلة الأسبوعية",
       "ur": "ہفتہ وار چھٹیوں کی عام فہرست",
       "note": "New text, not in the design: before the name of the list, which stays as it is (Unicode CLDR)"
+    },
+    "side.isHeadset": {
+      "en": "Is this a headset?",
+      "ar": "هل هذه سماعة رأس؟",
+      "ur": "کیا یہ ہیڈسیٹ ہے؟",
+      "note": "New text, not in the design: asked once for a device the computer cannot tell from a speaker, before anything plays"
+    },
+    "side.headset": {
+      "en": "Headset",
+      "ar": "سماعة رأس",
+      "ur": "ہیڈسیٹ",
+      "note": "Answer to side.isHeadset"
+    },
+    "side.speakers": {
+      "en": "Speakers",
+      "ar": "مكبرات صوت",
+      "ur": "اسپیکر",
+      "note": "Answer to side.isHeadset"
     }
   }
 }

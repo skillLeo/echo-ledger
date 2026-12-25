@@ -2935,6 +2935,10 @@ export const api = {
   /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */
   madadHear: (proof: HearProof) => invoke<HearCannot | null>("madad_hear", { proof }),
   madadHearStop: () => invoke<void>("madad_hear_stop"),
+  /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
+  madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
+  /** Every device that was asked about, with its answer. */
+  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3512,10 +3516,12 @@ export const api = {
   callFacts: () => invoke<CallFacts>("call_facts"),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
-  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
-  callGoal: () => invoke<string>("call_goal"),
-  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
-  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording.
+   *  `call`: the call it is for, null on the page before one. */
+  callGoal: (call: string | null) => invoke<string>("call_goal", { call }),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. Fails for a call that is
+   *  over when another one is here. */
+  callGoalSet: (call: string | null, text: string) => invoke<void>("call_goal_set", { call, text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
@@ -3623,16 +3629,24 @@ export interface CallCommand {
 
 /** Where a proof was said. Its words are not sent. */
 export type HearProof =
-  | { kind: "this_call"; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
+  | { kind: "this_call"; call: string; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
   | { kind: "call" | "voice_note"; recording_id: string; start_ms: number; end_ms: number; playable: boolean };
 
-/** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `later`: it may come when it is asked again. */
-export type HearCannot = "off" | "headphones" | "computer" | "no_sound" | "later";
+/** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `ask`: only the person can say whether the device is
+ *  a headset. `later`: it may come when it is asked again. */
+export type HearCannot = "off" | "headphones" | "ask" | "computer" | "no_sound" | "later";
 
 export interface HearReady {
   cannot: HearCannot | null;
   /** How loud each part of it is, from 0 to 1. */
   levels: number[];
+  /** With `ask`: the device's name, as the system gives it. */
+  device?: string;
+}
+
+export interface HeadsetAnswer {
+  device: string;
+  headset: boolean;
 }
 
 /**
