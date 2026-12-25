@@ -26,11 +26,11 @@ function fakeApp(body: string): { app: string; home: string } {
 }
 
 /** As CI runs it (GITHUB_ACTIONS=true: CI checks the signature in its own step, and branch builds are ad hoc). */
-function run(app: string, home: string, limit: string, ci = true) {
+function run(app: string, home: string, limit: string, ci = true, more?: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
   if (ci) env.GITHUB_ACTIONS = "true";
   else delete env.GITHUB_ACTIONS;
-  return spawnSync("sh", [script, app, limit], { env, encoding: "utf8" });
+  return spawnSync("sh", [script, app, limit, ...(more ? [more] : [])], { env, encoding: "utf8" });
 }
 
 afterEach(() => {
@@ -55,6 +55,12 @@ describe.runIf(process.platform === "darwin")("smoke-mac.sh", () => {
     expect(result.stdout).toContain("microphone");
     expect(result.status).toBe(1);
     expect(existsSync(join(home, "started"))).toBe(false);
+  }, 30_000);
+
+  it("hands the app each word of what is asked besides", () => {
+    const { app, home } = fakeApp(`[ "$#" = 6 ] && [ "$2 $3 $4 $5 $6" = "--call-window --stands 60 --words 1" ] || exit 9\necho "[echoledger] smoke test: ok" >&2`);
+    expect(run(app, home, "20", true, "--call-window --stands 60 --words 1").status).toBe(0);
+    expect(run(app, home, "20").status).toBe(1);
   }, 30_000);
 
   it("fails a non-zero exit", () => {
@@ -272,15 +278,23 @@ describe("the workflows run the smoke test", () => {
     const shareCheck = steps.find((step) => step.startsWith("name: Share Check"));
     expect(shareCheck).toContain("continue-on-error: ${{ matrix.allow_failure }}");
     expect(windows.match(/continue-on-error/g)).toHaveLength(1);
-    // Twice as it is, and in between, on the call window's own branches, once more with that window (its Mac step the same).
+    // Twice as it is, and in between, on the call window's own branches, twice more with that window: what it bears, and, in the
+    // app that has a made-up call, how long a word needs (its Mac steps the same).
     const smokes = steps.filter((step) => step.includes("smoke-windows.ps1"));
     const callWindow = "name: The call window, opened, closed and its page killed while a call is recorded";
-    expect(smokes.map((step) => step.split("\n")[0])).toEqual(["name: Run the smoke test", callWindow, "name: Run it again as a person would on their own PC, without the runner's folder"]);
-    for (const step of [smokes[1], workflow("desktop-mac.yml").split("\n      - ").find((s) => s.startsWith(callWindow))!]) {
+    const wordsNeed = "name: How long a word needs to the screen, in a new call and after three hours";
+    expect(smokes.map((step) => step.split("\n")[0])).toEqual(["name: Run the smoke test", callWindow, wordsNeed, "name: Run it again as a person would on their own PC, without the runner's folder"]);
+    const onMac = (name: string) => workflow("desktop-mac.yml").split("\n      - ").find((s) => s.startsWith(name))!;
+    for (const step of [smokes[1], onMac(callWindow)]) {
       expect(step).toContain("\n        if: contains(github.ref_name, 'madad')\n");
-      expect(step).toContain("--call-window");
+      expect(step).toMatch(/--call-window'?\n/);
     }
-    expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(1);
+    for (const step of [smokes[2], onMac(wordsNeed)]) {
+      expect(step).toContain("\n        if: startsWith(github.ref, 'refs/heads/ci/madad-')\n");
+      expect(step).toContain('"--call-window --stands 60 --words $lines"');
+      expect(step).toMatch(/lines in 1,? 3000/);
+    }
+    expect(smokes.filter((step) => step.includes("--call-window"))).toHaveLength(2);
     for (const ref of ["refs/heads/fix-native/some-fix", "refs/heads/v1.1"]) {
       for (const leg of macMatrix(windows, "smoke", { event_name: "push", ref })) {
         expect(leg.allow_failure, `${ref}: ${leg.label}`).toBe(leg.runner === "windows-11-arm");

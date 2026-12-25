@@ -178,6 +178,16 @@ usd_per_call = 0.30
 usd_per_person = 2.0
 usd_per_day = 20.0
 
+# A model translates a line of a captioned call when the app asks for it: the live engine has no translation of it, a wrong
+# one, or one of other words. It also needs the right `translate` in the ticket, and `translation` in what the server says a
+# model may be asked. `first`: who does it. `again`: who does it when the app's own check of the numbers, the names, "not" and
+# "yes" says that the first one is not right. thinking = false: the model answers at once, which Claude Sonnet 5.6 cannot.
+[translate]
+first = { model = "claude-haiku-5-5", effort = "low", thinking = false }
+again = { model = "claude-sonnet-5-6", effort = "low" }
+# The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
+in_time_ms = 3000
+
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or
 # the client's brief), one per practice_next, then sends practice_done. Fast model, short questions.

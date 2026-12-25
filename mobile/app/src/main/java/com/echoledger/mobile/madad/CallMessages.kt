@@ -252,22 +252,33 @@ data class CallState(
     val captions: String = "on",
     /** on, paused or off. */
     val checks: String = "on",
+    /** Whether anybody can write a sentence to say: on or off. */
+    val sentences: String = "on",
+    /** used_up beside off: this call has had as many suggested answers as it may. */
+    @SerialName("sentences_why") val sentencesWhy: String? = null,
+    /** Whether a model looks at the lines: on or off. Without one only the plainest prices are compared. */
+    val looks: String = "on",
     /** The time of day at this message. */
     val wall: String? = null,
     /** captions, needed or every_line. */
     val level: String = "needed",
     val sides: Sides,
+    /** Whose file the call is about, once our user has picked one. */
+    @SerialName("file_id") val fileId: String? = null,
     val pack: Pack? = null,
     val app: String? = null,
     @SerialName("message_key") val messageKey: String? = null
 ) {
+    /** The suggested answers of this call are used up, and it still runs. */
+    val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")
+
     @Serializable
     data class Sides(val me: Side, val them: Side)
 
     @Serializable
     data class Side(val lang: String, val name: String? = null, val tz: String? = null, val country: String? = null)
 
-    /** How much of the person's file is read: only with a ready one a screen may say that there is nothing to fix. */
+    /** How much of the person's file the checks have: only with a ready one a screen may say that there is nothing to fix. */
     @Serializable
     data class Pack(val state: String, val read: Int = 0, val of: Int = 0)
 }

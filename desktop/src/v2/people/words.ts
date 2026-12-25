@@ -444,9 +444,9 @@ const COUNTS = {
     { one: "پہلے کی {n} کال پڑھ لی ہے", other: "پہلے کی {n} کالز پڑھ لی ہیں" },
   ],
   "oldFailed.refused": [
-    { one: "{n} call could not be read: the AI did not accept its words.", other: "{n} calls could not be read: the AI did not accept their words." },
-    { one: "تعذّرت قراءة مكالمة واحدة: لم يقبل الذكاء الاصطناعي كلماتها.", two: "تعذّرت قراءة مكالمتين: لم يقبل الذكاء الاصطناعي كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم يقبل الذكاء الاصطناعي كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم يقبل الذكاء الاصطناعي كلماتها." },
-    { one: "{n} کال پڑھی نہیں جا سکی: AI نے اس کے الفاظ قبول نہیں کیے۔", other: "{n} کالز پڑھی نہیں جا سکیں: AI نے ان کے الفاظ قبول نہیں کیے۔" },
+    { one: "{n} call could not be read: its words were not accepted.", other: "{n} calls could not be read: their words were not accepted." },
+    { one: "تعذّرت قراءة مكالمة واحدة: لم تُقبل كلماتها.", two: "تعذّرت قراءة مكالمتين: لم تُقبل كلماتهما.", few: "تعذّرت قراءة {n} مكالمات: لم تُقبل كلماتها.", other: "تعذّرت قراءة {n} مكالمة: لم تُقبل كلماتها." },
+    { one: "{n} کال پڑھی نہیں جا سکی: اس کے الفاظ قبول نہیں ہوئے۔", other: "{n} کالز پڑھی نہیں جا سکیں: ان کے الفاظ قبول نہیں ہوئے۔" },
   ],
   "oldFailed.try_again": [
     { one: "{n} call could not be read. You can try it again.", other: "{n} calls could not be read. You can try them again." },
