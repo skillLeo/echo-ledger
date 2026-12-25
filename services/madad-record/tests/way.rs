@@ -1,0 +1,289 @@
+//! The way between the record of a call and the relay, with a clock that goes only when a test says so. The app's own tests
+//! (`desktop/src-tauri/tests/madad_link.rs`) hold the same rules behind its door, its lock and a real connection. All words
+//! are invented.
+
+use madad_record::input::{Name, Relay as There};
+use madad_record::keeper::Now;
+use madad_record::output::{Job, Message, Out};
+use madad_record::way::{Counts, Next, Says, Sound, Way};
+use serde_json::{Value, json};
+
+/// The way as an app holds it: its clock, and what it would hand on to the record.
+struct Rig {
+    way: Way,
+    clock: u64,
+    says: Vec<Value>,
+}
+
+fn rig() -> Rig {
+    let clock = 9_000_000;
+    Rig { way: Way::new("c_1".into(), clock), clock, says: Vec::new() }
+}
+
+impl Rig {
+    fn give(&mut self, rec_ms: u64, out: &Out) -> bool {
+        self.way.give(Now { steady_ms: self.clock, rec_ms }, out)
+    }
+    fn names(&mut self, names: Vec<Name>) {
+        self.way.names(self.clock, names);
+    }
+    fn sound(&self) -> Sound {
+        self.way.sound()
+    }
+    fn next(&mut self) -> Next {
+        self.way.next(self.clock)
+    }
+    fn counts(&self) -> Counts {
+        self.way.counts()
+    }
+    fn is_over(&self) -> bool {
+        self.way.is_over()
+    }
+    fn ready(&mut self, message: &str) {
+        let says = self.way.ready(self.clock, message);
+        self.hand_on(says);
+    }
+    fn heard(&mut self, message: &str) {
+        if let Some(says) = self.way.heard(message) {
+            self.hand_on(says);
+        }
+    }
+    fn ticket(&mut self, token: &str) {
+        self.way.ticket(self.clock, token);
+    }
+    fn lost(&mut self) {
+        let says = self.way.lost();
+        self.hand_on(says);
+    }
+    fn hand_on(&mut self, says: Says) {
+        self.says.push(match says {
+            Says::Is(There::On) => json!("on"),
+            Says::Is(There::Away) => json!("away"),
+            Says::Is(There::New) => json!("new"),
+            Says::Result(text) => serde_json::from_str(&text).unwrap(),
+        });
+    }
+    /// What the record was told since the last look.
+    fn told(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.says)
+    }
+    fn taken(&mut self) -> Vec<Value> {
+        std::iter::from_fn(|| self.way.take()).map(|text| serde_json::from_str(&text).unwrap()).collect()
+    }
+}
+
+fn state(call: &str, moment: &str, checks: &str) -> Out {
+    said("call.state", json!({"v": 1, "seq": 1, "type": "call.state", "call": call, "at_ms": 500, "data": {"state": moment, "captions": "on", "checks": checks}}))
+}
+
+fn said(kind: &'static str, message: Value) -> Out {
+    Out::Send(Message { seq: 1, kind, json: message.to_string().into() })
+}
+
+const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
+
+#[test]
+fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
+    let mut way = rig();
+    let translate = Out::Do(serde_json::from_value::<Job>(json!({"do": "translate", "data": {"line_id": "them-1", "text": "Yes.", "from": "en", "to": "ar", "keep": []}})).unwrap());
+    assert!(!way.give(0, &state("c_1", "live", "on")) && !way.give(0, &translate));
+    assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
+    way.ready(READY);
+    assert_eq!(way.told(), ["new"]);
+    // The record has not heard of it yet, and still says so.
+    assert!(way.give(10, &said("line.words", json!({"call": "c_1"}))) && way.give(10, &state("c_1", "live", "paused")) && way.give(10, &translate));
+    assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
+    way.give(20, &state("c_1", "live", "on"));
+    way.give(30, &translate);
+    assert_eq!((way.next(), way.sound()), (Next::Text, Sound::Waits), "no sound before the state is on its way");
+    let texts = way.taken();
+    assert_eq!(texts[1], json!({"type": "job", "call": "c_1", "at_ms": 30, "do": "translate", "data": {"line_id": "them-1", "text": "Yes.", "from": "en", "to": "ar", "keep": []}}));
+    assert_eq!((texts[0]["type"].as_str(), texts.len(), way.sound()), (Some("call.state"), 2, Sound::Goes));
+    // Lost and found again: the relay still knows the call.
+    way.give(40, &translate);
+    way.lost();
+    assert_eq!((way.told(), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
+    way.ready(&READY.replace("false", "true"));
+    assert_eq!(way.told(), ["on"]);
+    let counts = way.counts();
+    assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
+}
+
+#[test]
+fn a_relay_that_comes_back_hears_that_the_checks_were_switched_off() {
+    let mut way = rig();
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "on"));
+    way.taken();
+    way.lost();
+    assert!(!way.give(10, &state("c_1", "live", "off")));
+    assert_eq!(way.sound(), Sound::Unwanted, "at once, without a relay too");
+    way.ready(READY);
+    assert_eq!(way.taken()[0]["data"]["checks"], "off");
+    assert_eq!(way.sound(), Sound::Unwanted);
+    way.give(20, &state("c_1", "live", "on"));
+    assert_eq!((way.taken().len(), way.sound()), (1, Sound::Goes));
+}
+
+#[test]
+fn sound_goes_only_while_the_call_is_recorded_and_the_relay_takes_it() {
+    let mut way = rig();
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "on"));
+    way.taken();
+    for moment in ["paused", "after", "ended"] {
+        way.give(10, &state("c_1", moment, "on"));
+        assert_eq!(way.next(), Next::AfterSound, "{moment}: what was recorded before goes first");
+        assert_eq!(way.sound(), if moment == "ended" { Sound::Unwanted } else { Sound::Goes });
+        way.taken();
+        assert_eq!(way.sound(), if moment == "ended" { Sound::Unwanted } else { Sound::Waits }, "{moment}");
+        assert_eq!(way.is_over(), moment == "ended");
+        way.give(10, &state("c_1", "live", "on"));
+        assert_eq!((way.next(), way.taken().len(), way.sound()), (Next::Text, 1, Sound::Goes));
+    }
+    way.heard(r#"{"type":"ticket","call":"c_1","rights":["checks"],"sound":false}"#);
+    assert_eq!(way.sound(), Sound::Unwanted, "a right that is gone");
+    way.heard(r#"{"type":"ticket","call":"c_1","rights":["ear2"],"sound":true}"#);
+    assert_eq!(way.sound(), Sound::Goes);
+    // A relay that says nothing about it takes none.
+    way.heard(r#"{"type":"ticket","call":"c_1","rights":["ear2"]}"#);
+    assert_eq!(way.sound(), Sound::Unwanted);
+    way.lost();
+    way.ready(r#"{"type":"ready","call":"c_1","resumed":true,"rights":["ear2"]}"#);
+    way.give(20, &state("c_1", "live", "on"));
+    way.taken();
+    assert_eq!(way.sound(), Sound::Unwanted);
+}
+
+/// Checks that are off, or no captions: the relay hears that, and nothing else of the call.
+#[test]
+fn while_nobody_wants_it_checked_only_the_state_of_the_call_goes() {
+    let line = said("line.final", json!({"type": "line.final", "call": "c_1"}));
+    let job = Out::Do(serde_json::from_value::<Job>(json!({"do": "translate", "data": {"line_id": "them-1", "text": "Yes.", "from": "en", "to": "ar", "keep": []}})).unwrap());
+    let mut no_captions = state("c_1", "live", "on");
+    if let Out::Send(message) = &mut no_captions {
+        message.json = message.json.replace(r#""captions":"on""#, r#""captions":"off""#).into();
+    }
+    for off in [state("c_1", "live", "off"), no_captions] {
+        let mut way = rig();
+        let kinds = |way: &mut Rig| way.taken().iter().map(|text| text["type"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        way.names(vec![Name { id: "n1".into(), kind: None, forms: vec!["Rafid".into()] }]);
+        way.ready(READY);
+        // From the start.
+        way.give(0, &off);
+        way.give(1, &line);
+        way.give(1, &job);
+        assert_eq!(kinds(&mut way), ["call.state"]);
+        // Switched on: the names come too. Switched off again: what still waited of the call does not go, a ticket does.
+        way.give(2, &state("c_1", "live", "on"));
+        way.give(3, &line);
+        assert_eq!(kinds(&mut way), ["call.state", "names", "line.final"]);
+        way.give(4, &line);
+        way.give(4, &job);
+        way.ticket("t2");
+        way.give(5, &off);
+        way.give(6, &line);
+        assert_eq!(kinds(&mut way), ["ticket", "call.state"]);
+    }
+}
+
+#[test]
+fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    let mut heard = |message: Value| {
+        way.heard(&message.to_string());
+        way.told()
+    };
+    let result = |of: &str, data: Value| json!({"type": "result", "call": "c_1", "line_id": "them-2", "text": "It is 15.", "of": of, "data": data});
+    assert_eq!(heard(result("ear2", json!({"ears": 2, "facts": []}))), [json!({"in": "settled", "data": {"line_id": "them-2", "made_from": "It is 15.", "ears": 2, "facts": []}})]);
+    let news = json!({"line_id": "them-2", "made_from": "It is 15.", "round": 1, "by": "listen_again", "fact": {}});
+    assert_eq!(heard(result("fact", news.clone())), [json!({"in": "fact", "data": news})]);
+    // Nothing comes for these: nobody waits any longer.
+    for why in ["busy", "no_ear", "gap", "too_old"] {
+        assert_eq!(heard(result("ear2", json!({"no_clip": why}))), [json!({"in": "not_heard_again", "data": {"line_id": "them-2", "why": why}})]);
+    }
+    let not_here = |job: &str| json!({"type": "not_here", "call": "c_1", "do": job, "line_id": "them-2", "fact_id": "them-2/f1", "round": 2});
+    assert_eq!(heard(not_here("second_ear")), [json!({"in": "not_heard_again", "data": {"line_id": "them-2", "why": "not_here"}})]);
+    assert_eq!(heard(not_here("listen_again")), [json!({"in": "not_heard_again", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "why": "not_here"}})]);
+    assert_eq!(heard(not_here("translate")), [json!({"in": "not_translated", "data": {"line_id": "them-2"}})]);
+    assert_eq!(heard(not_here("stop_listening")), [] as [Value; 0]);
+    let checks = |state: &str, code: &str| json!({"type": "checks", "call": "c_1", "state": state, "code": code, "message": "…"});
+    assert_eq!((heard(checks("paused", "too_much_sound")), heard(checks("on", "resumed"))), (vec![json!("away")], vec![json!("on")]));
+    // For another record, about another line, of an unknown kind, or not to be read: nothing.
+    let mut other = result("ear2", json!({"ears": 2, "facts": []}));
+    other["call"] = json!("c_2");
+    let mixed = result("fact", json!({"line_id": "them-3", "made_from": "It is 15."}));
+    for message in [other, mixed, result("weather", json!({})), json!({"type": "result", "call": "c_1"}), json!({"type": "error", "call": "c_1", "code": "bad_message"}), json!({"type": "later"})] {
+        assert_eq!(heard(message.clone()), [] as [Value; 0], "{message}");
+    }
+    way.heard("no JSON");
+    way.heard(&format!(r#"{{"type":"result","call":"c_1","line_id":"them-2","text":"{}","of":"ear2","data":{{}}}}"#, "x".repeat(70_000)));
+    assert_eq!(way.told(), [] as [Value; 0]);
+    let counts = way.counts();
+    assert_eq!((counts.results, counts.unheard, counts.unread), (2, 8, 7), "{counts:?}");
+}
+
+#[test]
+fn a_slow_relay_loses_the_moving_words_first_and_never_the_state() {
+    let mut way = rig();
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "on"));
+    let words = said("line.words", json!({"type": "line.words", "call": "c_1"}));
+    let last = said("line.final", json!({"type": "line.final", "call": "c_1"}));
+    (0..100).for_each(|_| assert!(way.give(1, &words), "never says that the relay is gone"));
+    (0..400).for_each(|_| assert!(way.give(1, &last)));
+    way.give(2, &state("c_1", "paused", "on"));
+    way.give(2, &said("line.final", json!({"type": "line.final", "call": "c_1", "data": "x".repeat(70_000)})));
+    let texts = way.taken();
+    let count = |kind: &str| texts.iter().filter(|text| text["type"] == kind).count();
+    assert_eq!((count("line.words"), count("line.final"), count("call.state")), (15, 240, 2));
+    assert_eq!(texts.last().unwrap()["data"]["state"], "paused");
+    assert_eq!(way.counts().dropped, 85 + 160 + 1);
+    // What waited for too long is of no use to anybody.
+    way.give(3, &last);
+    way.give(3, &state("c_1", "live", "on"));
+    way.give(3, &last);
+    way.clock += 4_999;
+    assert_eq!(way.next(), Next::Text);
+    assert_eq!(way.counts().dropped, 85 + 160 + 1, "not yet");
+    way.clock += 1;
+    assert_eq!(way.next(), Next::Text);
+    let texts = way.taken();
+    assert_eq!(texts[0]["type"], "call.state");
+}
+
+#[test]
+fn names_and_tickets_carry_the_place_of_the_recording() {
+    let mut way = rig();
+    let name = |id: &str| Name { id: id.into(), kind: None, forms: vec!["Rafid".into()] };
+    way.names(vec![name("n1")]);
+    way.ticket("t0");
+    assert_eq!(way.next(), Next::Nothing, "not without a relay");
+    way.ready(READY);
+    way.give(60_000, &state("c_1", "live", "on"));
+    way.clock += 30;
+    way.ticket("t2");
+    way.names(vec![name("n2")]);
+    let texts = way.taken();
+    let kinds: Vec<&str> = texts.iter().map(|text| text["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["call.state", "names", "ticket", "names"], "the state first, the names behind it");
+    assert_eq!((&texts[1]["data"]["names"][0]["id"], &texts[2]["data"]["token"], &texts[3]["data"]["names"][0]["id"]), (&json!("n1"), &json!("t2"), &json!("n2")));
+    for text in &texts[1..] {
+        assert_eq!(text["call"], "c_1");
+    }
+    assert_eq!(texts.iter().skip(1).map(|text| text["at_ms"].as_u64().unwrap()).collect::<Vec<_>>(), [60_000, 60_030, 60_030], "the recording goes on between two messages");
+    way.give(70_000, &state("c_1", "paused", "on"));
+    way.taken();
+    way.clock += 30;
+    way.ticket("t3");
+    assert_eq!(way.taken()[0]["at_ms"], 70_000, "and stands still in a pause");
+}
+
+#[test]
+fn the_sides_of_a_call_are_read_from_its_state_alone() {
+    let sides = json!({"data": {"sides": {"me": {"name": "Me", "lang": "ar"}, "them": {"name": null, "lang": "en"}}}});
+    assert!(Way::sides(&said("call.state", sides.clone())).is_some());
+    assert!(Way::sides(&said("line.final", sides)).is_none() && Way::sides(&state("c_1", "live", "on")).is_none());
+}

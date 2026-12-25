@@ -3,7 +3,8 @@
 //! captions, and neither ever waits for it.
 //!
 //! - The recorder hands over each piece right after it is in the file (`audio::recorder::Piece`).
-//! - [`line`] cuts one side into the messages of `madad-sound`, each with its place on the recording clock.
+//! - [`line`] cuts one side into the messages of `madad-sound`, each with its place on the recording clock. The rules of it
+//!   stand in that crate, for the phone too.
 //! - [`sender`] brings them to the relay over one connection, keeps 5 seconds while the relay is away, and comes back.
 //! - [`app`] is what it needs of this app: the server's ticket, the recorder and the two languages.
 //!

@@ -4,6 +4,7 @@
 //!
 //! - [`Encoder`]: 20 ms of samples in, one small [`Packet`] out.
 //! - [`frame`]: five packets of one side as one message, 100 ms.
+//! - [`Line`]: what an app records of one side, cut into these messages.
 //! - [`Ring`]: the last 90 seconds of each side. A missing piece stays a gap.
 //! - [`Ring::cut`]: a short [`Clip`] for an engine, or the reason why there is none.
 //!
@@ -14,12 +15,14 @@
 
 mod clip;
 pub mod frame;
+pub mod line;
 mod opus;
 mod ring;
 mod sound;
 
 pub use clip::{Clip, Heard, TOO_QUIET};
 pub use frame::{Broken, Format, Message, Packet, Side};
+pub use line::Line;
 pub use opus::{BITS, Encoder, OpusError};
 pub use ring::{KEEP_MS, NoClip, NotKept, Ring};
 pub use sound::Sound;
