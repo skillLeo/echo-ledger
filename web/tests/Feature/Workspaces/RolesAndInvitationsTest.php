@@ -180,7 +180,9 @@ describe('a viewer\'s device', function () {
         $link = app(RequestLinks::class)->create($ws->id, $viewer->id, null, 'Old link', null, 20, 100)['link'];
 
         foreach ([
-            ['PATCH', "/api/request-links/{$link->id}", ['message_max_chars' => 50000]],
+            ['PATCH', "/api/request-links/{$link->id}", ['message_max_chars' => 50000]], ['DELETE', "/api/request-submissions/{$x}", []],
+            ['DELETE', "/api/request-submissions/{$x}/parts/message", []], ['POST', "/api/request-submissions/{$x}/parts/message/restore", []],
+            ['POST', "/api/request-submissions/{$x}/move", ['client_id' => null]],
             ['PATCH', $s, ['title' => 'Renamed']], ['DELETE', $s, []], ['POST', '/api/sessions/bulk', ['ids' => [$session->id], 'action' => 'pin']],
             ['POST', "{$s}/transcripts", []], ['POST', "{$s}/restore", []], ['DELETE', "/api/bin/{$session->id}", []],
             ['POST', "{$s}/markers", ['at_ms' => 0]], ['DELETE', "{$s}/markers/{$x}", []], ['POST', "{$s}/retranscribe", []],
