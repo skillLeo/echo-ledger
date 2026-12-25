@@ -44,7 +44,10 @@ final class RequestSubmissions
         sort($ids);
 
         return DB::transaction(function () use ($link, $send, $data, $ids): array {
-            // One at a time for a send: two retries at once cannot make two submissions.
+            // One at a time for a link, then for a send: two retries at once cannot make two submissions, and the link's
+            // counts below (its day, its files) see every submission made before. The link is locked before any plain
+            // read, as on MariaDB the first plain read fixes what the whole transaction reads.
+            RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             RequestSend::query()->whereKey($send->id)->lockForUpdate()->first();
             $done = RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->first();
             if ($done !== null) {
@@ -55,7 +58,6 @@ final class RequestSubmissions
                 throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
             }
             // Counted on the submissions made, after the send token: a stranger's refused calls never use the link's day.
-            RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             if (RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->where('created_at', '>', now()->subDay())->count() >= self::PER_LINK_PER_DAY) {
                 throw new ApiError(429, 'rate_limited', 'This link has taken all the messages it can today. Try again tomorrow.');
             }
