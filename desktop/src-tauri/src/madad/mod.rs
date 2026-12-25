@@ -37,7 +37,7 @@ pub mod share_card;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use madad_record::output::Message;
 use madad_record::record::Captions;
@@ -230,11 +230,7 @@ fn captions(shown: Shown) -> Captions {
 }
 
 fn time() -> Time {
-    let read = SystemClock.read();
-    Time {
-        steady_ms: read.awake_ns.saturating_add(read.asleep_ns) / 1_000_000,
-        at: Instant::now(),
-    }
+    Time::of(SystemClock.read())
 }
 
 fn wall() -> String {
