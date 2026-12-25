@@ -20,7 +20,7 @@ use madad_engines::again::{
 };
 use madad_engines::engine::Pending;
 use madad_engines::info::Info;
-use madad_engines::judge::{Bill, NoVerdict};
+use madad_engines::judge::{Bill, MAX_OUTPUT_TOKENS, NoVerdict};
 use madad_engines::price::{Price, Rate};
 use madad_engines::testing::{PretendVendor, Reply};
 use madad_engines::{Ask, Choice, Clip, ClipEngine, EngineError, Heard, Judge, JudgeAsk, Verdict, registry};
@@ -1060,8 +1060,8 @@ fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
     let clock: Arc<PretendClock> = Arc::default();
     let dear = Says::Fails(EngineError::Network); // counts at its highest price: nobody knows whether it is on the bill
     let engines: Vec<Arc<Pretend>> =
-        ["mai-2.5", "gpt-transcribe"].map(|id| Pretend::with(&clock, info(id), (0..5_000).map(|n| (n % 3_000, dear.clone())))).to_vec();
-    let judge = Pretend::with(&clock, info("gemini-3.8-flash"), (0..5_000).map(|n| (n % 900, words("9,000"))));
+        ["mai-2.5", "gpt-transcribe"].map(|id| Pretend::with(&clock, info(id), (0..5_000).map(|n| (n % 3_000 + 1, dear.clone())))).to_vec();
+    let judge = Pretend::with(&clock, info("gemini-3.8-flash"), (0..5_000).map(|n| (n % 900 + 1, words("9,000"))));
     let again = Again::new(engines.iter().map(|engine| Arc::clone(engine) as Arc<dyn ClipEngine>).collect(), vec![Arc::clone(&judge) as Arc<dyn Judge>])
         .with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
     let (whole, own) = (130_000, 50_000);
@@ -1352,7 +1352,7 @@ fn highest_price(judge: &str, clip_ms: u64, texts: [&str; 3]) -> u64 {
     let price = info(judge).price;
     let Rate::Tokens { sound_per_second, .. } = price.rate else { panic!("a judge has a price for tokens") };
     let input = (clip_ms * sound_per_second).div_ceil(1000) + 1_000 + texts.map(str::len).iter().sum::<usize>() as u64;
-    2 * price.token_cost(input, 2_000)
+    2 * price.token_cost(input, MAX_OUTPUT_TOKENS.into())
 }
 
 #[tokio::test]
