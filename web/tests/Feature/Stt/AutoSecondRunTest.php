@@ -35,10 +35,10 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * A recording on Auto that Whisper finished and whose language has its own engine (Arabic: ElevenLabs) runs there once
- * more. Whisper's run is billed, so it never ends as a failure: a second run that may not start (the server's limit, the
+ * more. Whisper's run is billed, so it never ends as a failure: a second run that may not start (the server's money, the
  * admin's switch) is not started, and one that stops, whatever stops it, gives Whisper's transcript back, whole and with
- * its times, and nothing is counted twice. The plan's minutes do not stop it: a person pays minutes for one transcript,
- * and Whisper's run took them (UsageLedger::minutesTaken). On every plan: Pro and the trial while the console opens
+ * its times, and nothing is counted twice. Minutes do not stop it: a person pays minutes for one transcript, and Whisper's
+ * run took them (UsageLedger::minutesTaken). On every plan: Pro and the trial while the console opens
  * ElevenLabs for Arabic (GT-01), Business always.
  */
 
@@ -60,7 +60,7 @@ dataset('second run plans', [
 
 /** What can keep a second run from starting, with the code it is stopped for. */
 dataset('limits', [
-    'the server\'s limit' => ['server', TranscriptErrorCode::BudgetExceeded],
+    'the server\'s money' => ['server', TranscriptErrorCode::BudgetExceeded],
     'the admin\'s switch' => ['switch', TranscriptErrorCode::TurnedOff],
 ]);
 
@@ -97,11 +97,11 @@ function secondRunWhisper(string $language = 'arabic'): NormalizedTranscript
     ], $language, ['billed_audio_ms' => 14 * 60_000, 'model' => 'whisper-large-v3']);
 }
 
-function secondRunStops(string $why, int $minutes): void
+function secondRunStops(string $why): void
 {
     match ($why) {
-        'plan' => Plan::query()->whereIn('key', ['pro', 'business'])->update(['monthly_minutes' => $minutes]),
-        'server' => app(SettingsRepository::class)->set('budget.monthly_minutes', $minutes),
+        // Whisper's 14 minutes cost less than 3 cents; ElevenLabs would add more than 7 for 10 minutes of two sides.
+        'server' => app(SettingsRepository::class)->set('budget.monthly_usd', 0.05),
         'switch' => app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::TRANSCRIPTION]),
     };
     app(Entitlements::class)->forget();
@@ -149,8 +149,7 @@ function expectWhisperKept(Transcript $transcript, TranscriptErrorCode $why): vo
 it('keeps Whisper\'s transcript when the second run may not start', function (string $which, array $open, string $why, TranscriptErrorCode $code) {
     secondRunPlan($this, $which, $open);
     $transcript = secondRunCall($this);
-    // 25 minutes are left: Whisper counts 14, ElevenLabs would need 20 (10 minutes, two sides) of the 11 left then.
-    secondRunStops($why, 25);
+    secondRunStops($why);
 
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
 
@@ -178,8 +177,8 @@ it('gives Whisper\'s transcript back when a limit stops the second run after it 
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
     expect($transcript->refresh()->provider)->toBe('elevenlabs');
 
-    // The rest of the month went to something else, or the admin turned transcription off, before its job ran.
-    secondRunStops($why, 25);
+    // The server's money went to something else, or the admin turned transcription off, before its job ran.
+    secondRunStops($why);
     secondRunJob($transcript);
 
     expectWhisperKept($transcript, $code);
@@ -240,12 +239,13 @@ it('drops the kept result once ElevenLabs has written the transcript', function 
             ['channel_index' => 1, 'words' => [['text' => 'بخير', 'start' => 5.3, 'end' => 6.0, 'type' => 'word']]],
         ],
     ], 200), 'api.elevenlabs.io/v1/speech-to-text/transcripts/*' => Http::response([], 200)]);
-    // One minute is left once Whisper's run is counted, and then somebody makes the plan smaller: neither stops it.
+    // One minute is left once Whisper's run is counted, and none when its job runs: neither stops it.
     secondRunPlan($this, 'pro', ['ar'], 15);
     $transcript = secondRunCall($this);
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
     expect($transcript->refresh()->meta['first_result']['segments'])->toHaveCount(2);
-    secondRunStops('plan', 14);
+    Plan::query()->where('key', 'pro')->update(['monthly_minutes' => 14]);
+    app(Entitlements::class)->forget();
 
     secondRunJob($transcript);
 

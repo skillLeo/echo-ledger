@@ -3928,5 +3928,9 @@
     "Check this one: a number, a date, a name or a “not”.": "یہ ضرور دیکھیں: نمبر، تاریخ، نام یا ”نہیں“۔",
     "The captions had marked this place themselves.": "کیپشنز نے خود اس جگہ پر نشان لگایا تھا۔",
     "The transcript is not ready yet. Open this page again when it is.": "ٹرانسکرپٹ ابھی تیار نہیں۔ تیار ہونے پر یہ صفحہ دوبارہ کھولیں۔",
-    "This call is too long to show both beside each other.": "یہ کال اتنی لمبی ہے کہ دونوں کو ساتھ ساتھ نہیں دکھایا جا سکتا۔"
+    "This call is too long to show both beside each other.": "یہ کال اتنی لمبی ہے کہ دونوں کو ساتھ ساتھ نہیں دکھایا جا سکتا۔",
+    "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
+    "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
+    "In :count of them only the name is used, not the number.": "ان میں سے :count میں صرف نام استعمال ہوتا ہے، نمبر نہیں۔",
+    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔"
 }

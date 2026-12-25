@@ -180,7 +180,7 @@ final class AccountExporter
     private function recording(CaptureSession $session, string $work, User $user): array
     {
         $folder = $this->uniqueName('recordings/'.$session->started_at->format('Y-m-d').' '.self::safe($session->displayTitle(), 60));
-        $files = [];
+        $files = $closed = [];
         foreach ($session->audio_deleted_at !== null ? [] : $session->recordings()->get() as $recording) {
             /** @var Recording $recording */
             // (Audio in Trash is not exported: it waits to be restored or erased.)
@@ -219,8 +219,20 @@ final class AccountExporter
                     $files[] = $name;
                 }
             }
-            if ($transcript->kind === TranscriptKind::Live && ($lines = app(CallLines::class)->of($session)) !== []) {
-                $this->addText($files[] = "{$folder}/live-captions-records.json", (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
+            if ($transcript->kind !== TranscriptKind::Live) {
+                continue;
+            }
+            $name = "{$folder}/live-captions-records.json";
+            try {
+                $lines = app(CallLines::class)->of($session);
+            } catch (Throwable $e) {
+                // One row that cannot be opened never keeps the rest from the person; the manifest names it.
+                report($e);
+                $closed[] = $name;
+                $lines = [];
+            }
+            if ($lines !== []) {
+                $this->addText($files[] = $name, (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
             }
         }
 
@@ -258,7 +270,7 @@ final class AccountExporter
             'project' => $session->client?->name,
             'folder' => $folder,
             'files' => $files,
-        ];
+        ] + ($closed === [] ? [] : ['could_not_be_opened' => $closed]);
     }
 
     /** @return list<array<string, mixed>> */
