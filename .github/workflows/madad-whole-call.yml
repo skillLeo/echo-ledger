@@ -1,0 +1,56 @@
+# A whole captioned call on one machine: the server, the relay and the app's core with every part that is not on the main
+# branch yet, joined on one branch. Relay and Madad crates test the parts they know on the same push;
+# this file builds what none of them builds, the app's core with all parts together, and will play the call. No secrets,
+# no real company, no network but 127.0.0.1 once it is built.
+name: Madad whole call
+
+on:
+  push:
+    branches: ['ci/madad-whole-*', 'madad/ci-whole-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-whole-call-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-core:
+    name: The app's core with every part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # What Tauri and the sound library need to build on Linux. Nothing here opens a window.
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev libdbus-1-dev
+
+      # Rust is pinned, not "stable": see relay.yml.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+          cache-on-failure: true
+
+      # The front end is not built here; Tauri only wants its folder to be there.
+      - name: Does it build
+        run: |
+          mkdir -p ../dist && echo '<!doctype html>' > ../dist/index.html
+          cargo check --locked --lib --keep-going
+
+      - name: Do its tests build
+        if: ${{ !cancelled() }}
+        run: cargo check --locked --tests --keep-going
