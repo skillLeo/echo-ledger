@@ -47,7 +47,7 @@ final class AppFeedbacks
     {
         $wait = $this->take($user);
         if ($wait !== null) {
-            throw new ApiError(429, 'too_many_attempts', 'Too much feedback for now. Try again in '.self::minutes($wait).' minutes.', [], ['Retry-After' => (string) $wait]);
+            throw new ApiError(429, 'too_many_attempts', 'Too much feedback for now. Try again in :minutes minutes.', headers: ['Retry-After' => (string) $wait], values: ['minutes' => self::minutes($wait)]);
         }
         $version = self::trim((string) ($data['app_version'] ?? ''));
         $row = AppFeedback::query()->create([

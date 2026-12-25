@@ -57,7 +57,7 @@ final class JoinController extends Controller
             $this->links->join($link, $user);
         } catch (ApiError $e) {
             return $e->apiCode() === 'link_closed' ? $this->closed()
-                : self::private(response()->view('auth.message', ['title' => 'This team is full', 'message' => $e->getMessage(), 'back' => url('/app'), 'backLabel' => 'Open the console'], 403));
+                : self::private(response()->view('auth.message', ['title' => __('This team is full'), 'message' => $e->said(), 'back' => url('/app'), 'backLabel' => __('Open the console')], 403));
         }
         JoinSession::forget();
 
@@ -80,7 +80,7 @@ final class JoinController extends Controller
             'brand' => Brand::name(),
             'workspace' => $link->workspace->name,
             'inviter' => $link->creator?->name,
-            'role' => Str::lower($link->role->label()),
+            'role' => Str::lower(__($link->role->label())),
             'user' => $user instanceof User ? $user : null,
             'member' => $user instanceof User && $link->workspace->roleOf($user) !== null,
             'action' => route('join.accept'),
@@ -91,7 +91,7 @@ final class JoinController extends Controller
 
     private function closed(): Response
     {
-        return self::private(response()->view('auth.message', ['title' => 'This invite link is no longer open', 'message' => InviteLinks::CLOSED,
+        return self::private(response()->view('auth.message', ['title' => __('This invite link is no longer open'), 'message' => __(InviteLinks::CLOSED),
             'back' => null, 'backLabel' => null], 410));
     }
 
