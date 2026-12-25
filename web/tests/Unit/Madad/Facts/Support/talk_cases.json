@@ -1702,5 +1702,18 @@
 {"w": "one protection each: yes: a price that is given up is no choice", "l": "en", "t": ["them: The website is 6,000 riyals but for you 5,000 riyals.", "me: Agreed."], "c": [["L1", "5,000 riyals", "price", [], "L2", "Agreed"]], "x": "accepted amount 5000 riyal"},
 {"w": "one protection each: corrected: refused in the next line", "l": "en", "t": ["them: The website is 5,000 riyals.", "them: That is too much."], "c": [["L1", "5,000 riyals", "price"]], "x": "-"},
 {"w": "one protection each: corrected: by the same side", "l": "en", "t": ["them: The app is included.", "me: Sorry, I was on the phone."], "c": [["L1", "The app is included", "scope", ["app", "التطبيق", "ایپ"]]], "x": "offered scope included"},
-{"w": "one protection each: corrected: but for you", "l": "en", "t": ["them: The website is 5,000 riyals.", "them: But for you 4,500 riyals."], "c": [["L1", "5,000 riyals", "price"]], "x": "-"}
+{"w": "one protection each: corrected: but for you", "l": "en", "t": ["them: The website is 5,000 riyals.", "them: But for you 4,500 riyals."], "c": [["L1", "5,000 riyals", "price"]], "x": "-"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال.", "me: تمام مين"], "c": [["L1", "خمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال.", "me: تمام لين"], "c": [["L1", "خمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال.", "me: تمام سنين"], "c": [["L1", "خمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال.", "me: تمام هم"], "c": [["L1", "خمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: ٹھیک ہے یا پھر"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "ٹھیک ہے"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: ٹھیک ہے یا کیسے"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "ٹھیک ہے"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال فکر نہ کریں۔", "me: ٹھیک ہے"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "ٹھیک ہے"]], "x": "accepted amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال.", "me: تمام يا أحمد"], "c": [["L1", "خمسة آلاف ريال", "price", [], "L2", "تمام"]], "x": "accepted amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "me: ٹھیک ہے احمد بھائی"], "c": [["L1", "پانچ ہزار ریال", "price", [], "L2", "ٹھیک ہے"]], "x": "accepted amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال في رمضان"], "c": [["L1", "خمسة آلاف ريال", "price"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ar", "t": ["them: السعر خمسة آلاف ريال في جدة"], "c": [["L1", "خمسة آلاف ريال", "price"]], "x": "offered amount 5000 riyal"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: پانچ ہزار ریال فی صفحہ"], "c": [["L1", "پانچ ہزار ریال", "price"]], "x": "offered amount 5000 riyal per piece"},
+{"w": "a word of the other language", "l": "ur", "t": ["them: آپ ہمیں حوالے پانچ ہزار ریال کر دیں گے"], "c": [["L1", "پانچ ہزار ریال", "payment"]], "x": "offered amount 5000 riyal"}
 ]
