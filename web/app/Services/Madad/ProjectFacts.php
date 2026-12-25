@@ -83,6 +83,9 @@ final class ProjectFacts
     /** How often what is saved here starts again after a clash with another call read at the same moment. */
     private const ATTEMPTS = 3;
 
+    /** How far the start of one and the same line lies apart in two versions of a call's words, at most. */
+    private const SAME_MOMENT_SECONDS = 30;
+
     /** What the list of all files shows of each: what was agreed last, and what is to settle, the most urgent first. */
     private const LAST_AGREED = 2;
 
@@ -239,7 +242,7 @@ final class ProjectFacts
             ->filter(fn (ClientFact $fact): bool => $fact->status === 'agreed'
                 && ($unread === null || $fact->happened_at >= $unread['from'] || $fact->confirmed_at >= $unread['to']))
             ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
-                && ($fact->value === null || $other->value != $fact->value) && $other->happened_at >= $fact->happened_at);
+                && ($fact->value === null || $other->value != $fact->value) && ! self::saidLater($fact, $other));
     }
 
     /**
@@ -278,14 +281,15 @@ final class ProjectFacts
 
         return [
             'state' => $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->whereIn('transcript_id', $words)->value('state'),
-            'facts' => array_values($this->openFacts()->where('capture_session_id', $recordingId)->get()->map($this->factRow(...))->all()),
+            // Not what the person picked out of this call: that is their own entry.
+            'facts' => array_values($this->openFacts()->where('capture_session_id', $recordingId)->where('source_type', '!=', 'user')->get()->map($this->factRow(...))->all()),
         ];
     }
 
     /**
      * Saves one fact. Its project, workspace and person are this door's; a row it points to must be of this project. A
-     * deal takes the place of the one before it, or finds that a later one is there already (settle). A call that is read
-     * again never takes the place of what the person typed about it: a deal it finds there waits for them.
+     * deal takes the place of the one before it, or finds that a later one is there already (settle). A call may be read
+     * again: what the person said about it since holds (keepTheirWord).
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
      * @return string|null its id; null when this very fact is there already (the same fingerprint)
@@ -295,9 +299,10 @@ final class ProjectFacts
         try {
             // Its own savepoint: a fact that is there already must not end the caller's transaction.
             return $this->saving(function () use ($fact): string {
-                $waits = ($fact['status'] ?? null) === 'agreed' && $this->fixedIn($fact['capture_session_id'] ?? null, $fact['topic_id'] ?? null);
-                $new = ClientFact::query()->create([...$fact, ...($waits ? ['status' => 'accepted', 'closed_by' => null] : []), ...$this->keys()]);
-                $this->settle($new);
+                $new = new ClientFact([...$fact, ...$this->keys()]);
+                $place = in_array($new->source_type, ['call', 'voice_note', 'document'], true) ? $this->keepTheirWord($new) : null;
+                $new->save();
+                $place === null ? $this->settle($new) : $place->update(['replaced_at' => now(), 'replaced_by' => $new->id]);
 
                 return $new->id;
             }, $fact);
@@ -310,15 +315,17 @@ final class ProjectFacts
      * The person taps "Right": what was accepted in the call is a deal from now on, and what is a deal already is sure
      * again. What was only said or offered is heard right, and stays what it is.
      *
-     * @return bool false when it is too late, and nothing changed: they fixed it before, or its proof does not open now
+     * @return bool false when it is too late, and nothing changed: another value took its place, they fixed it before, or
+     *              its proof does not open now
      */
     public function confirm(string $factId): bool
     {
         return $this->saving(function () use ($factId): bool {
             $fact = $this->asked($factId);
-            if ($fact === null) {
+            if ($fact === null || $fact->replaced_at !== null) {
                 return false;
             }
+            $this->answered($fact);
             $fact->update(['verdict' => 'right', 'confirmed_at' => now(), ...($fact->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
             $this->settle($fact);
 
@@ -350,6 +357,7 @@ final class ProjectFacts
             if (trim($text) === '' || ($value === null && $old->value !== null)) {
                 throw new LogicException('A correction says what is right, and gives a value where there was one.');
             }
+            $this->answered($old);
             $new = $this->ownEntry($old, $this->saidYes($old) ? 'agreed' : $old->status, ['quote' => $text, 'value' => $value, 'language' => $language, 'reader' => $reader]);
             $old->update(['verdict' => 'fixed', 'confirmed_at' => now(), 'replaced_at' => $old->replaced_at ?? now(), 'replaced_by' => $new->id]);
             $this->settle($new);
@@ -366,35 +374,54 @@ final class ProjectFacts
      */
     public function notImportant(string $factId): bool
     {
-        return $this->saving(fn (): bool => $this->asked($factId)?->update(['verdict' => 'not_important', 'confirmed_at' => null]) ?? false);
+        return $this->saving(function () use ($factId): bool {
+            $fact = $this->asked($factId);
+            if ($fact === null) {
+                return false;
+            }
+            $this->answered($fact);
+
+            return $fact->update(['verdict' => 'not_important', 'confirmed_at' => null]);
+        });
     }
 
     /**
      * "Two prices. Which one is right?": the person picks one, and it is the deal from now on, whichever was said last.
      * One that only stands in a paper, or that nobody said yes to, cannot be a deal itself: their own entry says so then,
-     * with its words and of its moment. Every other value of the topic is behind it, so they are not asked again.
+     * with its words and of its moment, and goes with the call or the paper these are from. Every other value of the topic
+     * is behind it, so they are not asked again.
      *
-     * @return bool false when it is too late, and nothing changed: another value took its place, they fixed it before, or
-     *              its proof does not open now
+     * @return string|null the id of what stands now, the same one for the same press twice; null when it is too late, and
+     *                     nothing changed: another value took its place, they fixed it before, or its proof does not open now
      */
-    public function choose(string $topicId, string $factId): bool
+    public function choose(string $topicId, string $factId): ?string
     {
-        return $this->saving(function () use ($topicId, $factId): bool {
+        // A fact is of the same recording or paper for ever, so what is locked above the project can be read before.
+        $from = $this->rows(ClientFact::class)->whereKey($factId)->first(['capture_session_id', 'client_file_id'])?->only(['capture_session_id', 'client_file_id']) ?? [];
+
+        return $this->saving(function () use ($topicId, $factId, $from): ?string {
             if ($this->one(ClientFact::class, $factId, lock: true)->topic_id !== $this->one(ClientTopic::class, $topicId, lock: true)->id) {
                 throw new LogicException('This fact is about another topic.');
             }
             $picked = $this->asked($factId);
-            if ($picked === null || $picked->replaced_at !== null) {
-                return false;
+            if ($picked === null) {
+                return null;
+            }
+            if ($picked->replaced_at !== null) {
+                // The same press twice: their own entry says it since the first one.
+                $own = $picked->verdict === 'right' ? $this->rows(ClientFact::class)->standing()->where('source_type', 'user')->whereKey($picked->replaced_by)->lockForUpdate()->first() : null;
+
+                return $own?->value == $picked->value ? $own?->id : null;
             }
             $right = ['verdict' => 'right', 'confirmed_at' => now()];
             if ($this->saidYes($picked)) {
                 $picked->update([...$right, ...($picked->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
                 $stands = $picked;
             } else {
-                $stands = $this->ownEntry($picked, 'agreed', $picked->only(['quote', 'value', 'language', 'reader']));
+                $stands = $this->ownEntry($picked, 'agreed', [...$picked->only(['quote', 'value', 'language', 'reader']), ...$from]);
                 $picked->update([...$right, 'replaced_at' => now(), 'replaced_by' => $stands->id]);
             }
+            $this->answered($stands);
             $others = $this->rows(ClientFact::class)->important()->where('topic_id', $topicId)->whereNull('replaced_at')->whereKeyNot($stands->id)->lockForUpdate()->get();
             foreach ($others as $other) {
                 if ($this->saidYes($other) || (($other->value['kind'] ?? null) === ($stands->value['kind'] ?? null) && $other->value != $stands->value)) {
@@ -402,8 +429,8 @@ final class ProjectFacts
                 }
             }
 
-            return true;
-        });
+            return $stands->id;
+        }, $from);
     }
 
     /** The person answers "Later" when they are asked which of two values is right: `asked_at` says when. */
@@ -419,9 +446,13 @@ final class ProjectFacts
     private function asked(string $factId): ?ClientFact
     {
         $fact = $this->one(ClientFact::class, $factId, lock: true);
-        $opens = $this->rows(ClientFact::class)->whereKey($factId)->withOpenProof()->lockForUpdate()->value('id');
 
-        return $fact->verdict === 'fixed' || $opens === null ? null : $fact;
+        return $fact->verdict === 'fixed' || ! $this->opens($factId) ? null : $fact;
+    }
+
+    private function opens(string $factId): bool
+    {
+        return $this->rows(ClientFact::class)->whereKey($factId)->withOpenProof()->lockForUpdate()->value('id') !== null;
     }
 
     /** Somebody said yes to it, or closed it: a deal, or one that waits for the person. */
@@ -433,7 +464,7 @@ final class ProjectFacts
     /**
      * What the person says themselves, about the same thing as [$of] and of the same moment.
      *
-     * @param  array<string, mixed>  $words  quote, value, language and reader
+     * @param  array<string, mixed>  $words  quote, value, language and reader, and the call or the paper they were picked from
      */
     private function ownEntry(ClientFact $of, string $status, array $words): ClientFact
     {
@@ -441,11 +472,107 @@ final class ProjectFacts
             'closed_by' => $status === 'agreed' ? 'user' : null, 'source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now()]);
     }
 
-    /** True when the person corrected what was heard in this call about this topic. */
-    private function fixedIn(?string $recordingId, ?string $topicId): bool
+    /** The person says what is right about what somebody said yes to: from now on nothing they knew changes it by itself. */
+    private function answered(ClientFact $fact): void
     {
-        return $recordingId !== null && $topicId !== null
-            && $this->rows(ClientFact::class)->where(['capture_session_id' => $recordingId, 'topic_id' => $topicId, 'verdict' => 'fixed'])->lockForUpdate()->value('id') !== null;
+        if ($fact->topic_id !== null && $this->saidYes($fact)) {
+            $this->one(ClientTopic::class, $fact->topic_id, lock: true)->update(['answered_at' => now()]);
+        }
+    }
+
+    /**
+     * Before [$new] is saved. A call may be read again, because its words got better or a line was edited, and its old facts
+     * go with the old words; what the person said about it since holds all the same. The same thing heard once more keeps
+     * their answer and is not asked again. Another value never takes the place of what they said is right: it waits for
+     * them. And what another call replaced does not come back.
+     *
+     * @return ClientFact|null what they said is right and [$new] says in the new words: it takes that very place
+     */
+    private function keepTheirWord(ClientFact $new): ?ClientFact
+    {
+        $away = static fn (ClientFact $old): float => abs($old->happened_at?->diffInSeconds($new->happened_at) ?? 0);
+        $was = $this->rows(ClientFact::class)->where($new->only(['capture_session_id', 'client_file_id', 'topic_id', 'kind']))
+            ->where(fn (Builder $q) => $q->whereNotNull('verdict')->orWhereNotNull('replaced_at'))->orderByDesc('id')->lockForUpdate()->get()
+            ->filter(fn (ClientFact $old): bool => $this->saysTheSame($old, $new))->sortBy([
+                fn (ClientFact $a, ClientFact $b): int => $away($a) <=> $away($b),
+                fn (ClientFact $a, ClientFact $b): int => ($a->verdict === null) <=> ($b->verdict === null),
+            ])->first();
+        $new->fill(match ($was?->verdict) {
+            'not_important' => ['verdict' => 'not_important'],
+            'fixed' => [...$was->only(['verdict', 'confirmed_at', 'replaced_by']), 'replaced_at' => now()],
+            'right' => [...$was->only(['verdict', 'confirmed_at']), ...($new->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])],
+            default => [],
+        });
+        if ($new->topic_id === null || ! $this->saidYes($new) || $new->verdict === 'not_important' || $new->replaced_at !== null) {
+            return null;
+        }
+
+        $closed = $this->rows(ClientFact::class)->closed()->where('topic_id', $new->topic_id)->newestFirst()->lockForUpdate()->get();
+        $stands = $closed->firstWhere('replaced_at', null);
+        $behind = ['replaced_at' => now(), 'replaced_by' => $stands?->id];
+        if ($was !== null && $was->is($stands) && ! $this->opens($was->id)) {
+            return $was;
+        }
+        // It was behind what the person picked, or behind another call: not only behind an older reading of this call.
+        $by = $was?->replaced_at === null ? null : $this->rows(ClientFact::class)->whereKey($was->replaced_by)->lockForUpdate()->first();
+        $elsewhere = $was?->replaced_at !== null && ($by === null || $by->confirmed_at !== null || $by->capture_session_id !== $new->capture_session_id);
+        if ($elsewhere && $stands !== null && ($stands->is($by) || self::saidLater($stands, $new))) {
+            $new->fill($behind);
+
+            return null;
+        }
+        if ($closed->contains(fn (ClientFact $other): bool => self::saidLater($other, $new)) || (! $elsewhere && ! $this->knewIt($new, $stands))) {
+            return null;
+        }
+        $same = $stands?->status === 'agreed' && $new->status !== 'cancelled' && $stands->value == $new->value;
+        $new->fill(match (true) {
+            // The same value: theirs stays while its proof opens. When its words are gone, the new ones prove it, as sure as it was.
+            $same && $this->opens($stands->id) => $behind,
+            $same => $stands->confirmed_at === null ? [] : ['status' => 'agreed', 'closed_by' => $new->closed_by ?? 'user', 'confirmed_at' => $stands->confirmed_at],
+            $new->status === 'agreed' => ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null],
+            // Called off, as only the new words say: no question fits it yet, so what the person said stays.
+            $new->status === 'cancelled' && $stands !== null => $behind,
+            default => [],
+        });
+
+        return null;
+    }
+
+    /**
+     * The same statement in other words of the same call: the same value, and a yes to it or none. Without a value or a
+     * topic only the same words are the same.
+     */
+    private function saysTheSame(ClientFact $old, ClientFact $new): bool
+    {
+        return $old->value == $new->value && ($old->status === 'cancelled') === ($new->status === 'cancelled') && $this->saidYes($old) === $this->saidYes($new)
+            && (($new->value !== null && $new->topic_id !== null) || $old->quote === $new->quote);
+    }
+
+    /**
+     * The person said what is right about this topic after [$new] was said, and knew the call: it was read before that, or
+     * what stands is a moment of it. A call that is read for the first time after their answer is news.
+     */
+    private function knewIt(ClientFact $new, ?ClientFact $stands): bool
+    {
+        $answered = $this->rows(ClientTopic::class)->whereKey($new->topic_id)->lockForUpdate()->first()?->answered_at;
+        if ($answered === null || $answered < $new->happened_at) {
+            return false;
+        }
+        $read = $this->rows(ClientFactSource::class)->where('capture_session_id', $new->capture_session_id)->lockForUpdate()->first()?->created_at;
+        $began = $new->happened_at->copy()->subMilliseconds((int) $new->start_ms);
+
+        return $read === null || $read <= $answered || ($stands !== null && $stands->happened_at >= $began);
+    }
+
+    /**
+     * [$other] was said after [$fact]. The same moment is written a little earlier or later in other words of the same call,
+     * and an entry of the person has the moment of the old words.
+     */
+    private static function saidLater(ClientFact $other, ClientFact $fact): bool
+    {
+        $otherWords = $other->transcript_id !== $fact->transcript_id && ($other->source_type === 'user' || $other->capture_session_id === $fact->capture_session_id);
+
+        return $other->happened_at > ($otherWords ? $fact->happened_at->copy()->addSeconds(self::SAME_MOMENT_SECONDS) : $fact->happened_at);
     }
 
     /**
@@ -455,11 +582,11 @@ final class ProjectFacts
      */
     private function settle(ClientFact $new): void
     {
-        if ($new->topic_id === null || $new->replaced_at !== null || ! in_array($new->status, ClientFact::DEAL_STATUSES, true)) {
+        if ($new->topic_id === null || $new->replaced_at !== null || $new->verdict === 'not_important' || ! in_array($new->status, ClientFact::DEAL_STATUSES, true)) {
             return;
         }
         $closed = $this->rows(ClientFact::class)->closed()->where('topic_id', $new->topic_id)->whereKeyNot($new->id)->newestFirst()->lockForUpdate()->get();
-        $later = $closed->first(fn (ClientFact $other): bool => $other->happened_at > $new->happened_at);
+        $later = $closed->first(fn (ClientFact $other): bool => self::saidLater($other, $new));
         foreach ($later === null ? $closed->whereNull('replaced_at') : [$new] as $old) {
             $old->update(['replaced_at' => now(), 'replaced_by' => ($later ?? $new)->id]);
         }
@@ -581,20 +708,24 @@ final class ProjectFacts
     {
         return $this->saving(fn (): string => ClientAgreement::query()->create([
             ...$agreement, 'text' => ClientAgreement::exactText((int) ($agreement['version'] ?? 1), $shown, $points), ...$this->keys(),
-        ])->id);
+        ])->id, Arr::only($agreement, ['capture_session_id']));
     }
 
     /**
      * This version went to the client: from now on their page shows it. The first time counts; sending it again changes
      * nothing, and neither does it change what the client answered.
      *
-     * @return bool false when nobody may be shown it: it was taken back, or its text is not the one it was made with
+     * @return bool false when their page does not show it: it was taken back, its text is not the one it was made with, or a
+     *              newer version went to them already
      */
     public function markSent(string $agreementId): bool
     {
         return $this->saving(function () use ($agreementId): bool {
             $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
-            if ($agreement->withdrawn_at !== null || ! self::fits($agreement)) {
+            $first = $agreement->root_id ?? $agreement->id;
+            $newer = $this->rows(ClientAgreement::class)->where(fn (Builder $q) => $q->whereKey($first)->orWhere('root_id', $first))
+                ->where('version', '>', $agreement->version)->whereNotNull('sent_at')->lockForUpdate()->value('id');
+            if ($agreement->withdrawn_at !== null || $newer !== null || ! self::fits($agreement)) {
                 return false;
             }
 
@@ -772,7 +903,7 @@ final class ProjectFacts
         $rules = $this->rows(ClientRule::class, $everyFile)->toBase()->groupBy('client_id')->selectRaw('client_id, count(*) as rules')->pluck('rules', 'client_id');
         $today = now($this->zone())->toDateString();
         $known = $this->rows(ClientFact::class, $everyFile)->important()->whereNull('replaced_at')->withOpenProof()->newestFirst()
-            ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict'])
+            ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict'])
             ->groupBy('client_id')->map(fn (Collection $stands, string $file): array => self::points($stands, $there[$file]['unread'] ?? null, $today));
         $topics = $this->rows(ClientTopic::class, $everyFile)
             ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
@@ -894,14 +1025,14 @@ final class ProjectFacts
      * @template TResult
      *
      * @param  Closure(): TResult  $save
-     * @param  array<string, mixed>  $fact  a new fact: the words, the recording or the file it is read from
+     * @param  array<string, mixed>  $from  what a new row is read from: the words, the recording or the file
      * @return TResult
      */
-    private function saving(Closure $save, array $fact = []): mixed
+    private function saving(Closure $save, array $from = []): mixed
     {
-        return DB::transaction(function () use ($save, $fact): mixed {
-            $above = ['workspaces' => $this->workspaceId, 'users' => $this->userId, 'transcripts' => $fact['transcript_id'] ?? null,
-                'capture_sessions' => $fact['capture_session_id'] ?? null, 'client_files' => $fact['client_file_id'] ?? null];
+        return DB::transaction(function () use ($save, $from): mixed {
+            $above = ['workspaces' => $this->workspaceId, 'users' => $this->userId, 'transcripts' => $from['transcript_id'] ?? null,
+                'capture_sessions' => $from['capture_session_id'] ?? null, 'client_files' => $from['client_file_id'] ?? null];
             foreach (array_filter($above) as $table => $id) {
                 DB::table($table)->where('id', $id)->sharedLock()->value('id');
             }
