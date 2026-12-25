@@ -226,7 +226,9 @@ fun V2HomeContent(
     val locale = screenLocale()
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_home_title), large = true) {
-            // Inside the shell the avatar opens the account sheet; on its own (tests) it calls onAccount.
+            // Inside the shell the avatar opens the account sheet; on its own (tests) it calls onAccount. More's dots
+            // before it with sidebar_custom.
+            com.echoledger.mobile.ui.v2.shell.MoreTabsButton()
             val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
             com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
                 initials,
