@@ -135,6 +135,23 @@ object LibraryModel {
             .toList()
     }
 
+    /** labels_v2: each list's icon by its name in lower case (labels on recordings are spelt as on each one). */
+    fun labelIcons(lists: List<com.echoledger.mobile.data.ListDto>): Map<String, String> =
+        lists.mapNotNull { l -> l.icon?.let { l.name.trim().lowercase(java.util.Locale.ROOT) to it } }.toMap()
+
+    /**
+     * labels_v2: the icons of [item]'s labels that [draw] has a drawing for (the shared list's), by the label as spelt on
+     * it (the others keep their dot).
+     */
+    fun rowIcons(
+        item: LibraryItem,
+        icons: Map<String, String>,
+        draw: (String) -> androidx.compose.ui.graphics.vector.ImageVector?
+    ): Map<String, androidx.compose.ui.graphics.vector.ImageVector> = item.labels.mapNotNull { l ->
+        val name = icons[l.trim().lowercase(java.util.Locale.ROOT)]
+        name?.let(draw)?.let { l to it }
+    }.toMap()
+
     /** A label's stored colour on [item] (its `label_colors`, the label matched ignoring capitals); null without one. */
     fun labelColour(item: LibraryItem, label: String): String? =
         item.labelColors[label] ?: item.labelColors.entries.firstOrNull { it.key.equals(label, ignoreCase = true) }?.value

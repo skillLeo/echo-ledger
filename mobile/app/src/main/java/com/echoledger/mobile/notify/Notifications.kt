@@ -54,7 +54,11 @@ object Notifications {
      * A kind switched off in the app's Settings → Notifications has no channel (since v2.1, P-133), so Android's own
      * settings never offer it as on; switched on again it comes back with the same id, and Android gives it back the
      * settings it had. Recording and Live Translate keep theirs ([channelFollowsSwitch]).
+     *
+     * One at a time with [followSwitches] and [switchKind]: channels being made again in the background (the first save,
+     * a new language) never change one halfway through the person's switch.
      */
+    @Synchronized
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val oldActivityBlocked = manager.getNotificationChannel(CHANNEL_ACTIVITY)?.importance == NotificationManager.IMPORTANCE_NONE
@@ -163,12 +167,17 @@ object Notifications {
 
     /**
      * The switches as read or saved ([settings]): every kind switched off is remembered for the next start, and the
-     * channels are put in step with them when they are not (a delete Android refused is tried again here).
+     * channels are put in step with them when they are not (a delete Android refused is tried again here). Android is
+     * asked too: channels being made again meanwhile (a new language, the first save) can bring one of them back.
      */
+    @Synchronized
     fun followSwitches(context: Context, settings: com.echoledger.mobile.data.AppSettings) {
         val off = settings.notifyOff.toSet()
         rememberOff(context, off)
-        if (deletedChannels(context) != channelsOff(off)) createChannels(context)
+        val goes = channelsOff(off)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val back = NotifyCategory.entries.any { it.key in goes && manager.getNotificationChannel(it.channelId) != null }
+        if (back || deletedChannels(context) != goes) createChannels(context)
     }
 
     /**
@@ -176,6 +185,7 @@ object Notifications {
      * saved after). Returns Android's page of the channel when it is to be on but Android still blocks it there: an app
      * can't unblock its own channel, the person can.
      */
+    @Synchronized
     fun switchKind(context: Context, category: NotifyCategory, on: Boolean): Intent? {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
         val off = (liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)).let {
@@ -903,6 +913,61 @@ object Notifications {
     }
 
     private const val NO_AUDIO_ID = 7_431
+
+    /** A recording could not be saved when it was stopped (a full phone, usually): its sound is kept and tried again. */
+    fun notSavedYet(context: Context) {
+        val text = com.echoledger.mobile.notify.NoticeWords.say(
+            context,
+            "This phone may be full. The sound is kept on it, and EchoLedger tries again by itself."
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, "Recording not saved yet"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openLibrary(context))
+        postAs(context, NotifyCategory.READINESS, NOT_SAVED_ID) { builder.build() }
+    }
+
+    /** Every recording that waited is saved: the notice goes. */
+    fun savedAfterAll(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(NOT_SAVED_ID) }
+    }
+
+    private const val NOT_SAVED_ID = 7_444
+
+    /** A recording ended by itself (the microphone, the helper or the phone gave up): what it has is kept. */
+    fun stoppedEarly(context: Context) = recordingEnded(
+        context,
+        "Recording stopped early",
+        "The sound stopped coming in. What was recorded until then is kept. To go on, start a new recording.",
+        openLibrary(context)
+    )
+
+    /** This phone could not write any of a recording's sound: there is nothing to keep. */
+    fun nothingRecorded(context: Context) = recordingEnded(
+        context,
+        "Nothing was recorded",
+        "This phone could not write the sound. Restart the phone, then try again.",
+        openSetup(context)
+    )
+
+    private fun recordingEnded(context: Context, title: String, words: String, opens: PendingIntent) {
+        val text = com.echoledger.mobile.notify.NoticeWords.say(context, words)
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(opens)
+        postAs(context, NotifyCategory.READINESS, RECORDING_ENDED_ID) { builder.build() }
+    }
+
+    private const val RECORDING_ENDED_ID = 7_445
 
     /**
      * The Phone app recorded a call, but the phone does not say which app made the file (since v1.8, 0.3): it waits for

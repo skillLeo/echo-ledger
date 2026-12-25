@@ -6,7 +6,8 @@
 //! - EchoLedger's own updater stays off (the real check, which must say the Store updates it);
 //! - start at login: the StartupTask turned off and on again through the setting's own path, and Windows saying so;
 //! - a global shortcut: a test key held as every shortcut is, then pressed by sent key strokes, and heard;
-//! - the tray icon: Windows tells where it is in the notification area;
+//! - the tray icon: Windows tells where it is in the notification area, asked again for up to [`TRAY_WAIT`] (a busy or
+//!   starting taskbar places it late); a session with no taskbar at all says [`NO_TRAY_HOST`];
 //! - sound (with a virtual sound card that plays a tone, [`TONE_PID_ENV`] the player's process): one app's sound
 //!   (Windows 11's per-app loopback), all sound (Windows 10's), a recording's system sound and the microphone;
 //! - a notification is taken by Windows (not on the Store list, but every call result needs it).
@@ -40,6 +41,12 @@ pub const LISTEN: Duration = Duration::from_secs(3);
 pub const HEARD: f32 = 0.01;
 /// The test key: held by no shortcut of EchoLedger's (shortcuts.rs) and pressed only by this check.
 pub const TEST_KEY: &str = "Ctrl+Alt+Shift+F9";
+/// How long the tray row asks Windows for the icon's place: Explorer can take the icon late when it was busy as the app
+/// started, and a taskbar made after the app started has it added again (TaskbarCreated).
+pub const TRAY_WAIT: Duration = Duration::from_secs(30);
+/// How the tray row's detail starts when this session has no taskbar at all: nothing an icon could be placed in. The
+/// script reports that row as info only when it finds no taskbar either (desktop/scripts/msix-check.ps1).
+pub const NO_TRAY_HOST: &str = "no tray host";
 
 /// The file the results go to, when this mode is asked for (pure): [`ARG`] on the command line and a full path in
 /// [`OUT_ENV`], both.
@@ -76,6 +83,23 @@ pub fn sound_row(name: &str, level: Result<f32, String>) -> Check {
         name,
         level.and_then(|l| if l > HEARD { Ok(format!("level {l:.3}")) } else { Err(format!("level {l:.3}: nothing heard")) }),
     )
+}
+
+/// The tray row when Windows gave the icon a place (pure): where, and after how long when it was not at once.
+pub fn tray_placed(position: &str, size: &str, waited: Duration) -> String {
+    let late = if waited >= Duration::from_secs(1) { format!(" (placed after {:.1} s)", waited.as_secs_f32()) } else { String::new() };
+    format!("in the notification area at {position}, size {size}{late}")
+}
+
+/// The tray row when Windows gave no place within `waited` (pure): no taskbar in this session is [`NO_TRAY_HOST`]; a
+/// taskbar that has no place for the icon, or one not known, stays the failure.
+pub fn tray_unplaced(taskbar: Option<bool>, waited: Duration) -> String {
+    let seconds = waited.as_secs();
+    match taskbar {
+        Some(false) => format!("{NO_TRAY_HOST} in this session: no taskbar (Shell_TrayWnd) after {seconds} s"),
+        Some(true) => format!("Windows knows no place for it after {seconds} s, with the taskbar there"),
+        None => format!("Windows knows no place for it after {seconds} s"),
+    }
 }
 
 /// The exit code for the results (pure).
@@ -234,13 +258,35 @@ fn press_test_key() -> Result<(), String> {
     Err("the package check runs on Windows".into())
 }
 
-/// Windows says where the icon is in the notification area (it knows none for an icon it never added).
+/// Windows says where the icon is in the notification area (it knows none for an icon it never added). The icon is
+/// added as the app starts, and a failure there is not an error (tray-icon adds it again when the taskbar says
+/// TaskbarCreated): Windows is asked again until [`TRAY_WAIT`], so an icon placed late passes and one never placed fails.
 fn tray(app: &AppHandle) -> Result<String, String> {
     let icon = app.tray_by_id(crate::tray::TRAY_ID).ok_or("no tray icon was made")?;
-    match icon.rect().map_err(|e| e.to_string())? {
-        Some(rect) => Ok(format!("in the notification area at {:?}, size {:?}", rect.position, rect.size)),
-        None => Err("Windows knows no place for it".into()),
+    let started = Instant::now();
+    loop {
+        if let Some(rect) = icon.rect().map_err(|e| e.to_string())? {
+            return Ok(tray_placed(&format!("{:?}", rect.position), &format!("{:?}", rect.size), started.elapsed()));
+        }
+        if started.elapsed() >= TRAY_WAIT {
+            return Err(tray_unplaced(taskbar_in_session(), TRAY_WAIT));
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// Whether this session has a taskbar: the window Windows adds notification area icons to (`Shell_TrayWnd`).
+#[cfg(windows)]
+fn taskbar_in_session() -> Option<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::core::{PCWSTR, w};
+    // SAFETY: a class name from `w!`, no window name; only whether a window was found is kept.
+    Some(unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.is_ok())
+}
+
+#[cfg(not(windows))]
+fn taskbar_in_session() -> Option<bool> {
+    None
 }
 
 fn notification(app: &AppHandle) -> Result<String, String> {
@@ -293,6 +339,21 @@ mod tests {
         assert_eq!(exit_code(std::slice::from_ref(&pass)), 0);
         assert_eq!(exit_code(&[pass, fail]), EXIT_FAILED);
         assert_eq!(exit_code(&[]), EXIT_FAILED, "nothing checked is no pass");
+    }
+
+    #[test]
+    fn the_tray_row_says_no_tray_host_only_without_a_taskbar_and_a_taskbar_with_no_place_fails() {
+        assert_eq!(tray_placed("(835, 728)", "(24, 40)", Duration::from_millis(300)), "in the notification area at (835, 728), size (24, 40)");
+        assert_eq!(tray_placed("(835, 728)", "(24, 40)", Duration::from_millis(2500)), "in the notification area at (835, 728), size (24, 40) (placed after 2.5 s)");
+        assert_eq!(tray_unplaced(Some(false), TRAY_WAIT), format!("{NO_TRAY_HOST} in this session: no taskbar (Shell_TrayWnd) after 30 s"));
+        for taskbar in [Some(true), None] {
+            let detail = tray_unplaced(taskbar, TRAY_WAIT);
+            assert!(detail.starts_with("Windows knows no place for it after 30 s"), "{detail}");
+            assert!(!detail.contains(NO_TRAY_HOST), "{detail}");
+        }
+        // The script makes only that row info, and only when it finds no taskbar either; the wait fits the whole check.
+        assert!(include_str!("../../scripts/msix-check.ps1").contains(&format!("$check.detail -like '{NO_TRAY_HOST}*'")));
+        assert!(TRAY_WAIT * 3 <= TIMEOUT);
     }
 
     #[test]

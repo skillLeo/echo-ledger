@@ -86,11 +86,15 @@ export type LibraryNavProps = {
   onScope: (scope: LibraryScope) => void;
   /** Shared's three places (Shared with me, My links, Request links) and which is open. */
   shared?: { tabs: readonly (readonly [string, string])[]; current: string | null; open: (tab: string) => void };
+  /** request_messages (2.0.0-cc): the Library's Submissions, what came through request links with no project. */
+  submissions?: { count: number | null; current: boolean; open: () => void } | null;
   /** "+ New view": the Library opens its filters, to choose some and Save as view. */
   onNewView: () => void;
   say: Say;
   /** Labels changed (renamed, recoloured, deleted): the Library is synced once. */
   onLibraryChanged: () => void;
+  /** Labels v2 (flag labels_v2): the Labels section's icons, editor, drag to reorder and Undo. */
+  labelsV2?: boolean;
 };
 
 /** A row of the sidebar: icon, name, count; the current one has a quiet fill. */
@@ -108,7 +112,7 @@ function Row({ icon, label, count, strong, current, onClick, children, ...rest }
   );
 }
 
-export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNewView, say, onLibraryChanged }: LibraryNavProps) {
+export function LibraryNav({ current, counts, labelCounts, onScope, shared, submissions = null, onNewView, say, onLibraryChanged, labelsV2 = false }: LibraryNavProps) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const views = useMyViews();
@@ -166,7 +170,12 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
           {shared && shared.tabs.length > 0 && (
             <li>
               {/* UX-05: one view, no chevron; the page has its two places (With me · By me) as tabs. */}
-              <Row icon={Icons.UsersIcon} label={t("Shared")} current={shared.current !== null} onClick={() => shared.open(shared.tabs[0][0])} />
+              <Row icon={Icons.UsersIcon} label={t("Shared")} current={shared.current !== null && !submissions?.current} onClick={() => shared.open(shared.tabs[0][0])} />
+            </li>
+          )}
+          {submissions && (
+            <li>
+              <Row icon={Icons.RequestFilesIcon} label={t("Submissions")} count={submissions.count ?? undefined} current={submissions.current} onClick={submissions.open} />
             </li>
           )}
         </ul>}
@@ -174,7 +183,7 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
       <MyViewsNav views={views} current={current?.startsWith("saved:") ? current.slice(6) : null} onOpen={(id) => onScope({ kind: "saved", id })}
         onGone={() => onScope({ kind: "view", view: "all" })} onNew={onNewView} say={say} shortcut={(id) => shortcut({ kind: "saved", id })} />
       <LabelsNav counts={labelCounts} current={currentLabel} onOpen={(k) => onScope({ kind: "label", key: k })} onGone={() => onScope({ kind: "view", view: "all" })}
-        say={say} onLibraryChanged={onLibraryChanged} />
+        say={say} onLibraryChanged={onLibraryChanged} labelsV2={labelsV2} />
     </div>
   );
 }

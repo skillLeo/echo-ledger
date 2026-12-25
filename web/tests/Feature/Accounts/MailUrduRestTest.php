@@ -6,6 +6,7 @@ use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\PlanChangeCancelledMail;
 use App\Mail\PlanChangeMovedMail;
+use App\Mail\RequestReceivedMail;
 use App\Mail\ShareReceivedMail;
 use App\Mail\TranscriptFailedMail;
 use App\Mail\TranscriptReadyMail;
@@ -26,6 +27,7 @@ const MAIL_URDU_REST_FILES = [
     'transcript-failed' => 'TranscriptFailed', 'transcript-ready' => 'TranscriptReady',
     'plan-change-cancelled' => 'PlanChangeCancelled', 'plan-change-moved' => 'PlanChangeMoved',
     'upgrade-decided' => 'UpgradeDecided', 'upgrade-receipt-requested' => 'UpgradeReceiptRequested',
+    'request-received' => 'RequestReceived',
 ];
 
 /** [$mail]'s subject, HTML and plain text, written in [$language]. @return array{0: string, 1: string, 2: string} */
@@ -54,6 +56,7 @@ dataset('other emails', fn (): array => [
     'upgrade from a date' => [fn () => new UpgradeDecidedMail(true, 'Pro', 'Dec 9, 2026', null, 'https://example.test/app', 'Dec 1, 2026'), 'پر چلے جائیں گے', 'موجودہ پلان', 'You move to'],
     'upgrade approved' => [fn () => new UpgradeDecidedMail(true, 'Pro', 'Dec 9, 2026', null, 'https://example.test/app'), 'اب آپ', 'شکریہ!', 'You are on'],
     'upgrade declined' => [fn () => new UpgradeDecidedMail(false, 'Pro', null, 'Payment not received yet.', 'https://example.test/app'), 'کی آپ کی درخواست کے بارے میں', 'ہم اس بار', 'About your request for'],
+    'request message' => [fn () => new RequestReceivedMail('Ahmed', 3, true, true, 'Acme', 'Here are the papers.', 'https://example.test/app/clients/1'), 'کی طرف سے نیا پیغام اور', 'میں بھیجا گیا', 'New message and'],
     'another receipt' => [fn () => new UpgradeReceiptRequestedMail('Pro', 'EL-ABCDEF', 'The receipt is cut off.', 'https://example.test/app'), 'کے لیے ایک اور رسید درکار ہے', 'رسید شامل کریں', 'We need another receipt for'],
 ]);
 

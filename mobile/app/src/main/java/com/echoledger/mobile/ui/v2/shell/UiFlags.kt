@@ -62,6 +62,24 @@ data class UiFlags(
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"
 
+        /** Request messages (2.0.0-cc, plans/REQUEST_MESSAGES.md): a link's message settings and its Submissions. */
+        const val REQUEST_MESSAGES = "request_messages"
+
+        /** The redesigned Projects (2.0.0-cd, plans/PROJECTS_REDESIGN.md): cards, project looks and the new menu. Off by default. */
+        const val PROJECTS_V2 = "projects_v2"
+
+        /**
+         * The rows' one menu (owner, 24 Dec 2026; plans/ROW_MENU.md): a long press opens it where the finger is, the
+         * rows show their state (pin, unread, star, label dots) and Select starts choosing several. Off by default.
+         */
+        const val ROW_MENU_V2 = "row_menu_v2"
+
+        /**
+         * Default labels and the full label editor (2.0.0-ce, plans/LABELS.md): icons, 12 colours and grey, names up to
+         * 30 letters, at most 100, Undo after Delete on every device. Off by default.
+         */
+        const val LABELS_V2 = "labels_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 
@@ -77,24 +95,34 @@ data class UiFlags(
 
 /**
  * Holds the flags a screen opened with. A change from the server applies on the next screen the person opens, never in
- * the middle of a recording (docs/API.md): [screenOpened] takes the newest flags unless a recording is running.
+ * the middle of a recording (docs/API.md): [screenOpened] takes the newest flags unless a recording is running. The
+ * first screen of an app opened in the middle of one (from the recording's notification, or built again because the
+ * phone was turned) has nothing to change yet: it takes them too, or it would show the classic look until the
+ * recording ends (BW-104).
  */
 class UiFlagLatch(initial: UiFlags = UiFlags.Off) {
     var current: UiFlags = initial
         private set
     private var waiting: UiFlags? = null
 
+    /** Whether a screen was drawn with flags that were read: from then on a recording keeps them as they are. */
+    private var drawn = false
+
     /** The server answered with [flags]; they wait for the next screen. */
     fun offer(flags: UiFlags) {
         waiting = flags.takeIf { it != current }
     }
 
-    /** A screen is opening: apply waiting flags unless [recording]. Returns the flags to draw it with. */
-    fun screenOpened(recording: Boolean): UiFlags {
-        if (!recording) {
+    /**
+     * A screen is opening: apply waiting flags, but after the first screen not while [recording]. [read]: whether the
+     * flags kept on the phone have been read yet (before that only the splash shows). Returns the flags to draw it with.
+     */
+    fun screenOpened(recording: Boolean, read: Boolean = true): UiFlags {
+        if (!recording || !drawn) {
             waiting?.let { current = it }
             waiting = null
         }
+        if (read) drawn = true
         return current
     }
 }

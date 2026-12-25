@@ -24,8 +24,8 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -47,6 +47,7 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\Labels\LabelsV2;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Pages\ListRecords;
@@ -534,7 +535,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     $made = app(SavedViews::class)->create((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), ['name' => $data['name'], ...$this->viewState()]);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -556,7 +557,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     app(SavedViews::class)->update((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->savedView, $this->viewState());
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -1000,7 +1001,7 @@ class ListCaptureSessions extends ListRecords
                         RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
                         // UX-22: what a row's right-click menu needs (filament.v2.context-menu-script opens it).
                         View::make('filament.v2.context-menu'),
-                    ])->extraAttributes(['class' => 'v2-library el-library']),
+                    ])->extraAttributes(fn (): array => ['class' => 'v2-library el-library'.(ConsoleV2::rowMenu() ? ' is-row-menu' : '')]),
                     // Since docs/PLAN_NAV_3_LEVELS.md section 4 (the three levels): the filters come from the right, 320 wide,
                     // beside the list from --el-breakpoint-wide (1440) and over it below; their edge sets their width (UX-03),
                     // kept with the places' memory (one person's in one workspace: the frame's scope).
@@ -1076,6 +1077,12 @@ class ListCaptureSessions extends ListRecords
     public const MENU_ACTIONS = ['recording.open', 'recording.transcribe', 'recording.pin', 'recording.important', 'recording.unread', 'recording.labels', 'label.new',
         'recording.moveToProject', 'file.rename', 'file.share', 'file.copyLink', 'file.shareWithPeople', 'file.sendToWhatsApp', 'recording.exportAs', 'recording.moveToTrash'];
 
+    /**
+     * Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5): the rows' one menu adds Select (it ticks the row) and For AI, with
+     * screens › (the recording page's export, in a new tab), both the browser's own: menuAction never runs them.
+     */
+    public const ROW_MENU_ACTIONS = ['recording.select', 'recording.exportForAi'];
+
     /** UX-22: the recording a menu's dialog is for (Rename…, Share ›): the server's to say, never the browser's. */
     #[Locked]
     public ?string $menuRecord = null;
@@ -1145,7 +1152,12 @@ class ListCaptureSessions extends ListRecords
 
         return match ($action) {
             'recording.pin' => $this->organise($keys, $records->every(fn (CaptureSession $r): bool => (bool) $r->pinned) ? 'unpin' : 'pin'),
-            'recording.important' => $this->organise($keys, $records->every(fn (CaptureSession $r): bool => (bool) $r->important) ? 'unimportant' : 'important'),
+            // row_menu_v2 says which (Mark as important "on", Remove important "off": both show for a mix); else a toggle.
+            'recording.important' => $this->organise($keys, match ($value) {
+                'on' => 'important',
+                'off' => 'unimportant',
+                default => $records->every(fn (CaptureSession $r): bool => (bool) $r->important) ? 'unimportant' : 'important',
+            }),
             'recording.unread' => $this->markUnread($keys),
             'recording.labels' => $label === null || $label === '' ? null : $this->organise($keys,
                 $records->every(fn (CaptureSession $r): bool => $r->labels->contains(fn ($l): bool => mb_strtolower((string) $l->label) === $label)) ? 'unlabel' : 'label', null, $value),
@@ -1154,7 +1166,8 @@ class ListCaptureSessions extends ListRecords
             'file.copyLink' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuShare', $one) : null,
             'file.shareWithPeople' => $one !== null ? $this->mountForRecord('menuSend', $one) : null,
             'file.sendToWhatsApp' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuWhatsapp', $one) : null,
-            'label.new' => $this->mountForMenu('labelInMenu', $keys, $keep),
+            // labels_v2: the label editor (App\Livewire\Labels\LabelWindows); the recordings go in the label it makes.
+            'label.new' => LabelsV2::on() ? $this->dispatch('el-label-new', for: $keys) : $this->mountForMenu('labelInMenu', $keys, $keep),
             'recording.exportAs' => $value !== null && array_key_exists($value, CaptureSessionsTable::V2_EXPORT_FORMATS) ? $this->mountForMenu('exportInMenu'.ucfirst($value), $keys, $keep) : null,
             'recording.transcribe' => $this->mountForMenu('transcribeInMenu', $keys, $keep),
             'recording.moveToTrash' => $this->mountForMenu('trashFromMenu', $keys, $keep),
@@ -1173,7 +1186,7 @@ class ListCaptureSessions extends ListRecords
         try {
             app(LibraryOrganiser::class)->bulk((int) CurrentWorkspace::id(), $ids, $action, $client, $label, auth()->user());
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
         }
         $this->flushCachedTableRecords();
 
@@ -1351,16 +1364,19 @@ class ListCaptureSessions extends ListRecords
      * here, the person's labels and projects, the export formats and its own words.
      *
      * @return array{actions: list<array<string, mixed>>, runnable: list<string>, say: array<string, string>, labels: list<array{value: string, label: string}>,
-     *     projects: list<array{value: string, label: string}>, formats: list<array{value: string, label: string}>, words: array<string, string>, max: int}
+     *     projects: list<array{value: string, label: string}>, formats: list<array{value: string, label: string}>, words: array<string, string>, max: int,
+     *     rowMenu?: true, aiFormats?: list<array{value: string, label: string}>, aiExport?: string}
      */
     public function menuData(): array
     {
         $workspaceId = (int) CurrentWorkspace::id();
+        $rowMenu = ConsoleV2::rowMenu();
+        $ids = $rowMenu ? [...self::MENU_ACTIONS, ...self::ROW_MENU_ACTIONS] : self::MENU_ACTIONS;
         /** @var array{actions: list<array<string, mixed>>} $list */
         $list = json_decode((string) file_get_contents(resource_path('js/actions.json')), true);
-        $actions = array_values(array_filter($list['actions'], fn (array $a): bool => in_array($a['id'] ?? null, self::MENU_ACTIONS, true)));
+        $actions = array_values(array_filter($list['actions'], fn (array $a): bool => in_array($a['id'] ?? null, $ids, true)));
         $say = [];
-        foreach ($actions as $a) {
+        foreach ([...$actions, ...($rowMenu ? [['label' => 'Remove important']] : [])] as $a) {
             foreach ([$a['label'] ?? null, $a['state']['on'] ?? null] as $words) {
                 if (is_string($words) && trans()->has($words)) {
                     $say[$words] = __($words);
@@ -1368,10 +1384,18 @@ class ListCaptureSessions extends ListRecords
             }
         }
         $readOnly = ConsoleAccess::readOnly();
+        // Since 2.0.0-cf (row_menu_v2): the rows' one menu, its For AI formats and where they are made (the browser puts
+        // in the recording and the format).
+        $row = $rowMenu ? [
+            'rowMenu' => true,
+            'aiFormats' => [['value' => 'zip', 'label' => __('ZIP (.zip)')], ['value' => 'pdf', 'label' => __('PDF (.pdf)')]],
+            'aiExport' => route('admin.sessions.ai-export', ['session' => '__session__', 'format' => '__format__']),
+        ] : [];
 
         return [
+            ...$row,
             'actions' => $actions,
-            'runnable' => $readOnly ? ['recording.open'] : self::MENU_ACTIONS,
+            'runnable' => $readOnly ? ['recording.open'] : $ids,
             'say' => $say,
             'labels' => $readOnly ? [] : array_map(fn (array $l): array => ['value' => $l['label'], 'label' => $l['label']], app(LibraryOrganiser::class)->labels($workspaceId)),
             // Move to project › never offers an archived project (UX-09): nothing new goes into one.

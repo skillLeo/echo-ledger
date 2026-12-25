@@ -20,6 +20,8 @@ use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\Turnstile;
+use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -155,6 +157,23 @@ it('joins a waiting invitation when an open sign-up proves the invited address w
         ->and(WorkspaceInvitation::query()->firstOrFail()->accepted_at)->not->toBeNull();
 });
 
+it('tells someone signed in that the invitation they opened is for another address (BW-179)', function () {
+    openSignUp(SignUp::INVITED);
+    $owner = Fx::user();
+    $url = app(Invitations::class)->invite(Workspace::query()->findOrFail($owner->current_workspace_id), $owner, 'my.other@example.test', WorkspaceRole::Member);
+    $home = Filament::getPanel('app')->getUrl();
+    $this->actingAs(Fx::user(), 'web');
+
+    $page = (string) $this->get($url)->assertRedirectContains('/invitations/')->headers->get('Location');
+    $this->get($page)->assertForbidden()->assertSee('This invitation is for another address')->assertSee('my.other@example.test');
+
+    // Over, or already used (Back after signing up with it): the console, as for every sign-up page.
+    WorkspaceInvitation::query()->update(['accepted_at' => now()]);
+    $this->get($url)->assertRedirect($home);
+    $this->get('/app/register?invite=not-a-token')->assertRedirect($home);
+    $this->get('/app/register')->assertRedirect($home);
+});
+
 it('refuses an expired or used invitation link', function () {
     openSignUp(SignUp::INVITED);
     $owner = Fx::user();
@@ -215,6 +234,19 @@ it('sends a reset link to an account and says the same for an unknown address', 
     Livewire::test(RequestPasswordReset::class)->fillForm(['email' => 'nobody@example.test'])->call('request')->assertNotified('Check your email');
     Mail::assertQueuedCount(1);
     expect($user->fresh()->password)->toBe($user->password);
+});
+
+it('says on the Sign-up page whether request links\' message pages ask for the anti-bot check too', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+    Livewire::test(SignUpSettings::class)->assertSee("Until then the web sign-up page and request links' message pages ask for no anti-bot check.");
+
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAA-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', '0x4AAAA-secret');
+    Livewire::test(SignUpSettings::class)->assertSee("and people sending through a request link's message page, pass the anti-bot check first.");
+
+    app(SettingsRepository::class)->set(Turnstile::SETTING, false);
+    Livewire::test(SignUpSettings::class)->assertSee('so a script can sign up and send to request links at will.');
 });
 
 it('switches sign-up on the admin panel\'s Sign-up page (since v1.6 its one place), for staff only', function () {

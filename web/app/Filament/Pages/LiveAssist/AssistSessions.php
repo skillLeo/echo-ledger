@@ -106,6 +106,7 @@ class AssistSessions extends Page implements HasTable
         $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
+            ->pluralModelLabel(fn (): string => (string) $this->getTitle()) // what a screen reader calls the list
             ->query(fn (): Builder => AssistSession::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with('prep'))
             ->defaultSort('started_at', 'desc')
             ->recordUrl(fn (AssistSession $s): string => AssistReportPage::getUrl(['session' => $s->id]))

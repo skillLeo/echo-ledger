@@ -84,12 +84,15 @@
     }
 
     /**
-     * What a left click on the list does. e: {button, shiftKey, target}; s: {inRow, onControl (a button, link icon or
-     * box of its own), checked}. While something is selected a click on a row adds or takes it away; Shift takes the range.
+     * What a left click on the list does. e: {button, shiftKey, metaKey, ctrlKey, target}; s: {inRow, onControl (a button,
+     * link icon or box of its own), checked, rowMenu}. While something is selected a click on a row adds or takes it away;
+     * Shift takes the range. Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5) Cmd/Ctrl-click starts selection mode too, as
+     * Shift does (a middle click still opens the recording in a new tab).
      */
     function clickAction(e, s) {
         if (! s.inRow || e.button !== 0 || s.onControl || isTyping(e.target)) return null;
         if (e.shiftKey) return 'range';
+        if (s.rowMenu && (e.metaKey || e.ctrlKey)) return 'toggle';
         return s.checked > 0 ? 'toggle' : null;
     }
 

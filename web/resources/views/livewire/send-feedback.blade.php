@@ -26,7 +26,7 @@
         </form>
         <x-slot name="footerActions">
             <x-filament::button color="gray" x-on:click="$dispatch('close-modal', { id: '{{ \App\Livewire\SendFeedback::MODAL }}' })">{{ __('Cancel') }}</x-filament::button>
-            <x-filament::button type="submit" form="el-send-feedback-form" wire:loading.attr="disabled" wire:target="send">{{ __('Send') }}</x-filament::button>
+            <x-filament::button type="submit" form="send" form-id="el-send-feedback-form" wire:loading.attr="disabled">{{ __('Send') }}</x-filament::button>
         </x-slot>
     </x-filament::modal>
 </div>

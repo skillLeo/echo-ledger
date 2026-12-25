@@ -44,6 +44,8 @@ export function isPurple(value: string): boolean {
 }
 
 const ROLE_COLOUR = /--el-role-(accent|success|warning|danger|record)/;
+/** The data colours' own names (labels and projects, lib/dataColours): a preset's class and its role tokens, nothing else. */
+const DATA_COLOUR_TOKEN = /\.?\b(?:el-label|el-project-icon)--(?:indigo|purple)\b|--el-role-label-(?:indigo|purple)-(?:fill|text|dot)\b/g;
 const COLOUR_VALUE = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\([^)]*\)/gi;
 
 /** What a file breaks, as "rule: line n". */
@@ -52,7 +54,9 @@ export function templateFindings(text: string): string[] {
   text.split("\n").forEach((line, i) => {
     const at = `line ${i + 1}`;
     if (/gradient\(/i.test(line)) found.push(`gradient: ${at}`);
-    if (/\b(purple|violet|indigo|lavender|magenta)\b/i.test(line) || /--el-[a-z-]*(purple|violet|indigo)/i.test(line)) found.push(`purple: ${at}`);
+    // Purple and indigo as data colours only (DESIGN_SYSTEM rule 2): a label preset's or a project colour's class and role tokens.
+    const words = line.replace(DATA_COLOUR_TOKEN, "");
+    if (/\b(purple|violet|indigo|lavender|magenta)\b/i.test(words) || /--el-[a-z-]*(purple|violet|indigo)/i.test(words)) found.push(`purple: ${at}`);
     if ((line.match(COLOUR_VALUE) ?? []).some(isPurple)) found.push(`purple hue: ${at}`);
     if (/\p{Extended_Pictographic}/u.test(line.replace(/[©®™]/g, ""))) found.push(`emoji: ${at}`);
     // A coloured edge on one side, in any form: the side's border (shorthand, colour, inline pair) or an inset stripe.
@@ -93,6 +97,12 @@ describe("the template look stays out of v2", () => {
       "--accent: #4F46E5;",
     ]) expect(templateFindings(planted), planted).not.toEqual([]);
     expect(templateFindings("border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default);")).toEqual([]);
+    // Purple and indigo as data colours (a label preset, a project's colour): their class and role tokens only.
+    expect(templateFindings(".el-label--purple { --label-fill: var(--el-role-label-purple-fill); --label-dot: var(--el-role-label-purple-dot); }")).toEqual([]);
+    expect(templateFindings(".el-project-icon--indigo { background: var(--el-role-label-indigo-fill); }")).toEqual([]);
+    for (const accent of [".el-button--purple { color: white; }", "--el-role-accent-indigo: var(--x);", "/* a purple label */ .el-label--purple {}", "color: var(--el-role-label-purple);"]) {
+      expect(templateFindings(accent), accent).not.toEqual([]);
+    }
     expect(templateFindings('<span className="el-pill__sep">·</span>')).toEqual([]);
     expect(templateFindings("box-shadow: var(--el-shadow-1), 0 0 0 var(--el-border-hairline) var(--el-role-border-default);")).toEqual([]);
     expect(templateFindings("border-inline-end: var(--el-border-hairline) solid var(--el-role-border-default);")).toEqual([]);
@@ -129,9 +139,12 @@ describe("the template look stays out of v2", () => {
     expect(isPurple(preview), `the classic preview's Me ${preview}`).toBe(false);
   });
 
-  it("the design values v2 uses have no purple either", () => {
-    const tokens = readFileSync(join(here, "..", "tokens.css"), "utf8");
-    const purple = (tokens.match(COLOUR_VALUE) ?? []).filter(isPurple);
+  it("the design values v2 uses have no purple either, but for the label presets people pick (data colours)", () => {
+    const lines = readFileSync(join(here, "..", "tokens.css"), "utf8").split("\n");
+    const data = (line: string) => /^\s*--el-role-label-(?:indigo|purple)-(?:fill|text|dot):/.test(line);
+    const purple = lines.filter((line) => !data(line)).flatMap((line) => line.match(COLOUR_VALUE) ?? []).filter(isPurple);
     expect(purple).toEqual([]);
+    // The exception is those presets' shades and nothing more: each theme's six.
+    expect(lines.filter(data)).toHaveLength(18);
   });
 });

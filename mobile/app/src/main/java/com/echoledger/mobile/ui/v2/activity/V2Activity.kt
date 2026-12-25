@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.activity
 import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.calls.MissedItem
@@ -64,6 +66,7 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoDivider
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
@@ -76,7 +79,11 @@ import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.home.DiscardBatch
 import com.echoledger.mobile.ui.v2.home.DiscardWords
 import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.MenuRow
+import com.echoledger.mobile.ui.v2.library.PhoneAction
+import com.echoledger.mobile.ui.v2.library.RowMenuPopup
 import com.echoledger.mobile.ui.v2.library.RowStatus
+import com.echoledger.mobile.ui.v2.library.rememberRowPress
 import com.echoledger.mobile.ui.v2.live.afterCallTitle
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.sourceName
@@ -123,7 +130,9 @@ class ActivityActions(
     val onUnread: (Int) -> Unit = {},
     val onBack: (() -> Unit)? = null,
     /** A storage alert (STO-C) opens Settings › Storage. */
-    val onOpenStorage: () -> Unit = {}
+    val onOpenStorage: () -> Unit = {},
+    /** Something sent through a request link (`request_received`, 2.0.0-cc) opens its submission. */
+    val onOpenSubmission: (String) -> Unit = {}
 )
 
 /**
@@ -157,6 +166,7 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
     val sending by com.echoledger.mobile.core.RowProgress.uploads.collectAsState()
     val text = com.echoledger.mobile.ui.v2.shell.v2Text
     val transcribingWords = stringResource(R.string.v2_lib_state_transcribing)
+    val settings by vm.settings.collectAsState()
     V2ActivityContent(
         load = { vm.activity() },
         markRead = { vm.markActivityRead(it) },
@@ -184,7 +194,8 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
         onMissedDismiss = { vm.dismissMissed(it) },
         modifier = modifier,
         scrollToTop = scrollToTop,
-        inProgress = inProgressRows(pending, shown, text, transcribingWords, { res.getString(R.string.v2_lib_uploading_pct, it) }, sending)
+        inProgress = inProgressRows(pending, shown, text, transcribingWords, { res.getString(R.string.v2_lib_uploading_pct, it) }, sending),
+        rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
     )
 }
 
@@ -227,7 +238,9 @@ fun V2ActivityContent(
     /** Retry all (UX-08): here and on the person's other devices; null: only this phone's Retry. */
     onRetryAll: (suspend () -> RetryAllOutcome)? = null,
     /** In progress: what is on its way ([inProgressRows]); a row with a recording opens it. */
-    inProgress: List<InProgressRow> = emptyList()
+    inProgress: List<InProgressRow> = emptyList(),
+    /** The row menu (plans/ROW_MENU.md, flag row_menu_v2): a long press on a row opens its menu where the finger is. */
+    rowMenu: Boolean = false
 ) {
     val c = EchoV2.colors
     val res = LocalContext.current.resources
@@ -277,10 +290,11 @@ fun V2ActivityContent(
 
     fun open(item: com.echoledger.mobile.data.ActivityItemDto) {
         if (!item.read && item.id !in seenMarked) markOne(item.id)
-        if (item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT) {
-            actions.onOpenStorage()
-        } else {
-            item.sessionId?.let(actions.onOpenRecording)
+        val submission = item.requestSubmissionId?.takeIf { item.kind == ActivityWords.REQUEST_RECEIVED }
+        when {
+            item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT -> actions.onOpenStorage()
+            submission != null -> actions.onOpenSubmission(submission)
+            else -> item.sessionId?.let(actions.onOpenRecording)
         }
     }
 
@@ -288,6 +302,18 @@ fun V2ActivityContent(
         dismissed = dismissed + item.id
         if (!item.read && item.id !in seenMarked) markOne(item.id)
     }
+
+    // The row menu (row_menu_v2), as the computer's: Open where the row leads somewhere, Mark as read while it is
+    // unread, Try again for an upload that didn't finish; a row with none of these has no menu.
+    val press = rememberRowPress()
+    var rowMenuAt by remember { mutableStateOf<Pair<com.echoledger.mobile.data.ActivityItemDto, IntOffset>?>(null) }
+    fun menuOf(item: com.echoledger.mobile.data.ActivityItemDto) = ActivityRowMenu(
+        open = item.sessionId != null || item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT,
+        markRead = !item.read && item.id !in seenMarked,
+        retry = item.kind == "upload_failed" && !item.resolved
+    )
+    fun longPress(item: com.echoledger.mobile.data.ActivityItemDto): (() -> Unit)? =
+        if (rowMenu && menuOf(item).any) ({ rowMenuAt = item to press.at() }) else null
 
     fun settleMissed(item: MissedItem, dismiss: Boolean) {
         if (dismiss) onMissedDismiss(item.ref) else onMissedRead(item.ref)
@@ -364,7 +390,10 @@ fun V2ActivityContent(
         }
     }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack) {
+        // As a tab of the person's bottom bar (the shell gives More's dots only there) a main screen: its large title, as
+        // the other tabs'. Elsewhere as before.
+        val barTab = actions.onBack == null && com.echoledger.mobile.ui.v2.shell.LocalMoreEntry.current != null
+        EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack, large = barTab) {
             if (unread > 0 || localNeeds.isNotEmpty()) {
                 EchoButton(stringResource(R.string.v2_act_mark_all), {
                     scope.launch {
@@ -377,9 +406,12 @@ fun V2ActivityContent(
                     }
                 }, kind = EchoButtonKind.Quiet)
             }
+            // A tab of the bottom bar (sidebar_custom): a main screen, with More's dots and the avatar at the end; the dots
+            // never carry Activity's own number here.
+            if (actions.onBack == null) com.echoledger.mobile.ui.v2.shell.AccountButton(counted = false)
         }
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), state = list) {
+            LazyColumn(Modifier.fillMaxSize().then(if (rowMenu) press.modifier else Modifier), state = list) {
                 when {
                     failed -> item(key = "failed") {
                         EchoBanner(
@@ -488,7 +520,9 @@ fun V2ActivityContent(
                             }
                         }
                         if (groupOpen) {
-                            items(shownInGroup, key = { "g-" + it.id }) { row -> ActivityRow(row, today, locale) { open(row) } }
+                            items(shownInGroup, key = { "g-" + it.id }) { row ->
+                                ActivityRow(row, today, locale, longPress(row)) { open(row) }
+                            }
                         }
                     }
                     if (localOutside > 0) {
@@ -513,7 +547,7 @@ fun V2ActivityContent(
                         }
                     }
                     items(problems, key = { "a-" + it.id }) { row ->
-                        Dismissible({ dismiss(row) }) { ActivityRow(row, today, locale) { open(row) } }
+                        Dismissible({ dismiss(row) }) { ActivityRow(row, today, locale, longPress(row)) { open(row) } }
                     }
                     if (untranscribed > 0) {
                         item(key = "untranscribed") {
@@ -574,7 +608,7 @@ fun V2ActivityContent(
                             }
                         } else {
                             val item = row as com.echoledger.mobile.data.ActivityItemDto
-                            Dismissible({ dismiss(item) }) { ActivityRow(item, today, locale) { open(item) } }
+                            Dismissible({ dismiss(item) }) { ActivityRow(item, today, locale, longPress(item)) { open(item) } }
                         }
                     }
                 }
@@ -584,6 +618,36 @@ fun V2ActivityContent(
             com.echoledger.mobile.ui.v2.components.EchoBackToTop(list, Modifier.align(Alignment.BottomEnd))
         }
     }
+    rowMenuAt?.let { (item, at) ->
+        val menu = menuOf(item)
+        val close = { rowMenuAt = null }
+        RowMenuPopup(at, close) {
+            if (menu.open) {
+                MenuRow(PhoneAction.OpenPlace, {
+                    close()
+                    open(item)
+                })
+            }
+            if (menu.markRead) {
+                MenuRow(PhoneAction.MarkRead, {
+                    close()
+                    markOne(item.id)
+                })
+            }
+            if (menu.retry) {
+                if (menu.open || menu.markRead) EchoDivider()
+                MenuRow(PhoneAction.Retry, {
+                    close()
+                    if (onRetryAll != null) retryAll() else onRetryUploads()
+                })
+            }
+        }
+    }
+}
+
+/** What an Activity row's menu offers (row_menu_v2); [any] false: the row has no menu. */
+internal data class ActivityRowMenu(val open: Boolean, val markRead: Boolean, val retry: Boolean) {
+    val any get() = open || markRead || retry
 }
 
 /** A row that a swipe either way dismisses ("Dismiss" behind it). */
@@ -608,16 +672,25 @@ private fun time(at: String?, today: LocalDate, locale: java.util.Locale): Strin
     "\u2066" + LibraryModel.latinDigits(com.echoledger.mobile.ui.design.rowTime(at, today, locale = locale)) + "\u2069"
 
 @Composable
-private fun ActivityRow(item: com.echoledger.mobile.data.ActivityItemDto, today: LocalDate, locale: java.util.Locale, onClick: () -> Unit) {
+private fun ActivityRow(
+    item: com.echoledger.mobile.data.ActivityItemDto,
+    today: LocalDate,
+    locale: java.util.Locale,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val res = LocalContext.current.resources
+    val title = ActivityWords.title(res, item, locale)
     UnreadListRow(
-        title = ActivityWords.title(res, item, locale),
+        title = title,
         meta = ActivityWords.meta(res, item),
         titleEnd = time(item.at, today, locale),
         // 2.0.0-aa: the person the item is about, for the kinds that show a face (ActivityPeople.KINDS).
         leading = { ActivityPeople.shownPerson(item)?.let { ActorAvatar(it) } ?: EchoAvatar(icon = ActivityWords.icon(item)) },
         unread = !item.read,
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClick?.let { stringResource(R.string.v2_row_menu, title) }
     )
 }
 
@@ -640,12 +713,16 @@ object ActivityWords {
             kind == "unusual_usage" -> EchoIcons.Warning
             kind.contains("device") -> EchoIcons.Devices
             kind == "transcript_ready" -> EchoIcons.Check
+            kind == REQUEST_RECEIVED -> EchoIcons.RequestFiles
             else -> EchoIcons.Bell
         }
     }
 
     /** The server lacks what uploads need (2.0.0-v, super admins only). */
     const val SERVER_PROBLEM = "server_problem"
+
+    /** Something came through a request link (2.0.0-cc): a message, voice notes, files. */
+    const val REQUEST_RECEIVED = "request_received"
 
     /** The row's line under the title: the server's body, then how often it happened ("3 times", 2.0.0-r). */
     fun meta(res: Resources, item: com.echoledger.mobile.data.ActivityItemDto): String? = listOfNotNull(
@@ -694,7 +771,10 @@ private fun UnreadListRow(
     modifier: Modifier = Modifier,
     /** The title's lines at the phone's text size (two at the largest either way). */
     titleLines: Int = 1,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** The row menu's long press (row_menu_v2), with a light vibration; null: none. */
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
@@ -702,7 +782,19 @@ private fun UnreadListRow(
         modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = EchoTokens.Component.listRowHeightMobileTall)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onLongClick != null -> Modifier.combinedClickable(
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = onClick ?: {}
+                    )
+
+                    onClick != null -> Modifier.clickable(onClick = onClick)
+
+                    else -> Modifier
+                }
+            )
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically,
@@ -932,9 +1024,10 @@ private fun WaitingCall(
     Column {
         EchoListRow(
             title = title,
-            // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again.
+            // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again. One EchoLedger was
+            // closed in says that too.
             meta = listOfNotNull(
-                stringResource(com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec) ?: R.string.v2_home_waiting_decision),
+                stringResource(com.echoledger.mobile.ui.v2.live.waitingWords(androidx.compose.ui.platform.LocalContext.current, rec)),
                 project
             ).joinToString(" · "),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },

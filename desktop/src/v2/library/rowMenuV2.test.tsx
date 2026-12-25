@@ -203,6 +203,20 @@ describe("rows with one menu (row_menu_v2)", () => {
     expect(screen.getByText("At most 8 recordings open in windows of their own. Close one first.")).toBeTruthy();
   });
 
+  it("Open in new window during a whole-screen share, or with EchoLedger's windows hidden, says the window comes back later", async () => {
+    respondWith("recording_window_open", () => Promise.reject({ code: "recording_window_away", why: "share", message: "This recording's window stays off the screen while you share your whole screen. It comes back when the share ends." }));
+    let menu = await openMenuOf("Usman Chaudhry");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in new window" }));
+    await act(flushAsync);
+    expect(screen.getByText("This recording's window stays off the screen while you share your whole screen. It comes back when the share ends.")).toBeTruthy();
+    respondWith("recording_window_open", () => Promise.reject({ code: "recording_window_away", why: "hidden", message: "EchoLedger's windows are hidden. This recording's window comes back when you show them." }));
+    fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));
+    menu = screen.getByRole("menu", { name: "Recording actions" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in new window" }));
+    await act(flushAsync);
+    expect(screen.getByText("EchoLedger's windows are hidden. This recording's window comes back when you show them.")).toBeTruthy();
+  });
+
   it("an important row offers Remove important", async () => {
     await show();
     fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));

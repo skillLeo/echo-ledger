@@ -141,7 +141,7 @@
                                             <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                                 <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                                                     @if ($project['active']) aria-current="page" @endif data-project="{{ $project['id'] }}">
-                                                    <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>
+                                                    <span class="v2-sb-label" dir="auto">{{ $project['name'] }}</span>
                                                     @if ($project['count'] > 0)
                                                         <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($project['count']) }}</span>
                                                     @endif
@@ -156,7 +156,7 @@
                                         <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                             <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                                                 @if ($project['active']) aria-current="page" @endif data-project="{{ $project['id'] }}">
-                                                <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>
+                                                <span class="v2-sb-label" dir="auto">{{ $project['name'] }}</span>
                                                 @if ($project['count'] > 0)
                                                     <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($project['count']) }}</span>
                                                 @endif

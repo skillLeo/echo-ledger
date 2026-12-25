@@ -202,14 +202,14 @@ it('words the Upgrade page in Urdu, with the plan names and prices kept whole, a
         '<span class="el-set-title">پرومو کوڈ</span>', '<span class="el-set-value">شامل کریں</span>',
         '<label for="el-note">ہماری ٹیم کے لیے نوٹ (اختیاری)</label>', 'placeholder="مثلاً، میری کمپنی کے نام پر انوائس"',
         '<span class="el-copy-label">قابلِ ادائیگی</span>', upgradeUrduIsolated('Pro').' کی درخواست کریں',
-        'ہماری بینک تفصیلات اگلی اسکرین پر نظر آئیں گی۔',
+        'ہماری ادائیگی کی تفصیلات اگلی اسکرین پر نظر آئیں گی۔',
     ], [
         '<h1 class="el-set-h1">Upgrade</h1>', 'Plan & billing</a>', 'aria-label="Plan"', 'Upgrading Personal', "You're on Personal.",
         '<span class="el-plan-card-price" style="margin-top:2px">Rs 2,999 a month</span>', 'Everything in Personal, plus:',
         '<span>600 transcription minutes a month</span>', '<span>A team of up to 5 people</span>',
         '<span>More accurate transcription for difficult audio</span>', '<span class="el-set-title">Promo code</span>',
         '<label for="el-note">Note for our team (optional)</label>', "For example, an invoice in my company's name",
-        '<span class="el-copy-label">To pay</span>', 'Request Pro', "You'll see our bank details on the next screen.",
+        '<span class="el-copy-label">To pay</span>', 'Request Pro', "You'll see our payment details on the next screen.",
     ]);
     expect($ur)->toMatch('~<title>\s*اپ گریڈ~u')->and($en)->toMatch('~<title>\s*Upgrade~u');
 });
@@ -341,7 +341,7 @@ it('words the request\'s page in Urdu while it waits, with the amount and refere
         '<h1 class="el-set-h1">'.upgradeUrduIsolated('Pro').' کی درخواست</h1>',
         '<span class="el-plan-card-name">'.upgradeUrduIsolated('Pro').' کی درخواست دی گئی</span>', '<span class="el-tag">ادائیگی کا انتظار</span>',
         // A price, then a reference, in one sentence.
-        upgradeUrduIsolated('Rs 2,999').' ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ '.upgradeUrduIsolated($reference).'۔',
+        upgradeUrduIsolated('Rs 2,999').' ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ '.upgradeUrduIsolated($reference).'۔',
         'class="el-btn el-btn-primary">ادائیگی کی تفصیل</a>',
         '<h2 class="el-set-head">پیش رفت</h2>', '<span class="el-set-title">درخواست دی گئی</span>', '<span class="el-set-title">رسید بھیجی گئی</span>',
         '<span class="el-set-title">ہماری ٹیم نے چیک کی</span>', '<span class="el-set-title">'.upgradeUrduIsolated('Pro').' آن</span>',
@@ -354,7 +354,7 @@ it('words the request\'s page in Urdu while it waits, with the amount and refere
         '<span class="el-set-title">رسید شامل کریں</span>', '<span class="el-set-title">درخواست منسوخ کریں</span>',
     ], [
         '<h1 class="el-set-h1">Pro request</h1>', '<span class="el-plan-card-name">Pro requested</span>', '<span class="el-tag">Waiting for payment</span>',
-        "Send Rs 2,999 to our bank account, then add a screenshot of the receipt. Reference {$reference}.",
+        "Send Rs 2,999 to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference {$reference}.",
         '<h2 class="el-set-head">Progress</h2>', 'aria-label="Requested, done, 17 Nov, 11:42 AM"', 'aria-label="Receipt sent, current"',
         'aria-label="Pro on, not yet"', '<span class="el-set-title">Checked by our team</span>', 'Pro, 1 month',
         '<span class="el-set-title">Add receipt</span>', '<span class="el-set-title">Cancel request</span>',

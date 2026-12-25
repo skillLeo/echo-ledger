@@ -20,6 +20,7 @@ use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentDetails;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
 use App\Support\Brand;
 use BackedEnum;
@@ -312,8 +313,13 @@ class Plans extends Page implements HasTable
                             return;
                         }
                         $on = (bool) ($data['suspended'] ?? false);
-                        $user->forceFill(['suspended_at' => $on ? ($user->suspended_at ?? now()) : null, 'suspended_reason' => $on ? (filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null) : null])->save();
-                        app(AuditLog::class)->record($on ? 'account_suspended' : 'account_unsuspended', (int) auth()->id(), $user, ($on ? 'Suspended ' : 'Suspension lifted for ').Str::limit($user->email, 120, ''));
+                        /** @var User $staff */
+                        $staff = auth()->user();
+                        if (($stays = app(Customers::class)->suspend($user, $on, $data['reason'] ?? null, $staff)) !== null) {
+                            Notification::make()->title('This account stays closed')->body($stays)->danger()->persistent()->send();
+
+                            return;
+                        }
                         Notification::make()->title(e(($on ? 'Suspended: ' : 'Restored: ').$user->email))->url(ViewCustomer::getUrl(['record' => $user], panel: 'admin'))->success()->send();
                     }),
                 // A person's own features and limits (since v1.6): on top of their workspace's plan, for them only.
@@ -605,7 +611,7 @@ class Plans extends Page implements HasTable
                 ]),
             CheckboxList::make('engines')->label('Engines')->columns(2)
                 ->options(self::ENGINE_LABELS)
-                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature. Live captions and dictation need AssemblyAI, ElevenLabs, Soniox or Azure Speech; with AssemblyAI, captions also use ElevenLabs where a language\'s list puts it first.'),
+                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature. Live captions and dictation need AssemblyAI, Soniox or Azure Speech. ElevenLabs is for recordings only.'),
             ...array_map(fn (string $feature): Toggle => Toggle::make("feature_{$feature}")->label(Plan::featureLabel($feature))
                 ->helperText(Features::all()[$feature]['description']), Plan::FEATURES),
         ];

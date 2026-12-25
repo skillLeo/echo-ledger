@@ -33,7 +33,7 @@ class ClientFile extends Model
 {
     use BelongsToWorkspace, HasUlids;
 
-    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'name', 'mime', 'size_bytes', 'path', 'status', 'error', 'pages', 'text'];
+    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'name', 'mime', 'size_bytes', 'path', 'status', 'error', 'pages', 'text', 'request_submission_id'];
 
     /** @return array<string, string> */
     protected function casts(): array
@@ -60,6 +60,8 @@ class ClientFile extends Model
             'error' => $this->errorForPeople(),
             'instructions' => $this->path === null,
             'created_at' => $this->created_at->toIso8601ZuluString(),
+            // Since 2.0.0-cc: the request message it came with (its message, a screenshot or a document), else null.
+            'request_submission_id' => $this->request_submission_id,
         ];
     }
 

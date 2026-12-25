@@ -18,6 +18,8 @@ export const GOAL_GROUPS: readonly GoalGroup[] = [
   { title: "Privacy & data", icon: Icons.PrivacyIcon, description: "Recording consent, your data, and the app lock.", ids: ["privacy", "lock"] },
   // Its own row, as phones have "Storage and data": the panel says what is used and how long recordings are kept.
   { title: "Storage", icon: Icons.StorageIcon, description: "What is using space, your plan, and how long recordings are kept.", ids: ["storage"] },
+  // labels_v2: the person's labels, their names, colours and icons (only offered with the flag).
+  { title: "Labels", icon: Icons.LabelIcon, description: "Your labels' names, colours and icons, and the suggested ones.", ids: ["labels"] },
   { title: "Notifications", icon: Icons.BellIcon, description: "What EchoLedger tells you, and when.", ids: ["notifications"] },
   { title: "Appearance", icon: Icons.AppearanceIcon, description: "Theme, sidebar, density, times and the design.", ids: ["appearance"] },
   { title: "Account & plan", icon: Icons.UserIcon, description: "Your profile, plan, sign-in & security and devices.", ids: ["profile", "plan", "security", "devices"] },

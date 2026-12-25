@@ -3,19 +3,24 @@ package com.echoledger.mobile.ui.v2
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.core.graphics.ColorUtils
 import com.echoledger.mobile.ui.v2.components.EchoListRow
 import com.echoledger.mobile.ui.v2.components.EchoRowMarks
+import com.echoledger.mobile.ui.v2.components.rowMarkColour
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,8 +93,8 @@ class ListRowMarksTest {
                 EchoListRow("بلال ٹریڈرز", marks = urdu, onClick = {})
             }
         }
-        // The fourth label isn't drawn, so it isn't said either (the desktop's rule).
-        assertEquals("ابھی کھولی نہیں گئی اہم گاہک, گھر, ادائیگی", stateOf("بلال ٹریڈرز"))
+        // The fourth label isn't drawn, so its name isn't said either (the desktop's rule): "+1" after the three is.
+        assertEquals("ابھی کھولی نہیں گئی اہم گاہک, گھر, ادائیگی +1", stateOf("بلال ٹریڈرز"))
     }
 
     @Test
@@ -98,5 +103,26 @@ class ListRowMarksTest {
         assertFalse(runCatching { EchoRowMarks(unread = true) }.isSuccess)
         assertFalse(runCatching { EchoRowMarks(important = true) }.isSuccess)
         assertNull(EchoRowMarks().spoken())
+    }
+
+    @Test
+    fun aLabelWithNoColourStillReadsOnThePageInLightAndDark() {
+        val seen = mutableMapOf<Boolean, Pair<Color, Color>>()
+        compose.setContent {
+            Column {
+                for (dark in listOf(false, true)) {
+                    EchoV2Theme(darkTheme = dark, language = EchoLanguage.English) {
+                        seen[dark] = rowMarkColour(null) to EchoV2.colors.bgCanvas
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        for ((dark, colours) in seen) {
+            val (mark, page) = colours
+            val ratio = ColorUtils.calculateContrast(mark.toArgb(), page.toArgb())
+            assertTrue("a colourless label's mark at $ratio:1 (dark $dark)", ratio >= 3.0)
+        }
+        assertEquals(2, seen.size)
     }
 }

@@ -145,7 +145,7 @@ fun PlanUsagePage(vm: MainViewModel, plan: PlanState, onOpenKey: () -> Unit = {}
         }
         if (canBuy) {
             Text(
-                "Payments are by bank transfer. We switch your plan on after we see the money in our account.",
+                "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.",
                 style = LocalEchoType.current.labelM.copy(fontWeight = FontWeight.Normal),
                 color = Brand.Muted,
                 modifier = Modifier.padding(horizontal = Space.screen + Space.s1).padding(bottom = Space.s5)
@@ -253,7 +253,7 @@ object RequestCopy {
                 "$planName requested",
                 "Waiting for payment",
                 "muted",
-                "Send $amount to our bank account, then add a screenshot of the receipt." +
+                "Send $amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt." +
                     (r.referenceCode?.let { " Reference $it." } ?: "")
             )
 

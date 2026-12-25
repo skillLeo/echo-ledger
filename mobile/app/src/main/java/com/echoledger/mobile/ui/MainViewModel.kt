@@ -44,7 +44,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -330,9 +332,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language and colour go: this one's are read below (no flash of the old one).
+                // The last account's language, colour, private-calls switch and bottom bar go: this one's are read below
+                // (no flash of the old one), and a switch or bar choice the last account didn't send yet is never sent for
+                // this one.
                 accountLanguage = null,
                 avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false,
+                phoneTabs = null,
+                phoneTabsPending = null,
+                sidebarVersion = null,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,
@@ -655,6 +666,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The account's language as the server last said it (put back when a change is refused). */
     @Volatile private var confirmedLanguage: String? = null
 
+    /** Settings › Bottom bar (2.0.0-cg): the bar shows [tabs] at once, and the account keeps them for every phone. */
+    fun choosePhoneTabs(tabs: List<String>): Job {
+        // Numbered here, in the order the person chose, so a later choice wins whichever reaches the store first.
+        val ticket = com.echoledger.mobile.ui.v2.shell.BottomBarSync.nextTicket()
+        return viewModelScope.launch(Dispatchers.IO) {
+            com.echoledger.mobile.ui.v2.shell.BottomBarSync.choose(graph.settings, graph.api(), tabs, ticket)
+        }
+    }
+
     /**
      * Settings › Appearance › App language while signed in: the account's language (`PATCH /api/account`), so it
      * changes on every device. Shown at once. Only the latest choice applies its answer; when the server refuses it,
@@ -847,7 +867,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
-                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
+                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
+                            // 2.0.0-cg: the bottom bar's tabs, as the account keeps them (sidebar_custom). On its own: a
+                            // choice still on its way over a slow network never holds up the library.
+                            viewModelScope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    com.echoledger.mobile.ui.v2.shell.BottomBarSync.follow(graph.settings, api, config, readFor.second)
+                                }
+                            }
                         }
                     }
                 } catch (e: ApiException) {
@@ -903,7 +930,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * it started, so only a request that fails says so here.
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
+        attempt { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
             .onFailure {
                 // Its audio is in the Trash (STO-C): the page says so with Restore audio instead of a message.
                 if (com.echoledger.mobile.net.StorageWatch.inTrashAnswer(it)) {
@@ -972,7 +999,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Show as (since v1.2): asks the server to write the views; null with a message when it cannot. */
     suspend fun makeTranscriptViews(transcriptId: String): TranscriptViewsDto? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.makeTranscriptViews(transcriptId) }
+        attempt { graph.api()?.makeTranscriptViews(transcriptId) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The views could not be started.") }.getOrNull()
     }
 
@@ -1004,6 +1031,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             File(dir, name).apply { writeBytes(bytes) }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _message.value = com.echoledger.mobile.core.Problems.text(e, "The export failed.")
             null
         }
@@ -1093,7 +1121,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun createShare(sessionId: String, expiresIn: Long, password: String?, includeAudio: Boolean): ShareLinkDto? =
         withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.createShare(sessionId, expiresIn, password, includeAudio) }
+            attempt { graph.api()?.createShare(sessionId, expiresIn, password, includeAudio) }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be made.") }.getOrNull()
         }
 
@@ -1101,8 +1129,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
     }
 
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
+    }
+
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.revokeShare(id) }
+        attempt { graph.api()?.revokeShare(id) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be revoked.") }.isSuccess
     }
 
@@ -1127,7 +1160,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         important: Boolean? = null
     ): Boolean {
         val ok = withContext(Dispatchers.IO) {
-            runCatching {
+            attempt {
                 graph.api()?.updateSession(id, pinned, clientId, clearClient, labels, keep, title, important)
                     ?: error("Not signed in")
             }
@@ -1159,11 +1192,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> ListProblem.Other.also { _message.value = com.echoledger.mobile.core.Problems.text(e, "The list could not be saved.") }
     }
 
-    /** `POST /api/lists`: the new list, or what was wrong with its name. */
-    suspend fun createList(name: String, color: String?): Result<com.echoledger.mobile.data.ListDto> {
+    /** `POST /api/lists`: the new list (with [icon] since 2.0.0-ce), or what was wrong with its name. */
+    suspend fun createList(name: String, color: String?, icon: String? = null): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
         return withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.createList(name, color) ?: error("Not signed in") }
+            runCatching { graph.api()?.createList(name, color, icon) ?: error("Not signed in") }
         }.onSuccess { made ->
             sameAccount(epoch) { _lists.value = (_lists.value.filterNot { it.key == made.key } + made).sortedBy { it.position } }
         }
@@ -1171,10 +1204,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun problemOf(e: Throwable): ListProblem = listProblem(e)
 
-    /** `PATCH /api/lists/{key}`: a new name or colour; the library follows (every recording's label changed). */
-    suspend fun updateList(key: String, name: String? = null, color: String? = null): Result<com.echoledger.mobile.data.ListDto> {
+    /** `PATCH /api/lists/{key}`: a new name, colour or icon; the library follows (every recording's label changed). */
+    suspend fun updateList(
+        key: String,
+        name: String? = null,
+        color: String? = null,
+        icon: com.echoledger.mobile.data.ListIcon? = null
+    ): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
-        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color) ?: error("Not signed in") } }
+        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color, icon) ?: error("Not signed in") } }
             .onSuccess { changed ->
                 sameAccount(epoch) {
                     _lists.value = _lists.value.map { if (it.key == key) changed else it }
@@ -1189,7 +1227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteList(key: String): Boolean {
         val epoch = graph.accountEpoch.get()
         return withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.deleteList(key) ?: error("Not signed in") }
+            attempt { graph.api()?.deleteList(key) ?: error("Not signed in") }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The list could not be deleted.") }.isSuccess
         }.also { ok ->
             if (ok) {
@@ -1203,12 +1241,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * `POST /api/lists/defaults` (labels_v2): Add suggested labels and Restore default labels; the row as it is now, and
+     * the keys of the defaults added (none when the person had them all).
+     */
+    suspend fun addDefaultLabels(): List<String>? {
+        val epoch = graph.accountEpoch.get()
+        val answer = withContext(Dispatchers.IO) {
+            attempt { graph.api()?.addDefaultLists() ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The default labels could not be added.") }
+                .getOrNull()
+        } ?: return null
+        sameAccount(epoch) { _lists.value = answer.data }
+        return answer.added
+    }
+
+    /**
+     * `POST /api/lists/{key}/restore` (2.0.0-ce): Undo after Delete, within its minute: the list back in its place and its
+     * label on the recordings that lost it.
+     */
+    suspend fun restoreList(key: String): Boolean {
+        val epoch = graph.accountEpoch.get()
+        val ok = withContext(Dispatchers.IO) {
+            attempt { graph.api()?.restoreList(key) ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The label could not be brought back.") }
+                .isSuccess
+        }
+        if (stillAccount(epoch)) {
+            // Its place moved the lists after it: read the row again, and the recordings that got the label back.
+            loadLists()
+            if (ok) refreshQuietly()
+        }
+        return ok
+    }
+
     /** `PUT /api/lists/order`: [key] one place earlier ([delta] −1) or later (+1). */
     suspend fun moveList(key: String, delta: Int): Boolean {
         val keys = com.echoledger.mobile.core.LibraryLists.moved(_lists.value, key, delta) ?: return false
         val epoch = graph.accountEpoch.get()
         val ordered = withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.orderLists(keys) ?: error("Not signed in") }
+            attempt { graph.api()?.orderLists(keys) ?: error("Not signed in") }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The lists could not be moved.") }.getOrNull()
         } ?: return false.also { if (stillAccount(epoch)) loadLists() }
         sameAccount(epoch) { _lists.value = ordered }
@@ -1222,7 +1294,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun label(ids: List<String>, list: com.echoledger.mobile.data.ListDto, add: Boolean): List<String>? {
         if (ids.isEmpty()) return emptyList()
         val ok = withContext(Dispatchers.IO) {
-            runCatching {
+            attempt {
                 graph.api()?.bulk(ids.take(Organise.MAX_BULK), if (add) "label" else "unlabel", null, list.name)
                     ?: error("Not signed in")
             }
@@ -1237,7 +1309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One action for the selected recordings; how many changed, or null (with a message) when it failed. */
     suspend fun bulk(ids: List<String>, action: String, clientId: String? = null, label: String? = null): Int? {
         val changed = withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.bulk(ids.take(Organise.MAX_BULK), action, clientId, label) ?: error("Not signed in") }
+            attempt { graph.api()?.bulk(ids.take(Organise.MAX_BULK), action, clientId, label) ?: error("Not signed in") }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The change could not be saved.") }.getOrNull()
         }
         if (changed != null) {
@@ -1329,7 +1401,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteMany(ids: List<String>): Deleted? {
         val sent = ids.take(Organise.MAX_BULK)
         val changed = withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.bulk(sent, "delete") ?: error("Not signed in") }
+            attempt { graph.api()?.bulk(sent, "delete") ?: error("Not signed in") }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The change could not be saved.") }.getOrNull()
         } ?: return null
         if (changed >= sent.size) {
@@ -1352,7 +1424,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val back = withContext(Dispatchers.IO) {
             val api = graph.api() ?: return@withContext emptyList()
             var failure: Throwable? = null
-            val ok = ids.filter { id -> runCatching { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
+            val ok = ids.filter { id -> attempt { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
             failure?.let { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.") }
             ok
         }
@@ -1371,6 +1443,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             File(dir, name).apply { writeBytes(bytes) }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _message.value = com.echoledger.mobile.core.Problems.text(e, "The export failed.")
             null
         }
@@ -1383,7 +1456,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun createClient(name: String): ClientDto? {
         val epoch = graph.accountEpoch.get()
         val created = withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.createClient(name.trim()) }
+            attempt { graph.api()?.createClient(name.trim()) }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.text(it, "The project could not be created.")
                 }.getOrNull()
@@ -1429,7 +1502,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun setProjectArchived(id: String, archived: Boolean): Boolean {
         val answer = withContext(Dispatchers.IO) {
-            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectArchived(id, archived) }
+            attempt { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectArchived(id, archived) }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.project(
                         it,
@@ -1497,13 +1570,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
-    suspend fun createProject(name: String, parentId: String?): ClientDto? =
-        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId) }?.also { reloadClients() }
+    suspend fun createProject(name: String, parentId: String?, look: com.echoledger.mobile.data.ProjectLookEdit? = null): ClientDto? =
+        workspaceCall("The project could not be created.") { it.createProject(name.trim(), parentId, look) }?.also { reloadClients() }
 
     suspend fun renameProject(id: String, name: String): Boolean = (
         workspaceCall("The project could not be renamed.") {
             it.updateProject(id, name = name.trim())
         } != null
+        ).also { if (it) reloadClients() }
+
+    /** Sets a project's icon, colour and description (2.0.0-cd, flag projects_v2); false when it failed (said). */
+    suspend fun setProjectLook(id: String, edit: com.echoledger.mobile.data.ProjectLookEdit): Boolean = (
+        workspaceCall("The project could not be updated.") { it.setProjectLook(id, edit) } != null
         ).also { if (it) reloadClients() }
 
     /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */
@@ -1512,13 +1590,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Names several of a recording's speakers at once (the computer's Speakers dialog): "" takes a name away; with
+     * [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean): Map<String, String>? =
+        withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.renameSpeakers(sessionId, names, rememberForProject) }.getOrNull()
+        }
+
+    /**
      * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
      * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
      * reason in the message (archived, a viewer's role, a project gone), when it was refused.
      */
     suspend fun pinProject(id: String, pinned: Boolean): Boolean {
         val answer = withContext(Dispatchers.IO) {
-            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).updateProject(id, pinned = pinned) }
+            attempt { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).updateProject(id, pinned = pinned) }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.project(
                         it,
@@ -1554,6 +1641,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun filingRules(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto> =
         workspaceCall("The filing rules could not be loaded.") { it.filingRules(clientId) }.orEmpty()
+
+    /**
+     * The project's filing rules for a recording's Details ("Filed by"), with no message when they can't be read (a
+     * teammate's project, offline): null then, and Details says only that a rule filed it.
+     */
+    suspend fun filingRulesQuietly(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.filingRules(clientId) }.getOrNull() }
 
     suspend fun addFilingRule(clientId: String, kind: String, value: String): com.echoledger.mobile.data.FilingRuleDto? =
         workspaceCall("The rule could not be added.") { it.addFilingRule(clientId, kind, value.trim()) }
@@ -1609,8 +1703,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun requestLinks(): List<com.echoledger.mobile.data.RequestLinkDto>? =
         workspaceCall("The request links could not be loaded.") { it.requestLinks() }
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
+    suspend fun createRequestLink(
+        title: String,
+        clientId: String?,
+        expiresAt: String?,
+        settings: com.echoledger.mobile.data.RequestSettings? = null
+    ): com.echoledger.mobile.data.RequestLinkDto? =
+        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt, settings) }
+
+    suspend fun updateRequestLink(
+        id: String,
+        settings: com.echoledger.mobile.data.RequestSettings
+    ): com.echoledger.mobile.data.RequestLinkDto? = workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
+
+    // ---- Request submissions (2.0.0-cc, flag request_messages) ----
+
+    suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
+        workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
+
+    /** A project's newest submissions, read quietly for its page's Submissions button; null offline or on an error. */
+    suspend fun projectSubmissions(clientId: String): com.echoledger.mobile.data.SubmissionsPage? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.submissions(clientId, null) }.getOrNull()
+    }
+
+    suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be loaded.") { it.submission(id) }
+
+    suspend fun moveSubmission(id: String, clientId: String?, partIds: List<String>? = null): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be moved.") { it.moveSubmission(id, clientId, partIds) }
+
+    suspend fun removeSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be moved to Trash.") { it.removeSubmissionPart(id, part) }
+
+    suspend fun restoreSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be brought back.") { it.restoreSubmissionPart(id, part) }
+
+    suspend fun deleteSubmission(id: String): Boolean =
+        workspaceCall("The submission could not be deleted.") { it.deleteSubmission(id) } != null
+
+    /**
+     * The submission as one ZIP in the cache (the message and the originals), to share: the only file in the private
+     * cache's exports folder, streamed there from the server; null when it failed (said).
+     */
+    suspend fun submissionZip(id: String): File? = workspaceCall("The ZIP could not be made.") { api ->
+        api.submissionZip(id, freshExports())
+    }
+
+    /** The private cache's exports folder, emptied: only the newest file shared from there stays. */
+    private fun freshExports(): File = File(getApplication<Application>().cacheDir, "exports").apply {
+        deleteRecursively()
+        mkdirs()
+    }
 
     suspend fun revokeRequestLink(id: String): Boolean =
         workspaceCall("The request link could not be turned off.") { it.revokeRequestLink(id) } != null
@@ -1666,6 +1809,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             File(dir, name).apply { writeBytes(bytes) }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _message.value = com.echoledger.mobile.core.Problems.text(e, "The meeting pack could not be made.")
             null
         }
@@ -1677,15 +1821,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     // ---- Client workspaces (since 1.4) -----------------------------------------------------------------------------
 
+    /**
+     * [runCatching] for a request a screen waits for. A person who leaves the screen stops it: that is no failure, so the
+     * stop goes on and no message says that something could not be loaded or saved (BW-111).
+     */
+    private suspend inline fun <T> attempt(block: () -> T): Result<T> =
+        runCatching(block).onFailure { currentCoroutineContext().ensureActive() }
+
     /** Runs one workspace request; null (and the server's words as the message) when it failed. */
     private suspend fun <T> workspaceCall(failed: String, block: suspend (com.echoledger.mobile.net.ApiClient) -> T): T? =
         withContext(Dispatchers.IO) {
-            runCatching { block(graph.api() ?: error("Sign in on this phone first.")) }
+            attempt { block(graph.api() ?: error("Sign in on this phone first.")) }
                 // By its code, else the server's words unless they name an engine or an AI vendor (P-001): then [failed].
                 .onFailure { _message.value = workspaceProblem(it, failed) }.getOrNull()
         }
 
+    /** Whether the server has AI set up, as a project's workspace says; null when that could not be read (said nowhere). */
+    suspend fun aiConfigured(clientId: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.workspace(clientId)?.ai?.configured }.getOrNull()
+    }
+
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
+
+    /**
+     * A project's Overview (projects_v2), or null when it cannot be read: the page then shows the newest items and the
+     * Ask box, as while its AI is off, and says nothing (a project sent by a teammate has no Overview: 404).
+     */
+    suspend fun projectOverview(clientId: String): com.echoledger.mobile.data.ProjectOverviewDto? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectOverview(clientId) }.getOrNull()
+    }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
         it.setClientAiNotes(clientId, on)
@@ -1712,7 +1876,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         uris.count { uri ->
             val picked = com.echoledger.mobile.share.FileImport.describe(context, uri)
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@count false
-            runCatching { api.uploadClientFile(clientId, picked.name, ClientFiles.mime(picked.mime, picked.name), bytes) }
+            attempt { api.uploadClientFile(clientId, picked.name, ClientFiles.mime(picked.mime, picked.name), bytes) }
                 .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The files could not be added.") }.isSuccess
         }
     } ?: 0
@@ -1766,10 +1930,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Making or moving a project into an archived one (UX-09, 2.0.0-ai).
         "project_archived" -> com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED
 
-        else -> com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
+        // The server's own words; a connection's or a library's never reach the screen (P-024).
+        else -> if (e is ApiException) {
+            com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
+        } else {
+            com.echoledger.mobile.core.Problems.text(e, failed)
+        }
     }
 
     suspend fun bundle(clientId: String) = workspaceCall("The text could not be made.") { it.bundle(clientId) }
+
+    /** A transcript line's new words; the transcript as it is afterwards (with its learn offers), null when it failed. */
+    suspend fun editLine(transcriptId: String, index: Int, text: String) =
+        workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
+
+    /** "Always write X as Y" for the project; false, the reason in the message, when it was refused. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?): Boolean =
+        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) } != null
+
+    /** A word for the vocabulary, the project's or the account's; false, the reason in the message, when it was refused. */
+    suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
+        workspaceCall("The term could not be added.") { it.addKeyterm(term, clientId) } != null
 
     /** Accepts or dismisses a suggested fix; the transcript as it is afterwards. */
     suspend fun decideSuggestion(transcriptId: String, id: Int, accept: Boolean) =
@@ -2135,7 +2316,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun restore(id: String, quiet: Boolean = false): Boolean {
         val ok = withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.restoreSession(id) ?: error("Not signed in") }
+            attempt { graph.api()?.restoreSession(id) ?: error("Not signed in") }
                 .onSuccess { if (!quiet) _message.value = "Restored" }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.")
@@ -2147,7 +2328,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Erases a binned recording now. */
     suspend fun eraseNow(id: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.eraseFromBin(id) ?: error("Not signed in") }
+        attempt { graph.api()?.eraseFromBin(id) ?: error("Not signed in") }
             .onSuccess {
                 // Gone for good: what the phone kept about its call's pictures (MOM-03) goes too.
                 com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id)
@@ -2190,6 +2371,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             false
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _message.value = "Can't reach the server. Try again."
             false
         }
@@ -2197,7 +2379,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Revokes another paired device; false (with the server's reason) when it was refused. */
     suspend fun revokeDevice(id: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.revokeDevice(id) ?: error("Not signed in") }
+        attempt { graph.api()?.revokeDevice(id) ?: error("Not signed in") }
             .onSuccess { _message.value = "Device revoked" }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The device could not be revoked.") }.isSuccess
     }
@@ -2214,7 +2396,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Deletes [item] on the server and says whether it went (to Trash); a failure says why, as [delete] does. */
     suspend fun deleteAndWait(item: LibraryItem): Boolean =
-        runCatching { withContext(Dispatchers.IO) { graph.api()?.deleteSession(item.id) ?: error("Not signed in") } }
+        attempt { withContext(Dispatchers.IO) { graph.api()?.deleteSession(item.id) ?: error("Not signed in") } }
             .onSuccess { refresh() }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be deleted.") }
             .isSuccess
@@ -2270,7 +2452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [setClassicUi]'s work: true once the server took the choice. */
     suspend fun applyClassicUi(classic: Boolean): Boolean {
-        val answer = withContext(Dispatchers.IO) { runCatching { graph.api()?.setClassicUi(classic) }.getOrNull() }
+        val answer = withContext(Dispatchers.IO) { attempt { graph.api()?.setClassicUi(classic) }.getOrNull() }
         if (answer == null) {
             _message.value = "Can't reach the server. Try again."
             return false
@@ -2725,17 +2907,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Moves on with each request the server answered (asked for, sent, cancelled): see [loadUpgradeRequest]. */
+    private val requestAnswers = java.util.concurrent.atomic.AtomicLong()
+
     private suspend fun storeRequest(request: com.echoledger.mobile.data.UpgradeRequestDto?) {
+        requestAnswers.incrementAndGet()
         graph.settings.update { it.copy(plan = it.plan.copy(upgrade = request)) }
     }
 
-    /** The newest upgrade request in full (Plan & usage and Request status read it when they open). */
+    /**
+     * The newest upgrade request in full (Plan & usage and Request status read it when they open). A read begun before the
+     * person asked, sent a receipt or cancelled can answer after it: it is older, so it changes nothing.
+     */
     suspend fun loadUpgradeRequest(): com.echoledger.mobile.data.UpgradeRequestDto? {
+        val answers = requestAnswers.get()
         val latest = runCatching { withContext(Dispatchers.IO) { graph.api()?.latestUpgradeRequest() } }.getOrElse {
             return graph.settings.current().plan.upgrade
         }
-        storeRequest(latest)
-        return latest
+        graph.settings.update { if (requestAnswers.get() == answers) it.copy(plan = it.plan.copy(upgrade = latest)) else it }
+        return if (requestAnswers.get() == answers) latest else graph.settings.current().plan.upgrade
     }
 
     /**
@@ -2815,6 +3005,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _message.value = "Can't reach the server. Try again."
             null
         } ?: return false
@@ -2824,7 +3015,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun removeTranscriptionKey() {
-        runCatching { withContext(Dispatchers.IO) { graph.api()?.deleteTranscriptionKey() } }.onSuccess {
+        attempt { withContext(Dispatchers.IO) { graph.api()?.deleteTranscriptionKey() } }.onSuccess {
             graph.settings.update { it.copy(plan = it.plan.copy(transcriptionKey = null)) }
             _message.value = "Key removed"
         }.onFailure { _message.value = "Can't reach the server. Try again." }

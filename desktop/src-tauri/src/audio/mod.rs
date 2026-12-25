@@ -10,6 +10,7 @@ pub mod devices;
 pub mod dsp;
 pub mod health;
 pub mod levels;
+pub mod live_feed;
 pub mod mic_only;
 pub mod mock;
 pub mod notes;
@@ -24,10 +25,10 @@ pub mod writer;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -36,6 +37,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::error::{AppError, AppResult};
 use crate::net::models::{MarkerDto, PauseDto};
 use clock::RecordingClock;
+use live_feed::LiveSink;
 use notes::RecordingNotes;
 use platform::{CaptureBackend, Streams};
 use recorder::{Recorder, RecordingOutput};
@@ -83,7 +85,7 @@ pub struct FinishedRecording {
     pub capture_notes: Vec<String>,
 }
 
-type LiveSinks = [Option<UnboundedSender<Vec<u8>>>; 2];
+type LiveSinks = [Option<LiveSink>; 2];
 
 /// What the capture controller shares with its recorder thread.
 #[derive(Clone, Default)]
@@ -131,13 +133,34 @@ pub fn is_pause_marker(chunk: &AudioChunk) -> bool {
     chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX) && chunk.discontinuity
 }
 
+/// How often the caption streams are given their silence while no packet comes from either side.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+
 /// The recorder thread's loop: writes packets until every sender is gone, then finishes the files. At a pause
 /// marker the recorder marks the resume point (no silence for the paused span) and drops whatever arrives before
 /// the next resume; chunks dropped this way are neither written nor sent to the caption sinks.
 pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &RecorderLink) -> Result<RecordingOutput, String> {
     let mut seen_version = u64::MAX;
     let mut paused_epoch: Option<u64> = None;
-    while let Ok(chunk) = rx.recv() {
+    let mut attach_sinks = |recorder: &mut Recorder| {
+        let version = link.live_version.load(Ordering::SeqCst);
+        if version != seen_version {
+            let [mic, system] = link.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            recorder.attach_live(Channel::Mic, mic);
+            recorder.attach_live(Channel::System, system);
+            seen_version = version;
+        }
+    };
+    loop {
+        let chunk = match rx.recv_timeout(LOOK_EVERY) {
+            Ok(chunk) => chunk,
+            Err(RecvTimeoutError::Timeout) => {
+                attach_sinks(&mut recorder);
+                recorder.look();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         if is_pause_marker(&chunk) {
             recorder.mark_resume()?;
             paused_epoch = Some(link.resume_epoch.load(Ordering::SeqCst));
@@ -150,13 +173,7 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             }
             paused_epoch = None;
         }
-        let version = link.live_version.load(Ordering::SeqCst);
-        if version != seen_version {
-            let sinks = link.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            recorder.set_live_sink(Channel::Mic, sinks[0].clone());
-            recorder.set_live_sink(Channel::System, sinks[1].clone());
-            seen_version = version;
-        }
+        attach_sinks(&mut recorder);
         let system = chunk.channel == Channel::System;
         if system {
             link.system_frames.fetch_add(chunk.samples.len() as u64, Ordering::Relaxed);
@@ -493,7 +510,7 @@ impl CaptureController {
     }
 
     /// Routes live PCM (16 kHz s16le mono) of `channel` to a caption stream, or detaches it.
-    pub fn set_live_sink(&self, channel: Channel, sink: Option<UnboundedSender<Vec<u8>>>) {
+    pub fn set_live_sink(&self, channel: Channel, sink: Option<LiveSink>) {
         if let Some(active) = self.lock().as_ref() {
             active.link.live.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
             active.link.live_version.fetch_add(1, Ordering::SeqCst);
@@ -695,6 +712,28 @@ mod no_sound_tests {
         let ticker = &actions[actions.find("take_device_notices(&app);").expect("the ticker")..];
         let ticker = &ticker[..ticker.find("emit_recording_state(&app);").unwrap()];
         assert!(ticker.contains("state.capture.no_sound_for(Instant::now())") && ticker.contains(".set_no_sound(no_sound_line_now);"), "{ticker}");
+    }
+
+    /// The captions' streams are given their time by the loop itself: a side that is quiet can send nothing at all.
+    #[test]
+    fn the_captions_get_their_silence_while_no_packet_comes() {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::create_mono(dir.path(), Channel::System).unwrap();
+        let (tx, rx) = channel::<AudioChunk>();
+        let (to, mut from) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let link = RecorderLink::default();
+        link.live.lock().unwrap()[Channel::System.index()] = Some(to.into());
+        link.live_version.fetch_add(1, Ordering::SeqCst);
+        let thread = std::thread::spawn(move || recorder_loop(recorder, rx, &link));
+        tx.send(AudioChunk { channel: Channel::System, samples: vec![0.5; 160], ts_ns: Some(1), discontinuity: false }).unwrap();
+        let (mut bytes, waited) = (0, Instant::now());
+        while bytes < 320 + 32 * 200 && waited.elapsed() < Duration::from_secs(10) {
+            bytes += from.try_recv().map_or(0, |piece| piece.len());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(bytes >= 320 + 32 * 200, "one packet, then 0.2 s of silence as it passes: {bytes} bytes");
+        drop(tx);
+        thread.join().unwrap().unwrap();
     }
 
     #[test]

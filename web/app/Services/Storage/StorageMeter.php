@@ -29,6 +29,9 @@ final class StorageMeter
 {
     public const PARTS = ['audio', 'screens', 'files', 'trash'];
 
+    /** How often a count starts again when the database asks for it (two that wait for each other). */
+    private const ATTEMPTS = 3;
+
     /** Hooks the events. Called once at boot. */
     public static function listen(): void
     {
@@ -73,6 +76,12 @@ final class StorageMeter
         // Project files, and since 1.9.0-t Get ready's stored originals (prep files and saved CVs; not yet there while
         // older migrations recount).
         $files = (int) DB::table('client_files')->where('user_id', $userId)->sum('size_bytes');
+        // Since 2.0.0-cc: files sent through the person's request links and kept with their submission (not yet filed,
+        // or no project to file them in).
+        if (Schema::hasTable('request_submissions')) {
+            $files += (int) DB::table('request_uploads as u')->join('request_submissions as m', 'm.id', '=', 'u.request_submission_id')
+                ->where('m.user_id', $userId)->whereNotNull('u.path')->sum('u.size_bytes');
+        }
         if (Schema::hasTable('assist_library_files')) {
             $files += (int) DB::table('assist_prep_items')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes')
                 + (int) DB::table('assist_library_files')->where('user_id', $userId)->whereNotNull('path')->sum('size_bytes');
@@ -91,36 +100,69 @@ final class StorageMeter
     /**
      * Counts the person again and keeps the counter; a level that went down is cleared at once (StorageAlerts). Never
      * throws: an upload or a delete must not fail because counting did; the nightly recount catches up.
+     *
+     * Inside a transaction the count waits until that one is saved (the answer is 0 then): what it reads is as old as the
+     * transaction, so the counter would lose what another upload or delete of the person has saved since.
      */
     public function refresh(int $userId): int
     {
-        try {
-            $total = $this->count($userId)['total'];
-            DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
-            app(StorageAlerts::class)->settle($userId);
+        $total = 0;
+        DB::afterCommit(function () use ($userId, &$total): void {
+            try {
+                // One count of a person after the other, each of what is saved by then: an older one never comes last.
+                $total = DB::transaction(function () use ($userId): int {
+                    DB::table('users')->where('id', $userId)->lockForUpdate()->value('id');
+                    $total = $this->count($userId)['total'];
+                    DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
 
-            return $total;
-        } catch (Throwable $e) {
-            report($e);
+                    return $total;
+                }, self::ATTEMPTS);
+                if (app()->bound(StorageBanners::class)) {
+                    app(StorageBanners::class)->forget();
+                }
+                app(StorageAlerts::class)->settle($userId);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
 
-            return 0;
-        }
+        return $total;
     }
 
-    /** A recording's audio or screens changed: its size, then its maker's counter. */
+    /**
+     * Brings the counter up to date now, for a limit checked in the caller's transaction: the person's row stays locked until
+     * that one ends, so two that add files at once are checked one after the other, each with the other's files counted.
+     * The caller has read nothing but locked rows before.
+     */
+    public function settleLocked(int $userId): void
+    {
+        DB::table('users')->where('id', $userId)->lockForUpdate()->value('id');
+        DB::table('users')->where('id', $userId)->update(['used_bytes' => $this->count($userId)['total'], 'storage_counted_at' => now()]);
+    }
+
+    /** A recording's audio or screens changed: its size, then its maker's counter; after the commit, as refresh(). */
     public function touchSession(string $sessionId): void
     {
-        try {
-            $size = (int) DB::table('recordings')->where('capture_session_id', $sessionId)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'))
-                + (int) DB::table('screens')->where('capture_session_id', $sessionId)->sum(DB::raw('COALESCE(stored_bytes, bytes, 0)'));
-            DB::table('capture_sessions')->where('id', $sessionId)->update(['size_bytes' => $size]);
-            $userId = DB::table('capture_sessions')->where('id', $sessionId)->value('user_id');
-            if ($userId !== null) {
-                $this->refresh((int) $userId);
+        DB::afterCommit(function () use ($sessionId): void {
+            try {
+                $userId = DB::transaction(function () use ($sessionId): ?int {
+                    $userId = DB::table('capture_sessions')->where('id', $sessionId)->lockForUpdate()->value('user_id');
+                    if ($userId === null) {
+                        return null;
+                    }
+                    $size = (int) DB::table('recordings')->where('capture_session_id', $sessionId)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'))
+                        + (int) DB::table('screens')->where('capture_session_id', $sessionId)->sum(DB::raw('COALESCE(stored_bytes, bytes, 0)'));
+                    DB::table('capture_sessions')->where('id', $sessionId)->update(['size_bytes' => $size]);
+
+                    return (int) $userId;
+                }, self::ATTEMPTS);
+                if ($userId !== null) {
+                    $this->refresh($userId);
+                }
+            } catch (Throwable $e) {
+                report($e);
             }
-        } catch (Throwable $e) {
-            report($e);
-        }
+        });
     }
 
     /**
@@ -133,8 +175,11 @@ final class StorageMeter
      */
     public function recountAll(bool $log = true): array
     {
-        $this->recarrySharedFiles();
-        $this->handSharedFilesToLive();
+        // Not there yet while the older migration that adds the counters makes the first count.
+        if (Schema::hasColumn('recordings', 'shared_file_of')) {
+            $this->recarrySharedFiles();
+            $this->handSharedFilesToLive();
+        }
         $this->recountSessions();
         $totals = $this->totalsByPerson();
         $people = 0;
@@ -237,6 +282,10 @@ final class StorageMeter
         $add(DB::table('screens as c')->join('capture_sessions as s', 's.id', '=', 'c.capture_session_id')
             ->groupBy('s.user_id')->selectRaw('s.user_id AS user_id, COALESCE(SUM(COALESCE(c.stored_bytes, c.bytes, 0)), 0) AS bytes')->get());
         $add(DB::table('client_files')->groupBy('user_id')->selectRaw('user_id, COALESCE(SUM(size_bytes), 0) AS bytes')->get());
+        if (Schema::hasTable('request_submissions')) {
+            $add(DB::table('request_uploads as u')->join('request_submissions as m', 'm.id', '=', 'u.request_submission_id')->whereNotNull('u.path')
+                ->groupBy('m.user_id')->selectRaw('m.user_id AS user_id, COALESCE(SUM(u.size_bytes), 0) AS bytes')->get());
+        }
 
         return $totals;
     }

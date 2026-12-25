@@ -13,8 +13,8 @@ declare(strict_types=1);
  * "guard" for security (two-step sign-in, sign out everywhere), "buyer" for plans (it ends on Pro), "styler" for
  * appearance and "sweep" for the sweep that opens every page, menu and dialog (both Pro, with the demo library), and
  * "uploader" for upload (Pro, without it) and "librarian" for the Library, which deletes and restores recordings (Pro,
- * with it). So projects and journeys running side by side never change each other's data. The addresses go to
- * tests/e2e/.state/accounts.json.
+ * with it). So projects and journeys running side by side never change each other's data. "ownAdmin" is a super admin that
+ * only the sign-in journey uses, for its wrong authenticator code. The addresses go to tests/e2e/.state/accounts.json.
  */
 
 use App\Models\Plan;
@@ -67,11 +67,15 @@ $projects = $args === [] ? ['local'] : $args;
 DB::statement('PRAGMA journal_mode=WAL');
 
 // The switches as customers have them at launch: the new console, admin and website, and Call Assistant with its card,
-// prep, names and tiers. E2E_SCREEN_HELP=1 adds screen help (off at launch) for the extra pass.
+// prep, names and tiers. E2E_SCREEN_HELP=1 adds screen help (off at launch) for the extra pass; E2E_ROW_MENU=1 adds the
+// Library's row menu (row_menu_v2, off at launch) for its pass of known-bugs.
 $flags = app(InterfaceFlags::class);
 $launch = [...InterfaceFlags::CONSOLE, 'ui_v2.admin', 'ui_v2.website', InterfaceFlags::LIVE_ASSIST, 'ca_card_v2', 'ca_prep_v2', InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS];
 if (getenv('E2E_SCREEN_HELP') === '1') {
     $launch[] = InterfaceFlags::CA_SCREEN_HELP;
+}
+if (getenv('E2E_ROW_MENU') === '1') {
+    $launch[] = InterfaceFlags::ROW_MENU_V2;
 }
 foreach (array_unique($launch) as $flag) {
     $flags->set($flag, true, 0, [], [], 'everyone');
@@ -100,8 +104,8 @@ if (! Hash::check($adminPassword, $owner->password)) {
     $owner->forceFill(['password' => $adminPassword])->save();
 }
 
-/** A customer; with the demo library the seeders (which fill the super admin's) run with the flag moved to them. */
-$customer = function (string $email, string $name, string $plan, string $language, bool $library) use ($password, $plans, $owner): array {
+/** A customer; with the demo library the seeders (which fill the super admin's) run with the flag moved from every admin to them. */
+$customer = function (string $email, string $name, string $plan, string $language, bool $library) use ($password, $plans): array {
     $user = User::query()->firstOrNew(['email' => $email]);
     $user->name = $name;
     if (! $user->exists || ! Hash::check($password, $user->password)) {
@@ -123,14 +127,15 @@ $customer = function (string $email, string $name, string $plan, string $languag
     }
 
     if ($library) {
-        $owner->forceFill(['is_super_admin' => false])->save();
+        $admins = User::query()->where('is_super_admin', true)->get();
+        $admins->each(fn (User $admin): bool => $admin->forceFill(['is_super_admin' => false])->save());
         $user->forceFill(['is_super_admin' => true])->save();
         try {
             app(DemoSeeder::class)->run(app(RecordingIngestor::class));
             app(ConsoleTourSeeder::class)->run();
         } finally {
             $user->forceFill(['is_super_admin' => false])->save();
-            $owner->forceFill(['is_super_admin' => true])->save();
+            $admins->each(fn (User $admin): bool => $admin->forceFill(['is_super_admin' => true])->save());
         }
     }
 
@@ -141,7 +146,7 @@ $names = [
     ['Sara Ahmed', 'Hina Malik', 'Zara Iqbal', 'Omar Sheikh', 'Nadia Qureshi', 'Kamran Butt', 'Imran Shah', 'Tariq Hussain'],
     ['Ali Raza', 'Bilal Khan', 'Usman Tariq', 'Ayesha Noor', 'Sana Mirza', 'Fahad Javed', 'Maryam Aziz', 'Rabia Anwar'],
 ];
-$accounts = ['admin' => ['email' => $owner->email, 'password' => $adminPassword, 'totp' => $adminTotp, 'name' => $owner->name, 'id' => $owner->id], 'projects' => []];
+$accounts = ['admin' => ['email' => $owner->email, 'password' => $adminPassword, 'totp' => $adminTotp, 'name' => $owner->name, 'id' => $owner->id], 'flags' => array_values(array_unique($launch)), 'projects' => []];
 foreach ($projects as $project) {
     $language = str_contains($project, '-ur') ? 'ur' : 'en';
     [$proName, $freeName, $guardName, $buyerName, $stylerName, $sweepName, $uploaderName, $librarianName] = $names[$language === 'ur' ? 1 : 0];
@@ -175,6 +180,20 @@ foreach ($projects as $project) {
         }
         RateLimiter::clear(StorageAddons::requestLimiterKey($id));
     }
+}
+// Five wrong codes in 15 minutes lock an account (SignInGuard), and the sign-in journey types one in every project: each
+// has an admin of its own for it, with a secret of its own.
+foreach ($projects as $project) {
+    $slug = preg_replace('/[^a-z0-9]+/', '.', strtolower($project));
+    $own = $customer("admin.{$slug}@e2e.test", 'Asma Rauf', 'Free', $accounts['projects'][$project]['language'], false);
+    // Base32, as authenticator apps take it: A to Z and 2 to 7.
+    $own['totp'] = strtr(strtoupper(substr(hash('sha256', $own['email']), 0, 32)), '0189', 'GHIJ');
+    $admin = User::query()->findOrFail($own['id']);
+    $admin->forceFill(['is_super_admin' => true])->save();
+    if ($admin->getAppAuthenticationSecret() !== $own['totp']) {
+        $admin->saveAppAuthenticationSecret($own['totp']);
+    }
+    $accounts['projects'][$project]['ownAdmin'] = $own;
 }
 
 @mkdir(dirname(__DIR__).'/.state', 0755, true);

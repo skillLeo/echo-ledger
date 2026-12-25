@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\SecurityHeaders;
+use App\Models\RequestLink;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Stt\Audio\AudioPrep;
+use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -126,6 +128,14 @@ it('reads the message page and the files page in the visitor\'s language, Englis
     app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
     expect(array_slice(servedIn($this, 'ur'), 0, 2))->toBe(['ur', 'rtl'])
         ->and(array_slice(servedIn($this, 'en-GB,en;q=0.9'), 0, 2))->toBe(['en', 'ltr']);
+});
+
+it('writes the message page\'s closing date and its file types as Urdu reads them', function () {
+    servedMessagesOn($this);
+    RequestLink::acrossPeople()->sole()->update(['expires_at' => Carbon::parse('2027-03-05 06:00', 'UTC')]);
+    expect(servedIn($this, 'ur')[3])->toContain('مارچ 2027')->not->toMatch('/\bMar\b/')
+        ->toContain('PDF، ورڈ')->not->toContain('PDF، Word');
+    expect(servedIn($this, 'en')[3])->toContain('5 Mar 2027')->toContain('PDF, Word');
 });
 
 it('says a link is gone in the visitor\'s language', function () {

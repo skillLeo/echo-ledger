@@ -69,6 +69,12 @@ test('Shift-click takes the range; a click adds or takes away only while somethi
     assert.equal(core.clickAction({ button: 0, shiftKey: false, target: page }, row({ checked: 1 })), 'toggle');
     // Nothing selected: a click opens the recording as before.
     assert.equal(core.clickAction({ button: 0, shiftKey: false, target: page }, row()), null);
+    // row_menu_v2 (ROW_MENU.md 5): Cmd/Ctrl-click starts selection mode as Shift does; off, it opens the page as before.
+    assert.equal(core.clickAction({ button: 0, shiftKey: false, metaKey: true, target: page }, row({ rowMenu: true })), 'toggle');
+    assert.equal(core.clickAction({ button: 0, shiftKey: false, ctrlKey: true, target: page }, row({ rowMenu: true })), 'toggle');
+    assert.equal(core.clickAction({ button: 0, shiftKey: false, metaKey: true, target: page }, row()), null);
+    assert.equal(core.clickAction({ button: 1, shiftKey: false, metaKey: true, target: page }, row({ rowMenu: true })), null);
+    assert.equal(core.clickAction({ button: 0, shiftKey: false, metaKey: true, target: page }, row({ rowMenu: true, onControl: true })), null);
     // The row's own buttons and boxes keep their click; so do other buttons and the space outside the list.
     assert.equal(core.clickAction({ button: 0, shiftKey: true, target: page }, row({ onControl: true, checked: 1 })), null);
     assert.equal(core.clickAction({ button: 1, shiftKey: false, target: page }, row({ checked: 1 })), null);

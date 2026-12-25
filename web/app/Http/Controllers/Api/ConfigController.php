@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\DeviceConfigPayload;
+use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectTree;
 use App\Stt\LanguageChoice;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,8 @@ final class ConfigController extends Controller
             'name' => $client->name,
             'color' => $client->color,
             'avatar' => $client->avatar,
+            // Since 2.0.0-cd: its icon, colour token and description, its files and its last activity (`withActivity`).
+            ...ProjectLooks::payload($client),
             'pinned' => (bool) $client->pinned,
             'retention_days' => $client->retention_days,
             // Since 2.0.0-am (STO-A): "Keep this project's recordings forever": retention never moves them.

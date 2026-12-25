@@ -12,7 +12,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StorageSettings;
@@ -540,7 +540,7 @@ trait ManagesAppPages
             return true;
         } catch (ApiError $e) {
             $this->freeUpPreview = null;
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return false;
         }

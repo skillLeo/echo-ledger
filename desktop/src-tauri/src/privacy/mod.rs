@@ -423,6 +423,14 @@ pub fn asked_for(label: &str, main_asked: bool) -> bool {
     main_asked && label == crate::lifecycle::MAIN
 }
 
+/// Whether a window's own screen-share choice ends as the window `gone` closes (pure, CA-A4): with that window, except
+/// the main window's. Recordings' own windows are the main window's kind and follow its choice, so that one ends with
+/// the last of the main window and them; while one of them is `open`, a choice to hide it still holds.
+pub fn own_ends<'a>(which: share::Pinned, gone: &str, open: impl IntoIterator<Item = &'a str>) -> bool {
+    which != share::Pinned::Main
+        || !open.into_iter().any(|label| label != gone && (label == crate::lifecycle::MAIN || crate::recording_window::is_label(label)))
+}
+
 /// The privacy commands that change what is hidden, or hand out a picture of the screen or the log, answer the main
 /// window only: a floating window's page has no business with them.
 pub fn from_main_window(label: &str) -> crate::error::AppResult<()> {
@@ -546,10 +554,14 @@ impl Privacy {
         lock(&self.registry).get(label).copied()
     }
 
+    /// Whether a reason keeps `label`'s kind off the screen now; it only reads (see [`off_now`]).
+    pub fn off_now(&self, label: &str, choice: &Choice) -> bool {
+        self.kind_of(label).is_some_and(|kind| away(kind, &self.reasons(), choice, asked_for(label, self.main_asked())))
+    }
+
     /// See [`keeps_off`]: whether a reason keeps `label`'s kind off the screen now, and if so it is put away.
     pub fn keeps_off(&self, label: &str, choice: &Choice) -> bool {
-        let Some(kind) = self.kind_of(label) else { return false };
-        let off = away(kind, &self.reasons(), choice, asked_for(label, self.main_asked()));
+        let off = self.off_now(label, choice);
         if off {
             lock(&self.put_away).insert(label.to_string());
         }
@@ -1236,8 +1248,11 @@ pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
         if crate::recording_window::is_label(label) {
             lock(&privacy.registry).remove(label);
         }
-        // A window's own screen-share choice ends with it (CA-A4).
-        if let Some(which) = share::Pinned::of_label(label)
+        // A window's own screen-share choice ends with it (CA-A4); the main window's with the last window that follows it.
+        let open = app.webview_windows();
+        let which = share::Pinned::of_label(label).or_else(|| crate::recording_window::is_label(label).then_some(share::Pinned::Main));
+        if let Some(which) = which
+            && own_ends(which, label, open.keys().map(String::as_str))
             && privacy.forget_own(which)
         {
             let _ = app.emit("privacy:changed", ());
@@ -1755,6 +1770,12 @@ pub fn opened_by_person(app: &AppHandle) {
 pub fn may_show_main<R: Runtime>(app: &AppHandle<R>, quiet: bool) -> bool {
     let Some(privacy) = app.try_state::<Privacy>() else { return true };
     privacy.may_show_main(&choice_now(app), quiet)
+}
+
+/// Whether a reason keeps a window off the screen now, without counting it as put away: a window about to be shown on a
+/// person's ask (a recording's own window brought to the front) is asked this on the main thread, as [`reconcile`] is.
+pub fn off_now<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<Privacy>().is_some_and(|privacy| privacy.off_now(label, &choice_now(app)))
 }
 
 /// A floating window that left the screen with nothing in it (a Mac: `overlay::macos::see_through`) has something drawn

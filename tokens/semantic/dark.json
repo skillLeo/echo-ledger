@@ -222,6 +222,34 @@
           "$value": "{color.labelamber.400}"
         }
       },
+      "yellow": {
+        "fill": {
+          "$type": "color",
+          "$value": "{color.labelyellow.950}"
+        },
+        "text": {
+          "$type": "color",
+          "$value": "{color.labelyellow.300}"
+        },
+        "dot": {
+          "$type": "color",
+          "$value": "{color.labelyellow.400}"
+        }
+      },
+      "lime": {
+        "fill": {
+          "$type": "color",
+          "$value": "{color.labellime.950}"
+        },
+        "text": {
+          "$type": "color",
+          "$value": "{color.labellime.300}"
+        },
+        "dot": {
+          "$type": "color",
+          "$value": "{color.labellime.400}"
+        }
+      },
       "green": {
         "fill": {
           "$type": "color",
@@ -250,6 +278,20 @@
           "$value": "{color.labelteal.400}"
         }
       },
+      "cyan": {
+        "fill": {
+          "$type": "color",
+          "$value": "{color.labelcyan.950}"
+        },
+        "text": {
+          "$type": "color",
+          "$value": "{color.labelcyan.300}"
+        },
+        "dot": {
+          "$type": "color",
+          "$value": "{color.labelcyan.400}"
+        }
+      },
       "blue": {
         "fill": {
           "$type": "color",
@@ -262,6 +304,34 @@
         "dot": {
           "$type": "color",
           "$value": "{color.labelblue.400}"
+        }
+      },
+      "indigo": {
+        "fill": {
+          "$type": "color",
+          "$value": "{color.labelindigo.950}"
+        },
+        "text": {
+          "$type": "color",
+          "$value": "{color.labelindigo.300}"
+        },
+        "dot": {
+          "$type": "color",
+          "$value": "{color.labelindigo.400}"
+        }
+      },
+      "purple": {
+        "fill": {
+          "$type": "color",
+          "$value": "{color.labelpurple.950}"
+        },
+        "text": {
+          "$type": "color",
+          "$value": "{color.labelpurple.300}"
+        },
+        "dot": {
+          "$type": "color",
+          "$value": "{color.labelpurple.400}"
         }
       },
       "pink": {

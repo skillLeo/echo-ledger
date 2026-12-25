@@ -4,6 +4,7 @@
             "key": "sample",
             "name": "Sample",
             "color": null,
+            "icon": null,
             "position": 0,
             "count": 1
         },
@@ -11,6 +12,7 @@
             "key": "customers",
             "name": "Customers",
             "color": "#458cde",
+            "icon": "briefcase",
             "position": 1,
             "count": 0
         }

@@ -181,6 +181,8 @@ describe('the word for a folder', function () {
             'resources/views/site/partials/pricing.blade.php' => ['Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.'],
             // The empty Projects page's first point, the apps' Projects page word for word: the client a project is kept for.
             'resources/views/filament/clients/first-project.blade.php' => ["Keep a client's calls, voice notes and files in one place."],
+            // The line under All projects' title (projects_v2), the apps' All projects word for word: the same client.
+            'app/Filament/Resources/Clients/Pages/ListClients.php' => ["Keep each client's calls, voice notes and files in one place."],
         ]);
 
         expect($hits)->toBe([]);

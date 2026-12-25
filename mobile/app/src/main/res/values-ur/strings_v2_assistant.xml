@@ -93,6 +93,7 @@
     <string name="ca_err_voice_too_long">وائس نوٹ زیادہ سے زیادہ %1$s کا ہو سکتا ہے۔</string>
     <string name="ca_err_voice_too_long_plain">یہ وائس نوٹ بہت لمبا ہے۔</string>
     <string name="ca_err_voice_unreadable">یہ وائس نوٹ سنا نہیں جا سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="ca_err_voice_not_set_up">سرور پر وائس نوٹ ابھی سیٹ اپ نہیں ہوئے۔</string>
     <string name="ca_err_budget_minutes">اس مہینے کے منٹ استعمال ہو چکے ہیں۔</string>
     <string name="ca_err_budget_prep">اس مہینے کی تیاری کی حد پوری ہو گئی ہے۔ اگلے مہینے یہ پھر سے شروع ہو گی۔</string>
     <string name="ca_err_prep_busy">ذرا انتظار کریں: آپ کی دوسری تیاری یا فائلیں ابھی پڑھی جا رہی ہیں۔</string>

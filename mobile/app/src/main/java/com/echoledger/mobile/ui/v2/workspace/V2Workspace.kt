@@ -44,7 +44,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.LibraryFilters
+import com.echoledger.mobile.core.LibraryQuery
+import com.echoledger.mobile.core.LibrarySort
 import com.echoledger.mobile.data.CallNotesDto
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.FilingRuleDto
@@ -63,12 +67,14 @@ import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
+import com.echoledger.mobile.ui.v2.components.EchoChip
 import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoErrorState
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
+import com.echoledger.mobile.ui.v2.components.EchoSearchField
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
@@ -79,10 +85,13 @@ import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.RecordingRowMenu
+import com.echoledger.mobile.ui.v2.library.RowMenuAt
 import com.echoledger.mobile.ui.v2.library.ScreenMoment
 import com.echoledger.mobile.ui.v2.library.ScreenPicture
 import com.echoledger.mobile.ui.v2.library.V2ScreenViewer
 import com.echoledger.mobile.ui.v2.library.actionIcon
+import com.echoledger.mobile.ui.v2.library.rememberRowPress
 import com.echoledger.mobile.ui.v2.library.screenLabel
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -153,7 +162,9 @@ fun V2WorkspaceScreen(
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
     modifier: Modifier = Modifier,
     /** Request files into this project (UX-09: a button in its header); none when not given. */
-    onRequest: ((projectId: String) -> Unit)? = null
+    onRequest: ((projectId: String) -> Unit)? = null,
+    /** This project's submissions through request links (flag request_messages): a header button once there is one. */
+    onSubmissions: ((projectId: String) -> Unit)? = null
 ) {
     val live by vm.clients.collectAsState()
     val archivedProjects by vm.archivedClients.collectAsState()
@@ -175,7 +186,9 @@ fun V2WorkspaceScreen(
     var workspace by remember(projectId) { mutableStateOf<WorkspaceDto?>(null) }
     var failed by remember(projectId) { mutableStateOf(false) }
     var reload by remember(projectId) { mutableIntStateOf(0) }
-    LaunchedEffect(projectId, reload) {
+    // Read again to stay live (ProjectLive): the Files tab's files with the workspace, and its screens.
+    var fresh by remember(projectId) { mutableIntStateOf(0) }
+    LaunchedEffect(projectId, reload, fresh) {
         val loaded = vm.workspace(projectId)
         if (loaded != null) workspace = loaded
         failed = loaded == null && workspace == null
@@ -191,10 +204,31 @@ fun V2WorkspaceScreen(
         }
     }
 
+    // Whether anything came through a request link into this project (2.0.0-cc), read quietly as the page opens.
+    val messagesOn = onSubmissions != null && settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true
+    var submissions by remember(projectId) { mutableStateOf<com.echoledger.mobile.data.SubmissionsPage?>(null) }
+    LaunchedEffect(projectId, messagesOn) { submissions = if (messagesOn) vm.projectSubmissions(projectId) else null }
+
     val aiNotesInPlan = settings.plan.aiNotes
-    val tabs = WorkspaceTab.shown(aiNotesInPlan)
-    var tab by rememberSaveable(projectId) { mutableStateOf(WorkspaceTab.Recordings) }
-    val shown = if (tab in tabs) tab else WorkspaceTab.Recordings
+    // The redesigned Projects open a project on its Overview (PROJECTS_REDESIGN 3).
+    val projectsV2 = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.PROJECTS_V2] == true
+    val tabs = WorkspaceTab.shown(aiNotesInPlan, overview = projectsV2)
+    var tab by rememberSaveable(projectId) { mutableStateOf(tabs.first()) }
+    val shown = if (tab in tabs) tab else tabs.first()
+    // The Overview's summary, read as the page opens and again every 5 s while it is being written; the Ask box's question.
+    var overview by remember(projectId) { mutableStateOf<com.echoledger.mobile.data.ProjectOverviewDto?>(null) }
+    var overviewReads by remember(projectId) { mutableIntStateOf(0) }
+    LaunchedEffect(projectId, projectsV2, overviewReads) {
+        if (projectsV2) vm.projectOverview(projectId)?.let { overview = it }
+    }
+    val writing = overview?.summary?.status == "working"
+    LaunchedEffect(writing) {
+        while (writing) {
+            delay(WORKING_POLL_MS)
+            overviewReads++
+        }
+    }
+    var asking by remember(projectId) { mutableStateOf<String?>(null) }
     var nested by rememberSaveable(projectId) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -220,6 +254,32 @@ fun V2WorkspaceScreen(
     // with every folder's below it, archived ones too (2.0.0-ai's nested count).
     val folders = ProjectTree.children(if (archived) archivedProjects else live, projectId)
     val recordings = ProjectTree.recordings(all, library, projectId, nested)
+    // Live like the Recordings tab (ProjectLive): read again when its recordings change (a new one, one moved in or out,
+    // one further along), once a burst settles; on every return to the app; every 10 s while the Files tab is open.
+    val recordingsKey = remember(recordings) { ProjectLive.key(recordings) }
+    var readFor by remember(projectId) { mutableStateOf(recordingsKey) }
+    LaunchedEffect(recordingsKey) {
+        if (recordingsKey == readFor) return@LaunchedEffect
+        delay(ProjectLive.SETTLE_MS)
+        readFor = recordingsKey
+        fresh++
+    }
+    var resumes by remember(projectId) { mutableIntStateOf(0) }
+    var inFront by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(projectId) {
+        resumes++
+        inFront = true
+        onPauseOrDispose { inFront = false }
+    }
+    // The first resume is the page opening, read already.
+    LaunchedEffect(resumes) { if (resumes > 1) fresh++ }
+    val filesOpen = shown == WorkspaceTab.Files
+    LaunchedEffect(filesOpen, inFront) {
+        while (filesOpen && inFront) {
+            delay(ProjectLive.OPEN_POLL_MS)
+            fresh++
+        }
+    }
     // The menu's pickers: never into an archived project (409 project_archived), its own folders kept for the checks.
     val menuProjects = remember(live, archivedProjects, projectId) {
         val mine = ProjectTree.descendants(all, projectId) + projectId
@@ -256,6 +316,20 @@ fun V2WorkspaceScreen(
                             icon = EchoIcons.RequestFiles
                         )
                     }
+                    val got = submissions?.data.orEmpty()
+                    if (onSubmissions != null && got.isNotEmpty()) {
+                        EchoButton(
+                            // Counted while one page holds them all (30); more than that says Submissions.
+                            if (submissions?.nextCursor == null) {
+                                androidx.compose.ui.res.pluralStringResource(R.plurals.v2_req_submissions, got.size, got.size)
+                            } else {
+                                stringResource(R.string.v2_sub_list_title)
+                            },
+                            { onSubmissions(project.id) },
+                            kind = EchoButtonKind.Secondary,
+                            icon = EchoIcons.Inbox
+                        )
+                    }
                     EchoButton(stringResource(R.string.v2_ws_copy_ai), {
                         scope.launch {
                             vm.bundle(projectId)?.let { bundle ->
@@ -278,11 +352,45 @@ fun V2WorkspaceScreen(
                         { nested = it },
                         onOpenProject,
                         onOpenRecording,
-                        canKeep = !settings.plan.viewer
+                        canKeep = !settings.plan.viewer,
+                        rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
+                    )
+
+                    shown == WorkspaceTab.Overview -> OverviewTab(
+                        vm,
+                        project,
+                        overview,
+                        all,
+                        library,
+                        files = overview?.stats?.files ?: w?.files?.size ?: 0,
+                        canAsk = WorkspaceTab.Ask in tabs,
+                        actions = OverviewActions(
+                            onAsk = { question ->
+                                asking = question
+                                tab = WorkspaceTab.Ask
+                            },
+                            onOpenAt = onOpenAt,
+                            onOpenRecording = onOpenRecording,
+                            onViewAll = {
+                                nested = folders.isNotEmpty()
+                                tab = WorkspaceTab.Recordings
+                            },
+                            onRequest = onRequest?.takeIf { !archived }?.let { request -> { request(project.id) } },
+                            onRule = { tab = WorkspaceTab.Recordings }.takeIf { !settings.plan.viewer && !archived }
+                        )
                     )
 
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
-                        V2AskScreen(vm, onOpenAt, fixedProject = project, onOpenFile = { tab = WorkspaceTab.Files })
+                        // The Overview's Ask box: its question, asked at once.
+                        V2AskScreen(
+                            vm,
+                            onOpenAt,
+                            fixedProject = project,
+                            onOpenFile = { tab = WorkspaceTab.Files },
+                            start = asking,
+                            onStarted = { asking = null },
+                            askAtStart = true
+                        )
                     }
 
                     shown == WorkspaceTab.Members -> MembersTab(
@@ -306,7 +414,7 @@ fun V2WorkspaceScreen(
                         FilesTab(vm, project, w, onChanged = { reload++ })
                         // The screens kept in its meetings (once a tab of their own).
                         EchoSectionHeader(stringResource(R.string.v2_ws_tab_screens))
-                        ScreensTab(vm, project, nested) { list, i -> viewing = list to i }
+                        ScreensTab(vm, project, nested, fresh) { list, i -> viewing = list to i }
                     }
 
                     else -> {
@@ -369,6 +477,45 @@ fun V2WorkspaceScreen(
 
 private const val WORKING_POLL_MS = 5_000L
 
+/**
+ * The Overview tab (projects_v2): the server's summary, the Ask box, the five newest recordings (its folders' too, as the
+ * web counts them) and, for a project with nothing in it yet, its first steps: Request files and, while it has no
+ * filing rule, Add a filing rule (the rules are under Recordings on the phone).
+ */
+@Composable
+private fun OverviewTab(
+    vm: MainViewModel,
+    project: ClientDto,
+    overview: com.echoledger.mobile.data.ProjectOverviewDto?,
+    all: List<ClientDto>,
+    library: List<LibraryItem>,
+    files: Int,
+    canAsk: Boolean,
+    actions: OverviewActions
+) {
+    val recordings = remember(all, library, project.id) { ProjectTree.recordings(all, library, project.id, nested = true) }
+    val empty = recordings.isEmpty() && files == 0
+    var hasRule by remember(project.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(project.id, empty) { if (empty && actions.onRule != null) hasRule = vm.filingRules(project.id).isNotEmpty() }
+    ProjectOverviewTab(
+        OverviewState(
+            summary = OverviewModel.summary(overview),
+            recent = recordings.take(OverviewModel.MAX),
+            total = recordings.size,
+            empty = empty,
+            canAsk = canAsk && !empty
+        ),
+        OverviewActions(
+            actions.onAsk,
+            actions.onOpenAt,
+            actions.onOpenRecording,
+            actions.onViewAll,
+            actions.onRequest,
+            actions.onRule?.takeIf { hasRule == false }
+        )
+    )
+}
+
 /** The Ask tab's height inside the page's scroll (Ask has its own scroll): 9 × 64 dp. */
 private const val ASK_UNITS = 9
 
@@ -396,6 +543,7 @@ private fun Crumbs(path: List<ClientDto>, onOpenProject: (String?) -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RecordingsTab(
     vm: MainViewModel,
@@ -407,7 +555,9 @@ private fun RecordingsTab(
     onOpenProject: (String?) -> Unit,
     onOpenRecording: (LibraryItem) -> Unit,
     /** Keep this project's recordings forever can be changed (not by a viewer). */
-    canKeep: Boolean = true
+    canKeep: Boolean = true,
+    /** The row menu (plans/ROW_MENU.md, flag row_menu_v2): a long press on a recording opens the Library's menu for it. */
+    rowMenu: Boolean = false
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -416,7 +566,9 @@ private fun RecordingsTab(
     // Shown at once; the server's answer (or its refusal) settles it.
     var keepForever by remember(project.id, project.keepForever) { mutableStateOf(project.keepForever) }
     val now = remember(recordings) { AppClock.zonedNow() }
-    Column {
+    val press = rememberRowPress()
+    var menuAt by remember { mutableStateOf<RowMenuAt?>(null) }
+    Column(if (rowMenu) press.modifier else Modifier) {
         if (folders.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ws_folders))
             folders.forEach { folder ->
@@ -436,7 +588,38 @@ private fun RecordingsTab(
                 icon = EchoIcons.Library
             )
         }
-        recordings.forEach { item ->
+        // Search and sort inside the project (as the desktop's): the Library's own search (titles, previews, apps, tags)
+        // and orders, pinned recordings first.
+        var query by rememberSaveable(project.id) { mutableStateOf("") }
+        var sort by rememberSaveable(project.id) { mutableStateOf(LibrarySort.NEWEST) }
+        val shown = remember(recordings, query, sort) {
+            LibraryQuery.apply(recordings, LibraryFilters(), query, sort)
+        }
+        if (recordings.isNotEmpty()) {
+            EchoSearchField(
+                query,
+                { query = it },
+                stringResource(R.string.v2_ws_search, project.name),
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+            )
+            // Wrapping, so every order stays on the screen at large text (never one scrolled out of reach).
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            ) {
+                PROJECT_SORTS.forEach { (order, words) ->
+                    EchoChip(stringResource(words), selected = sort == order, onClick = { sort = order })
+                }
+            }
+            if (shown.isEmpty()) {
+                EchoEmptyState(
+                    stringResource(R.string.v2_ws_search_none),
+                    stringResource(R.string.v2_ws_search_none_body),
+                    icon = EchoIcons.Search
+                )
+            }
+        }
+        shown.forEach { item ->
             val row = remember(item, text, locale) { LibraryModel.row(item, now, text, locale) }
             EchoListRow(
                 title = row.title,
@@ -445,6 +628,8 @@ private fun RecordingsTab(
                 metaEnd = { Text(row.duration, style = EchoV2.type.mono, color = c.textSecondary) },
                 leading = { com.echoledger.mobile.ui.v2.library.RowSourceLogo(row) },
                 tall = true,
+                onLongClickLabel = if (rowMenu) stringResource(R.string.v2_row_menu, row.title) else null,
+                onLongClick = if (rowMenu) ({ menuAt = RowMenuAt(item, row.title, press.at()) }) else null,
                 onClick = { onOpenRecording(item) }
             )
         }
@@ -461,7 +646,16 @@ private fun RecordingsTab(
         }
         Rules(vm, project)
     }
+    RecordingRowMenu(vm, menuAt, onClose = { menuAt = null }, onOpen = onOpenRecording)
 }
+
+/** The project's orders, the desktop's four, in the Library's words. */
+private val PROJECT_SORTS = listOf(
+    LibrarySort.NEWEST to R.string.v2_lib_s_newest,
+    LibrarySort.OLDEST to R.string.v2_lib_s_oldest,
+    LibrarySort.TITLE to R.string.v2_lib_s_name,
+    LibrarySort.LONGEST to R.string.v2_lib_s_longest
+)
 
 /** The filing rules, ready to add to: each with Remove, then the kind, the value and Add rule. */
 @Composable
@@ -1036,17 +1230,34 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
 }
 
 @Composable
-private fun ScreensTab(vm: MainViewModel, project: ClientDto, nested: Boolean, onOpen: (List<ProjectScreenDto>, Int) -> Unit) {
+private fun ScreensTab(
+    vm: MainViewModel,
+    project: ClientDto,
+    nested: Boolean,
+    /** Changes when the page reads its files again (ProjectLive): the first page is read again too, quietly. */
+    fresh: Int,
+    onOpen: (List<ProjectScreenDto>, Int) -> Unit
+) {
     val scope = rememberCoroutineScope()
     var list by remember(project.id, nested) { mutableStateOf<List<ProjectScreenDto>?>(null) }
     var cursor by remember(project.id, nested) { mutableStateOf<String?>(null) }
     var failed by remember(project.id, nested) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(project.id, nested, attempt) {
+    // How many screens the last first page had: what "Show more" added after them stays through a new read.
+    var firstPage by remember(project.id, nested) { mutableIntStateOf(0) }
+    LaunchedEffect(project.id, nested, attempt, fresh) {
         val page = vm.projectScreens(project.id, nested, null)
-        failed = page == null
-        list = page?.data.orEmpty()
-        cursor = page?.nextCursor
+        // A new read that fails keeps what is shown; the error is for a list that never came.
+        if (page == null) {
+            failed = list == null
+            return@LaunchedEffect
+        }
+        val before = list
+        val more = before != null && before.size > firstPage
+        list = ProjectLive.screens(before, firstPage, page.data)
+        if (!more) cursor = page.nextCursor
+        firstPage = page.data.size
+        failed = false
     }
     val shown = list
     when {

@@ -2,13 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\SessionStatus;
+use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Support\SettingsContext;
+use App\Models\CallNote;
 use App\Models\CaptureSession;
+use App\Models\Transcript;
+use App\Services\Accounts\EmailPreferences;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\InterfaceFlags;
 use Filament\Actions\Action;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Js;
 use Livewire\Livewire;
 
@@ -194,4 +201,62 @@ it('reads "With" in the details as the person the call was with, from lang/*/rec
         ->and(__('recording_context.with_person'))->toBe('With');
     recordingUrduAs($this, 'en', library: false);
     expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))->toMatch('~>\s*With\s*</~');
+});
+
+it('names the title\'s Rename button in Urdu, for screen readers and on hover (BW-84)', function () {
+    foreach ([true, false] as $library) {
+        recordingUrduAs($this, 'ur', library: $library);
+        expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))
+            ->toContain('class="el-title-edit" wire:click="mountAction(\'rename\')" title="نام بدلیں" aria-label="اس ریکارڈنگ کا نام بدلیں"')
+            ->not->toContain('Rename this recording')->not->toContain('title="Rename"');
+    }
+
+    recordingUrduAs($this, 'en');
+    expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))->toContain('title="Rename" aria-label="Rename this recording"');
+});
+
+it('offers Notify me when ready in Urdu while a recording is on its way, and says in Urdu that it was asked (BW-84)', function () {
+    Mail::fake();
+    EmailPreferences::set($this->owner, EmailPreferences::TRANSCRIPTION, false);
+    recordingUrduAs($this, 'ur');
+    $session = CaptureSession::factory()->create(['user_id' => $this->owner->id, 'status' => SessionStatus::Processing, 'title' => 'Laptop call']);
+    Transcript::query()->create(['capture_session_id' => $session->id, 'kind' => TranscriptKind::Final, 'provider' => 'groq', 'language' => 'ur',
+        'status' => TranscriptStatus::Processing, 'submitted_at' => now()]);
+
+    $page = Livewire::test(ViewCaptureSession::class, ['record' => $session->id]);
+    expect(recordingUrduBare($page->html()))->toContain('تیار ہونے پر مجھے بتائیں')->toContain('data-notify-ready')->not->toContain('Notify me when ready');
+
+    $page->call('notifyWhenReady')->assertNotified('تیار ہونے پر آپ کو ای میل ملے گی');
+    expect(recordingUrduBare($page->html()))->toContain('data-notify-asked')->toContain('تیار ہونے پر آپ کو ای میل ملے گی۔')
+        ->not->toContain('You will get an email when it is ready');
+});
+
+it('words the History window in Urdu: an unedited transcript, then each change with its day and who made it (BW-84)', function () {
+    recordingUrduAs($this, 'ur');
+    $history = fn (): string => recordingUrduBare(implode('', array_map('strval',
+        (array) (Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])->mountAction('history')->effects['partials'] ?? []))));
+
+    expect($history())->toContain('اس ٹرانسکرپٹ میں کوئی ترمیم نہیں کی گئی۔')->not->toContain('This transcript has not been edited');
+
+    Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma']);
+    expect($history())->toContain('انجن کا اصل متن')->toContain('ڈھونڈیں اور بدلیں یا الفاظ کی فہرست')->toContain($this->owner->name.' کی طرف سے')
+        // The day as the console writes dates in Urdu ("25 دسمبر 2026 · صبح 9:05"), never "Dec 25, 2026 · 9:05 AM".
+        ->toMatch('/\d{1,2} \p{Arabic}+ \d{4} · /u')->not->toMatch('/[A-Z][a-z]{2} \d{1,2}, \d{4}/')
+        ->not->toContain('Original from the engine')->not->toContain('Find and replace or vocabulary')->not->toContain('>by ');
+});
+
+it('names the call notes\' language switch and each note\'s Play link in Urdu (BW-84)', function () {
+    CallNote::query()->create(['workspace_id' => $this->call->workspace_id, 'client_id' => $this->call->client_id, 'capture_session_id' => $this->call->id,
+        'status' => 'ready', 'language' => 'en', 'sections' => ['asked_for' => [['text' => 'The proforma by Friday', 'at_ms' => 754_000]]]]);
+    $clock = ClientWorkspace::clock(754_000);
+
+    foreach ([true, false] as $library) {
+        recordingUrduAs($this, 'ur', library: $library);
+        expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))
+            ->toContain('aria-label="نوٹس کی زبان"')->toContain('aria-label="'.$clock.' سے چلائیں"')
+            ->not->toContain('Language of the notes')->not->toContain('aria-label="Play from');
+    }
+
+    recordingUrduAs($this, 'en');
+    expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))->toContain('aria-label="Language of the notes"')->toContain('aria-label="Play from '.$clock.'"');
 });

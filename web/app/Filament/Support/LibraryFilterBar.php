@@ -7,7 +7,9 @@ namespace App\Filament\Support;
 use App\Enums\SourceApp;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\SharedWithMe;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Livewire\Submissions;
 use App\Models\User;
 use App\Services\Library\LibraryFacets;
 use App\Services\Library\LibraryFilters;
@@ -258,9 +260,14 @@ final class LibraryFilterBar
         $sharedTabs = SharedTabs::tabs(null);
         if ($sharedTabs !== []) {
             $here = rtrim($path, '/');
-            $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'url' => $sharedTabs[0]['url'],
+            $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'icon' => 'users', 'url' => $sharedTabs[0]['url'],
                 'count' => SharedWithMe::canAccess() ? app(Teammates::class)->sharedCount($user) : 0,
                 'active' => collect(SharedTabs::pages())->contains(fn (string $page): bool => $page::canAccess() && $here === rtrim((string) parse_url($page::getUrl(), PHP_URL_PATH), '/'))];
+        }
+        // Since 2.0.0-cc, after Shared as on the desktop: what came through request links with no project.
+        if (SubmissionsPage::canAccess()) {
+            $shared[] = ['key' => 'submissions', 'label' => __('Submissions'), 'icon' => 'request-files', 'url' => SubmissionsPage::getUrl(), 'count' => Submissions::query(null)->count(),
+                'active' => rtrim($path, '/') === rtrim((string) parse_url(SubmissionsPage::getUrl(), PHP_URL_PATH), '/')];
         }
 
         $views = [];
@@ -282,7 +289,9 @@ final class LibraryFilterBar
                 'url' => $library.'?'.http_build_query(['f' => ['labels' => ['op' => 'is', 'values' => [$option['value']]]]]),
                 'active' => is_array($onlyLabel) && $onlyLabel === [$option['value']], ...self::dot($option['color'] ?? null),
                 // The colour's name when it is one of the eight (Colour › in the label's menu ticks it), else null.
-                'colour' => V2RecordingRow::colourName($option['color'] ?? null)];
+                'colour' => V2RecordingRow::colourName($option['color'] ?? null),
+                // labels_v2: the colour as stored (#rrggbb), drawn with App\Support\Labels\DataColours.
+                'hex' => is_string($option['color'] ?? null) ? $option['color'] : null];
         }
 
         $trash = RecentlyDeleted::canAccess() ? ['label' => __('Trash'), 'url' => RecentlyDeleted::getUrl(),

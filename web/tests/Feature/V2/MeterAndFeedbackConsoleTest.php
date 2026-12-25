@@ -117,6 +117,14 @@ it('sends feedback from the console as the signed-in person, from the web', func
         ->toBe([$this->owner->id, 'web', 'problem', 'Uploads stop at 99%.', null]);
 });
 
+it('ties Send to the feedback form, so a click sends: the footer is outside the form', function () {
+    meterConsole();
+
+    // Filament 4 writes the HTML form link from form-id; its form prop only names what shows the spinner.
+    Livewire::test(SendFeedback::class)->assertSeeHtml('<form wire:submit="send" class="el-feedback-form" id="el-send-feedback-form"')
+        ->assertSeeHtml('form="el-send-feedback-form"');
+});
+
 it('asks for the words, and only a known kind', function () {
     meterConsole();
 

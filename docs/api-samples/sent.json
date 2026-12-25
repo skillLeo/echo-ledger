@@ -1,10 +1,10 @@
 {
     "data": [
         {
-            "id": "01m86v5p92f7me69t3bj2exw6x",
+            "id": "01mamvsr6kk52ydtsv7t256rbw",
             "kind": "session",
             "to": {
-                "name": "Juana Predovic",
+                "name": "Mr. Immanuel Feest",
                 "email": "teammate@example.test",
                 "avatar_url": null,
                 "avatar_version": null,
@@ -12,9 +12,9 @@
             },
             "title": "Retainer check-in, renamed",
             "note": "Please look.",
-            "sent_at": "2026-11-24T13:15:54+00:00",
+            "sent_at": "2026-12-24T20:27:37+00:00",
             "saved_at": null,
-            "session_id": "01m86v5p0qfzx3c4m2k8d9r7tw",
+            "session_id": "01mamvsdp0g5hnzbska0taqtzm",
             "client_id": null
         }
     ]

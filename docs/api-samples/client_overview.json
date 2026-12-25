@@ -1,0 +1,50 @@
+{
+    "data": {
+        "summary": {
+            "status": "ready",
+            "what_it_is": "A short brief.",
+            "open_items": [],
+            "decisions": [
+                {
+                    "id": "01mamvsqp60wm9y8b170xan1va",
+                    "text": "They chose the second plan.",
+                    "happened_on": "2026-12-24",
+                    "source": {
+                        "type": "user",
+                        "id": null,
+                        "at_ms": null
+                    }
+                }
+            ],
+            "updated_at": "2026-12-24T20:27:37+00:00"
+        },
+        "recent": [
+            {
+                "type": "file",
+                "id": "01mamvsqtw6nh5zjz4rm6aw1dp",
+                "title": "notes.txt",
+                "at": "2026-12-24T20:27:37+00:00"
+            },
+            {
+                "type": "file",
+                "id": "01mamvsqp99fh3c9eenma2r0qm",
+                "title": "Notes",
+                "at": "2026-12-24T20:27:37+00:00"
+            },
+            {
+                "type": "recording",
+                "id": "01mamvsdp0g5hnzbska0taqtzm",
+                "title": "Retainer check-in, renamed",
+                "source_app": "whatsapp",
+                "at": "2026-12-23T10:15:00+00:00"
+            }
+        ],
+        "stats": {
+            "recordings": 1,
+            "files": 2,
+            "submissions": 0,
+            "last_activity_at": "2026-12-24T20:27:37+00:00"
+        },
+        "ai": "on"
+    }
+}

@@ -52,7 +52,7 @@ import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
 import { QueueV2, queueNeedsCount, queueNotice } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
-import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
+import { addToListMenu, listKey, NewLabelFor, rowLabels, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
 import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem, type MenuSearch } from "../components/Menu";
 import type { RowMenuFrom } from "../components/rowMenuPlace";
@@ -1882,8 +1882,17 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       const id = c.targets?.length === 1 ? c.targets[0] : null;
       if (!id) return;
       void api.openRecordingWindow(id).catch((e: unknown) => {
-        const full = (e as { code?: string; max?: number } | null)?.code === "recording_windows_full";
-        sayProblem(say, full ? t("At most :count recordings open in windows of their own. Close one first.", { count: (e as { max?: number }).max ?? 8 }) : errorMessage(e));
+        const err = e as { code?: string; max?: number; why?: string } | null;
+        // Kept off the screen (EchoLedger's windows hidden, or a whole-screen share): it comes back with them. Kept on screen
+        // as a problem is, so the person sees why no window came up.
+        if (err?.code === "recording_window_away") {
+          sayProblem(say, err.why === "hidden"
+            ? t("EchoLedger's windows are hidden. This recording's window comes back when you show them.")
+            : t("This recording's window stays off the screen while you share your whole screen. It comes back when the share ends."));
+          return;
+        }
+        const full = err?.code === "recording_windows_full";
+        sayProblem(say, full ? t("At most :count recordings open in windows of their own. Close one first.", { count: err?.max ?? 8 }) : errorMessage(e));
       });
     },
     "recording.transcribe": (c) => setOrganise({ kind: "transcribe", ids: [...(c.targets ?? [])] }),
@@ -1996,7 +2005,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         <ShareDialog target={{ kind: "session", id: sharing.item.id, title: sharing.item.title ?? null, hasAudio: !sharing.item.audio_deleted_at }}
           start={sharing.start} view={shownExportView([sharing.item])} onClose={() => setSharing(null)} notify={(text, error) => say(text, undefined, error)} />
       )}
-      {newLabel && <NewLabelFor ids={newLabel.ids} name={newLabel.name} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
+      {newLabel && <NewLabelFor ids={newLabel.ids} name={newLabel.name} labelsV2={labelsV2} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
       {savingView && (
         <ViewNameDialog title={t("Save as view")} save={t("Save view")} onClose={() => setSavingView(false)}
           note={unsaved ? t("Saves these filters, the search and the sort as a view in the sidebar, on every device. :place itself stays in the sidebar.", { place: scopeName(scope) })
@@ -2027,6 +2036,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
 
   const labelName = (key: string) => lists?.find((l) => l.key === key)?.name ?? prepared.names.labels.get(key) ?? key;
   const labelColour = (item: LibraryItem, label: string) => lists?.find((l) => l.key === listKey(label))?.color ?? item.label_colors?.[label] ?? null;
+  // labels_v2: a recording page's chips look as its row's do, the label's own colour and its icon (without the flag
+  // they keep the colours the recording carries, as before).
+  const labelLookOf = (item: LibraryItem) => (labelsV2 ? (label: string) => ({ colour: labelColour(item, label), icon: listByKey.get(listKey(label))?.icon ?? null }) : undefined);
   const title = scopeName(scope, { saved: (id) => myViews.find((v) => isView(v, id))?.name, label: labelName });
   // Needs you lists the calls waiting and the uploads that failed here too (the queue above the recordings).
   const needsHere = baseView === "needs" && !filtersOn && !query.trim() && queue.loaded
@@ -2070,7 +2082,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const fullPage = !!open && (layout !== "table" || trash);
   const recordingPage = open && (
     <RecordingPage key={open.id} item={open} startAt={openAt?.id === open.id ? openAt : null} onBack={closeOpen} onMessage={say} onOpenProject={onOpenProject}
-      takeFocus={fullPage && madeOpen.current === open.id}
+      takeFocus={fullPage && madeOpen.current === open.id} labelLook={labelLookOf(open)}
       onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
       menu={(own) => menuFor([open.id], new Set(["open", "select", "read", "unread"]), own)} onViews={(v) => rowViews.note(open, v)} />
   );
@@ -2329,7 +2341,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                   const r = rowModel(item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key));
                   return (
                     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
-                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l), icon: labelsV2 ? listByKey.get(listKey(l))?.icon ?? null : undefined }))}
+                      labels={rowLabels(item, listByKey, labelsV2)}
                       labelChips={labelsV2}
                       onLabel={(key) => quick("labels", key)}
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
@@ -2357,7 +2369,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
             onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) paneHadFocus.current = false; }}
             onPointerDown={() => paneUsed(paneIdRef.current)} onKeyDown={(e) => { if (usesPane(e)) paneUsed(paneIdRef.current); }}>
             {paneItem ? (
-              <RecordingPage key={paneItem.id} item={paneItem} onBack={() => showInPane(null)} onMessage={say} onOpenProject={onOpenProject}
+              <RecordingPage key={paneItem.id} item={paneItem} onBack={() => showInPane(null)} onMessage={say} onOpenProject={onOpenProject} labelLook={labelLookOf(paneItem)}
                 onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
                 menu={(own) => menuFor([paneItem.id], new Set(["select", "read", "unread"]), own)} onViews={(v) => rowViews.note(paneItem, v)}
                 inPane={{ onOpenFull: (at) => openFull(paneItem.id, at), handle: paneHandle, onUse: () => paneUsed(paneItem.id) }} />

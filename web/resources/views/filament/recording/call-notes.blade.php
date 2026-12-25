@@ -27,7 +27,7 @@
         </div>
         <p class="el-sr" role="status">{{ __('Writing the notes. This updates by itself.') }}</p>
     @elseif (in_array($note->status, ['failed', 'skipped'], true))
-        <p class="el-muted" style="font-size: 14px">{{ $note->errorForPeople() ?? __('The notes could not be written.') }}</p>
+        <p class="el-muted" style="font-size: 14px">{{ \App\Support\ProviderText::said($note->error) ?? __('The notes could not be written.') }}</p>
     @elseif ($sections === [])
         <p class="el-muted" style="font-size: 14px">{{ __('Nothing to note in this call.') }}</p>
     @else
@@ -43,7 +43,7 @@
                                     @if ($item['verify'] ?? false) <span class="el-verify" title="{{ __('Check this against the recording') }}">{{ __('verify') }}</span>@endif
                                     <a class="el-note-at" href="?t={{ (int) ($item['at_ms'] ?? 0) }}"
                                         x-on:click.prevent="$dispatch('el-seek', { ms: {{ (int) ($item['at_ms'] ?? 0) }} })"
-                                        aria-label="Play from {{ \App\Services\ClientAi\ClientWorkspace::clock((int) ($item['at_ms'] ?? 0)) }}">{{ \App\Services\ClientAi\ClientWorkspace::clock((int) ($item['at_ms'] ?? 0)) }}</a>
+                                        aria-label="{{ __('Play from :clock', ['clock' => \App\Services\ClientAi\ClientWorkspace::clock((int) ($item['at_ms'] ?? 0))]) }}">{{ \App\Services\ClientAi\ClientWorkspace::clock((int) ($item['at_ms'] ?? 0)) }}</a>
                                 </span>
                             </li>
                         @endforeach
@@ -55,7 +55,7 @@
 
     @if ($note?->status !== 'pending')
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4)">
-            <span class="el-seg" role="group" aria-label="Language of the notes">
+            <span class="el-seg" role="group" aria-label="{{ __('Language of the notes') }}">
                 <button type="button" x-on:click="lang = 'en'" :aria-pressed="lang === 'en'">{{ __('English') }}</button>
                 <button type="button" x-on:click="lang = 'roman_urdu'" :aria-pressed="lang === 'roman_urdu'">{{ __('Roman Urdu') }}</button>
             </span>

@@ -113,6 +113,8 @@ export type NavShellProps = {
   /** Coach is in the rail (Live Assist is on for this person). */
   coach?: boolean;
   feet?: Partial<Record<Place, ReactNode>>;
+  /** Each place's own buttons in its panel's head (the redesigned Projects' search and New project). */
+  panelActions?: Partial<Record<Place, ReactNode>>;
   /** The Library's Needs you: no longer a badge in the rail (DES-01: only Activity has a number), kept for the callers. */
   libraryCount?: number;
   activityCount?: number;
@@ -171,7 +173,7 @@ export type NavShellProps = {
   children: ReactNode;
 };
 
-export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
+export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, panelActions, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
   onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, sidebarCustom = false, titleEnd, titleStart, children }: NavShellProps) {
   // Coach reached any way (its rail item, the Live page's card, Record's Start with Live Assist): its tip is used (PR-H01).
   useEffect(() => {
@@ -725,7 +727,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
           rail so its × is the next Tab stop; none while recording, Record's not for someone who can't record. */}
       <FirstRunTips recording={!!recording} canRecord={!!onRecord} coach={coach} avatar={!!(me && account)} covered={narrow && flyout} />
       {shown && (
-        <PlacePanel place={place!} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
+        <PlacePanel place={place!} actions={panelActions?.[place!]} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
           resize={{
             width: widths[place!] ?? panelDefault(panelFlyout),
             onWidth: (w) => setPanelWidth(place!, w),

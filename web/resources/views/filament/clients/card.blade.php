@@ -25,7 +25,7 @@
 <div class="v2-project-card" data-project-card="{{ $client->id }}">
     <span class="el-avatar" style="--tile: {{ $color }}" aria-hidden="true">{{ $initials }}</span>
     <span class="v2-project-card-main">
-        <span class="v2-project-card-name" dir="auto"><bdi>{{ $client->name }}</bdi></span>
+        <span class="v2-project-card-name" dir="auto">{{ $client->name }}</span>
         @if ($client->archived_at !== null)
             <span class="v2-project-card-meta" data-project-archived>{{ __('Archived') }}</span>
         @endif

@@ -90,8 +90,13 @@ object PrivateCalls {
 
 /** The account's switch kept in step with the server: read with each config, sent as the person turns it. */
 object PrivateCallsSync {
-    /** After `GET /api/config`: the merge rule ([PrivateCalls.merge]) under `ca_privacy_v2`; the flag off forgets it. */
-    suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig) {
+    /**
+     * After `GET /api/config`: the merge rule ([PrivateCalls.merge]) under `ca_privacy_v2`; the flag off forgets it.
+     * [readFor] is the sign-in the config was read for ([AppSettings.signIns]): a config that lands after another sign-in
+     * is the last account's, and is left alone.
+     */
+    suspend fun follow(store: SettingsStore, api: ApiClient, config: ServerConfig, readFor: Long? = null) {
+        if (readFor != null && store.current().signIns != readFor) return
         val account = PrivateCalls.read(config.callRules?.preferences)
         if (config.uiFlags[PrivateCalls.FLAG] != true || account == null) {
             if (store.current().accountPrivateCalls != null) {
@@ -100,29 +105,37 @@ object PrivateCallsSync {
             return
         }
         var send = emptyList<Pair<String, Boolean>>()
+        var signIn = 0L
         store.update { local ->
+            signIn = local.signIns
+            if (readFor != null && local.signIns != readFor) return@update local
             val merged = PrivateCalls.merge(local, account)
             send = merged.send
             merged.settings
         }
-        send(store, api, send)
+        send(store, api, send, signIn)
     }
 
     /** The person turned "During calls, keep EchoLedger windows private": kept at once, then sent. */
     suspend fun turn(store: SettingsStore, api: ApiClient?, on: Boolean) {
-        store.update { PrivateCalls.chosen(it, on) }
-        if (api != null) send(store, api, listOf(PrivateCalls.KEY to on))
+        var signIn = 0L
+        store.update {
+            signIn = it.signIns
+            PrivateCalls.chosen(it, on)
+        }
+        if (api != null) send(store, api, listOf(PrivateCalls.KEY to on), signIn)
     }
 
     /**
      * Each key on its own. A switch the server has is no longer waiting; one that failed waits for the next config.
      * The account-wide marker is best effort: a server that doesn't keep it refuses it, and it is not asked again here.
+     * Only for the sign-in they were sent for ([signIn]): an answer that lands after another sign-in changes nothing.
      */
-    private suspend fun send(store: SettingsStore, api: ApiClient, keys: List<Pair<String, Boolean>>) {
+    private suspend fun send(store: SettingsStore, api: ApiClient, keys: List<Pair<String, Boolean>>, signIn: Long) {
         for ((key, value) in keys) {
             val sent = runCatching { api.setCallPreference(key, value) }.isSuccess
             if (sent && key == PrivateCalls.KEY) {
-                store.update { if (it.privateCallsPending == value) it.copy(privateCallsPending = null) else it }
+                store.update { if (it.signIns == signIn && it.privateCallsPending == value) it.copy(privateCallsPending = null) else it }
             }
         }
     }

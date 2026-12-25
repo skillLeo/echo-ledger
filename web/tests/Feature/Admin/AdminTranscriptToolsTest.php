@@ -16,6 +16,7 @@ use App\Models\Client;
 use App\Models\ShareLink;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -67,6 +68,14 @@ describe('editing', function () {
 
         expect($this->session->fresh()->speaker_names)->toBe(['Me' => 'Sam', 'Client' => 'Jane'])
             ->and($this->client->fresh()->speaker_names)->toBe(['Me' => 'Sam', 'Client' => 'Jane']);
+    });
+
+    it('takes a name away when its field is cleared, here and in the project (BW-123 is about the apps only)', function () {
+        $this->session->update(['speaker_names' => ['Me' => 'Sam', 'Client' => 'Jane']]);
+        $this->client->update(['speaker_names' => ['Me' => 'Sam', 'Client' => 'Jane']]);
+        toolsPage($this)->callAction('speakers', data: ['names' => [0 => '', 1 => 'Jane'], 'remember' => true])->assertHasNoActionErrors();
+
+        expect($this->session->fresh()->speaker_names)->toBe(['Client' => 'Jane'])->and($this->client->fresh()->speaker_names)->toBe(['Client' => 'Jane']);
     });
 
     it('finds and replaces, then restores the original from the history', function () {
@@ -247,6 +256,7 @@ describe('search and the command palette', function () {
 
 describe('vocabulary and languages', function () {
     it('saves the global keyterms and corrections from Settings', function () {
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
         $this->panelComponent(Settings::class)
             ->fillForm([
                 'vocabulary_keyterms' => ['EchoLedger', 'echoledger', 'Farah Khan'],

@@ -7,12 +7,12 @@
 // so they read the right way round in Urdu. Built from v2 parts only. Its words are in the account's language (useT).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder, type LibraryItem, type RequestLink, type ShareLink, type SharedItem } from "../../lib/ipc";
-import { audienceText, limitsText, linkStatus, receivedText, requestStatus, revokeLinkQuestion, revokeRequestQuestion, statusText, viewsText, type LinkStatus } from "../../lib/sharing";
+import { audienceText, limitsText, linkStatus, messageRulesText, receivedText, requestStatus, revokeLinkQuestion, revokeRequestQuestion, statusText, submissionsText, viewsText, type LinkStatus } from "../../lib/sharing";
 import { confirmAction } from "../../lib/confirm";
 import { isRtl, t, useT } from "../../i18n";
 import { formatWhen } from "../../lib/format";
 import { NO_TARGET, type Notify } from "../../lib/notice";
-import { SHARED_PLACES, sharedPlace, type SharedTab } from "../../views/main/Sidebar";
+import { SHARED_PLACES, SUBMISSIONS_PLACE, sharedPlace, type SharedTab } from "../../views/main/Sidebar";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, Tabs, type Tone } from "../components";
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "../library/SourceAvatar";
@@ -20,6 +20,8 @@ import { SharedReader } from "./SharedReader";
 import { useFrontRefresh } from "../library/liveLibrary";
 import { dated, quoted, senderOf, sharedTitle, SLOT, when, withNode } from "./model";
 import { RequestLinkSheet } from "./RequestLinkSheet";
+import { RequestMessageSettings } from "./RequestMessageFields";
+import { SubmissionsPanel } from "./Submissions";
 
 /** What each tab lists, read when the page opens; null while loading (a server without it gives an empty list). */
 interface SharedData {
@@ -55,13 +57,15 @@ function linkMeta(link: ShareLink): ReactNode {
   return <>{audienceText(link)} · {views}{link.expires_at && <> · {withNode(t("until :date", { date: SLOT }), when(link.expires_at))}</>}</>;
 }
 
-export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocusHandled, onOpenRecording, onOpenProject, onSaved }: {
+export function SharedV2({ tab, onTab, notify, projects, focusId = null, messages = false, onFocusHandled, onOpenRecording, onOpenProject, onSaved }: {
   tab: SharedTab;
   onTab: (tab: SharedTab) => void;
   notify: Notify;
   projects: readonly ClientFolder[] | null;
   /** An item of Shared with me to bring into view (an echoledger link to it was opened): a recording opens. */
   focusId?: string | null;
+  /** request_messages (2.0.0-cc): request links show their submissions and message rules, and Message settings. */
+  messages?: boolean;
   /** The link's item was brought into view (or the person went Back from it): the window forgets the request, so a
    * later visit to Shared never opens it again. */
   onFocusHandled?: () => void;
@@ -77,6 +81,7 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
   const [busy, setBusy] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [newRequest, setNewRequest] = useState(false);
+  const [settingsOf, setSettingsOf] = useState<RequestLink | null>(null);
   const [context, setContext] = useState<{ at: { x: number; y: number }; label: string; items: MenuItem[] } | null>(null);
 
   const load = () => {
@@ -189,7 +194,12 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
     ...(linkStatus(link) === "active" ? [{ label: t("Revoke"), icon: Icons.CloseIcon, danger: true, onPick: () => void revokeLink(link) }] : []),
   ];
   const requestMenu = (link: RequestLink): MenuItem[] =>
-    requestStatus(link) === "active" ? [{ label: t("Revoke"), icon: Icons.CloseIcon, danger: true, onPick: () => void revokeRequest(link) }] : [];
+    requestStatus(link) === "active"
+      ? [
+        ...(messages ? [{ label: t("Message settings…"), icon: Icons.SettingsIcon, onPick: () => setSettingsOf(link) }] : []),
+        { label: t("Revoke"), icon: Icons.CloseIcon, danger: true, onPick: () => void revokeRequest(link) },
+      ]
+      : [];
   const rowMenu = (label: string, items: MenuItem[]) => (e: RowEvent) => {
     if (items.length === 0) return;
     const at = "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget);
@@ -204,7 +214,10 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
     "with-me": data.withMe?.length ?? null,
     "by-me": links === null || requests === null ? null : links + requests,
   };
-  const place = sharedPlace(tab);
+  const place = sharedPlace(tab) === "submissions" && !messages ? "with-me" : sharedPlace(tab);
+  // request_messages: a third place, Submissions (what came through request links with no project).
+  const places = messages ? [...SHARED_PLACES, SUBMISSIONS_PLACE] : SHARED_PLACES;
+  const [sentCount, setSentCount] = useState<number | null>(null);
   // My links or Request links asked for by name (a notice's Open, See your request links): By me, scrolled to it.
   const toSection = useCallback((el: HTMLElement | null) => el?.scrollIntoView?.({ block: "start" }), [tab]);
   const loading = (list: unknown[] | null, label: string) => list === null && !error && (
@@ -278,7 +291,7 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
     const into = projectName(link.client_id);
     return (
       <ListRow key={link.id} rowId={link.id} icon={Icons.RequestFilesIcon} title={title} actionsShown="always" metaLines={2}
-        meta={[into ? t("Into :project", { project: into }) : t("Into no project"), receivedText(link.received), limitsText(link) || null].filter(Boolean).join(" · ")}
+        meta={[into ? t("Into :project", { project: into }) : t("Into no project"), messages ? submissionsText(link.submissions) || null : null, receivedText(link.received), limitsText(link) || null, messages ? messageRulesText(link) || null : null].filter(Boolean).join(" · ")}
         endTop={link.expires_at ? dated((date) => (state === "active" ? t("Stops :date", { date }) : t("Stopped :date", { date })), link.expires_at) : t("Never stops")}
         badge={<Badge tone={STATE_TONE[state]}>{statusText(state)}</Badge>}
         onContextMenu={rowMenu(t("Actions for :name", { name: title }), items)}
@@ -313,8 +326,13 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
 
       {/* The places' names (SHARED_PLACES, in English), put in the account's language here. */}
       <Tabs label={t("Shared")} value={place} onChange={onTab}
-        tabs={SHARED_PLACES.map(([value, label]) => ({ value, label: counts[value] == null ? t(label) : tc(":tab · :count", counts[value] ?? 0, { tab: t(label) }) }))}>
-        {place === "with-me" ? withMePanel : (
+        tabs={places.map(([value, label]) => {
+          const count = value === "submissions" ? sentCount : counts[value];
+          return { value, label: count == null ? t(label) : tc(":tab · :count", count ?? 0, { tab: t(label) }) };
+        })}>
+        {place === "with-me" ? withMePanel : place === "submissions" ? (
+          <SubmissionsPanel clientId="none" projects={projects ?? []} notify={notify} onOpenRecording={onOpenRecording} onCount={setSentCount} />
+        ) : (
           <div className="el-shared-by-me">
             <section className="el-group" ref={tab === "links" ? toSection : undefined} aria-labelledby="el-shared-links">
               <h2 className="el-caption el-body-strong el-group__title" id="el-shared-links">{t("My links")}</h2>
@@ -330,8 +348,12 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
 
       {context && <ContextMenu label={context.label} items={context.items} at={context.at} onClose={() => setContext(null)} />}
       {newRequest && (
-        <RequestLinkSheet projects={projects ?? []} notify={notify} onShowLinks={() => onTab("requests")}
+        <RequestLinkSheet projects={projects ?? []} messages={messages} notify={notify} onShowLinks={() => onTab("requests")}
           onMade={() => void loadRequests()} onClose={() => { setNewRequest(false); void loadRequests(); }} />
+      )}
+      {settingsOf && (
+        <RequestMessageSettings link={settingsOf} notify={notify} onClose={() => setSettingsOf(null)}
+          onSaved={(saved) => setData((d) => ({ ...d, requests: d.requests?.map((l) => (l.id === saved.id ? { ...l, ...saved } : l)) ?? null }))} />
       )}
       <BackToTop first=".el-row__hit" />
     </div>

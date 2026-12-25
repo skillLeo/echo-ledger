@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AiFeedback;
 use App\Models\Device;
 use App\Models\DeviceReport;
+use App\Services\Deletions\DeletionCopies;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -76,6 +77,12 @@ Schedule::command('echoledger:preflight --report')->hourlyAt(45)->withoutOverlap
 // Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
 Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
 
+// Since launch: what was deleted, off the server within a minute (only when something was), so a backup that is restored
+// can be brought up to date (docs/runbooks/BACKUP_RESTORE.md "After a restore").
+Schedule::command('echoledger:send-deletions')->everyMinute()
+    ->when(static fn (): bool => app(DeletionCopies::class)->due())
+    ->withoutOverlapping(10)->runInBackground();
+
 // Recordings left in "assembling" by a request or worker that died (docs/API.md "complete").
 Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(10);
 
@@ -120,6 +127,8 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+// Expired rows of the database cache and its locks: only reading a key removes it, so one never read again would stay.
+Schedule::command('echoledger:prune-cache')->dailyAt('04:45')->withoutOverlapping(30);
 // And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
 Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
 

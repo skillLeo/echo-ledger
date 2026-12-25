@@ -96,8 +96,8 @@ also be done by hand.
    ```
    Every deploy's migrations are rehearsed up, down and up again on a copy of production first
    (deploy/rehearse-migrations.sh), so this is the tested way. If a migration failed halfway, roll back only the ones
-   that ran. Some older migrations cannot be undone on this database: for a rollback that far, restore the database
-   instead (below).
+   that ran. If that count is 0, skip this step: `--step=0` does not mean none, it undoes the release before. Some
+   older migrations cannot be undone on this database: for a rollback that far, restore the database instead (below).
 4. **Put the files back.**
    ```
    while IFS= read -r f; do [ -n "$f" ] && rm -f "$f"; done < <backup folder>/added.txt
@@ -117,7 +117,8 @@ also be done by hand.
 8. **Check after.**
    - Wait 2 minutes (`optimize:clear` empties the cache that holds the scheduler's and the workers' heartbeats), then
      `<CLI PHP> artisan echoledger:preflight` until it says "Ready".
-   - `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`.
+   - In the app folder: `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<server>` (from the repository's
+     `deploy/`, copied with the release).
    - The post-deploy check: `node deploy/smoke/post-deploy.mjs --web https://<server> --relay https://<relay host>`,
      with the same lines as before the deploy.
    - No new `ERROR` lines in `storage/logs/laravel.log`, and one session started from an app shows `attached` in the
@@ -141,10 +142,18 @@ Only when the migrations cannot be undone or the data is damaged. It loses every
    gunzip < <backup folder>/db-at-down.sql.gz | mysql -u <database user> -p <the site's database>
    ```
    `-p` asks for the password: type it there, never on the command line. The values are the `DB_*` lines of `.env`.
-4. Then step 6 (`migrate:status` shows nothing `Pending`), step 7 and step 8.
+4. Then step 6 (`migrate:status` shows nothing `Pending`).
+5. **What was deleted since `artisan down`** is in this dump again. While the site is still down:
+   ```
+   <CLI PHP> artisan echoledger:after-restore --no-mark --backup-time "<time of artisan down, in UTC: 2026-12-25 02:00>"
+   ```
+   says what it is, and the same with `--apply` deletes it again and signs everyone out. Its answers are explained in
+   docs/runbooks/BACKUP_RESTORE.md, "After a restore". If the older code has no such command, write the time down and do
+   this step at the next deploy that has it, while the site is down.
+6. Then step 7 and step 8.
 
-Never import over the database while the site is up. The nightly backups are encrypted and restore differently:
-docs/runbooks/BACKUP_RESTORE.md.
+Never import over the database while the site is up. The nightly backups are encrypted, close the site themselves and
+restore differently: docs/runbooks/BACKUP_RESTORE.md.
 
 ## Relay rollback
 

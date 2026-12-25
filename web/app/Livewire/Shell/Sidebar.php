@@ -12,10 +12,12 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\NavFrame;
+use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
+use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2RecordingRow;
 use App\Models\CaptureSession;
@@ -30,6 +32,8 @@ use App\Services\RetentionPolicy;
 use App\Services\Sidebar\SidebarLayout;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\Labels\ConsoleLabels;
+use App\Support\Labels\LabelsV2;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -158,6 +162,35 @@ class Sidebar extends FilamentSidebar
         $this->orderViews($ids);
     }
 
+    /**
+     * labels_v2: a label dragged to another place in LABELS (the apps get the same order); not in a read-only console.
+     *
+     * @param  list<mixed>  $keys
+     */
+    public function orderLabels(array $keys): void
+    {
+        if (ConsoleAccess::readOnly() || ! LabelsV2::on()) {
+            return;
+        }
+        $this->changeLabels(fn () => app(ConsoleLabels::class)->order(array_values(array_map('strval', array_filter($keys, 'is_scalar')))));
+    }
+
+    /** labels_v2: a label's menu › Move up / Move down, the keyboard's way to reorder. */
+    public function moveLabel(string $key, int $by): void
+    {
+        if (ConsoleAccess::readOnly() || ! LabelsV2::on()) {
+            return;
+        }
+        $keys = array_column(app(ConsoleLabels::class)->index(), 'key');
+        $at = array_search($key, $keys, true);
+        $to = is_int($at) ? $at + ($by < 0 ? -1 : 1) : -1;
+        if (! is_int($at) || $to < 0 || $to >= count($keys)) {
+            return;
+        }
+        [$keys[$at], $keys[$to]] = [$keys[$to], $keys[$at]];
+        $this->orderLabels($keys);
+    }
+
     /** Since 2.0.0-p: LABELS › + New label: a list with a name and one of the eight colours. */
     public function newLabelAction(): Action
     {
@@ -176,7 +209,7 @@ class Sidebar extends FilamentSidebar
                 try {
                     app(LabelLists::class)->create((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $data['name'], $data['color'] ?? null);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -198,10 +231,22 @@ class Sidebar extends FilamentSidebar
         'place' => ['place.open', 'view.markAllRead', 'view.transcribeAll'],
     ];
 
+    /**
+     * labels_v2 (LABELS.md 2): a label's menu is Show recordings | Edit label… · Move up · Move down | Delete label…, as
+     * the desktop's LABEL_V2; the editor holds its name and colour.
+     */
+    public const LABEL_ACTIONS_V2 = ['label.showRecordings', 'label.edit', 'view.moveUp', 'view.moveDown', 'label.delete'];
+
+    /** @return array<string, list<string>> what the objects' menus can do here, for the person signed in */
+    private static function objectActions(): array
+    {
+        return LabelsV2::on() ? ['label' => self::LABEL_ACTIONS_V2] + self::OBJECT_ACTIONS : self::OBJECT_ACTIONS;
+    }
+
     /** @return array<string, mixed> */
     public function objectMenus(): array
     {
-        return ObjectMenus::data(self::OBJECT_ACTIONS, colours: true);
+        return ObjectMenus::data(self::objectActions(), colours: ! LabelsV2::on());
     }
 
     /**
@@ -210,7 +255,7 @@ class Sidebar extends FilamentSidebar
      */
     public function objectAction(string $kind, string $action, string $id, ?string $value = null): void
     {
-        if (! ObjectMenus::picked(self::OBJECT_ACTIONS, $kind, $action)) {
+        if (! ObjectMenus::picked(self::objectActions(), $kind, $action)) {
             return;
         }
         $ws = (int) CurrentWorkspace::id();
@@ -236,6 +281,18 @@ class Sidebar extends FilamentSidebar
                 }),
                 // The view, its filter panel open (Save changes keeps what is changed there).
                 'view.editFilters' => $this->redirect(CaptureSessionResource::getUrl('index', ['v' => $id, 'compose' => 'filters'])),
+                default => null,
+            };
+
+            return;
+        }
+        if ($kind === 'label' && LabelsV2::on()) {
+            match ($action) {
+                // The label windows (App\Livewire\Labels\LabelWindows) check the label is the person's.
+                'label.edit' => $this->dispatch('el-label-edit', key: $id),
+                'label.delete' => $this->dispatch('el-label-delete', key: $id),
+                'view.moveUp' => $this->moveLabel($id, -1),
+                'view.moveDown' => $this->moveLabel($id, 1),
                 default => null,
             };
 
@@ -334,6 +391,12 @@ class Sidebar extends FilamentSidebar
                 (int) CurrentWorkspace::userId(), (string) ($arguments['key'] ?? ''))));
     }
 
+    /** projects_v2: the Projects panel's + › New project (PROJECTS_REDESIGN.md 4), on whichever page is open. */
+    public function newProjectAction(): Action
+    {
+        return NewProjectV2::action();
+    }
+
     /** UX-22 3b: a project's menu › Rename… (a name its siblings don't have). */
     public function renameProjectAction(): Action
     {
@@ -351,7 +414,7 @@ class Sidebar extends FilamentSidebar
                     app(ProjectTree::class)->assertNameFree((int) $project->workspace_id, $project->parent_id !== null ? (string) $project->parent_id : null,
                         $name, (string) $project->getKey(), (int) $project->user_id);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -369,7 +432,7 @@ class Sidebar extends FilamentSidebar
         return Action::make('deleteProject')->label(__('Delete project'))->color('danger')->requiresConfirmation()
             ->visible(fn (): bool => ! ConsoleAccess::readOnly())
             ->modalHeading(fn (array $arguments): string => __('Delete “:name”?', ['name' => (string) $this->project($arguments)?->name]))
-            ->modalDescription(__('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.'))
+            ->modalDescription(fn (array $arguments): string => __('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.').SharingActions::sentStays($this->project($arguments)))
             ->modalSubmitActionLabel(__('Delete project'))
             ->action(function (array $arguments): void {
                 $project = $this->project($arguments);
@@ -380,7 +443,7 @@ class Sidebar extends FilamentSidebar
                 try {
                     $moved = app(ProjectTree::class)->delete($project, $user);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -437,7 +500,7 @@ class Sidebar extends FilamentSidebar
         try {
             $change(app(LabelLists::class));
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
         }
     }
 
@@ -450,7 +513,7 @@ class Sidebar extends FilamentSidebar
         try {
             $change(app(SavedViews::class), (int) $workspace, (int) $user->id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
         }
     }
 
@@ -555,6 +618,14 @@ class Sidebar extends FilamentSidebar
         abort_unless($user instanceof User, 403);
 
         return Shell::remember($user, $key, $value);
+    }
+
+    /** Since projects_v2: the Projects panel's Sort projects (Name or Recent), kept for the person; the panel is drawn again in it. */
+    public function sortProjects(string $sort): void
+    {
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+        Shell::remember($user, 'projects_sort', $sort);
     }
 
     public function render(): View

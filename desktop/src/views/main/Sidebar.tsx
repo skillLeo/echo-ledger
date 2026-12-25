@@ -14,14 +14,16 @@ import { PlaceList } from "./SecondaryColumn";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 
 /** The Shared page's tabs (v1.6); "by-me" is the new design's (UX-05), which holds both "links" and "requests". */
-export type SharedTab = "with-me" | "by-me" | "links" | "requests";
+export type SharedTab = "with-me" | "by-me" | "links" | "requests" | "submissions";
 export const SHARED_TABS: readonly (readonly [SharedTab, string])[] = [["with-me", "With me"], ["links", "My links"], ["requests", "Request links"]];
 /** The new design's two places in Shared (UX-05): what teammates sent you, and what you shared (links, request links). */
 export const SHARED_PLACES: readonly (readonly [SharedTab, string])[] = [["with-me", "With me"], ["by-me", "By me"]];
 /** Where a Shared tab is in the new design: My links and Request links are in By me. */
-export const sharedPlace = (tab: SharedTab): SharedTab => (tab === "with-me" ? "with-me" : "by-me");
+export const sharedPlace = (tab: SharedTab): SharedTab => (tab === "with-me" || tab === "submissions" ? tab : "by-me");
+/** request_messages (2.0.0-cc): Shared's third place, what people sent through request links with no project. */
+export const SUBMISSIONS_PLACE: readonly [SharedTab, string] = ["submissions", "Submissions"];
 /** Classic's tab for one of the new design's places: By me opens My links. */
-export const classicSharedTab = (tab: SharedTab): SharedTab => (tab === "by-me" ? "links" : tab);
+export const classicSharedTab = (tab: SharedTab): SharedTab => (tab === "by-me" ? "links" : tab === "submissions" ? "requests" : tab);
 
 /** A page the search (the palette) opens by name. */
 export interface ShellPage extends PageEntry {

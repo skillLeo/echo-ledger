@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.Request
 
 /** How fast Live Translate finishes a sentence (plan B1): a shorter wait after speech is faster but splits more. */
 enum class SpeedPreset(val label: String, val endpointDelayMs: Int) {
@@ -53,9 +54,18 @@ object SonioxProtocol {
     /** The token that closes a sentence (endpoint detection on). */
     const val END_TOKEN = "<end>"
 
-    /** The first frame: the temporary key, the model, the audio format, the language hints and the translation. */
+    /**
+     * The stream's opening request (MA-01): the key goes with the connection as `Authorization: Bearer`, never in a
+     * message, as Soniox refuses a key sent only in the first message from 15 January 2027.
+     */
+    fun request(token: LiveTranslateToken): Request = Request.Builder()
+        .url(token.websocketUrl)
+        .header("Authorization", "Bearer ${token.apiKey}")
+        .header("User-Agent", "EchoLedger-Android")
+        .build()
+
+    /** The first frame: the model, the audio format, the language hints and the translation; never the key ([request]). */
     fun config(token: LiveTranslateToken, speed: SpeedPreset): String = buildJsonObject {
-        put("api_key", token.apiKey)
         put("model", token.model)
         put("audio_format", "pcm_s16le")
         put("sample_rate", SAMPLE_RATE)

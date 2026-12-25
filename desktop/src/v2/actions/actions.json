@@ -120,6 +120,7 @@
     { "id": "view.moveDown", "label": "Move down" },
     { "id": "view.delete", "label": "Delete view…", "icon": "TrashIcon", "destructive": true, "confirm": "Delete this view? Its recordings stay in your Library; only the saved filters go." },
     { "id": "label.showRecordings", "label": "Show recordings", "icon": "LabelIcon" },
+    { "id": "label.edit", "label": "Edit label…", "icon": "RenameIcon" },
     { "id": "label.colour", "label": "Colour", "submenu": true },
     { "id": "label.delete", "label": "Delete label…", "icon": "TrashIcon", "destructive": true, "confirm": "Delete this label? Its recordings stay; only the label goes." },
     { "id": "trash.empty", "label": "Empty Trash…", "icon": "TrashIcon", "destructive": true, "confirm": "Empty the Trash? Its recordings can't be brought back." },

@@ -61,7 +61,9 @@ describe("Storage is a group of its own", () => {
     const listed = /const GROUPS = \[([^\]]+)\]/.exec(sweep)?.[1];
     expect(listed).toBeTruthy();
     const groups = [...listed!.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(groups).toEqual(GOAL_GROUPS.map((g) => RENAMED[g.title] ?? g.title));
+    // Labels is offered only with labels_v2, which the launch's pictures leave off.
+    const atLaunch = GOAL_GROUPS.filter((g) => g.title !== "Labels");
+    expect(groups).toEqual(atLaunch.map((g) => RENAMED[g.title] ?? g.title));
   });
 
   it("the panel lists it right after Privacy & data, and its row opens the Storage page", async () => {

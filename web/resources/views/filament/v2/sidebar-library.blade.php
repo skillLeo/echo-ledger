@@ -34,10 +34,10 @@
                 </li>
             @endforeach
             @foreach ($nav['shared'] as $item)
-                {{-- Shared (UX-05): one place; With me · By me are the tabs of its pages. --}}
+                {{-- Shared (UX-05): one place; With me · By me are the tabs of its pages. Then Submissions (request_messages). --}}
                 <li>
                     <a href="{{ $item['url'] }}" @class(['v2-sb-subitem', 'is-on' => $item['active']]) @if ($item['active']) aria-current="page" @endif data-place="{{ $item['key'] }}">
-                        <x-el.v2.icon name="users" />
+                        <x-el.v2.icon :name="$item['icon']" />
                         <span class="v2-sb-label">{{ $item['label'] }}</span>
                         @if ($item['count'] > 0)
                             <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($item['count']) }}</span>
@@ -61,7 +61,7 @@
                         <a href="{{ $view['url'] }}" @class(['v2-sb-subitem', 'is-on' => $view['active']]) @if ($view['active']) aria-current="page" @endif
                             data-view="{{ $view['id'] }}" data-shortcut="{{ $view['shortcut'] ?? '' }}">
                             <x-el.v2.icon name="tune" />
-                            <span class="v2-sb-label" dir="auto"><bdi>{{ $view['label'] }}</bdi></span>
+                            <span class="v2-sb-label" dir="auto">{{ $view['label'] }}</span>
                             @if ($view['count'] > 0)
                                 <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($view['count']) }}</span>
                             @endif
@@ -86,6 +86,53 @@
             </a>
         </div>
 
+<?php if (\App\Support\Labels\LabelsV2::on()): ?>
+        {{-- labels_v2 (LABELS.md 2): each label's colour (or its icon, once the console draws them), name and count; a
+             click shows its recordings, the chevron, a right-click and Shift+F10 open one menu (Show recordings, Edit
+             label…, Move up, Move down, Delete label…), and a drag sets the order the apps share. --}}
+        <div class="v2-sb-group" data-labels-v2>
+            <details class="v2-sb-fold" open data-labels-fold>
+                <summary class="v2-sb-group-title">{{ __('Labels') }}</summary>
+                <ul class="v2-sb-sub" id="v2-sb-labels" aria-label="{{ __('Labels') }}"
+                    x-data="{ dragging: null, over: null, drop(target) { const from = this.dragging; this.dragging = null; this.over = null; if (! from || from === target) return;
+                        const keys = Array.from($el.querySelectorAll('[data-label-key]')).map((e) => e.dataset.labelKey); const at = keys.indexOf(from); keys.splice(at, 1);
+                        keys.splice(keys.indexOf(target) + (at <= keys.indexOf(target) ? 1 : 0), 0, from); $wire.orderLabels(keys) } }">
+                @foreach ($nav['labels'] as $i => $label)
+                    @php($look = \App\Support\Labels\DataColours::look($label['hex'] ?? null))
+                    <li class="v2-sb-view" data-label-key="{{ $label['key'] }}" draggable="{{ $readOnly ? 'false' : 'true' }}"
+                        x-on:dragstart="dragging = @js($label['key'])" x-on:dragend="dragging = null; over = null" x-on:dragover.prevent="over = @js($label['key'])"
+                        x-on:drop.prevent="drop(@js($label['key']))" x-bind:class="{ 'is-dragging': dragging === @js($label['key']), 'is-drop': dragging && dragging !== @js($label['key']) && over === @js($label['key']) }"
+                        data-v2-object="label" data-v2-object-id="{{ $label['key'] }}" data-v2-object-not="{{ trim(($i === 0 ? 'view.moveUp' : '').' '.($i === count($nav['labels']) - 1 ? 'view.moveDown' : '')) }}">
+                        <a href="{{ $label['url'] }}" @class(['v2-sb-subitem', 'is-on' => $label['active']]) @if ($label['active']) aria-current="page" @endif data-label="{{ $label['key'] }}">
+                            <span @class(['v2-lbl', 'v2-lbl-dot', $look['class']]) aria-hidden="true" @if ($look['style'] !== null) style="{{ $look['style'] }}" @endif></span>
+                            <span class="v2-sb-label" dir="auto">{{ $label['label'] }}</span>
+                            @if ($label['count'] > 0)
+                                <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($label['count']) }}</span>
+                            @endif
+                        </a>
+                        @unless ($readOnly)
+                            <button type="button" class="v2-icon-btn v2-sb-more" aria-label="{{ __('More for :name', ['name' => $label['label']]) }}" aria-haspopup="menu" aria-expanded="false"
+                                data-label-menu="{{ $label['key'] }}" x-on:click="window.elV2ContextMenu && window.elV2ContextMenu.openObjectFromButton($el, $event)">
+                                <x-el.v2.icon name="chevron-down" />
+                            </button>
+                        @endunless
+                    </li>
+                @endforeach
+                @if ($nav['labels'] === [])
+                    <li class="v2-sb-empty" data-labels-empty>{{ __('Labels help you sort recordings.') }}</li>
+                @endif
+                @unless ($readOnly)
+                    <li>
+                        <button type="button" class="v2-sb-subitem v2-sb-new-label" x-on:click="Livewire.dispatch('el-label-new')" data-new-label>
+                            <x-el.v2.icon name="plus" />
+                            <span class="v2-sb-label">{{ __('New label') }}</span>
+                        </button>
+                    </li>
+                @endunless
+                </ul>
+            </details>
+        </div>
+<?php else: ?>
         <div class="v2-sb-group">
             <details class="v2-sb-fold" open data-labels-fold>
                 <summary class="v2-sb-group-title">{{ __('Labels') }}</summary>
@@ -95,7 +142,7 @@
                     <li class="v2-sb-view" data-v2-object="label" data-v2-object-id="{{ $label['key'] }}" data-v2-object-colour="{{ $label['colour'] ?? '' }}">
                         <a href="{{ $label['url'] }}" @class(['v2-sb-subitem', 'is-on' => $label['active']]) @if ($label['active']) aria-current="page" @endif data-label="{{ $label['key'] }}">
                             <span class="v2-label-dot {{ $label['dot'] }}" aria-hidden="true" @if ($label['own'] !== null) style="--label-own: {{ $label['own'] }}" @endif></span>
-                            <span class="v2-sb-label" dir="auto"><bdi>{{ $label['label'] }}</bdi></span>
+                            <span class="v2-sb-label" dir="auto">{{ $label['label'] }}</span>
                             @if ($label['count'] > 0)
                                 <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($label['count']) }}</span>
                             @endif
@@ -118,5 +165,6 @@
                 </button>
             @endunless
         </div>
+<?php endif; ?>
     </div>
 @endif

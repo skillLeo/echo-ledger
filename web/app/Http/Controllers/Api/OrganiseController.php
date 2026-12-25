@@ -11,7 +11,10 @@ use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\RequestSubmission;
+use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
+use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectTree;
 use App\Services\Sharing\Teammates;
 use App\Services\Views\TranscriptViews;
@@ -142,9 +145,26 @@ final class OrganiseController extends Controller
         return response()->json([
             'views' => $this->organiser->counts($workspaceId, $data['tz'] ?? null),
             'labels' => $this->organiser->labels($workspaceId),
-            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person).
-            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user)],
+            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person;
+            // since 2.0.0-cc `submissions`: the person's request messages with no project, there only while the flag is on for them).
+            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user),
+                ...$this->submissionsWithoutProject($this->device($request))],
         ]);
+    }
+
+    /**
+     * `submissions`: how many of [$device]'s person's submissions are in no project (the Library's Submissions); nothing
+     * while the flag is off for them, as `shared` is there only where the server has it.
+     *
+     * @return array{submissions?: int}
+     */
+    private function submissionsWithoutProject(Device $device): array
+    {
+        if (! app(InterfaceFlags::class)->active(InterfaceFlags::REQUEST_MESSAGES, $device->user, $device->workspace_id)) {
+            return [];
+        }
+
+        return ['submissions' => RequestSubmission::acrossPeople()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->whereNull('client_id')->count()];
     }
 
     /** POST /api/clients: a new project, at the top or inside another one (since v1.5). */
@@ -190,7 +210,7 @@ final class OrganiseController extends Controller
         $session->refresh();
     }
 
-    /** PATCH /api/clients/{id}: rename, colour, avatar or pin a project, or move it into another one (since v1.5). */
+    /** PATCH /api/clients/{id}: rename, colour, avatar or pin a project, or move it into another one (since v1.5); its look (2.0.0-cd). */
     public function updateClient(Request $request, string $id): JsonResponse
     {
         $client = $this->client($request, $id);
@@ -270,6 +290,10 @@ final class OrganiseController extends Controller
             'screens' => ['sometimes', 'boolean'],
             // Since v1.8 (contract 1.8.0-e): "Always transcribe calls in this project".
             'transcribe_calls' => ['sometimes', Rule::in(['ask', 'always'])],
+            // Since 2.0.0-cd: its icon, colour token (null = the one picked from the name) and one-line description.
+            'icon' => ['sometimes', 'nullable', 'string', Rule::in(ProjectLooks::ICONS)],
+            'color_token' => ['sometimes', 'nullable', 'string', Rule::in(ProjectLooks::COLOR_TOKENS)],
+            'description' => ProjectLooks::descriptionRules(),
         ];
     }
 
@@ -309,6 +333,14 @@ final class OrganiseController extends Controller
         }
         if (array_key_exists('keep_forever', $data)) {
             $values['keep_forever'] = (bool) $data['keep_forever'];
+        }
+        foreach (['icon', 'color_token'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $values[$field] = $data[$field] === null ? null : (string) $data[$field];
+            }
+        }
+        if (array_key_exists('description', $data)) {
+            $values['description'] = ProjectLooks::description($data['description']);
         }
 
         return $values;

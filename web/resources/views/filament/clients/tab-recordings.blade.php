@@ -49,9 +49,19 @@
         {{-- The Library's own rows, live as in the Library (filament.v2.live-watch); a row new since the last drawing is
              highlighted. Sorted by date, under the Library's day headings. --}}
         <div data-project-rows>
-            @foreach ($byDay ? $recordings->groupBy(fn ($session): string => \App\Filament\Support\LibraryView::dayKey($session)) : collect(['all' => $recordings]) as $day => $rows)
-                <section class="el-row-group" wire:key="client-day-{{ $day }}">
-                    @if ($byDay)
+            {{-- With projects_v2: under Today, Yesterday, This week and Earlier (ProjectPageV2::period), as the apps. --}}
+            @php
+                $groups = match (true) {
+                    $byPeriod ?? false => $recordings->groupBy(fn ($session): string => \App\Filament\Support\ProjectPageV2::period($session->started_at)),
+                    $byDay => $recordings->groupBy(fn ($session): string => \App\Filament\Support\LibraryView::dayKey($session)),
+                    default => collect(['all' => $recordings]),
+                };
+            @endphp
+            @foreach ($groups as $day => $rows)
+                <section class="el-row-group" wire:key="client-day-{{ $day }}" @if ($byPeriod ?? false) data-period="{{ $day }}" @endif>
+                    @if ($byPeriod ?? false)
+                        <h3 class="el-row-day">{{ __(\App\Filament\Support\ProjectPageV2::PERIODS[$day]) }}</h3>
+                    @elseif ($byDay)
                         <h3 class="el-row-day">{{ \App\Filament\Support\LibraryView::dayTitle($rows->first()) }}</h3>
                     @endif
                     <ul class="el-rows" role="list">

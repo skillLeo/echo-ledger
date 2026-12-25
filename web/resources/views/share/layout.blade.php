@@ -30,8 +30,8 @@
         /* Urdu in Nastaliq, Arabic in Naskh (Noto, OFL: public/fonts); only Arabic-script letters use them. */
         @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
         @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-        [lang="ur"] .line { font-family: "Noto Nastaliq Urdu", inherit; line-height: 2.1; }
-        [lang="ar"] .line { font-family: "Noto Naskh Arabic", inherit; line-height: 1.8; }
+        [lang="ur"] .line { font-family: "Noto Nastaliq Urdu", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; line-height: 2.1; }
+        [lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; line-height: 1.8; }
         /* The brand's tokens (resources/css/tokens.css), light and dark as the system is: the teal accent, and the
            speakers as in the console (me in the accent, the other side in the text colour). */
         :root { --text: #1A1A1A; --muted: #5C5C58; --line: #E4E4E0; --bg: #FAFAF9; --card: #FFFFFF; --me: #0F6E6A; --client: #1A1A1A; --brand: #0F6E6A; --accent: #0F6E6A; --on-accent: #FFFFFF; --focus: #138781; --success: #0E7654; --danger: #B42318; }

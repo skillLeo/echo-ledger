@@ -301,7 +301,7 @@ final class AccountExporter
     }
 
     /**
-     * The person's lists (labels with a name, a colour and a place) and saved Library views (contract 2.0.0-p), in every
+     * The person's lists (labels with a name, a colour, an icon and a place) and saved Library views (contract 2.0.0-p), in every
      * workspace: library.json. A view holds filters, a search and how the list is shown, never content.
      */
     private function library(User $user): string
@@ -313,7 +313,7 @@ final class AccountExporter
             $workspaces[] = [
                 'workspace' => $name,
                 'lists' => app(LabelLists::class)->rows((int) $id, $user->id)
-                    ->map(fn (LabelList $l): array => ['name' => $l->name, 'color' => $l->color, 'position' => $l->position])->values()->all(),
+                    ->map(fn (LabelList $l): array => ['name' => $l->name, 'color' => $l->color, 'icon' => $l->icon, 'position' => $l->position])->values()->all(),
                 'views' => array_map(fn (array $view): array => array_diff_key($view, ['id' => true, 'client_ref' => true]), app(SavedViews::class)->index((int) $id, $user->id)),
             ];
         }

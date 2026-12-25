@@ -46,7 +46,22 @@ class Upload extends Page
         return $schema->components([
             // Since v1.6 (P4.6): Record from the phone's bottom bar, and Record now in Ctrl/⌘+K, come here.
             View::make('filament.library.record-here')->viewData(fn (): array => ['asked' => request()->boolean('record')]),
-            View::make('filament.library.uploader')->viewData(fn (): array => ['config' => ListCaptureSessions::uploaderConfig(), 'compact' => false]),
+            View::make('filament.library.uploader')->viewData(fn (): array => ['config' => self::config(), 'compact' => false]),
         ]);
+    }
+
+    /**
+     * The uploader's settings; a project's Record here (projects_v2) comes with ?project=, and the person's own project
+     * is then chosen for what is recorded or uploaded (any other id is not offered, so nothing is chosen).
+     *
+     * @return array<string, mixed>
+     */
+    private static function config(): array
+    {
+        $config = ListCaptureSessions::uploaderConfig();
+        $asked = request()->query('project');
+        $config['project'] = is_string($asked) && collect($config['clients'])->contains('value', $asked) ? $asked : '';
+
+        return $config;
     }
 }

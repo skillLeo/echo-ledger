@@ -123,6 +123,9 @@ return [
         'avatar' => 'اوتار',
         'color' => 'رنگ',
         'notes' => 'نوٹس',
+        'description' => 'تفصیل',
+        'icon' => 'آئیکن',
+        'color_token' => 'رنگ',
     ],
 
 ];

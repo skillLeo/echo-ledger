@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2.home
 
+import com.echoledger.mobile.calls.SkippedCalls
 import com.echoledger.mobile.core.ReadyChip
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.LocalRecording
@@ -25,6 +26,12 @@ sealed interface NeedsAction {
     data class WaitingDecision(val recording: LocalRecording) : NeedsAction
     data class Untranscribed(val count: Int) : NeedsAction
     data class FailedTranscripts(val count: Int) : NeedsAction
+
+    /** Short calls skipped quietly in the last day (each waits a day on the phone to be restored), as the computer's Home. */
+    data class Skipped(val count: Int) : NeedsAction
+
+    /** Unread notifications that ask something of the person (ActivityBadge.needsAction), as the computer's Home. */
+    data class Notifications(val count: Int) : NeedsAction
 }
 
 /** How the recent part stands: loading before the first sync, the error when offline with nothing, empty, or rows. */
@@ -59,7 +66,9 @@ data class HomeFacts(
     val usedMinutes: Long?,
     val monthlyMinutes: Long?,
     /** A first day's additions (PR-H06); null on any other day. */
-    val firstDay: FirstDayInput? = null
+    val firstDay: FirstDayInput? = null,
+    /** Notifications that need the person (ActivityBadge.notifications): a failed transcript, the limit, an upgrade answer. */
+    val noticesNeedingYou: Int = 0
 )
 
 object HomeModel {
@@ -99,6 +108,8 @@ object HomeModel {
         val shown = f.library.filter { !it.deleted }
         shown.count { LibraryModel.status(it) == RowStatus.Untranscribed }.takeIf { it > 0 }?.let { add(NeedsAction.Untranscribed(it)) }
         shown.count { LibraryModel.status(it) == RowStatus.Failed }.takeIf { it > 0 }?.let { add(NeedsAction.FailedTranscripts(it)) }
+        f.pending.count { it.state == SkippedCalls.STATE }.takeIf { it > 0 }?.let { add(NeedsAction.Skipped(it)) }
+        f.noticesNeedingYou.takeIf { it > 0 }?.let { add(NeedsAction.Notifications(it)) }
     }
 
     fun recentState(f: HomeFacts): RecentState {

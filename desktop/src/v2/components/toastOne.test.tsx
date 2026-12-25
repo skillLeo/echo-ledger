@@ -152,4 +152,15 @@ describe("one message at a time (FIX-03)", () => {
     act(() => vi.advanceTimersByTime(8000));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("the app's message may carry one action (Undo after a label is deleted): pressing it runs it and closes the message", () => {
+    const run = vi.fn();
+    const onClose = vi.fn();
+    render(<AppToastV2 message={{ id: 1, text: "Pending deleted", error: false, action: { label: "Undo", run } }} duration={() => 0} onClose={onClose} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toHaveAttribute("aria-keyshortcuts");
+    fireEvent.click(undo);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalled();
+  });
 });

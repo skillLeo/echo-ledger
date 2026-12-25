@@ -69,6 +69,19 @@ export function speakerLabels(segments: Pick<Segment, "speaker">[]): string[] {
   return [...new Set(segments.map((s) => s.speaker).filter((s) => s !== ""))];
 }
 
+/**
+ * What Save sends for the speakers' names: only the names changed here, "" for one that was cleared (the server then
+ * removes it). A speaker left out keeps the name, also one given meanwhile on another device. Nothing changed: nothing
+ * to send, or, to keep the names for the project's next recordings ([keep]), the names there are.
+ */
+export function changedSpeakerNames(labels: readonly string[], known: Readonly<Record<string, string>>, typed: Readonly<Record<string, string>>,
+  keep: boolean): Record<string, string> {
+  const now = (label: string) => known[label]?.trim() ?? "";
+  const changed = labels.filter((l) => typed[l] !== undefined && typed[l].trim() !== now(l)).map((l) => [l, typed[l].trim()]);
+  if (changed.length || !keep) return Object.fromEntries(changed);
+  return Object.fromEntries(labels.filter((l) => now(l)).map((l) => [l, now(l)]));
+}
+
 export type PlayerKey = "toggle" | "back10" | "forward10" | "back5" | "forward5";
 
 /** The keys `playerKey` answers, as people read them: the player's tooltips, its hint and Help all say these (D-047). */

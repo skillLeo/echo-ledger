@@ -59,9 +59,18 @@ class RequestUpload extends Model
         return 'request-parts/'.$this->id;
     }
 
+    /**
+     * The id its stored file is sealed for: its own, or that of the project's file it was, when that could not be read as
+     * it was taken out and so was kept as it is (RequestSubmissionChanges::removePart).
+     */
+    public function sealedFor(): string
+    {
+        return preg_match('~^client-files/[^/]+/([0-9a-z]{26})\.~i', (string) $this->path, $file) === 1 ? $file[1] : $this->id;
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array'];
+        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array', 'removed_at' => 'datetime'];
     }
 }

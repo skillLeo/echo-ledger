@@ -1,14 +1,15 @@
 {{--
     The "Storage full" sheet (as the apps' StorageFullSheet): once a day while the person's storage is full, over
     whatever page is open. It says what happens to new recordings and offers Not now, Get more storage (Upgrade when the
-    plan takes no add-ons) and Free up space. The day it was answered is kept in this browser.
+    plan takes no add-ons) and Free up space. The day each person answered it is kept in this browser, so on a shared
+    computer one person's answer is not another's.
 --}}
 @php
-    $banner = app(\App\Services\Storage\StorageAccount::class)->banner(auth()->user());
+    $banner = app(\App\Services\Storage\StorageBanners::class)->of(auth()->user());
 @endphp
 @if ($banner && $banner['level'] === 'full')
     <div x-data="{
-            key: 'el-storage-full-sheet',
+            key: 'el-storage-full-sheet-{{ auth()->id() }}',
             today: new Date().toLocaleDateString('en-CA'),
             init() {
                 let seen = null;

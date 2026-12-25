@@ -77,6 +77,8 @@ export const LIST_SPACE = [
 export const MY_VIEW = ["place.open", "-", "file.rename", "view.editFilters", "view.duplicate", "view.moveUp", "view.moveDown", "-", "view.delete"] as const;
 /** A label: Show recordings | Rename… · Colour › · Move up · Move down | Delete label…. */
 export const LABEL = ["label.showRecordings", "-", "file.rename", "label.colour", "view.moveUp", "view.moveDown", "-", "label.delete"] as const;
+/** labels_v2: a label in the sidebar: Show recordings | Edit label… · Move up · Move down | Delete label…. */
+export const LABEL_V2 = ["label.showRecordings", "-", "label.edit", "view.moveUp", "view.moveDown", "-", "label.delete"] as const;
 /** A built-in view (All recordings, Needs you, Unread…): Open; Unread's Mark all as read, Audio only's Transcribe all…. */
 export const LIBRARY_VIEW = ["place.open", "view.markAllRead", "view.transcribeAll"] as const;
 /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */

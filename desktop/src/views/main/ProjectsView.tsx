@@ -1,11 +1,11 @@
 // Projects (since v1.5; Clients in v1.4): every project as a tree with its subfolders, and a project's page. The apps
 // call client folders projects; the API keeps the name clients. A project can be renamed, moved into another one or
 // to the top, get a folder inside, or be deleted: its recordings then go to the Inbox and its folders up a level.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { PageHeader } from "../../components/Page";
 import { api, errorMessage, listenTo, type ClientFolder, type LibraryItem } from "../../lib/ipc";
 import { canAddSubfolder, hasSubfolders, nestedCount, projectLabel } from "../../lib/projects";
-import { FolderIcon, LinkIcon, LucideCheckIcon, PlusIcon, RequestFilesIcon } from "../../components/Icons";
+import { FolderIcon, LinkIcon, LucideCheckIcon, LucideFolderInputIcon, LucideFolderPlusIcon, LucidePencilIcon, LucideSendIcon, PlusIcon, RequestFilesIcon, TrashIcon } from "../../components/Icons";
 import { ClientWorkspace } from "./ClientWorkspace";
 import { ProjectTree } from "./ProjectTree";
 import { DeleteProjectDialog, MoveProjectDialog, moveRecordings, movedText, NameDialog } from "./ProjectDialogs";
@@ -17,12 +17,15 @@ import { language, useLanguage, wordsIn, type Lang } from "../../i18n";
 
 /** What a project's page in the new look needs from the Projects page: the project, where it sits, its folders, the
  * project menu (whose dialogs this page keeps showing) and Share. */
+type PageMenuItem = { label: string; onPick: () => void; danger?: boolean; icon?: ComponentType<{ className?: string }> };
+
 export interface ProjectPageContext {
   project: ClientFolder;
   parent: { id: string; name: string } | null;
   folders: { id: string; name: string; count: number }[];
-  /** Its menu, without Request files: the page has it as a button in its header (UX-09). */
-  menu: { label: string; onPick: () => void; danger?: boolean }[];
+  /** Its menu, without Request files: the page has it as a button in its header (UX-09). Each item's icon is for the
+   * projects_v2 page, whose menu draws them as the row menu does; the page before it leaves them out. */
+  menu: PageMenuItem[];
   onShare: (() => void) | null;
   /** Send a copy to a teammate (Members). */
   onSend: (() => void) | null;
@@ -36,6 +39,10 @@ export interface ProjectPageContext {
   onMoveRecordings: (ids: string[], projectId: string | null) => void;
   /** The project's AI notes switch changed. */
   onProjectChanged: (change: Partial<ClientFolder> & { id: string }) => void;
+  /** Rename (the menu's): the redesigned page's name opens it. */
+  onRename: () => void;
+  /** Delete project… (the menu's), or null where the menu has none. */
+  onDelete: (() => void) | null;
 }
 
 type Dialog =
@@ -66,6 +73,10 @@ function NameDialogSwitch({ render, ...props }: Parameters<typeof NameDialog>[0]
 }
 
 /** What the new design's list of projects is given. */
+/** What the redesigned New project gives (projects_v2, v2/projects/NewProjectDialog.tsx). */
+export type NewProjectFields = { name: string; description: string | null; colorToken: string | null; icon?: string | null; autoFileFrom: string | null };
+export type NewProjectDialogProps = { rules: boolean; looks: boolean; onSubmit: (made: NewProjectFields) => Promise<boolean>; onClose: () => void };
+
 export type ProjectsListContext = {
   projects: ClientFolder[] | null;
   error: string | null;
@@ -85,10 +96,12 @@ export const FIRST_PROJECT_POINTS = [
   "Ask questions about everything in it.",
 ] as const;
 
-export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, renderList = null, renderNameDialog = null }: {
+export function ProjectsView({ notify, projects, error = null, onReload, onChanged, projectId, onOpenProject, onOpenRecording, expanded, onToggle, requestFocus = null, onRequestFocusHandled, aiNotesInPlan = true, request = null, onRequestHandled, aside = null, renderPage = null, onRequestLink, requestMessages = false, renderList = null, renderNameDialog = null, renderNewProject = null }: {
   notify: Notify;
   /** The new design's Request files sheet (into a project, or the Inbox); without it this page's own sheet opens. */
   onRequestLink?: (projectId: string | null) => void;
+  /** request_messages (2.0.0-cc): classic's Request files sheet sets the link's message page too. */
+  requestMessages?: boolean;
   /** Every project; null while they load. */
   projects: ClientFolder[] | null;
   /** Why they could not be loaded. */
@@ -121,6 +134,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   renderList?: ((ctx: ProjectsListContext) => ReactNode) | null;
   /** The new design's name dialog (New project, New folder inside, Rename) in place of this page's. */
   renderNameDialog?: ((props: Parameters<typeof NameDialog>[0]) => ReactNode) | null;
+  /** The redesigned New project (projects_v2): name, colour, line and Auto-file, for a project at the top level. */
+  renderNewProject?: ((props: NewProjectDialogProps) => ReactNode) | null;
 }) {
   // The new design (it renders this page's list, a project's page or the name dialog) shows these dialogs' words, the
   // project menu and the notices in the window's language; the classic page keeps its English in every window.
@@ -184,6 +199,29 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
       return false;
     }
   };
+  // The server keeps a project's colour and line (2.0.0-cd answers color_token with every project; v2/projects/looks.ts
+  // serverKeepsLooks): only then does New project offer them.
+  const keepsLooks = !!projects?.some((p) => typeof p.color_token === "string");
+  /** The redesigned New project: made with its colour and line, then its filing rule; its Overview opens. */
+  const createProject = async (made: NewProjectFields): Promise<boolean> => {
+    try {
+      const looks = { ...(made.colorToken ? { color_token: made.colorToken } : {}), ...(made.icon ? { icon: made.icon } : {}), ...(made.description ? { description: made.description } : {}) };
+      const { data } = await api.createClient(made.name, null, null, null, Object.keys(looks).length ? looks : undefined);
+      onChanged((all) => [...all.filter((c) => c.id !== data.id), { parent_id: null, ...data }]);
+      close();
+      onOpenProject(data.id);
+      notify(t(":name added", { name: data.name }), false, { kind: "project", id: data.id });
+      if (made.autoFileFrom) {
+        // The project is made either way; a rule the server refuses is said, and can be added from Settings.
+        await api.addClientRule(data.id, "contact", made.autoFileFrom).catch((e) => notify(errorMessage(e), true));
+      }
+      void onReload();
+      return true;
+    } catch (e) {
+      notify(errorMessage(e), true);
+      return false;
+    }
+  };
   const rename = async (target: ClientFolder, name: string): Promise<boolean> => {
     try {
       const { data } = await api.updateClient(target.id, { name });
@@ -238,7 +276,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
 
   const dialogs = dialog && (
     <>
-      {dialog.kind === "new" && (
+      {dialog.kind === "new" && !dialog.parentId && renderNewProject ? renderNewProject({ rules: nested, looks: keepsLooks, onSubmit: createProject, onClose: close }) : dialog.kind === "new" && (
         <NameDialogSwitch render={renderNameDialog} title={dialog.parentId ? t("New folder in :project", { project: projectLabel(list, dialog.parentId) }) : t("New project")}
           submitLabel={dialog.parentId ? t("Add folder") : t("Add project")}
           hint={dialog.parentId ? t("A folder keeps some of the project's recordings and files apart. It has its own notes and Ask.") : t("A project keeps its calls, files, a brief and notes together, and Ask answers from all of them.")}
@@ -252,20 +290,20 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
           onDelete={() => remove(dialog.project)} onClose={close} lang={dialogLang} />
       )}
       {dialog.kind === "share" && <ShareDialog target={{ kind: "project", id: dialog.project.id, name: dialog.project.name }} start={dialog.start} notify={notify} onClose={close} />}
-      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} focusId={dialog.focusId} notify={notify} onClose={close} />}
+      {dialog.kind === "requests" && <RequestLinksSheet projects={list} projectId={dialog.projectId} messages={requestMessages} focusId={dialog.focusId} notify={notify} onClose={close} />}
     </>
   );
 
   if (project) {
     const requestItem = { label: "Request files into it…", onPick: () => (onRequestLink ? onRequestLink(project.id) : setDialog({ kind: "requests", projectId: project.id, focusId: null })) };
     const menu = [
-      nested && canAddSubfolder(list, project.id) && { label: t("New folder inside"), onPick: () => setDialog({ kind: "new", parentId: project.id }) },
-      { label: t("Rename"), onPick: () => setDialog({ kind: "rename", project }) },
-      nested && { label: t("Move…"), onPick: () => setDialog({ kind: "move", project }) },
-      nested && { label: t("Share link…"), onPick: () => setDialog({ kind: "share", project, start: "link" }) },
-      nested && { label: t("Send to a teammate…"), onPick: () => setDialog({ kind: "share", project, start: "send" }) },
+      nested && canAddSubfolder(list, project.id) && { label: t("New folder inside"), icon: LucideFolderPlusIcon, onPick: () => setDialog({ kind: "new", parentId: project.id }) },
+      { label: t("Rename"), icon: LucidePencilIcon, onPick: () => setDialog({ kind: "rename", project }) },
+      nested && { label: t("Move…"), icon: LucideFolderInputIcon, onPick: () => setDialog({ kind: "move", project }) },
+      nested && { label: t("Share link…"), icon: LinkIcon, onPick: () => setDialog({ kind: "share", project, start: "link" }) },
+      nested && { label: t("Send to a teammate…"), icon: LucideSendIcon, onPick: () => setDialog({ kind: "share", project, start: "send" }) },
       requests && requestItem,
-      nested && { label: t("Delete project…"), danger: true, onPick: () => setDialog({ kind: "delete", project }) },
+      nested && { label: t("Delete project…"), icon: TrashIcon, danger: true, onPick: () => setDialog({ kind: "delete", project }) },
     ];
     const share = nested && (
       <button type="button" className="btn" onClick={() => setDialog({ kind: "share", project, start: "link" })} title="A link to the project's recordings, or send it to a teammate">
@@ -281,7 +319,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
             parent: parent ? { id: parent.id, name: parent.name } : null,
             folders: list.filter((p) => p.parent_id === project.id).map((p) => ({ id: p.id, name: p.name, count: nestedCount(p, items, list) })),
             // Request files is a button in the page's header (UX-09), not in its menu.
-            menu: menu.filter((m): m is { label: string; onPick: () => void; danger?: boolean } => !!m && m !== requestItem),
+            menu: menu.filter((m): m is PageMenuItem => !!m && m !== requestItem),
             onShare: nested ? () => setDialog({ kind: "share", project, start: "link" }) : null,
             onSend: nested ? () => setDialog({ kind: "share", project, start: "send" }) : null,
             onRequest: requests ? requestItem.onPick : null,
@@ -290,6 +328,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
             aiNotesInPlan,
             onMoveRecordings: (ids, target) => void dropMove(ids, target),
             onProjectChanged: (next) => onChanged((all) => all.map((c) => (c.id === next.id ? { ...c, ...next } : c))),
+            onRename: () => setDialog({ kind: "rename", project }),
+            onDelete: nested ? () => setDialog({ kind: "delete", project }) : null,
           })}
           {dialogs}
         </>

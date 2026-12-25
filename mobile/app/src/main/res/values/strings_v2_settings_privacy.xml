@@ -10,6 +10,9 @@
     <string name="v2_priv_lock_now">Immediately</string>
     <string name="v2_priv_lock_1min">After 1 minute</string>
     <string name="v2_priv_lock_5min">After 5 minutes</string>
+    <string name="v2_priv_lock_15min">After 15 minutes</string>
+    <string name="v2_priv_lock_1h">After 1 hour</string>
+    <string name="v2_priv_lock_lock_now">Lock now</string>
     <string name="v2_priv_lock_widget">Hide recording titles on the widget</string>
     <string name="v2_priv_lock_widget_line">The home-screen widget then says \"WhatsApp call\" or \"Voice note\". With App lock on it shows no recordings.</string>
     <string name="v2_priv_lock_widget_locked">Hide recording titles on the widget: with App lock on, the widget shows no recordings at all.</string>

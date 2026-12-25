@@ -652,6 +652,53 @@ class ActionsJsonTest {
         }
     }
 
+    /**
+     * labels_v2: a label's ⋮ is Edit label… (label.edit, in place of Rename… and Change colour…), Move up or down and
+     * Delete label…; Edit label… opens that label's editor. The title menu's Add suggested labels is the phone's own.
+     */
+    @Test
+    fun aLabelsMenuWithLabelsV2SaysTheActionsOfActionsJson() {
+        val lists = listOf(ListDto("clients", "Clients"), ListDto("home", "Home"))
+        val names = lists.map { it.name }.toSet()
+        val data = LibraryMenuData(LibraryTarget.Place(LibraryPlace.ALL), emptyMap(), emptyList(), true, lists, emptyMap(), labelsV2 = true)
+        var edited: ListDto? = null
+        val menuActions = LibraryMenuActions(
+            onChoose = {},
+            onNewView = {},
+            onRenameView = {},
+            onMoveView = { _, _ -> },
+            onDeleteView = {},
+            onNewLabel = {},
+            onRenameLabel = {},
+            onRecolourLabel = {},
+            onMoveLabel = { _, _ -> },
+            onDeleteLabel = {},
+            onSharedWithMe = {},
+            onRequests = {},
+            onTrash = {},
+            onEditLabel = { edited = it }
+        )
+        for (language in languages) {
+            val r = res(language)
+            val content = names + names.map { r.getString(R.string.v2_lf_item_options, it) }
+            edited = null
+            show(language) { LibraryMenuSheet(data, menuActions) {} }
+            compose.onNode(hasContentDescription(r.getString(R.string.v2_lf_item_options, "Clients")) and hasClickAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitForIdle()
+            // The seven places and New label…, then the first label's Edit label…, Move down and Delete label….
+            assertEquals("Clients' ⋮ with labels_v2", 10, check("Clients' ⋮ with labels_v2", language, content))
+            val edit = compose.onNode(hasTestTag(TAG + "label.edit") and hasText(r.getString(R.string.v2_lb_edit_ask)))
+            edit.assertExists()
+            assertTrue(compose.onAllNodes(hasText(r.getString(R.string.v2_lf_rename))).fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodes(hasText(r.getString(R.string.v2_lists_recolour))).fetchSemanticsNodes().isEmpty())
+            edit.performClick()
+            compose.waitForIdle()
+            assertEquals("Edit label… opens Clients' editor ($language)", "clients", edited?.key)
+        }
+    }
+
     @Test
     fun aRecordingsShareSheetIsThePhonesOwn() {
         val lines = ShareLineActions({}, {}, {}, {}, {}, {})
@@ -783,6 +830,8 @@ class ActionsJsonTest {
          *   windows: the pill's short words for what the desktop's Live menu says longer (or has no pill for).
          * - Important, Not transcribed, Shared with me, Request files, New view, Change colour…: the phone's places and
          *   what its views and labels offer, which the desktop names otherwise or not at all.
+         * - Add suggested labels: the title menu's (labels_v2) while some defaults are missing; the desktop offers it on
+         *   Settings › Labels, as a button, not in a menu.
          * - Share the transcript, Share link (it opens the link's settings, unlike the desktop's Copy link), Send to a
          *   teammate (the website's words), Text only, Text and voice, Link (works for 7 days): a recording's Share
          *   sheet, the phone's own (WhatsApp is the phone's).
@@ -809,9 +858,11 @@ class ActionsJsonTest {
             R.string.v2_lists_important to emptyArray(),
             R.string.v2_lf_not_transcribed to emptyArray(),
             R.string.v2_fold_shared to emptyArray(),
+            R.string.v2_links_title to emptyArray(),
             R.string.v2_req_title to emptyArray(),
             R.string.v2_lf_new_view to emptyArray(),
             R.string.v2_lists_recolour to emptyArray(),
+            R.string.v2_lb_suggested to emptyArray(),
             R.string.v2_rec_share_text to emptyArray(),
             R.string.v2_rec_share_link to emptyArray(),
             R.string.v2_rec_send to emptyArray(),

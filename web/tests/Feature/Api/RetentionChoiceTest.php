@@ -641,7 +641,7 @@ describe('data safety', function () {
         oldRecording($this, 10);
         $counts = 0;
         DB::listen(function ($query) use (&$counts): void {
-            if (str_starts_with($query->sql, 'update "users" set "used_bytes"')) {
+            if (str_starts_with(plainSql($query->sql), 'update users set used_bytes')) {
                 $counts++;
             }
         });
@@ -905,8 +905,8 @@ describe('recordings sent to a teammate', function () {
         oldRecording($this, 30);
         $sql = [];
         DB::listen(function ($query) use (&$sql): void {
-            if (str_contains($query->sql, '"sent_items"') && ! str_contains($query->sql, 'insert')) {
-                $sql[] = $query->sql;
+            if (preg_match('/\bsent_items\b/', $query->sql) === 1 && ! str_contains($query->sql, 'insert')) {
+                $sql[] = plainSql($query->sql);
             }
         });
 
@@ -915,7 +915,7 @@ describe('recordings sent to a teammate', function () {
 
         expect($sql)->not->toBeEmpty();
         foreach ($sql as $query) {
-            expect($query)->toMatch('/from_user_id|"sent_items"\."capture_session_id" = "capture_sessions"\."id"/');
+            expect($query)->toMatch('/from_user_id|sent_items\.capture_session_id = capture_sessions\.id/');
         }
     });
 });
@@ -1159,7 +1159,7 @@ describe('the same UPDATE checks the projects too', function () {
         $user = $this->user;
         $sending = false;
         DB::listen(function ($query) use (&$sending, $user, $mate, $sentProject, $old): void {
-            if (! $sending && str_contains($query->sql, 'from "sent_items"') && str_contains($query->sql, 'from_user_id')) {
+            if (! $sending && str_contains(plainSql($query->sql), 'from sent_items') && str_contains($query->sql, 'from_user_id')) {
                 $sending = true;
                 DB::table('sent_items')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $user->current_workspace_id, 'from_user_id' => $user->id,
                     'to_user_id' => $mate->id, 'kind' => 'project', 'client_id' => $sentProject->id, 'title' => 'Sent', 'session_ids' => json_encode([$old->id]),

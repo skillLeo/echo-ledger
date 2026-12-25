@@ -1154,6 +1154,20 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `GET /api/clients?archived=1` (since 2.0.0-ai): every project, the archived ones included (their `archived_at`
+    /// set). An older server answers its usual list.
+    pub async fn clients_with_archived(&self) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("clients")).query(&[("archived", "1")]))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai), with every subproject in it: `{"data": <client>}`.
+    pub async fn archive_client(&self, id: &str, archived: bool) -> AppResult<serde_json::Value> {
+        let action = if archived { "archive" } else { "unarchive" };
+        let resp = self.authed(self.http.post(self.url(&format!("clients/{id}/{action}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/stt/token`. `session_id` (the open session, since v1.1) is required by v1.1 servers for
     /// `live_captions` and is only sent when `Some`, so v1 servers see the v1 body. `language` (since v1.1.2) is the
     /// recording's language chip; none lets the server use the session's, the client's or the console default.
@@ -1168,7 +1182,7 @@ impl ApiClient {
         self.stt_token_with(use_case, channels, client_id, session_id, language, false).await
     }
 
-    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols: ["soniox_rt"]`, so the server may
+    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols` [`STT_PROTOCOLS`], so the server may
     /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
     /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once).
     pub async fn stt_token_with(
@@ -1651,9 +1665,13 @@ impl ApiClient {
     }
 
     /// `POST /api/lists` (since 2.0.0-m): a new, empty list at the end; without a colour the server picks the one
-    /// fewest lists have.
-    pub async fn create_list(&self, name: &str, color: Option<&str>) -> AppResult<ListResponse> {
-        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&json!({ "name": name, "color": color })).send().await?;
+    /// fewest lists have. `icon` (since 2.0.0-ce) is sent only when given, so an older server sees what it knows.
+    pub async fn create_list(&self, name: &str, color: Option<&str>, icon: Option<&str>) -> AppResult<ListResponse> {
+        let mut body = json!({ "name": name, "color": color });
+        if let Some(icon) = icon {
+            body["icon"] = json!(icon);
+        }
+        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&body).send().await?;
         Self::parse(resp).await
     }
 
@@ -1666,6 +1684,22 @@ impl ApiClient {
     /// `DELETE /api/lists/{key}` (since 2.0.0-m): the label comes off its recordings, which stay.
     pub async fn delete_list(&self, key: &str) -> AppResult<ListDeleted> {
         let resp = self.authed(self.http.delete(self.list_url(Some(key))?))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/{key}/restore` (contract 2.0.0-ce): within the minute after a delete, from any device, the list
+    /// comes back with its name, colour, icon and place, and its label goes back on the recordings that lost it.
+    pub async fn restore_list(&self, key: &str) -> AppResult<ListRestored> {
+        let url = format!("{}/restore", self.list_url(Some(key))?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/defaults` (contract 2.0.0-ce, while labels_v2 is on): adds the default labels the person lacks,
+    /// in their language, at the end of the row.
+    pub async fn add_default_lists(&self) -> AppResult<ListDefaults> {
+        let url = format!("{}/defaults", self.list_url(None)?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
         Self::parse(resp).await
     }
 
@@ -1836,10 +1870,67 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `PATCH /api/request-links/{id}` (since 2.0.0-cc): changes a link's message settings; `200 {"data": link}`.
+    pub async fn update_request_link(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.patch(self.url(&format!("request-links/{id}"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `DELETE /api/request-links/{id}` (since v1.5): the upload page stops working.
     pub async fn revoke_request_link(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("request-links/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions` (since 2.0.0-cc): a page of submissions, newest first (`data`, `next_cursor`).
+    pub async fn request_submissions(&self, query: &[(&str, String)]) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("request-submissions")).query(query))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}` (since 2.0.0-cc).
+    pub async fn request_submission(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/move` (since 2.0.0-cc): the whole submission, or some of its parts.
+    pub async fn move_request_submission(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/move"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}/parts/{part}` (since 2.0.0-cc): one part out to Trash for 7 days.
+    pub async fn remove_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}/parts/{part}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/parts/{part}/restore` (since 2.0.0-cc): a removed part back.
+    pub async fn restore_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/parts/{part}/restore"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}` (since 2.0.0-cc): its recordings to Trash, the rest erased.
+    pub async fn delete_request_submission(&self, id: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}/zip` (since 2.0.0-cc): the submission's ZIP, streamed into `path` (the place
+    /// the save dialog gave) through `<name>.part` beside it, renamed once complete. Through the client that follows no
+    /// redirect and has no total timeout (a large ZIP is made as it is sent): an answer that points anywhere else is a
+    /// refusal, and nothing is written.
+    pub async fn save_request_submission_zip(&self, id: &str, path: &std::path::Path) -> AppResult<u64> {
+        let resp = self.authed(self.live.get(self.url(&format!("request-submissions/{id}/zip"))))?.send().await?;
+        if resp.status().is_redirection() {
+            return Err(AppError::msg("The server sent the download somewhere else, so nothing was saved."));
+        }
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        stream_to_file(resp, path).await
     }
 
     /// `GET /api/links/resolve?url=` (since v1.5): what a share, project or request link of this server is for the
@@ -2593,8 +2684,15 @@ pub fn teammate_request_text(body: &serde_json::Value) -> String {
     }
 }
 
-/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's.
-pub const STT_PROTOCOLS: [&str; 1] = ["soniox_rt"];
+/// Says this app sends Soniox's key with the connection (`Authorization: Bearer`), never in a message (API 2.0.0-ck,
+/// MA-01): from 15 January 2027 Soniox refuses a key sent only in the first message. Listed in `protocols` of both token
+/// requests: captions' Soniox grants then carry their key as `api_key`, and Live Translate's key is still given after
+/// the server's cutoff.
+pub const SONIOX_KEY_ON_CONNECT: &str = "soniox_rt_header";
+
+/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's. `soniox_rt` (the
+/// key in the grant's first message, which the app moves to the connection) stays for a server before API 2.0.0-ck.
+pub const STT_PROTOCOLS: [&str; 2] = [SONIOX_KEY_ON_CONNECT, "soniox_rt"];
 
 /// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
 /// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked. Always
@@ -2615,7 +2713,8 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
 }
 
 /// `POST /api/live-translate/token`'s body (pure): Game or Watch, the language to write in, the languages people speak,
-/// and `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do.
+/// `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do, and
+/// [`SONIOX_KEY_ON_CONNECT`] (API 2.0.0-ck): the key goes with the connection.
 pub fn live_translate_token_body(mode: &str, target_language: &str, language_hints: &[String]) -> serde_json::Value {
-    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true })
+    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true, "protocols": [SONIOX_KEY_ON_CONNECT] })
 }
