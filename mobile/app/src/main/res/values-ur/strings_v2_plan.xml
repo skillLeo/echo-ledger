@@ -82,6 +82,7 @@
     <string name="v2_pl_no_limit">کوئی حد نہیں</string>
     <string name="v2_pl_of">%2$s میں سے %1$s</string>
     <string name="v2_pl_min">%1$s منٹ</string>
+    <string name="v2_pl_min_left">%2$s میں سے %1$s منٹ باقی</string>
     <plurals name="v2_pl_days">
         <item quantity="one">%1$d دن</item>
         <item quantity="other">%1$d دن</item>
