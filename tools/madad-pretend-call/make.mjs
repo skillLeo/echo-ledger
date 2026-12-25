@@ -5,8 +5,10 @@ import { App } from './app.mjs';
 import { FACTS, keysOf, SENTENCES } from './sentences.mjs';
 import { everythingGoesWrong, knowsTheDeal, priceChanged } from './trouble.mjs';
 
-const [RIYADH, KARACHI] = [{ lang: 'ar', tz: 'Asia/Riyadh', country: 'SA' }, { lang: 'ur', tz: 'Asia/Karachi', country: 'PK' }];
-const LONDON = { lang: 'en', tz: 'Europe/London', country: 'GB' };
+const RIYADH = { lang: 'ar', tz: 'Asia/Riyadh', country: 'SA', city: 'riyadh' };
+const DUBAI = { lang: 'ar', tz: 'Asia/Dubai', country: 'AE', city: 'dubai' };
+const KARACHI = { lang: 'ur', tz: 'Asia/Karachi', country: 'PK', city: 'karachi' };
+const LONDON = { lang: 'en', tz: 'Europe/London', country: 'GB', city: 'london' };
 
 /** How many facts of 100 do not go well: two ears differ and the second or the first was right, or nobody can tell. */
 const TROUBLE = [['again', 6], ['first', 6], ['open', 3]];
@@ -97,7 +99,7 @@ const CALLS = {
   },
   'fast-speaker': {
     title: 'Two people who speak very fast, and often at the same time',
-    state: { sides: { me: KARACHI, them: { ...RIYADH, tz: 'Asia/Dubai', country: 'AE' } } },
+    state: { sides: { me: KARACHI, them: DUBAI } },
     script: (app, minutes = 4) => talk(app, { minutes, fast: true }),
   },
   'all-wrong': {

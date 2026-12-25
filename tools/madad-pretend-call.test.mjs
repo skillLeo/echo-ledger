@@ -399,7 +399,7 @@ describe('check of cards and the deal', () => {
     const broke = new Set();
     const cards = new Cards(new Map(lines.map((line) => [line.id, { line, phase: 'settled' }])), (rule) => broke.add(rule));
     const wall = '2027-01-11T23:30:00+03:00';
-    return { broke, open: (card) => (cards.open(card, wall), [...broke]), agree: (state, items, more) => cards.agree({ state, items, ...more }) };
+    return { broke, cards, open: (card) => (cards.open(card, wall), [...broke]), agree: (state, items, more) => cards.agree({ state, items, ...more }) };
   }
   const proofOf = ({ id, side, start_ms, end_ms, shown }) => ({ kind: 'this_call', line_id: id, start_ms, end_ms, said_by: side, quote: shown.text, quote_lang: 'en' });
   const earlier = sample('agreed.changed').data.items[0].deal.proof;
@@ -445,6 +445,50 @@ describe('check of cards and the deal', () => {
     assert.deepEqual(cardsAfter(line).open(about), ['card'], 'its proof is about 22 February');
   });
 
+  test('the better day is one they work on, and another one comes only from the week on the card', () => {
+    const { card } = sample('cards/4-day-off').data;
+    const line = heardTwice('them-196', 20_000, 'We start on {date:22 February}.', { date: { value: { day: 22, month: 2 } } });
+    const better = (day, days = card.vars.days) => ({ ...card, vars: { ...card.vars, better: `2027-02-${day}`, days }, why: { line_id: line.id, fact_id: `${line.id}/f1` } });
+    for (const [first, second, rules] of [
+      [better(23), better(24), []],
+      [better(23), better(26), ['card']], // a Friday
+      [better(23), better(28), ['card']], // not in the week
+      [better(28), better(28), []], // a long holiday: their first free day is after the week
+      [better(22), undefined, ['card']],
+      [better(22, undefined), undefined, ['card']],
+    ]) {
+      const { open } = cardsAfter(line);
+      const broke = open(first);
+      assert.deepEqual(second ? open(second) : broke, rules, JSON.stringify([first, second].map((one) => one?.vars.better)));
+    }
+  });
+
+  test('"What did I miss?" stands on what was said in the last minute', () => {
+    const said = [
+      heardTwice('them-4', 38_000, 'We are ready on Sunday.'),
+      heardTwice('me-5', 41_000, 'We {not:cannot} pay before that.', { not: { value: 'not' } }),
+      heardTwice('them-5', 44_000, 'The first payment is {percent:15%}.', { percent: { value: 15 } }),
+      { ...heardTwice('both-1', 47_000, 'Good morning.'), side: 'both' },
+    ];
+    /** `ids`: the lines of the points; `doubt`: a line with a fact that is open. */
+    const missed = (ids, { at_ms = 60_000, why = ids.at(-1), text = 'They want 15% first.', doubt } = {}) => {
+      const lines = said.map((line) => (line.id === doubt ? { ...line, facts: [{ ...line.facts[0], state: 'checking' }] } : line));
+      const { broke, cards } = cardsAfter(...lines);
+      cards.say({ id: 'say-1', purpose: 'missed', lang: 'en', points: ids.map((line_id) => ({ line_id, text })), why: { line_id: why } }, at_ms);
+      return [...broke];
+    };
+    assert.deepEqual(missed(['them-4', 'me-5', 'them-5']), []);
+    assert.deepEqual(missed(['them-4', 'them-5'], { at_ms: 100_000 }), [], 'them-4 ended at 40.0 s');
+    assert.deepEqual(missed(['them-4', 'them-5'], { at_ms: 100_001 }), ['missed'], 'a line that is too old');
+    assert.deepEqual(missed(['me-5', 'them-4']), ['missed'], 'not in their order');
+    assert.deepEqual(missed(['them-4', 'me-5'], { why: 'them-4' }), ['missed'], 'the why is not the newest');
+    assert.deepEqual(missed(['both-1']), ['used'], 'everybody on one microphone');
+    assert.deepEqual(missed(['them-99']), ['used'], 'no such line');
+    assert.deepEqual(missed(['me-5'], { doubt: 'me-5', text: 'They pay before that.' }), ['used'], 'nobody knows whether there is a "not"');
+    assert.deepEqual(missed(['them-5'], { doubt: 'them-5' }), ['used'], 'a percent that is in doubt');
+    assert.deepEqual(missed(['them-5'], { doubt: 'them-5', text: 'They talk about the first payment.' }), []);
+  });
+
   test('a deal both said yes to again is a new version with its own proof, also when the value is the same', () => {
     const read = heardTwice('me-9', 30_000, 'So {amount:5,000 riyals} for the website?', { amount: { value: 5000, unit: 'riyal' } });
     const yes = heardTwice('them-12', 33_000, '{yesno:Yes}, that is right.', { yesno: { value: 'yes' } });
@@ -465,6 +509,30 @@ describe('check of cards and the deal', () => {
     assert.deepEqual(agreed(old), ['agreed'], 'nothing new at all');
     assert.deepEqual(agreed({ ...old, version: 2, deal: { ...deal, proof: [proofOf(read)] } }), ['agreed'], 'no yes');
     assert.deepEqual(agreed({ ...old, version: 2, deal: { value: riyals(6000), proof: deal.proof } }), ['agreed'], 'another value than the one that was read');
+  });
+
+  test('our user says by hand that they said yes only while ear 2 is off and the deal waits for it', () => {
+    const read = heardTwice('me-9', 30_000, 'So {amount:5,000 riyals} for the website?', { amount: { value: 5000, unit: 'riyal' } });
+    const yes = heardTwice('them-12', 33_000, '{yesno:Yes}, that is right.', { yesno: { value: 'yes' } });
+    const by = (said_by) => ({ kind: 'user', text: 'Yes', at: '2027-01-11T23:29:00+03:00', said_by });
+    const agreed = (proof, { checks = 'paused', from = 'waiting_them' } = {}) => {
+      const { broke, cards, agree } = cardsAfter(read, yes);
+      cards.checks = checks;
+      const offer = (state) => [{ id: 'ag-1', version: 0, topic, offer: { value: riyals(5000), by: 'me', state, proof: [proofOf(read)] } }];
+      agree('draft', offer('proposed'));
+      agree('reading_back', offer('read_back'));
+      if (from !== 'reading_back') agree(from, offer('yes_me'));
+      agree('agreed', [{ id: 'ag-1', version: 1, topic, deal: { value: riyals(5000), proof: [proofOf(read), ...proof] } }], { agreed_at: '2027-01-11T23:29:00+03:00' });
+      return [...broke];
+    };
+    assert.deepEqual(agreed([by('them')]), []);
+    assert.deepEqual(agreed([by('me'), by('them')], { checks: 'off' }), []);
+    assert.deepEqual(agreed([by('them')], { checks: 'on' }), ['agreed'], 'ear 2 is on');
+    assert.deepEqual(agreed([by('them')], { from: 'reading_back' }), ['agreed'], 'nobody waited for it');
+    assert.deepEqual(agreed([by('them'), proofOf(yes)]), ['agreed'], 'by hand and heard by two ears');
+    assert.deepEqual(agreed([by('me')]), ['agreed'], 'only our own yes');
+    assert.deepEqual(agreed([by(undefined)]), ['agreed'], 'a proof from before 1.3.0 is our own yes');
+    assert.deepEqual(agreed([proofOf(yes)], { from: 'waiting_me' }), ['agreed'], 'nobody sends waiting_me yet');
   });
 });
 
@@ -498,6 +566,13 @@ describe('made calls', () => {
     assert.deepEqual(reasons('line.gone'), ['echo', 'empty']);
     assert.deepEqual(all(rows.map(({ data }) => data.by)).filter(Boolean), ['answer', 'ear2', 'ears', 'listen_again', 'tap', 'user']);
     assert.ok(rows.some(({ data }) => data.line?.side === 'both') && rows.some(({ wait_ms }) => wait_ms > 40_000));
+
+    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['missed', 'read_back', 'reply']);
+    const better = rows.map(({ data }) => data.card).filter((card) => card?.check === 4).map(({ id, vars }) => `${id} ${vars.better}`);
+    assert.deepEqual(better, ['card-7 2027-01-18', 'card-7 2027-01-20'], 'our user takes another day');
+    const deals = rows.filter(({ type }) => type === 'agreed.changed').map(({ data: { state, items } }) => ({ state, proof: items.flatMap(({ deal }) => deal?.proof ?? []) }));
+    assert.ok(deals.some(({ state }, i) => state === 'reading_back' && deals[i + 1].state === 'draft'), 'a read back is stopped');
+    assert.ok(deals.some(({ proof }) => proof.some(({ kind, said_by }) => kind === 'user' && said_by === 'them')), 'their yes is given by hand');
   });
 });
 
@@ -557,6 +632,13 @@ describe('a reader that comes late', () => {
     assert.ok(some.lines.size >= 10 && some.lines.size < 30, `${some.lines.size} lines`);
     for (const [id, line] of some.lines) assert.deepEqual(line, all.lines.get(id));
     assert.deepEqual([some.last, some.state, some.agreed], [all.last, all.state, all.agreed]);
+  });
+
+  test('gets the lines of a "What did I miss?" that is open, however few it wants', () => {
+    const now = messages.findIndex(({ text }) => JSON.parse(text).data.purpose === 'missed') + 2;
+    const { sentence, lines } = reads(answer(messages, { now, lines: 1 }).slice(0, 1));
+    assert.equal(sentence.points.length, 3);
+    assert.deepEqual(sentence.points.filter(({ line_id }) => !lines.has(line_id)), []);
   });
 
   test('keeps one record of each line, however many messages come', () => {
@@ -647,6 +729,10 @@ describe('every rule', () => {
     answer: (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'tap').by = 'answer'),
     'one-card': (rows) => void remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'replaced')),
     say: (rows) => JSON.parse(JSON.stringify(rows).replaceAll('"say-2"', '"say-1"')),
+    missed: (rows) => {
+      const { why, points } = first(rows, 'say.text', ({ purpose }) => purpose === 'missed');
+      why.line_id = points[0].line_id;
+    },
     used: (rows) => {
       const { line, fact_id } = first(rows, 'fact.not_checked');
       first(rows, 'check.card', ({ card }) => card.check === 4).card.why = { line_id: line.id, fact_id };
@@ -662,6 +748,11 @@ describe('every rule', () => {
     agreed: (rows) => (first(rows, 'agreed.changed', ({ state }) => state === 'agreed').items[0].version -= 1),
   };
   for (const [rule, change] of Object.entries(CASES)) test(rule, () => assert.deepEqual(after(change), [rule]));
+
+  test('what was missed goes before one of its lines is doubted', () => {
+    const { id } = first(wrong, 'say.text', ({ purpose }) => purpose === 'missed');
+    assert.deepEqual(after((rows) => void remove(rows, first(rows, 'say.gone', (data) => data.id === id))), ['withdrawn']);
+  });
 
   /** The rules a small call breaks: a script in the recording app of the made calls. */
   function small(script, change = () => {}) {
