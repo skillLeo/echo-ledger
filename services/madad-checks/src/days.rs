@@ -42,15 +42,15 @@ pub(crate) struct Days {
 // ---- where both sides are
 
 /// One side of the call.
-struct Place<'a> {
-    country: Option<&'a str>,
+pub(crate) struct Place<'a> {
+    pub(crate) country: Option<&'a str>,
     city: Option<&'static City>,
     /// Its day at that moment. The first and the last one it can be when only the country is known, or nothing.
-    today: (Date, Date),
+    pub(crate) today: (Date, Date),
 }
 
 /// Both sides when a line was spoken.
-struct Places<'a> {
+pub(crate) struct Places<'a> {
     me: Place<'a>,
     them: Place<'a>,
     /// In UTC.
@@ -110,7 +110,7 @@ impl<'a> Place<'a> {
 
 impl<'a> Places<'a> {
     /// `None`: nobody knows what day it is.
-    fn new(known: &'a Known, at_ms: u64) -> Option<Self> {
+    pub(crate) fn new(known: &'a Known, at_ms: u64) -> Option<Self> {
         let call = known.call()?;
         // No call lasts longer than a day.
         let later_ms = (i64::try_from(at_ms).ok()? - i64::try_from(known.wall_at_ms).ok()?).clamp(-DAY_MS, DAY_MS);
@@ -118,7 +118,7 @@ impl<'a> Places<'a> {
         Some(Places { me: Place::new(&call.sides.me, moment, Some(ahead)), them: Place::new(&call.sides.them, moment, None), moment })
     }
 
-    fn of(&self, side: Side) -> &Place<'a> {
+    pub(crate) fn of(&self, side: Side) -> &Place<'a> {
         if side == Side::Me { &self.me } else { &self.them }
     }
 
@@ -212,9 +212,8 @@ fn text_of(seen: &Seen, words: &Range<usize>) -> Option<(String, usize)> {
     Some((seen.line.shown.text.chars().skip(from).take(to - from).collect(), from))
 }
 
-/// The one day these words mean, on every day it can be where the speaker is. `None`: more than one, none, over, or a day that
-/// the moon may still move.
-fn read(seen: &Seen, words: &Range<usize>, speaker: &Place) -> Option<Named> {
+/// What these words say about a day. `None`: it is not the same on every day it can be where the speaker is.
+pub(crate) fn said_days(seen: &Seen, words: &Range<usize>, speaker: &Place) -> Option<said::Answer> {
     let (text, from) = text_of(seen, words)?;
     let facts: Vec<Read> = facts_in(seen, words)
         .map(|(_, fact, place)| Read {
@@ -238,6 +237,12 @@ fn read(seen: &Seen, words: &Range<usize>, speaker: &Place) -> Option<Named> {
             return None;
         }
     }
+    Some(answer)
+}
+
+/// The one day these words mean. `None`: more than one, none, over, or a day that the moon may still move.
+fn read(seen: &Seen, words: &Range<usize>, speaker: &Place) -> Option<Named> {
+    let answer = said_days(seen, words, speaker)?;
     let When::Day(day) = answer.when else { return None };
     let fact = DAYS.iter().find_map(|kind| facts_in(seen, words).find(|(_, fact, _)| fact.kind == *kind)).map(|(i, ..)| i);
     (!answer.open && !answer.past && !answer.expected).then(|| Named { day, words: words.clone(), fact })
