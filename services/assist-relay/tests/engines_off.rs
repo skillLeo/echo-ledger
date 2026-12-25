@@ -135,6 +135,7 @@ async fn a_line_does_not_go_on_with_an_engine_whose_terms_have_changed() {
         ("opted_out", json!(false)),
         ("region", json!("elsewhere")),
         ("model", json!("another")),
+        ("the region of the key", json!("elsewhere")),
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(5_000, PLAIN));
@@ -145,8 +146,15 @@ async fn a_line_does_not_go_on_with_an_engine_whose_terms_have_changed() {
         app.line(PLAIN, "en", "").await;
         app.pass(300).await;
         assert_eq!(relay.stage.who(), ["mai-2.5"]);
-        open["engines"]["scribe-v3"][what] = now;
-        server_says(&relay, open);
+        if what == "the region of the key" {
+            let keys =
+                json!({"azure_mai": {"key": "a"}, "elevenlabs": {"key": "a", "region": now}});
+            let keys = serde_json::from_value(json!({"keys": keys})).expect("keys");
+            relay.ears.take_keys(keys);
+        } else {
+            open["engines"]["scribe-v3"][what] = now;
+            server_says(&relay, open);
+        }
         app.pass(6_000).await;
         assert_eq!(relay.stage.who(), [] as [&str; 0], "{what}");
         assert_eq!(captions(&app), 1, "{what}");

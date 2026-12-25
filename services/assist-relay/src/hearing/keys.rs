@@ -150,18 +150,19 @@ struct Now {
     row: Arc<Row>,
     engines: Vec<Arc<dyn ClipEngine>>,
     judges: Vec<Arc<dyn Judge>>,
-    /// The server's rows they were made from.
-    open: BTreeMap<String, Open>,
+    /// What each of them was made with, by id.
+    made_with: BTreeMap<String, Settings>,
 }
 
 impl Now {
-    /// Those that have no place any more, or not on the same terms, are switched off: a line that is being heard goes on
-    /// without them.
+    /// Those that have no place any more are switched off, and those whose clips would meet something else now: another
+    /// model, another place, or a company that may learn from them. A line that is being heard goes on without them.
     fn switch_off_all_but(&self, now: &Now) {
-        let same_terms = |id: &str| match (self.open.get(id), now.open.get(id)) {
-            (Some(before), Some(after)) => before.has_the_terms_of(after),
-            _ => true,
+        let terms = |now: &Now, id: &str| {
+            let with = now.made_with.get(id)?;
+            Some((with.model.clone(), with.region.clone(), with.opted_out))
         };
+        let same_terms = |id: &str| terms(self, id) == terms(now, id);
         for engine in &self.engines {
             let id = engine.info().id;
             let there = now.engines.iter().any(|other| other.info().id == id);
@@ -210,7 +211,7 @@ impl Engines {
             row,
             engines: Vec::new(),
             judges: Vec::new(),
-            open: BTreeMap::new(),
+            made_with: BTreeMap::new(),
         };
         Engines {
             config,
@@ -313,6 +314,13 @@ impl Engines {
             engines = seats.len(),
             judges = judges.len()
         );
+        let judges_of_ours = self.again.judges.iter().map(String::as_str);
+        let made_with = self
+            .ids()
+            .into_iter()
+            .chain(judges_of_ours)
+            .filter_map(|id| Some((id.to_owned(), self.settings(id, said)?.1)))
+            .collect();
         let engines = seats.iter().map(|seat| Arc::clone(&seat.engine)).collect();
         let row = Arc::new(Row::new(
             seats,
@@ -323,7 +331,7 @@ impl Engines {
             row,
             engines,
             judges,
-            open: said.open.clone().unwrap_or_default(),
+            made_with,
         });
         let before = std::mem::replace(
             &mut *self.now.write().unwrap_or_else(PoisonError::into_inner),
@@ -360,13 +368,8 @@ impl Engines {
         })
     }
 
-    /// The engine or judge with this id, when there is a key for its company and it is open.
-    fn made<T>(
-        &self,
-        id: &str,
-        said: &Said,
-        make: &dyn Fn(&str, &Key, &Settings) -> Result<T, SetupError>,
-    ) -> Option<T> {
+    /// The key and the settings for the engine or judge with this id, when there is a key for its company and it is open.
+    fn settings<'a>(&self, id: &str, said: &'a Said) -> Option<(&'a CompanyKey, Settings)> {
         let info = registry::info(id)?;
         let (company, _) = COMPANIES
             .iter()
@@ -401,11 +404,21 @@ impl Engines {
             sound: self.config.sound,
             ..set
         };
+        Some((given, settings))
+    }
+
+    fn made<T>(
+        &self,
+        id: &str,
+        said: &Said,
+        make: &dyn Fn(&str, &Key, &Settings) -> Result<T, SetupError>,
+    ) -> Option<T> {
+        let (given, settings) = self.settings(id, said)?;
         match make(id, &Key::new(&given.key), &settings) {
             Ok(made) => Some(made),
             Err(error) => {
                 // A place this engine does not have, for example. No setup error holds a key.
-                tracing::warn!(event = "ear_left_out", engine = info.id, reason = %error);
+                tracing::warn!(event = "ear_left_out", engine = id, reason = %error);
                 None
             }
         }
