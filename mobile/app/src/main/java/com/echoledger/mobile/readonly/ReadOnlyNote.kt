@@ -1,0 +1,55 @@
+package com.echoledger.mobile.readonly
+
+import android.content.Context
+import com.echoledger.mobile.data.ApiJson
+import com.echoledger.mobile.data.UsageAccount
+import com.echoledger.mobile.net.UsageQueue
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+/**
+ * The call that is read only now, written down for as long as it is open on the server: its id and the pairing it
+ * belongs to, nothing else (no name, no app, no time). It stays until the server says that the call is gone (204 or
+ * 404), so a lost connection or a crash leaves no call open there: the app's next start ends what is still written down
+ * ([mine]). One of another pairing waits for that pairing; no other may end it.
+ */
+class ReadOnlyNote(private val file: File) {
+    @Serializable
+    private data class Open(val call: String, val account: UsageAccount? = null)
+
+    /** [call] is open on the server for [account] ([ReadOnly.Step.NoteCall]). */
+    fun note(call: String, account: UsageAccount?) = synchronized(LOCK) {
+        val open = read()
+        if (call.isNotBlank() && open.none { it.call == call }) save(open + Open(call, account))
+    }
+
+    /** The server says that [call] is gone. */
+    fun gone(call: String) = synchronized(LOCK) {
+        val open = read()
+        if (open.any { it.call == call }) save(open.filterNot { it.call == call })
+    }
+
+    /** The calls the pairing [current] still has to end. One noted without a pairing belongs to whoever is here now. */
+    fun mine(current: UsageAccount?): List<String> = synchronized(LOCK) {
+        if (current == null) emptyList() else read().filter { it.account == null || it.account.same(current) }.map { it.call }
+    }
+
+    private fun read(): List<Open> =
+        runCatching { ApiJson.decodeFromString(ListSerializer(Open.serializer()), file.readText()) }.getOrDefault(emptyList())
+
+    /** Written whole or not at all; nothing open leaves no file. */
+    private fun save(open: List<Open>) {
+        if (open.isEmpty()) {
+            file.delete()
+        } else {
+            UsageQueue.writeAtomically(file, ApiJson.encodeToString(ListSerializer(Open.serializer()), open))
+        }
+    }
+
+    companion object {
+        private val LOCK = Any()
+
+        fun of(context: Context) = ReadOnlyNote(File(context.noBackupFilesDir, "read-only.json"))
+    }
+}
