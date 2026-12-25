@@ -27,7 +27,21 @@ export function compareVersions(a, b) {
   if (x[4] === y[4]) return 0;
   if (!x[4]) return 1;
   if (!y[4]) return -1;
-  return x[4] < y[4] ? -1 : 1;
+  return comparePreRelease(x[4].split('.'), y[4].split('.'));
+}
+
+/** Semver's order of two pre-releases, part by part: numbers as numbers (rc.9 < rc.10), a number below a word, and the
+ *  shorter first when one is the start of the other. */
+function comparePreRelease(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] === b[i]) continue;
+    const [m, n] = [a[i], b[i]].map((part) => (/^\d+$/.test(part) ? Number(part) : null));
+    if (m !== null && n !== null) {
+      if (m !== n) return m < n ? -1 : 1;
+    } else if (m !== null || n !== null) return m !== null ? -1 : 1;
+    else return a[i] < b[i] ? -1 : 1;
+  }
+  return Math.sign(a.length - b.length);
 }
 
 /** Each place, read and written as text, so nothing else in the file changes. */

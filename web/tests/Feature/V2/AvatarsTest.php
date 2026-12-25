@@ -26,6 +26,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  */
 
 beforeEach(function () {
+    // A photo's address is signed for the hour it is made in: the page's and the test's own must share one.
+    $this->freezeTime();
     Filament::setCurrentPanel('app');
     $this->owner = Fx::user(['name' => 'Saif Hassam', 'email' => 'saif@example.com']);
     $this->owner->forceFill(['avatar_color' => 0])->save();

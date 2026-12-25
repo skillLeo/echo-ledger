@@ -1471,7 +1471,7 @@ export default function MainApp() {
                   onRecordHere={canRecord && !status.recording ? () => void run(() => api.recordInto(ctx.project.id)) : null}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
-                  rules={ctx.rules} submissions={ui.flags.request_messages} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
+                  rules={ctx.rules} submissions={ui.flags.request_messages} labelsV2={ui.flags.labels_v2} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
                   onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
                   onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
                   onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />
