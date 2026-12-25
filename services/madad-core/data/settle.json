@@ -17,6 +17,14 @@
     "Hamdan",
     "حمدان"
    ]
+  },
+  {
+   "id": "waad",
+   "kind": "person",
+   "forms": [
+    "Waad",
+    "وعد"
+   ]
   }
  ],
  "cases": [
@@ -2491,6 +2499,209 @@
      "وخمسمية ريال"
     ]
    ]
+  },
+  {
+   "id": "W121",
+   "name": "a short number is no trap: the \"not\" stands before a thousand",
+   "lang": "ar",
+   "ear1": "السعر موألف ريال",
+   "ear2": "السعر موألف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو ألف ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     1000,
+     1000,
+     "ألف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W122",
+   "name": "and before a hundred, written as one word",
+   "lang": "ar",
+   "ear1": "السعر مومية ريال",
+   "ear2": "السعر مومية ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو مية ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     100,
+     100,
+     "مية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W123",
+   "name": "and before a month",
+   "lang": "ar",
+   "ear1": "نبدأ مورمضان",
+   "ear2": "نبدأ مورمضان",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "نبدأ مو رمضان",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "event",
+     "ramadan",
+     "ramadan",
+     "رمضان"
+    ]
+   ]
+  },
+  {
+   "id": "W124",
+   "name": "with a ة it is no everyday word: \"not Sara\"",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مسارة",
+   "ear2": "كلمنا عمر مسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مسارة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مسارة"
+    ]
+   ]
+  },
+  {
+   "id": "W125",
+   "name": "his path, with a ه, is one",
+   "lang": "ar",
+   "ear1": "خالد يعرف مساره",
+   "ear2": "خالد يعرف مساره",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "خالد يعرف مساره",
+   "facts": []
+  },
+  {
+   "id": "W126",
+   "name": "behind a name, an everyday word stays one",
+   "lang": "ar",
+   "ear1": "كلمت سارة مديرة المبيعات",
+   "ear2": "كلمت سارة مديرة المبيعات",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت سارة مديرة المبيعات",
+   "facts": []
+  },
+  {
+   "id": "W127",
+   "name": "also when the rest is a name of the list: an appointment",
+   "lang": "ar",
+   "ear1": "كلمت خالد موعد التسليم",
+   "ear2": "كلمت خالد موعد التسليم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت خالد موعد التسليم",
+   "facts": []
+  },
+  {
+   "id": "W128",
+   "name": "a subscriber is no \"not\" either",
+   "lang": "ar",
+   "ear1": "مشتركي الشبكة وصلهم الإيميل",
+   "ear2": "مشتركي الشبكة وصلهم الإيميل",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "مشتركي الشبكة وصلهم الإيميل",
+   "facts": []
+  },
+  {
+   "id": "W129",
+   "name": "a word that ends in م, and a name behind the و",
+   "lang": "ar",
+   "ear1": "عندنا مهام وخالد هنا",
+   "ear2": "عندنا مهام وخالد هنا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "عندنا مهام وخالد هنا",
+   "facts": []
+  },
+  {
+   "id": "W130",
+   "name": "confirmed is no \"not like this\"",
+   "lang": "ar",
+   "ear1": "الطلبية مؤكدة",
+   "ear2": "الطلبية مؤكدة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الطلبية مؤكدة",
+   "facts": []
   }
  ]
 }

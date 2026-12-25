@@ -315,7 +315,13 @@ impl Ears for SecondEars {
         let (ask, clip) = ask.without_clip();
         let from_ms = clip.from_ms();
         drop(clip);
-        let heard = compare::heard(&row, question, from_ms, (ask.start_ms, ask.end_ms));
+        let heard = compare::heard(
+            &row,
+            question,
+            from_ms,
+            (ask.start_ms, ask.end_ms),
+            &ask.text,
+        );
         answers(ask, heard, from_ms)
     }
 
@@ -339,7 +345,7 @@ impl Ears for SecondEars {
             return None;
         }
         let from_ms = clip.from_ms();
-        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms));
+        let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "");
         Some(Started::new(heard, from_ms, held))
     }
 

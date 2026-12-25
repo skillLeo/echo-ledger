@@ -10,6 +10,7 @@ use std::time::Duration;
 use futures_util::{Stream, StreamExt};
 use madad_core::key_facts::wrong_script;
 use madad_core::names::NameList;
+use madad_core::text::tokens;
 use madad_engines::language::Language;
 use madad_engines::{Heard, registry};
 use madad_record::facts::{Ear2Words, with_ear2};
@@ -22,20 +23,20 @@ use super::again::Wrote;
 use super::row::{Question, Row};
 
 /// Everything the engines hear between `start_ms` and `end_ms`, each with its moment. The end when nobody has anything more
-/// to say; dropping it stops them.
+/// to say; dropping it stops them. `own`: what ear 1 wrote there, empty while nobody knows it yet.
 pub fn heard(
     row: &Row,
     question: Question,
     clip_from_ms: u64,
-    (start_ms, end_ms): (u64, u64),
+    at_ms: (u64, u64),
+    own: &str,
 ) -> impl Stream<Item = (Instant, Heard)> + Send + use<> {
     let language = Language::new(&question.language, false).code;
     // One whose words all belong to the lines beside this one has not heard it either.
+    let own = own.to_owned();
     let is_answer = move |heard: &Heard| {
-        is_heard(
-            &of_the_line(heard, clip_from_ms, start_ms, end_ms).0,
-            &language,
-        )
+        let (text, _) = of_the_line(heard, clip_from_ms, at_ms, (&own, &language));
+        is_heard(&text, &language)
     };
     row.hear(question, is_answer)
         .map(|heard| (Instant::now(), heard))
@@ -105,7 +106,8 @@ fn answer(
     after: Duration,
     names: &NameList,
 ) -> Option<(Value, Wrote)> {
-    let (text, words) = of_the_line(heard, clip_from_ms, job.start_ms, job.end_ms);
+    let own = (job.heard.as_str(), job.lang.as_deref().unwrap_or_default());
+    let (text, words) = of_the_line(heard, clip_from_ms, (job.start_ms, job.end_ms), own);
     if text.is_empty() {
         // Everything it heard belongs to the lines beside this one.
         return None;
@@ -128,12 +130,13 @@ fn answer(
 }
 
 /// The words that belong to the line. The clip has up to 300 ms of what stands beside it: without this, the last price of the
-/// line before would be a doubt in this one. An engine without word times gives all it heard.
+/// line before would be a doubt in this one. An engine without word times gives all it heard. No engine's times are exact, and
+/// a short "yes" can end before its line begins: what ear 1 wrote at the edge stays (`own`: its words of the line, and their language).
 fn of_the_line(
     heard: &Heard,
     from_ms: u64,
-    start_ms: u64,
-    end_ms: u64,
+    (start_ms, end_ms): (u64, u64),
+    (own, lang): (&str, &str),
 ) -> (String, Vec<HeardWord>) {
     let at = |ms: u64| from_ms.saturating_add(ms);
     let before = heard
@@ -146,6 +149,13 @@ fn of_the_line(
         .rev()
         .take_while(|word| at(word.start_ms) >= end_ms)
         .count();
+    let mut own = plain(own.split_whitespace(), lang);
+    let mut said = plain(heard.words.iter().map(|word| word.text.as_str()), lang);
+    let before = before - too_many(&said[..heard.words.len() - after], before, &own);
+    // The same from the other end.
+    said.reverse();
+    own.reverse();
+    let after = after - too_many(&said[..heard.words.len() - before], after, &own);
     let kept = &heard.words[before..heard.words.len() - after];
     let words = kept
         .iter()
@@ -160,6 +170,40 @@ fn of_the_line(
         return (heard.text.trim().to_owned(), words);
     }
     (cut(heard, before, after), words)
+}
+
+/// Each word without its marks and in one way of writing, to know it again.
+fn plain<'w>(words: impl Iterator<Item = &'w str>, lang: &str) -> Vec<String> {
+    words
+        .map(|word| {
+            tokens(word, lang)
+                .into_iter()
+                .map(|token| token.word)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+/// How many of the first `cut` words of `said` are the line's own after all: they are the words `own` begins with, and after
+/// them both go on alike. One word that was heard differently may stand between. A line before this one that ends with the
+/// same word is no reason: then the line's own word stands behind it.
+fn too_many(said: &[String], cut: usize, own: &[String]) -> usize {
+    let goes_on = |many: usize| {
+        let (rest, own_rest) = (&said[cut..], &own[many..]);
+        let same = |n: usize| {
+            rest.get(n)
+                .is_some_and(|word| own_rest.get(n) == Some(word))
+        };
+        match own_rest {
+            [] => rest.first() != own.first(),
+            _ => rest.is_empty() || same(0) || same(1),
+        }
+    };
+    (1..=cut.min(own.len()))
+        .rev()
+        .find(|many| said[cut - many..cut] == own[..*many] && goes_on(*many))
+        .unwrap_or(0)
 }
 
 /// The engine's own text without its first `before` and last `after` words: it has the marks and spaces that a list of words
@@ -286,8 +330,8 @@ mod tests {
         let (text, kept) = of_the_line(
             &heard("nine. I agree. Seven", &words),
             20_100,
-            20_400,
-            23_800,
+            (20_400, 23_800),
+            ("", "en"),
         );
         assert_eq!(text, "I agree.");
         assert_eq!(
@@ -304,8 +348,107 @@ mod tests {
     #[test]
     fn a_word_that_reaches_into_the_line_stays() {
         let words = [("nine", 0, 301), ("Seven", 3_699, 3_950)];
-        let (text, kept) = of_the_line(&heard("nine Seven", &words), 20_100, 20_400, 23_800);
+        let (text, kept) = of_the_line(
+            &heard("nine Seven", &words),
+            20_100,
+            (20_400, 23_800),
+            ("", "en"),
+        );
         assert_eq!((text.as_str(), kept.len()), ("nine Seven", 2));
+    }
+
+    #[test]
+    fn a_short_word_at_the_edge_stays_when_the_engine_s_times_are_not_exact() {
+        // The clip begins 300 ms before the line. "Yes" ends 14 ms before the line begins, and "first" begins 5 ms after its end.
+        let yes = |lang: &str, own: &str, words: &[(&str, u64, u64)]| {
+            let text: Vec<&str> = words.iter().map(|(word, ..)| *word).collect();
+            answered(&job(own, lang), &heard(&text.join(" "), words))
+        };
+        let same = yes(
+            "en",
+            "Yes, fifteen percent first.",
+            &[
+                ("Yes,", 0, 286),
+                ("fifteen", 290, 900),
+                ("percent", 900, 3_600),
+                ("first.", 3_705, 3_990),
+            ],
+        );
+        assert_eq!(same["ear2"]["agrees"], true);
+        let states = |answer: &Value| {
+            let facts = answer["facts"].as_array().unwrap();
+            facts
+                .iter()
+                .map(|fact| (fact["kind"].clone(), fact["state"].clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            states(&same),
+            [
+                (json!("yesno"), json!("clear")),
+                (json!("percent"), json!("clear"))
+            ]
+        );
+        // The number is in doubt, and the yes before it is not.
+        let other = yes(
+            "en",
+            "Yes, fifteen percent first.",
+            &[
+                ("Yes,", 0, 286),
+                ("fifty", 290, 900),
+                ("percent", 900, 3_600),
+                ("first.", 3_640, 3_990),
+            ],
+        );
+        assert_eq!(
+            states(&other),
+            [
+                (json!("yesno"), json!("clear")),
+                (json!("percent"), json!("checking"))
+            ]
+        );
+        // The whole line, and letters of many bytes with other marks.
+        let nothing_else = yes("ar", "نعم.", &[("نعم،", 0, 280)]);
+        assert_eq!(nothing_else["ear2"]["agrees"], true);
+    }
+
+    #[test]
+    fn a_line_before_that_ends_with_the_same_word_is_still_left_out() {
+        for (line, words, kept) in [
+            // "five" was said twice: once before the line, and once in it.
+            (
+                "Five hundred riyals.",
+                &[
+                    ("five", 0, 280),
+                    ("nine", 310, 600),
+                    ("hundred", 620, 900),
+                    ("riyals", 920, 1_400),
+                ][..],
+                "nine hundred riyals",
+            ),
+            (
+                "Five hundred.",
+                &[("five", 0, 280), ("five", 310, 600), ("hundred", 620, 900)][..],
+                "five hundred",
+            ),
+            ("Yes.", &[("yes", 0, 280), ("yes", 310, 600)][..], "yes"),
+            // Behind the line the next one begins with the word this one ends with.
+            (
+                "I said fifty.",
+                &[
+                    ("I", 310, 400),
+                    ("said", 420, 900),
+                    ("fifteen", 920, 3_600),
+                    ("fifty", 3_720, 3_950),
+                ][..],
+                "I said fifteen",
+            ),
+        ] {
+            let text: Vec<&str> = words.iter().map(|(word, ..)| *word).collect();
+            let heard = heard(&text.join(" "), words);
+            let (text, _) = of_the_line(&heard, 20_100, (20_400, 23_800), (line, "en"));
+            assert_eq!(text, kept, "{line}");
+        }
     }
 
     #[test]
@@ -319,7 +462,13 @@ mod tests {
     fn words_that_stand_differently_in_the_text_are_joined_from_the_list() {
         let words = [("9", 0, 280), ("I", 310, 400), ("agree", 420, 900)];
         assert_eq!(
-            of_the_line(&heard("nine, I agree!", &words), 20_100, 20_400, 23_800).0,
+            of_the_line(
+                &heard("nine, I agree!", &words),
+                20_100,
+                (20_400, 23_800),
+                ("", "en")
+            )
+            .0,
             "I agree"
         );
     }
@@ -335,8 +484,8 @@ mod tests {
         let (text, _) = of_the_line(
             &heard("سبعة، تسعة آلاف. ریال", &words),
             20_100,
-            20_400,
-            23_800,
+            (20_400, 23_800),
+            ("", "en"),
         );
         assert_eq!(text, "تسعة آلاف.");
     }
@@ -406,7 +555,13 @@ mod tests {
             money: Money::of(50),
         };
         let job = job("I agree.", "en");
-        let heard = super::heard(&row, question, 20_100, (job.start_ms, job.end_ms));
+        let heard = super::heard(
+            &row,
+            question,
+            20_100,
+            (job.start_ms, job.end_ms),
+            &job.heard,
+        );
         compared(heard, job, 20_100, NameList::new(&[]))
             .collect()
             .await
