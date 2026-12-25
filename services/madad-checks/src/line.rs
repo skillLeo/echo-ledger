@@ -5,12 +5,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use madad_core::key_facts::{LANGS, guess_lang, language};
-use madad_core::text::{Token, tokens, utf16_offset};
+use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
 use crate::look::{Answer, Looked};
 use crate::said::Said;
+use crate::soft_yes::NoDay;
 use crate::value::{is_day, is_number};
 use crate::words::{self, List};
 
@@ -19,6 +20,7 @@ pub(crate) struct Seen {
     pub line: Line,
     /// `ar`, `ur`, `ur-Latn` or `en`.
     pub lang: &'static str,
+    /// Without their `text`: it stands in the line already ([`Seen::written`]).
     pub words: Vec<Token>,
     pub sentences: Vec<Sentence>,
     /// The words of each fact, in the order of `line.facts`.
@@ -26,10 +28,14 @@ pub(crate) struct Seen {
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
     pub look: Looked,
+    /// The pack of its file came later, so the first look sees it once more.
+    pub again: bool,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.
     pub said: Vec<Said>,
+    /// The soft yes without a day that was given out for it.
+    pub no_day: Option<NoDay>,
     /// The rules that kept something of it back.
     pub kept_quiet: Vec<&'static str>,
     /// The rules of section 8 that kept a card of it back, each once.
@@ -52,6 +58,11 @@ impl Sentence {
     }
 }
 
+/// Nobody speaks a longer line, minutes without a pause, or one with more facts. The checks compare the words, the numbers and the
+/// names of a line with each other: without an end one line could hold up every call beside it.
+const MOST_BYTES: usize = 6_000;
+const MOST_FACTS: usize = 100;
+
 const ENDS: [char; 8] = ['.', '!', '?', '؟', '۔', '…', '\n', '\r'];
 const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
@@ -59,6 +70,8 @@ fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
 }
 
+/// What the letters of a short word take beyond their number.
+const LETTERS: usize = 16;
 /// What one short line adds to the memory of its call, measured on the relay (tests/hearing_memory.rs: 2,400).
 const LEAST: usize = 2_600;
 
@@ -73,45 +86,67 @@ fn bytes(line: &Line, words: usize) -> usize {
     // The value of a fact may be any JSON, and there a small number takes as much room as the largest value.
     let any = line.facts.iter().flat_map(|fact| fact.value.iter().chain(fact.also.iter().map(|also| &also.value)));
     let any: usize = any.map(|value| values(&serde_json::to_vec(value).unwrap_or_default()) * size_of::<Value>()).sum();
-    let all = size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>();
+    let all = size_of::<Seen>() + json.len() + 2 * line.shown.text.len() + 32 * values(&json) + any + (size_of::<Token>() + LETTERS) * words + line.facts.len() * size_of::<Fact>();
     all.max(LEAST)
 }
 
 impl Seen {
     pub fn new(line: &Line) -> Self {
-        let text = &line.shown.text;
-        let lang = line.lang.as_deref().map_or_else(|| guess_lang(text), language);
-        let lang = LANGS.into_iter().find(|known| *known == lang).unwrap_or("en");
-        let words = tokens(text, lang);
-        let units: Vec<Range<usize>> = {
-            // Places count UTF-16 units, words count characters. Nearly every text has only letters that are one of both.
-            let is_same = text.chars().all(|c| c.len_utf16() == 1);
-            let unit = |chars: usize| if is_same { chars } else { utf16_offset(text, chars) };
-            words.iter().map(|word| unit(word.start)..unit(word.end)).collect()
-        };
-        let place = |fact: &Fact| {
-            let [from, to] = fact.in_shown;
-            let first = units.iter().position(|word| word.end > from).unwrap_or(units.len());
-            first..units.iter().rposition(|word| word.start < to).map_or(first, |last| (last + 1).max(first))
-        };
         let mut line = line.clone();
         (line.translation, line.heard, line.ear2) = (None, None, None);
         line.facts.iter_mut().for_each(|fact| fact.readings.clear());
+        // Such a line is not even cut into words. It keeps its place, empty and as if it was still moving: what an earlier version
+        // of it brought is taken back.
+        if line.shown.text.len() > MOST_BYTES || line.facts.len() > MOST_FACTS {
+            (line.shown.text, line.facts, line.state) = (String::new(), Vec::new(), State::Moving);
+        }
+        let text = &line.shown.text;
+        let lang = line.lang.as_deref().map_or_else(|| guess_lang(text), language);
+        let lang = LANGS.into_iter().find(|known| *known == lang).unwrap_or("en");
+        let mut words = tokens(text, lang);
+        // Places count UTF-16 units, words count characters: how many units stand before each character, and before the end.
+        let units: Vec<usize> = std::iter::once(0).chain(text.chars().scan(0, |units, c| {
+            *units += c.len_utf16();
+            Some(*units)
+        })).collect();
+        let place = |fact: &Fact| {
+            let [from, to] = fact.in_shown;
+            let first = words.iter().position(|word| units[word.end] > from).unwrap_or(words.len());
+            first..words.iter().rposition(|word| units[word.start] < to).map_or(first, |last| (last + 1).max(first))
+        };
+        let places = line.facts.iter().map(place).collect();
+        let mut sentences = sentences(text, &words);
+        // A line stays as long as its call: no letter twice, and no room for what never comes.
+        for word in &mut words {
+            word.text = String::new();
+            word.word.shrink_to_fit();
+            word.gap.shrink_to_fit();
+        }
+        words.shrink_to_fit();
+        sentences.shrink_to_fit();
         Seen {
             bytes: bytes(&line, words.len()),
             lang,
-            sentences: sentences(text, &words),
-            places: line.facts.iter().map(place).collect(),
+            sentences,
+            places,
             hash: hash(&line),
             words,
             line,
             look: Looked::NotAsked,
+            again: false,
             is_checked: false,
             said: Vec::new(),
+            no_day: None,
             kept_quiet: Vec::new(),
             held_back: Vec::new(),
             cards: 0,
         }
+    }
+
+    /// Its words at this place as they were written, with one space between them.
+    pub fn written(&self, place: &Range<usize>) -> String {
+        let letters = |word: &Token| self.line.shown.text.chars().skip(word.start).take(word.end - word.start).collect::<String>();
+        self.words[place.clone()].iter().map(letters).collect::<Vec<_>>().join(" ")
     }
 
     /// Finished, from one of the two sides, and no loudspeaker.
@@ -191,6 +226,11 @@ impl Seen {
         self.sentences.iter().find(|sentence| sentence.words.contains(&word))
     }
 
+    /// A sign stands before this word, or nothing does.
+    pub fn begins_a_part(&self, word: usize) -> bool {
+        word == 0 || self.has_sign_before(word, &COMMAS) || self.has_sign_before(word, &ENDS)
+    }
+
     /// The signs between two words that follow each other: what stands before word `at`.
     fn has_sign_before(&self, at: usize, signs: &[char]) -> bool {
         self.words.get(at).is_some_and(|word| word.gap.contains(signs))
@@ -244,21 +284,23 @@ impl Seen {
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
-        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.has_question_mark() || self.begins_a_question(sentence)))
+        self.questions().any(|sentence| sentence.words.len() >= 3)
     }
 
-    fn begins_a_question(&self, sentence: &Sentence) -> bool {
-        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).any(|at| at.start == sentence.words.start)
+    /// Its sentences with a question mark behind them or a question word before them.
+    pub fn questions(&self) -> impl Iterator<Item = &Sentence> {
+        let mut begins = vec![false; self.words.len()];
+        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).for_each(|at| begins[at.start] = true);
+        self.sentences.iter().filter(move |sentence| sentence.has_question_mark() || begins.get(sentence.words.start) == Some(&true))
     }
 
     /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
     pub fn asks_anew(&self) -> bool {
         const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
-        let known: Vec<Range<usize>> = words::places(&POINTS_BACK, &self.words, self.lang).collect();
-        let points: Vec<Range<usize>> = words::places(&POINTS_BACK[..2], &self.words, self.lang).collect();
-        let is_question = |sentence: &&Sentence| sentence.has_question_mark() || self.begins_a_question(sentence);
-        let is_back = |sentence: &Sentence| words::are_all_in(sentence.words.clone(), &known) && points.iter().any(|at| sentence.words.contains(&at.start));
-        self.sentences.iter().filter(is_question).any(|sentence| !is_back(sentence))
+        let known = words::marks(self.words.len(), words::places(&POINTS_BACK, &self.words, self.lang));
+        let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
+        let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
+        self.questions().any(|sentence| !is_back(sentence))
     }
 
     /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"

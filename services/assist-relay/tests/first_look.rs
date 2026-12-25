@@ -780,6 +780,7 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
         for _ in round..FAULTS_IN_A_ROW - 1 + round {
             assert_eq!(call.ask(&next()).await.0, Some(WhyNot::Down));
         }
+        assert!(!call.looks.is_away(), "one more is needed");
         claude.mood(Mood::Well);
         assert_eq!(call.ask(&next()).await.0, None);
     }
@@ -787,6 +788,7 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
     for _ in 0..FAULTS_IN_A_ROW {
         assert_eq!(call.ask(&next()).await.0, Some(WhyNot::Down));
     }
+    assert!(call.looks.is_away());
     claude.mood(Mood::Well);
     let asked = claude.times();
     later(PAUSE - Duration::from_secs(5)).await;
@@ -803,8 +805,10 @@ async fn after_five_faults_in_a_row_nobody_is_asked_for_half_a_minute() {
     call.say(&next());
     assert_eq!((claude.times(), call.looks.counts().paused), (asked + 1, 4));
     later(PAUSE).await;
+    assert!(call.looks.is_away(), "until somebody has answered");
     for _ in 0..3 {
         assert_eq!(call.ask(&next()).await.0, None);
+        assert!(!call.looks.is_away());
     }
 }
 
@@ -1014,7 +1018,7 @@ async fn every_request_has_its_price() {
     assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 369, "measured"));
     assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 93, "measured"));
     assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
-    let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, cache_write_hour_tokens: 0, output_tokens: line.output };
+    let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output, ..Usage::default() };
     let config = RelayConfig::built_in();
     assert_eq!((lines[2].how, lines[2].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[2]))));
     assert!(lines[2].written > 2_400 && lines[2].cached == 0 && lines[2].output == 300, "maybe the file was not in the cache any more: {:?}", lines[2]);

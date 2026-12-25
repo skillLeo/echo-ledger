@@ -137,8 +137,8 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     checks.allow(true);
     checks.message(&message("call.state", &state), 0, now);
     checks.file(Some(&file_id));
-    // Its text is for the answers of a call; one line asks for none.
-    checks.brought(Brought::Pack(Box::new(pack), Box::from("")));
+    // Nobody sees a sentence of a trial, so none is written, and nobody asks for an answer: they need no text.
+    checks.brought(Brought::Pack(Box::new(pack), None, Box::from("")));
     checks.message(&message("line.settled", &json!({"line": line})), END_MS, now);
     while checks.is_asking() {
         let Ok(answered) = timeout_at(now + LONGEST, checks.next()).await else { break };

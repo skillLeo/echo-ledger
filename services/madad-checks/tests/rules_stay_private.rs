@@ -4,7 +4,7 @@
 mod rows;
 mod talk;
 
-use madad_checks::{Checks, Look, Pack, Step, on_a_web_page};
+use madad_checks::{Checks, Look, Pack, Step, on_a_web_page, without_the_rule};
 use madad_record::record::Card;
 use rows::{everything, look, open};
 use serde_json::{Value, json};
@@ -62,12 +62,23 @@ struct Left {
     questions: Vec<String>,
     private_cards: Vec<Value>,
     others: Vec<Value>,
+    /// Every card without what a rule says on it. A card that only a rule makes is not among them.
+    without_rules: Vec<Value>,
     counts: String,
+}
+
+/// What the card says. The rules have cards of their own in a line, so the numbers in the ids are not compared.
+fn no_rule(card: &Value) -> Option<Value> {
+    let mut item = card["item"].clone();
+    if item["private"] == true {
+        item = serde_json::to_value(without_the_rule(&serde_json::from_value(item).expect("a card"))?).expect("it can be sent");
+    }
+    Some(json!([item["check"], item["title_key"], item["topic"], item["vars"], item["proof"], item["why"], card["made_from"]]))
 }
 
 fn talk(file: &Value) -> Left {
     let mut checks: Checks = open(file, None);
-    let mut left = Left { questions: Vec::new(), private_cards: Vec::new(), others: Vec::new(), counts: String::new() };
+    let mut left = Left { questions: Vec::new(), private_cards: Vec::new(), others: Vec::new(), without_rules: Vec::new(), counts: String::new() };
     let lines = lines();
     assert_eq!(lines.len(), 500);
     for (at, (side, text, says)) in lines.iter().enumerate() {
@@ -79,7 +90,9 @@ fn talk(file: &Value) -> Left {
             out.extend(checks.look(&id, Look::new(look(&asked["line"], &json!(says)))));
         }
         let is_private = |out: &Value| out["card"]["item"]["private"] == true;
-        let (private, others): (Vec<Value>, Vec<Value>) = json_of(out).into_iter().partition(is_private);
+        let out = json_of(out);
+        left.without_rules.extend(out.iter().filter_map(|out| out.get("card")).filter_map(no_rule));
+        let (private, others): (Vec<Value>, Vec<Value>) = out.into_iter().partition(is_private);
         left.private_cards.extend(private);
         left.others.extend(others);
     }
@@ -108,21 +121,23 @@ fn a_rule_is_in_nothing_but_the_private_card() {
     }
 }
 
-/// Not one letter differs, so nothing outside can tell that there is a rule.
+/// Not one letter differs in what a model is asked and in what is left of the cards without the rules. Where a number breaks a rule
+/// too, both stand on one card, and that one is private.
 #[test]
 fn a_model_and_the_other_cards_are_the_same_without_the_rules() {
     let (with, without) = (talk(&secret()), talk(&everything(|_| false)));
     assert!(without.private_cards.is_empty());
     assert!(with.questions == without.questions, "a question tells that there is a rule");
-    // Private cards have numbers of their own in the ids of a line, so only what a card says is compared.
-    let said = |left: &Left| -> Vec<Value> {
-        let what = |out: &Value| match out.get("card") {
-            Some(card) => json!([card["item"]["check"], card["item"]["vars"], card["item"]["why"], card["made_from"]]),
-            None => out.clone(),
-        };
-        left.others.iter().filter(|out| out.get("gone").is_none()).map(what).collect()
+    // A card comes again when only its rule has its answer, so the same one twice in a row counts once.
+    let cards = |left: &Left| {
+        let mut cards = left.without_rules.clone();
+        cards.dedup();
+        cards
     };
-    assert_eq!(said(&with), said(&without));
+    assert!(with.private_cards.iter().any(|out| no_rule(&out["card"]).is_some()), "no card has both");
+    assert_eq!(cards(&with), cards(&without));
+    let rest = |left: &Left| -> Vec<Value> { left.others.iter().filter(|out| out.get("card").is_none() && out.get("gone").is_none()).cloned().collect() };
+    assert_eq!(rest(&with), rest(&without));
 }
 
 #[test]
