@@ -245,6 +245,7 @@ it('does not take a broken answer to a short clip for a clip in which nothing wa
 })->with(['elevenlabs', 'groq', 'soniox']);
 
 it('does not wait for a webhook of a job ElevenLabs gave no number for, and deletes its copy later', function (string $answer, array $queued) {
+    config(['app.url' => 'https://ledger.example.com']); // A webhook is asked for only when it can reach this server.
     app(CredentialVault::class)->put('elevenlabs', 'webhook_id', 'wh_1');
     app(CredentialVault::class)->put('elevenlabs', 'webhook_secret', 'wsec_test');
     enginesWith('elevenlabs', $answer, PHP_INT_MAX, $sent = new ArrayObject);
@@ -255,6 +256,7 @@ it('does not wait for a webhook of a job ElevenLabs gave no number for, and dele
     expect($transcript->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider)->toBe('groq')
         ->and(ProviderDeletion::query()->pluck('provider_transcript_id')->all())->toBe($queued)
         ->and($sent->getArrayCopy())->not->toContain('DELETE /v1/speech-to-text/transcripts/el_1');
+    Http::assertSent(fn (Request $r): bool => str_contains($r->url(), 'elevenlabs') && str_contains($r->body(), 'name="webhook_id"'));
 })->with([
     'an empty answer' => ['', []],
     'only the id of its copy' => ['{"message":"accepted","transcription_id":"el_1"}', ['el_1']],
