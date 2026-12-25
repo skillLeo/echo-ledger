@@ -9,6 +9,7 @@ use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\Usage;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\StaffDownload;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
@@ -232,8 +233,12 @@ class CustomerResource extends Resource
             ->recordAction('peek')
             ->recordUrl(null)
             ->headerActions([
-                Action::make('csv')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)->color('gray')
-                    ->action(fn (): StreamedResponse => self::csv(self::getEloquentQuery()->orderBy('id')->limit(10000)->get())),
+                StaffDownload::confirmed(Action::make('csv')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)->color('gray'))
+                    ->action(function (array $data, Schema $schema): StreamedResponse {
+                        ConfirmItsYou::confirm($data, $schema);
+
+                        return self::download(self::getEloquentQuery()->orderBy('id')->limit(10000)->get());
+                    }),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
@@ -291,8 +296,12 @@ class CustomerResource extends Resource
                                 Notification::make()->title('Restored')->success()->send();
                             }
                         }),
-                    BulkAction::make('csvSelected')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray)
-                        ->action(fn (Collection $records): StreamedResponse => self::csv($records)),
+                    StaffDownload::confirmed(BulkAction::make('csvSelected')->label('Download CSV')->icon(Heroicon::OutlinedArrowDownTray))
+                        ->action(function (Collection $records, array $data, Schema $schema): StreamedResponse {
+                            ConfirmItsYou::confirm($data, $schema);
+
+                            return self::download($records);
+                        }),
                 ]),
             ])
             ->emptyStateIcon(Heroicon::OutlinedUsers)
@@ -306,6 +315,15 @@ class CustomerResource extends Resource
         $parts = array_map(fn (array $p): string => $p['label'].' $'.number_format($p['cost_usd'], 2), array_filter($providers, fn (array $p): bool => $p['cost_usd'] > 0));
 
         return $parts === [] ? null : implode(' · ', $parts);
+    }
+
+    /** @param  Collection<int, covariant Model>  $users */
+    private static function download(Collection $users): StreamedResponse
+    {
+        $file = self::csv($users);
+        StaffDownload::note('Customer list: '.$users->count().' '.($users->count() === 1 ? 'person' : 'people'));
+
+        return $file;
     }
 
     /** @param  iterable<mixed>  $users */
