@@ -57,6 +57,7 @@ npx playwright test --project=desktop-light-en journeys/04-library.spec.ts
 npx playwright test --update-snapshots      # after an intended design change
 E2E_SPEED=1 E2E_WORKERS=1 npx playwright test   # also fail pages slower than 2 s
 E2E_SCREEN_HELP=1 npx playwright test       # also turn on Call Assistant's screen help (off at launch)
+E2E_ROW_MENU=1 npx playwright test journeys/known-bugs.spec.ts   # with the Library's row menu on (off at launch)
 ```
 
 The suite needs `composer install` and `npm run build` in `web/`. It starts `php artisan serve` on port 8765 (or
