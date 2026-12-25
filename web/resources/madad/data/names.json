@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Names in a line. never_the_same: names that sound alike and are different people; every string of a row is one name in its spellings, two strings of a row are never the same person, also when only one of them is on the list. A word that stands in two strings is written the same for both. one_name: one name in spellings that the sounds alone would not join. ordinary_words: words that sound like a name, or are written like one (will, noon), and are none unless they have a capital inside a sentence. The code reads these three; the rest are the test lines. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: a list of its own (each name is its own id; several forms of one name stand in brackets): want = [words in the line, ids, same or near], written = the line on the screen. two_ears: a list of its own; doubts = the words of both readings. languages: as two_people, with the language as an engine writes it. ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became].",
+ "about": "Names in a line. never_the_same: names that sound alike and are different people; every string of a row is one name in its spellings, two strings of a row are never the same person, also when only one of them is on the list. A word that stands in two strings is written the same for both. one_name: one name in spellings that the sounds alone would not join. ordinary_words: words that sound like a name, or are written like one (will, noon), and are none unless they have a capital inside a sentence. The code reads these three; the rest are the test lines. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: a list of its own (each name is its own id; several forms of one name stand in brackets): want = [words in the line, ids, same or near], written = the line on the screen. two_ears: a list of its own; doubts = the words of both readings. languages: as two_people, with the language as an engine writes it. ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became]. common_names: first names and places in Arabic letters, for a 'not' that an engine wrote into the word beside it (موكراتشي is مو كراتشي, not Karachi); not_a_not: everyday words that only look like one.",
  "never_the_same": [
   ["Khalid Khaled Khaleed خالد", "Khalida Khaleda Khaleeda خالدة", "Khulood Khulud Kholoud خلود"],
   ["Hassan Hasan حسن", "Hussain Hussein Husain Hussien Hossein Hossain حسين", "Hasna حسناء"],
@@ -291,6 +291,44 @@
   "فیصلہ", "فیصلے", "قاعدہ", "قسم", "قطار", "لائٹ", "مارک", "متن", "مثلاً", "مدت", "مسئلہ", "مشورے", "موجود", "موجودہ",
   "ميتين", "میرا", "نظر", "نہیں", "واحد", "ورڈ", "يصير", "ٹرک", "ٹیم", "چاہئیں", "چاہیں", "چھوڑ", "کالیں", "کاٹ", "کرم",
   "کرنا", "کرنی", "کرنے", "کروں", "کریں", "ہمارا", "ہماری", "ہمارے", "ہمیں"
+ ],
+ "common_names": [
+  "محمد", "أحمد", "علي", "عمر", "خالد", "سالم", "سعيد", "راشد", "حمد", "حمدان", "محمود", "مصطفى", "إبراهيم", "إسماعيل",
+  "يوسف", "يونس", "عبدالله", "عبدالرحمن", "عبدالرحمان", "عبدالعزيز", "عبدالكريم", "عبدالرحيم", "عبدالقادر", "سلطان",
+  "سيف", "زايد", "منصور", "ماجد", "طارق", "وليد", "فيصل", "فهد", "بدر", "ناصر", "جاسم", "عيسى", "موسى", "داود",
+  "داوود", "سليمان", "سلمان", "حسن", "حسين", "جمال", "كمال", "كريم", "رامي", "سامي", "هاني", "زياد", "باسم", "بسام",
+  "عادل", "عماد", "أيمن", "أسامة", "أنس", "حمزة", "بلال", "زيد", "صالح", "صلاح", "طلال", "نواف", "مشعل", "تركي",
+  "بندر", "سعود", "نايف", "غانم", "خليفة", "مبارك", "هزاع", "ذياب", "مروان", "ياسر", "ياسين", "أمين", "رشيد", "رضا",
+  "نبيل", "وائل", "هيثم", "هشام", "حاتم", "فادي", "شادي", "مازن", "غسان", "جابر", "فارس", "قاسم", "لؤي", "معاذ",
+  "مهند", "نادر", "نضال", "أكرم", "أشرف", "حسام", "عصام", "وسام", "بشار", "بشير", "منير", "سمير", "أمير", "تامر",
+  "عامر", "عمار", "فاطمة", "عائشة", "مريم", "آمنة", "أمينة", "نورة", "نورا", "ليلى", "ليلا", "سارة", "سارا", "هند",
+  "منى", "هدى", "سلمى", "سمية", "خديجة", "زينب", "رقية", "حصة", "شيخة", "موزة", "عفراء", "لطيفة", "ميثاء", "شمسة",
+  "شمة", "علياء", "عاليا", "مها", "ريم", "رنا", "رانيا", "دانة", "دينا", "ديما", "لينا", "لمى", "لبنى", "نادية",
+  "ناديا", "نجلاء", "نوال", "هالة", "هبة", "وفاء", "ياسمين", "يسرى", "سمر", "سحر", "سعاد", "سميرة", "صفية", "رحاب",
+  "رؤى", "روان", "شهد", "جواهر", "جميلة", "أسماء", "أميرة", "إيمان", "بشرى", "حنان", "حليمة", "خلود", "دلال", "عمران",
+  "كامران", "عدنان", "عرفان", "رضوان", "فرحان", "ريحان", "نعمان", "عثمان", "ذيشان", "شاهد", "زاهد", "ساجد", "واجد",
+  "نديم", "نعيم", "وسيم", "سليم", "كاشف", "آصف", "عاطف", "توصيف", "رؤوف", "فاروق", "طاهر", "ظفر", "مظفر", "شهباز",
+  "نواز", "إعجاز", "فراز", "شيراز", "بابر", "صابر", "ثاقب", "عاقب", "ارسلان", "دانش", "حماد", "جواد", "فواد", "مراد",
+  "شهزاد", "صائمة", "سائرة", "سدرة", "رابعة", "راجيش", "راجو", "سانجاي", "فيجاي", "أميت", "سوريش", "راهول", "روهيت",
+  "أنيل", "سونيل", "برديب", "ديباك", "سينغ", "شارما", "باتيل", "كومار", "بريا", "بوجا", "أنيتا", "سونيتا", "مايكل",
+  "ديفيد", "جون", "جورج", "جيمس", "روبرت", "ويليام", "وليام", "ريتشارد", "توماس", "مارك", "بول", "ستيف", "ستيفن",
+  "بيتر", "أندرو", "دانييل", "دانيال", "كريس", "كيفن", "براين", "جيسون", "آدم", "أليكس", "جاك", "هاري", "أوليفر",
+  "لوكاس", "ماثيو", "أنتوني", "إيما", "آنا", "ماريا", "جوليا", "لورا", "ليزا", "صوفيا", "أوليفيا", "جيسيكا", "ميشيل",
+  "نيكول", "ناتالي", "أولغا", "إيفان", "سيرجي", "أليس", "محسن", "مسعود", "مهدي", "معمر", "مسعد", "مرنا", "لانا", "جود",
+  "دبي", "الشارقة", "أبوظبي", "عجمان", "الفجيرة", "العين", "الرياض", "جدة", "مكة", "المدينة", "الدمام", "الخبر",
+  "الطائف", "تبوك", "أبها", "الدوحة", "الكويت", "المنامة", "البحرين", "مسقط", "صلالة", "عمان", "قطر", "السعودية",
+  "الإمارات", "كراتشي", "كراچي", "لاهور", "لهور", "بيشاور", "ملتان", "حيدرآباد", "كويتا", "باكستان", "الهند", "مومباي",
+  "بومباي", "دلهي", "بنغالور", "تشيناي", "القاهرة", "الإسكندرية", "مصر", "الأردن", "بيروت", "لبنان", "دمشق", "سوريا",
+  "بغداد", "العراق", "البصرة", "تركيا", "اسطنبول", "إسطنبول", "أنقرة", "لندن", "باريس", "نيويورك", "أمريكا", "الصين",
+  "شنغهاي", "بكين", "سنغافورة", "ماليزيا", "المغرب", "تونس", "الجزائر", "السودان", "الخرطوم", "اليمن", "صنعاء", "عدن",
+  "إيران", "طهران", "بريطانيا", "ألمانيا", "فرنسا", "إيطاليا", "إسبانيا", "روسيا", "موسكو", "كندا", "أستراليا",
+  "اليابان", "كوريا", "جميرا", "ديرة", "البرشاء", "القوز", "الكرامة", "السطوة", "النهدة", "القصيص", "الورقاء",
+  "الخوانيج", "مردف", "المارينا"
+ ],
+ "not_a_not": [
+  "أمورنا", "مرضا", "مزيد", "مزينة", "مساره", "مسالم", "مسمية", "مشابها", "مشاهد", "مشهد", "مصالح", "معاطف", "معاقب",
+  "معدن", "منادية", "مناصر", "منورة", "مهدئ", "مواهب", "موجود", "موسمية", "مولانا", "مولينا", "موهبة", "مدينا",
+  "مديرة"
  ],
  "names": [
   {

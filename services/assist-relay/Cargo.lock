@@ -56,6 +56,7 @@ dependencies = [
  "madad-core",
  "madad-engines",
  "madad-file",
+ "madad-missed",
  "madad-record",
  "madad-sound",
  "reqwest",
@@ -938,6 +939,17 @@ dependencies = [
 [[package]]
 name = "madad-file"
 version = "0.1.0"
+
+[[package]]
+name = "madad-missed"
+version = "0.1.0"
+dependencies = [
+ "madad-core",
+ "madad-record",
+ "madad-translate",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "madad-record"
