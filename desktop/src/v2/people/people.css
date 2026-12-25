@@ -81,6 +81,7 @@
 .el-people-card__open { display: block; max-inline-size: 100%; padding: 0; border: 0; background: none; text-align: start; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 /* Nastaliq hangs below its line: room for it inside the cut, and the card stays as high as it was. */
 .el-people:lang(ur) .el-people-card__open { padding-block-end: var(--el-space-4); margin-block-end: calc(-1 * var(--el-space-4)); }
+.el-people:lang(ur) .el-people-card__who .el-caption { margin-block-start: var(--el-space-4); }
 .el-people-card__open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .el-people-card__open:focus-visible { outline: none; }
 .el-people-card:has(.el-people-card__open:focus-visible) { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
