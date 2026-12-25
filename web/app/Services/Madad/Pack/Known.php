@@ -6,6 +6,7 @@ namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
 use App\Models\User;
+use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
@@ -54,46 +55,30 @@ final readonly class Known
         );
     }
 
-    /**
-     * The promises nobody kept yet, newest first: one for each topic and side, however often it was made. The newest one
-     * says until when; what was promised before one that was kept is settled.
-     *
-     * @return list<Promise>
-     */
+    /** @return list<Promise> the promises nobody kept yet, newest first */
     public function promises(): array
     {
-        $open = $settled = [];
-        foreach ($this->facts as $fact) {
-            $topic = $this->topics[$fact['topic_id'] ?? ''] ?? null;
-            $by = $fact['said_by'];
-            if ($fact['kind'] !== 'promise' || $topic === null || $by === null) {
-                continue;
-            }
-            $key = $topic['id'].$by;
-            if ($fact['outcome'] === 'kept' || $fact['status'] === 'cancelled') {
-                $settled[$key] = true;
-            }
-            if (isset($settled[$key])) {
-                continue;
-            }
-            $open[$key] ??= ['id' => $fact['id'], 'topic' => $topic, 'by' => $by, 'due' => self::day($fact['value']['due'] ?? null), 'times' => 0, 'proof' => []];
-            $open[$key]['times']++;
-            $open[$key]['proof'] = array_slice([...$open[$key]['proof'], ...$fact['proof']], 0, self::PROOFS);
-        }
+        return array_map($this->promise(...), (new OpenPoints($this->facts))->promises());
+    }
 
-        return array_values($open);
+    /**
+     * One promise, however often it was made, with the proof of its newest lines.
+     *
+     * @param  array{due: string|null, said: non-empty-list<FactRow>}  $promise
+     * @return Promise
+     */
+    public function promise(array $promise): array
+    {
+        $newest = $promise['said'][0];
+
+        return ['id' => $newest['id'], 'topic' => $this->topics[(string) $newest['topic_id']], 'by' => (string) $newest['said_by'], 'due' => $promise['due'],
+            'times' => count($promise['said']), 'proof' => array_slice(array_merge(...array_column($promise['said'], 'proof')), 0, self::PROOFS)];
     }
 
     /** A time as the call record writes it, in the person's own time zone. */
     public function at(?Carbon $time): ?string
     {
         return $time?->copy()->setTimezone($this->zone)->toIso8601String();
-    }
-
-    /** The last day of a promise, stored with the fact as a real date ("2026-12-13"). */
-    private static function day(mixed $due): ?string
-    {
-        return is_string($due) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) === 1 ? $due : null;
     }
 
     /**

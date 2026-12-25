@@ -36,6 +36,31 @@ final class FactProof
     }
 
     /**
+     * The same question without the words, for many facts at once whose proof opens (ClientFact::scopeWithOpenProof): true
+     * when `of` has something to show. It needs source_type, said_by, start_ms, end_ms and confirmed_at.
+     */
+    public static function isWhole(ClientFact $fact): bool
+    {
+        return match ($fact->source_type) {
+            'call', 'voice_note' => self::hasPlace($fact) || $fact->confirmed_at !== null,
+            'document', 'user' => true,
+            default => false,
+        };
+    }
+
+    /**
+     * It is known who said it, from when to when.
+     *
+     * @phpstan-assert-if-true !null $fact->said_by
+     * @phpstan-assert-if-true !null $fact->start_ms
+     * @phpstan-assert-if-true !null $fact->end_ms
+     */
+    private static function hasPlace(ClientFact $fact): bool
+    {
+        return $fact->said_by !== null && $fact->start_ms !== null && $fact->end_ms !== null;
+    }
+
+    /**
      * The line with the value and, when there is one, the line with the other side's yes. Without knowing who spoke only
      * the person's own word is left: they said that it is right.
      *
@@ -44,7 +69,7 @@ final class FactProof
     private static function spoken(ClientFact $fact, string $zone): array
     {
         $call = $fact->captureSession;
-        if ($call === null || $fact->said_by === null || $fact->start_ms === null || $fact->end_ms === null) {
+        if ($call === null || ! self::hasPlace($fact)) {
             return $fact->confirmed_at === null ? [] : self::ownWord($fact, $zone);
         }
         $playable = $call->audio_deleted_at === null && $call->primaryRecording?->isReady() === true;

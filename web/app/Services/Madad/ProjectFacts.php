@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Madad;
 
 use App\Enums\SessionStatus;
+use App\Enums\SourceApp;
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -16,6 +19,7 @@ use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\Transcript;
 use App\Models\User;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -23,9 +27,11 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -54,6 +60,11 @@ use LogicException;
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: Carbon}
+ * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
+ * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string}
+ * @phpstan-type Unread array{from: Carbon, to: Carbon}
+ * @phpstan-type Point array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
+ * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<Point>, to_settle: list<Point>, private: array{rules: int}}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
  *
  * @phpstan-import-type Shown from AgreementOnPage
@@ -72,6 +83,11 @@ final class ProjectFacts
     /** How often what is saved here starts again after a clash with another call read at the same moment. */
     private const ATTEMPTS = 3;
 
+    /** What the list of all files shows of each: what was agreed last, and what is to settle, the most urgent first. */
+    private const LAST_AGREED = 2;
+
+    private const TO_SETTLE = 3;
+
     private ?string $zone = null;
 
     private function __construct(
@@ -86,17 +102,23 @@ final class ProjectFacts
         if ($projectId === null || $projectId === '' || $workspaceId === null || $userId === null) {
             throw new LogicException('Facts are opened with a project, its workspace and its person together.');
         }
-        $here = CurrentWorkspace::id();
-        $person = CurrentWorkspace::userId();
-        if (($here !== null && $here !== $workspaceId) || ($person !== null && $person !== $userId)) {
-            throw new LogicException('Facts are opened only for the person who is signed in.');
-        }
+        self::onlyFor($workspaceId, $userId);
         $belongs = Client::acrossPeople()->whereKey($projectId)->where('workspace_id', $workspaceId)->where('user_id', $userId)->exists();
         if (! $belongs) {
             throw new LogicException('This project, workspace and person do not belong together.');
         }
 
         return new self($projectId, $workspaceId, $userId);
+    }
+
+    /** Nobody who is signed in opens the facts of somebody else, or those of another workspace. */
+    private static function onlyFor(int $workspaceId, int $userId): void
+    {
+        $here = CurrentWorkspace::id();
+        $person = CurrentWorkspace::userId();
+        if (($here !== null && $here !== $workspaceId) || ($person !== null && $person !== $userId)) {
+            throw new LogicException('Facts are opened only for the person who is signed in.');
+        }
     }
 
     /**
@@ -196,16 +218,28 @@ final class ProjectFacts
     public function deal(): array
     {
         $open = $this->openFacts()->whereNotNull('topic_id');
-        $waiting = $open->clone()->waiting()->get()->unique('topic_id')->keyBy('topic_id');
-        $unread = $this->reading()['unread'];
 
-        return $open->standing()->get()
-            ->unique('topic_id')
+        return self::sure($open->clone()->standing()->get(), $open->waiting()->get(), $this->reading()['unread'])->map($this->factRow(...))->all();
+    }
+
+    /**
+     * The sure deals, as `deal` says, among what was closed and stands and what waits for the person: both newest said
+     * first, of one file.
+     *
+     * @param  Collection<int, ClientFact>  $closed
+     * @param  Collection<int, ClientFact>  $waiting
+     * @param  Unread|null  $unread
+     * @return Collection<string, ClientFact> by topic id
+     */
+    private static function sure(Collection $closed, Collection $waiting, ?array $unread): Collection
+    {
+        $waiting = $waiting->unique('topic_id')->keyBy('topic_id');
+
+        return $closed->unique('topic_id')->keyBy(fn (ClientFact $fact): string => (string) $fact->topic_id)
             ->filter(fn (ClientFact $fact): bool => $fact->status === 'agreed'
                 && ($unread === null || $fact->happened_at >= $unread['from'] || $fact->confirmed_at >= $unread['to']))
             ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
-                && ($fact->value === null || $other->value != $fact->value) && $other->happened_at >= $fact->happened_at)
-            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => $this->factRow($fact)])->all();
+                && ($fact->value === null || $other->value != $fact->value) && $other->happened_at >= $fact->happened_at);
     }
 
     /**
@@ -596,62 +630,229 @@ final class ProjectFacts
     // ---- What is read, and counts --------------------------------------------------------------------------------
 
     /**
+     * A job takes a call, a voice note or a file to read it for facts. Of two jobs at one moment one gets it, so nothing is
+     * asked or paid twice. Null for the other one, when these very words were read already by this reader with this question,
+     * and when they are not in this file (any more). Other words are taken at once, also while the old ones are being read;
+     * the same ones again when the job that took them did not come back within [$minutes].
+     *
+     * @param  Source  $source
+     * @param  array{text_hash: string, reader: string, prompt: string}  $with  a keyed hash of the words, and who reads them how
+     * @return Taken|null
+     */
+    public function takeToRead(array $source, array $with, int $minutes = 30): ?array
+    {
+        $links = array_filter(Arr::only($source, ['capture_session_id', 'transcript_id', 'client_file_id']));
+        $which = Arr::only($links, isset($links['client_file_id']) ? ['client_file_id'] : ['capture_session_id']);
+        if ($which === []) {
+            throw new LogicException('What is read is a call, a voice note or a file.');
+        }
+
+        return $this->saving(function () use ($source, $with, $links, $which, $minutes): ?array {
+            $row = $this->rows(ClientFactSource::class)->where($which)->lockForUpdate()->first();
+            $same = $row !== null && $row->transcript_id === ($links['transcript_id'] ?? null) && $row->only(array_keys($with)) === $with;
+            if ($same && (in_array($row->state, ['read', 'skipped'], true) || ($row->state === 'reading' && $row->updated_at > now()->subMinutes($minutes)))) {
+                return null;
+            }
+            $row ??= new ClientFactSource([...$this->keys(), ...$source]);
+            $row->fill([...$links, ...$with, 'state' => 'reading', 'reason' => null, 'tries' => $same ? $row->tries + 1 : 1]);
+            if (! $this->isThere($row)) {
+                return null;
+            }
+            // It was in another file of the same person before: there is one row for each call, and it is read here now.
+            $this->rows(ClientFactSource::class, everyFile: true)->where($which)->where('client_id', '!=', $this->projectId)->delete();
+            $row->touch();
+
+            return ['id' => $row->id, 'text_hash' => $with['text_hash'], 'try' => $row->tries, 'my_speaker' => $row->my_speaker];
+        }, $links);
+    }
+
+    /**
+     * What became of it: `read`, `failed`, `skipped` (nothing in it to read) or `waiting` (once more, later). The reason is a
+     * fixed word, and the numbers are counts: nothing of what was said stands here. A job that saves facts says this first,
+     * in the same transaction, and saves nothing when the answer is false.
+     *
+     * @param  Taken  $taken  what takeToRead gave
+     * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null}  $counts
+     * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
+     */
+    public function wasRead(array $taken, string $state, array $counts = []): bool
+    {
+        return $this->saving(function () use ($taken, $state, $counts): bool {
+            $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
+
+            return $row !== null && $this->isThere($row) && $row->update([
+                'reason' => null, 'kept' => 0, 'dropped' => null, ...Arr::only($counts, ['reason', 'kept', 'dropped']), 'state' => $state, 'read_at' => $state === 'read' ? now() : null,
+            ]);
+        });
+    }
+
+    /** The words that were taken to be read are still the ones this file shows: not in Trash, not moved, not written anew. */
+    private function isThere(ClientFactSource $source): bool
+    {
+        if ($source->client_file_id !== null) {
+            return $this->rows(ClientFile::class)->whereKey($source->client_file_id)->sharedLock()->value('id') !== null;
+        }
+
+        return $this->rows(CaptureSession::class)->whereKey($source->capture_session_id)->sharedLock()->value('id') !== null
+            && Transcript::query()->whereKey($source->transcript_id)->where(['capture_session_id' => $source->capture_session_id, 'kind' => TranscriptKind::Final])->sharedLock()->value('id') !== null;
+    }
+
+    /**
      * How much of the project is read for facts: its calls and voice notes that are over, and its documents. A call that is
      * still sent or written down counts as not read, and so does one that failed or was kept as sound only; one without a
      * sound or without words any more does not count. `unread` is when the newest call began that nobody read, and when the
      * last of them ended: they may hold a change, so nothing is sure that was agreed before the one or confirmed before the
      * other.
      *
-     * @return array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}
+     * @return array{done: int, of: int, unread: Unread|null}
      */
     public function reading(): array
     {
-        $sources = $this->rows(ClientFactSource::class)->whereIn('state', ['read', 'skipped'])->get();
-        $began = $ended = [];
-        $done = 0;
-        $calls = $this->rows(CaptureSession::class)->where(fn (Builder $over) => $over->where('status', '!=', SessionStatus::Recording)->orWhereNotNull('ended_at'))
-            ->with('finalTranscript:id,capture_session_id,status,error_code')->get(['id', 'status', 'started_at', 'ended_at', 'duration_ms']);
-        foreach ($calls as $call) {
-            $words = $call->finalTranscript;
-            $finished = $call->status === SessionStatus::Completed;
-            $source = $finished && $words?->status === TranscriptStatus::Completed ? $sources->firstWhere('transcript_id', $words->id) : null;
-            if ($call->hasNoAudio() || ($finished && $words === null) || $source?->state === 'skipped') {
-                continue; // Nothing in it to read.
-            }
-            if ($source !== null) {
-                $done++;
-            } else {
-                $began[] = $call->started_at;
-                $ended[] = $call->ended_at ?? $call->started_at->addMilliseconds($call->duration_ms ?? 0);
-            }
-        }
-        $files = $this->rows(ClientFile::class)->whereIn('status', ['ready', 'extracting'])->whereNotNull('path')->pluck('id');
-        $states = $sources->whereNotNull('client_file_id')->pluck('state', 'client_file_id');
-        $documents = $files->reject(fn (string $id): bool => $states->get($id) === 'skipped');
+        $there = $this->there()[$this->projectId] ?? null;
 
-        return [
-            'done' => $done + $documents->filter(fn (string $id): bool => $states->get($id) === 'read')->count(),
-            'of' => $done + count($began) + $documents->count(),
-            'unread' => $began === [] ? null : ['from' => max($began), 'to' => max($ended)],
-        ];
+        return $there === null ? ['done' => 0, 'of' => 0, 'unread' => null] : Arr::only($there, ['done', 'of', 'unread']);
+    }
+
+    /** @return Counts how much is known about this file, for a screen that shows numbers */
+    public function counts(): array
+    {
+        return $this->overview()[$this->projectId];
     }
 
     /**
-     * How much is known, for a screen that shows numbers only.
+     * The same for every file of this person in this workspace in one go, for the list of all of them: never more than
+     * eight questions to the database. The number of rules stands apart: where others may look on, it is left out.
      *
-     * @return array{topics: int, facts: int, to_confirm: int, rules: int, agreements: int, sources: int, sources_read: int}
+     * @return array<string, Counts> by file, also one with nothing in it
      */
-    public function counts(): array
+    public static function countsFor(?int $workspaceId, ?int $userId): array
     {
-        return [
-            'topics' => $this->rows(ClientTopic::class)->count(),
-            'facts' => $this->rows(ClientFact::class)->important()->withOpenProof()->count(),
-            'to_confirm' => $this->rows(ClientFact::class)->waiting()->withOpenProof()->count(),
-            'rules' => $this->rows(ClientRule::class)->count(),
-            'agreements' => $this->rows(ClientAgreement::class)->count(),
-            'sources' => $this->rows(ClientFactSource::class)->count(),
-            'sources_read' => $this->rows(ClientFactSource::class)->where('state', 'read')->count(),
-        ];
+        if ($workspaceId === null || $userId === null) {
+            throw new LogicException('Facts are counted for a workspace and its person together.');
+        }
+        self::onlyFor($workspaceId, $userId);
+
+        return (new self('', $workspaceId, $userId))->overview(everyFile: true);
+    }
+
+    /** @return array<string, Counts> */
+    private function overview(bool $everyFile = false): array
+    {
+        $files = $this->files($everyFile)->pluck('id');
+        $there = $this->there($everyFile);
+        $rules = $this->rows(ClientRule::class, $everyFile)->toBase()->groupBy('client_id')->selectRaw('client_id, count(*) as rules')->pluck('rules', 'client_id');
+        $today = now($this->zone())->toDateString();
+        $known = $this->rows(ClientFact::class, $everyFile)->important()->whereNull('replaced_at')->withOpenProof()->newestFirst()
+            ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict'])
+            ->groupBy('client_id')->map(fn (Collection $stands, string $file): array => self::points($stands, $there[$file]['unread'] ?? null, $today));
+        $topics = $this->rows(ClientTopic::class, $everyFile)
+            ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
+            ->get(['id', 'slug', 'kind', 'names'])->keyBy('id');
+
+        return $files->mapWithKeys(fn (string $file): array => [$file => [
+            'calls' => $there[$file]['calls'] ?? 0,
+            'voice_notes' => $there[$file]['voice_notes'] ?? 0,
+            'documents' => $there[$file]['documents'] ?? 0,
+            'last_call_at' => $there[$file]['last_call_at'] ?? null,
+            'read' => ['done' => $there[$file]['done'] ?? 0, 'of' => $there[$file]['of'] ?? 0],
+            'knows' => $known[$file]['knows'] ?? 0,
+            'agreed' => $known[$file]['agreed'] ?? 0,
+            'open' => $known[$file]['still_open'] ?? 0,
+            'last_agreed' => array_map(fn (ClientFact $deal): array => self::point(['what' => 'agreed', 'fact' => $deal], $topics), $known[$file]['deals'] ?? []),
+            'to_settle' => array_map(fn (array $point): array => self::point($point, $topics), $known[$file]['open'] ?? []),
+            'private' => ['rules' => (int) ($rules[$file] ?? 0)],
+        ]])->all();
+    }
+
+    /**
+     * What stands in one file, counted as the page of this file shows it (Pack\Known): worked out from everything that
+     * stands, and only what has a proof to show is told.
+     *
+     * @param  Collection<int, ClientFact>  $stands  newest said first
+     * @param  Unread|null  $unread
+     * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
+     */
+    private static function points(Collection $stands, ?array $unread, string $today): array
+    {
+        $closed = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && in_array($fact->status, ClientFact::DEAL_STATUSES, true));
+        $waiting = $stands->filter(fn (ClientFact $fact): bool => $fact->topic_id !== null && $fact->status === 'accepted' && $fact->verdict === null);
+        $deals = self::sure($closed, $waiting, $unread)->filter(FactProof::isWhole(...))->sortByDesc('happened_at');
+        $shown = array_values($stands->filter(FactProof::isWhole(...))->all());
+        $open = (new OpenPoints($shown))->all($today);
+
+        return ['knows' => count(array_unique(array_filter(array_map(fn (ClientFact $fact): ?string => $fact->topic_id, $shown)))), 'agreed' => $deals->count(), 'still_open' => count($open),
+            'deals' => array_values($deals->take(self::LAST_AGREED)->all()), 'open' => array_slice($open, 0, self::TO_SETTLE)];
+    }
+
+    /**
+     * @param  array{what: 'agreed'|'promise'|'yes_waits'|'offer', fact: ClientFact, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}  $point
+     * @param  Collection<array-key, ClientTopic>  $topics
+     * @return Point
+     */
+    private static function point(array $point, Collection $topics): array
+    {
+        $fact = $point['fact'];
+        $topic = $topics->get((string) $fact->topic_id);
+
+        return ['what' => $point['what'], 'id' => $fact->id, 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact->said_by,
+            'value' => $fact->value, 'at' => $fact->happened_at ?? $fact->confirmed_at, 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'times' => count($point['said'] ?? [$fact])];
+    }
+
+    /**
+     * The calls that are over, the voice notes and the documents of this file, or of every file: how many there are, and
+     * how many of them were read, as `reading` says.
+     *
+     * @return array<string, array{calls: int, voice_notes: int, documents: int, last_call_at: Carbon|null, done: int, of: int, unread: Unread|null}> by file, only one with something in it
+     */
+    private function there(bool $everyFile = false): array
+    {
+        $none = ['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'last_call_at' => null, 'done' => 0, 'of' => 0, 'unread' => null];
+        $there = [];
+        $read = $this->rows(ClientFactSource::class, $everyFile)->whereIn('state', ['read', 'skipped'])->toBase();
+        $calls = $this->rows(CaptureSession::class, $everyFile)->whereNotNull('client_id')
+            ->where(fn (Builder $over) => $over->where('status', '!=', SessionStatus::Recording)->orWhereNotNull('ended_at'))
+            ->leftJoinSub(Transcript::query()->toBase()->where('kind', TranscriptKind::Final->value)->select(['id as words_id', 'capture_session_id as words_of', 'status as words_status', 'error_code as words_error']),
+                'words', 'words.words_of', '=', 'capture_sessions.id')
+            ->leftJoinSub($read->clone()->select(['transcript_id as read_words', 'client_id as read_in', 'state as read_state']),
+                'done', fn (JoinClause $join) => $join->on('done.read_words', '=', 'words.words_id')->on('done.read_in', '=', 'capture_sessions.client_id'))
+            ->toBase()->get(['id', 'client_id', 'source_app', 'status', 'started_at', 'ended_at', 'duration_ms', 'words_id', 'words_status', 'words_error', 'read_state'])->keyBy('id');
+        foreach ($calls as $call) {
+            $file = $there[$call->client_id] ?? $none;
+            $isNote = $call->source_app === SourceApp::VoiceNote->value;
+            $file[$isNote ? 'voice_notes' : 'calls']++;
+            if (! $isNote) {
+                $file['last_call_at'] = max($file['last_call_at'], $call->started_at);
+            }
+            $finished = $call->status === SessionStatus::Completed->value;
+            $state = $finished && $call->words_status === TranscriptStatus::Completed->value ? $call->read_state : null;
+            $noSound = $call->words_status === TranscriptStatus::Failed->value && $call->words_error === TranscriptErrorCode::NoAudio->value;
+            // One without a sound or without words has nothing in it to read.
+            if (! $noSound && ($call->words_id !== null || ! $finished) && $state !== 'skipped') {
+                $file['of']++;
+                $file['done'] += (int) ($state === 'read');
+                if ($state === null) {
+                    $began = Carbon::parse($call->started_at);
+                    $ended = $call->ended_at === null ? $began->copy()->addMilliseconds((int) $call->duration_ms) : Carbon::parse($call->ended_at);
+                    $file['unread'] = ['from' => max($file['unread']['from'] ?? $began, $began), 'to' => max($file['unread']['to'] ?? $ended, $ended)];
+                }
+            }
+            $there[$call->client_id] = $file;
+        }
+        $papers = $this->rows(ClientFile::class, $everyFile)->whereNotNull('path')
+            ->leftJoinSub($read->clone()->whereNotNull('client_file_id')->select(['client_file_id as read_file', 'client_id as read_in', 'state as read_state']),
+                'done', fn (JoinClause $join) => $join->on('done.read_file', '=', 'client_files.id')->on('done.read_in', '=', 'client_files.client_id'))
+            ->toBase()->get(['id', 'client_id', 'status', 'read_state'])->keyBy('id');
+        foreach ($papers as $paper) {
+            $file = $there[$paper->client_id] ?? $none;
+            $file['documents']++;
+            if ($paper->status !== 'failed' && $paper->read_state !== 'skipped') {
+                $file['of']++;
+                $file['done'] += (int) ($paper->read_state === 'read');
+            }
+            $there[$paper->client_id] = $file;
+        }
+
+        return array_map(static fn (array $file): array => [...$file, 'last_call_at' => $file['last_call_at'] === null ? null : Carbon::parse($file['last_call_at'])], $there);
     }
 
     // ---- Inside --------------------------------------------------------------------------------------------------
@@ -675,13 +876,25 @@ final class ProjectFacts
             foreach (array_filter($above) as $table => $id) {
                 DB::table($table)->where('id', $id)->sharedLock()->value('id');
             }
-            $project = Client::acrossPeople()->whereKey($this->projectId)->where(['workspace_id' => $this->workspaceId, 'user_id' => $this->userId])->lockForUpdate()->first(['id']);
+            $project = $this->files()->lockForUpdate()->first(['id']);
             if ($project === null) {
                 throw new LogicException('This project, workspace and person do not belong together any more.');
             }
 
             return $save();
         }, self::ATTEMPTS);
+    }
+
+    /** @return Builder<Client> this file, or every file of this person in this workspace */
+    private function files(bool $everyFile = false): Builder
+    {
+        return Client::acrossPeople()->where(Arr::except($this->keys(), 'client_id'))->when(! $everyFile, fn (Builder $q) => $q->whereKey($this->projectId));
+    }
+
+    /** The person's time zone: the day it is for them, and the times of a proof. */
+    private function zone(): string
+    {
+        return $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
     }
 
     /** @return array{client_id: string, workspace_id: int, user_id: int} */
@@ -696,11 +909,12 @@ final class ProjectFacts
      * @template TModel of Model
      *
      * @param  class-string<TModel>  $model  one of the five models of this class, or a call or file its facts are read from
+     * @param  bool  $everyFile  of the other files of this person in this workspace too
      * @return Builder<TModel>
      */
-    private function rows(string $model): Builder
+    private function rows(string $model, bool $everyFile = false): Builder
     {
-        return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
+        return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($everyFile ? Arr::except($this->keys(), 'client_id') : $this->keys());
     }
 
     /** @return Builder<ClientFact> the facts whose proof opens now, newest said first, with what shows their proof */
@@ -737,8 +951,6 @@ final class ProjectFacts
     /** @return FactRow */
     private function factRow(ClientFact $fact): array
     {
-        $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
-
         return [
             'id' => $fact->id,
             'topic_id' => $fact->topic_id,
@@ -766,7 +978,7 @@ final class ProjectFacts
                 'quote_start' => $fact->quote_start,
                 'quote_end' => $fact->quote_end,
             ],
-            'proof' => FactProof::of($fact, $this->zone),
+            'proof' => FactProof::of($fact, $this->zone()),
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,
