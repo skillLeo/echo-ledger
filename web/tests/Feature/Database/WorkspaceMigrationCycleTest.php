@@ -2499,3 +2499,44 @@ it('gives lists an icon, keeps deleted ones for Undo and marks accounts given th
         ->and((array) $db->table('label_lists')->where('id', $list)->first(['name', 'color', 'position']))->toEqual(['name' => 'Clients', 'color' => '#e15f56', 'position' => 0])
         ->and($db->table('users')->where('id', $userId)->value('email'))->toBe('owner@example.test');
 });
+
+/** Contacts are found by their number inside its country (numbers in the Gulf have fewer than ten digits). */
+const CYCLE_PHONE_NUMBERS = '2027_02_13_000001_phone_numbers_are_kept_by_their_country';
+
+it('works out what contacts and rules are found by again, keeps every number as it was typed, and goes back', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
+    $now = now();
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
+    $project = (string) Str::ulid();
+    $db->table('clients')->insert(['id' => $project, 'workspace_id' => $workspace, 'user_id' => $user, 'name' => 'Acme Holdings', 'created_at' => $now, 'updated_at' => $now]);
+    // Typed, found by before, found by after, a rule's before, a rule's after.
+    $numbers = [
+        ['+966 50 123 4567', '6501234567', '501234567', 'phone:6501234567', 'phone:+966501234567'],
+        ['050 765 4321', '0507654321', '507654321', 'phone:0507654321', 'phone:507654321'],
+        ['+974 3312 3456', '7433123456', '33123456', 'phone:7433123456', 'phone:+97433123456'],
+        ['+92 300 1234567', '3001234567', '3001234567', 'phone:3001234567', 'phone:+923001234567'],
+        ['07700 900123', '7700900123', '7700900123', 'phone:7700900123', 'phone:7700900123'],
+        // The first number once more in a form that was another one before: its rule stays as it is.
+        ['+966 (0)50 123 4567', '0501234567', '501234567', 'phone:0501234567', 'phone:0501234567'],
+    ];
+    foreach ($numbers as [$typed, $digits, , $match]) {
+        $db->table('client_contacts')->insert(['client_id' => $project, 'name' => $typed, 'phone' => $typed, 'phone_digits' => $digits, 'created_at' => $now, 'updated_at' => $now]);
+        $db->table('filing_rules')->insert(['workspace_id' => $workspace, 'user_id' => $user, 'client_id' => $project, 'kind' => 'contact', 'value' => $typed, 'match_value' => $match,
+            'created_at' => $now, 'updated_at' => $now]);
+    }
+    $db->table('client_contacts')->insert(['client_id' => $project, 'name' => 'Omar', 'email' => 'omar@example.test', 'created_at' => $now, 'updated_at' => $now]);
+    $db->table('filing_rules')->insert(['workspace_id' => $workspace, 'user_id' => $user, 'client_id' => $project, 'kind' => 'contact', 'value' => 'omar@example.test',
+        'match_value' => 'email:omar@example.test', 'created_at' => $now, 'updated_at' => $now]);
+    $kept = fn (): array => [$db->table('client_contacts')->orderBy('id')->pluck('phone')->all(), $db->table('filing_rules')->orderBy('id')->pluck('value')->all()];
+    $found = fn (): array => [$db->table('client_contacts')->orderBy('id')->pluck('phone_digits')->all(), $db->table('filing_rules')->orderBy('id')->pluck('match_value')->all()];
+    [$typed, $before] = [$kept(), $found()];
+
+    cycleArtisan('migrate');
+    expect($found())->toBe([[...array_column($numbers, 2), null], [...array_column($numbers, 4), 'email:omar@example.test']])->and($kept())->toBe($typed);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PHONE_NUMBERS)]);
+    expect($found())->toBe($before)->and($kept())->toBe($typed);
+});
