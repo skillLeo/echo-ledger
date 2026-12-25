@@ -1398,6 +1398,30 @@ It adds one to the week's count of that check (`madad_try_numbers`: week, check,
 project), of one person once a day for the same word about the same check. The super admin sees the counts in a column of their
 own on Admin › Usage › Checks: how often are they wrong? No check goes off by them: only real calls decide that (MM-07a).
 
+## MA-10d
+
+"Remember this for Khalid?": a corrected name is heard right in that person's next call. No address of its own.
+
+### `remembered` in `POST /api/vocabulary/replacements` ([API.md](API.md), "Vocabulary")
+
+Such a rule only rewrites the text of later transcripts. While `md_people` is on for the person who sends it, a rule with a
+`client_id` also puts its `to` among that person's own words (`keyterms`), which a live call listens for, and the answer says so:
+
+```json
+{"replacements": [{"from": "Fara", "to": "Farah", "match_case": false, "whole_word": true}], "remembered": "listed"}
+```
+
+| `remembered` | What it means | What the app says |
+|---|---|---|
+| `"listed"` | The name is among the person's words now, or was already (in any capitals) | "“Farah” is remembered for Khalid" |
+| `"full"` | The person has 200 words. The rule is saved, nothing is pushed out | "“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong." |
+| `null` | It is no name for a list: no capital letter (except in a script without them), a number in digits or words, or longer than a word may be | "“Farah” is remembered for Khalid" |
+
+While `md_people` is off, and for a rule without a `client_id`, the key is not there and nothing is put on a list. An app that
+doesn't know the key misses only the sentence of the full list. The words are in no log and no error.
+
+After an edit the apps offer new words without a digit while `md_people` is on: no engine is ever given one.
+
 ## MM-16
 
 No address yet.

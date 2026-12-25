@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Madad\RememberedNames;
 use App\Services\SettingsRepository;
 use App\Services\TextReplacements;
 use App\Stt\KeytermPolicy;
@@ -25,7 +26,7 @@ final class VocabularyController extends Controller
 
     public const MAX_CLIENT_KEYTERMS = 200;
 
-    public function __construct(private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly SettingsRepository $settings, private readonly RememberedNames $names) {}
 
     /** GET /api/vocabulary?client_id= */
     public function show(Request $request): JsonResponse
@@ -105,8 +106,12 @@ final class VocabularyController extends Controller
             $client = $this->client($request, $data['client_id']);
             $rules = TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)]);
             $client->update(['replacements' => $rules]);
+            // Madad: a corrected name is also heard right in the next call. While md_people is off nothing is added or said.
+            /** @var Device $device */
+            $device = $request->user();
+            $remembered = $this->names->isOn($device->user, (int) $client->workspace_id) ? ['remembered' => $this->names->put($client, $rule[0]['to'])] : [];
 
-            return response()->json(['replacements' => $rules], 201);
+            return response()->json(['replacements' => $rules] + $remembered, 201);
         }
         $this->assertServerVocabularyWriter($request);
         $rules = TextReplacements::rules([...$rule, ...$this->settings->globalReplacements()]);

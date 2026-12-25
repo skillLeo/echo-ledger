@@ -19,6 +19,7 @@ import { checksOf, checkText } from "../../lib/checkMarks";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord, type PlayerKey } from "../../lib/player";
+import { peopleNames } from "../../lib/placeNames";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
 import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
@@ -425,7 +426,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       // For a project's recording the server names the words worth a rule; that offer takes the vocabulary's place.
       const rules = Array.isArray(offers) ? offers : [];
       setLearn(rules);
-      setVocabTerms(rules.length ? [] : newTerms(before, text));
+      setVocabTerms(rules.length ? [] : newTerms(before, text, peopleNames() || undefined));
       onMessage(t("Line saved"));
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
@@ -694,8 +695,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     setLearn((list) => list.slice(1));
     if (!yes) return;
     try {
-      await api.addReplacement(offer.from, offer.to, offer.client_id);
-      onMessage(t(":project's transcripts will write “:to” from now on", { project: offer.client_name, to: offer.to }));
+      const { remembered } = await api.addReplacement(offer.from, offer.to, offer.client_id);
+      const said = { project: offer.client_name, to: offer.to };
+      if (!peopleNames()) onMessage(t(":project's transcripts will write “:to” from now on", said));
+      else if (remembered === "full") onMessage(t("“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.", said));
+      else onMessage(t("“:term” is remembered for :project", { term: offer.to, project: offer.client_name }));
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
     }
@@ -704,7 +708,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     try {
       await api.addToVocabulary(term, item.client?.id ?? null);
       setVocabTerms((terms) => terms.filter((t) => t !== term));
-      onMessage(t("Added “:term” to the vocabulary", { term }));
+      if (!peopleNames()) onMessage(t("Added “:term” to the vocabulary", { term }));
+      else onMessage(item.client ? t("“:term” is remembered for :project", { term, project: item.client.name }) : t("“:term” is remembered", { term }));
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
     }

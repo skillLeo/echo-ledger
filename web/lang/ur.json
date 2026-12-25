@@ -4277,5 +4277,15 @@
     "This Excel file could not be opened.": "یہ Excel فائل نہیں کھل سکی۔",
     "This picture is too large to read.": "یہ تصویر پڑھنے کے لیے بہت بڑی ہے۔",
     "This picture could not be opened.": "یہ تصویر نہیں کھل سکی۔",
-    "There is too much text on this photo to read in one go. Take a photo of each half.": "اس تصویر پر اتنا متن ہے کہ ایک بار میں نہیں پڑھا جا سکتا۔ ہر آدھے حصے کی الگ تصویر لیں۔"
+    "There is too much text on this photo to read in one go. Take a photo of each half.": "اس تصویر پر اتنا متن ہے کہ ایک بار میں نہیں پڑھا جا سکتا۔ ہر آدھے حصے کی الگ تصویر لیں۔",
+    "Remember this": "یہ یاد رکھیں",
+    "Remember this for :project? From now on “:from” is written “:to”.": ":project کے لیے یہ یاد رکھیں؟ اب سے “:from” کی جگہ “:to” لکھا جائے گا۔",
+    "Remember for next time": "اگلی بار کے لیے یاد رکھیں",
+    "Remember for :project:": ":project کے لیے یاد رکھیں:",
+    "Remember for next time:": "اگلی بار کے لیے یاد رکھیں:",
+    "Remember “:term” for :project": ":project کے لیے “:term” یاد رکھیں",
+    "Remember “:term”": "“:term” یاد رکھیں",
+    "“:term” is remembered for :project": ":project کے لیے “:term” یاد رکھ لیا گیا",
+    "“:term” is remembered": "“:term” یاد رکھ لیا گیا",
+    "“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.": "اب سے “:to” لکھا جائے گا۔ :project کے الفاظ کی فہرست بھر گئی ہے، اس لیے لائیو کال میں یہ اب بھی غلط ہو سکتا ہے۔"
 }

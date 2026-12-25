@@ -1944,9 +1944,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun editLine(transcriptId: String, index: Int, text: String) =
         workspaceCall("The line could not be saved.") { it.editLine(transcriptId, index, text) }
 
-    /** "Always write X as Y" for the project; false, the reason in the message, when it was refused. */
-    suspend fun addReplacement(from: String, to: String, clientId: String?): Boolean =
-        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) } != null
+    /** "Always write X as Y" for the project; null, the reason in the message, when it was refused. */
+    suspend fun addReplacement(from: String, to: String, clientId: String?) =
+        workspaceCall("The rule could not be added.") { it.addReplacement(from, to, clientId) }
 
     /** A word for the vocabulary, the project's or the account's; false, the reason in the message, when it was refused. */
     suspend fun addToVocabulary(term: String, clientId: String?): Boolean =
