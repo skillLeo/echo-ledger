@@ -3350,7 +3350,9 @@ for. A picked language becomes the recording's language, as with Re-transcribe a
 started, or `200 {"job": {…}}` with the job already waiting or running for this recording (one at a time; the body
 of the second request is ignored). Errors as `POST /api/sessions/{id}/retranscribe` (`409 cannot_retranscribe`; an
 `audio_only` recording starts its first transcript with Transcribe's checks and errors); `409 busy` when another
-request for the same recording is being answered. `422` for a `speakers` other than those. Throttled like Transcribe.
+request for the same recording is being answered; `409 improved_often` when 3 were started for it in the last 24 hours
+(those that failed not counted; a recording without a finished transcript is never refused so). `422` for a `speakers`
+other than those. Throttled like Transcribe.
 
 ### `GET /api/sessions/{id}/improve` — `library:read` (since 2.0.0-ab)
 `200 {"job": {…} | null, "estimate_minutes": 6 | null, "speakers_supported": false}`. `job`: the job waiting or running
@@ -4441,7 +4443,9 @@ the usage ledger:
   plan's monthly minutes do not stop it. Improve makes a transcript of its own, with its minutes. A failed run is free and
   writes nothing, unless the provider had answered a part of it (one side of a stereo recording on Azure
   MAI-Transcribe-2, some pieces of a long one on Gemini): that part is written with its cost and no billed minutes,
-  so the monthly limit's US dollars count it and nobody's minutes do. Audio duration = the provider's reported duration
+  so the monthly limit's US dollars count it and nobody's minutes do. So is a
+  transcript whose recording was erased while the provider worked on it, and an Improve that was stopped after a provider
+  that answers later had taken it; one stopped while a provider answers in the same call counts its minutes. Audio duration = the provider's reported duration
   (AssemblyAI `audio_duration`), otherwise the primary recording's `duration_ms`. Billed channels: AssemblyAI the
   reported `audio_channels` (else the recording's channels); ElevenLabs the recording's channels (each channel is
   billed at full duration); Azure MAI-Transcribe-2 two when per-channel files were sent, else one; Azure standard

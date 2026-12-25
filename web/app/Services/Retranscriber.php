@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\RetranscribeStatus;
 use App\Enums\SessionStatus;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
@@ -11,9 +12,11 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\RetranscribeRefused;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
+use App\Models\RetranscribeJob;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Storage\AudioBin;
+use App\Services\Usage\UsageLedger;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use Illuminate\Support\Facades\DB;
@@ -160,9 +163,16 @@ final class Retranscriber
         if ($alternate->kind !== TranscriptKind::Alternate && $alternate->kind !== TranscriptKind::Previous) {
             return;
         }
+        // An Improve whose run is taken away was stopped, it did not fail: so it counts among the day's three.
+        RetranscribeJob::query()->where('transcript_id', $alternate->id)->whereIn('status', [RetranscribeStatus::Waiting->value, RetranscribeStatus::Running->value])
+            ->update(['status' => RetranscribeStatus::Cancelled->value, 'finished_at' => now()]);
         $provider = $alternate->providerKey();
         if ($alternate->provider_job_id !== null && $alternate->provider_job_id !== '' && $provider !== null && $alternate->provider_deleted_at === null) {
             app(ProviderCopyEraser::class)->schedule($provider, $alternate->provider_job_id, $alternate->provider_transcript_id);
+        }
+        if ($alternate->status === TranscriptStatus::Submitted) {
+            // Stopped while the engine has it: its answer finds no row any more, so the cost is counted here.
+            app(UsageLedger::class)->recordStopped($alternate);
         }
         $alternate->delete();
     }

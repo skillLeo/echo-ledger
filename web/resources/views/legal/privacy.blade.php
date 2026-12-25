@@ -89,8 +89,7 @@
                 </tbody>
             </table>
         </div>
-        {{-- A company has a line here once its sentence is true: AssemblyAI, Google Gemini and ElevenLabs need a setting in
-             our account with them first, and Anthropic's comes with the new words of Screen help below. --}}
+        {{-- One line a company, each added with its own approved sentence. --}}
         <h3 id="how-long-companies">How long these companies keep it</h3>
         <ul>
             <li><strong>Groq</strong> normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.</li>

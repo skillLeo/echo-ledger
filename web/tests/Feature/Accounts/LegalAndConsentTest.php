@@ -78,12 +78,12 @@ it('says how long recordings stay: as long as the plan keeps them, then 7 days i
         ->not->toContain('undo bin')->not->toContain("the server's retention period ends");
 });
 
-it('says how long the companies keep a recording, only of those where it is true today', function () {
+it('says how long the companies keep a recording, one approved line each', function () {
     $page = (string) $this->get('/privacy')->getContent();
     preg_match('#<h3 id="how-long-companies">How long these companies keep it</h3>\s*<ul>(.*?)</ul>#s', $page, $list);
     $lines = array_map(fn (string $line): string => trim(strip_tags($line)), array_filter(explode('</li>', $list[1] ?? ''), fn (string $line): bool => trim($line) !== ''));
 
-    // AssemblyAI, Google Gemini, ElevenLabs and Anthropic have no line yet: theirs wait for a setting or for other words.
+    // Exactly these: a line more or less is a change of the policy.
     expect(array_values($lines))->toBe([
         'Groq normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.',
         'Soniox keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.',
