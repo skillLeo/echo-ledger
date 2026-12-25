@@ -190,6 +190,39 @@ mod tests {
         assert!(two.hold(u64::MAX).is_none(), "a nonsense price never wraps around");
     }
 
+    /// Real threads, no clock and no engine: at no moment is more set aside or running than a limit allows.
+    #[test]
+    fn three_calls_on_many_threads_never_pass_a_limit() {
+        const PRICE: u64 = 700;
+        let all = Limit::new(Highest { loops: 5, micro_usd: 10_000 });
+        let calls = [(); 3].map(|()| all.inside(Highest { loops: 3, micro_usd: 5_000 }));
+        std::thread::scope(|threads| {
+            for n in 0..9 {
+                let (all, call) = (&all, &calls[n % 3]);
+                threads.spawn(move || {
+                    for turn in 0..4_000 {
+                        let pass = call.enter();
+                        assert!(call.loops() <= 3 && all.loops() <= 5);
+                        let held = call.hold(PRICE);
+                        assert!(call.micro_usd() <= 5_000 && all.micro_usd() <= 10_000);
+                        std::thread::yield_now();
+                        // Most bills are nothing; one in a thousand never comes, and its price stays.
+                        if let Some(held) = held.filter(|_| turn % 1_000 != 999) {
+                            held.settle(0);
+                        }
+                        drop(pass);
+                    }
+                });
+            }
+        });
+        assert_eq!((all.loops(), calls.each_ref().map(Limit::loops)), (0, [0; 3]));
+        assert_eq!(all.micro_usd(), calls.iter().map(Limit::micro_usd).sum::<u64>(), "what one call gave back is back for all");
+        assert_eq!(all.micro_usd() % PRICE, 0);
+        // The room that is left can be used to the last whole price, and not further.
+        while calls.iter().any(|call| call.hold(PRICE).is_some()) {}
+        assert_eq!(all.micro_usd(), 9_800);
+    }
+
     #[tokio::test]
     async fn a_stop_reaches_the_calls_inside_and_not_the_ones_beside() {
         let all = Limit::new(Highest { loops: 9, micro_usd: 9 });
