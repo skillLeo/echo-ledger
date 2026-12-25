@@ -1,0 +1,56 @@
+# The load test of the captioned calls with every part on (services/assist-relay/tests/hearing_load.rs): how much memory a
+# call needs, how long a card takes and what gives way first. It is a measurement of a whole machine, so it never runs with
+# the ordinary tests: only by hand, or by a push to ci/relay-load-<n>. The numbers go into docs/runbooks/RELAY_LOAD_TEST.md.
+# The engines, the small model and our server only pretend, on 127.0.0.1. No secrets, and nothing leaves the runner.
+name: Relay load
+
+on:
+  push:
+    branches: ['ci/relay-load-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: Every part on
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: services/assist-relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Rust is pinned in every workflow that installs it together (relay.yml says why).
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/assist-relay -> target
+
+      - name: Build
+        run: cargo test --locked --release --test hearing_load --no-run
+
+      # The relay gets 2 threads, as on our server. The apps and the companies that pretend share the other processors with it.
+      - name: 200 calls, then 400, 800 and 1,600
+        run: |
+          ulimit -n 16384
+          echo "$(nproc) CPUs, the relay on 2 threads" | tee -a "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for calls in 200 400 800 1600; do
+            HEARING_CALLS=$calls HEARING_THREADS=2 cargo test --locked --release --test hearing_load every_part_on -- --ignored --nocapture 2>&1 | tee "load-$calls.txt" || true
+            # Only the first one has to pass: the others show where it ends.
+            if [ "$calls" = 200 ] && ! grep -q '^test result: ok' "load-$calls.txt"; then failed=1; fi
+          done
+          { echo; grep -h '^| calls' load-200.txt; echo '|---|---|---|---|---|---|---|---|---|---|'; grep -h '^| [0-9]' load-*.txt | sort -t'|' -k2 -n; } >> "$GITHUB_STEP_SUMMARY"
+          exit $failed
