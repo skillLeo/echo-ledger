@@ -262,7 +262,7 @@ class EditProfile extends BaseEditProfile
     /** Heroicons (outline) of the root rows, one family with the console's chrome. */
     public const ICONS = [
         'calls' => 'heroicon-o-phone', 'language' => 'heroicon-o-language', 'transcription-key' => 'heroicon-o-key', 'appearance' => 'heroicon-o-swatch', 'notifications' => 'heroicon-o-bell',
-        'storage' => 'heroicon-o-archive-box', 'shortcuts' => 'heroicon-o-command-line', 'profile' => 'heroicon-o-user', 'plan' => 'heroicon-o-credit-card',
+        'storage' => 'heroicon-o-archive-box', 'labels' => 'heroicon-o-tag', 'shortcuts' => 'heroicon-o-command-line', 'profile' => 'heroicon-o-user', 'plan' => 'heroicon-o-credit-card',
         'security' => 'heroicon-o-shield-check', 'devices' => 'heroicon-o-device-phone-mobile', 'workspace' => 'heroicon-o-user-group',
         'privacy' => 'heroicon-o-circle-stack', 'help' => 'heroicon-o-question-mark-circle',
     ];

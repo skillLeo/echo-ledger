@@ -344,7 +344,7 @@ trait ManagesSecurityPages
     private function tellAccountHolder(string $change, ?string $passkey = null): void
     {
         $user = $this->account();
-        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail($change, WebSessions::describe((string) request()->userAgent()),
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail($change, WebSessions::thisBrowserFor($user),
             EditProfile::settingsUrl('security'), $passkey, web: true));
     }
 

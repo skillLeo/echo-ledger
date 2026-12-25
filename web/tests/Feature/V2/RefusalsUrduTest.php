@@ -6,6 +6,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\Help;
 use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\Refusal;
+use App\Livewire\Labels\LabelWindows;
 use App\Livewire\Shell\Sidebar;
 use App\Models\Plan;
 use App\Models\User;
@@ -16,6 +17,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Lists\LabelLists;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\Labels\LabelsV2;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
@@ -36,7 +38,7 @@ const REFUSING_SERVICES = [
     'Assist/AssistAsk', 'CallRules', 'ChunkedUploadService', 'ClientAi/ClientWorkspace', 'ConsoleUploads', 'EngineComparison', 'Entitlements/Entitlements',
     'Feedback/AppFeedbacks', 'Help/SupportMessages', 'Library/SavedViews', 'LibraryOrganiser', 'Lists/LabelLists',
     'PairingService', 'Projects/FilingRules', 'Projects/ProjectTree', 'RetentionPolicy', 'Retranscriber', 'SessionLifecycle', 'ShareLinks',
-    'Sharing/Teammates', 'Storage/AudioBin', 'Storage/StorageAccount', 'TranscribeLater', 'TranscriptEditor',
+    'Sharing/RequestSubmissionChanges', 'Sharing/Teammates', 'Storage/AudioBin', 'Storage/StorageAccount', 'TranscribeLater', 'TranscriptEditor',
     'TranscriptImprover', 'Usage/AiOff', 'Usage/AskOnce', 'Views/TranscriptViews', 'Workspaces/PlanLimits',
     'Workspaces/WorkspaceEraser', 'Workspaces/Workspaces',
 ];
@@ -219,6 +221,15 @@ it('says on the page why a label, a message to support or a device is refused, i
         'آپ کے پلان میں 1 ڈیوائس سائن اِن ہو سکتی ہے۔ دوسری کو سائن آؤٹ کریں (اکاؤنٹ ← ڈیوائسز)، یا اپ گریڈ کریں۔'],
     'English' => ['en', 'You already have a list called Site visits.', 'Too many messages for now. Try again in 60 minutes, or write to support@example.test.',
         'Your plan signs in 1 device. Sign out the other one (Account → Devices), or upgrade.'],
+]);
+
+it('says in the label editor why a name is refused, in the page\'s language', function (string $language, string $long) {
+    readerOf($language);
+    app(InterfaceFlags::class)->set(LabelsV2::FLAG, true, 0, [], [], 'everyone');
+    Livewire::test(LabelWindows::class)->call('openNew')->set('name', str_repeat('a', 31))->call('save')->assertHasErrors(['name' => $long]);
+})->with([
+    'Urdu' => ['ur', "زیادہ سے زیادہ \u{2068}30\u{2069} حروف لکھیں۔"],
+    'English' => ['en', 'Use at most 30 characters.'],
 ]);
 
 it('says why a file is not taken in the language of the page that uploads it', function (string $language, string $type, string $empty) {

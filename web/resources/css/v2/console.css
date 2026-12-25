@@ -116,6 +116,43 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     line-height: calc(var(--el-text-title-l-line) * 1.8);
 }
 
+/* One-line names and labels end in "…" sideways only (BW-94): hiding the overflow both ways also cut the tops of the
+   tallest letters, even in the Urdu line ("سرگرمی" read "سرلرمی"). As the desktop's .el-listchip__name. A clipped box, unlike
+   a hidden one, does not shrink below its words by itself, so its smallest width is set too. */
+html[lang='ur'] :is(.v2-rail-label, .v2-sb-label, .v2-pv2-name, .v2-pv2-rec-title, .v2-lib-title, .v2-lib-line, .v2-lib-opt-label,
+    .v2-lib-opt-parts, .v2-row-title, .v2-row-meta, .v2-project-card-name, .v2-project-icon-letters, .v2-ap-tile-name,
+    .v2-ap-tile-description, .v2-ap-tile-meta, .v2-pp-name, .v2-po-rec-title, .v2-person-name, .v2-person-sub, .v2-um-email,
+    .v2-moment-file, .v2-pill-values, .el-row-title, .el-tb-workspace-name, .el-waiting-chip-label, .el-sb-label, .el-col-label,
+    .fi-badge-label),
+html[lang='ur'] .el-row-sub > .el-row-meta,
+html[lang='ur'] .el-chip > span,
+html[lang='ur'] .v2-lbl-chip > bdi,
+html[lang='ur'] .el-auth-btn > span {
+    overflow-x: clip;
+    overflow-y: visible;
+    min-inline-size: 0;
+}
+
+html[lang='ur'] .fi-badge {
+    overflow: visible;
+}
+
+/* A place's name in the rail stands right under its icon: room for its tall letters between the two, taken in part from
+   above the icon, so the whole rail still fits a small laptop's window. */
+html[lang='ur'] .v2-rail-item {
+    gap: var(--el-space-4);
+    padding-block-start: var(--el-space-4);
+}
+
+html[lang='ur'] .v2-rail-label {
+    padding-block-start: var(--el-space-4);
+}
+
+/* The workspace's name and the role under it: the Urdu caption's line keeps the name's tails off the role. */
+html[lang='ur'] .el-tb-workspace-name {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 .v2-mono,
 .v2-row-length {
     font-family: var(--el-font-family-mono);
@@ -2811,6 +2848,29 @@ html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
     white-space: nowrap;
 }
 
+/* A project's icon in its mark (2.0.0-cd), in the colour's text shade on its fill as the initials are: 14 px in the small
+   mark, 20 in the card's and 24 on the page's (desktop .el-project-icon). */
+.v2-project-icon .v2-icon {
+    width: calc(var(--el-space-12) + var(--el-space-2));
+    height: calc(var(--el-space-12) + var(--el-space-2));
+}
+
+.v2-project-icon--md .v2-icon {
+    width: var(--el-icon-md);
+    height: var(--el-icon-md);
+}
+
+.v2-project-icon--lg .v2-icon {
+    width: var(--el-icon-lg);
+    height: var(--el-icon-lg);
+}
+
+.v2-project-icon-face {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .v2-project-icon--teal { background-color: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
 .v2-project-icon--blue { background-color: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
 .v2-project-icon--pink { background-color: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
@@ -2853,6 +2913,101 @@ html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] {
 .v2-project-colour:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
+}
+
+/* A project's icon in New project, Settings and Change icon (x-el.v2.project-look, the desktop's IconPicker): under the
+   mark and the swatches, a search, No icon with the initials, then the 30 icons in rows. The one picked has the
+   swatches' accent ring, No icon too, so one look means "chosen" in the whole dialog. */
+.v2-project-icons {
+    display: flex;
+    flex-basis: 100%;
+    flex-direction: column;
+    gap: var(--el-space-8);
+    min-inline-size: 0;
+}
+
+.v2-project-icons-label {
+    font-size: var(--el-text-small-size);
+    font-weight: var(--el-text-body-strong-weight);
+    color: var(--el-role-text-primary);
+}
+
+.v2-project-icons-search {
+    margin-block-end: 0;
+}
+
+.v2-project-icon-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+}
+
+.v2-project-icon-none,
+.v2-project-icon-choice {
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    block-size: var(--el-space-40);
+    border: 0;
+    border-radius: var(--el-radius-md);
+    background: none;
+    color: var(--el-role-text-primary);
+    cursor: pointer;
+}
+
+.v2-project-icon-none {
+    gap: var(--el-space-8);
+    padding-inline: var(--el-space-12);
+    font-size: var(--el-text-small-size);
+}
+
+.v2-project-icon-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--el-space-40));
+    gap: var(--el-space-2);
+    inline-size: 100%;
+}
+
+.v2-project-icon-choice {
+    inline-size: var(--el-space-40);
+}
+
+.v2-project-icon-choice > .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-project-icon-none:hover,
+.v2-project-icon-choice:hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+/* Chosen as the desktop's picker shows it (.el-icon-picker__choice): a quiet fill and a line in the text's colour. */
+.v2-project-icon-none[aria-checked="true"],
+.v2-project-icon-choice[aria-checked="true"] {
+    outline: var(--el-border-strong) solid var(--el-role-text-primary);
+    outline-offset: calc(-1 * var(--el-border-strong));
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-project-icon-none:focus-visible,
+.v2-project-icon-choice:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+/* Urdu letters stand taller than the field's 32 px. */
+html[lang='ur'] .v2-project-icons-search input {
+    min-height: var(--el-space-40);
+}
+
+.v2-project-icons-title,
+.v2-project-icons-empty {
+    margin: 0;
+    font-size: var(--el-text-caption-size);
+    color: var(--el-role-text-secondary);
 }
 
 /* The redesigned Projects panel (projects_v2, filament.v2.frame-panel-projects-v2), as the apps' (desktop .el-pv2-*):
@@ -3457,6 +3612,108 @@ html[lang='ur'] .v2-ap-tile-meta {
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* projects_v2: a project's member avatars (x-el.v2.avatar-stack) on its card and in its header: up to three faces, then
+   "+N", always on one line. Each sits in a ring of the colour behind the stack (--v2-faces-cut, with --v2-faces-tint
+   over it where that colour is a tint), which cuts it out of the one before it; they overlap toward the reading end (the
+   margin is the start side's, so right to left the other way). --v2-faces-bite is how much of a face the next one
+   covers, its ring included: little enough to leave a face's two initials whole, with room to spare. The rings take no
+   room: the stack's own margin gives it back, so the faces stand where they would without them. */
+.v2-faces {
+    --v2-faces-size: var(--el-space-24);
+    --v2-faces-ring: var(--el-space-2);
+    --v2-faces-bite: calc(var(--el-space-2) * 1.5);
+    --v2-faces-cut: var(--el-role-bg-surface);
+    --v2-faces-tint: transparent;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    margin: calc(-1 * var(--v2-faces-ring));
+    white-space: nowrap;
+}
+
+.v2-faces--md {
+    --v2-faces-size: var(--el-desktop-avatar-rail);
+    --v2-faces-bite: var(--el-space-4);
+}
+
+.v2-faces > * {
+    display: inline-flex;
+    flex: none;
+    border: var(--v2-faces-ring) solid var(--v2-faces-tint);
+    border-radius: var(--el-radius-full);
+    background-color: var(--v2-faces-cut);
+}
+
+.v2-faces > * + * {
+    margin-inline-start: calc(-1 * (var(--v2-faces-bite) + var(--v2-faces-ring)));
+}
+
+.v2-faces .v2-avatar {
+    width: var(--v2-faces-size);
+    height: var(--v2-faces-size);
+    font-size: var(--el-desktop-text-badge-size);
+}
+
+/* "+N": a face's size and inner ring on the quiet fill; a pill once N has two digits. */
+.v2-faces-count {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--v2-faces-size);
+    block-size: var(--v2-faces-size);
+    padding-inline: var(--el-space-4);
+    border-radius: var(--el-radius-full);
+    outline: var(--el-desktop-avatar-ring) solid var(--el-role-avatar-ring);
+    outline-offset: calc(-1 * var(--el-desktop-avatar-ring));
+    background-color: var(--el-role-bg-subtle);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-desktop-text-badge-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: 1;
+    user-select: none;
+}
+
+.v2-faces--md .v2-avatar,
+.v2-faces--md .v2-faces-count {
+    font-size: var(--el-desktop-text-avatar-rail-size);
+}
+
+/* On a card: in the grid a line of their own at the card's foot, under its words; in a list at the row's end, before
+   the menu's chevron, and under the words again on a phone. A hovered card's colour is its tint over the page. */
+.v2-ap-tile-main:hover .v2-faces {
+    --v2-faces-tint: var(--el-role-state-hover);
+    --v2-faces-cut: var(--el-role-bg-canvas);
+}
+
+.v2-ap-tile-main:has(> .v2-faces) {
+    flex-wrap: wrap;
+    row-gap: var(--el-space-8);
+}
+
+.v2-ap-tiles--grid .v2-ap-tile-main:has(> .v2-faces) {
+    align-content: space-between;
+    row-gap: var(--el-space-12);
+}
+
+/* Under the words: past the card's mark (md) and the gap after it. */
+.v2-ap-tile-main > .v2-faces {
+    box-sizing: border-box;
+    flex-basis: 100%;
+    padding-inline-start: calc(var(--el-space-32) + var(--el-space-12));
+}
+
+@media (min-width: 720px) {
+    .v2-ap-tiles--list .v2-ap-tile-main:has(> .v2-faces) {
+        flex-wrap: nowrap;
+    }
+
+    .v2-ap-tiles--list .v2-ap-tile-main > .v2-faces {
+        flex-basis: auto;
+        padding-inline-start: 0;
+    }
+}
+
 /* projects_v2: a project's page (the apps' ProjectOverview and ProjectSettings): its mark before its name, the name a
    button that renames it; the Overview's cards (first steps, summary, the Ask box, the newest recordings) and Settings. */
 .v2-pp-head {
@@ -3527,6 +3784,19 @@ html[lang='ur'] .v2-pp-desc {
 html[lang='ur'] .v2-pp-line {
     font-size: var(--el-text-urdu-caption-size);
     line-height: var(--el-text-urdu-caption-line);
+}
+
+/* The counts and, beside them, the member avatars (x-el.v2.avatar-stack, md): one row while there is room, else the
+   avatars under the counts, never split. They are cut out of the page's colour. */
+.v2-pp-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-8) var(--el-space-12);
+}
+
+.v2-pp-meta .v2-faces {
+    --v2-faces-cut: var(--el-role-bg-canvas);
 }
 
 button.v2-pp-name:focus-visible,
@@ -4223,6 +4493,256 @@ html[lang='ur'] .v2-library .v2-row-length {
 .v2-colour-picker label:has(input:focus-visible) {
     border-radius: var(--el-radius-full);
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+}
+
+/* ================================================================== 4a. labels (labels_v2, contract 2.0.0-ce)
+   LABELS.md: a label draws in its colour's three shades, the role tokens of the 12 presets and grey, or a custom
+   colour's worked out for both themes (App\Support\Labels\DataColours, as --lbl-*-l and --lbl-*-d): the dot, and the
+   chip's fill and text. Its name is always beside the colour (LB6). These are a person's data colours, never accents. */
+.v2-lbl { --lbl-fill: var(--el-role-label-grey-fill); --lbl-text: var(--el-role-label-grey-text); --lbl-dot: var(--el-role-label-grey-dot); }
+.v2-lbl--red { --lbl-fill: var(--el-role-label-red-fill); --lbl-text: var(--el-role-label-red-text); --lbl-dot: var(--el-role-label-red-dot); }
+.v2-lbl--orange { --lbl-fill: var(--el-role-label-orange-fill); --lbl-text: var(--el-role-label-orange-text); --lbl-dot: var(--el-role-label-orange-dot); }
+.v2-lbl--amber { --lbl-fill: var(--el-role-label-amber-fill); --lbl-text: var(--el-role-label-amber-text); --lbl-dot: var(--el-role-label-amber-dot); }
+.v2-lbl--yellow { --lbl-fill: var(--el-role-label-yellow-fill); --lbl-text: var(--el-role-label-yellow-text); --lbl-dot: var(--el-role-label-yellow-dot); }
+.v2-lbl--lime { --lbl-fill: var(--el-role-label-lime-fill); --lbl-text: var(--el-role-label-lime-text); --lbl-dot: var(--el-role-label-lime-dot); }
+.v2-lbl--green { --lbl-fill: var(--el-role-label-green-fill); --lbl-text: var(--el-role-label-green-text); --lbl-dot: var(--el-role-label-green-dot); }
+.v2-lbl--teal { --lbl-fill: var(--el-role-label-teal-fill); --lbl-text: var(--el-role-label-teal-text); --lbl-dot: var(--el-role-label-teal-dot); }
+.v2-lbl--cyan { --lbl-fill: var(--el-role-label-cyan-fill); --lbl-text: var(--el-role-label-cyan-text); --lbl-dot: var(--el-role-label-cyan-dot); }
+.v2-lbl--blue { --lbl-fill: var(--el-role-label-blue-fill); --lbl-text: var(--el-role-label-blue-text); --lbl-dot: var(--el-role-label-blue-dot); }
+.v2-lbl--indigo { --lbl-fill: var(--el-role-label-indigo-fill); --lbl-text: var(--el-role-label-indigo-text); --lbl-dot: var(--el-role-label-indigo-dot); }
+.v2-lbl--purple { --lbl-fill: var(--el-role-label-purple-fill); --lbl-text: var(--el-role-label-purple-text); --lbl-dot: var(--el-role-label-purple-dot); }
+.v2-lbl--pink { --lbl-fill: var(--el-role-label-pink-fill); --lbl-text: var(--el-role-label-pink-text); --lbl-dot: var(--el-role-label-pink-dot); }
+.v2-lbl--own { --lbl-fill: var(--lbl-fill-l); --lbl-text: var(--lbl-text-l); --lbl-dot: var(--lbl-dot-l); }
+html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-text-d); --lbl-dot: var(--lbl-dot-d); }
+
+.v2-lbl-dot {
+    display: inline-block;
+    flex: none;
+    inline-size: var(--el-component-status-dot-size);
+    block-size: var(--el-component-status-dot-size);
+    border-radius: var(--el-radius-full);
+    background-color: var(--lbl-dot);
+}
+
+.v2-lbl-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    max-inline-size: 100%;
+    min-block-size: var(--el-component-chip-height);
+    padding-inline: var(--el-space-12);
+    border-radius: var(--el-component-chip-radius);
+    background-color: var(--lbl-fill);
+    color: var(--lbl-text);
+    font-size: var(--el-text-label-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-label-line);
+}
+
+.v2-lbl-chip > bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The sidebar's labels: a drag shows where the label will go; + New label reads as a row of the list. */
+.v2-sb-view.is-dragging {
+    opacity: 0.5;
+}
+
+.v2-sb-view.is-drop::after {
+    content: '';
+    position: absolute;
+    inset-inline: var(--el-space-8);
+    inset-block-end: 0;
+    block-size: var(--el-border-strong);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-accent-default);
+}
+
+.v2-sb-new-label {
+    inline-size: 100%;
+    border: 0;
+    background: none;
+    color: var(--el-role-text-secondary);
+    text-align: start;
+    cursor: pointer;
+}
+
+.v2-sb-new-label:hover {
+    color: var(--el-role-text-primary);
+}
+
+/* The label editor: the chip as it will look on a quiet panel, the name, then the colours as round swatches. */
+.v2-label-editor {
+    display: grid;
+    gap: var(--el-space-16);
+}
+
+.v2-label-editor__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: var(--el-space-64);
+    padding: var(--el-space-12);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-label-editor__field {
+    display: grid;
+    gap: var(--el-space-8);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.v2-label-editor__label {
+    padding: 0;
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-label-size);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-label-editor__error,
+.v2-label-editor__refused {
+    margin: 0;
+    color: var(--el-role-danger-default);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-label-editor__refused {
+    padding: var(--el-space-8) var(--el-space-12);
+    border-radius: var(--el-radius-sm);
+    background-color: var(--el-role-danger-soft);
+}
+
+.v2-label-editor__hint {
+    margin: 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-label-editor__code {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+}
+
+.v2-label-editor__code > .fi-input-wrp {
+    flex: 1 1 auto;
+}
+
+.v2-label-editor__well {
+    flex: none;
+    inline-size: var(--el-component-field-height);
+    block-size: var(--el-component-field-height);
+    padding: var(--el-space-2);
+    border: var(--el-border-hairline) solid var(--el-role-border-strong);
+    border-radius: var(--el-component-field-radius);
+    background: none;
+    cursor: pointer;
+}
+
+.v2-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-swatch {
+    position: relative;
+    display: inline-flex;
+    padding: var(--el-space-4);
+    border-radius: var(--el-radius-full);
+    cursor: pointer;
+}
+
+.v2-swatch input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.v2-swatch .v2-lbl-dot {
+    inline-size: var(--el-space-24);
+    block-size: var(--el-space-24);
+}
+
+/* Custom colour: the palette on a quiet circle until a colour is typed, then that colour. */
+.v2-swatch--custom .v2-lbl-dot {
+    display: grid;
+    place-items: center;
+    border: var(--el-border-hairline) solid var(--el-role-border-strong);
+    background-color: var(--el-role-bg-subtle);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-swatch--custom .v2-icon {
+    inline-size: var(--el-space-16);
+    block-size: var(--el-space-16);
+}
+
+/* The chosen colour: a ring in the text colour around it, never the colour alone. */
+.v2-swatch input:checked + .v2-lbl-dot {
+    outline: var(--el-border-strong) solid var(--el-role-text-primary);
+    outline-offset: var(--el-border-strong);
+}
+
+.v2-swatch:has(input:focus-visible) {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-border-strong);
+}
+
+/* Settings › Labels: each label's dot before its name, Edit and Delete at the end; the page's buttons under the list. */
+.v2-label-settings {
+    display: grid;
+    gap: var(--el-space-16);
+}
+
+.v2-label-settings__row > .v2-lbl-dot {
+    inline-size: var(--el-space-12);
+    block-size: var(--el-space-12);
+}
+
+/* Right to left: a label's name takes its own direction (dir="auto"), keeps the row's right edge beside its dot, and a long
+   English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a bdi, finds no letters and
+   goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: right;
+}
+
+/* Left to right: the left edge, so an Urdu name on an English page sits beside its dot too, not at the far right. */
+html[dir='ltr'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='ltr'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: left;
+}
+
+.v2-label-settings__empty {
+    display: grid;
+    gap: var(--el-space-12);
+    padding: var(--el-space-16);
+}
+
+.v2-label-settings__empty-text {
+    margin: 0;
+    color: var(--el-role-text-primary);
+}
+
+.v2-label-settings__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}
+
+.v2-label-settings__note {
+    margin: 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
 }
 
 /* ================================================================== 4b. the Library's filters and views (2.0.0-p)
