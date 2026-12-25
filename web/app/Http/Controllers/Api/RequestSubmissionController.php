@@ -17,7 +17,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 /**
  * docs/API.md "Request messages" (since 2.0.0-cc): the maker's own submissions. Only the link's maker sees and changes
@@ -76,44 +75,10 @@ final class RequestSubmissionController extends Controller
         return response()->noContent();
     }
 
-    /**
-     * GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, sent as it is made. One at a time
-     * for each person (each holds a worker while it is sent, and its plan cleans the message again): another meanwhile
-     * is `429 rate_limited`.
-     */
+    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, one at a time for each person. */
     public function zip(Request $request, string $id, RequestSubmissionZip $zip): StreamedResponse
     {
-        $submission = $this->find($request, $id);
-        // The turn comes first, so a ZIP asked for meanwhile is answered before any of the work. A HEAD request sends no
-        // ZIP (its callback never runs), so it takes no turn.
-        $turn = $request->isMethod('HEAD') ? null : RequestSubmissionZip::lock($submission->user_id);
-        if ($turn !== null && ! $turn->get()) {
-            throw new ApiError(429, 'rate_limited', 'A ZIP of yours is being made already. Try again once it is done.', [],
-                ['Retry-After' => (string) RequestSubmissionZip::BUSY_RETRY_SECONDS]);
-        }
-        try {
-            // Planned before anything is sent: a submission too large is refused, and its turn let go at once.
-            $plan = $zip->plan($submission);
-            // Kept running when the client leaves, so the writer notices, stops and lets the next one go.
-            ignore_user_abort(true);
-
-            return response()->streamDownload(function () use ($zip, $submission, $plan, $turn): void {
-                try {
-                    @set_time_limit(600);
-                    $out = fopen('php://output', 'wb');
-                    if ($out !== false) {
-                        $zip->write($submission, $plan, $out);
-                        fclose($out);
-                    }
-                } finally {
-                    $turn?->release();
-                }
-            }, $plan['name'], ['Content-Type' => 'application/zip']);
-        } catch (Throwable $e) {
-            $turn?->release();
-
-            throw $e;
-        }
+        return $zip->download($this->find($request, $id), $request->isMethod('HEAD'));
     }
 
     /** POST /api/request-submissions/{id}/move: the whole submission, or only the parts named, to a project or none. */

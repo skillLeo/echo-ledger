@@ -133,11 +133,11 @@ it('deletes a submission: recordings to Trash, its files erased, a part moved to
     foreach ([...$gone->pluck('path')->all(), ...$held] as $path) {
         expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
     }
-    // Nothing of the sender's is left: not the bell's item with their name, not the names or sums of what they sent.
+    // Nothing of the sender's is left: not the bell's item with their name, not the names, sizes or sums of what they sent.
     expect($bell()->count())->toBe(0)
         ->and(DB::table('notifications')->where('data', 'like', '%Ahmed%')->count())->toBe(0)
-        ->and(RequestUpload::query()->whereIn('id', $uploads)->get(['name', 'sha256', 'mime'])
-            ->filter(fn (RequestUpload $upload): bool => $upload->name !== '' || $upload->sha256 !== '' || $upload->mime !== null)->all())->toBe([]);
+        ->and(RequestUpload::query()->whereIn('id', $uploads)->get(['name', 'sha256', 'mime', 'size_bytes'])
+            ->filter(fn (RequestUpload $upload): bool => $upload->name !== '' || $upload->sha256 !== '' || $upload->mime !== null || $upload->size_bytes !== 0)->all())->toBe([]);
     ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertNotFound();
 });
 
