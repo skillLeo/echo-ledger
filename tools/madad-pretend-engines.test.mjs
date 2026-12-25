@@ -298,7 +298,7 @@ describe('the pretend engines', () => {
       };
       assert.deepEqual([await cut(), await cut({ missing: 1 })], [false, true]);
       assert.throws(() => engines.fail('scribe-v3', 'broken', { missing: 0 }), /missing is a whole number above 0/);
-      assert.throws(() => engines.fail('scribe-v3', 'slow', { missing: 5 }), /for the faults gone and broken/);
+      assert.throws(() => engines.fail('scribe-v3', 'slow', { missing: 5 }), /for the faults gone, broken and stalls/);
     });
 
     test('keeps the transcript until it is deleted, also when the driver had left before the answer', async () => {
@@ -668,6 +668,111 @@ describe('the pretend engines', () => {
     });
   });
 
+  describe('Claude\'s messages', () => {
+    const LINE = 'Le prix est 9 000 riyals.';
+    const say = { model: 'claude-haiku-5-5', max_tokens: 200, stream: true, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'Translate: the price is nine thousand' }] };
+    beforeEach(() => engines.answers([{ asks: 'nine thousand', writes: LINE }]));
+    const send = (changes = {}, { key = KEY, version = '2026-10-21', signal } = {}) => fetch(`${engines.address}/v1/messages`, {
+      method: 'POST', signal, body: JSON.stringify({ ...say, ...changes }), headers: { 'content-type': 'application/json', ...(key && { 'x-api-key': key }), ...(version && { 'anthropic-version': version }) },
+    });
+    const eventsOf = (text) => text.split('\n\n').filter(Boolean).map((block) => JSON.parse(/^data: (.*)$/m.exec(block)[1]));
+    const textOf = (events) => events.map((event) => event.delta?.text ?? '').join('');
+
+    test('streams the words piece by piece, in the order of the page', async () => {
+      const answer = await send();
+      assert.deepEqual([answer.status, answer.headers.get('content-type')], [200, 'text/event-stream; charset=utf-8']);
+      const events = eventsOf(await answer.text());
+      const kinds = events.map((event) => event.type);
+      assert.deepEqual([kinds.slice(0, 4), kinds.slice(-3)], [['message_start', 'ping', 'content_block_start', 'content_block_delta'], ['content_block_stop', 'message_delta', 'message_stop']]);
+      assert.equal(textOf(events), LINE);
+      assert.equal(events.at(-2).delta.stop_reason, 'end_turn');
+    });
+
+    test('its pieces end in the middle of a line and of a letter', async () => {
+      engines.answers([{ writes: 'السعر تسعة آلاف ريال '.repeat(20) }]);
+      const pieces = [];
+      for await (const piece of (await send()).body) pieces.push(Buffer.from(piece));
+      assert.ok(pieces.length > 10);
+      assert.ok(pieces.some((piece) => piece.toString('utf8').includes('\ufffd')), 'a letter is cut');
+      assert.equal(textOf(eventsOf(Buffer.concat(pieces).toString('utf8'))), 'السعر تسعة آلاف ريال '.repeat(20));
+    });
+
+    test('begins with a thinking block without a text unless thinking is off', async () => {
+      const events = eventsOf(await (await send({ thinking: undefined })).text());
+      assert.deepEqual(events.filter((event) => event.type === 'content_block_start').map((event) => [event.index, event.content_block.type]), [[0, 'thinking'], [1, 'text']]);
+      assert.equal(textOf(events), LINE);
+    });
+
+    test('answers in one piece without stream, and writes nothing with max_tokens 0', async () => {
+      const json = await (await send({ stream: undefined })).json();
+      assert.deepEqual([json.type, json.content, json.stop_reason], ['message', [{ type: 'text', text: LINE }], 'end_turn']);
+      assert.deepEqual((await (await send({ stream: undefined, max_tokens: 0 })).json()).content, []);
+    });
+
+    test('stops: an error event after a good beginning, and stalls: half of it, then silence', async () => {
+      engines.fail('claude-messages', 'stops', { times: 1 });
+      const events = eventsOf(await (await send()).text());
+      assert.deepEqual([events[0].type, events.at(-1).type, events.at(-1).error.type], ['message_start', 'error', 'overloaded_error']);
+      assert.ok(textOf(events) && LINE.startsWith(textOf(events)) && textOf(events) !== LINE);
+      engines.fail('claude-messages', 'stalls');
+      const patience = new AbortController();
+      const answer = await send({}, { signal: patience.signal });
+      let got = '';
+      await assert.rejects(async () => {
+        for await (const piece of answer.body) {
+          got += Buffer.from(piece).toString('utf8');
+          if (got.includes('text_delta')) patience.abort();
+        }
+      }, { name: 'AbortError' });
+      assert.ok(!got.includes('message_stop'));
+      while (!engines.requests().at(-1).hung_up) await new Promise((done) => { setTimeout(done, 5); });
+    });
+
+    test('gone and broken: the stream ends in the middle of a line', async () => {
+      engines.fail('claude-messages', 'gone', { times: 1, missing: 30 });
+      await assert.rejects(async () => (await send()).text(), TypeError);
+      engines.fail('claude-messages', 'broken', { missing: 30 });
+      const text = await (await send()).text();
+      assert.ok(!text.endsWith('\n') && !text.includes('"message_stop"}'), text.slice(-60));
+    });
+
+    test('refuses a question with a 200 that says so at the end', async () => {
+      engines.fail('claude-messages', 'refuses');
+      const events = eventsOf(await (await send()).text());
+      assert.deepEqual([textOf(events), events.at(-2).delta.stop_reason], ['', 'refusal']);
+      assert.equal((await (await send({ stream: false })).json()).stop_reason, 'refusal');
+    });
+
+    test('its errors, and what it does not take', async () => {
+      const why = async (...args) => { const answer = await send(...args); const json = await answer.json(); assert.deepEqual(Object.keys(json), ['type', 'error', 'request_id']); return [answer.status, json.error.type]; };
+      for (const [fault, status, type] of [['no-key', 401, 'authentication_error'], ['no-money', 402, 'billing_error'], ['busy', 429, 'rate_limit_error'], ['down', 529, 'overloaded_error'], ['repeats', 400, 'invalid_request_error']]) {
+        engines.fail('claude-messages', fault);
+        assert.deepEqual(await why(), [status, type]);
+      }
+      engines.mend();
+      assert.deepEqual(await why({}, { key: null }), [401, 'authentication_error']);
+      assert.deepEqual(await why({ model: 'gpt-9' }), [404, 'not_found_error']);
+      const user = (content) => ({ role: 'user', content });
+      const system = { role: 'system', content: 'Answer in French.' };
+      const marked = { type: 'text', text: 'x', cache_control: { type: 'ephemeral' } };
+      for (const changes of [
+        { max_tokens: undefined }, { max_tokens: 0 }, { temperature: 0 }, { messages: [] }, { messages: [user('')] }, { messages: [user(7)] }, { messages: [{ role: 'assistant', content: 'x' }] },
+        { messages: [system, user('x')] }, { messages: [user('x'), system, user('y')] }, { messages: [user(Array(5).fill(marked))] }, { output_config: { effort: 'most' } },
+        { model: 'claude-sonnet-5-5' }, { model: 'claude-opus-5-5', thinking: { type: 'between_tools' } },
+      ]) assert.deepEqual(await why(changes), [400, 'invalid_request_error'], JSON.stringify(changes).slice(0, 80));
+      assert.deepEqual(await why({}, { version: null }), [400, 'invalid_request_error']);
+      assert.equal((await send({ messages: [user('nine thousand'), system], system: [marked] })).status, 200);
+      assert.equal((await send({ temperature: 0 }, { version: '2023-06-01' })).status, 200, 'the older version still takes it');
+    });
+
+    test('a row fits by the words of the request, for a judge too', async () => {
+      engines.answers([{ asks: 'seven', hears: 'seven' }, { hears: 'nine' }, { asks: 'nine thousand', writes: LINE }]);
+      assert.equal((await send({ messages: [{ role: 'user', content: 'something else' }] })).status, 500);
+      assert.equal((await send()).status, 200);
+      assert.deepEqual([JSON.parse(written((await gemini(wav(1))).json)).answer, JSON.parse(written((await gemini(wav(1), { ask: question('six', 'nine') })).json)).answer], ['A', 'B']);
+    });
+  });
+
   // Everything that can go wrong with an engine: it stops (never, gone, down), is slow, writes nonsense or broken JSON, the
   // key is taken away, the money is used up. `money` and `wait` are what this engine sends for no-money, and for busy as Retry-After.
   for (const { engine, ask, textOf, money, wait, down = 503 } of [
@@ -702,6 +807,13 @@ describe('the pretend engines', () => {
         engines.fail(engine, 'broken');
         await assert.rejects(ask(), SyntaxError);
         assert.equal(last().status, 200);
+      });
+
+      test('stalls: half of the answer, then nothing until the caller leaves', async () => {
+        engines.fail(engine, 'stalls');
+        await askAndLeave(ask);
+        while (!last().hung_up) await new Promise((done) => { setTimeout(done, 5); });
+        assert.deepEqual([last().fault, last().status], ['stalls', 200]);
       });
 
       test('empty: a 200 without a word, as if nobody spoke', async () => {
@@ -754,6 +866,7 @@ describe('the pretend engines', () => {
     assert.equal(engines.fail('scribe-v3', 'gone', { on: 'POST /v1/speech-to-text' }).on, 'POST /v1/speech-to-text');
     assert.throws(() => engines.fail('scribe-v3', 'busy', { on: 'GET' }), /scribe-v3 has no GET; it has POST \/v1\/speech-to-text, DELETE/);
     assert.throws(() => engines.fail('scribe-v3', 'refuses'), /scribe-v3 has no fault refuses/);
+    assert.throws(() => engines.fail('scribe-v3', 'stops'), /scribe-v3 has no fault stops/);
   });
 
   test('two kinds of request can be broken at once: the clip is late, and its delete is refused', async () => {

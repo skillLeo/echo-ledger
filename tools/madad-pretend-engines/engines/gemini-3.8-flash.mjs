@@ -41,10 +41,10 @@ function generate({ params, body, pick, store }) {
   if (!SOUNDS.includes(mime)) return invalid(`Unsupported MIME type: ${mime}`);
   const rate = Number(options.find((option) => option.startsWith('rate='))?.slice(5));
   if (mime === 'audio/l16' && !rate) return invalid('audio/l16 needs a rate.');
-  const { row, ms } = pick(Buffer.from(sound.data, 'base64'), mime === 'audio/l16' ? { raw: { rate, channels: 1 } } : {});
+  const question = parts.map((part) => part?.text ?? '').join('\n');
+  const { row, ms } = pick(Buffer.from(sound.data, 'base64'), { question, ...(mime === 'audio/l16' && { raw: { rate, channels: 1 } }) });
   if (!row) return null;
 
-  const question = parts.map((part) => part?.text ?? '').join('\n');
   const said = judgedOf(row, question);
   const format = config?.responseFormat?.text;
   const asJson = format?.mimeType === 'APPLICATION_JSON' || either(config, 'responseMimeType') === 'application/json';

@@ -52,9 +52,9 @@ function respond({ body, pick, store }) {
   if (format?.type === 'json_schema' && !(typeof format.name === 'string' && /^[\w-]{1,64}$/.test(format.name) && format.schema)) return invalid('text.format', 'text.format needs a name and a schema.');
   if (format?.strict && !isStrict(format.schema)) return invalid('text.format.schema', `Invalid schema for response_format '${format.name}': every field must be required and 'additionalProperties' must be false.`, 'invalid_json_schema');
 
-  const { row, ms } = pick(bytes, { raw });
-  if (!row) return null;
   const question = content.map((part) => (part?.type === 'input_text' ? part.text : '')).join('\n');
+  const { row, ms } = pick(bytes, { raw, question });
+  if (!row) return null;
   const said = judgedOf(row, question);
   if (row.writes === undefined) fitsSchema(said, format?.schema);
   // Guessed: a model that is only told in words to write JSON often puts it into a fence.
