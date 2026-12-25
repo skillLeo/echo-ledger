@@ -11,17 +11,21 @@ use App\Filament\Admin\Pages\PromoCodesPage;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Pages\SignUpSettings;
 use App\Filament\Admin\Pages\Staff;
+use App\Filament\Admin\Pages\StorageAddonsPage;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
+use App\Models\AuditEvent;
 use App\Models\Plan;
 use App\Models\PromoCode;
 use App\Models\StaffRole;
+use App\Models\StorageAddon;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
 use App\Services\Usage\SttGrants;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
@@ -32,7 +36,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 | The admin panel asks "Confirm it's you" (a code from the authenticator app: every member of staff has two-step
 | sign-in on) before it saves API keys or makes a new secret, gives, changes or takes away a staff role or a
 | permission, or changes a customer's plan, suspends, restores or deletes their account or turns off their two-step
-| sign-in. Once given, this browser is not asked again for 10 minutes (WebProof).
+| sign-in, or changes what is sold: a plan, a promo code or a storage add-on. Once given, this browser is not asked again
+| for 10 minutes (WebProof).
 */
 
 beforeEach(function () {
@@ -187,6 +192,89 @@ it('asks for it before plans and promo codes change', function () {
         ->assertHasActionErrors(['proof' => 'required']);
     expect(PromoCode::query()->count())->toBe(0);
 });
+
+// Every change the storage add-ons page makes: its action, whether the pack is on before it, what staff type in the form,
+// and what is sold once it is saved.
+dataset('storage add-on changes', [
+    'a new one' => ['create', true, ['name' => '+20 GB', 'gb' => 20, 'price' => 1500, 'yearly_price' => null, 'currency' => 'PKR', 'plan_keys' => [], 'active' => true, 'sort_order' => 2],
+        ['name' => '+20 GB', 'price' => 1500, 'active' => true]],
+    'another price' => ['edit', true, ['name' => '+5 GB', 'gb' => 5, 'price' => 1, 'yearly_price' => null, 'currency' => 'PKR', 'plan_keys' => [], 'active' => true, 'sort_order' => 1],
+        ['name' => '+5 GB', 'price' => 1, 'active' => true]],
+    'switched off' => ['toggle', true, [], ['name' => '+5 GB', 'price' => 500, 'active' => false]],
+    'switched on' => ['toggle', false, [], ['name' => '+5 GB', 'price' => 500, 'active' => true]],
+]);
+
+/** The pack the storage add-on tests start with. */
+function proofPack(bool $active): StorageAddon
+{
+    return StorageAddon::query()->create(['name' => '+5 GB', 'bytes' => 5 * 1024 ** 3, 'price' => 500, 'yearly_price' => 5000, 'currency' => 'PKR', 'active' => $active, 'sort_order' => 1]);
+}
+
+/**
+ * Every storage add-on as it is stored, and what the activity log says about them: the same after a refused change.
+ *
+ * @return array{0: list<array<string, mixed>>, 1: list<string>}
+ */
+function proofPacks(): array
+{
+    return [StorageAddon::query()->orderBy('id')->get()->toArray(), AuditEvent::query()->where('event', 'like', 'storage_addon_%')->pluck('summary')->all()];
+}
+
+it('asks for it before a storage add-on is made, changed or switched on or off', function (string $name, bool $active, array $typed, array $after) {
+    $pack = proofPack($active);
+    $action = $name === 'create' ? $name : TestAction::make($name)->table($pack);
+    $before = proofPacks();
+
+    // No code, then a wrong one: nothing is saved or noted, and the wrong one counts for no later change.
+    foreach ([[], ['proof' => adminCode(right: false)]] as $proof) {
+        $page = Livewire::test(StorageAddonsPage::class)->callAction($action, [...$typed, ...$proof]);
+        expect(proofPacks())->toBe($before)->and(WebProof::fresh())->toBeFalse();
+        $page->assertHasActionErrors(['proof']);
+    }
+
+    Livewire::test(StorageAddonsPage::class)->callAction($action, [...$typed, 'proof' => adminCode()])->assertHasNoActionErrors();
+    expect(StorageAddon::query()->latest('id')->first()->only(array_keys($after)))->toBe($after);
+
+    // For the next 10 minutes a change needs no code; after that it asks again.
+    Livewire::test(StorageAddonsPage::class)->callAction(TestAction::make('toggle')->table($pack))->assertHasNoActionErrors();
+    $this->travel(11)->minutes();
+    $before = proofPacks();
+    Livewire::test(StorageAddonsPage::class)->callAction($action, $typed)->assertHasActionErrors(['proof' => 'required']);
+    expect(proofPacks())->toBe($before);
+})->with('storage add-on changes');
+
+it('takes no wrong password for a storage add-on, and with two-step sign-in on no password at all', function (string $name, bool $active, array $typed, array $after) {
+    $action = $name === 'create' ? $name : TestAction::make($name)->table(proofPack($active));
+    $before = proofPacks();
+    $refused = function (string $password) use ($action, $typed, $before): void {
+        $page = Livewire::test(StorageAddonsPage::class)->callAction($action, [...$typed, 'proof' => $password]);
+        expect(proofPacks())->toBe($before)->and(WebProof::fresh())->toBeFalse();
+        $page->assertHasActionErrors(['proof']);
+    };
+
+    $this->actingAs(Fx::superAdmin(['password' => 'a-long-correct-password']), 'web');
+    $refused('a-long-correct-password');
+
+    $this->actingAs(Fx::superAdmin(['password' => 'a-long-correct-password'], twoFactor: false), 'web');
+    $refused('a-long-wrong-password');
+    Livewire::test(StorageAddonsPage::class)->callAction($action, [...$typed, 'proof' => 'a-long-correct-password'])->assertHasNoActionErrors();
+    expect(StorageAddon::query()->latest('id')->first()->only(array_keys($after)))->toBe($after);
+})->with('storage add-on changes');
+
+it('refuses a storage add-on change sent straight to the page, without its window', function (string $name, bool $active, array $typed) {
+    $context = $name === 'create' ? [] : ['table' => true, 'recordKey' => (string) proofPack($active)->id];
+    $before = proofPacks();
+    $window = fn (array $data): array => [['name' => $name, 'arguments' => [], 'context' => $context, 'data' => $data]];
+
+    // What a browser can send by itself: the window's state written by hand, with the form's values and then with
+    // something that is no code in the code's place, or the action by its name.
+    foreach ([$window($typed), $window([...$typed, 'proof' => true]), null] as $state) {
+        $page = Livewire::test(StorageAddonsPage::class);
+        $page = ($state === null ? $page->call('mountAction', $name, [], $context) : $page->set('mountedActions', $state))->call('callMountedAction');
+        expect(proofPacks())->toBe($before)->and(WebProof::fresh())->toBeFalse();
+        $page->assertHasErrors(['mountedActions.0.data.proof']);
+    }
+})->with('storage add-on changes');
 
 it('asks for it before a spend limit changes, and saves after the code; other settings need none', function () {
     app(SettingsRepository::class)->set('budget.monthly_usd', 50.0);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Sharing;
 
-use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Mail\RequestReceivedMail;
 use App\Models\Client;
@@ -41,7 +41,9 @@ final class RequestSubmissionNotices
             // The link's project as its maker's workspace sees it: the page that sent it has no workspace of its own.
             $project = CurrentWorkspace::runAs($link->workspace_id, fn (): ?Client => $this->links->project($link));
             $where = $project !== null ? $project->name : $link->title;
-            $url = $project !== null ? ClientResource::getUrl('view', ['record' => $project], panel: 'app') : CaptureSessionResource::getUrl(panel: 'app');
+            // Opens the submission itself: on its project's Submissions tab, else in the Library's Submissions.
+            $url = ($project !== null ? ClientResource::getUrl('view', ['record' => $project, 'tab' => 'submissions'], panel: 'app') : SubmissionsPage::getUrl(panel: 'app'))
+                .'#submission-'.$submission->id;
             $made = $this->feed->once($maker, ActivityFeed::REQUEST_RECEIVED, ActivityFeed::REQUEST_RECEIVED.':'.$submission->id,
                 self::title($submission->sender_name, $parts, $message), $where, 'heroicon-o-inbox-arrow-down', $url, extra: ['request_submission_id' => $submission->id]);
             // RateLimiter::hit counts at once, so two sends at the same moment cannot both be the tenth.
