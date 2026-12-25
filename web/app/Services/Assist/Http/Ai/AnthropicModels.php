@@ -9,6 +9,8 @@ use Anthropic\Core\Contracts\BaseStream;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\ErrorType;
+use App\Services\Assist\AssistRoutes;
+use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\CredentialVault;
 use Psr\Http\Client\ClientInterface;
@@ -64,7 +66,8 @@ class AnthropicModels
                 }
             }
         };
-        $usage = ['input' => null, 'cached' => null, 'written' => null, 'output' => null];
+        $usage = ['input' => null, 'cached' => null, 'written' => null, 'minutes' => null, 'output' => null];
+        $hour = AssistRoutes::cachesAnHour($request->options);
         try {
             $attempts = null;
             // Thinking shows nothing: the engine hears it is still working at most every WORKING_EVERY seconds.
@@ -83,7 +86,7 @@ class AnthropicModels
                     case 'message_start':
                         $usage = self::merge($usage, $event->message->usage);
 
-                        yield ModelEvent::opened([...array_map(fn (?int $n): int => $n ?? 0, $usage), 'output' => 0]);
+                        yield ModelEvent::opened([...self::counts($usage, $hour), 'output' => 0]);
                         break;
                     case 'content_block_start':
                         $type = $event->contentBlock->type ?? null;
@@ -118,17 +121,17 @@ class AnthropicModels
                         break;
                     case 'message_delta':
                         $usage = self::merge($usage, $event->usage);
-                        $attempts = self::attempts($event->usage->iterations ?? null) ?? $attempts;
+                        $attempts = self::attempts($event->usage->iterations ?? null, $hour) ?? $attempts;
                         // The refusal is known here, one event before the end: fail the attempt now, with its counts (every
                         // attempt the provider made is billed, each at its own model).
                         if ($event->delta->stopReason === 'refusal') {
-                            yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
+                            yield ModelEvent::usage(self::total(self::counts($usage, $hour), $attempts), $attempts);
 
                             throw new ModelFailure(ModelFailure::DECLINED);
                         }
                         break;
                     case 'message_stop':
-                        yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
+                        yield ModelEvent::usage(self::total(self::counts($usage, $hour), $attempts), $attempts);
 
                         return;
                 }
@@ -216,9 +219,9 @@ class AnthropicModels
      * The counts to bill: the provider's, or with server-side fallback every attempt's added up (each priced by its own
      * model from `attempts`).
      *
-     * @param  array{input: int, cached: int, written: int, output: int}  $counts
-     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null  $attempts
-     * @return array{input: int, cached: int, written: int, output: int}
+     * @param  array{input: int, cached: int, written: int, output: int, written_hour?: int}  $counts
+     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null  $attempts
+     * @return array{input: int, cached: int, written: int, output: int, written_hour?: int}
      */
     private static function total(array $counts, ?array $attempts): array
     {
@@ -226,19 +229,16 @@ class AnthropicModels
             return $counts;
         }
 
-        return array_reduce(array_column($attempts, 'tokens'), fn (array $sum, array $t): array => [
-            'input' => $sum['input'] + $t['input'], 'cached' => $sum['cached'] + $t['cached'],
-            'written' => $sum['written'] + $t['written'], 'output' => $sum['output'] + $t['output'],
-        ], ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]);
+        return array_reduce(array_column($attempts, 'tokens'), Pricing::sum(...), ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]);
     }
 
     /**
      * Each attempt's model and counts from `usage.iterations`, when the server-side fallback made more than one (the
      * first attempt names no model: the request's); null otherwise.
      *
-     * @return list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null
+     * @return list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null
      */
-    private static function attempts(mixed $iterations): ?array
+    private static function attempts(mixed $iterations, bool $hour): ?array
     {
         if (! is_array($iterations) || count($iterations) < 2) {
             return null;
@@ -249,10 +249,7 @@ class AnthropicModels
                 continue;
             }
             $model = $item->model ?? null;
-            $out[] = ['model' => is_string($model) && $model !== '' ? $model : null, 'tokens' => [
-                'input' => (int) ($item->inputTokens ?? 0), 'cached' => (int) ($item->cacheReadInputTokens ?? 0),
-                'written' => (int) ($item->cacheCreationInputTokens ?? 0), 'output' => (int) ($item->outputTokens ?? 0),
-            ]];
+            $out[] = ['model' => is_string($model) && $model !== '' ? $model : null, 'tokens' => self::counts(self::merge(['input' => null, 'cached' => null, 'written' => null, 'minutes' => null, 'output' => null], $item), $hour)];
         }
 
         return count($out) >= 2 ? $out : null;
@@ -329,10 +326,25 @@ class AnthropicModels
     }
 
     /**
+     * The counts to bill. When the request asked for an hour's cache ([$hour]), everything written counts as kept for an
+     * hour, except what the provider says it keeps for five minutes: only the start of a stream tells the two apart.
+     *
+     * @param  array{input: int|null, cached: int|null, written: int|null, minutes: int|null, output: int|null}  $usage
+     * @return array{input: int, cached: int, written: int, output: int, written_hour?: int}
+     */
+    private static function counts(array $usage, bool $hour): array
+    {
+        $counts = ['input' => $usage['input'] ?? 0, 'cached' => $usage['cached'] ?? 0, 'written' => $usage['written'] ?? 0, 'output' => $usage['output'] ?? 0];
+        $kept = $hour ? max(0, $counts['written'] - ($usage['minutes'] ?? 0)) : 0;
+
+        return $kept > 0 ? [...$counts, 'written_hour' => $kept] : $counts;
+    }
+
+    /**
      * Fields a later event sends replace the earlier ones (`message_delta` carries the final output count).
      *
-     * @param  array{input: int|null, cached: int|null, written: int|null, output: int|null}  $usage
-     * @return array{input: int|null, cached: int|null, written: int|null, output: int|null}
+     * @param  array{input: int|null, cached: int|null, written: int|null, minutes: int|null, output: int|null}  $usage
+     * @return array{input: int|null, cached: int|null, written: int|null, minutes: int|null, output: int|null}
      */
     private static function merge(array $usage, object $later): array
     {
@@ -340,6 +352,9 @@ class AnthropicModels
             'input' => $later->inputTokens ?? $usage['input'],
             'cached' => $later->cacheReadInputTokens ?? $usage['cached'],
             'written' => $later->cacheCreationInputTokens ?? $usage['written'],
+            // Those of `written` the provider keeps for five minutes only, when it tells them apart. The last event of a
+            // stream has no such field, and the SDK throws when one is read that an object does not have.
+            'minutes' => (property_exists($later, 'cacheCreation') ? $later->cacheCreation->ephemeral5mInputTokens ?? null : null) ?? $usage['minutes'],
             'output' => $later->outputTokens ?? $usage['output'],
         ];
     }
