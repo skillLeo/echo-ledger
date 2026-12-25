@@ -439,8 +439,9 @@ final class TranscriptViews
      * at most [$length] characters. Null while the view is not made, was made before the last edit, or the recording
      * opens in its original words; the row then shows the transcript's own words. LIST-07: each view line i starts
      * with the speaker of the transcript's line i, by the same rule as Transcript::previewOf (nobody when one spoke,
-     * else the name where known, [$names] label => name, else the label). A line with something to check has its mark
-     * behind it, in the reader's language; where there is no room for the mark, the line is in its original words.
+     * else the name where known, [$names] label => name, else the label). A line with something to check is in its
+     * original words: the apps show a row on one line and cut it where the screen ends, and a mark behind the number
+     * would be what is cut; the same words also make a voice note's title and a notification.
      *
      * @param  array<string, string>  $names
      * @return array{text: string, view: string}|null
@@ -469,30 +470,24 @@ final class TranscriptViews
         // Who said each line, from the start of the transcript's own text (what a row loads of it).
         $head = Transcript::speakerLines((string) $transcript->getAttribute('text'), $names);
         $checks = CheckMarks::of($views, $default);
-        $text = '';
+        $said = [];
         foreach ($lines as $i => $line) {
             $words = is_string($line) ? trim($line) : '';
             if ($words === '') {
                 continue;
             }
-            if (mb_strwidth($text) > $length) {
-                break;
-            }
             [$label, $original] = $head['lines'][(int) $i] ?? [null, ''];
-            $mark = CheckMarks::text($checks[(int) $i] ?? [], say: fn (string $words): string => __($words));
-            $row = fn (string $words): string => ($text === '' ? '' : $text."\n").Transcript::spokenBy($label, $words, $head['speakers'], $names);
-            // With room for the "…" behind it, which would else take the end of the mark.
-            if ($mark !== '' && mb_strwidth($row($words.$mark)) >= $length) {
+            if (($checks[(int) $i] ?? []) !== []) {
                 // Its original words may be past the start of the text that a row has: then the row ends before this line.
                 if ($original === '') {
-                    $text .= "\n…";
+                    $said[] = '…';
                     break;
                 }
-                [$words, $mark] = [$original, ''];
+                $words = $original;
             }
-            $text = $row($words.$mark);
+            $said[] = Transcript::spokenBy($label, $words, $head['speakers'], $names);
         }
-        $text = trim($text, " \n…") === '' ? '' : trim($text);
+        $text = $said === ['…'] ? '' : trim(implode("\n", $said));
 
         return $text === '' ? null : ['text' => mb_strimwidth($text, 0, $length, '…'), 'view' => $default];
     }

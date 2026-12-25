@@ -9,7 +9,6 @@ use App\Models\Transcript;
 use App\Services\InterfaceFlags;
 use App\Services\Views\TranscriptViews;
 use Filament\Facades\Filament;
-use Illuminate\Support\Facades\App;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
@@ -18,8 +17,9 @@ require_once __DIR__.'/Support/check_call.php';
 
 /*
  * The first words of a call in the Library's rows come from the view it opens in (Roman Urdu for an Urdu call). A number
- * there that differs from what was said has its mark, as on the page; without room for it the line is in its original
- * words. The API's row reads the whole transcript, the console's only the start of each view: both say the same.
+ * there that differs from what was said has its mark on the page; a row is one line that the screen cuts, so there the
+ * whole line is in its original words. The API's row reads the whole transcript, the console's only the start of each
+ * view: both say the same.
  */
 
 const PREVIEW_SAID = 'قیمت پندرہ ہزار روپے ہے';
@@ -50,52 +50,36 @@ function previewsOf(object $test, Transcript $transcript): array
     return [$item['transcript']['preview'], V2RecordingRow::snippet($row)];
 }
 
-function previewMark(string $words = 'Check amount'): string
-{
-    return " [{$words}: "."\u{2068}پندرہ ہزار روپے\u{2069}]";
-}
-
-it('puts the mark behind a number that differs from what was said', function () {
+it('shows a line with something to check in its original words, and the others in the view', function () {
     $transcript = callWithViews($this->device, 'ur', [['Me', 'جی'], ['Client', PREVIEW_SAID], ['Me', 'ٹھیک ہے']], ['roman' => ['Ji', PREVIEW_ROMAN, 'Theek hai']], previewCheck(1));
 
-    $shown = "Ji\n".PREVIEW_ROMAN.previewMark()."\nTheek hai";
+    $shown = "Ji\n".PREVIEW_SAID."\nTheek hai";
     expect(previewsOf($this, $transcript))->toBe([$shown, $shown]);
 });
 
-it('marks line 0 as well, whose list is stored without line numbers', function () {
+it('does so for line 0 as well, whose list is stored without line numbers', function () {
     $transcript = callWithViews($this->device, 'ur', [['Client', PREVIEW_SAID]], ['roman' => [PREVIEW_ROMAN]], previewCheck(0));
 
-    expect(previewsOf($this, $transcript))->toBe([PREVIEW_ROMAN.previewMark(), PREVIEW_ROMAN.previewMark()]);
+    expect(previewsOf($this, $transcript))->toBe([PREVIEW_SAID, PREVIEW_SAID]);
 });
 
-it('says it in the reader\'s language in the console', function () {
-    $transcript = callWithViews($this->device, 'ur', [['Client', PREVIEW_SAID]], ['roman' => [PREVIEW_ROMAN]], previewCheck(0));
-    App::setLocale('ur');
+it('keeps who said the line', function () {
+    $transcript = callWithViews($this->device, 'ur', [['Me', 'جی'], ['Client', PREVIEW_SAID]], ['roman' => ['Ji', PREVIEW_ROMAN]], previewCheck(1));
+    $transcript->forceFill(['text' => "Me: جی\nClient: ".PREVIEW_SAID])->save();
 
-    expect(previewsOf($this, $transcript)[1])->toBe(PREVIEW_ROMAN.previewMark('عدد چیک کریں'));
+    expect(TranscriptViews::rowPreview($transcript, 160, ['Me' => 'Sana', 'Client' => 'Bilal'])['text'] ?? null)->toBe("Sana: Ji\nBilal: ".PREVIEW_SAID);
 });
 
-it('shows the original line where the mark has no room, and goes on after it', function () {
-    $long = str_repeat('Ek baat aur. ', 7);
-    $transcript = callWithViews($this->device, 'ur', [['Me', 'ایک بات اور'], ['Client', PREVIEW_SAID], ['Me', 'ٹھیک ہے']], ['roman' => [trim($long), PREVIEW_ROMAN, 'Theek hai']], previewCheck(1));
-
-    [$api, $console] = previewsOf($this, $transcript);
-    expect($console)->toBe(trim($long)."\n".PREVIEW_SAID."\nTheek hai")
-        // The API's row is 20 letters longer: there the mark fits.
-        ->and($api)->toBe(trim($long)."\n".PREVIEW_ROMAN.previewMark()."\nTheek hai");
-});
-
-it('never shows the number without its mark, however the row is cut', function () {
+it('never shows the number, however the row is cut', function () {
     $transcript = callWithViews($this->device, 'ur', [['Me', 'جی ہاں'], ['Client', PREVIEW_SAID], ['Me', 'ٹھیک ہے']], ['roman' => ['Ji haan', PREVIEW_ROMAN, 'Theek hai']], previewCheck(1));
 
     foreach (range(1, 120) as $length) {
         $text = TranscriptViews::rowPreview($transcript, $length)['text'];
-        expect(mb_strwidth($text))->toBeLessThanOrEqual($length)
-            ->and(str_contains($text, '50') && ! str_contains($text, PREVIEW_ROMAN.previewMark()))->toBeFalse("Cut at {$length}: {$text}");
+        expect(mb_strwidth($text))->toBeLessThanOrEqual($length)->and($text)->not->toContain('50')->not->toContain('Qeemat')->not->toContain('[');
     }
 });
 
-it('ends before the line when the row has neither room for the mark nor the original words', function () {
+it('ends before the line when its original words are past what the row reads', function () {
     $head = Transcript::PREVIEW_HEAD_CHARS;
     $transcript = callWithViews($this->device, 'ur', [['Me', str_repeat('ا', $head)], ['Client', PREVIEW_SAID]], ['roman' => [str_repeat('a', 100), PREVIEW_ROMAN]], previewCheck(1));
 
