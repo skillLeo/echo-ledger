@@ -1,0 +1,34 @@
+{
+  "country": "OM",
+  "name": {"en": "Oman", "ar": "عُمان", "ur": "عمان"},
+  "years": [2027, 2028],
+  "weekend": [{"days": ["fri", "sat"], "by_law": [], "sources": ["om-weekend"]}],
+  "moved": {"given_back": "yes", "says": "days on a weekend give one day back; the government may move a holiday", "sources": ["om-decree"]},
+  "days": {
+    "isra": {"en": "Isra and Miraj", "ar": "الإسراء والمعراج", "ur": "شبِ معراج"},
+    "accession": {"en": "Accession Day", "ar": "يوم تولي السلطان مقاليد الحكم", "ur": "سلطان کی تخت نشینی کا دن"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"},
+    "hijri_year": {"en": "Islamic New Year", "ar": "رأس السنة الهجرية", "ur": "اسلامی نیا سال"},
+    "prophet": {"en": "The Prophet's birthday", "ar": "المولد النبوي الشريف", "ur": "عید میلاد النبی ﷺ"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}
+  },
+  "needs_native_check": ["ar", "ur"],
+  "rows": [
+    {"from": "2027-01-13", "to": "2027-01-13", "day": "isra", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-01-14", "to": "2027-01-14", "day": "accession", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-03-08", "to": "2027-03-12", "day": "eid_al_fitr", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-05-16", "to": "2027-05-19", "day": "eid_al_adha", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-06-06", "to": "2027-06-06", "day": "hijri_year", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-08-15", "to": "2027-08-15", "day": "prophet", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-11-24", "to": "2027-11-25", "day": "national_day", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2027-12-26", "to": "2027-12-26", "day": "isra", "who": ["everyone"], "state": "announced", "why": "named by the Council of Ministers for 2027", "sources": ["om-2027", "om-decree"]},
+    {"from": "2028-01-11", "to": "2028-01-11", "day": "accession", "who": ["everyone"], "state": "expected", "why": "11 January; in 2027 the government moved it to a day beside the weekend", "sources": ["om-accession", "om-2027"]},
+    {"from": "2028-02-25", "to": "2028-02-28", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "29 Ramadan to 3 Shawwal", "sources": ["om-decree", "moon-uq"]},
+    {"from": "2028-05-04", "to": "2028-05-07", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "9 to 12 Dhu al-Hijjah", "sources": ["om-decree", "moon-uq"]},
+    {"from": "2028-05-25", "to": "2028-05-25", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["om-decree", "moon-uq"]},
+    {"from": "2028-08-03", "to": "2028-08-03", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["om-decree", "moon-uq"]},
+    {"from": "2028-11-20", "to": "2028-11-21", "day": "national_day", "who": ["everyone"], "state": "expected", "why": "20 and 21 November; in 2027 the government moved it to a day beside the weekend", "sources": ["om-national", "om-2027"]},
+    {"from": "2028-12-14", "to": "2028-12-14", "day": "isra", "who": ["everyone"], "state": "expected", "why": "27 Rajab, worked out with the Umm al-Qura calendar", "sources": ["om-decree"]}
+  ]
+}

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\InterfaceFlags;
+use App\Support\FlagScope;
 
 /**
  * What a person may use in a captioned call. Each right needs its own flag on for them, its feature in their plan, and
@@ -20,15 +21,29 @@ final class CallRights
 
     public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements) {}
 
+    /**
+     * Reads the plans of many people at once, before a question about each of them (Entitlements::prime()).
+     *
+     * @param  list<int>  $workspaceIds
+     * @param  list<int>  $userIds
+     */
+    public function prime(array $workspaceIds, array $userIds): void
+    {
+        $this->entitlements->prime($workspaceIds, $userIds);
+    }
+
     /** @return list<string> the rights whose flag is on for [$user] */
     public function switchedOn(User $user, int $workspaceId): array
     {
         $on = []; // several rights share a flag
+        // The rule itself and not active(): that one keeps every answer in one list and searches it each time, which for
+        // the 1,000 calls of a relay's question took minutes. None of these flags is one of the design's.
+        $person = new FlagScope((int) $user->id, $workspaceId, false, null);
 
-        return self::keep(self::ALL, function (array $needs) use ($user, $workspaceId, &$on): bool {
+        return self::keep(self::ALL, function (array $needs) use ($person, &$on): bool {
             $flag = $needs['flag'] ?? null;
 
-            return is_string($flag) && ($on[$flag] ??= $this->flags->active($flag, $user, $workspaceId));
+            return is_string($flag) && ($on[$flag] ??= in_array($flag, InterfaceFlags::all(), true) && $this->flags->decide($flag, $person));
         });
     }
 
@@ -60,6 +75,8 @@ final class CallRights
      */
     private static function keep(array $rights, callable $has): array
     {
-        return array_values(array_filter($rights, static fn (string $right): bool => $has((array) config("madad.MA-04d.rights.{$right}"))));
+        $needs = (array) config('madad.MA-04d.rights');
+
+        return array_values(array_filter($rights, static fn (string $right): bool => $has((array) ($needs[$right] ?? []))));
     }
 }

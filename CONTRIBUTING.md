@@ -85,6 +85,8 @@ A visible recording indicator is mandatory whenever audio is captured.
 - Before pushing, run the checks for every app you touched:
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
+    - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, and the types, on Linux.
+    - Start it with `git push origin <commit>:refs/heads/ci/desk-<name>`, or `gh workflow run desktop-tests.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Android: `./gradlew assembleFullDebug testFullDebugUnitTest testPlayDebugUnitTest ktlintCheck`
 - A push to a working branch does not start the server's whole suite on GitHub. It runs on `v1.1`, `main` and `ci/`
   branches; start it for any other branch with `gh workflow run web.yml --ref <branch>`.

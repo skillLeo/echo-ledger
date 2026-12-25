@@ -75,10 +75,11 @@ fn front(src: &Path) -> Front {
         }
     }
     let mut helpers = Vec::new();
-    let mut rest = format!("{}{}", &ipc[..start], &ipc[end..]);
+    let outside = format!("{}{}", &ipc[..start], &ipc[end..]);
+    let mut rest = outside.clone();
     let function = Regex::new(r"(?m)^export (?:async )?function ([A-Za-z_$][\w$]*)").unwrap();
-    for c in function.captures_iter(&rest.clone()) {
-        let body = &rest[c.get(0).unwrap().start()..];
+    for c in function.captures_iter(&outside) {
+        let body = &outside[c.get(0).unwrap().start()..];
         let body = &body[..body.find("\n}\n").expect("the function ends")];
         let commands: BTreeSet<String> = INVOKE.captures_iter(body).map(|i| i[1].to_owned()).collect();
         if !commands.is_empty() {
@@ -167,6 +168,8 @@ fn called() -> BTreeMap<String, BTreeSet<String>> {
         ("window-share-check", "views/sharecheck/ShareCheckWindow.tsx"),
         ("window-assist", "v2/assist/AssistApp.tsx"),
         ("window-recording", "views/recording/RecordingWindowApp.tsx"),
+        ("window-call", "views/call/CallApp.tsx"),
+        ("window-call-bar", "views/call/CallBar.tsx"),
     ];
     let main_text = read(&main);
     for (_, view) in &views {

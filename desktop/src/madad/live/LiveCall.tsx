@@ -1,0 +1,108 @@
+// The call in the window: the core's messages go into the store of lines, and what the frame shows of the call comes out of
+// it. The window decides nothing: what is missing is asked for again (web/follow.ts), and what nobody said is not shown.
+import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { CallTime } from "../frame/clock";
+import type { FrameViewProps, Moment } from "../frame/FrameView";
+import type { CallState, Fact } from "../store/events";
+import { LineStoreProvider, useCall, useLine, useLineStore, useTalking } from "../store/hooks";
+import type { CallView, LineStore } from "../store/lineStore";
+import { follow, type Follower } from "../web/follow";
+import { Lines, type LinesProps } from "../web/Lines";
+import { word } from "../words";
+import { coreCall } from "./core";
+
+/** What the frame shows of the call. */
+export interface LiveView extends Pick<FrameViewProps, "talking" | "app" | "captionsOn" | "catchingUp"> {
+  moment: Moment;
+  time: CallTime;
+  /** The other side's name; empty while nobody has said it. */
+  them: string;
+  /** The language our user reads, once the call has said it. */
+  captionLang?: string;
+  /** The call around its lines, for the strip. */
+  call: CallView;
+  /** The fact the open card is about. */
+  fact?: Fact;
+  lineStart: (id: string) => number | undefined;
+}
+
+const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" };
+
+/** One for as long as the page lives. A window that is closed draws nothing, but its lines go on: opened again it stands at
+ *  now, and nothing plays back. */
+let kept: Follower | undefined;
+export const theCall = () => (kept ??= follow(coreCall()));
+
+export function LiveCall({ of: given, children }: { /** Another call than the computer's, in a test. */ of?: Follower; children: (live: LiveView) => ReactNode }) {
+  const [follower] = useState(() => given ?? theCall());
+  const { time } = useSyncExternalStore(follower.subscribe, follower.now);
+  return (
+    <LineStoreProvider value={follower.store()}>
+      <Live time={time}>{children}</Live>
+    </LineStoreProvider>
+  );
+}
+
+function Live({ time, children }: { time: CallTime; children: (live: LiveView) => ReactNode }) {
+  const store = useLineStore();
+  const call = useCall();
+  const { state, card } = call;
+  const why = card && "why" in card ? card.why : undefined;
+  const about = useLine(why?.line_id ?? "")?.record;
+  // A card stands on a finished line: one that still moves has no fact to show.
+  const fact = about && about.state !== "moving" ? about.facts.find(({ id }) => id === why?.fact_id) : undefined;
+  const they = useTalking("them");
+  const me = useTalking("me");
+  const late = useCatchingUp(store, call);
+  const moment = state ? MOMENTS[state.state] : "before";
+  return children({
+    moment, time, call, fact,
+    them: state?.sides.them.name ?? "",
+    app: state?.app,
+    captionLang: state?.sides.me.lang,
+    captionsOn: state !== undefined && state.captions !== "off",
+    talking: they ? "them" : me ? "me" : null,
+    catchingUp: late || (moment === "live" && state?.captions === "reconnecting"),
+    lineStart: (id) => store.line(id)?.record.start_ms,
+  });
+}
+
+/** The parts of a whole call come directly one after another. Only when they take longer than this does the window say that it
+ *  is not complete yet. */
+export const LATE_MS = 300;
+
+function useCatchingUp(store: LineStore, call: CallView): boolean {
+  const [late, setLate] = useState(false);
+  // The first part brings the call's state, so it comes by here.
+  useEffect(() => {
+    const isWhole = () => store.askFrom() !== undefined;
+    if (isWhole()) return setLate(false);
+    const look = setInterval(() => {
+      setLate(!isWhole());
+      if (isWhole()) clearInterval(look);
+    }, LATE_MS);
+    return () => clearInterval(look);
+  }, [store, call]);
+  return late;
+}
+
+/** The middle of the window during and after a call. It is drawn again for a choice of its own, not for all that changes
+ *  around it. */
+export const CallLines = memo(function CallLines(props: LinesProps) {
+  const lines = useMemo(() => <Lines {...props} />, [props]);
+  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
+});
+
+/** A mistake in one part of the call takes only that part away; the bars stay, and with them the way to close the window.
+ *  `of`: when this changes (another card, a new call), the part is tried again. What went wrong can hold words of the call:
+ *  nothing here says it, and the window's root (main.tsx) says only that something did. */
+export class Guard extends Component<{ of: unknown; instead: ReactNode; children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError = () => ({ broken: true });
+  componentDidUpdate(before: { of: unknown }, was: { broken: boolean }) {
+    if (was.broken && this.state.broken && before.of !== this.props.of) this.setState({ broken: false });
+  }
+  render() {
+    return this.state.broken ? this.props.instead : this.props.children;
+  }
+}
