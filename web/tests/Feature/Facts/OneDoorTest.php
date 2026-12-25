@@ -29,13 +29,19 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 const ONE_DOOR_CALLERS = [
     // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
     'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
+    'app/Http/Controllers/Api/Madad/FactAnswerController.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
+    // Their own page after a call, and what they typed in place of a value.
+    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
+    // The question before a call which of two values is right.
+    'app/Services/Madad/TwoValues.php',
 ];
 
 /**
