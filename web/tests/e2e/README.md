@@ -55,6 +55,7 @@ npm ci --ignore-scripts
 npx playwright install chromium
 npx playwright test                         # all projects
 npx playwright test --project=desktop-light-en journeys/04-library.spec.ts
+npm run pictures                            # only the journeys with pictures, all projects (on a Mac)
 npx playwright test --update-snapshots      # after an intended design change
 E2E_SPEED=1 E2E_WORKERS=1 npx playwright test   # also fail pages slower than 2 s
 E2E_SCREEN_HELP=1 npx playwright test       # also turn on Call Assistant's screen help (off at launch)
@@ -69,7 +70,7 @@ needs the same settings, `DB_URL` and `TRUSTED_PROXIES` included: without `DB_UR
 
 `support/global-setup.ts` rebuilds that database on every run (`E2E_KEEP_DATA=1` keeps it), seeds each project's own
 customers (`support/seed.php`, which refuses any other database), turns on the switches customers have at launch, and
-signs the shared accounts in once. Each project has:
+signs the shared accounts of the projects that run in once. Each project has:
 
 - **pro**: Pro, with the demo library; most journeys.
 - **free**: Free; sign-in and profile.
@@ -98,6 +99,31 @@ The admin account is one for all projects and has authenticator sign-in. The ser
 older one, so projects type the admin's codes one at a time (`oneAtATime` in `support/sign-in.ts`, a lock folder under
 `.state/`). That covers signing in and the code staff now give before changing a customer's plan (the plans journey's
 approval).
+
+## On GitHub
+
+`.github/workflows/web-e2e.yml` ("Browser tests") runs the whole suite on Linux, each of the eight projects on a machine
+of its own. It starts only when asked:
+
+```sh
+git push origin <commit>:refs/heads/ci/e2e-<name>    # any commit that has the workflow; delete the branch afterwards
+gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>
+```
+
+Everything counts there except the pictures (`--ignore-snapshots`): the saved ones were made on a Mac, and Linux draws
+letters a little differently. **A green run says nothing about the pictures.** This checks them, on a Mac:
+
+```sh
+npm run pictures
+```
+
+The run's summary names for each project what passed, failed, was skipped (and why) and did not run. It is red when a
+journey file did not run in a project or ran twice, when a test never got its turn, and when a project gave no report. The
+last lines of the Summary job's log name each red test: `FAILED <project> <file> > <test>`. What the red tests left (trace,
+picture, the page's errors, the server's log) is kept for 5 days: `gh run download <run id> -n browser-tests-failed-<project>`,
+then `npx playwright show-trace <folder>/trace.zip`.
+
+The sweep's pages run side by side there (`E2E_SWEEP_PARALLEL=1`), because each machine runs one project only.
 
 ## Open bugs
 
