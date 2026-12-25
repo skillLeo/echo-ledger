@@ -85,7 +85,7 @@ final class SttTokenController extends Controller
     public const MAX_SESSION_HOURS = 4;
 
     /** What the apps show when no streaming engine is set up (code `provider_not_configured`, since v1.8.1). */
-    public const NOT_SET_UP = 'Live captions are not set up on the server yet. Ask your admin.';
+    public const NOT_SET_UP = 'Live captions are not available right now. Your transcript comes after the recording.';
 
     /** The same for dictation. */
     public const DICTATION_NOT_SET_UP = 'Dictation is not set up on the server yet. Ask your admin.';
@@ -181,7 +181,9 @@ final class SttTokenController extends Controller
         // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
         // practice's speech counts against its own budget, whatever the plan's engines.
         $allowed = $practice === null ? $entitlements->engines((int) $device->workspace_id, (int) $device->user_id) : null;
-        $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language, $allowed)->provider : $settings->providerFor($useCase);
+        $provider = $useCase === SttUseCase::LiveCaptions
+            ? $router->live($language, $allowed, SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null))->provider
+            : $settings->providerFor($useCase);
         $driver = $stt->driver($provider);
 
         // Since V23-32 captions a running Call Assistant listens to (its session beside this recording) hear differently
@@ -215,9 +217,9 @@ final class SttTokenController extends Controller
         // Since V23-32: captions a running Call Assistant listens to (its session beside this recording, $assist above)
         // end a line after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear
         // the prep's names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream
-        // takes them back when the session ends (`captions.assemblyai.restore`), while ElevenLabs carries its terms in
-        // the stream's address and Soniox in its first message, for the whole stream, the recording's after the call
-        // too. Those get the project's and the server's terms, as plain captions do. Read only once the captions are on
+        // takes them back when the session ends (`captions.assemblyai.restore`), while Soniox carries its terms in
+        // its first message, for the whole stream, the recording's after the call too: it gets the project's and the
+        // server's terms, as plain captions do. Read only once the captions are on
         // and within the month's limits.
         $plain = $stt->keytermsFor($client);
         $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
@@ -268,6 +270,12 @@ final class SttTokenController extends Controller
             // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
             $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
                 $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect), $busyFor, $asked);
+            if (is_int($grant)) {
+                throw self::busy($grant);
+            }
+        } elseif ($provider === SttProviderKey::Soniox) {
+            // The router's own choice for these captions: within Soniox's limits, as every start on its general key.
+            $grant = $fallbacks->grant($device, $streaming, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }

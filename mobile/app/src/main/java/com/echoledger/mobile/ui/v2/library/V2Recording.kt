@@ -461,25 +461,126 @@ private fun V2RecordingPage(
     }
     val found = if (finding) findHits.getOrNull(findAt.coerceIn(0, (findHits.size - 1).coerceAtLeast(0))) else null
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // A finished transcript in the person's own Library can be edited line by line.
+    val editable = library.any { it.id == item.id } && t?.kind == "final" && t.status == "completed"
+    var editing by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    var learn by remember(item.id) { mutableStateOf(emptyList<com.echoledger.mobile.data.LearnOfferDto>()) }
+    var vocabulary by remember(item.id) { mutableStateOf(emptyList<String>()) }
     // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
     var naming by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // Details' "Filed by": which of the project's rules filed it, as the computer says (read only when a rule did).
+    var filingRules by remember(item.client?.id) { mutableStateOf<List<com.echoledger.mobile.data.FilingRuleDto>?>(null) }
+    LaunchedEffect(item.client?.id, item.filedBy) {
+        val project = item.client?.id
+        if (item.filedBy == "rule" && project != null) filingRules = vm.filingRulesQuietly(project)
+    }
     // UX-23: the Ask tab's question, started from words selected in the transcript.
     var askAbout by remember(item.id) { mutableStateOf<String?>(null) }
     lineActions?.let { line ->
-        LineActionsSheet(line, player.ready, onCopy = { words ->
-            copyToClipboard(context, "EchoLedger line", words)
-            say(res.getString(R.string.v2_rec_line_copied))
-        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
-            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
-            say(res.getString(R.string.v2_rec_copied))
-        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
+        LineActionsSheet(
+            line,
+            player.ready,
+            onCopy = { words ->
+                copyToClipboard(context, "EchoLedger line", words)
+                say(res.getString(R.string.v2_rec_line_copied))
+            },
+            onPlay = { page.playFrom(it) },
+            onDismiss = { lineActions = null },
+            onCopyTurn = {
+                copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
+                say(res.getString(R.string.v2_rec_copied))
+            },
+            onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null,
+            onEdit = if (editable) ({ editing = line }) else null
+        )
+    }
+    // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
+    editing?.let { line ->
+        val before = line.segment.text
+        var saving by remember(line) { mutableStateOf(false) }
+        var failed by remember(line) { mutableStateOf(false) }
+        EditLineSheet(before, saving, failed, onSave = { words ->
+            val id = t?.id
+            if (id != null && !saving) {
+                saving = true
+                failed = false
+                scope.launch {
+                    val edited = vm.editLine(id, line.index, words)
+                    saving = false
+                    if (edited == null) {
+                        failed = true
+                        return@launch
+                    }
+                    if (editing == line) editing = null
+                    page.transcript = edited
+                    learn = edited.learn
+                    val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words)
+                    vocabulary = if (edited.learn.isEmpty()) offered else emptyList()
+                    say(res.getString(R.string.v2_line_saved))
+                }
+            }
+        }, onDismiss = { editing = null })
+    }
+    learn.firstOrNull()?.let { offer ->
+        LearnOfferSheet(offer) { yes ->
+            learn = learn.drop(1)
+            if (yes) {
+                scope.launch {
+                    if (vm.addReplacement(offer.from, offer.to, offer.clientId)) {
+                        say(res.getString(R.string.v2_line_learned, offer.clientName.orEmpty(), offer.to))
+                    }
+                }
+            }
+        }
+    }
+    if (learn.isEmpty() && vocabulary.isNotEmpty()) {
+        VocabularySheet(vocabulary, item.client?.name, onAdd = { term ->
+            scope.launch {
+                if (vm.addToVocabulary(term, item.client?.id)) {
+                    vocabulary = vocabulary - term
+                    say(res.getString(R.string.v2_vocab_added, term))
+                }
+            }
+        }, onDismiss = { vocabulary = emptyList() })
+    }
+    // Speakers (the computer's dialog): every speaker named at once, and kept for the project's next recordings if asked.
+    var namingAll by remember(item.id) { mutableStateOf(false) }
+    val speakerLabels = remember(segments) { segments.map { it.speaker }.filter { it.isNotBlank() }.distinct().take(SPEAKERS_MAX) }
+    if (namingAll) {
+        var saving by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        // A blank field takes a name away, so the fields come only once the names given before are known.
+        val known = page.speakerNames.takeIf { page.namesKnown }
+        SpeakersSheet(speakerLabels, known, page.namesFailed, inProject = item.client != null, saving, failed, onReadAgain = {
+            scope.launch { page.readNamesAgain() }
+        }, onSave = { names, keep ->
+            // Nothing changed: closed, with nothing to send.
+            namingAll = names.isNotEmpty()
+            saving = names.isNotEmpty()
+            failed = false
+            if (names.isNotEmpty()) {
+                scope.launch {
+                    val now = vm.renameSpeakers(item.id, names, keep)
+                    saving = false
+                    if (now != null) {
+                        namingAll = false
+                        page.takeNames(now)
+                        say(res.getString(R.string.v2_rec_speakers_saved))
+                    } else {
+                        failed = true
+                        // Closed while it was saving: the sheet can't say it any more.
+                        if (!namingAll) say(res.getString(R.string.v2_rec_speakers_failed))
+                    }
+                }
+            }
+        }, onDismiss = { namingAll = false })
     }
     naming?.let { line ->
         SpeakerNameSheet(line.speaker, onSave = { name ->
             naming = null
             scope.launch {
                 val names = vm.renameSpeaker(item.id, line.segment.speaker, name)
-                if (names != null) page.speakerNames = names
+                if (names != null) page.takeNames(names)
                 say(res.getString(if (names != null) R.string.v2_line_speaker_renamed else R.string.v2_line_speaker_failed))
             }
         }, onDismiss = { naming = null })
@@ -513,6 +614,7 @@ private fun V2RecordingPage(
         onShareWords = if (page.canCopy) ({ words -> shareText(context, words) }) else null,
         onAskAbout = { words -> askAbout = res.getString(R.string.v2_ask_about_words, words.take(ASK_WORDS_MAX)) + " " },
         onFind = if (page.canCopy) ({ finding = true }) else null,
+        onSpeakers = if (library.any { it.id == item.id } && speakerLabels.isNotEmpty()) ({ namingAll = true }) else null,
         finding = finding && page.canCopy,
         findQuery = findQuery,
         findAt = findAt,
@@ -589,6 +691,15 @@ private fun V2RecordingPage(
         },
         head = RecordingHead(
             device = item.sourceDeviceLabel ?: item.device?.name,
+            filedBy = com.echoledger.mobile.core.FiledBy.reason(
+                item.filedBy,
+                item.client?.name,
+                item.title,
+                item.sourceApp,
+                item.sourceAppLabel,
+                filingRules
+            ),
+            engine = page.transcript?.providerLabel?.takeIf { it.isNotBlank() },
             bookmarks = page.bookmarks,
             onBookmark = { page.playFrom(it) },
             skipSilence = player.skipSilence,
@@ -800,6 +911,8 @@ data class TranscriptTools(
     /** Selected words' Ask about this: the Ask tab, its question started with them. */
     val onAskAbout: ((String) -> Unit)? = null,
     val onFind: (() -> Unit)? = null,
+    /** Speakers: every speaker of the recording named at once (in the person's own Library only). */
+    val onSpeakers: (() -> Unit)? = null,
     val finding: Boolean = false,
     val findQuery: String = "",
     val findAt: Int = 0,
@@ -1050,6 +1163,10 @@ fun V2RecordingContent(
                                     tools.available.isNotEmpty() -> ScriptMenu(tools.available, tools.showAs, tools.views, tools.onView)
                                 }
                                 tools.final?.let { TranscriptKind(it) }
+                                tools.onSpeakers?.let {
+                                    val words = stringResource(R.string.v2_rec_speakers)
+                                    EchoButton(words, it, kind = EchoButtonKind.Quiet, icon = EchoIcons.Person)
+                                }
                                 tools.onSkip?.let { onSkip -> LanguageSkip(transcript.segments, tools.skipped, onSkip) }
                                 tools.top?.invoke()
                             }
@@ -1167,6 +1284,9 @@ private const val TAB_ASK = 2
 /** At most this much of the selected words starts Ask's question (its box takes 500 characters). */
 private const val ASK_WORDS_MAX = 300
 
+/** The most speakers one Speakers sheet names: the server takes 1 to 20 names at once. */
+private const val SPEAKERS_MAX = 20
+
 /** The system's share sheet for [words] (selected words in the transcript). */
 private fun shareText(context: android.content.Context, words: String) {
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
@@ -1236,6 +1356,8 @@ private fun DetailRows(item: LibraryItem, row: V2Row, text: V2Text, head: Record
         item.languageChip?.let { EchoSettingRow(text.detailLanguage, value = it) }
         row.time.takeIf { it.isNotBlank() }?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_created), value = it) }
         item.client?.name?.let { EchoSettingRow(text.detailProject, value = it) }
+        head.filedBy?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_filed_by), value = filedByWords(it)) }
+        head.engine?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_engine), value = it) }
         head.fileBytes?.let {
             EchoSettingRow(stringResource(R.string.v2_rec_detail_size), value = com.echoledger.mobile.core.StorageRules.size(it))
         }
@@ -1251,9 +1373,21 @@ private fun DetailRows(item: LibraryItem, row: V2Row, text: V2Text, head: Record
     }
 }
 
+@Composable
+private fun filedByWords(reason: com.echoledger.mobile.core.FiledBy.Reason): String = when (reason) {
+    is com.echoledger.mobile.core.FiledBy.Reason.Contact -> stringResource(R.string.v2_rec_filed_contact, reason.project)
+    is com.echoledger.mobile.core.FiledBy.Reason.TitleRule -> stringResource(R.string.v2_rec_filed_title, reason.text)
+    is com.echoledger.mobile.core.FiledBy.Reason.AppRule -> stringResource(R.string.v2_rec_filed_app, reason.app)
+    com.echoledger.mobile.core.FiledBy.Reason.Rule -> stringResource(R.string.v2_rec_filed_rule)
+}
+
 /** The recording's device, bookmarks and skip silence for the page's head (defaults: none). */
 data class RecordingHead(
     val device: String? = null,
+    /** Details: why it is in its project when nobody moved it there (FiledBy); null: by hand or no project. */
+    val filedBy: com.echoledger.mobile.core.FiledBy.Reason? = null,
+    /** Details: the engine that wrote the transcript, as the server names it; null: not said. */
+    val engine: String? = null,
     val bookmarks: List<com.echoledger.mobile.data.SessionMarkerDto> = emptyList(),
     val onBookmark: (Long) -> Unit = {},
     val skipSilence: Boolean = false,
