@@ -76,7 +76,7 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
@@ -541,7 +541,14 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   });
 
   it("the fast checks still run on every branch's push", () => {
-    for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+    for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+  });
+
+  it("the web's whole suites run on v1.1, a main branch, a ci/ branch and by hand, not on a working branch's push", () => {
+    // Both suites on every branch's every push filled the machines: finished branches are tested joined, on one ci/ branch.
+    const trigger = on(read("workflows/web.yml"));
+    expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*'\]\n {4}paths:\n/);
+    expect(trigger).toContain("\n  workflow_dispatch:");
   });
 
   it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {
