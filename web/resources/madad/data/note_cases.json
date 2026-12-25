@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Shared test table: a bullet of the AI call notes with the lines it comes from, and what in it nobody said (none = the bullet stands as it is). call = the language of the call, notes = the language the notes are written in, names = speakers of the call. shown = the bullet's words, heard = the call's words when exactly one fact of the same kind stands in the lines. Right answers were written by hand. All sentences are invented.",
+ "about": "Shared test table: a bullet of the AI call notes with the lines it comes from, and what in it nobody said (none = the bullet stands as it is). call = the language of the call, notes = the language the notes are written in, names = speakers of the call. shown = the bullet's words, heard = the call's words when exactly one fact of the same kind stands in the lines. others = lines from elsewhere in the call, where a currency may be named. Right answers were written by hand. All sentences are invented.",
  "cases": [
   {
    "id": "N01",
@@ -1061,6 +1061,497 @@
    "bullet": "Send the login page",
    "verify": false,
    "check": []
+  },
+  {
+   "id": "N75",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "ثلاثين بالمية مقدم، وعدلوا النص"
+   ],
+   "bullet": "50% upfront",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "50%",
+     "heard": "ثلاثين بالمية"
+    }
+   ],
+   "note": "النص is also the text"
+  },
+  {
+   "id": "N76",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "30% upfront, and we start next quarter"
+   ],
+   "bullet": "25% upfront",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "25%",
+     "heard": "30%"
+    }
+   ],
+   "note": "a quarter of a year"
+  },
+  {
+   "id": "N77",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "tees percent advance, aadha kaam ho gaya"
+   ],
+   "bullet": "50% advance",
+   "verify": true,
+   "check": [
+    {
+     "kind": "percent",
+     "shown": "50%",
+     "heard": "tees percent"
+    }
+   ],
+   "note": "half of the work"
+  },
+  {
+   "id": "N78",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "A quarter upfront, the rest on delivery"
+   ],
+   "bullet": "25% upfront",
+   "verify": false,
+   "check": [],
+   "note": "a quarter is 25%"
+  },
+  {
+   "id": "N79",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Half upfront",
+    "and 10% off for a full year"
+   ],
+   "bullet": "50% upfront, 10% off for a year",
+   "verify": false,
+   "check": [],
+   "note": "each in a line of its own"
+  },
+  {
+   "id": "N80",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Six months of support"
+   ],
+   "bullet": "1 year of support",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "1 year",
+     "heard": "Six months"
+    }
+   ]
+  },
+  {
+   "id": "N81",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "ستة أشهر دعم"
+   ],
+   "bullet": "1 year of support",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "1 year",
+     "heard": "ستة أشهر"
+    }
+   ]
+  },
+  {
+   "id": "N82",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "چھ مہینے سپورٹ"
+   ],
+   "bullet": "1 year of support",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "1 year",
+     "heard": "چھ مہینے"
+    }
+   ]
+  },
+  {
+   "id": "N83",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We need two weeks for it"
+   ],
+   "bullet": "A week for it",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "A week",
+     "heard": "two weeks"
+    }
+   ]
+  },
+  {
+   "id": "N84",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We talk again soon"
+   ],
+   "bullet": "Talk again in a week",
+   "verify": false,
+   "check": [],
+   "note": "a week without a number is not checked when no length was said"
+  },
+  {
+   "id": "N85",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "I need three pages"
+   ],
+   "bullet": "1 page",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "1",
+     "heard": "three"
+    }
+   ]
+  },
+  {
+   "id": "N86",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "I need a page for prices"
+   ],
+   "bullet": "1 page for prices",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N87",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "نص ساعة تكفي"
+   ],
+   "bullet": "30 minutes is enough",
+   "verify": false,
+   "check": [],
+   "note": "the same length in another unit"
+  },
+  {
+   "id": "N88",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "An hour and a half on Sunday"
+   ],
+   "bullet": "90 minutes on Sunday",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N89",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The licence is for one year"
+   ],
+   "bullet": "Licence for 12 months",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N90",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "أسبوعين ونخلص"
+   ],
+   "bullet": "Done in 14 days",
+   "verify": false,
+   "check": []
+  },
+  {
+   "id": "N91",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The licence is for one year"
+   ],
+   "bullet": "Licence for 10 months",
+   "verify": true,
+   "check": [
+    {
+     "kind": "duration",
+     "shown": "10 months",
+     "heard": "one year"
+    }
+   ]
+  },
+  {
+   "id": "N92",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We launch on 15 April"
+   ],
+   "bullet": "Launch on 15 April",
+   "names": [
+    "April"
+   ],
+   "verify": false,
+   "check": [],
+   "note": "a person called April"
+  },
+  {
+   "id": "N93",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "We launch on 15 April"
+   ],
+   "bullet": "Launch on 25 April",
+   "names": [
+    "April"
+   ],
+   "verify": true,
+   "check": [
+    {
+     "kind": "date",
+     "shown": "25 April",
+     "heard": "15 April"
+    }
+   ]
+  },
+  {
+   "id": "N94",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The budget is five thousand"
+   ],
+   "bullet": "Budget: 5,000 euros",
+   "others": [
+    "Let us talk about the pages"
+   ],
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "5,000 euros",
+     "heard": "five thousand"
+    }
+   ],
+   "note": "a currency nobody named"
+  },
+  {
+   "id": "N95",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The budget is five thousand"
+   ],
+   "bullet": "Budget: $5,000",
+   "others": [
+    "We pay in dollars"
+   ],
+   "verify": false,
+   "check": [],
+   "note": "the currency was named elsewhere in the call"
+  },
+  {
+   "id": "N96",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الميزانية خمسة آلاف"
+   ],
+   "bullet": "Budget: 5,000 riyals",
+   "others": [
+    "الدفع بالريال"
+   ],
+   "verify": false,
+   "check": [],
+   "note": "the currency was named elsewhere in the call"
+  },
+  {
+   "id": "N97",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "الميزانية خمسة آلاف"
+   ],
+   "bullet": "Budget: SAR 5,000",
+   "others": [
+    "السعر الأول كان ألفين ريال"
+   ],
+   "verify": false,
+   "check": [],
+   "note": "SAR is a riyal"
+  },
+  {
+   "id": "N98",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "بجٹ پانچ ہزار ہے"
+   ],
+   "bullet": "Budget: 5,000 dollars",
+   "others": [
+    "قیمت روپے میں بتائیں"
+   ],
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "5,000 dollars",
+     "heard": "پانچ ہزار"
+    }
+   ],
+   "note": "a currency nobody named"
+  },
+  {
+   "id": "N99",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "Let us talk at ten"
+   ],
+   "bullet": "Meeting: 10",
+   "verify": false,
+   "check": [],
+   "note": "a time without o'clock"
+  },
+  {
+   "id": "N100",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The code is zero four seven one"
+   ],
+   "bullet": "Code 0471",
+   "verify": false,
+   "check": [],
+   "note": "a code spelled out"
+  },
+  {
+   "id": "N101",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The code is zero four seven one"
+   ],
+   "bullet": "Code 0472",
+   "verify": true,
+   "check": [
+    {
+     "kind": "code",
+     "shown": "0472",
+     "heard": "zero four seven one"
+    }
+   ]
+  },
+  {
+   "id": "N102",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The logo is 500 dollars",
+    "500 dollars for the logo, yes"
+   ],
+   "bullet": "Logo: $50",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "$50",
+     "heard": "500 dollars"
+    }
+   ],
+   "note": "said twice counts once"
+  },
+  {
+   "id": "N103",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "The logo is 500 dollars"
+   ],
+   "bullet": "Logo $500, banner $50",
+   "verify": true,
+   "check": [
+    {
+     "kind": "amount",
+     "shown": "$50",
+     "heard": null
+    }
+   ],
+   "note": "the bullet has the only amount already"
+  },
+  {
+   "id": "N104",
+   "call": "ur",
+   "notes": "en",
+   "lines": [
+    "price is saat lakh"
+   ],
+   "bullet": "Price: 1 lakh",
+   "verify": true,
+   "check": [
+    {
+     "kind": "number",
+     "shown": "1 lakh",
+     "heard": "saat lakh"
+    }
+   ],
+   "note": "Roman Urdu is read before English"
+  },
+  {
+   "id": "N105",
+   "call": "en",
+   "notes": "en",
+   "lines": [
+    "theek hai, pandrah hazar final"
+   ],
+   "bullet": "Final: 15,000",
+   "verify": false,
+   "check": [],
+   "note": "a Roman Urdu line in an English call"
+  },
+  {
+   "id": "N106",
+   "call": "ar",
+   "notes": "en",
+   "lines": [
+    "Okay, fifteen thousand is fine"
+   ],
+   "bullet": "15,000 is fine",
+   "verify": false,
+   "check": [],
+   "note": "an English line in an Arabic call"
   }
  ]
 }

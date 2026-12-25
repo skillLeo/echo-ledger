@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Madad\KeyFacts;
 
 /**
- * Checks the numbers of the AI call notes against the words of the call (Madad MA-11b): the model writes the notes, this
- * code reads every amount, percent, number, how long, time, date and code of a bullet and looks for it in the lines the
- * bullet comes from. What is in none of them nobody said, and the bullet is marked "verify".
+ * Checks the numbers of the AI call notes against the words of the call: the model writes the notes, this code reads every
+ * amount, percent, number, how long, time, date and code of a bullet and looks for it in the lines the bullet comes from.
+ * What is in none of them nobody said, and the bullet is marked "verify". So is a currency nobody named in the whole call.
  *
- * Only this direction counts: a note is short, so a number of the lines that the bullet leaves out is normal. Weekdays
- * and "tomorrow" are not checked. It never changes a bullet. The shared table note_cases.json holds the cases. Pure.
+ * Only this direction counts: a note is short, so a number of the lines that the bullet leaves out is normal. Weekdays,
+ * a month without its day and "tomorrow" are not checked, nor what a number is about: "3 pages" passes when a line says
+ * "at three". It never changes a bullet. The shared table note_cases.json holds the cases. Pure.
  */
 final class NoteCheck
 {
@@ -18,6 +19,9 @@ final class NoteCheck
 
     /** "15,000 riyals", "15,000" and "one five zero…": one thing with and without its currency. */
     private const PLAIN = ['amount', 'number', 'code'];
+
+    /** @var array<string, array{string, int}> how long a unit is, in the unit each group can be compared in */
+    private const LENGTHS = ['minute' => ['minute', 1], 'hour' => ['minute', 60], 'day' => ['minute', 1440], 'week' => ['minute', 10080], 'month' => ['month', 1], 'year' => ['month', 12]];
 
     /** The languages the shared word lists know. */
     private const CALLS = ['en', 'ur', 'ar'];
@@ -33,14 +37,16 @@ final class NoteCheck
      * @param  string|null  $call  the call's language (null = Auto: told line by line); one the word lists do not know is not checked
      * @param  string  $notes  the language the notes are written in: "en" or "roman_urdu"
      * @param  list<string>  $names  the speakers and the project: "Speaker 2" is a name, not a number
+     * @param  list<string>|null  $currencies  the currencies named anywhere in the call (currencies()); null: not checked
      * @return list<array{kind: string, shown: string, heard: string|null}>
      */
-    public static function doubts(string $bullet, array $lines, ?string $call, string $notes = 'en', array $names = []): array
+    public static function doubts(string $bullet, array $lines, ?string $call, string $notes = 'en', array $names = [], ?array $currencies = null): array
     {
         if ($call !== null && ! in_array($call, self::CALLS, true)) {
             return [];
         }
-        $said = self::factsIn(self::withoutNames(self::withoutSaidNumbers($bullet, $lines), $names), $notes === 'roman_urdu' ? 'ur-Latn' : 'en')[0];
+        $lang = $notes === 'roman_urdu' ? 'ur-Latn' : 'en';
+        $said = self::factsIn(self::withoutNames(self::withoutSaidNumbers($bullet, $lines), $names, $lang), $lang)[0];
         if ($said === []) {
             return [];
         }
@@ -65,30 +71,79 @@ final class NoteCheck
             }
             // "1 page" and "a week" are often said without a number: wrong only when the lines give another one.
             $one = $fact->soft || ($fact->kind === 'number' && $fact->unit === null && Text::same($fact->value, 1));
-            if ($one && array_filter($open, static fn (Fact $h): bool => self::sameKind($fact, $h) && ($h->kind !== 'duration' || $h->unit === $fact->unit)) === []) {
+            if ($one && array_filter($open, static fn (Fact $h): bool => self::sameKind($fact, $h)) === []) {
                 continue;
             }
-            $wrong[] = $fact;
+            $wrong[$n] = $fact;
         }
 
-        return array_map(static fn (Fact $fact): array => [
-            'kind' => $fact->kind,
-            'shown' => $fact->text,
-            // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
-            'heard' => count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1 ? self::only($fact, $heard, $open) : null,
-        ], $wrong);
+        $out = [];
+        foreach ($said as $n => $fact) {
+            if (isset($wrong[$n])) {
+                // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
+                $only = count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1;
+                $out[] = ['kind' => $fact->kind, 'shown' => $fact->text, 'heard' => $only ? self::only($fact, $heard, $open) : null];
+            } elseif ($fact->kind === 'amount' && $fact->unit !== null && $currencies !== null && ! self::isNamed($fact->unit, $currencies)) {
+                // "Five thousand" as "5,000 euros": the number is right, the currency is the model's own.
+                $out[] = ['kind' => 'amount', 'shown' => $fact->text, 'heard' => array_find($heard, static fn (Fact $h): bool => self::isIn($fact, [$h]))?->text];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The currencies named anywhere in the call, with an amount or alone ("in riyals, please"), each once.
+     *
+     * @param  list<string>  $lines  every line of the call
+     * @return list<string>
+     */
+    public static function currencies(array $lines, ?string $call): array
+    {
+        $named = [];
+        foreach ($lines as $line) {
+            $lang = self::languageOf($line, $call);
+            $book = Book::for($lang);
+            $toks = Text::tokens($line, $lang);
+            foreach (array_keys($toks) as $i) {
+                $hit = $book->at('currency', $toks, $i, $lang === 'ar');
+                $dual = $hit === null ? $book->at('currency_dual', $toks, $i) : null;
+                if ($hit !== null || $dual !== null) {
+                    $named[(string) ($hit[0] ?? $dual[0][0])] = true;
+                }
+            }
+        }
+
+        return array_keys($named);
+    }
+
+    /** @param  list<string>  $currencies */
+    private static function isNamed(string $currency, array $currencies): bool
+    {
+        // "Riyal" and "SAR" are one thing here, as for the reader.
+        return array_any($currencies, static fn (string $c): bool => KeyFacts::same(new Fact('amount', 1, $currency), new Fact('amount', 1, $c)));
     }
 
     /** @param  list<Fact>  $facts */
     private static function isIn(Fact $fact, array $facts): bool
     {
         foreach ($facts as $f) {
-            if (KeyFacts::same($fact, $f) || self::sameHour($fact, $f) || self::sameHour($f, $fact)) {
+            if (KeyFacts::same($fact, $f) || self::sameLength($fact, $f) || self::sameHour($fact, $f) || self::sameHour($f, $fact)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** "Half an hour" and "30 minutes", "one year" and "12 months". A month has no fixed number of days. */
+    private static function sameLength(Fact $a, Fact $b): bool
+    {
+        [$x, $y] = [self::LENGTHS[$a->unit ?? ''] ?? null, self::LENGTHS[$b->unit ?? ''] ?? null];
+
+        return $a->kind === 'duration' && $b->kind === 'duration' && $x !== null && $y !== null && $x[0] === $y[0]
+            && (is_int($a->value) || is_float($a->value)) && (is_int($b->value) || is_float($b->value))
+            && Text::same($a->value * $x[1], $b->value * $y[1]);
     }
 
     /** "Let us meet at three" and "3 PM": an hour is often said without "o'clock". */
@@ -156,6 +211,8 @@ final class NoteCheck
             $all = self::withEnglish($reader, $all, (new Reader($text, 'en'))->facts());
         }
         $quiet = [];
+        // "Half upfront" is 50%. Not in a line with a percent of its own: "30% upfront, and change half of the text".
+        $shares = array_filter($all, static fn (Fact $f): bool => $f->kind === 'percent') === [];
         foreach ($reader->toks as $i => $t) {
             foreach ($all as $f) {
                 if ($t->start >= $f->start && $t->end <= $f->end) {
@@ -166,8 +223,10 @@ final class NoteCheck
             if ($k === null) {
                 continue;
             }
-            if (in_array($k[0], ['half', 'quarter', 'part'], true)) { // "half upfront" is 50%
-                $quiet[] = new Fact('percent', Text::tidy(round($k[1] * 100, 1)), text: $t->text);
+            if (in_array($k[0], ['half', 'quarter', 'part'], true)) {
+                if ($shares) {
+                    $quiet[] = new Fact('percent', Text::tidy(round($k[1] * 100, 1)), text: $t->text);
+                }
             } elseif ($reader->isWeak($i) && ($k[0] === 'value' || (! $t->latin && in_array($k[0], ['hundred', 'scale'], true)))) {
                 $quiet[] = new Fact('number', $k[1], text: $t->text);
             }
@@ -224,12 +283,17 @@ final class NoteCheck
         return false;
     }
 
-    /** @param  list<string>  $names */
-    private static function withoutNames(string $text, array $names): string
+    /**
+     * A bullet without the names that hold a number of their own ("Speaker 2"). Any other name stays: a client called
+     * April must not turn "15 April" into a lone 15.
+     *
+     * @param  list<string>  $names
+     */
+    private static function withoutNames(string $text, array $names, string $lang): string
     {
         foreach ($names as $name) {
             $name = trim($name);
-            if (mb_strlen($name) >= 2) {
+            if (mb_strlen($name) >= 2 && self::factsIn($name, $lang)[0] !== []) {
                 $text = preg_replace('/(?<![\p{L}\p{N}])'.preg_quote($name, '/').'(?![\p{L}\p{N}])/iu', ' ; ', $text) ?? $text;
             }
         }

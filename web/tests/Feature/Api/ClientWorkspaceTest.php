@@ -121,6 +121,24 @@ describe('call notes and memory', function () {
             ->and(ClientMemoryItem::query()->where('kind', 'decision')->sole()->text)->toBe('Launch on November 15 (verify)');
     });
 
+    it('leaves the notes unmarked where the number is the project\'s name, or the call is in a language the check does not read', function (string $name, string $language) {
+        Queue::fake();
+        $this->client->update(['name' => $name]);
+        $session = clientCall($this, $this->client);
+        $transcript = Transcript::query()->where('capture_session_id', $session->id)->sole();
+        $segments = $transcript->segments;
+        $segments[3]['text'] = 'We launch on the fifth of November, November 5';
+        $transcript->forceFill(['segments' => $segments, 'language' => $language])->save();
+
+        app(ClientWorkspace::class)->makeNotes($session);
+
+        $decision = collect($this->getJson("/api/sessions/{$session->id}/notes")->assertOk()->json('data.sections'))->firstWhere('key', 'decisions')['items'][0];
+        expect($decision)->toBe(['text' => 'Launch on November 15', 'verify' => false, 'lines' => [3], 'at_ms' => 125_000]);
+    })->with([
+        'a project called November 15' => ['November 15', 'en'],
+        'a call in French' => ['Acme', 'fr'],
+    ]);
+
     it('skips the notes with the reason when the month\'s AI budget is used up', function () {
         app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.01);
         UsageLedgerEntry::query()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'client_id' => $this->client->id,

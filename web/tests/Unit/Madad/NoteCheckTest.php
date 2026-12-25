@@ -6,10 +6,11 @@ use App\Models\CallNote;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\NoteCheck;
+use Illuminate\Support\Facades\Log;
 
 /*
- * Madad MA-11b: the model writes the notes of a call, code checks the numbers. A bullet that says 50,000 where its line
- * says 15,000 is marked "verify".
+ * The model writes the notes of a call, code checks the numbers. A bullet that says 50,000 where its line says 15,000 is
+ * marked "verify".
  */
 
 /** @return array<string, array{0: array<string, mixed>}> the shared note cases, named by their id */
@@ -41,7 +42,8 @@ function cleanedNotes(array $lines, array $sections, ?string $call = 'en', strin
 }
 
 it('marks exactly what nobody said in the shared note cases', function (array $case) {
-    expect(NoteCheck::doubts($case['bullet'], $case['lines'], $case['call'], $case['notes'], $case['names'] ?? []))->toBe($case['check'])
+    $currencies = NoteCheck::currencies([...$case['lines'], ...$case['others'] ?? []], $case['call']);
+    expect(NoteCheck::doubts($case['bullet'], $case['lines'], $case['call'], $case['notes'], $case['names'] ?? [], $currencies))->toBe($case['check'])
         ->and($case['check'] !== [])->toBe($case['verify']);
 })->with(noteCases());
 
@@ -111,11 +113,40 @@ it('takes a phone number for right only when every digit was said, however it is
 });
 
 it('does not take a number in the name of a speaker or the project for one that was said', function () {
-    expect(NoteCheck::doubts('Speaker 2 wants the Studio 54 logo', ['I want the logo'], 'en', 'en', ['Speaker 2', 'Studio 54']))->toBe([])
-        ->and(NoteCheck::doubts('Speaker 2 wants 54 logos', ['I want the logo'], 'en', 'en', ['Speaker 2', 'Studio 54']))->toBe([['kind' => 'number', 'shown' => '54', 'heard' => null]]);
+    expect(NoteCheck::doubts('Speaker 2 wants the Kiln 54 logo', ['I want the logo'], 'en', 'en', ['Speaker 2', 'Kiln 54']))->toBe([])
+        ->and(NoteCheck::doubts('Speaker 2 wants 54 logos', ['I want the logo'], 'en', 'en', ['Speaker 2', 'Kiln 54']))->toBe([['kind' => 'number', 'shown' => '54', 'heard' => null]]);
 });
 
 it('reads the word the engine kept of two it was not sure of', function () {
     $item = ['numbers' => [['text' => 'Price: 50,000', 'lines' => [0], 'verify' => false]]];
-    expect(cleanedNotes(['It is [?fifteen|fifty] thousand'], $item)['numbers'][0]['verify'])->toBeTrue();
+    expect(cleanedNotes(['It is [?fifteen|fifty] thousand'], $item)['numbers'][0]['check'])->toBe([['kind' => 'number', 'shown' => '50,000', 'heard' => 'fifteen thousand']]);
+});
+
+it('marks a currency nobody named anywhere in the call, and only that', function () {
+    $item = ['numbers' => [['text' => 'Budget: 5,000 euros', 'lines' => [1], 'verify' => false]]];
+    $check = fn (string $elsewhere): array => cleanedNotes([$elsewhere, 'The budget is five thousand'], $item)['numbers'][0]['check'] ?? [];
+
+    expect($check('Shall we start?'))->toBe([['kind' => 'amount', 'shown' => '5,000 euros', 'heard' => 'five thousand']])
+        ->and($check('We pay in dollars'))->toBe([['kind' => 'amount', 'shown' => '5,000 euros', 'heard' => 'five thousand']])
+        ->and($check('We pay in euros'))->toBe([])
+        ->and($check('The first offer was €400'))->toBe([])
+        ->and(NoteCheck::currencies(['السعر ألفين ريال', 'pay $20, or do it in rupees', 'ادفع دولارين', 'nothing here'], null))->toEqualCanonicalizing(['riyal', 'USD', 'rupee', 'dollar']);
+});
+
+it('reads all the lines and the whole text of an item, also what the notes cut away', function () {
+    $lines = [...array_fill(0, 11, 'We talked about the pages'), 'It is fifteen thousand'];
+    $item = fn (string $text): array => ['numbers' => [['text' => $text, 'lines' => range(0, 11), 'verify' => false]]];
+    $long = str_pad('The price was discussed at length', 297, ' and again').' 15,000';
+
+    expect(cleanedNotes($lines, $item('Price: 15,000'))['numbers'][0])->verify->toBeFalse()->lines->toHaveCount(10)
+        ->and(cleanedNotes($lines, $item($long))['numbers'][0])->verify->toBeFalse()->text->toEndWith(' 15');
+});
+
+it('keeps the notes when the check itself breaks, and logs no word of them', function () {
+    Log::shouldReceive('warning')->once()->with('The numbers of a call note were not checked', ['error' => TypeError::class]);
+    $item = ['numbers' => [['text' => 'Price: 15,000', 'lines' => [0], 'verify' => false]]];
+    // A name that is no text: whatever breaks, the notes are paid for.
+    $notes = ClientWorkspace::cleanNotes($item, [['text' => 'It is fifty thousand', 'start_ms' => 0]], 'en', 'en', [[]]); // @phpstan-ignore argument.type
+
+    expect($notes['numbers'])->toBe([['text' => 'Price: 15,000', 'verify' => false, 'lines' => [0], 'at_ms' => 0]]);
 });

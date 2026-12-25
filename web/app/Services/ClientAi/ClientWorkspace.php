@@ -402,9 +402,9 @@ final class ClientWorkspace
     }
 
     /**
-     * Keeps only well-formed items whose lines exist, with the moment of their first line. Since Madad (MA-11b) an item
-     * with a number, amount, percent, date or time that none of its lines says is marked "verify" too, with the reason in
-     * `check`; the mark of the model is never taken away and the words are never changed.
+     * Keeps only well-formed items whose lines exist, with the moment of their first line. An item with a number, amount,
+     * percent, date or time that none of its lines says, or a currency nobody named in the call, is marked "verify" too,
+     * with the reason in `check`; the mark of the model is never taken away and the words are never changed.
      *
      * @param  array<string, mixed>  $sections
      * @param  list<array<string, mixed>>  $segments
@@ -416,6 +416,9 @@ final class ClientWorkspace
     public static function cleanNotes(array $sections, array $segments, ?string $call = null, string $notes = 'en', array $names = []): array
     {
         $out = [];
+        // The words as the engine kept them, without the signs of a word it was not sure of ("[?fifteen] thousand").
+        $words = array_map(fn (array $s): string => preg_replace('/\[\?([^\]]*)\]/u', '$1', TranscriptViews::withoutAlternatives((string) ($s['text'] ?? ''))) ?? '', $segments);
+        $currencies = self::neverCosts(fn (): array => NoteCheck::currencies($words, $call), null);
         foreach (array_keys(CallNote::SECTIONS) as $key) {
             $items = [];
             foreach (is_array($sections[$key] ?? null) ? $sections[$key] : [] as $item) {
@@ -437,8 +440,9 @@ final class ClientWorkspace
                 if ($key === 'changes') {
                     $clean['kind'] = in_array($item['kind'] ?? null, ['add', 'remove', 'modify'], true) ? $item['kind'] : 'modify';
                 }
-                $said = array_map(fn (int $i): string => TranscriptViews::withoutAlternatives((string) ($segments[$i]['text'] ?? '')), $clean['lines']);
-                $check = self::numbersNobodySaid($clean['text'], $said, $call, $notes, $names);
+                // All its lines and its whole text: a number cut in half at the end would look like a wrong one.
+                $said = array_map(fn (int $i): string => $words[$i], $lines);
+                $check = self::neverCosts(fn (): array => NoteCheck::doubts($text, $said, $call, $notes, $names, $currencies), []);
                 if ($check !== []) {
                     $clean['verify'] = true;
                     $clean['check'] = $check;
@@ -452,20 +456,22 @@ final class ClientWorkspace
     }
 
     /**
-     * NoteCheck, which must never cost the notes themselves: they are paid for when it runs.
+     * What [$check] of the notes' numbers says, or [$otherwise] when it breaks: the notes are paid for by then, and stay.
      *
-     * @param  list<string>  $lines
-     * @param  list<string>  $names
-     * @return list<array{kind: string, shown: string, heard: string|null}>
+     * @template T of array|null
+     *
+     * @param  Closure(): T  $check
+     * @param  T  $otherwise
+     * @return T
      */
-    private static function numbersNobodySaid(string $text, array $lines, ?string $call, string $notes, array $names): array
+    private static function neverCosts(Closure $check, ?array $otherwise): ?array
     {
         try {
-            return NoteCheck::doubts($text, $lines, $call, $notes, $names);
+            return $check();
         } catch (Throwable $e) {
             Log::warning('The numbers of a call note were not checked', ['error' => $e::class]); // never its words
 
-            return [];
+            return $otherwise;
         }
     }
 
