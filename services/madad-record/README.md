@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.3.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.5.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -81,8 +81,8 @@ wait for each other). `words` are the words that stand there from now on. For `a
    "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
 ```
 
-A translation is only its text. The keeper compares every fact with it, finds the places, asks once more when something is missing, and
-marks what still does not fit:
+A translation is only its text. The keeper compares every fact and every "not" with it, finds the places, asks once more when something
+is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked:
 
 ```json
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
@@ -160,6 +160,14 @@ Or it is over here:
 
 ```json
 {"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": []}}
+```
+
+When a first translation is there and does not look right, `again` stands in the job: it is the last try, so another engine is worth more
+than the same one. `keep` are the words that the first one left out or changed. It is empty when every fact is there and only the whole does
+not look right:
+
+```json
+{"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": ["fifty percent"], "again": true}}
 ```
 
 After a break the keeper gives the jobs for every line that is still open again. A job that will have no result needs an answer too

@@ -89,6 +89,12 @@ impl Edit {
             None
         }
     }
+
+    /// The same for a place that may hold all the words that changed: it grows or shrinks with them. `None`: it held some of them.
+    pub fn around(&self, place: Place) -> Option<Place> {
+        let holds = place[0] <= self.cut[0] && self.cut[1] <= place[1];
+        if holds { Some([place[0], place[1] - self.cut[1] + self.cut[0] + self.len]) } else { self.moved(place) }
+    }
 }
 
 /// Puts other words at a place: the new text, the place of these words in it, and what happened to all other places.
@@ -118,6 +124,15 @@ pub fn put(text: &str, place: Place, words: &str) -> Option<(String, Place, Edit
         [start + units(space), start + units(space) + units(word)]
     };
     (beside[0] < beside[1]).then(|| (text, beside, Edit { cut, len: units(space) }))
+}
+
+/// The word at a place without the signs around it. `None`: there are only signs.
+pub fn bare(text: &str, place: Place) -> Option<Place> {
+    let word = at(text, place)?;
+    let (from, to) = (word.find(is_part)?, word.rfind(is_part)?);
+    let to = to + word[to..].chars().next()?.len_utf8();
+    let place = [place[0] + units(&word[..from]), place[0] + units(&word[..to])];
+    fits(text, place).then_some(place)
 }
 
 /// All words with one space between them. Every text the record shows is written like this.

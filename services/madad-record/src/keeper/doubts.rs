@@ -651,7 +651,7 @@ impl Keeper {
         self.lines[i].work_from(ended_at);
         self.track(i);
         if Entry::plain_line(&line, &asked).shown.text != shape.plain_text() {
-            self.translate_changed(i, &mut line, &asked, text);
+            self.translate_changed(i, &mut line, &asked, &id, text);
         } else {
             self.translate_same(i, &mut line, &asked);
         }
