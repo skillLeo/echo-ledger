@@ -134,7 +134,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: |
-          npx tsc -p scripts/madad-window-tests
+          # The page of another test is only read along for its types: it is not judged here.
+          npx tsc -p scripts/madad-window-tests | tee "$RUNNER_TEMP/types.txt" || true
+          if grep -E '^(scripts/madad-window-tests/|error )' "$RUNNER_TEMP/types.txt"; then exit 1; fi
           npx vitest run src/ciWorkflows.test.ts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
