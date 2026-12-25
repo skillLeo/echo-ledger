@@ -96,8 +96,8 @@ function Ask({ again, line, painted }: AskAgainProps & { again: Again }) {
     const facts = record.facts as Fact[];
     const onClick = ({ target, clientX: x, clientY: y }: MouseEvent) => {
       const row = (target as Element).closest(".mdw-big, .mdw-small");
-      // Words that were marked to be copied were not pressed.
-      if (!row || window.getSelection()?.isCollapsed === false) return;
+      // Words that were marked to be copied were not pressed, and where a press opens the whole line it does only that.
+      if (!row || here.dataset.opens !== undefined || window.getSelection()?.isCollapsed === false) return;
       if (row.classList.contains("mdw-big") === spokenIsBig) {
         const places = [...facts.flatMap(({ in_shown }) => (in_shown ? [in_shown] : [])), ...wordsOf(record.shown.text)];
         const at = placeAt(row, places, x, y);
