@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
+use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Where;
+use Illuminate\Support\Arr;
 
 /**
  * What the page before a call shows of one person or project (docs/MADAD_API.md, MM-05): what was agreed last and what is
@@ -21,6 +23,9 @@ final readonly class BeforeCall
     /** What a person can still read in the last minute before a call. */
     private const MAX_OPEN = 6;
 
+    /** How much is known, as the list of all files says it. The number of rules is not on this page. */
+    private const COUNTS = ['calls', 'voice_notes', 'documents', 'knows', 'agreed', 'open'];
+
     private function __construct(private Known $known) {}
 
     /** @return array<string, mixed> */
@@ -30,50 +35,33 @@ final readonly class BeforeCall
         $page = new self($known);
         $deals = array_values($known->deals);
         usort($deals, static fn (array $a, array $b): int => $b['happened_at'] <=> $a['happened_at']);
+        $counts = $known->door->counts();
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],
             ...Where::page($file),
             'read' => ['done' => $known->reading['done'], 'of' => $known->reading['of']],
+            'counts' => [...Arr::only($counts, self::COUNTS), 'last_call_at' => $known->at($counts['last_call_at'])],
             'last_agreed' => $deals === [] ? null : [...$page->fact($deals[0]), 'closed_by' => $deals[0]['closed_by']],
-            'open' => array_slice([...$page->promises(late: true), ...$page->yesWaits(), ...$page->promises(late: false), ...$page->offers()], 0, self::MAX_OPEN),
+            'open' => array_map($page->open(...), array_slice((new OpenPoints($known->facts))->all(now($known->zone)->toDateString()), 0, self::MAX_OPEN)),
         ];
     }
 
-    /** @return list<array<string, mixed>> the promises nobody kept, over their day or not, the earliest day first */
-    private function promises(bool $late): array
+    /**
+     * @param  array{what: string, fact: FactRow, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<FactRow>}  $point
+     * @return array<string, mixed>
+     */
+    private function open(array $point): array
     {
-        $today = now($this->known->zone)->toDateString();
-        $open = array_filter($this->known->promises(), static fn (array $promise): bool => ($promise['due'] !== null && $promise['due'] < $today) === $late);
-        usort($open, static fn (array $a, array $b): int => ($a['due'] ?? '9') <=> ($b['due'] ?? '9'));
-
-        return array_map(static fn (array $promise): array => array_filter([
-            'what' => 'promise', 'id' => $promise['id'], 'topic' => self::topic($promise['topic']), 'by' => $promise['by'], 'due' => $promise['due'],
-            'late' => $late, 'times' => $promise['times'], 'proof' => $promise['proof'],
-        ], static fn (mixed $part): bool => $part !== null), $open);
-    }
-
-    /** @return list<array<string, mixed>> a yes in a call that waits for the person: "They said yes. Right?" */
-    private function yesWaits(): array
-    {
-        $waits = array_filter($this->known->facts, static fn (array $fact): bool => $fact['status'] === 'accepted' && $fact['verdict'] === null);
-
-        return array_values(array_map(fn (array $fact): array => ['what' => 'yes_waits', ...$this->fact($fact)], $waits));
-    }
-
-    /** @return list<array<string, mixed>> the newest word on a topic, when it is an offer nobody answered */
-    private function offers(): array
-    {
-        $newest = [];
-        foreach ($this->known->facts as $fact) {
-            if ($fact['topic_id'] !== null && ($fact['value'] ?? []) !== []) {
-                $newest[$fact['topic_id']] ??= $fact;
-            }
+        if (! isset($point['said'])) {
+            return ['what' => $point['what'], ...array_filter(['yes_by' => $point['yes_by'] ?? null]), ...$this->fact($point['fact'])];
         }
+        $promise = $this->known->promise(['due' => $point['due'] ?? null, 'said' => $point['said']]);
 
-        $offers = array_filter($newest, static fn (array $fact): bool => $fact['status'] === 'offered');
-
-        return array_values(array_map(fn (array $fact): array => ['what' => 'offer', ...$this->fact($fact)], $offers));
+        return array_filter([
+            'what' => 'promise', 'id' => $promise['id'], 'topic' => self::topic($promise['topic']), 'by' => $promise['by'], 'due' => $promise['due'],
+            'late' => $point['late'] ?? false, 'times' => $promise['times'], 'proof' => $promise['proof'],
+        ], static fn (mixed $part): bool => $part !== null);
     }
 
     /**
