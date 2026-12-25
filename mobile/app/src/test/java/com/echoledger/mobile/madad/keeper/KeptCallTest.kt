@@ -312,6 +312,30 @@ class KeptCallTest {
     }
 
     @Test
+    fun `the end comes in time while words keep coming`() {
+        lateinit var call: KeptCall
+        var n = 0
+        // Each answer brings the next words before the queue is empty.
+        val rules = Rules()
+        val busy = object : CallRecord by rules {
+            override fun app(at: CallTime, input: String): KeeperAnswer {
+                if (n in 1..2_000_000) call.heard(1, words(n++))
+                return rules.app(at, input)
+            }
+        }
+        call = start(busy)
+        val screen = Screen()
+        call.follow(screen)
+        call.ended(5_000)
+        until("the recording's end") { screen.last("state") == "after" }
+        n = 1
+        call.heard(1, words(0))
+        until("words that keep coming") { n > 20 }
+        clock.addAndGet(KeptCall.LAST_RESULTS_MS)
+        until("the end") { screen.last("state") == "ended" }
+    }
+
+    @Test
     fun `without a relay the end comes after two seconds`() {
         val rules = Rules()
         val call = start(rules)

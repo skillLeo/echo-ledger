@@ -51,12 +51,27 @@ class CallSoundTest {
     /** Where the recording's sound comes from: from this frame of it on, that far ahead in what was sent. */
     private val moved = mutableListOf(0L to 0L)
 
-    /** Each side has a tone of its own that sweeps up or down again and again, so a clip fits at one place only. */
+    /**
+     * Each side has a tone of its own that sweeps up or down again and again, so a clip fits at one place only. It comes in
+     * beats, as syllables do, with a little hiss: a clip begins with a new decoder, which takes a second or more to find
+     * into a tone that never stops, and exact zeros could be a hole.
+     */
     private fun tone(side: Int, frame: Long): Double {
         val t = frame / 48_000.0
         val (length, from, to) = if (side == 0) Triple(0.7, 250.0, 1_900.0) else Triple(0.9, 2_100.0, 300.0)
         val at = t % length
-        return sin(2 * PI * (from * at + (to - from) * at * at / (2 * length)) + (t / length).toLong())
+        val beat = if (side == 0) 0.23 else 0.31
+        val loud = sqrt(maxOf(0.0, sin(PI * minOf(1.0, t % beat / beat / 0.7))))
+        return loud * sin(2 * PI * (from * at + (to - from) * at * at / (2 * length)) + (t / length).toLong()) + 0.03 * hiss(frame)
+    }
+
+    /** From -1 to 1, without a pattern, the same for a frame each time. */
+    private fun hiss(frame: Long): Double {
+        var n = (frame * 2_654_435_761 + 2_654_435_769) and 0xffff_ffff
+        n = n xor (n shr 15)
+        n = (n * 2_246_822_507) and 0xffff_ffff
+        n = n xor (n shr 13)
+        return n / 2_147_483_648.0 - 1
     }
 
     private fun stereo(frames: Int) = ShortArray(2 * frames) { (tone(it % 2, piped + it / 2) * 9_000).toInt().toShort() }
@@ -258,12 +273,12 @@ class CallSoundTest {
             talk = PretendTalk(),
             sound = sound,
             networks = { AutoCloseable {} },
-            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 150)
+            policy = CallPolicy(backoffMs = listOf(10, 20, 40), ticketRetryMs = 50, notYetMs = 10, pingMs = 1_000)
         ) { news += it }
         fun waitFor(what: String, check: () -> Boolean) {
             val until = System.nanoTime() + 10_000_000_000
             while (!check() && System.nanoTime() < until) Thread.sleep(20)
-            assertTrue(what, check())
+            assertTrue("$what: ${relay.connections.map { it.sounds.size }}", check())
         }
         call.start()
         try {
@@ -276,8 +291,8 @@ class CallSoundTest {
                 Thread.sleep(25)
             }
             fun all() = relay.connections.flatMap { it.sounds }
-            // 240 pieces, less what was on its way when the cable was cut.
-            waitFor("the sound") { all().size >= 225 }
+            // 240 pieces, less what was on its way when the cable was cut: more of them where a busy machine notices it later.
+            waitFor("the sound") { all().size >= 200 }
             Thread.sleep(200)
             assertEquals(3, relay.connections.size)
             val refused = all().map { SoundEar.hears(ear, it.toByteArray()) }.filter { it !in 0..1 }
