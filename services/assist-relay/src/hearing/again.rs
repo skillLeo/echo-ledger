@@ -309,6 +309,7 @@ impl Open {
         Some(Answer {
             of: "fact",
             data: serde_json::to_value(news).ok()?,
+            wrote: None,
         })
     }
 }
