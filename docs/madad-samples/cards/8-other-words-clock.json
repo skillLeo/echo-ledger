@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 366300,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 8,
+      "level": "teal",
+      "title_key": "check.other_words",
+      "vars": {
+        "said": "بعد المغرب",
+        "clock": {
+          "me": {"city": "Riyadh", "date": "2026-12-25", "time": "17:20"},
+          "them": {"city": "London", "time": "14:20"}
+        }
+      },
+      "why": {"line_id": "me-102", "fact_id": "me-102/f3"},
+      "since_ms": 366300
+    }
+  }
+}

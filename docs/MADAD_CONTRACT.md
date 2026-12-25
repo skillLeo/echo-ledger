@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.1.0
+# Madad contract · one line, one record · version 1.2.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.2.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.3.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -191,7 +191,7 @@ The same line while the person still speaks:
 | `sound` | `[start_ms, end_ms]` of the fact, for "Hear it again" |
 | `state` | section 5 |
 | `ears` | how many **different** engines heard this value. One engine twice is one |
-| `readings` | every value that was heard, in the order it came: `{"value", "unit?", "text", "ears"}`. Two readings are the same when the shared comparison (`compare` in the tables) says so: 9,000, 9,000 riyals and SAR 9,000 are one reading, 9,000 riyals and 9,000 dollars are two. `text` is what a question or button shows. `value: null` means "this ear did not hear it". A reading without `value` means "heard, but it cannot be read as a number": a fact that has only that is never `clear` |
+| `readings` | every value that was heard, in the order it came: `{"value", "unit?", "kind?", "text", "ears"}`. `kind` only when this reading is of another kind than the fact ("5 am" against "5 riyals"); missing means the kind of the fact. Two readings are the same when the shared comparison (`compare` in the tables) says so: 9,000, 9,000 riyals and SAR 9,000 are one reading, 9,000 riyals and 9,000 dollars are two. `text` is what a question or button shows. `value: null` means "this ear did not hear it". A reading without `value` means "heard, but it cannot be read as a number": a fact that has only that is never `clear` |
 | `tries` | listen-again tries so far, 0 to 3 |
 | `question?` | only in `ask`: `{"lang", "text", "meaning?": {"lang", "text"}}`, the short question our user can ask |
 
@@ -513,5 +513,6 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.2.0 | 2026-12-25 | A reading may say its own `kind`: two engines can hear a time and a price for the same words, and a tap must find the right one |
 | 1.1.0 | 2026-12-25 | Before any reader existed: every message carries the whole line; one part gives the numbers; `line.settled`, `line.gone`, `say.gone`, `not_checked`; kinds of the shared tables; a lost "not"; a wrong translation; values only as they were said; deal and offer apart; private cards; proof that opens; commands; snapshots in parts |
 | 1.0.0 | 2026-12-25 | First version |
