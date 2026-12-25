@@ -94,7 +94,7 @@ struct Heard {
     at_ms: u64,
     /// The app has settled it, and no yes, no or "not" of it is open: an answer may name it.
     is_ground: bool,
-    _held: Hold,
+    held: Hold,
 }
 
 /// An answer that was given: when what it stands on goes, so does it.
@@ -568,7 +568,7 @@ impl CallAnswers {
             text: line.shown.text,
             lang,
             at_ms: self.ms,
-            _held: held,
+            held,
         };
         self.lines.insert(line.id, heard);
     }
@@ -585,6 +585,18 @@ impl CallAnswers {
         if self.lines.len() >= 3 * MOST_LINES {
             self.lines.clear();
         }
+    }
+
+    /// The relay is nearly full: the lines that no answer can stand on go now, and not first when there are many.
+    pub fn make_room(&mut self) {
+        self.forget_old_lines();
+    }
+
+    /// About the memory of the lines it keeps, and of what was said in them.
+    pub fn kept_bytes(&self) -> usize {
+        let lines = self.lines.values().map(|heard| heard.held.bytes());
+        let said = self.said_in.iter().map(|(_, held)| held.bytes());
+        lines.chain(said).sum()
     }
 
     /// Nothing of this line counts any more.
