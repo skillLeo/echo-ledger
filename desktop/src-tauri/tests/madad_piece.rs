@@ -612,6 +612,8 @@ fn a_relay_that_came_back_after_a_sleep_has_what_is_said_from_then_on() {
     clocks.sleep(60);
     stage.way.lost();
     stage.way.ready(&READY.replace(r#""resumed":true"#, r#""resumed":false"#));
+    // The record says first that the call is live: before that no job goes to a new relay.
+    stage.give(NOW, state("live", "on", "on"));
     stage.give(NOW + 5_000, line("them-1", NOW + 1_000, NOW + 2_000));
     stage.texts();
     stage.give(NOW + 5_000, again("them-1", 1, 1));
