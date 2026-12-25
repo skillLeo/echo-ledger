@@ -7,6 +7,7 @@ use App\Models\CaptureSession;
 use App\Models\SttGrant;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\AccountSessions;
 use App\Services\SettingsRepository;
 use App\Services\Usage\CaptionTime;
 use App\Services\Usage\SttGrants;
@@ -247,6 +248,35 @@ it('takes a late report back also when it names no recording, and when the recor
     ctReport($this, $session, 5, ['ended_at' => $ended]);
     expect(ctCounted($session))->toBeNull()->and(ctAll())->toEqual(60.0);
 });
+
+it('takes a late report back also when nothing is left of the grants it was streamed with', function (Closure $gone) {
+    $session = ctOpen($this);
+    ctCaptions($this, $session);
+    ctEnd($this, $session, 30);
+    ctLines($this, $session, [[0, 30]]);
+    $ended = now()->toIso8601String();
+    expect(ctAll())->toEqual(60.0);
+
+    $gone($this, $session);
+    expect(ctCounted($session))->toEqual(60.0);
+    ctReport($this, $session, 10, ['ended_at' => $ended]);
+    expect(ctCounted($session))->toEqual(40.0)->and(ctAll())->toEqual(60.0);
+    ctReport($this, $session, 20, ['ended_at' => $ended]);
+    expect(ctCounted($session))->toBeNull()->and(ctAll())->toEqual(60.0);
+})->with([
+    'they were deleted with age, and the lines come once more' => [function (object $test, string $session): void {
+        SttGrant::query()->delete();
+        ctLines($test, $session, [[0, 30]]);
+    }],
+    'the computer was taken off the list and signed in again' => [function (object $test): void {
+        expect(app(AccountSessions::class)->removeDevice($test->device->user, $test->device->id))->toBeTrue();
+        [$test->device, $test->token] = $test->enroll($test->device->user, platform: 'windows');
+        $test->asToken($test->token);
+        // Captions of another recording: only then does a report of this computer count at all.
+        ctCaptions($test, ctOpen($test));
+        $test->travel(1)->hours();
+    }],
+]);
 
 it('counts the lines once when they are sent twice', function () {
     $session = ctOpen($this);

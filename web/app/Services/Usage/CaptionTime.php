@@ -103,16 +103,14 @@ final class CaptionTime
                 }
                 $row = UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $userId)->where('report_id', UsageLedger::captionReportId($sessionId))->first();
                 $times = self::lineTimes($session->liveTranscript()->first()?->segments ?? []);
-                if ($times === []) {
-                    // The lines are gone (the recording was deleted): what was counted from them, less what came since.
+                $grants = $this->grantsOf($session);
+                if ($times === [] || $grants->isEmpty()) {
+                    // The lines are gone (the recording was deleted), or its grants are (the device was removed, or they were
+                    // deleted with age): what was counted from them, less what came since.
                     if ($row !== null && $arrived > 0) {
                         $this->ledger->recordCaptionTime($session, SttProviderKey::from($row->provider), max(0, $row->billed_ms - $arrived), $row->channels, $row->occurred_at, $row);
                     }
 
-                    return;
-                }
-                $grants = $this->grantsOf($session);
-                if ($grants->isEmpty()) {
                     return;
                 }
                 // Each side by itself: in a part of the call only one of the two streams may have been open.
