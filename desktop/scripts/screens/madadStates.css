@@ -1,0 +1,67 @@
+/* The states page's own frame (boards, cards, labels). The caption lines inside use the window's styles unchanged
+   (src/madad/captions.css); only board 1 sets the smaller size of design picture 04. */
+html, body { margin: 0; }
+.mdb {
+  --b-back: var(--el-role-bg-canvas);
+  --b-panel: var(--el-role-bg-panel);
+  --b-page: var(--el-role-bg-canvas);
+  --b-raised: var(--el-role-bg-subtle);
+  --b-line: var(--el-role-border-default);
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 36px 40px 32px;
+  background: var(--b-back);
+  color: var(--el-role-text-primary);
+  font-family: Inter, "IBM Plex Sans Arabic", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 21px;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="light"] .mdb { --b-back: var(--el-role-bg-subtle); --b-panel: var(--el-role-bg-surface); --b-page: var(--el-role-bg-canvas); --b-raised: var(--el-role-bg-subtle); }
+.mdb *, .mdb *::before, .mdb *::after { box-sizing: border-box; }
+.mdb-head h1 { margin: 0; font-size: 28px; line-height: 38px; font-weight: 600; letter-spacing: -0.01em; }
+.mdb-head p { margin: 2px 0 0; color: var(--el-role-text-secondary); font-size: 15px; line-height: 23px; }
+
+/* Board 1: the four moments of the red line, as design picture 04. */
+.mdb-moments { flex: 1; min-height: 0; display: flex; gap: 16px; }
+.mdb-moment { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 20px; background: var(--b-panel); border: 1px solid var(--b-line); }
+.mdb-moment--doubt { border-color: var(--el-role-call-line-doubt); }
+.mdb-moment--agreed { border-color: var(--el-role-call-line-agreed); }
+.mdb-moment-head { display: flex; align-items: center; gap: 10px; }
+.mdb-num { inline-size: 28px; block-size: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--b-raised); font-weight: 700; font-size: 14px; }
+.mdb-moment-head h2 { margin: 0; flex: 1; font-size: 18px; line-height: 26px; font-weight: 600; }
+.mdb-moment-head span:last-child { font-size: 13px; color: var(--el-role-text-secondary); }
+.mdb-moment > p { margin: 0; block-size: 44px; color: var(--el-role-text-secondary); line-height: 22px; }
+.mdb-box { flex: 1 1 0; min-height: 0; padding: 16px 18px; border-radius: 14px; background: var(--b-page); border: 1px solid var(--b-line); display: flex; flex-direction: column; justify-content: space-between; }
+.mdb-box[lang="ur"] { flex-grow: 1.12; }
+/* Picture 04 draws its lines smaller than the window: 21 px, and the wave 7 px under the words. */
+.mdb-box.mdw { --mdw-size: 21px; --el-call-mark-wave-offset: 7px; }
+/* The note sits at the foot of the box, as in the picture; in the window it has its place right under the line. */
+.mdb-box > .mdw-line { flex: 1; justify-content: space-between; }
+.mdb-box .mdw-note { position: static; }
+.mdb-box .mdw-big { line-height: 33px; text-wrap: balance; }
+.mdb-box .mdw-big[lang="ar"] { line-height: 37px; }
+.mdb-box .mdw-big[lang="ur"] { line-height: 50px; }
+
+.mdb-legend { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 14px 20px; border-radius: 16px; background: var(--b-panel); border: 1px solid var(--b-line); }
+.mdb-legend > span { display: flex; align-items: center; gap: 12px; }
+.mdb-legend .mdw { font-size: 17px; line-height: 30px; }
+.mdb-legend .mdw-w { font-weight: 600; }
+.mdb-legend .mdw-tick { inline-size: 16px; block-size: 16px; margin-inline-end: 5px; vertical-align: -2px; stroke-width: 1.75; }
+.mdb-legend > span > span:last-child { color: var(--el-role-text-secondary); }
+
+/* Board 2: every look at the window's own sizes, in one language. */
+.mdb-looks { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: start; }
+.mdb-look { display: grid; grid-template-columns: 150px 1fr; gap: 18px; padding: 18px 22px 18px 20px; border-radius: 16px; background: var(--b-panel); border: 1px solid var(--b-line); }
+.mdb-look h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.mdb-look code { display: inline-block; margin-block-start: 4px; padding: 0 6px; border-radius: 6px; background: var(--b-raised); color: var(--el-role-text-secondary); font: 12px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.mdb-look p.mdb-why { margin: 6px 0 0; color: var(--el-role-text-secondary); font-size: 13px; line-height: 18px; }
+.mdb-look .mdw { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-width: 0; padding-block-end: var(--el-call-caption-note-room); }
+.mdb-look--wide { grid-column: 1 / -1; }
+.mdb-look--wide .mdw { flex-direction: row; gap: 0; padding-block-end: 0; }
+.mdb-look--wide .mdw > section { flex: 1; min-width: 0; padding-inline: 4px 24px; }
+.mdb-look--wide .mdw > section + section { padding-inline: 24px 4px; border-inline-start: 1px solid var(--b-line); }
+.mdb-side { margin: 0 0 10px; font-size: 13px; line-height: 18px; color: var(--el-role-text-secondary); font-weight: 500; }
