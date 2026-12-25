@@ -12,7 +12,9 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Support\MailDates;
 use Filament\Facades\Filament;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -88,12 +90,27 @@ final class AccountDeletion
         return $deletesAt;
     }
 
+    /** Keeps the account, unless it is being erased at this moment (`403 deletion_scheduled`): never both. */
     public function cancel(User $user): void
     {
         if (! $user->isBeingDeleted()) {
             return;
         }
-        $user->forceFill(['deletion_requested_at' => null, 'deletes_at' => null])->save();
+        $erasing = self::erasing($user->id);
+        try {
+            if (! $erasing->get() || ! User::query()->whereKey($user->id)->lockForUpdate()->exists()) {
+                throw new ApiError(403, 'deletion_scheduled', 'Your account is being deleted', ['deletes_at' => $user->deletes_at?->toAtomString()]);
+            }
+            $user->forceFill(['deletion_requested_at' => null, 'deletes_at' => null])->save();
+        } finally {
+            $erasing->release();
+        }
         $this->audit->record('account_deletion_cancelled', $user->id, $user);
+    }
+
+    /** Held while the account is erased (EraseAccounts), so it cannot be kept halfway; an hour at most, should the run die. */
+    public static function erasing(int $userId): Lock
+    {
+        return Cache::lock('account-erase:'.$userId, 3600);
     }
 }

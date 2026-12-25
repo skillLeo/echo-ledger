@@ -192,6 +192,9 @@ The scheduler (`routes/console.php`) runs:
   (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`; nothing is sent while neither is set): at once when what fails
   changes, once a day while the same checks fail, and "passes again" once they all pass. The log gets the failing
   checks' names only.
+- since launch (2.3), `echoledger:send-deletions` every minute, only when something was deleted since the last run
+  (`withoutOverlapping(10)`): sends the list of deletions to the backup bucket ("The list of deletions" below). A run
+  that fails is tried again every minute, and goes to the error alerts from the tenth minute on.
 - `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
   audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
   off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the
@@ -206,6 +209,18 @@ The scheduler (`routes/console.php`) runs:
 Check what the daily clean-up would delete without deleting: `php artisan model:prune --pretend`. Deleted recordings can
 be restored from the console's Recently deleted page for 7 days (Trash's hours, Admin › Settings › Storage).
 `--timeout` is enforced only when `pcntl` exists; every provider HTTP call also has its own timeout.
+
+## The list of deletions (since launch, 2.3)
+What is deleted, ended or taken back is also written to a file a day in `storage/app/private/deletions/` (the kind, an
+internal number and a time, never a name) and sent to the backup bucket within a minute, so a restored backup can be
+brought up to date before it opens (docs/runbooks/BACKUP_RESTORE.md, "After a restore"). No migration and no new setting;
+`ECHOLEDGER_DELETIONS_DAYS` (60) and `ECHOLEDGER_DELETIONS_PATH` are there if you need them. `storage/` is never part of
+a release, so a deploy leaves the list alone.
+- **Right after the deploy that brings it:** `php artisan echoledger:backup`. A site restored from a backup made before
+  that one does not close by itself ("A copy without a mark" in the runbook).
+- **Check after:** the folder has a file named by today's date (UTC), and `php artisan echoledger:send-deletions` says
+  "Nothing new to send".
+- **Rollback:** nothing to undo. An older release adds nothing to the list while it runs.
 
 ## Invitation addresses in the logs (since v1.8 P6.3)
 An invite link (`/join/<token>`), an email invitation (`/invitations/<token>?…`) and the sign-up page opened with one

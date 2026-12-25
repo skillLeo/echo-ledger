@@ -27,7 +27,7 @@ Why move:
 |---|---|---|
 | PHP-FPM | 8.4 | Extensions: `sodium`, `pdo_mysql`, `mbstring`, `intl`, `fileinfo`, `zip`, `curl`, `openssl`, `gd` (with WebP), `redis`, `pcntl` |
 | Nginx | current | HTTPS with Let's Encrypt (`--reuse-key`, see the pins below) |
-| MariaDB | 10.11 or 11.x | `max_allowed_packet=64M` |
+| MariaDB | 10.11 or newer | `max_allowed_packet=64M`. From 11.6 on, with REPEATABLE READ (the default), a save can be refused with error 1020 when another one came in between; the usual test runs cannot show that, only tests with two connections do (`web/tests/Feature/Database`) |
 | Redis | 7 | Bound to localhost, with a password |
 | Supervisor | current | Keeps the queue workers running |
 | ffmpeg | current | Audio preparation for the speech engines |
@@ -329,7 +329,11 @@ server {
   after 30 days ("Add two rules at the provider" above).
 - **Keys:** keep `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` offline in a password manager. A backup without the
   recordings key cannot be played. Losing `storage/oauth-*.key` only means making new ones: connected apps sign in again.
-- Restore one backup to a scratch database once a month, to know the backups work.
+- **The list of deletions** (`storage/app/private/deletions/`, a small file a day): with the `BACKUP_…` settings the app
+  sends it to its bucket within a minute, encrypted. A database restored from a dump made as above does not close the site
+  by itself: `php artisan down` first, then docs/runbooks/BACKUP_RESTORE.md, "A copy without a mark".
+- Restore one backup to a scratch database once a month, to know the backups work. A test server never gets the live
+  server's `BACKUP_S3_…` settings: it would write to the live bucket.
 
 ## Monitoring
 
