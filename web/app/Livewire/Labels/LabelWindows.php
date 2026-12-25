@@ -236,7 +236,11 @@ class LabelWindows extends Component
         try {
             $back = $this->labels()->restore($key);
         } catch (ApiError $e) {
-            Notice::make()->title($e->getMessage())->warning()->send();
+            Notice::make()->title(match ($e->apiCode()) {
+                'list_exists' => __('You already have a label called :name.', ['name' => (string) ($e->extra()['name'] ?? $key)]),
+                'label_limit_reached' => __('You can have at most 100 labels.'),
+                default => __('It can no longer be brought back.'),
+            })->warning()->send();
 
             return;
         }

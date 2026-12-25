@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support\Labels;
 
+use App\Support\IconsAndColours;
+
 /**
  * Colours people choose for their own data: a label's colour and a project's colour token (contract 2.0.0-ce "Icons and
  * colours"), the same list as the desktop's lib/dataColours. The only place purple and indigo are allowed: as data
@@ -12,12 +14,8 @@ namespace App\Support\Labels;
  */
 final class DataColours
 {
-    /** The 12 presets and grey, each as the #rrggbb the server stores (tokens/global/color.json's label ramps, 500). */
-    public const PRESETS = [
-        'red' => '#e15f56', 'orange' => '#dc6718', 'amber' => '#b3820f', 'yellow' => '#c9a00c', 'lime' => '#6d9b1e', 'green' => '#2d9a63',
-        'teal' => '#26978f', 'cyan' => '#1d93b8', 'blue' => '#458cde', 'indigo' => '#5f6bd9', 'purple' => '#9159d6', 'pink' => '#d7609c',
-        'grey' => '#8e8a80',
-    ];
+    /** The 12 presets and grey, each as the #rrggbb the server stores: the server's own list (IconsAndColours). */
+    public const PRESETS = IconsAndColours::COLOURS;
 
     /** The picker's order: the 12 presets, then grey. */
     public const ORDER = ['red', 'orange', 'amber', 'yellow', 'lime', 'green', 'teal', 'cyan', 'blue', 'indigo', 'purple', 'pink', 'grey'];

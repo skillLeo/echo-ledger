@@ -7,6 +7,7 @@ namespace App\Support\Labels;
 use App\Filament\Support\ConsoleV2;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Services\Lists\LabelLists;
 use App\Services\Workspaces\CurrentWorkspace;
 
 /**
@@ -18,10 +19,10 @@ use App\Services\Workspaces\CurrentWorkspace;
 final class LabelsV2
 {
     /** The flag's name, as `ui_flags` gives it. */
-    public const FLAG = 'labels_v2';
+    public const FLAG = InterfaceFlags::LABELS_V2;
 
-    /** The longest new name while the flag is on (names made before keep their length). */
-    public const MAX_NAME = 30;
+    /** The longest new name while the flag is on (names made before keep their length), as the server holds it. */
+    public const MAX_NAME = LabelLists::MAX_NAME_V2;
 
     /** How long Undo is offered after a delete, in seconds (LABELS.md LB4; the server keeps it for a minute). */
     public const UNDO_SECONDS = 6;

@@ -15,9 +15,13 @@ use App\Models\Workspace;
 use App\Services\InterfaceFlags;
 use App\Services\Lists\LabelLists;
 use App\Services\Workspaces\Workspaces;
+use App\Support\IconsAndColours;
 use App\Support\Labels\DataColours;
 use App\Support\Labels\LabelsV2;
 use Filament\Facades\Filament;
+use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\Notification;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -47,6 +51,19 @@ beforeEach(function () {
 function labelsOn(): void
 {
     app(InterfaceFlags::class)->set(LabelsV2::FLAG, true, 0, [], [], 'everyone');
+}
+
+/** The notice sent with this title, as its array (its actions and duration), or a failure when none was. */
+function sentNotice(string $title): array
+{
+    app(NotificationMailbox::class)->flush();
+    $box = new Notifications;
+    $box->mount();
+    $box->pullNotifications();
+    $notice = $box->notifications->first(fn (Notification $n): bool => $n->getTitle() === $title);
+    expect($notice)->not->toBeNull('no notice "'.$title.'"');
+
+    return $notice->toArray();
 }
 
 /** The person's labels as the server keeps them: key => colour. */
@@ -145,7 +162,7 @@ describe('the label editor', function () {
 
         $editor->set('name', '   ')->call('save')->assertHasErrors(['name'])->assertSee('Give the label a name.');
         $editor->set('name', str_repeat('a', 31))->call('save')->assertSee('Use at most 30 characters.');
-        $editor->set('name', 'important')->call('save')->assertSee("important is one of the Library&#039;s views. Choose another name.", false);
+        $editor->set('name', 'important')->call('save')->assertSee('important is one of the Library&#039;s views. Choose another name.', false);
         $editor->set('name', 'CLIENTS')->call('save')->assertSee('You already have a label called Clients.');
         expect(labelRow($this))->toBe(['clients' => '#e15f56']);
     });
@@ -173,6 +190,39 @@ describe('the label editor', function () {
         $editor->set('code', '1A2b3C');
         expect($editor->instance()->colour())->toBe('#1a2b3c');
         $editor->assertSeeHtml('v2-lbl v2-lbl-chip v2-lbl--own')->assertSeeHtml('--lbl-dot-l: #1a2b3c;');
+
+        $editor->call('save')->assertHasNoErrors();
+        expect(labelRow($this))->toBe(['clients' => '#e15f56', 'family' => '#1a2b3c']);
+    });
+
+    it('keeps a suggested label\'s icon when its name or colour changes', function () {
+        app(LabelLists::class)->addDefaults($this->ws, $this->owner->id, 'en');
+
+        Livewire::test(LabelWindows::class)->call('openEdit', 'urgent')->set('name', 'Very urgent')->set('preset', 'blue')->call('save')->assertHasNoErrors();
+        expect(LabelList::query()->where('user_id', $this->owner->id)->where('label_key', 'very urgent')->sole())
+            ->color->toBe('#458cde')->icon->toBe('flame');
+    });
+
+    it('refuses a 101st label in plain words, making nothing', function () {
+        $rows = [];
+        foreach (range(1, LabelLists::MAX_LISTS - 1) as $n) {
+            $rows[] = ['workspace_id' => $this->ws, 'user_id' => $this->owner->id, 'label_key' => 'label '.$n, 'name' => 'Label '.$n, 'color' => '#2d9a63',
+                'position' => $n, 'created_at' => now(), 'updated_at' => now()];
+        }
+        LabelList::query()->insert($rows);
+
+        Livewire::test(LabelWindows::class)->call('openNew')->set('name', 'One more')->call('save')
+            ->assertSee('You can have at most 100 labels.')->assertNotDispatched(LabelWindows::CHANGED);
+        expect(LabelList::query()->where('user_id', $this->owner->id)->count())->toBe(LabelLists::MAX_LISTS);
+    });
+
+    it('offers the server\'s presets in its order, yellow and lime with shades of their own', function () {
+        expect(DataColours::PRESETS)->toBe(IconsAndColours::COLOURS)->and(DataColours::ORDER)->toBe(array_keys(IconsAndColours::COLOURS));
+        $tokens = (string) file_get_contents(resource_path('css/tokens.css'));
+        foreach (['yellow', 'lime', 'cyan', 'indigo', 'purple'] as $name) {
+            expect($tokens)->toContain("--el-role-label-{$name}-fill")->toContain("--el-role-label-{$name}-text")->toContain("--el-role-label-{$name}-dot");
+        }
+        Livewire::test(LabelWindows::class)->call('openNew')->assertSeeHtml('v2-lbl v2-lbl-dot v2-lbl--yellow')->assertSeeHtml('v2-lbl v2-lbl-dot v2-lbl--lime');
     });
 
     it('opens nothing for a label that is not the person\'s', function () {
@@ -214,6 +264,27 @@ describe('Delete', function () {
             ->and(CaptureSession::query()->whereKey($this->call->id)->exists())->toBeTrue();
     });
 
+    it('offers Undo, which brings the label back with its colour, place and recordings', function () {
+        LabelList::query()->create(['workspace_id' => $this->ws, 'user_id' => $this->owner->id, 'label_key' => 'family', 'name' => 'Family', 'color' => '#2d9a63', 'position' => 1]);
+        Livewire::test(LabelWindows::class)->call('askDelete', 'clients')->call('delete');
+        $sent = sentNotice('Clients deleted · its recordings are still in your Library');
+        expect($sent['duration'])->toBe(LabelsV2::UNDO_SECONDS * 1000)
+            ->and(json_encode($sent['actions']))->toContain('"name":"undo"')->toContain('el-label-restore')->toContain('clients');
+        expect(labelRow($this))->toBe(['family' => '#2d9a63']);
+
+        Livewire::test(LabelWindows::class)->call('restore', 'clients')->assertNotified('Clients is back')->assertDispatched(LabelWindows::CHANGED);
+        expect(labelRow($this))->toBe(['clients' => '#e15f56', 'family' => '#2d9a63'])
+            ->and($this->call->labels()->pluck('label')->all())->toBe(['Clients']);
+    });
+
+    it('says a label can no longer be brought back once the server\'s minute is over', function () {
+        Livewire::test(LabelWindows::class)->call('askDelete', 'clients')->call('delete');
+        Carbon::setTestNow(now()->addSeconds(LabelLists::UNDO_SECONDS + 1));
+
+        Livewire::test(LabelWindows::class)->call('restore', 'clients')->assertNotified('It can no longer be brought back.')->assertNotDispatched(LabelWindows::CHANGED);
+        expect(labelRow($this))->toBe([]);
+    });
+
     it('says a label on no recording is on none', function () {
         LabelList::query()->create(['workspace_id' => $this->ws, 'user_id' => $this->owner->id, 'label_key' => 'empty', 'name' => 'Empty', 'color' => '#2d9a63', 'position' => 1]);
 
@@ -239,6 +310,32 @@ describe('Settings › Labels', function () {
         $this->call->labels()->delete();
 
         Livewire::test(LabelSettings::class)->assertSee('Labels help you sort recordings.')->assertSeeHtml('data-labels-suggest')->assertSeeHtml('data-labels-new');
+    });
+
+    it('adds the five suggested labels once, and Restore default labels adds back only those missing', function () {
+        Livewire::test(LabelSettings::class)->call('addSuggested')->assertNotified('5 suggested labels added');
+        expect(LabelList::query()->where('user_id', $this->owner->id)->orderBy('position')->get(['label_key', 'color', 'icon'])->toArray())->toBe([
+            ['label_key' => 'clients', 'color' => '#e15f56', 'icon' => null],
+            ['label_key' => 'urgent', 'color' => '#e15f56', 'icon' => 'flame'],
+            ['label_key' => 'pending', 'color' => '#b3820f', 'icon' => 'clock-hour-4'],
+            ['label_key' => 'in progress', 'color' => '#458cde', 'icon' => 'progress'],
+            ['label_key' => 'follow up', 'color' => '#9159d6', 'icon' => 'arrow-back-up'],
+            ['label_key' => 'done', 'color' => '#2d9a63', 'icon' => 'circle-check'],
+        ]);
+
+        Livewire::test(LabelSettings::class)->call('addSuggested')->assertNotified('You already have every suggested label.');
+        LabelList::query()->where('label_key', 'pending')->delete();
+        Livewire::test(LabelSettings::class)->call('addSuggested')->assertNotified('1 suggested label added');
+        expect(array_keys(labelRow($this)))->toBe(['clients', 'urgent', 'in progress', 'follow up', 'done', 'pending']);
+    });
+
+    it('names the suggested labels in Urdu for an Urdu console', function () {
+        LabelList::query()->delete();
+        $this->call->labels()->delete();
+        app()->setLocale('ur');
+
+        Livewire::test(LabelSettings::class)->call('addSuggested');
+        expect(LabelList::query()->where('user_id', $this->owner->id)->orderBy('position')->pluck('name')->all())->toBe(['فوری', 'زیر التوا', 'جاری', 'فالو اپ', 'مکمل']);
     });
 });
 

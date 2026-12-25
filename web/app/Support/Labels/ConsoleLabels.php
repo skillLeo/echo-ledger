@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Support\Labels;
 
-use App\Exceptions\ApiError;
 use App\Models\User;
 use App\Services\Lists\LabelLists;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -27,7 +26,7 @@ final class ConsoleLabels
     {
         [$ws, $user] = self::owner();
 
-        return array_map(fn (array $list): array => ['icon' => null, ...$list], $this->lists->index($ws, $user));
+        return $this->lists->index($ws, $user);
     }
 
     /** @return array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}|null */
@@ -42,24 +41,25 @@ final class ConsoleLabels
         return null;
     }
 
-    /** @return array{key: string, name: string, color: string|null, position: int, count: int} */
+    /** @return array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int} */
     public function create(string $name, string $color, ?string $icon): array
     {
         [$ws, $user] = self::owner();
 
-        return $this->lists->create($ws, $user, $name, $color);
+        return $this->lists->create($ws, $user, $name, $color, $icon);
     }
 
     /**
-     * A new name (null keeps the one it has: an older name longer than 30 stays as it is), colour and icon.
+     * A new name (null keeps the one it has: an older name longer than 30 stays as it is), colour and icon (one the
+     * label has is kept while the editor offers none to choose).
      *
-     * @return array{key: string, name: string, color: string|null, position: int, count: int}
+     * @return array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}
      */
     public function update(string $key, ?string $name, string $color, ?string $icon): array
     {
         [$ws, $user] = self::owner();
 
-        return $this->lists->update($ws, $user, $key, $name !== null, $name, true, $color);
+        return $this->lists->update($ws, $user, $key, $name !== null, $name, true, $color, $icon !== null, $icon);
     }
 
     /** Deletes the label (its recordings stay); until when Undo can bring it back, or null when it cannot. */
@@ -72,23 +72,29 @@ final class ConsoleLabels
     }
 
     /**
-     * Undo: the label back with its name, colour, icon and place, and on the recordings that lost it.
+     * Undo: the label back with its name, colour, icon and place, and on the recordings that lost it (within the
+     * server's minute; after it `410 restore_expired`).
      *
-     * @return array{key: string, name: string}
+     * @return array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}
      */
     public function restore(string $key): array
     {
-        throw new ApiError(410, 'restore_expired', __('It can no longer be brought back.'));
+        [$ws, $user] = self::owner();
+
+        return $this->lists->restore($ws, $user, $key)['data'];
     }
 
     /**
-     * Add suggested labels and Restore default labels: the five defaults the person lacks, in their language.
+     * Add suggested labels and Restore default labels: the five defaults the person lacks, named in the console's
+     * language (Urdu or English).
      *
      * @return list<string> the keys of those added
      */
     public function defaults(): array
     {
-        return [];
+        [$ws, $user] = self::owner();
+
+        return $this->lists->addDefaults($ws, $user, app()->getLocale() === 'ur' ? 'ur' : 'en');
     }
 
     /**
