@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref, type RefObject } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
-import { t } from "../../i18n";
+import { fieldDir, t } from "../../i18n";
+import { placeRowMenu, placeSubMenu, type RowMenuFrom } from "./rowMenuPlace";
 
 /**
  * One action in a menu. `group` puts a small header above the first item of each group (Organise, Export, Danger);
@@ -36,7 +37,32 @@ export type MenuItem = {
    * them. The menu stays open. From the keyboard, on the row: − and + (or ← and →, mirrored right to left) step it.
    */
   stepper?: { value: string; down: { label: string; onPick: () => void; disabled?: boolean }; up: { label: string; onPick: () => void; disabled?: boolean } };
+  /** Drawn where its icon goes, in place of one: a label's icon or dot in its colour (labels_v2). */
+  mark?: ReactNode;
+  /** A sub-menu's search field on top (labels_v2's Labels ▸): see MenuSearch. */
+  search?: MenuSearch;
 };
+
+/**
+ * A search field on top of a list (labels_v2: the Labels list, LABELS.md 5). Typing keeps the choices whose words hold
+ * what was typed (capitals and accents ignored) and hides the rest (New label… too); when none is left, `create` makes
+ * the one item shown ("Create label “xyz”"). ↓ goes from the field to the first item, ↑ on the first item back to the
+ * field; Enter picks the first one left; Esc empties the field, then closes the list.
+ */
+export type MenuSearch = { label: string; create?: (query: string) => MenuItem | null };
+
+/** Words compared as a search compares them: capitals and accents (and Urdu's marks) ignored. */
+const fold = (words: string) => words.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+
+/** The items a search shows: the choices that match, or the one `create` makes when none does. */
+export function searched(items: readonly MenuItem[], search: MenuSearch | undefined, query: string): readonly MenuItem[] {
+  const q = fold(query.trim());
+  if (!search || !q) return items;
+  const found = items.filter((item) => item.choice !== undefined && fold(item.label).includes(q)).map((item) => (item.separator ? { ...item, separator: false } : item));
+  if (found.length) return found;
+  const made = search.create?.(query.trim());
+  return made ? [made] : [];
+}
 
 const ITEM_ROLES = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 
@@ -76,6 +102,13 @@ type ListProps = {
   up?: boolean;
   /** A rail's menu: beside its button when it fits whole neither under nor over it (placeMenu's `beside`). */
   beside?: boolean;
+  /**
+   * In a row's menu (ROW_MENU.md, RowMenu): whether the menu around it opened towards the start. Its sub-menus are then
+   * placed by placeSubMenu (8 px from every edge, the same way as their menu).
+   */
+  rowFlip?: boolean;
+  /** A search field on top (MenuSearch). */
+  search?: MenuSearch;
 };
 
 /** The gap a menu keeps from the window's edges. */
@@ -173,8 +206,12 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside }: ListProps) {
-  const [active, setActive] = useState(initial);
+export function MenuList({ label, items: given, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside, rowFlip, search }: ListProps) {
+  // With a search field, the list starts on the field (-1) and shows what the search keeps.
+  const [query, setQuery] = useState("");
+  const items = useMemo(() => searched(given, search, query), [given, search, query]);
+  const field = useRef<HTMLInputElement | null>(null);
+  const [active, setActive] = useState(search ? -1 : initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
   const titleId = useId();
@@ -219,6 +256,13 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     const box = el.getBoundingClientRect();
     if (!box.height) return;
     const bottom = window.innerHeight - EDGE;
+    if (className.includes("el-menu--sub") && rowFlip !== undefined) {
+      // A row menu's sub-menu: beside its item, the way its menu opened, 8 px inside the window (ROW_MENU.md 4).
+      const item = el.parentElement?.getBoundingClientRect();
+      const placed = placeSubMenu({ item: item && item.height ? item : box, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el), flipped: rowFlip });
+      setFit({ flip: placed.side === "start", shift: placed.shift || undefined, room: placed.room });
+      return;
+    }
     if (className.includes("el-menu--sub")) {
       // Moved up as far as the top edge allows; still taller than the window, it scrolls.
       const room = window.innerHeight - 2 * EDGE;
@@ -253,6 +297,10 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   };
   useEffect(() => {
     if (sub !== null) return;
+    if (active < 0) {
+      field.current?.focus();
+      return;
+    }
     own.current?.querySelectorAll<HTMLElement>(`:scope > li > :is(${ITEM_ROLES}), :scope > li > [role="group"] > li > :is(${ITEM_ROLES})`)[active]?.focus();
   }, [active, sub]);
   // The page under an open menu holds still, as under the system's own menus: the wheel scrolls only the menu (a list
@@ -295,6 +343,24 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const keyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     // The nearest list handles a key; a sub-menu's keys never reach the menu around it.
     e.stopPropagation();
+    // In the search field the keys type, ← and → move in the words; only these leave it or act (MenuSearch).
+    if (e.target === field.current) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (items.length) setActive(e.key === "ArrowDown" ? 0 : items.length - 1);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (query.trim() && items.length && !e.repeat) choose(0);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (query) setQuery("");
+        else onBack();
+      } else if (e.key === "Tab") {
+        if (e.shiftKey) e.preventDefault();
+        onLeave();
+      }
+      return;
+    }
     // A held Enter or Space that opened the menu repeats into it: only a fresh press picks.
     if (e.repeat && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
@@ -313,8 +379,8 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
         return;
       }
     }
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a >= last ? 0 : a + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a <= 0 ? last : a - 1)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a >= last ? (search ? -1 : 0) : a + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a <= 0 ? (search ? -1 : last) : a - 1)); }
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(last); }
     else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(active); }
@@ -345,10 +411,13 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
           data-action={item.action}
           data-active={i === active || undefined}
           onMouseEnter={() => { setActive(i); if (!room) setSub(item.items ? i : null); }}
-          onClick={() => (item.items ? setSub(subOpen ? null : i) : choose(i))}>
+          // A click on an item with a sub-menu opens it and keeps it open, as the systems' menus do (the pointer's
+          // arrival opened it a moment before); only one shown in place, under its item, closes again on a click.
+          onClick={() => (item.items ? setSub(room && subOpen ? null : i) : choose(i))}>
           {item.checked !== undefined ? <span className="el-menu__check" aria-hidden="true">{item.checked && <Icon icon={CheckIcon} />}</span>
             : ticks && <span className="el-menu__check" aria-hidden="true" />}
-          {item.icon ? <Icon icon={item.icon} /> : item.checked === undefined && <span className="el-menu__icon-space" aria-hidden="true" />}
+          {item.mark ? <span className="el-menu__mark" aria-hidden="true">{item.mark}</span>
+            : item.icon ? <Icon icon={item.icon} /> : item.checked === undefined && <span className="el-menu__icon-space" aria-hidden="true" />}
           {/* An item's words keep their own order in a right-to-left window ("3 recordings…", not "…recordings 3"), set
               apart in a <bdi>; the label itself follows the menu's side, so they sit by their icon. */}
           <span className="el-menu__label"><bdi>{item.label}</bdi></span>
@@ -373,7 +442,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
         </div>
         {subOpen && item.items && (
           <MenuList label={item.label} items={item.items} className={`el-menu el-menu--sub${room ? " el-menu--inline" : ""}`} initial={0}
-            inline={!!room} onBack={() => { setSub(null); }} onLeave={onLeave} onPick={onPick} />
+            inline={!!room} onBack={() => { setSub(null); }} onLeave={onLeave} onPick={onPick} rowFlip={rowFlip === undefined ? undefined : fit.flip ?? rowFlip} search={item.search} />
         )}
       </li>
       </Fragment>
@@ -387,6 +456,14 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
       {/* The title is no item: the menu is described by it, so a screen reader hears it on opening. */}
       {title && <li role="presentation" id={titleId} className="el-menu__title el-caption el-body-strong">{title}</li>}
       {header && <li role="none" id={headerId} className="el-menu__header">{header}</li>}
+      {search && (
+        <li role="none" className="el-menu__search">
+          <input ref={field} type="text" className="el-menu__search-field" aria-label={search.label} placeholder={search.label} value={query} dir={fieldDir(query, search.label)}
+            autoComplete="off" spellCheck={false} tabIndex={active < 0 && sub === null ? 0 : -1}
+            onChange={(e) => { setQuery(e.target.value); setSub(null); }} onFocus={() => { setActive(-1); setSub(null); }} />
+        </li>
+      )}
+      {search && !items.length && <li role="presentation" className="el-menu__empty el-caption">{t("No matches")}</li>}
       {runs(items).map(({ group, from, to }) => {
         const rows = items.slice(from, to).map((item, k) => row(item, from + k));
         if (!group) return rows;
@@ -573,6 +650,74 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
         style={{ left: place.x, top: place.y }}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
         onAway={(to) => { if (!closed.current && !opener?.current?.contains(to)) onClose(); }} />
+    </Layer>
+  );
+}
+
+/**
+ * A row's menu (ROW_MENU.md, flag row_menu_v2): one menu for the row's chevron, a right-click on the row, and Shift+F10
+ * or the Menu key on it. Ours on every system (decision RM1), so it is drawn with the app's look, in right to left too,
+ * and kept inside the window (placeRowMenu: under the chevron with their end edges lined up, or at the pointer; 8 px
+ * from every edge; upwards and towards the start when there is no room; sub-menus the same way). Closes on Esc, a press
+ * outside, a scroll of the page, the window losing focus, or a pick; arrow keys move and Enter picks; focus goes back to
+ * the row (what had it when the menu opened).
+ */
+export function RowMenu({ label, items, from, onClose, title, search }: {
+  label: string; items: readonly MenuItem[]; from: RowMenuFrom; onClose: () => void;
+  /** A title line on top, when several rows are chosen ("3 recordings"). */
+  title?: string;
+  /** A search field on top of the list itself (L's Labels list, labels_v2). */
+  search?: MenuSearch;
+}) {
+  const list = useRef<HTMLUListElement | null>(null);
+  const back = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
+  const [place, setPlace] = useState<{ left: number; top: number; up: boolean; flipped: boolean; room?: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const size = { width: box.width, height: Math.max(box.height, el.scrollHeight) };
+    setPlace(placeRowMenu({ from, size, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(back.current ?? el) }));
+    // Placed once, where it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const done = useRef(false);
+  const shut = useRef(onClose);
+  shut.current = onClose;
+  useEffect(() => {
+    const away = (e: Event) => {
+      if (done.current || (e.target instanceof Node && list.current?.contains(e.target))) return;
+      // A press on the chevron that opened it is the chevron's own: its click closes the menu (a toggle), not this.
+      if (e.type === "pointerdown" && e.target instanceof Element && e.target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
+      done.current = true;
+      shut.current();
+    };
+    const blur = () => {
+      if (done.current) return;
+      done.current = true;
+      shut.current();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("scroll", away, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("scroll", away, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+  const close = () => {
+    done.current = true;
+    onClose();
+    back.current?.focus();
+  };
+  return (
+    <Layer from={back.current}>
+      <MenuList label={label} items={items} className="el-menu el-menu--context el-menu--row" initial={0} listRef={list} title={title}
+        style={{ left: place?.left ?? 0, top: place?.top ?? 0, ...(place?.room !== undefined ? { maxBlockSize: `${place.room}px`, overflowY: "auto" } : {}), visibility: place ? undefined : "hidden" }}
+        rowFlip={place?.flipped ?? false} search={search}
+        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
+        onAway={() => { if (!done.current) { done.current = true; onClose(); } }} />
     </Layer>
   );
 }

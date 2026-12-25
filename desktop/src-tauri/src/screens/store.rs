@@ -76,8 +76,12 @@ pub trait KeySource: Send + Sync {
 }
 
 /// The OS keychain in an entry of its own beside the device token's: Windows (a Mac keeps both in one item, `net::secrets`).
-pub struct KeychainKeys;
+/// `service` is the app identifier's (`net::secrets::Names::of`).
+pub struct KeychainKeys {
+    pub service: &'static str,
+}
 
+/// The installed app's service for the key: another identifier's is named by it (`net::secrets::Names::of`).
 pub(crate) const KEY_SERVICE: &str = "com.echoledger.desktop.screens";
 pub(crate) const KEY_USER: &str = "screens-key";
 
@@ -89,7 +93,7 @@ pub(crate) fn new_key() -> Result<[u8; 32], String> {
 
 impl KeySource for KeychainKeys {
     fn load_or_create(&self) -> Result<[u8; 32], String> {
-        let entry = keyring::Entry::new(KEY_SERVICE, KEY_USER).map_err(|e| e.to_string())?;
+        let entry = keyring::Entry::new(self.service, KEY_USER).map_err(|e| e.to_string())?;
         match entry.get_password() {
             Ok(stored) => decode_key(&stored),
             Err(keyring::Error::NoEntry) => {
@@ -421,6 +425,22 @@ impl ScreenStore {
                 self.update(&recording, |m| {
                     if m.owner.as_ref().is_some_and(unknown_of) {
                         m.owner = None;
+                    }
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The claim step's Add (`owner::claim_listed`): the screens of `recordings` stamped with `to`'s server alone (made in
+    /// a sign-in whose account was never read) are `to`'s; every other recording's stay as they are.
+    pub fn give_unknown(&self, recordings: &[String], to: &Owner) -> AppResult<()> {
+        let unknown_of = |o: &Owner| o.email.is_none() && o.server.eq_ignore_ascii_case(&to.server);
+        for recording in recordings {
+            if self.load(recording).is_some_and(|m| m.owner.as_ref().is_some_and(unknown_of)) {
+                self.update(recording, |m| {
+                    if m.owner.as_ref().is_some_and(unknown_of) {
+                        m.owner = Some(to.clone());
                     }
                 })?;
             }

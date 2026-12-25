@@ -61,7 +61,7 @@
                         <a href="{{ $view['url'] }}" @class(['v2-sb-subitem', 'is-on' => $view['active']]) @if ($view['active']) aria-current="page" @endif
                             data-view="{{ $view['id'] }}" data-shortcut="{{ $view['shortcut'] ?? '' }}">
                             <x-el.v2.icon name="tune" />
-                            <span class="v2-sb-label" dir="auto"><bdi>{{ $view['label'] }}</bdi></span>
+                            <span class="v2-sb-label" dir="auto">{{ $view['label'] }}</span>
                             @if ($view['count'] > 0)
                                 <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($view['count']) }}</span>
                             @endif
@@ -95,7 +95,7 @@
                     <li class="v2-sb-view" data-v2-object="label" data-v2-object-id="{{ $label['key'] }}" data-v2-object-colour="{{ $label['colour'] ?? '' }}">
                         <a href="{{ $label['url'] }}" @class(['v2-sb-subitem', 'is-on' => $label['active']]) @if ($label['active']) aria-current="page" @endif data-label="{{ $label['key'] }}">
                             <span class="v2-label-dot {{ $label['dot'] }}" aria-hidden="true" @if ($label['own'] !== null) style="--label-own: {{ $label['own'] }}" @endif></span>
-                            <span class="v2-sb-label" dir="auto"><bdi>{{ $label['label'] }}</bdi></span>
+                            <span class="v2-sb-label" dir="auto">{{ $label['label'] }}</span>
                             @if ($label['count'] > 0)
                                 <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($label['count']) }}</span>
                             @endif

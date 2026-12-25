@@ -33,7 +33,7 @@ export {
 export { StickyItemBar, ITEM_BAR_HEIGHT, type StickyItemBarProps } from "./StickyItemBar";
 export { copyMenuItems, COPY_WORDS, type CopyHandlers, type CopyWords } from "./copyMenu";
 export { BellButton, unreadBadge, type BellButtonProps } from "./BellButton";
-export { LabelDot, LabelChip, LABEL_COLOURS, labelColourName, type LabelColour } from "./Label";
+export { CustomLabelColours, LabelDot, LabelChip, LabelMark, LABEL_COLOURS, labelColourName, type LabelColour } from "./Label";
 export { ListChip, ListChipRow, LIST_ROW_WRAP_FROM, type ListChipProps, type ListChipRowProps } from "./ListChip";
 export { ColourPicker, COLOUR_NAMES, COLOUR_ORDER, type ColourPickerProps } from "./ColourPicker";
 export {

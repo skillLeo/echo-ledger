@@ -45,7 +45,8 @@
             <ul class="el-rows" role="list">
                 @foreach ($files as $file)
                     @php($state = $status($file))
-                    <li class="el-row-item" id="file-{{ $file->id }}" wire:key="client-file-{{ $file->id }}">
+                    <li @class(['el-row-item', 'el-row-new' => in_array((string) $file->id, $fresh, true)]) id="file-{{ $file->id }}" wire:key="client-file-{{ $file->id }}"
+                        @if (in_array((string) $file->id, $fresh, true)) data-new @endif>
                         <div class="el-row el-row-btn" style="cursor: default">
                             <span class="el-tile {{ $file->path === null ? 'el-tile-amber' : 'el-tile-indigo' }}" aria-hidden="true">
                                 @svg($file->path === null ? 'heroicon-s-pencil-square' : 'heroicon-s-document-text')

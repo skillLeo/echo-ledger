@@ -9,7 +9,8 @@ import { SORT_GROUP_OPTIONS, SortGroupMenu, type GroupKey, type SortGroupValue, 
 import { ITEM_BAR_HEIGHT, StickyItemBar } from "./StickyItemBar";
 import { copyMenuItems } from "./copyMenu";
 import { BellButton, unreadBadge } from "./BellButton";
-import { LABEL_COLOURS, LabelChip, LabelDot, labelColourName } from "./Label";
+import { CustomLabelColours, LABEL_COLOURS, LabelChip, LabelDot, labelColourName } from "./Label";
+import { customShades } from "../../lib/dataColours";
 import { ClockIcon, CopyIcon, LabelIcon, MoveIcon, ShareIcon, SparkleIcon, TranscriptIcon, TrashIcon } from "./icons";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -406,8 +407,33 @@ describe("LabelDot and LabelChip", () => {
     expect(chip.style.color).toBe("");
     expect(chip.style.background).toBe("");
     const css = readFileSync(join(here, "..", "styles", "v2.css"), "utf8");
-    const uses = css.split("\n").filter((l) => l.includes("--label-own"));
+    const uses = css.split("\n").filter((l) => /--label-own(?![\w-])/.test(l));
     expect(uses).toEqual([expect.stringMatching(/^\.el-label--other \{.*--label-dot: var\(--label-own, /)]);
+  });
+
+  it("with labels_v2 a custom colour draws with its own shades for both themes; the presets by their class", () => {
+    const own = "#7a3fd1";
+    const { container } = render(
+      <CustomLabelColours.Provider value>
+        <LabelChip name="Own" colour={own} />
+        <LabelChip name="Follow up" colour="#9159D6" />
+        <LabelDot name="Lime" colour="#6d9b1e" />
+      </CustomLabelColours.Provider>,
+    );
+    const [chip, preset] = container.querySelectorAll<HTMLElement>(".el-label-chip");
+    expect(chip).toHaveClass("el-label--own");
+    const shades = customShades(own);
+    for (const theme of ["light", "dark"] as const) {
+      for (const part of ["fill", "text", "dot"] as const) expect(chip.style.getPropertyValue(`--label-own-${theme}-${part}`)).toBe(shades[theme][part]);
+    }
+    expect(chip.style.getPropertyValue("--label-own")).toBe("");
+    expect(preset).toHaveClass("el-label--purple");
+    expect(container.querySelector(".el-label-dot.el-label--lime")).not.toBeNull();
+    // Each theme takes its own: the light shades by default, the dark ones in the dark theme (chosen or the system's).
+    const css = readFileSync(join(here, "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/^\.el-label--own \{ --label-fill: var\(--label-own-light-fill\);/m);
+    expect(css).toMatch(/^:root\[data-theme="dark"\] \.el-label--own \{ --label-fill: var\(--label-own-dark-fill\);/m);
+    expect(css).toMatch(/:root:not\(\[data-theme="light"\]\) \.el-label--own \{ --label-fill: var\(--label-own-dark-fill\);/);
   });
 
   it("a value that isn't #rrggbb is not used at all", () => {

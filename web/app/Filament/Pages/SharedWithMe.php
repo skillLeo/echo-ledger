@@ -8,9 +8,11 @@ use App\Enums\RecordingRole;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Filament\Concerns\FollowsLiveList;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
@@ -29,6 +31,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -51,7 +54,7 @@ class SharedWithMe extends Page implements HasTable
     /** The preview's audio link: 30 minutes, as before, since the page's player cannot ask for a fresh one (the apps' links last 10). */
     private const AUDIO_LINK_MINUTES = 30;
 
-    use InteractsWithTable;
+    use FollowsLiveList, InteractsWithTable;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
@@ -79,7 +82,14 @@ class SharedWithMe extends Page implements HasTable
 
     public function content(Schema $schema): Schema
     {
-        return $schema->components([EmbeddedTable::make()]);
+        // The table, and the live lists' one source (LiveList): something sent to the person shows without a reload.
+        return $schema->components([EmbeddedTable::make(), SchemaView::make('filament.v2.live-watch')]);
+    }
+
+    /** What was sent to the person as it stands (LiveList): sent, saved, removed. */
+    protected function liveStampNow(): string
+    {
+        return LiveList::stamp(LiveList::rows(app(Teammates::class)->receivedQuery($this->person())));
     }
 
     public function table(Table $table): Table

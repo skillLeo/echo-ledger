@@ -21,6 +21,7 @@ pub mod device_report;
 pub mod diagnostics;
 pub mod dictation;
 pub mod error;
+pub mod error_reports;
 pub mod files;
 pub mod help;
 pub mod identity;
@@ -46,6 +47,7 @@ pub mod plan;
 pub mod privacy;
 pub mod projects;
 pub mod readiness;
+pub mod recording_window;
 pub mod recovered;
 pub mod receipts;
 pub mod recovery;
@@ -54,6 +56,7 @@ pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
 pub mod settings;
+pub mod sidebar;
 pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
@@ -212,6 +215,9 @@ pub struct AppState {
     pub updates: updates::Updates,
     /// What the system does not let the running recording use, and what it holds without it (Phase 1B).
     pub recording_missing: Mutex<Vec<permissions::Missing>>,
+    /// Record here (a project's page, projects_v2): the project the next recording to start goes into, in place of the
+    /// default one, once; [`actions::recording_project`] takes it.
+    pub record_into: Mutex<Option<String>>,
     /// Which permissions were granted last time, and what the person has not been told is gone yet (Phase 1B).
     pub permission_memory: Mutex<permissions::Memory>,
     /// Whether the running call recording records the other side (`actions::check_system_side`).
@@ -240,15 +246,19 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// `smoke`: the smoke test's state, with nothing that reads the keychain.
-    fn load(data_dir: PathBuf, smoke: bool) -> Self {
+    /// `keychain`: the app identifier whose keychain items it uses (`net::secrets::Names::of`), so a build with another
+    /// identifier never reads the installed app's; none for the smoke test's state, with nothing that reads the keychain.
+    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {
         let mut settings = Settings::load(&data_dir.join("settings.json"));
         // A sign-in a crash cut short between keeping its token and handing its queue over: finished before anything
         // records, queues or sends, as a sign-in whose account is not read yet.
         let cut_short = Self::finish_cut_short(&data_dir, &mut settings);
+        error_reports::set_allowed(settings.error_reports);
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
-        let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
-            if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
+        let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) = match keychain {
+            Some(identifier) => net::secrets::system(identifier),
+            None => (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)),
+        };
         // The token is read by `load_token`, once this state is managed: the keychain may wait on its prompt (a build
         // without a Developer ID), and nothing that asks for the state may find it missing meanwhile.
         let token = None;
@@ -322,6 +332,7 @@ impl AppState {
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
+            record_into: Mutex::new(None),
             permission_memory: Mutex::new(permission_memory),
             system_watch: Mutex::new(audio::health::SystemWatch::default()),
             system_playing: std::sync::atomic::AtomicBool::new(false),
@@ -438,6 +449,8 @@ impl AppState {
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
         let mut guard = self.lock_settings();
         f(&mut guard);
+        // Send error reports follows every change, from Settings or an imported file.
+        error_reports::set_allowed(guard.error_reports);
         guard.save(&self.data_dir.join("settings.json"))?;
         Ok(guard.clone())
     }
@@ -698,6 +711,9 @@ pub fn run() {
 
     // The smoke test runs beside a running EchoLedger instead of handing itself over to it.
     let smoke_dir = smoke::requested(std::env::args(), std::env::var(smoke::ENV).ok()).then(smoke::begin);
+    // Error reports (error_reports.rs): a panic from here on is reported while Send error reports is on, in a build with
+    // a DSN, never in the smoke test. Kept for as long as the app runs.
+    let _reports = error_reports::init(smoke_dir.is_some());
     // Started at login (the autostart value, or a package's StartupTask): no window, and on a Mac the focus stays with the
     // app in front.
     let autostart = package::started_at_login(&std::env::args().collect::<Vec<_>>());
@@ -736,7 +752,7 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(paths::recordings(&data_dir))?;
-            app.manage(AppState::load(data_dir, smoke_test));
+            app.manage(AppState::load(data_dir, (!smoke_test).then_some(app.config().identifier.as_str())));
             // Managed first, then the keychain (it may wait on its prompt): a second launch meanwhile finds the state.
             app.state::<AppState>().load_token();
             // The core's own words in the window's language as last kept (D-252): the tray, the Dock and the Jump List
@@ -915,6 +931,7 @@ pub fn run() {
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
+            recording_window::recording_window_open,
             dock::dock_activity_set,
             wintitle::window_titlebar,
             app_menu::app_menu_set,
@@ -987,12 +1004,15 @@ pub fn run() {
             commands::toggle_voice_note,
             commands::toggle_mic_note,
             commands::record_now,
+            commands::record_into,
+            commands::client_archive,
             commands::notification_test,
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
             commands::dictation_cancel,
             commands::retry_captions,
+            commands::see_plans,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -1089,6 +1109,9 @@ pub fn run() {
             commands::upload_list,
             commands::upload_retry,
             commands::upload_discard,
+            commands::upload_claim_state,
+            commands::upload_claim,
+            commands::upload_claim_keep_waiting,
             commands::pause_recording,
             commands::resume_recording,
             commands::mark_moment,
@@ -1107,6 +1130,7 @@ pub fn run() {
             commands::ready_last,
             commands::ready_fix,
             commands::mac_check_run,
+            commands::error_report,
             commands::mac_check_last,
             commands::mac_check_copy,
             commands::mac_check_send,
@@ -1169,6 +1193,8 @@ pub fn run() {
             commands::list_create,
             commands::list_update,
             commands::list_delete,
+            commands::list_restore,
+            commands::lists_defaults,
             commands::lists_order,
             commands::views_get,
             commands::view_create,
@@ -1195,6 +1221,14 @@ pub fn run() {
             commands::request_link_create,
             commands::request_links,
             commands::request_link_revoke,
+            commands::request_link_update,
+            commands::request_submissions,
+            commands::request_submission_move,
+            commands::request_submission_part_remove,
+            commands::request_submission_part_restore,
+            commands::request_submission_delete,
+            commands::request_submission_zip,
+            commands::message_link_open,
             commands::links_resolve,
             commands::link_open,
             commands::screens_status,
@@ -1327,6 +1361,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {
             // The last window closed (no code): EchoLedger keeps running. A Quit (app.exit) or the updater's restart exits.
@@ -1358,7 +1393,11 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
         // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
+        // A recording's window in front, or not: while one is, the menu bar's commands on the main window's chosen
+        // recordings wait (native_menu::picked).
+        WindowEvent::Focused(on) => recording_window::focused(window.label(), *on),
         WindowEvent::Destroyed => {
+            recording_window::focused(window.label(), false);
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
             // Get ready's voice note and Check my setup belong to the main window's page: they stop with that window (the

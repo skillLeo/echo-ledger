@@ -30,6 +30,11 @@ beforeEach(function (): void {
         {
             return [];
         }
+
+        public function read(string $path): ?array
+        {
+            return ['code' => 160, 'name' => '1.6.0'];
+        }
     });
 });
 
@@ -65,7 +70,8 @@ it('keeps the installer as the Windows button while there is no Store listing', 
     $installer = e(route('downloads.file', ['name' => AppRelease::latest(AppRelease::WINDOWS)->file_name]));
 
     expect($html)->not->toContain('Microsoft Store')->not->toContain('Download the installer')->not->toContain('data-windows-installer')
-        ->and($html)->toMatch('~<a class="(s-btn s-btn-primary|button)" href="'.preg_quote($installer, '~').'" download>Download</a>~');
+        // The button says which build it is for, to a screen reader as well (KeyboardNamesTest).
+        ->and($html)->toMatch('~<a class="(s-btn s-btn-primary|button)" href="'.preg_quote($installer, '~').'" download aria-label="Download for Windows">Download</a>~');
 })->with('store site designs');
 
 it('opens the Store first and offers the installer as a smaller second way, with why', function (bool $v2) {

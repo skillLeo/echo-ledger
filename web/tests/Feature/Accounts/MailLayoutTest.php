@@ -16,6 +16,7 @@ use App\Mail\MailServerChangedMail;
 use App\Mail\PlanChangeCancelledMail;
 use App\Mail\PlanChangeMovedMail;
 use App\Mail\PlanChangeRefundMail;
+use App\Mail\RequestReceivedMail;
 use App\Mail\ResetPasswordMail;
 use App\Mail\RetentionWarningMail;
 use App\Mail\SecurityChangeMail;
@@ -39,6 +40,7 @@ use App\Mail\UpgradeDecidedMail;
 use App\Mail\UpgradeReceiptRequestedMail;
 use App\Mail\UpgradeRequestAlertMail;
 use App\Mail\VerifyEmailMail;
+use App\Mail\WelcomeMail;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Company;
 use Illuminate\Mail\Mailable;
@@ -70,6 +72,7 @@ function mailLayoutEvery(string $language): array
         PlanChangeCancelledMail::class => new PlanChangeCancelledMail('Pro', 'Business', 'Your plan was extended instead.', true, "$u/app"),
         PlanChangeMovedMail::class => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
         PlanChangeRefundMail::class => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
+        RequestReceivedMail::class => new RequestReceivedMail('Ahmed', 3, true, true, 'Acme', 'Here are the papers.', "$u/app/clients/1"),
         ResetPasswordMail::class => new ResetPasswordMail("$u/reset"),
         RetentionWarningMail::class => new RetentionWarningMail($language, 3, 1, 'Friday 20 November', '3:00 AM PKT', 'Recently deleted', "$u/app/sessions", "$u/app/settings/storage"),
         SecurityChangeMail::class => new SecurityChangeMail(SecurityChangeMail::PASSKEY_ADDED, 'S25 Ultra', "$u/app/settings/security", 'Phone'),
@@ -93,6 +96,7 @@ function mailLayoutEvery(string $language): array
         UpgradeReceiptRequestedMail::class => new UpgradeReceiptRequestedMail('Pro', 'EL-ABCDEF', 'The receipt is cut off.', "$u/app"),
         UpgradeRequestAlertMail::class => new UpgradeRequestAlertMail(UpgradeRequests::ALERT_REQUESTED, 'New upgrade request: Pro', 'Nida', 'nida@example.test', 'Pro', 'Rs 2,999', 'EL-76CQYG', null, null, null, null, "$u/admin/upgrade-requests"),
         VerifyEmailMail::class => new VerifyEmailMail("$u/verify"),
+        WelcomeMail::class => new WelcomeMail('Pro', 1500, '50 GB', 7, 'Dec 31, 2026', "$u/downloads", "$u/app/help", "$u/contact"),
     ];
 }
 

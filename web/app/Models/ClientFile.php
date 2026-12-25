@@ -33,7 +33,7 @@ class ClientFile extends Model
 {
     use BelongsToWorkspace, HasUlids;
 
-    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'name', 'mime', 'size_bytes', 'path', 'status', 'error', 'pages', 'text'];
+    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'name', 'mime', 'size_bytes', 'path', 'status', 'error', 'pages', 'text', 'request_submission_id'];
 
     /** @return array<string, string> */
     protected function casts(): array

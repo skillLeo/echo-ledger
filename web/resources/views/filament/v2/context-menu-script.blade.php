@@ -15,13 +15,15 @@
         if (window.elV2ContextMenu) return;
         const core = window.ElContextMenuCore;
         const rtl = () => document.documentElement.dir === 'rtl';
+        // Since 2.0.0-cf (row_menu_v2): every menu by core.position, 8 px inside the window, from a button below it.
+        const rowMenu = @js(\App\Filament\Support\ConsoleV2::rowMenu());
         const dataOf = () => {
             const el = document.querySelector('[data-v2-menu-data]');
             try { return el ? JSON.parse(el.textContent) : null; } catch (e) { return null; }
         };
         const rowOf = (el) => ({
             id: el.dataset.recording, pinned: el.dataset.pinned === '1', important: el.dataset.important === '1', opened: el.dataset.opened !== '0',
-            state: el.dataset.state || 'ready', project: el.dataset.project || null, audio: el.dataset.audio !== '0',
+            state: el.dataset.state || 'ready', project: el.dataset.project || null, audio: el.dataset.audio !== '0', ai: el.dataset.ai === '1',
             labels: (() => { try { return JSON.parse(el.dataset.labels || '[]'); } catch (e) { return []; } })(),
         });
         // The menu now open: its lists (the menu, then its open sub-menu), what it was opened on, and where focus goes back.
@@ -36,11 +38,14 @@
             if (was.onClose) was.onClose();
             window.removeEventListener('resize', onAway, true);
             window.removeEventListener('blur', onAway);
-            document.removeEventListener('scroll', onAway, true);
+            document.removeEventListener('scroll', onScroll, true);
             document.removeEventListener('pointerdown', onPointer, true);
             if (back && was.back && was.back.isConnected) was.back.focus({ preventScroll: true });
         }
         const onAway = () => close(false);
+        // A scroll closes it too; with row_menu_v2 only one that moved the page from where it stood as the menu opened
+        // (BW-85): a scroll event that moved nothing, as at the end of the list, or one in the menu itself leaves it open.
+        const onScroll = (e) => { if (open && (! rowMenu || core.scrolledAway(open.seen, e.target, window, open.layer))) close(false); };
         const onPointer = (e) => { if (open && ! open.layer.contains(e.target)) close(false); };
 
         const itemsOf = (list) => Array.from(list.querySelectorAll(':scope > [role^="menuitem"]'));
@@ -130,6 +135,18 @@
             el.style.top = at.y + 'px';
         }
 
+        /** row_menu_v2: where core.position puts it (how: {anchor}, {point} or {item}, window px), inside the window. */
+        function placeBy(el, how) {
+            const box = el.getBoundingClientRect();
+            const page = document.documentElement;
+            const at = core.position({ w: box.width, h: box.height, W: page.clientWidth, H: page.clientHeight, rtl: rtl(), ...how });
+            el.style.left = at.x + 'px';
+            el.style.top = at.y + 'px';
+            // Under or over its item with less room than it needs: as tall as the room, scrolling (BW-79).
+            el.style.maxHeight = Number.isFinite(at.maxHeight) ? at.maxHeight + 'px' : '';
+            el.classList.toggle('is-up', at.up);
+        }
+
         function openSub(row, focusFirst) {
             if (open.sub && open.sub.parentItem === row) {
                 if (focusFirst) focusAt(open.sub, 0);
@@ -143,14 +160,22 @@
             sub.id = 'el-ctx-sub-' + (++subNumber);
             open.layer.append(sub);
             open.sub = sub;
+            open.subAt = Date.now();
             row.setAttribute('aria-expanded', 'true');
             row.setAttribute('aria-controls', sub.id);
             // Beside its item, on the reading side, turned over when there is no room; never off the window.
             const r = row.getBoundingClientRect();
-            const w = sub.getBoundingClientRect().width;
-            const after = rtl() ? r.left - w + 4 : r.right - 4;
-            const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
-            placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+            if (rowMenu) {
+                placeBy(sub, { item: r });
+            } else {
+                const w = sub.getBoundingClientRect().width;
+                const after = rtl() ? r.left - w + 4 : r.right - 4;
+                const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
+                placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+                // Kept inside the window it may slide over its own item (BW-79): then under or over it instead.
+                const s = sub.getBoundingClientRect();
+                if (s.left < r.right - 4 && s.right > r.left + 4) placeBy(sub, { item: r });
+            }
             if (focusFirst) focusAt(sub, 0);
         }
 
@@ -162,12 +187,28 @@
             close(true);
             const ids = was.targets;
             if (was.send) { was.send(item); return; }
+            // row_menu_v2: Select ticks the row (selection mode, its bar); For AI, with screens › opens the recording
+            // page's own export in a new tab, where a long recording's waits while it is made.
+            if (item.action === 'recording.select') { selectRow(ids[0]); return; }
+            if (item.action === 'recording.exportForAi') {
+                const url = String((dataOf() || {}).aiExport || '');
+                if (url) window.open(url.replace('__session__', encodeURIComponent(ids[0])).replace('__format__', encodeURIComponent(item.choice)), '_blank', 'noopener');
+                return;
+            }
             if (item.action === 'recording.open') {
                 if (window.matchMedia('(min-width: 1024px)').matches && typeof was.wire.selectRecording === 'function') was.wire.selectRecording(ids[0]);
                 else window.location.href = window.location.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(ids[0]);
                 return;
             }
             was.wire.menuAction(item.action, ids, item.choice === undefined ? null : item.choice, was.selection);
+        }
+
+        /** Ticks the row of recording [id] through its own box, as a click on it, so Filament's selection and its bar follow. */
+        function selectRow(id) {
+            const el = document.querySelector('.v2-library [data-recording="' + CSS.escape(String(id)) + '"]');
+            const box = el ? el.closest('.fi-ta-record, .fi-ta-row')?.querySelector('input.fi-ta-record-checkbox') : null;
+            if (box && ! box.checked) box.click();
+            if (box) box.focus({ preventScroll: true });
         }
 
         function onKey(e) {
@@ -207,10 +248,13 @@
             const data = dataOf();
             if (! data || ! wire || ! rows.length) return false;
             return show(core.recordingMenu(data, rows.map(rowOf)), (data.words || {}).menu || 'Recording actions', at, byKeyboard,
-                { wire, selection, glyph: (name) => core.glyph(document, 'recording', name) });
+                { wire, selection, glyph: (name) => core.glyph(document, 'recording', name), origin: rows[0] });
         }
 
-        /** Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go and draws its glyphs. */
+        /**
+         * Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go, draws its glyphs
+         * and names what it was opened on (origin: a row, an object).
+         */
         function show(made, label, at, byKeyboard, extra) {
             if (! made.items.length) return false;
             const back = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -221,10 +265,13 @@
             layer.append(menu);
             document.body.append(layer);
             open = { layer, menu, sub: null, targets: made.targets, back, ...extra };
-            placeAt(menu, at.x, at.y);
+            if (rowMenu) placeBy(menu, at.anchor ? { anchor: at.anchor } : { point: at });
+            else placeAt(menu, at.x, at.y);
             layer.addEventListener('keydown', onKey);
             layer.addEventListener('click', (e) => {
                 const row = e.target instanceof Element ? e.target.closest('.v2-ctx-item') : null;
+                // The tap or click that opened a sub-menu (pointerover) is never a pick in it (BW-79).
+                if (row && open.sub && open.sub.contains(row) && core.tooSoon(open.subAt, Date.now())) return;
                 if (row) pick(row);
             });
             layer.addEventListener('pointerover', (e) => {
@@ -239,10 +286,12 @@
             layer.addEventListener('contextmenu', (e) => e.preventDefault());
             window.addEventListener('resize', onAway, true);
             window.addEventListener('blur', onAway);
-            document.addEventListener('scroll', onAway, true);
+            document.addEventListener('scroll', onScroll, true);
             document.addEventListener('pointerdown', onPointer, true);
             if (byKeyboard) focusAt(menu, 0);
             else menu.focus({ preventScroll: true });
+            // Where the page stands now that the menu is placed and has the focus: what onScroll compares with (BW-85).
+            if (rowMenu) open.seen = core.scrollsAt(window, extra.origin || null);
             return true;
         }
 
@@ -276,7 +325,7 @@
                 if (['place.open', 'label.showRecordings', 'project.open'].includes(item.action) && link) { window.location.href = link.href; return; }
                 wire.objectAction(kind, item.action, String(d.v2ObjectId), item.choice === undefined ? null : item.choice);
             };
-            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send, glyph: (name) => core.glyph(host, 'object', name) });
+            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send, glyph: (name) => core.glyph(host, 'object', name), origin: el });
         }
         document.addEventListener('contextmenu', (e) => {
             const el = objectOf(e.target);
@@ -325,7 +374,7 @@
                 if (e) { e.preventDefault(); e.stopPropagation(); }
                 if (open && open.from === button) { close(true); return; }
                 const r = button.getBoundingClientRect();
-                if (openObject(el, { x: rtl() ? r.right : r.left, y: r.bottom + 4 }, ! e || e.detail === 0)) {
+                if (openObject(el, { x: rtl() ? r.right : r.left, y: r.bottom + 4, anchor: r }, ! e || e.detail === 0)) {
                     open.from = button;
                     button.setAttribute('aria-expanded', 'true');
                     open.onClose = () => button.setAttribute('aria-expanded', 'false');
@@ -345,7 +394,7 @@
                 if (open && open.from === button) { close(true); return; }
                 const rows = this.rowsFor(row);
                 const r = button.getBoundingClientRect();
-                if (openFor(rows, { x: rtl() ? r.right : r.left, y: r.bottom + 4 }, window.Livewire.find(host.getAttribute('wire:id')), ! e || e.detail === 0, this.picked(row))) {
+                if (openFor(rows, { x: rtl() ? r.right : r.left, y: r.bottom + 4, anchor: r }, window.Livewire.find(host.getAttribute('wire:id')), ! e || e.detail === 0, this.picked(row))) {
                     open.from = button;
                     button.setAttribute('aria-expanded', 'true');
                     open.onClose = () => button.setAttribute('aria-expanded', 'false');

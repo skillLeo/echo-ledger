@@ -78,6 +78,46 @@ php artisan tinker --execute='$q = App\Models\SttGrant::query()->where("minted_a
 Expect `longest_seconds` at most 900 and `without_reports_all` 0. If no grant was made yet, wait for the first live
 captions session, or start one in the new desktop app yourself.
 
+### Watch the refusals: every 10 minutes for the first hour
+
+Admin › Settings › Storage › Monthly limit › **Live sessions given and refused** shows the last hour and the last 24
+hours: keys given, keys refused by reason, the accounts and the paying accounts refused, and the last 24 hours by app
+and version. **Update needed** is the reports switch; the others are **Hourly limit**, **Too many open**, **Monthly
+limit**, **Not in the plan** (Free asking for live captions or dictation), **Busy (app retries)** and **Other**. It shows
+counts only, no names, and it refreshes when the page is opened.
+The same numbers from tinker:
+
+```
+php artisan tinker --execute='echo json_encode(app(App\Services\Usage\LiveTokenAnswers::class)->summary(), JSON_PRETTY_PRINT), PHP_EOL;'
+```
+
+- `hour` and `day` each hold:
+  - `answers` by outcome: `granted`, `reports_all`, `hourly`, `open`, `monthly`, `plan`, `busy`, `other`;
+  - `refused`, `accounts` and `paid_accounts`: refused accounts, counted once each.
+- `alert.paid_accounts` is the number of paying accounts asked to update in the last 30 minutes.
+- `apps` is the last 24 hours by `platform` and `version`.
+
+Answers are kept 7 days, so the same panel the day before the switch is the baseline.
+
+What to expect:
+- `reports_all` refusals come only from versions older than `<desktop version>` and `<phone version>`, and they fall as
+  people update.
+- **Hourly limit** and **Too many open** stay close to the day before.
+
+### Rule of thumb: when to switch back off
+
+Turn **Only apps that report every live session** off at once (section 5) if either is true:
+
+- **Any** `reports_all` refusal from `<desktop version>`, `<phone version>` or newer. The new apps are not sending
+  `reports_all`: that is a bug. Report it to the desktop or phone lane.
+- **More than 5 distinct paying accounts** are asked to update within 30 minutes (`alert.paid_accounts` above 5). The
+  panel then shows a red banner. It means paying people lose their captions faster than they can update, for example
+  because a store has not rolled the update out to everyone yet. Turn it back on once the update reaches them.
+
+Turn **End each live session after 15 minutes** off if **Hourly limit** refusals from the new versions are clearly above
+the day before. With short grants an app asks for a new key every 15 minutes, so long sessions use the hourly share
+faster. Raising the hourly limits instead is the owner's decision, because it changes a limit.
+
 The next day, Admin › Server usage shows the live-session spend as normal, and the alerts mailbox has no "Live sessions"
 or speech-provider alerts that were not there before. Watch support for "captions stopped" from people on old apps:
 the answer is to update.
@@ -99,7 +139,7 @@ Go back to section 1 once the release is out.
 
 ## 5. Turning them off again
 
-Each switch turns off on its own, at once, with no deploy:
+Each switch turns off on its own, at once, with no deploy. Section 3's rule of thumb says when:
 
 | Problem | Turn off | What happens |
 |---|---|---|
@@ -124,3 +164,5 @@ Tokens already given keep the length they were given (at most 15 minutes with sh
 - Admin: docs/ADMIN_GUIDE.md, "Monthly limit".
 - Code: `App\Services\Usage\SttGrants` (`shortGrants()`, `reportsRequired()`, `requireReports()`), and its tests in
   web/tests/Feature/Usage/SttGrantsTest.php.
+- Monitoring: `App\Services\Usage\LiveTokenAnswers` (the log of each key's answer, `summary()`, and the rule of thumb's
+  `ALERT_PAID_ACCOUNTS` and `ALERT_MINUTES`), and its tests in web/tests/Feature/Usage/LiveTokenAnswersTest.php.

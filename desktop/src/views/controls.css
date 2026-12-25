@@ -184,7 +184,7 @@
   transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
 }
 .rec-text-btn:hover { background: var(--ctl-press); }
-.rec-text-btn.danger { background: var(--danger-strong); border-color: transparent; color: var(--on-accent); }
+.rec-text-btn.danger { background: var(--danger-strong); border-color: transparent; color: var(--on-strong); }
 .rec-text-btn.danger:hover { background: color-mix(in srgb, var(--danger-strong) 88%, black); }
 
 /* REC and the timer open the call choice's menu (Transcribe this call, Save audio only, Stop and delete) under the pill. */

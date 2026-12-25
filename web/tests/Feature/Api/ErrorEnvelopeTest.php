@@ -7,14 +7,18 @@ use App\Enums\WorkspaceRole;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Plan;
+use App\Models\RequestSubmission;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
@@ -49,6 +53,14 @@ const ENVELOPE_MISSING_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
  */
 const ENVELOPE_PENDING_CODES = [
     'budget_exceeded',
+    // 2.0.0-cc, request messages: the contract came with the message cleaner, ahead of the routes that answer these.
+    'message_too_long',
+    'empty_submission',
+    'uploads_not_ready',
+    'voice_note_too_long',
+    'send_token_invalid',
+    'already_sent',
+    'voice_unreadable',
 ];
 
 /** @return array<string, array{0: int, 1: string}> the docs table as code => [status, code] */
@@ -139,6 +151,15 @@ function produceError(object $test, string $code): TestResponse
             CaptureSession::onlyTrashed()->whereKey($gone->id)->update(['deleted_at' => now()->subHours(CaptureSession::BIN_HOURS + 1)]);
 
             return $test->postJson("/api/sessions/{$gone->id}/restore");
+        case 'part_removed':
+            // Since 2.0.0-cc: a submission's message taken out to Trash, then named in a move.
+            app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, true, 0, [], []);
+            ['link' => $link] = app(RequestLinks::class)->create($test->device->workspace_id, $test->device->user_id, null, 'Papers', null, 20, 100);
+            $submission = RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id,
+                'user_id' => $test->device->user_id, 'message_html' => '<p>Hi</p>', 'message_text' => 'Hi', 'message_chars' => 2]);
+            $submission->forceFill(['message_removed_at' => now()])->save();
+
+            return $test->postJson("/api/request-submissions/{$submission->id}/move", ['client_id' => null, 'part_ids' => ['message']]);
         case 'device_not_found':
             return $test->deleteJson('/api/devices/'.ENVELOPE_MISSING_ID);
         case 'current_device':
@@ -360,6 +381,11 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'turned_off':
+            $test->configureAssemblyAi();
+            app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         default:
             throw new LogicException("No scenario for {$code}.");
     }
@@ -406,7 +432,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(67);
+        ->and(count(documentedErrorCodes()))->toBe(76);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

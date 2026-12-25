@@ -526,7 +526,7 @@ describe('Live Translate', function () {
             ->and($key->open_until->timestamp - now()->timestamp)->toBe(500 + 500 + 300);
     });
 
-    it('counts a key no report came under at its lifetime, in Live Translate\'s own budget', function () {
+    it('counts a key no report came under at its lifetime, in Live Translate\'s own budget and the server\'s cost', function () {
         app(SettingsRepository::class)->set(SttGrants::CHARGE_SETTING, true);
         $this->freezeTime();
         expect(sgTranslate($this, 'watch', all: true)->assertOk()->json('grant_id'))->toBe(sgGrants($this)->sole()->id);
@@ -539,8 +539,10 @@ describe('Live Translate', function () {
         expect($charge->only(['use_case', 'provider', 'duration_ms', 'channels']))->toMatchArray(['use_case' => 'watch_translate', 'provider' => 'soniox', 'duration_ms' => 600_000, 'channels' => 1])
             ->and($charge->cost_usd)->toEqualWithDelta(0.03, 1e-6)
             ->and(app(LiveTranslateBudget::class)->spentUsd($this->device->workspace_id))->toEqualWithDelta(0.03, 1e-6)
-            // Live Translate has its own budget: never the transcription limit.
-            ->and(app(UsageSummary::class)->toArray()['cost_usd'])->toEqual(0.0);
+            // Since 2.0.0-cb the server's US$ limit counts it too, never a workspace's own totals or any minutes.
+            ->and(app(UsageSummary::class)->toArray()['cost_usd'])->toEqual(0.03)
+            ->and(app(UsageSummary::class)->toArray()['minutes'])->toEqual(0.0)
+            ->and(app(UsageSummary::class)->toArray($this->device->workspace_id)['cost_usd'])->toEqual(0.0);
     });
 
     it('takes a stream\'s report as the key it opened with, and the next key the phone fetched while it streamed', function () {
@@ -750,6 +752,44 @@ describe('the server\'s monthly US$ limit', function () {
         $this->travel(4)->hours();
         expect(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
         sgDictation($this->asToken($other))->assertOk();
+    });
+
+    it('refuses a Live Translate key once the open speech grants reach the limit itself (2.0.0-cb)', function () {
+        $this->freezeTime();
+        // AI stops with transcription, and the ledger is empty: only what is on its way reaches the 25 cents.
+        app(SettingsRepository::class)->set('budget.monthly_usd', 0.25);
+        app(SettingsRepository::class)->set('budget.ai_stop_percent', 100);
+        sgDictation($this)->assertOk();
+        sgDictation($this)->assertOk();
+        [, $laptop] = $this->enroll($this->device->user, platform: 'windows');
+        sgDictation($this->asToken($laptop))->assertOk();
+
+        sgTranslate($this->asToken($this->token))->assertStatus(403)->assertJsonPath('code', 'budget_exceeded')->assertJsonPath('reason', 'ai_paused');
+        expect(sgGrants($this)->where('kind', 'translate')->count())->toBe(0);
+    });
+
+    it('counts each open Live Translate key in full, since 2.0.0-cb, at the longest its streams may run, until a report settles it', function () {
+        $this->freezeTime();
+        $hours = fn (int $seconds): float => $seconds / 3600 * 0.18;
+        // A stream may start at the key's last second (600) and run what the budget leaves (300 minutes): 5 h 10 min.
+        sgTranslate($this, all: true)->assertOk();
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600), 1e-6)
+            ->and(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta($hours(18600), 1e-6);
+        // A key fetched ahead counts as much: when it is used is the app's to say, in its report.
+        $this->travel(510)->seconds();
+        sgTranslate($this, all: true)->assertOk();
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600 * 2), 1e-6);
+        // A removed phone's key still counts.
+        [$phone, $other] = $this->enroll(platform: 'android');
+        sgTranslate($this->asToken($other), 'watch', all: true)->assertOk();
+        $phone->delete();
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600 * 3), 1e-6);
+
+        // The stream's report settles the two keys it came under.
+        $this->asToken($this->token);
+        $this->travel(5)->minutes();
+        sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 10 * 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600), 1e-6);
     });
 });
 

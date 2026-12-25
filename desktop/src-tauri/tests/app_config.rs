@@ -102,10 +102,13 @@ fn capabilities_name_only_windows_that_exist() {
         .map(|w| w["label"].as_str().unwrap())
         .collect();
     let known: Vec<&str> = KNOWN.iter().map(|(label, _)| *label).collect();
+    // The one pattern: a recording's own windows (`recording-<id>`, the id checked by recording_window::label_for).
+    let recordings = format!("{}*", desktop_lib::recording_window::PREFIX);
     for (file, capability) in capability_files() {
         for window in capability["windows"].as_array().unwrap() {
             let label = window.as_str().unwrap();
-            assert!(configured.contains(&label) || known.contains(&label), "{file} grants permissions to unknown window `{label}`");
+            let pattern = file == "capabilities/recording.json" && label == recordings;
+            assert!(configured.contains(&label) || known.contains(&label) || pattern, "{file} grants permissions to unknown window `{label}`");
         }
     }
     assert_eq!(WINDOWS, [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT]);
@@ -124,6 +127,22 @@ fn the_control_and_overlay_windows_get_no_more_than_events_dragging_and_their_ow
             serde_json::json!(["core:event:default", "core:window:default", "core:window:allow-start-dragging", format!("window-{label}")])
         );
     }
+}
+
+#[test]
+fn only_the_recording_capability_names_a_pattern_and_it_is_recording_windows_only() {
+    let patterns: Vec<(String, String)> = capability_files()
+        .into_iter()
+        .flat_map(|(file, c)| {
+            c["windows"].as_array().unwrap().iter().filter_map(|w| w.as_str()).filter(|w| w.contains('*')).map(|w| (file.clone(), w.to_owned())).collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(patterns, [("capabilities/recording.json".to_owned(), "recording-*".to_owned())]);
+    assert_eq!(json("capabilities/recording.json")["windows"], serde_json::json!(["recording-*"]), "nothing else in it");
+    // What the pattern stands for is only what label_for makes: the prefix and a checked id.
+    let label = desktop_lib::recording_window::label_for("abc-123").unwrap();
+    assert!(label.starts_with(desktop_lib::recording_window::PREFIX) && !label[desktop_lib::recording_window::PREFIX.len()..].contains('*'));
+    assert!(desktop_lib::recording_window::label_for("*").is_none());
 }
 
 #[test]
@@ -361,9 +380,11 @@ fn the_smoke_test_does_not_hand_itself_over_to_a_running_app_or_touch_the_keycha
     let guarded = source.find("if smoke_dir.is_none()").expect("the single-instance guard");
     let plugin = source.find("tauri_plugin_single_instance::init").unwrap();
     assert!(plugin > guarded && plugin < guarded + 200, "the single-instance plugin stays out of a smoke test");
-    // Neither the token nor the screens key: both come from the keychain stores only outside a smoke test.
-    assert!(source.contains("if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };"));
-    assert_eq!(source.matches("net::secrets::system()").count(), 1, "the keychain stores are made in one place");
+    // Neither the token nor the screens key: both come from the keychain stores only outside a smoke test, which gives
+    // no app identifier (so no keychain items) to the state.
+    assert!(source.contains("Some(identifier) => net::secrets::system(identifier),\n            None => (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)),"));
+    assert!(source.contains("app.manage(AppState::load(data_dir, (!smoke_test).then_some(app.config().identifier.as_str())));"));
+    assert_eq!(source.matches("net::secrets::system(").count(), 1, "the keychain stores are made in one place");
     assert!(source.contains("screens::Screens::new(Box::new(screens::platform::Native), screen_keys)"));
 }
 
