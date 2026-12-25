@@ -190,6 +190,32 @@ describe('the minutes of the person', function () {
         'whisper.cpp' => [SttProviderKey::WhisperCppLocal, null], 'Parakeet' => [SttProviderKey::ParakeetLocal, null],
     ]);
 
+    it('takes them for a paid run after a first run that took none', function (string $first, bool $ownKey) {
+        app(CredentialVault::class)->put('gemini', 'api_key', 'gemini_test_key_1234567890');
+        $transcript = countedFinal($this, $first, language: null);
+        $transcript->update(['status' => TranscriptStatus::Processing, 'attempts' => 1, 'meta' => $ownKey ? ['own_key' => true] : []]);
+        $result = new NormalizedTranscript('Hello', [new Segment(1, 'Me', 0, 1000, 'Hello')], 'en', ['billed_audio_ms' => 60_000]);
+        app(UsageLedger::class)->recordFinal($transcript, $result);
+        $paid = fn (): array => countedRows($transcript)->map(fn (UsageLedgerEntry $r): array => [$r->provider, $r->billed_ms, $r->billable])->all();
+        expect($paid())->toBe([[$first, 60_000, false]])->and(app(PlanLimits::class)->minutesUsed($this->device->workspace_id))->toBe(0.0);
+
+        // The next one runs on the server's paid engine, and a plan without minutes left stops it.
+        $plan = app(PlanLimits::class)->plan($this->device->workspace_id);
+        $plan->forceFill(['monthly_minutes' => 0])->save();
+        $transcript->update(['provider' => 'gemini', 'status' => TranscriptStatus::Pending, 'attempts' => 0, 'meta' => ['earlier_runs' => 1]]);
+        expect(UsageLedger::minutesTaken($transcript))->toBeFalse()->and(runCounted($transcript)->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value);
+
+        $plan->forceFill(['monthly_minutes' => 10])->save();
+        $transcript->update(['status' => TranscriptStatus::Processing, 'attempts' => 1, 'error_code' => null]);
+        app(UsageLedger::class)->recordFinal($transcript, $result);
+        expect($paid())->toBe([[$first, 60_000, false], ['gemini', 60_000, true]])
+            ->and(app(PlanLimits::class)->minutesUsed($this->device->workspace_id))->toBe(1.0);
+
+        // And the one after that takes none again.
+        $transcript->update(['meta' => ['earlier_runs' => 2]]);
+        expect(UsageLedger::minutesTaken($transcript))->toBeTrue()->and(app(UsageLedger::class)->recordFinal($transcript, $result)?->billed_ms)->toBe(0);
+    })->with(['the own key' => ['groq', true], 'an engine of our own' => [SttProviderKey::WhisperCppLocal->value, false]]);
+
     it('does not let the plan\'s limit stop the run the server starts by itself', function () {
         app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 1])->save();
         azureAnswers(HINDI_LETTERS, 'السلام علیکم آپ کیسے ہیں');
