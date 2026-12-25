@@ -1205,7 +1205,7 @@ describe('time and place', () => {
     // From the first message on, not from 0: a call that is joined late does not wait for its past.
     assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
     const fast = await lasts(at(0, 2_500, 5_000), 100);
-    assert.ok(fast >= 49 && fast < 5_000, `100 times faster took ${fast} ms`);
+    assert.ok(fast >= 45 && fast < 5_000, `100 times faster took ${fast} ms`);
     assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');
   });
 

@@ -4,6 +4,7 @@
 //! `SaidWords.php`.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use serde_json::Value;
@@ -281,6 +282,21 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
         while cover[i].is_some() && next < tokens.len() && same(cover[i], cover[next]) {
             next += 1;
         }
+        // The reader of key facts takes "كل جمعة" as one weekday.
+        let many = cover[i].is_some_and(|f| match f.kind.as_str() {
+            "weekday" => words
+                .get(&tokens[i].word)
+                .is_some_and(|(tags, _)| *tags == ["every"]),
+            "date" => is_range(said, &tokens, &cover, i..next),
+            _ => false,
+        });
+        if many {
+            out.push(Item {
+                what: What::Tag("every", false),
+                gap,
+            });
+            gap = 0;
+        }
         match cover[i] {
             Some(f)
                 if f.kind == "day"
@@ -337,6 +353,63 @@ fn items<'a>(said: &Said<'a>) -> Vec<Item<'a>> {
         }
     }
     out
+}
+
+/// "11 to 15 January", "January 11-15": the date in these tokens is one end of more days.
+fn is_range(said: &Said, tokens: &[Token], cover: &[Option<&Found>], date: Range<usize>) -> bool {
+    let day = |i: usize| {
+        let f = (*cover.get(i)?)?;
+        whole(&f.value).filter(|n| f.kind == "number" && (1..=31).contains(n))
+    };
+    let joins = |kind: &str, word: &str| {
+        let mixed = table()["also_english"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|x| x == said.lang));
+        std::iter::once(said.lang)
+            .chain(mixed.then_some("en"))
+            .filter_map(|lang| table()["ranges"][kind][lang].as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|known| fold(known) == word)
+    };
+    let dash = |i: usize| {
+        let (Some(one), Some(next)) = (tokens.get(i), tokens.get(i + 1)) else {
+            return false;
+        };
+        let between = said.text.chars().skip(one.end).take(next.start - one.end);
+        matches!(between.collect::<String>().trim(), "-" | "–" | "—")
+    };
+    let word = |i: usize| {
+        let free = cover.get(i).is_some_and(Option::is_none);
+        free.then(|| tokens[i].word.as_str())
+    };
+
+    if let Some(before) = date.start.checked_sub(1) {
+        // Arabic writes the word on to the number: "من 11 ل15 يناير".
+        let first = &tokens[date.start].word;
+        let letters: String = first.chars().take_while(|c| c.is_alphabetic()).collect();
+        let digit = first[letters.len()..].starts_with(char::is_numeric);
+        let glued = digit && (joins("to", &letters) || joins("and", &letters));
+        if (glued || dash(before)) && day(before).is_some() {
+            return true;
+        }
+        let number = before.checked_sub(1).and_then(day);
+        if number.is_some() && word(before).is_some_and(|w| joins("to", w) || joins("and", w)) {
+            return true;
+        }
+    }
+    let last = if dash(date.end - 1) {
+        day(date.end)
+    } else {
+        word(date.end)
+            .filter(|w| joins("to", w))
+            .and_then(|_| day(date.end + 1))
+    };
+    // "On 11 January to 3 people" is one day.
+    let first = cover[date.start]
+        .and_then(|f| fact("date", &f.value, None, None)?.date)
+        .map_or(31, |(day, _, _)| day);
+    last.is_some_and(|last| last > first)
 }
 
 fn can_be_last(tag: &str) -> bool {
