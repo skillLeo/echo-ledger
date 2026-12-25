@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\AuditEvent;
 use App\Models\ClientFact;
 use App\Services\Madad\Pack\BeforeCall;
 use App\Services\Madad\Pack\CallPack;
@@ -60,7 +59,8 @@ it('replaces what was heard with what the person typed, and keeps the old value 
         ->and($fact['at'])->toBe('2026-12-25T10:02:00+03:00') // The moment of the call, as on every other page.
         ->and(factDeals($story))->toBe(['website' => 4500])
         ->and(factAsks($story))->toBe([]);
-    expect($old->refresh())->value->toBe(['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'])->verdict->toBe('fixed')->replaced_by->toBe($fact['id'])->status->toBe('accepted');
+    expect($old->refresh()->only(['value', 'verdict', 'replaced_by', 'status']))
+        ->toBe(['value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'verdict' => 'fixed', 'replaced_by' => $fact['id'], 'status' => 'accepted']);
 
     // What was corrected can be corrected again.
     expect(factAnswer($story, $fact['id'], ['answer' => 'fix', 'text' => '4,600'])->assertOk()->json('fact.value.value'))->toBe(4600)
@@ -220,5 +220,5 @@ it('leaves none of the words anywhere they can be read: activity, log, error rep
     // The words are there, encrypted, and only behind the door; as plain text they are nowhere.
     expect($search->find(['MARKTYPED']))->toBe(['table client_facts.quote: MARKTYPED'])
         ->and($search->find($secret, rawOnly: true, except: ['table client_topics']))->toBe([]) // A topic's name is plain in its own table.
-        ->and(AuditEvent::query()->count())->toBe(0);
+        ->and($search->find($secret, except: ['table client_topics', 'table client_facts']))->toBe([]);
 });

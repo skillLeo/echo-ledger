@@ -35,16 +35,19 @@ final class Correction
     {
         $line = new Line('typed', $text);
         $read = ['value' => null, 'language' => $line->lang(), 'reader' => 'kf-'.Book::data()['version']];
-        $old = $fact['value'];
-        if ($old === null) {
+        $isDay = $fact['kind'] === 'date' || $fact['kind'] === 'promise';
+        if ($fact['value'] === null && ! $isDay) {
             return $read; // A name, a place, a condition: the words are all there is.
         }
-        $isDay = $fact['kind'] === 'date' || $fact['kind'] === 'promise';
+        $old = $fact['value'] ?? [];
         // What is typed is about the fact's own topic, so a word like "included" needs no name beside it.
         $value = ValueGate::find(new Span($line, 0, mb_strlen($text, 'UTF-8')), $fact['kind'], [$text], answered: true, on: $fact['happened_at']);
         $found = $value === Refusal::Bare ? self::bareNumber($line, $old) : ($value instanceof Refusal || $value === null || $value->soft ? null : $value->toArray());
         if ($found !== null && $isDay) {
             $found = self::onItsDay($found, $fact, $old);
+        }
+        if ($found === null && $fact['value'] === null) {
+            return $read; // "Soon" became "next week": still no day that anybody can count from.
         }
         if ($found === null) {
             throw $isDay ? new ApiError(422, 'fix_needs_day', self::DAY) : new ApiError(422, 'fix_needs_value', self::NUMBER);

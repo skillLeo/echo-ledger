@@ -53,6 +53,11 @@ it('gives a day its year, and a promise the date it is late after', function (st
     'a leap day in the next year that has one' => ['29 February', 'date', ['kind' => 'date', 'value' => '14-1', 'unit' => '2027'], ['kind' => 'date', 'value' => '29-2', 'unit' => '2028']],
 ]);
 
+it('takes a day for a promise that had none, and else its new words', function () {
+    expect(correctionOf('27 December', 'promise', null))->toEqual(['kind' => 'date', 'value' => '27-12', 'unit' => '2026', 'due' => '2026-12-27'])
+        ->and(correctionOf('next week', 'promise', null))->toBeNull();
+});
+
 it('takes the words as they are where there never was a value', function () {
     expect(correctionOf('London', 'place', null))->toBeNull()
         ->and(Correction::read('لندن', ['kind' => 'place', 'value' => null, 'happened_at' => null])['language'])->toBe('ar');

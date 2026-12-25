@@ -300,7 +300,7 @@ value, and the new one can be answered like any other.
 | Error | When |
 |---|---|
 | `422 fix_needs_value` | no clear number in the text, or more than one: "about 4,500", "4,500 or 5,000" |
-| `422 fix_needs_day` | a day that nobody can tell: "soon", "next week" |
+| `422 fix_needs_day` | a day that nobody can tell: "soon", "next week". A promise that never had a day takes such words as they are |
 | `422 validation_failed` | another `answer`, a correction without `text`, a text of several lines or over 200 characters |
 | `409 fact_changed` | it was corrected before, or its line was edited meanwhile. Nothing changed: ask for the page again |
 
