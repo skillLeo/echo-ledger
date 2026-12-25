@@ -50,3 +50,21 @@ source. A change to a rule has to stay within 3 minutes of all of them.
 `src/money.rs` writes an amount the other way: `plain("2 lakh", 200000)` gives "200,000" and `in_lakh(250000)` gives
 "2.5" lakh. It never reads an amount; that is the work of `madad-core`, whose table of number words it uses. When the
 word and the amount do not fit together, there is no help.
+
+## Which day "Friday" or "next week" means
+
+`src/said.rs` turns what somebody said into a day, a span of days or two readings, from the day of the call where the
+speaker is and the speaker's country. The server does the same in `web/app/Services/Madad/SaidDay.php`. Both read one table,
+`data/said_days.json`, and pass one list of lines, `data/said_cases.json`.
+
+- `when(said, on, country)` reads a line: the facts of `madad-core` and the words beside them. `fact(…)` reads one kept fact.
+- `Either` means that both days can be meant ("Friday" said on a Friday). `Unclear` means that nobody can say. A check
+  stays quiet for both.
+- `last_moment(answer)` is the last day that fits the words: the `due` of a promise. "Next week" lasts to Saturday in Saudi
+  Arabia and to Sunday everywhere else; a day of the moon gets one day more. "After Eid" has no last day.
+- A week in Kuwait, Qatar, Bahrain and Oman ends on Saturday, but Sunday counts there too: one day late is harmless, one
+  day early is not. When the country is not known and it is Sunday, nobody knows which week is running: two readings.
+- Working days ("in five working days") are unclear on purpose: they would need the days off of both sides.
+
+The words in Arabic and Urdu wait for a native reader (`needs_native_check`). After a change to the table copy it to
+`web/resources/madad/days/`; a test compares the two.
