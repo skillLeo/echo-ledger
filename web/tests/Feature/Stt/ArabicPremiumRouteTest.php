@@ -176,7 +176,7 @@ it('routes an Arabic recording on Auto to ElevenLabs once its language is heard 
         ->and(app(LanguageRouter::class)->final('ar', SttUseCase::FinalTranscript, $session)->provider)->toBe(SttProviderKey::ElevenLabs);
 });
 
-it('routes every plan exactly as before while nothing is opened', function (string $which, string $arabic) {
+it('routes every plan as without this switch while nothing is opened', function (string $which, string $arabic) {
     app(SettingsRepository::class)->set('routing.open_premium_for', []);
     $user = Fx::user();
     gt01Put($user, $which);
@@ -187,13 +187,15 @@ it('routes every plan exactly as before while nothing is opened', function (stri
         return [$transcript->provider, ...array_values($transcript->meta['route'])];
     };
 
-    // [the engine that runs, meta.route: used, wanted, language, fallback], as madad/main 7b4b392e1 answers it.
+    // [the engine that runs, meta.route: used, wanted, language, fallback], as v1.1 answers it.
+    $premium = $arabic === 'elevenlabs';
     foreach ([null, 'groq', 'elevenlabs', 'gemini', 'assemblyai'] as $stored) {
+        // Auto keeps the engine from when the recording was made, but for a premium one the plan does not allow (BW-102).
+        $auto = ! $premium && in_array($stored, ['elevenlabs', 'gemini'], true) ? 'groq' : $stored ?? 'assemblyai';
         expect($start('ar', $stored))->toBe([$arabic, $arabic, 'elevenlabs', 'ar', $arabic !== 'elevenlabs'])
             ->and($start('ur', $stored))->toBe(['groq', 'groq', 'groq', 'ur', false])
             ->and($start('en', $stored))->toBe(['groq', 'groq', 'groq', 'en', false])
-            // Auto runs the engine kept from when the recording was made, and the route names its own.
-            ->and($start(null, $stored))->toBe([$stored ?? 'assemblyai', 'groq', 'groq', null, false]);
+            ->and($start(null, $stored))->toBe([$auto, $auto, 'groq', null, false]);
     }
 })->with([
     'Personal' => ['personal', 'elevenlabs'],

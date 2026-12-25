@@ -2499,6 +2499,201 @@
     ]
    ],
    "note": "the hour and the number are both 3"
+  },
+  {
+   "id": "T212",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3 or 4",
+   "translation": "تین یا چار بجے ملتے ہیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T213",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3 or 4",
+   "translation": "تین یا پانچ بجے ملتے ہیں",
+   "doubts": [
+    [
+     "number",
+     4,
+     300
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T214",
+   "lang": "en",
+   "to": "ur",
+   "source": "Come between 3 and 5",
+   "translation": "تین اور پانچ بجے کے درمیان آئیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T215",
+   "lang": "en",
+   "to": "ur",
+   "source": "Come between 3 and 5",
+   "translation": "تین اور چھ بجے کے درمیان آئیں",
+   "doubts": [
+    [
+     "number",
+     5,
+     360
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T216",
+   "lang": "en",
+   "to": "ur",
+   "source": "Is 3 okay for you?",
+   "translation": "کیا تین بجے ٹھیک ہے؟",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T217",
+   "lang": "en",
+   "to": "ur",
+   "source": "Is 3 okay for you?",
+   "translation": "کیا چار بجے ٹھیک ہے؟",
+   "doubts": [
+    [
+     "number",
+     3,
+     240
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T218",
+   "lang": "en",
+   "to": "ur",
+   "source": "3 works for me, or 4 if you prefer",
+   "translation": "میرے لیے تین بجے ٹھیک ہے، یا چار بجے اگر آپ چاہیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T219",
+   "lang": "en",
+   "to": "ur",
+   "source": "3 works for me, or 4 if you prefer",
+   "translation": "میرے لیے تین بجے ٹھیک ہے، یا پانچ بجے اگر آپ چاہیں",
+   "doubts": [
+    [
+     "number",
+     4,
+     300
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T220",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہاں، تین بجے ٹھیک ہے",
+   "translation": "Yes, 3 is fine",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T221",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہاں، تین بجے ٹھیک ہے",
+   "translation": "Yes, 2 is fine",
+   "doubts": [
+    [
+     "time",
+     180,
+     2
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T222",
+   "lang": "en",
+   "to": "ur",
+   "source": "Meeting at 3 with 5 people",
+   "translation": "تین بجے 5 لوگوں کے ساتھ میٹنگ ہے",
+   "doubts": [],
+   "note": "five people are no hour"
+  },
+  {
+   "id": "T223",
+   "lang": "en",
+   "to": "ur",
+   "source": "Meeting at 3 with 5 people",
+   "translation": "پانچ بجے 3 لوگوں کے ساتھ میٹنگ ہے",
+   "doubts": [
+    [
+     "number",
+     5,
+     300
+    ]
+   ],
+   "note": "five people are no hour"
+  },
+  {
+   "id": "T224",
+   "lang": "en",
+   "to": "ur",
+   "source": "Send 3 invoices by 5",
+   "translation": "پانچ بجے تک 3 انوائسز بھیج دیں",
+   "doubts": [],
+   "note": "three invoices are no hour"
+  },
+  {
+   "id": "T225",
+   "lang": "en",
+   "to": "ur",
+   "source": "Send 3 invoices by 5",
+   "translation": "تین بجے تک 5 انوائسز بھیج دیں",
+   "doubts": [
+    [
+     "number",
+     3,
+     180
+    ]
+   ],
+   "note": "three invoices are no hour"
+  },
+  {
+   "id": "T226",
+   "lang": "en",
+   "to": "ur",
+   "source": "5,000 riyals for the design and 3,000 dollars for the printing",
+   "translation": "ڈیزائن کے لیے 3,000 ڈالر اور پرنٹنگ کے لیے 5,000 ریال",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  },
+  {
+   "id": "T227",
+   "lang": "ar",
+   "to": "en",
+   "source": "التصميم بخمسة آلاف ريال والطباعة بثلاثة آلاف دولار",
+   "translation": "The design is 3,000 dollars and the printing is 5,000 riyals",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  },
+  {
+   "id": "T228",
+   "lang": "ur",
+   "to": "en",
+   "source": "ایڈوانس 2,000 درہم اور باقی 900 ڈالر",
+   "translation": "900 dollars in advance and the remaining 2,000 dirhams",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
   }
  ]
 }

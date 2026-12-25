@@ -374,7 +374,7 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
             val free = promoFits && promo?.free == true
             val due = if (promoFits) promo?.finalPrice?.replace(" / month", "")?.replace(" a month", "") else null
             BottomBar(
-                caption = if (free) null else "You'll see our bank details on the next screen.",
+                caption = if (free) null else "You'll see our payment details on the next screen.",
                 left = {
                     Column {
                         Text("To pay", style = type.labelM.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
