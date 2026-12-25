@@ -16,12 +16,13 @@ mod mac;
 pub mod place;
 pub mod state;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, EventId, Listener, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::Notify;
 
 use super::compact::{self, FloatSpot, Rect};
@@ -36,14 +37,9 @@ pub const CALL: &str = "call";
 pub const BAR: &str = "call-bar";
 pub const WINDOWS: [&str; 2] = [CALL, BAR];
 
-/// The one switch: off until the flag `md_window` is merged, then it goes and the flag decides. Off, nothing listens,
-/// nothing is built, and the app is what it was.
-pub const ON: bool = false;
-
-/// Whether the call window is there at all: [`ON`], or its own smoke test (`smoke::drive_call_window`).
-pub fn on() -> bool {
-    ON || crate::smoke::tests_call_window()
-}
+/// The switch, decided by the server (`ui_flags`; [`follow_flag`]). Off, nothing listens, nothing is built, and the app is
+/// what it was.
+pub const FLAG: &str = "md_window";
 
 /// The page draws itself or, told false, nothing (`call:show`).
 pub const SHOW_EVENT: &str = "call:show";
@@ -115,6 +111,10 @@ pub fn built_for(call: Call) -> (bool, bool) {
 type LastSet = Option<(bool, bool)>;
 
 struct Inner {
+    /// The switch is on ([`FLAG`]); off, nothing that still comes in counts.
+    on: bool,
+    /// Nothing was heard of a recording yet since the switch went on ([`state::counts_as_first`]).
+    fresh: bool,
     call: Call,
     /// The window's page, watched while the window is built.
     watch: Option<Watch>,
@@ -146,6 +146,8 @@ struct Inner {
 }
 
 static INNER: Mutex<Inner> = Mutex::new(Inner {
+    on: false,
+    fresh: true,
     call: Call { recording: Recording::Off, shows: Shows::Nothing },
     watch: None,
     drawn: (false, false),
@@ -169,10 +171,16 @@ fn inner() -> MutexGuard<'static, Inner> {
     INNER.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Notes what happened; the task does the rest.
+/// Notes what happened; the task does the rest. With the switch off nothing counts, and going off is one step: nothing
+/// comes in between the end of what shows and the end of listening.
 fn note(event: Event) {
     let changed = {
         let mut inner = inner();
+        match event {
+            Event::TurnedOff => inner.on = false,
+            _ if !inner.on => return,
+            _ => {}
+        }
         let after = inner.call.after(event);
         std::mem::replace(&mut inner.call, after) != after
     };
@@ -181,22 +189,52 @@ fn note(event: Event) {
     }
 }
 
-/// Listens to the recording from now on. Nothing happens while the window is off ([`on`]).
-pub fn start(app: &AppHandle) {
-    if !on() {
+/// What listens while the switch is on.
+static LISTENS: Mutex<Option<[EventId; 2]>> = Mutex::new(None);
+/// The one task runs, from the first time the switch is on.
+static FOLLOWS: AtomicBool = AtomicBool::new(false);
+
+/// Follows the switch ([`FLAG`]), at the app's start and whenever it changes (`ui_flags::announce`). On, it listens to the
+/// recording from now on; off, both windows close at once and nothing listens. Its own smoke test
+/// (`smoke::drive_call_window`) has it on.
+pub fn follow_flag(app: &AppHandle, on: bool) {
+    let on = on || crate::smoke::tests_call_window();
+    let mut listens = LISTENS.lock().unwrap_or_else(|p| p.into_inner());
+    if on == listens.is_some() {
+        return;
+    }
+    if let Some(ids) = listens.take() {
+        ids.into_iter().for_each(|id| app.unlisten(id));
+        note(Event::TurnedOff);
         return;
     }
     let places = app.try_state::<crate::AppState>().map(|state| read_places(&state.data_dir)).unwrap_or_default();
-    inner().places = places;
-    app.listen_any("recording:state", |event| {
-        if let Some(recording) = state::heard(event.payload()) {
-            note(Event::Recording(recording));
-        }
-    });
+    {
+        let mut inner = inner();
+        (inner.on, inner.fresh, inner.places) = (true, true, places);
+    }
     let changed = app.clone();
-    app.listen_any("privacy:changed", move |_| tell_changed(&changed));
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { follow(app).await });
+    *listens = Some([
+        app.listen_any("recording:state", |event| hear(event.payload())),
+        app.listen_any("privacy:changed", move |_| tell_changed(&changed)),
+    ]);
+    if !FOLLOWS.swap(true, Ordering::SeqCst) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { follow(app).await });
+    }
+}
+
+/// What `recording:state` says. A call that ran before the switch went on is left alone until it ends.
+fn hear(payload: &str) {
+    let Some(heard) = state::heard(payload) else { return };
+    {
+        let mut inner = inner();
+        if inner.fresh && !state::counts_as_first(heard) {
+            return;
+        }
+        inner.fresh = false;
+    }
+    note(Event::Recording(heard.0));
 }
 
 fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
@@ -916,12 +954,45 @@ mod tests {
     use super::*;
     use state::Why;
 
+    /// The one test that uses the notes themselves: [`INNER`] is the whole app's.
     #[test]
-    fn it_is_off_until_its_flag_decides() {
-        const { assert!(!ON, "md_window decides once it is merged") };
-        let start = include_str!("mod.rs");
-        let start = &start[start.find("pub fn start(").unwrap()..];
-        assert!(start[..start.find("listen_any").unwrap()].contains("if !on() {\n        return;"), "off, nothing listens and nothing is built");
+    fn the_flag_decides_and_with_it_off_nothing_counts() {
+        assert!(crate::ui_flags::KNOWN.contains(&FLAG));
+        let call = |elapsed_ms: u64| {
+            let now = crate::commands::RecordingState { active: true, mode: Some(crate::audio::RecordingMode::Call), elapsed_ms, ..Default::default() };
+            serde_json::to_string(&now).unwrap()
+        };
+        // Off (the start): a recording, "Open again" and the X change nothing.
+        hear(&call(0));
+        note(Event::Open);
+        assert_eq!(inner().call, Call::default());
+        // On while a call runs: it waits for the next one.
+        inner().on = true;
+        inner().fresh = true;
+        hear(&call(60_000));
+        assert_eq!(inner().call, Call::default());
+        hear(r#"{"active":false}"#);
+        hear(&call(200));
+        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
+        // Heard once, a long call goes on counting.
+        hear(&call(3_600_000));
+        assert_eq!(inner().call.shows, Shows::Window);
+        // Off in the middle of a call: nothing is left, and what still comes in counts no more.
+        note(Event::TurnedOff);
+        assert!(!inner().on);
+        assert_eq!(built_for(inner().call), (false, false));
+        hear(&call(3_601_000));
+        assert_eq!(inner().call, Call::default());
+        inner().fresh = true;
+        // Both places follow it: the app's start and every change of the flags.
+        let lib = include_str!("../../lib.rs");
+        assert_eq!(lib.matches("overlay::call::follow_flag(&handle, ").count(), 2);
+        let flags = include_str!("../../ui_flags.rs");
+        let announce = &flags[flags.find("pub fn announce(app: &AppHandle) {").unwrap()..];
+        assert!(announce[..announce.find("\n}\n").unwrap()].contains("crate::overlay::call::follow_flag(app, flags.is_on(crate::overlay::call::FLAG));"));
+        let code = include_str!("mod.rs");
+        let follow = &code[code.find("pub fn follow_flag(").unwrap()..];
+        assert!(follow.find("if on == listens.is_some() {\n        return;").unwrap() < follow.find("listen_any").unwrap(), "off from the start, nothing listens and nothing is built");
     }
 
     #[test]

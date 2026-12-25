@@ -2004,7 +2004,7 @@ fn os_version() -> String {
 mod tests;
 
 /// What the recording pill shows (section 4.3).
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingState {
     pub active: bool,
