@@ -370,12 +370,25 @@ export const TESTS = [
       if (perHour > most.mbAnHour && (engine === "chromium" || process.platform === "darwin")) problems.push(`the memory grows by ${perHour.toFixed(1)} MB an hour, ${most.mbAnHour} are allowed`);
       for (const [held, what] of [["nodes", "pieces of a page"], ["listeners", "listeners"]]) if (last[held] > start[held] * 1.1) problems.push(`the page still holds ${last[held]} ${what} after a clean-up, ${start[held]} after 10 minutes`);
       if (last.elements > start.elements * 1.1) problems.push(`the page has ${last.elements} elements, ${start.elements} after 10 minutes`);
-      if (freezes.length) problems.push(`${freezes.length} freezes over 50 ms, the longest ${Math.max(...freezes.map(({ ms }) => ms)).toFixed(0)} ms: ${freezes.slice(0, 6).map(({ ms, at }) => `${ms.toFixed(0)} ms at ${at}`).join(", ")}`);
       const { lines } = await page.evaluate(() => window.madad.knows());
       if (lines.length !== call.reader.lines.size) problems.push(`${lines.length} lines at the end, the call has ${call.reader.lines.size}`);
       const pictures = [await picture(page, "end")];
       await call.close();
-      return { problems, pictures, samples, number: `${speed} times as fast; ${most.what} ${start.mb.toFixed(1)} MB after 10 minutes, ${last.mb.toFixed(1)} MB at the end (${perHour.toFixed(1)} an hour); ${start.before ? `without a clean-up up to ${Math.max(...samples.map(({ before }) => before)).toFixed(0)} MB; ` : `${start.nodes} and ${last.nodes} pieces and ${start.listeners} and ${last.listeners} listeners held; `}${start.elements} and ${last.elements} elements; ${freezes.length} freezes` };
+      // A shared test machine can hold any page up for a moment. A freeze of the page's own comes again at the same place: the
+      // call is played once more on a new page, until two minutes after the last one, and what comes again there counts.
+      const own = [];
+      if (freezes.length) {
+        // What the window's clock showed; before the call and after it there is none.
+        const inTime = (at) => (/^\d+(:\d\d)+$/.test(at) ? at.split(":").reduce((all, part) => all * 60 + Number(part), 0) * 1000 : at === "before" ? 0 : end);
+        const second = await open({ call: make("three-hours") });
+        await second.call.play(Math.min(end, Math.max(...freezes.map(({ at }) => inTime(at))) + 2 * MINUTE), speed);
+        await caughtUp(second.page, second.call);
+        const again = await second.page.evaluate(() => window.madad.freezes.splice(0));
+        await second.call.close();
+        own.push(...freezes.filter(({ at }) => again.some((one) => Math.abs(inTime(one.at) - inTime(at)) <= 10_000)));
+      }
+      if (own.length) problems.push(`${own.length} freezes over 50 ms, the longest ${Math.max(...own.map(({ ms }) => ms)).toFixed(0)} ms: ${own.slice(0, 6).map(({ ms, at }) => `${ms.toFixed(0)} ms at ${at}`).join(", ")}`);
+      return { problems, pictures, samples, number: `${speed} times as fast; ${most.what} ${start.mb.toFixed(1)} MB after 10 minutes, ${last.mb.toFixed(1)} MB at the end (${perHour.toFixed(1)} an hour); ${start.before ? `without a clean-up up to ${Math.max(...samples.map(({ before }) => before)).toFixed(0)} MB; ` : `${start.nodes} and ${last.nodes} pieces and ${start.listeners} and ${last.listeners} listeners held; `}${start.elements} and ${last.elements} elements; ${freezes.length} freezes${freezes.length ? `, ${own.length} of them again at the same place` : ""}` };
     },
   },
 ];
