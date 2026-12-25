@@ -169,7 +169,7 @@
             
                         <div class="fi-input-wrp-content-ctn">
                 
-        <input aria-describedby="form.otp-helper-text" autocomplete="one-time-code" id="form.otp" maxlength="64" required="required" type="text" wire:model="data.otp" class="fi-input" />
+        <input aria-describedby="form.otp-helper-text" autocomplete="one-time-code" id="form.otp" maxlength="64" required="required" type="text" wire:model="data.otp" x-init="$nextTick(() => $el.focus())" class="fi-input" />
 
         
                     </div>

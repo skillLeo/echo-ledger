@@ -66,7 +66,7 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
       {account && onRules && (
         // The row says "Call rules": the group needs no title of its own.
         <Group footer={<>
-          <p>{t("For a contact or an app, on every device of your account.")}</p>
+          <p>{t("For a contact or an app, on your computers and the website. The phone keeps its own After each call setting.")}</p>
           {offers.problem && <p role="alert">{offers.problem}</p>}
         </>}>
           <LinkSetting id="calls.rules" value={String(account.rules.length)} onOpen={onRules} />
@@ -90,7 +90,7 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
       {account ? (
         // The account's Short calls: kept or not, at the server's fixed 30 seconds; this computer's own choice of
         // seconds doesn't apply meanwhile.
-        <Group footer={<p>{t("Automatically recorded calls shorter than :seconds seconds, and missed calls, aren't kept. This is your account's setting, the same on every device; this computer's own seconds don't apply while it is on.", { seconds: account.short_call_seconds ?? 30 })}</p>}>
+        <Group footer={<p>{t("Automatically recorded calls shorter than :seconds seconds, and missed calls, aren't kept. This is your account's setting, the same on your computers and the website; this computer's own seconds don't apply while it is on. The phone keeps its own setting for short calls.", { seconds: account.short_call_seconds ?? 30 })}</p>}>
           <ListRow compact anchor="calls.short_calls" title={t("Don't keep short calls")}
             control={<Toggle label={t("Don't keep short calls")} hideLabel checked={account.short_calls !== "keep"}
               onChange={() => void saveAccount({ short_calls: account.short_calls === "keep" ? "dont_keep" : "keep" })} />} />

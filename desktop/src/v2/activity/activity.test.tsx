@@ -5,6 +5,7 @@ import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from ".
 import { makeItem, makePendingItem, makeSkippedItem, makeStatus, makeUploadItem } from "../../test/fixtures";
 import { Shell } from "../shell/Shell";
 import { ActivityV2, retryAllWords } from "./ActivityV2";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -28,7 +29,10 @@ beforeEach(() => {
   respond("activity_read", { unread_count: 0 });
   respond("skipped_restore", undefined);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  resetLanguageForTests();
+});
 
 async function show(status = makeStatus()) {
   const props = { onOpenRecording: vi.fn(), onReview: vi.fn(), onFailed: vi.fn(), onItems: vi.fn(), say: vi.fn() };
@@ -39,6 +43,23 @@ async function show(status = makeStatus()) {
 const row = (title: string) => screen.getByText(title).closest("li") as HTMLElement;
 
 describe("the v2 Activity page", () => {
+  it("in an Urdu window says its own words in Urdu: title, line, groups, buttons, counts (the server's titles as they came)", async () => {
+    await setLanguage("ur", { root: false });
+    respond("pending_list", [makePendingItem("p1")]);
+    respond("skipped_list", [makeSkippedItem("s1")]);
+    await show(makeStatus({ failedUploads: 2 }));
+    expect(screen.getByRole("heading", { level: 1, name: "سرگرمی" })).toBeInTheDocument();
+    const line = screen.getByText((_, el) => el?.tagName === "P" && /توجہ چاہیے/.test(el.textContent ?? ""));
+    expect(line).toHaveAttribute("dir", "rtl");
+    expect(screen.getByRole("list", { name: "توجہ چاہیے" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "سب پڑھی ہوئی کریں" })).toBeInTheDocument();
+    const page = (document.querySelector('[data-v2="activity"]') as HTMLElement).textContent ?? "";
+    for (const english of ["Activity", "Mark all read", "Needs action", "Transcribe or delete", "Review", "Uploads that need you", "finish uploading",
+      "Open", "Skipped", "short call", "Show", "Today", "Earlier", "Unread", "need you", "waiting"]) expect(page).not.toContain(english);
+    expect(page).toContain("Transcript ready");
+  });
+
+
   it("has its title and the one line that says how many things need you, and hands the list to the badge", async () => {
     const { onItems } = await show(makeStatus({ pendingDecisions: 1 }));
     expect(screen.getByRole("heading", { level: 1, name: "Activity" })).toBeInTheDocument();

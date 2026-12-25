@@ -50,6 +50,16 @@ describe("Screen-share privacy v2", () => {
     expect(onCheck).toHaveBeenCalled();
   });
 
+  it("Status says which windows it speaks for, so Private there never reads as the main window's (shown in shares)", async () => {
+    respond("privacy_status", makePrivacyStatus({ badge: "private", badgeLabel: "Private", mainHide: null }));
+    const { container } = page();
+    await act(flushAsync);
+    const status = container.querySelector<HTMLElement>('[data-setting="share_privacy.status"]')!;
+    expect(within(status).getByText("The windows you use during calls")).toBeInTheDocument();
+    expect(within(status).getAllByText("Private").length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-setting="share_privacy.main_timed"], [data-setting="share_privacy.main"]')).toHaveTextContent("Shown in screen shares");
+  });
+
   it("a status line's fix: Open System Settings or Hide again", async () => {
     respond("privacy_status", makePrivacyStatus({ platform: "macos", lines: [{ warning: true, text: "Screen Recording is off for EchoLedger.", fix: "open_settings" }] }));
     respond("open_privacy_settings", null);

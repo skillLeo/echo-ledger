@@ -146,29 +146,22 @@ pub fn resolve(rules: &CallRules, caller_name: Option<&str>, source_app: Option<
 
 /// A recording a contact's rule says not to keep, its first step (crash-safe): its folder is marked as leaving (a crash
 /// from here on deletes it at the next start, never offers it back) and its server sessions are queued to be deleted
-/// and erased from the Trash (discards.json, then purges.json; the drain also takes a purge without its discard).
-pub fn mark_dropped(data_dir: &Path, dir: &Path, sessions: &[String], lock: &std::sync::Mutex<()>) -> AppResult<()> {
-    use crate::net::sync::paths;
-    use crate::net::uploader::{DiscardQueue, PurgeSet};
+/// and erased from the Trash (discards.json, then purges.json; the drain also takes a purge without its discard). They
+/// are the recording's account's: `to` tells who that is under `lock` (`owner::delete_for`), and another account's wait
+/// for its next sign-in, never sent with the token here (`owner::queue_deletes`).
+pub fn mark_dropped(data_dir: &Path, dir: &Path, sessions: &[String], lock: &std::sync::Mutex<()>, to: impl FnOnce() -> crate::owner::DeleteFor) -> AppResult<()> {
     crate::recovery::mark_leaving(dir)?;
     if sessions.is_empty() {
         return Ok(());
     }
     let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
-    let mut discards = DiscardQueue::load(&paths::discards(data_dir));
-    let mut purges = PurgeSet::load(&paths::purges(data_dir));
-    for id in sessions {
-        discards.push(id.clone());
-        purges.add(id);
-    }
-    discards.save(&paths::discards(data_dir))?;
-    purges.save(&paths::purges(data_dir))?;
-    Ok(())
+    crate::owner::queue_deletes(data_dir, &to(), sessions, true)
 }
 
-/// A recording a contact's rule says not to keep, on disk: marked and queued ([`mark_dropped`]), then its folder goes.
-pub fn drop_recording(data_dir: &Path, dir: &Path, sessions: &[String], lock: &std::sync::Mutex<()>) -> AppResult<()> {
-    let marked = mark_dropped(data_dir, dir, sessions, lock);
+/// A recording a contact's rule says not to keep, on disk: marked and queued for its account ([`mark_dropped`]), then
+/// its folder goes.
+pub fn drop_recording(data_dir: &Path, dir: &Path, sessions: &[String], lock: &std::sync::Mutex<()>, to: impl FnOnce() -> crate::owner::DeleteFor) -> AppResult<()> {
+    let marked = mark_dropped(data_dir, dir, sessions, lock, to);
     crate::recovery::delete_recording_folder(dir);
     marked
 }
@@ -847,7 +840,7 @@ mod tests {
         // The flag off stays exactly as before: the window's update_settings saved it, said settings:changed and woke
         // the readiness check.
         let data = tempfile::tempdir().unwrap();
-        let state = crate::AppState::load(data.path().to_path_buf(), true);
+        let state = crate::AppState::load(data.path().to_path_buf(), None);
         let mut told = Vec::new();
         auto_mode_here(&state, false, |s| told.push(s.auto_mode)).unwrap();
         assert_eq!(told, [false], "told once, with the new settings");

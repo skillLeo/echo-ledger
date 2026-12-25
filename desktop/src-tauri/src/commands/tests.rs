@@ -415,6 +415,58 @@ fn a_projects_keep_forever_switch_goes_through_the_patch() {
 }
 
 #[test]
+fn a_new_project_takes_its_looks_and_nothing_else_from_the_page() {
+    let looks = json!({"color_token": "green", "description": "Palm oil imports", "icon": null, "user_id": 7, "parent_id": "elsewhere"}).as_object().unwrap().clone();
+    let body = with_looks(new_client_body("Lagos Traders", None, None, None).unwrap(), Some(&looks)).unwrap();
+    assert_eq!(body, json!({"name": "Lagos Traders", "color": null, "avatar": null, "color_token": "green", "description": "Palm oil imports", "icon": null}));
+    // Without looks (every caller before projects_v2): the body as it was.
+    assert_eq!(with_looks(new_client_body("Acme", None, None, None).unwrap(), None).unwrap(), json!({"name": "Acme", "color": null, "avatar": null}));
+}
+
+#[test]
+fn a_projects_looks_are_names_from_the_contracts_lists_and_a_short_line_or_nothing_is_sent() {
+    let looks = |v: serde_json::Value| v.as_object().unwrap().clone();
+    // From the lists, or null (back to the default): sent.
+    assert!(checked_looks(looks(json!({"icon": "building-store", "color_token": "purple", "description": "A".repeat(140)}))).is_ok());
+    assert!(checked_looks(looks(json!({"icon": null, "color_token": null, "description": null, "name": "Acme"}))).is_ok());
+    // An Urdu line is counted in characters, not bytes.
+    assert!(checked_looks(looks(json!({"description": "ک".repeat(140)}))).is_ok());
+    for (bad, said) in [
+        (json!({"icon": "../../etc"}), "Choose an icon from the list."),
+        (json!({"icon": 7}), "Choose an icon from the list."),
+        (json!({"color_token": "violet"}), "Choose one of the colours."),
+        (json!({"color_token": "#ff0000"}), "Choose one of the colours."),
+        (json!({"description": "A".repeat(141)}), "Use at most 140 characters."),
+        (json!({"description": {"text": "x"}}), "Use at most 140 characters."),
+    ] {
+        assert_eq!(checked_looks(looks(bad.clone())).unwrap_err().to_string(), said, "{bad}");
+        // A new project's looks are refused the same way, before anything is sent.
+        assert!(with_looks(new_client_body("Acme", None, None, None).unwrap(), Some(&looks(bad))).is_err());
+    }
+    assert_eq!(PROJECT_ICONS.len(), 30);
+    assert_eq!(PROJECT_ICONS.iter().collect::<std::collections::HashSet<_>>().len(), 30);
+}
+
+#[test]
+fn a_project_id_goes_into_a_path_only_as_the_server_makes_them() {
+    assert_eq!(project_id("c-acme_1").unwrap(), "c-acme_1");
+    for bad in ["", "..", "../sessions", "c1?archived=0", "c1/archive", "c 1", "c1#x", &"a".repeat(129)] {
+        assert!(project_id(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_projects_looks_and_description_go_through_the_patch() {
+    // Contract 2.0.0-cd: the redesigned Projects' Settings sets them; the counts the server works out never go back.
+    let patch = json!({"icon": "briefcase", "color_token": "teal", "description": "Spare parts shop", "file_count": 2, "last_activity_at": "2026-12-24T10:00:00Z", "color_token_chosen": true})
+        .as_object().unwrap().clone();
+    assert_eq!(serde_json::Value::Object(allowed_patch(&patch, &CLIENT_PATCH_KEYS)), json!({"icon": "briefcase", "color_token": "teal", "description": "Spare parts shop"}));
+    // Back to the defaults: null is sent as null.
+    let reset = json!({"icon": null, "color_token": null, "description": null}).as_object().unwrap().clone();
+    assert_eq!(serde_json::Value::Object(allowed_patch(&reset, &CLIENT_PATCH_KEYS)), json!({"icon": null, "color_token": null, "description": null}));
+}
+
+#[test]
 fn the_screen_settings_page_opens_where_each_system_keeps_it() {
     assert_eq!(privacy_settings_url("screen", true), Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"));
     assert_eq!(privacy_settings_url("screen", false), Some("ms-settings:privacy-graphicscapturewithoutborder"));
@@ -435,7 +487,7 @@ fn permissions_status_answers_on_one_thread_and_never_waits_on_itself() {
     // The real path, as the command runs it: one thread reads the system, the memory, and builds the answer. A guard on
     // the permission memory left alive while it was locked again froze the app (every permission read after it waited).
     let dir = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), true));
+    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), None));
     // Something remembered, so every field reads the memory.
     state.permission_memory.lock().unwrap().notice = vec![crate::permissions::Kind::Screen];
     for round in 0..2 {
@@ -590,6 +642,26 @@ fn a_list_name_is_cleaned_as_the_server_cleans_it() {
 }
 
 #[test]
+fn a_label_icon_is_a_name_from_the_shared_list_and_nothing_else_is_sent() {
+    for good in ["flame", "clock-hour-4", "brand-whatsapp", "currency-rupee"] {
+        assert_eq!(list_icon(good).unwrap(), good);
+    }
+    for bad in ["", "Flame", "flame icon", "../x", "<svg>", "flame;", &"a".repeat(65)] {
+        assert!(list_icon(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_list_patch_sends_only_what_changes_and_an_empty_icon_takes_it_off() {
+    let all = list_patch(Some(" Follow  up "), Some("#9159D6"), Some("arrow-back-up")).unwrap();
+    assert_eq!(serde_json::Value::Object(all), serde_json::json!({"name": "Follow up", "color": "#9159d6", "icon": "arrow-back-up"}));
+    let off = list_patch(None, None, Some("")).unwrap();
+    assert_eq!(serde_json::Value::Object(off), serde_json::json!({"icon": null}));
+    assert!(list_patch(None, None, None).unwrap().is_empty());
+    assert!(list_patch(None, None, Some("not an icon")).is_err());
+}
+
+#[test]
 fn a_list_colour_is_hash_and_six_hex_digits() {
     assert_eq!(list_colour("#E15F56").unwrap(), "#e15f56");
     for bad in ["red", "#12345", "#1234567", "#GGGGGG", "e15f56"] {
@@ -633,7 +705,7 @@ fn a_view_change_that_can_wait_stays_an_error() {
 #[test]
 fn each_sign_in_has_its_own_id_and_signing_out_forgets_it() {
     let dir = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(dir.path().to_path_buf(), true);
+    let state = crate::AppState::load(dir.path().to_path_buf(), None);
     // Signed out: no id.
     assert_eq!(state.sign_in_id(), None);
     // Signed in: an id, the same for as long as the sign-in lasts.
@@ -842,6 +914,18 @@ fn screen_help_s_settings_never_leave_in_an_export_or_come_in_from_one() {
 }
 
 #[test]
+fn send_error_reports_never_leaves_in_an_export_or_comes_in_from_one() {
+    let s = Settings { error_reports: false, ..Settings::default() };
+    assert!(!portable_settings(&s)["settings"].as_object().unwrap().contains_key("errorReports"), "exported");
+    let text = json!({"format": SETTINGS_FORMAT, "version": 1, "settings": {"errorReports": true, "captionLines": 3}}).to_string();
+    let (patch, _) = read_portable(&text).unwrap();
+    let mut here = Settings { error_reports: false, ..Settings::default() };
+    patch.apply(&mut here);
+    assert!(!here.error_reports, "a file from another computer never turns error reports back on");
+    assert_eq!(here.caption_lines, 3);
+}
+
+#[test]
 fn check_my_setup_stops_when_the_main_window_is_minimised_or_hidden_and_takes_the_core_s_run_numbers() {
     let source = include_str!("../commands.rs");
     let check = body_of(source, "pub async fn assist_setup_check(");
@@ -933,7 +1017,7 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     assert!(checked < forget && forget < roll.find("return;").unwrap() && roll.find("return;").unwrap() < restore, "{roll}");
     assert_eq!(adopt.matches(", true);").count(), 1, "only a sign-in handed over takes the marks before it: {adopt}");
     let lib = include_str!("../lib.rs");
-    let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
+    let load = &lib[lib.find("    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {").unwrap()..];
     let found = load.find("let cut_short = Self::finish_cut_short(&data_dir, &mut settings);").expect("the start deals with it");
     assert!(found < load.find("        Self {\n            data_dir,").unwrap(), "before anything starts");
     let read = &lib[lib.find("    pub fn load_token(&self) {").unwrap()..];
@@ -962,7 +1046,7 @@ fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_
     // written back. The token before must never go to the new server at the next start: the keychain forgets it and the
     // mark stays; only with settings.json back does it get the token before, and the mark goes only with both.
     let data = tempfile::tempdir().unwrap();
-    let mut state = crate::AppState::load(data.path().to_path_buf(), true);
+    let mut state = crate::AppState::load(data.path().to_path_buf(), None);
     let (before, id) = sign_in_on_top_of(&state);
     roll_back_keychain(&state, before, false, &id);
     assert_eq!(state.token_store.load().unwrap(), None, "forgotten, never the token before");
@@ -998,7 +1082,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
     // rollback must not put that token back in the keychain: this computer stays signed out. A sign-out waits for a
     // sign-in (`sign_in_lock`), and the rollback looks again at the token and the sign-in before it writes.
     let data = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(data.path().to_path_buf(), true);
+    let state = crate::AppState::load(data.path().to_path_buf(), None);
     let (before, id) = sign_in_on_top_of(&state);
     // The sign-out's own steps, as `unpair` takes them.
     state.token_store.forget().unwrap();
@@ -1037,7 +1121,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
 #[test]
 fn settings_that_can_not_be_written_back_after_a_failed_sign_in_say_so() {
     let data = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(data.path().to_path_buf(), true);
+    let state = crate::AppState::load(data.path().to_path_buf(), None);
     let before = state.settings();
     state.note_sign_in("https://new.example.test", &[], "D-NEW", "Mac").unwrap();
     // settings.json can't be written (its next copy is in the way).
@@ -1048,4 +1132,32 @@ fn settings_that_can_not_be_written_back_after_a_failed_sign_in_say_so() {
     assert_eq!(kept.server_url.as_deref(), Some("https://new.example.test"), "still the new server on disk");
     std::fs::remove_dir(data.path().join("settings.json.tmp")).unwrap();
     assert!(state.restore_sign_in(&before).is_ok());
+}
+
+#[test]
+fn a_quiet_library_check_tells_the_window_only_a_change() {
+    // An open page checks the server every 10 s while the window is in front (and when it comes back): with nothing
+    // new, the window hears nothing, so the pages that read the server again on library:updated don't each 10 s.
+    // Every other sync (startup, an upload that ended, Sync now, an action) tells it as before, changed or not.
+    let code = include_str!("../commands.rs");
+    let inner = body_of(code, "pub async fn refresh_library_inner(");
+    assert!(inner.contains("refresh_library(app, true).await"), "{inner}");
+    let sync = body_of(code, "async fn refresh_library(app: &AppHandle, say_unchanged: bool)");
+    assert!(sync.contains("if say_unchanged || changed > 0 {\n        let _ = app.emit(\"library:updated\", changed);"), "{sync}");
+    assert_eq!(sync.matches("app.emit(\"library:updated\"").count(), 1, "one place tells the window");
+    let command = body_of(code, "pub async fn library_refresh(app: AppHandle, quiet: Option<bool>)");
+    assert!(command.contains("refresh_library(&app, !quiet.unwrap_or(false)).await?;"), "{command}");
+    assert_eq!(code.matches("app.emit(\"library:updated\"").count(), 1, "no sync tells it elsewhere");
+}
+
+#[test]
+fn archive_and_record_here_check_the_project_id_before_anything_else() {
+    let code = include_str!("../commands.rs");
+    let body = |head: &str| {
+        let from = code.find(head).expect(head);
+        &code[from..from + code[from..].find("\n}\n").expect("the end of the function")]
+    };
+    assert!(body("pub async fn client_archive(").contains("archive_client(project_id(&id)?, archived)"));
+    let into = body("pub async fn record_into(");
+    assert!(into.find("project_id(&client_id)?;").expect("checked") < into.find("start_log::by(").expect("started"), "{into}");
 }

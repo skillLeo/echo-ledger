@@ -16,6 +16,7 @@ use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
+use App\Models\RequestSubmission;
 use App\Models\SavedView;
 use App\Models\Screen;
 use App\Models\SentItem;
@@ -85,6 +86,8 @@ const ISO_WEB_BYPASS = [
     'request.files.store' => 'public request link: the token is the only key',
     'request.files.chunk' => 'public request link: the token is the only key',
     'request.files.complete' => 'public request link: the token is the only key',
+    'request.sends' => 'public request link: the token is the only key (2.0.0-cc, then the send token)',
+    'request.submissions' => 'public request link: the token is the only key (2.0.0-cc, with the send token)',
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
     'passkey-origins' => 'WebAuthn related origins: the names this server answers to, no workspace data',
     'site.home' => 'public landing page: no workspace data',
@@ -193,6 +196,10 @@ function isoWorld(bool $sameWorkspace = false): array
     $uploading = Fx::session($bob, $device, ['title' => 'BOB-SECRET-TITLE uploading']);
     $upload = Fx::pendingRecording($uploading, str_repeat('b', 2048), 1024);
     ['link' => $requestLink] = app(RequestLinks::class)->create($client->workspace_id, $bob->id, $client, 'BOB-SECRET-TITLE request', null, 20, 100);
+    // Since 2.0.0-cc: request messages on for everyone, and a message someone sent Bob with his link.
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, true, 0, [], []);
+    $requestSubmission = RequestSubmission::acrossPeople()->create(['request_link_id' => $requestLink->id, 'workspace_id' => $requestLink->workspace_id, 'user_id' => $bob->id,
+        'client_id' => $client->id, 'sender_name' => 'BOB-SECRET-CLIENT sender', 'message_html' => '<p>BOBSECRETNOTE</p>', 'message_text' => 'BOBSECRETNOTE', 'message_chars' => 13]);
     $sent = SentItem::query()->create(['workspace_id' => $session->workspace_id, 'from_user_id' => $bob->id, 'to_user_id' => Fx::user()->id, 'kind' => 'session', 'capture_session_id' => $session->id, 'title' => 'BOB-SECRET-TITLE sent', 'sent_at' => now()]);
     // Since v1.7: Bob's upgrade request with a receipt not sent yet.
     $upgrade = UpgradeRequest::query()->create(['user_id' => $bob->id, 'workspace_id' => $bob->current_workspace_id, 'plan' => 'pro', 'status' => UpgradeRequest::PENDING]);
@@ -227,6 +234,9 @@ function isoWorld(bool $sameWorkspace = false): array
         'created_by' => $bob->id, 'expires_at' => now()->addDay()]);
     // Since 2.0.0-l: a passkey of Bob's (account and security from the apps).
     $bobPasskey = Passkey::query()->create(['user_id' => $bob->id, 'name' => 'BOB-SECRET-DEVICE passkey', 'credential_id' => 'bob-credential', 'credential' => '{}']);
+    // Since 2.0.0-cg: the sidebar's own routes on for everyone, and Bob's layout (Help hidden), his alone.
+    app(InterfaceFlags::class)->set(InterfaceFlags::SIDEBAR_CUSTOM, true, 0, [], []);
+    $bob->forceFill(['sidebar' => json_encode(['hidden' => ['help']]), 'sidebar_version' => 1])->save();
     // Since 2.0.0-w: call rules on for everyone, and a rule of Bob's naming a person he calls.
     app(InterfaceFlags::class)->set(InterfaceFlags::CALL_RULES, true, 0, [], []);
     $bobRule = CallRule::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'match_key' => '+923009990001', 'number' => '+923009990001',
@@ -240,13 +250,13 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'requestSubmission', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
 function isoIds(array $b): array
 {
-    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
+    return [$b['device']->id, $b['client']->id, $b['session']->id, $b['recording']->id, $b['transcript']->id, $b['marker']->id, $b['share']->id, $b['binned']->id, $b['upload']->id, $b['requestLink']->id, $b['requestSubmission']->id, $b['screen']->id, $b['sent']->id, $b['upgrade']->id, ...($b['bobWaiting'] !== null ? [$b['bobWaiting']->id] : []), $b['proof']->id, $b['missed']->id, $b['bobPasskey']->id, $b['bobRule']->id];
 }
 
 /**
@@ -321,6 +331,7 @@ function isoApiCases(array $b): array
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
         'api.clients.workspace' => ['GET', "/api/clients/{$b['client']->id}/workspace", [], 404],
+        'api.clients.overview' => ['GET', "/api/clients/{$b['client']->id}/overview", [], 404],
         'api.clients.bundle' => ['GET', "/api/clients/{$b['client']->id}/bundle", [], 404],
         'api.clients.brief.update' => ['PUT', "/api/clients/{$b['client']->id}/brief", ['sections' => ['goal' => 'hijacked']], 404],
         'api.clients.brief.refresh' => ['POST', "/api/clients/{$b['client']->id}/brief/refresh", [], 404],
@@ -367,7 +378,10 @@ function isoApiCases(array $b): array
         'api.shared.destroy' => ['DELETE', "/api/shared-with-me/{$s}", [], 404],
         'api.request-links.store' => ['POST', '/api/request-links', ['client_id' => $b['client']->id], 404],
         'api.request-links' => ['GET', '/api/request-links', [], 'list'],
+        'api.request-links.update' => ['PATCH', "/api/request-links/{$b['requestLink']->id}", ['name_required' => true], 404],
         'api.request-links.destroy' => ['DELETE', "/api/request-links/{$b['requestLink']->id}", [], 404],
+        'api.request-submissions' => ['GET', '/api/request-submissions', [], 'list'],
+        'api.request-submissions.show' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
         // B's own share link is not A's to open in the app: the same 404 as an unknown link.
         'api.links.resolve' => ['GET', '/api/links/resolve?url='.rawurlencode($b['shareUrl']), [], 404],
         'api.vocabulary.keyterms' => ['POST', '/api/vocabulary/keyterms', ['term' => 'Hijack', 'client_id' => $b['client']->id], 404],
@@ -471,6 +485,9 @@ function isoApiCases(array $b): array
         'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
         'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
         'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],
+        // Since 2.0.0-cg: the asking person's own sidebar, never Bob's (his hides Help).
+        'api.settings.sidebar' => ['GET', '/api/settings/sidebar', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('hidden') === []],
+        'api.settings.sidebar.update' => ['PUT', '/api/settings/sidebar', ['names' => false], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('names') === false && $r->json('hidden') === []],
         // Since 2.0.0-w: call rules are the calling person's own, account-wide. Bob's rule is never listed, changed or
         // removed; a rule for the same number is the caller's own new one.
         'api.call-rules' => ['GET', '/api/call-rules', [], 'list'],

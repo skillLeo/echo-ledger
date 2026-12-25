@@ -79,8 +79,9 @@ describe("Privacy & data", () => {
   const privacy = (account: Account | null = makeAccount(), consent = true) => {
     const onAccount = vi.fn();
     const onConsent = vi.fn();
-    render(<PrivacyPage account={account} settings={makeSettings({ consentAcknowledged: consent })} onAccount={onAccount} onConsent={onConsent} />);
-    return { onAccount, onConsent };
+    const patch = vi.fn(async () => true);
+    render(<PrivacyPage account={account} settings={makeSettings({ consentAcknowledged: consent })} patch={patch} onAccount={onAccount} onConsent={onConsent} />);
+    return { onAccount, onConsent, patch };
   };
   // Export my data goes through the account call (2.0.0-bq), so a refusal comes back whole.
   const answered = (data: unknown) => ({ ok: true, status: 202, data, code: null, message: null, accepts: [], errorCodes: null, errors: null, retryAfter: null, qr: null });
@@ -143,7 +144,16 @@ describe("Privacy & data", () => {
     render(<ConsentPage status={makeStatus()} settings={makeSettings({ consentAcknowledged: false })} patch={patch} />);
     fireEvent.click(screen.getByRole("button", { name: "I understand" }));
     expect(patch).toHaveBeenCalledWith({ consentAcknowledged: true });
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /consent/i })).not.toBeInTheDocument();
+  });
+
+  it("Send error reports is a switch, on by default, and turning it off is saved at once", () => {
+    const { patch } = privacy();
+    const reports = screen.getByRole("switch", { name: "Send error reports" });
+    expect(reports).toBeChecked();
+    expect(screen.getByText(/Never your recordings, transcripts, names or files\./)).toBeInTheDocument();
+    fireEvent.click(reports);
+    expect(patch).toHaveBeenCalledWith({ errorReports: false });
   });
 
   it("makes the export, asks about it every 5 seconds and opens the link once it is ready; Download asks for a new link", async () => {

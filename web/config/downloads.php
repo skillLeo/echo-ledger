@@ -16,4 +16,10 @@ return [
     // the Android build says to let recordings upload, uninstall and install again. On until most phones have moved;
     // set false to take it away.
     'android_reinstall_note' => (bool) env('ECHOLEDGER_ANDROID_REINSTALL_NOTE', true),
+
+    // The desktop updater's public key, the one every installed app trusts (desktop/src-tauri/tauri.conf.json
+    // plugins.updater.pubkey, key id FBF4156A0A9B5B35): publish-release stores a Windows or Mac build's updater signature
+    // only when it is this key's signature of that file for that version (App\Support\UpdaterSignature). Set it only
+    // if the apps ever ship with another key.
+    'updater_pubkey' => env('ECHOLEDGER_UPDATER_PUBKEY') ?: 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZCRjQxNTZBMEE5QjVCMzUKUldRMVc1c0thaFgwKzJZNSsrMGdsVHJ6SDZvSm1YelRsSUkxTlRHbk5OQUtoWFZ1QWdtTUhOcEIK',
 ];

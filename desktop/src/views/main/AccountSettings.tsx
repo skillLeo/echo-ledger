@@ -11,7 +11,7 @@ import { CLASSIC_KIT } from "./accountKit";
 import { initials } from "../../v2/settings/initials";
 import { LucideUserIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
-import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section } from "./SettingsControls";
+import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section, SwitchRow } from "./SettingsControls";
 import { t } from "../../i18n";
 
 /** How often a data export that is being made is asked about. */
@@ -230,9 +230,10 @@ export function ConsentPage({ status, settings, patch }: { status: AppStatus; se
 }
 
 /** Account › Privacy & data: recording consent, Export my data (after "Confirm it's you") and Delete my account. */
-export function PrivacyPage({ account, settings, onAccount, onConsent }: {
+export function PrivacyPage({ account, settings, patch, onAccount, onConsent }: {
   account: Account | null;
   settings: Settings;
+  patch: (p: SettingsPatch) => Promise<boolean>;
   onAccount: (a: Account) => void;
   onConsent: () => void;
 }) {
@@ -271,6 +272,10 @@ export function PrivacyPage({ account, settings, onAccount, onConsent }: {
     <>
       <Section>
         <LinkRow id="privacy.consent" value={settings.consentAcknowledged ? "Acknowledged" : "Not yet"} onOpen={onConsent} chevron />
+      </Section>
+      {/* Error reports (src-tauri/src/error_reports.rs): on by default, this computer only; off, nothing is sent. */}
+      <Section footer={<p>{t("When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.")}</p>}>
+        <SwitchRow id="privacy.error_reports" on={settings.errorReports} onChange={(v) => void patch({ errorReports: v })} />
       </Section>
       {account && (
         <Section footer={<>

@@ -51,18 +51,18 @@ class CardPaymentDone extends Page
 
     public static function canAccess(): bool
     {
-        $user = auth()->user();
-
-        return ConsoleAccess::open() && SettingsContext::current() !== null && $user instanceof User
-            && app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, $user);
+        return ConsoleAccess::open() && SettingsContext::current() !== null && auth()->user() instanceof User;
     }
 
     public function mount(): void
     {
         $request = request();
         $user = auth()->user();
+        // While card payments are off for the person, the page is not there (404), as Pay by card is
+        // (CardCheckoutController): a 403 would say they lack a role, which is not why.
+        abort_unless($user instanceof User && app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, $user), 404);
         $email = $request->query('email');
-        $this->confirmed = $user instanceof User && is_string($email) && $email !== ''
+        $this->confirmed = is_string($email) && $email !== ''
             && mb_strtolower(trim($email)) === mb_strtolower(trim((string) $user->email))
             && self::signed($request);
         if ($this->confirmed) {

@@ -12,6 +12,7 @@ use App\Models\ShareLink;
 use App\Models\User;
 use App\Services\Accounts\SignInGuard;
 use App\Support\Api\AccountRules;
+use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -61,6 +62,7 @@ final class AuditLog
         'credentials_changed' => 'Provider credentials changed',
         // Since v1.5: accounts, sign-in from the apps, teams and the settings.
         'account_created' => 'Account made',
+        'welcome_sent' => 'Welcome email sent',
         'google_login' => 'Signed in with Google',
         'google_linked' => 'Google account linked',
         'google_unlinked' => 'Google account unlinked',
@@ -257,7 +259,8 @@ final class AuditLog
                 }
             }
         });
-        Event::listen(Logout::class, function (Logout $e) use ($log): void {
+        // Signing out one browser only (the admin panel's 12-hour rule) is a sign-out too.
+        Event::listen([Logout::class, CurrentDeviceLogout::class], function (Logout|CurrentDeviceLogout $e) use ($log): void {
             if ($e->guard === 'web' && $e->user instanceof User) {
                 $log()->record('logout', (int) $e->user->getAuthIdentifier());
             }

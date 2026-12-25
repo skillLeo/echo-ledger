@@ -28,6 +28,7 @@ import { LockPageV2 } from "./LockV2";
 import { SecurityPageV2, SignInActivityPageV2 } from "./SecurityV2";
 import { SharePrivacyPageV2, ShareCheckPageV2 } from "./SharePrivacyV2";
 import { NotificationsPageV2 } from "./NotificationsV2";
+import { LabelsPageV2 } from "./LabelsV2";
 import { ExcludedAppsPageV2, MicrophonePageV2, ScreenMomentsPageV2 } from "./RecordingInputV2";
 import { StoragePageV2 } from "./StorageV2";
 import { RetentionGroup, retentionOf } from "./RetentionV2";
@@ -115,7 +116,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "transcription.language": return <LanguagePageV2 settings={settings} patch={patch} />;
       case "words": return <WordsPageV2 settings={settings} patch={patch} />;
       case "key": return entitlements === undefined ? <PageLoading /> : entitlements ? <KeyPageV2 e={entitlements} /> : <NoPlans />;
-      case "privacy": return account === undefined ? <PageLoading /> : <PrivacyPageV2 account={account} settings={settings} onAccount={setAccount} onConsent={() => open("privacy.consent")} />;
+      case "privacy": return account === undefined ? <PageLoading /> : <PrivacyPageV2 account={account} settings={settings} patch={patch} onAccount={setAccount} onConsent={() => open("privacy.consent")} />;
       case "privacy.consent": return <ConsentPageV2 status={status} settings={settings} patch={patch} />;
       case "lock": return <LockPageV2 settings={settings} patch={patch} run={run} platform={platform} />;
       case "security": return account ? <SecurityPageV2 account={account} run={run} onSignedOut={onUnpaired} onActivity={() => open("security.activity")} /> : <PageLoading />;
@@ -123,6 +124,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "share_privacy": return <SharePrivacyPageV2 settings={settings} patch={patch} onCheck={() => open("share_privacy.check")} />;
       case "share_privacy.check": return <ShareCheckPageV2 />;
       case "notifications": return <NotificationsPageV2 settings={settings} patch={patch} run={run} />;
+      case "labels": return <LabelsPageV2 />;
       case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} />;
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;

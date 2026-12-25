@@ -82,8 +82,11 @@ pub fn set_theme<R: Runtime>(app: &AppHandle<R>, theme: &str) {
         "dark" => Some(Theme::Dark),
         _ => None,
     };
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_theme(theme);
+    // The main window's title bar, and each recording's own window's (recording_window.rs), which shows the same page.
+    for (label, window) in app.webview_windows() {
+        if label == "main" || crate::recording_window::is_label(&label) {
+            let _ = window.set_theme(theme);
+        }
     }
 }
 

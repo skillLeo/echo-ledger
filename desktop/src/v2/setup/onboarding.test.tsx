@@ -9,6 +9,7 @@ import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from 
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { OnboardingV2 } from "./OnboardingV2";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -28,6 +29,39 @@ beforeEach(() => {
 
 describe("the first-run wizard in the new design", () => {
   const props = () => ({ onStatus: vi.fn(), onFinished: vi.fn(), notify: vi.fn() });
+
+  it("in an Urdu window (the account's language after signing in) every step is in Urdu; macOS's own names stay", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      respond("permissions_status", perms({ microphone: "unknown", systemAudio: "denied", screen: "denied" }));
+      respond("test_capture", { micHeard: true, systemHeard: false });
+      render(<div className="el-root"><OnboardingV2 status={makeStatus({ platform: "macos", paired: true, deviceName: "Work laptop" })} {...props()} /></div>);
+      await act(flushAsync);
+      const urduSteps = within(screen.getByRole("list", { name: "سیٹ اپ کے مراحل" }));
+      expect(urduSteps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["خوش آمدید", "مائیکروفون", "سسٹم آڈیو", "اسکرین ریکارڈنگ", "سائن اِن", "ٹیسٹ", "ہو گیا"]);
+      const seen: string[] = [];
+      for (let n = 0; n < 7; n++) {
+        seen.push(heading() ?? "");
+        const start = screen.queryByRole("button", { name: "ٹیسٹ شروع کریں" });
+        if (start) {
+          fireEvent.click(start);
+          await act(flushAsync);
+        }
+        // English left on the page but names: EchoLedger, macOS and its System Settings paths, the computer's name.
+        const text = (screen.getByRole("main").textContent ?? "")
+          .replace(/EchoLedger|macOS|System Settings|Privacy & Security|Screen & System Audio Recording|Microphone|Work laptop|\bMac\b/g, "");
+        expect(text, seen[n]).not.toMatch(/[A-Za-z]{3,}/);
+        const go = screen.queryAllByRole("button").find((b) => /^(جاری رکھیں|ٹیسٹ چھوڑیں)$/.test(b.textContent ?? ""));
+        if (!go) break;
+        fireEvent.click(go);
+        await act(flushAsync);
+      }
+      expect(seen).toEqual(["EchoLedger میں خوش آمدید", "مائیکروفون", "سسٹم آڈیو", "اسکرین ریکارڈنگ", "سائن اِن کریں یا اپنا اکاؤنٹ بنائیں", "10 سیکنڈ کا ٹیسٹ کریں", "آپ تیار ہیں"]);
+      expect(screen.getByRole("button", { name: "EchoLedger استعمال کرنا شروع کریں" })).toBeInTheDocument();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
 
   it("DT-HLP-008: on a Mac: welcome with the consent notice, then microphone, system audio and screen recording, each with its own buttons", async () => {
     respond("permissions_status", perms({ microphone: "unknown", systemAudio: "denied", screen: "denied" }));

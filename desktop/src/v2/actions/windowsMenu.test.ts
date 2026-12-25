@@ -42,7 +42,7 @@ describe("Windows' menu (PARITY 46)", () => {
 
   it("has every command of the Mac's menu bar but macOS's own, on either side of its flags", () => {
     const recent = { "file.openRecent": [{ value: "r1", label: "Call with Omar" }] };
-    const sides = [win, { ...win, state: { assistantNames: true, privacyV2: true } }];
+    const sides = [win, { ...win, state: { assistantNames: true, privacyV2: true, sidebarCustom: true } }];
     const shown = new Set(sides.flatMap((ctx) => walk(windowsMenuItems(ctx, ownSpy(), recent))).map((i) => i.action).filter(Boolean));
     const missing = menuBarActions().filter((id) => !MAC_ONLY.has(id) && !shown.has(id));
     expect(missing).toEqual([]);

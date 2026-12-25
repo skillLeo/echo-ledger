@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Auth\Login;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\EnsureNotSuspended;
+use App\Mail\EmailCodeMail;
 use App\Models\AuditEvent;
 use App\Models\User;
 use App\Models\Workspace;
@@ -118,6 +120,39 @@ describe('the invitation, invite link and delete routes', function () {
         $this->post($accept)->assertRedirect();
         expect($team->roleOf($person))->toBe(WorkspaceRole::Member);
         $this->post('/account/delete', ['password' => 'password', 'understood' => '1'])->assertOk()->assertSee('Your account will be deleted');
+    });
+});
+
+describe('signing in on the console', function () {
+    it('answers a suspended account like any other at the email step and after a wrong password, and says why after the right one', function () {
+        Fx::user(['email' => 'nida@example.test']);
+        suspend(Fx::user(['email' => 'farah@example.test']));
+        $first = fn (string $email) => Livewire::test(Login::class)->fillForm(['email' => $email])->call('authenticate')
+            ->assertHasNoFormErrors()->assertSet('step', Login::STEP_PASSWORD)->assertDontSee('suspended');
+        $first('nida@example.test');
+        $page = $first('farah@example.test');
+
+        $page->fillForm(['password' => 'not-the-password'])->call('authenticate')->assertHasFormErrors(['email']);
+        expect($page->errors()->get('data.email'))->not->toContain(EnsureNotSuspended::message());
+        $page->fillForm(['password' => 'password'])->call('authenticate')->assertHasFormErrors(['email' => EnsureNotSuspended::message()]);
+        $this->assertGuest('web');
+    });
+
+    it('says why only after the right email code', function () {
+        suspend(Fx::user(['email' => 'farah@example.test']));
+        $page = Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')
+            ->call('emailCode')->assertHasNoFormErrors()->assertSet('step', Login::STEP_CODE);
+        $code = null;
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        $page->fillForm(['code' => $code === '000000' ? '111111' : '000000'])->call('authenticate')->assertHasFormErrors(['code']);
+        expect($page->errors()->get('data.code'))->not->toContain(EnsureNotSuspended::message());
+        $page->fillForm(['code' => $code])->call('authenticate')->assertHasFormErrors(['code' => EnsureNotSuspended::message()]);
+        $this->assertGuest('web');
     });
 });
 

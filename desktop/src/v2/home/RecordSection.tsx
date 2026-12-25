@@ -62,7 +62,7 @@ function PermissionBanners({ recordingRef }: { recordingRef: string | null }) {
       {missing.map((m) => (
         <Banner key={m.kind} tone="warning" icon={Icons.WarningIcon} testId={`permission-${m.kind}`}
           action={<Button size="sm" onClick={() => void api.openPrivacySettings(m.kind).catch(() => undefined)}>{settingsLabel(permissions.platform)}</Button>}>
-          {m.sentence}
+          {t(m.sentence)}
         </Banner>
       ))}
     </>

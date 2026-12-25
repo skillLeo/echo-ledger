@@ -47,6 +47,7 @@ function trialPerson(): Device
 }
 
 it('gives the trial its own counts, with Pro\'s tiers and features, in the token and the entitlements', function () {
+    screenHelpOn();
     $device = trialPerson();
     $api = $this->api(Fx::token($device));
 

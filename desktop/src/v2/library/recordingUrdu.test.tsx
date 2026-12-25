@@ -98,8 +98,9 @@ describe("the recording page in Urdu", () => {
     expect(keys.length).toBeGreaterThan(0);
     expect(keys.every((k) => k.getAttribute("dir") === "ltr")).toBe(true);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "ایکسپورٹ" }));
+    // A file type after Urdu words keeps its dot in front: "(.docx)" in a left-to-right isolate, never "(docx.)" (BW-80).
     expect(within(screen.getByRole("menu", { name: "ایکسپورٹ" })).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "ورڈ (.docx)", "PDF (پرنٹ)", "متن (.txt)", "مارک ڈاؤن (.md)", "سب ٹائٹلز (.srt)", "ویب سب ٹائٹلز (.vtt)", "JSON (.json)",
+      "ورڈ \u2066(.docx)\u2069", "PDF (پرنٹ)", "متن \u2066(.txt)\u2069", "مارک ڈاؤن \u2066(.md)\u2069", "سب ٹائٹلز \u2066(.srt)\u2069", "ویب سب ٹائٹلز \u2066(.vtt)\u2069", "JSON (.json)",
       // AIX-01: AI کے لیے، اسکرینز کے ساتھ (its group's name).
       "ZIP (.zip)", "PDF (.pdf)",
     ]);
@@ -187,7 +188,7 @@ describe("the recording page in Urdu", () => {
     expect(screen.getByText("ٹرانسکرپٹ بن رہا ہے…")).toBeInTheDocument();
     const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
     expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
-    fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر اطلاع دیں" }));
+    fireEvent.click(screen.getByRole("button", { name: "تیار ہونے پر مجھے بتائیں" }));
     await act(flushAsync);
     expect(callsOf("notify_when_ready")).toEqual([{ sessionId: "bilal" }]);
     expect(screen.getByText("تیار ہونے پر آپ کو اطلاع ملے گی۔")).toHaveAttribute("role", "status");

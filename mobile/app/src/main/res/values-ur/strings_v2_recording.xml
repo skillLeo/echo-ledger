@@ -39,7 +39,7 @@
     <string name="v2_rec_delete_body">یہ ہر ڈیوائس سے ہٹا دی جائے گی۔ آپ اسے ردی سے واپس لا سکتے ہیں۔</string>
     <string name="v2_rec_cancel">منسوخ کریں</string>
     <string name="v2_rec_export_pdf">PDF (پرنٹ)</string>
-    <string name="v2_rec_export_html">ویب صفحہ (.html)</string>
+    <string name="v2_rec_export_html">ویب صفحہ \u2066(.html)\u2069</string>
     <string name="v2_rec_export_pack_pdf">میٹنگ پیک (PDF، اسکرینز کے ساتھ)</string>
     <string name="v2_rec_export_pack_zip">میٹنگ پیک (ZIP)</string>
     <string name="v2_rec_export_not_ready">ٹرانسکرپٹ تیار ہونے کے بعد ایکسپورٹ ہو سکے گا۔</string>

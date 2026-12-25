@@ -184,8 +184,9 @@ it('exports exactly the settings that the page saves, and the Sign-up page\'s', 
 
     // Since v1.6 who can sign up, the domains and the network limit are saved on the admin panel's Sign-up page alone.
     $saved = [...Setting::query()->pluck('key')->all(), 'signup.allowed_domains', 'signup.mode', 'signup.per_ip_day'];
-    // Since STO-A the retention dry run stays out of a settings file: an imported file never turns it off.
-    $saved = array_values(array_diff($saved, ['retention.dry_run']));
+    // Since STO-A the retention dry run stays out of a settings file: an imported file never turns it off. Since launch
+    // (2.3) Turn off now too: an emergency stop is this server's, never copied to another or put back by an old file.
+    $saved = array_values(array_diff($saved, ['retention.dry_run', 'ai.off']));
     sort($saved);
     $portable = SettingsTransfer::PORTABLE;
     sort($portable);
