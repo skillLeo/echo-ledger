@@ -201,6 +201,9 @@ const OWN_EXPORT_NOT = [
     // That something was asked, read, opened or missed, without what was said in it.
     'marks of the work' => ['account_exports', 'ai_exports', 'client_fact_sources', 'retranscribe_jobs', 'webhook_events', 'session_opens', 'unsaved_calls', 'missed_recordings', 'call_declined_offers',
         'device_reports', 'share_check_results', 'notifications'],
+    // The export has the thing itself: a list with its colour (library.json). The table from before the lists is kept for a rollback,
+    // an Undo is gone after a while, and what a company still has to delete is no copy of anything.
+    'told another way' => ['label_colors', 'label_list_undos', 'provider_deletions'],
     // Written by the staff, or the record of what happened in an account.
     'the staff\'s records' => ['admin_notes', 'audit_events'],
     // Who is in a team, and links to what the export has. A link itself opens a door, so it is never given.
@@ -230,7 +233,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     }
 
     // A person, a client or a call: by the name of a column, or by a tie to a table that has one.
-    $names = '/(^|_)(user_id|client_id|capture_session_id|transcript_id|assist_session_id|assist_prep_id|device_id)$|^(owner_id|created_by|email|notifiable_id|tokenable_id)$/';
+    $names = '/(^|_)(user_id|client_id|capture_session_id|transcript_id|assist_session_id|assist_prep_id|device_id|access_token_id)$|^(owner_id|created_by|email|notifiable_id|tokenable_id)$/';
     $tables = collect(Schema::getTables())->pluck('name')->reject(fn (string $table): bool => str_starts_with($table, 'sqlite_'))->values();
     $personal = $tables->filter(fn (string $table): bool => $table === 'users' || preg_grep($names, Schema::getColumnListing($table)) !== [])->all();
     do {

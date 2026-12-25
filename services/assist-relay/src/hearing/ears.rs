@@ -22,7 +22,7 @@ use madad_engines::Heard;
 use madad_record::input::{HeardWord, Name};
 use madad_record::output::SecondEar;
 use madad_record::record;
-use madad_sound::{Clip, Side};
+use madad_sound::{Clip, Heard as Sounds, Side};
 use serde_json::json;
 use serde_json::value::RawValue;
 use tokio::sync::mpsc;
@@ -144,6 +144,7 @@ pub struct Early {
 )]
 pub struct Started {
     clip_from_ms: u64,
+    sounds: Sounds,
     heard: mpsc::UnboundedReceiver<(Instant, Heard)>,
     #[allow(dead_code, reason = "the engines stop when it is dropped")]
     engines: JoinSet<()>,
@@ -152,7 +153,7 @@ pub struct Started {
 impl Started {
     fn new(
         heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
-        clip_from_ms: u64,
+        (clip_from_ms, sounds): (u64, Sounds),
         held: Hold,
     ) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
@@ -169,6 +170,7 @@ impl Started {
         });
         Started {
             clip_from_ms,
+            sounds,
             heard: told,
             engines,
         }
@@ -326,7 +328,7 @@ impl Ears for SecondEars {
         }
         // From here on there is one copy of the sound, the engines' own.
         let (ask, clip) = ask.without_clip();
-        let from_ms = clip.from_ms();
+        let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         drop(clip);
         let heard = compare::heard(
             &row,
@@ -335,7 +337,7 @@ impl Ears for SecondEars {
             (ask.start_ms, ask.end_ms),
             &ask.text,
         );
-        answers(ask, heard, from_ms)
+        answers(ask, heard, from_ms, sounds)
     }
 
     fn starts_early(&self) -> bool {
@@ -357,15 +359,15 @@ impl Ears for SecondEars {
         if !row.anybody(&question) {
             return None;
         }
-        let from_ms = clip.from_ms();
+        let (from_ms, sounds) = (clip.from_ms(), clip.heard());
         let heard = compare::heard(&row, question, from_ms, (start_ms, end_ms), "");
-        Some(Started::new(heard, from_ms, held))
+        Some(Started::new(heard, (from_ms, sounds), held))
     }
 
     fn go_on(&self, ask: Ask<Started>) -> Listening {
         let (ask, started) = ask.without_clip();
-        let from_ms = started.clip_from_ms;
-        answers(ask, started.answers(), from_ms)
+        let (from_ms, sounds) = (started.clip_from_ms, started.sounds);
+        answers(ask, started.answers(), from_ms, sounds)
     }
 
     fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
@@ -424,6 +426,7 @@ fn answers(
     ask: Ask<()>,
     heard: impl Stream<Item = (Instant, Heard)> + Send + 'static,
     clip_from_ms: u64,
+    sounds: Sounds,
 ) -> Listening {
     let Ask {
         side,
@@ -447,6 +450,10 @@ fn answers(
     let Ok(facts) = facts else {
         return Box::pin(stream::once(ready(no_ear())));
     };
+    let mut words: Vec<HeardWord> = words.into_iter().map(heard_word).collect();
+    if sounds != Sounds::Normal {
+        nothing_sure_of(&facts, &mut words);
+    }
     let speech = Speech::of(lang.as_deref(), &text, ear1.as_deref());
     let row = row_of(&speech.language, speech.english_inside);
     let asked = facts.len() as u64;
@@ -466,7 +473,7 @@ fn answers(
         end_ms,
         lang,
         heard: text,
-        words: words.into_iter().map(heard_word).collect(),
+        words,
         facts,
     };
     let data = compare::compared(heard, job, clip_from_ms, names.list.clone());
@@ -498,6 +505,23 @@ fn no_ear() -> Answer {
         of: "ear2",
         data: json!({ "no_clip": NO_EAR }),
         wrote: None,
+    }
+}
+
+/// A line was too quiet, or its loudest parts were cut off: two ears can then write the same wrong number. No word of a fact
+/// counts as sure, so one more engine hears it, and nobody sees that while all of them agree. Its other words stay as they are.
+fn nothing_sure_of(facts: &[record::Fact], words: &mut [HeardWord]) {
+    let said_in = |word: &HeardWord, [from, to]: [u64; 2]| {
+        word.start_ms.is_none_or(|start| start < to) && word.end_ms.is_none_or(|end| from < end)
+    };
+    for word in words {
+        // Of a fact without a place nobody knows which words are its own.
+        if facts
+            .iter()
+            .any(|fact| fact.sound.is_none_or(|sound| said_in(word, sound)))
+        {
+            word.conf = Some(0.0);
+        }
     }
 }
 

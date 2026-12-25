@@ -132,11 +132,13 @@ early = true
 # when it takes no ticket of the server: it does not start without keys of its own in [calls].
 sound = "customers"
 [ears.row]
-ar = ["mai-2.5", "sada", "munsit", "scribe-v3"]
+# Whisper at Groq is the second one while Microsoft has no key: it was measured with Arabic, Urdu and English (25 December 2026).
+# A line that nobody here can hear again is "not checked", never red.
+ar = ["mai-2.5", "groq-whisper", "sada", "munsit", "scribe-v3"]
 # Arabic with English words in it.
-"ar+en" = ["mai-2.5", "munsit-en-ar", "scribe-v3", "sada"]
-ur = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
-en = ["mai-2.5", "gpt-transcribe", "scribe-v3", "groq-whisper"]
+"ar+en" = ["mai-2.5", "groq-whisper", "munsit-en-ar", "scribe-v3", "sada"]
+ur = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"]
+en = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"]
 other = ["mai-2.5", "gpt-transcribe", "scribe-v3"]
 
 # The time in which an engine answers 95 of 100 clips, at most 900: a line is settled 1.5 s after its end, and the next
@@ -158,6 +160,8 @@ patience_ms = 900
 # in our account: with a server the console says so, and this line counts only without one.
 opted_out = false
 [ears.engines.groq-whisper]
+# Not large-v3-turbo: only large-v3 was measured with Arabic and Urdu.
+model = "whisper-large-v3"
 patience_ms = 900
 
 # A judge: an AI that hears the clip and says which of two readings was spoken. Google learns from what it gets until billing

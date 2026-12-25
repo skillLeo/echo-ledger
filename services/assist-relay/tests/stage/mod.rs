@@ -363,6 +363,8 @@ pub struct App {
     pub line_ended: Instant,
     /// Whether the relay wants sound at all: it says so first of all, and with every ticket.
     wants_sound: bool,
+    /// 100 ms of the voice that says the lines.
+    pub voice: Vec<Vec<u8>>,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -468,6 +470,7 @@ impl App {
             jobs: Vec::new(),
             line_ended: started,
             wants_sound,
+            voice: voice().to_vec(),
         };
         app.give(out).await;
         app
@@ -660,8 +663,9 @@ impl App {
         // Nobody speaks in the first half second of a call.
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
+        let voice = self.voice.clone();
         for n in 0..before + 25 {
-            self.piece(side, from + n * 100, voice()).await;
+            self.piece(side, from + n * 100, &voice).await;
             self.pass(100).await;
         }
         let start_ms = from + before * 100;
@@ -746,15 +750,18 @@ impl App {
 /// 100 ms of an invented voice.
 pub fn voice() -> &'static [Vec<u8>] {
     static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-    VOICE.get_or_init(|| {
-        let mut encoder = Encoder::new(Format::Opus).unwrap();
-        let mut packet = |packet: usize| {
-            let samples = std::array::from_fn(|n| {
-                let at = (packet * 320 + n) as f32 / 16_000.0;
-                ((at * 140.0 * std::f32::consts::TAU).sin() * 9_000.0) as i16
-            });
-            encoder.encode(&samples).unwrap().as_ref().to_vec()
-        };
-        (0..5).map(&mut packet).collect()
-    })
+    VOICE.get_or_init(|| voice_of(9_000.0))
+}
+
+/// The same as loud as this. Above 32,767 its loudest parts are cut off, as by a microphone.
+pub fn voice_of(loud: f32) -> Vec<Vec<u8>> {
+    let mut encoder = Encoder::new(Format::Opus).unwrap();
+    let mut packet = |packet: usize| {
+        let samples = std::array::from_fn(|n| {
+            let at = (packet * 320 + n) as f32 / 16_000.0;
+            ((at * 140.0 * std::f32::consts::TAU).sin() * loud) as i16
+        });
+        encoder.encode(&samples).unwrap().as_ref().to_vec()
+    };
+    (0..5).map(&mut packet).collect()
 }
