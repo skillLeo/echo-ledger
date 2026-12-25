@@ -37,12 +37,15 @@ describe("a project's Submissions tab", () => {
     await act(flushAsync);
   };
 
-  it("lists what came through the project's request links, and counts it once read", async () => {
+  it("lists what came through the project's request links, and its tab has the count from the start", async () => {
     await show(true);
-    expect(callsOf("request_submissions")).toHaveLength(0);
+    // Asked for as the page opens, so the tab doesn't grow (and move the tabs after it) when it's opened.
+    const first = { clientId: "c1", requestLinkId: null, cursor: null };
+    expect(callsOf("request_submissions")).toEqual([first]);
+    expect(screen.getByRole("tab", { name: "Submissions" })).toHaveTextContent("Submissions2");
     fireEvent.click(screen.getByRole("tab", { name: "Submissions" }));
     await act(flushAsync);
-    expect(callsOf("request_submissions")).toEqual([{ clientId: "c1", requestLinkId: null, cursor: null }]);
+    expect(callsOf("request_submissions")).toEqual([first, first]);
     expect(screen.getByRole("region", { name: "Submission from Bilal" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Submission from Hina" })).toBeInTheDocument();
     const tab = screen.getByRole("tab", { name: "Submissions" });
