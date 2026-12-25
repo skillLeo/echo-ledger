@@ -363,8 +363,11 @@ final class ProjectTree
         $result = DB::transaction(function () use ($project, &$paths): array {
             // No subfolder, name or file of the project changes meanwhile (moving them up checks names in the parent).
             self::lock($project->workspace_id);
-            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)
-                ->whereNotNull('path')->pluck('path')->map(fn ($p): string => (string) $p)->all();
+            // Read again: moved meanwhile, its subfolders go to the folder it is in now; deleted by the other device, `404`.
+            $project->refresh();
+            // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
+            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()
+                ->pluck('path')->filter()->map(fn ($p): string => (string) $p)->values()->all();
             $now = now();
             $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $project->id);
             $moved = (clone $sessions)->whereNull('deleted_at')->count();

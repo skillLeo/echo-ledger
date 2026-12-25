@@ -11,8 +11,10 @@ use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\User;
 use App\Services\Callers\CallerMatcher;
 use App\Services\Projects\FilingRules;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use Illuminate\Support\Carbon;
@@ -49,15 +51,23 @@ final class SessionLifecycle
     }
 
     /**
-     * Create a session and its upload slots in one step (the one-shot create).
+     * Create a session and its upload slots in one step (the one-shot create). Gives the one that is there when the same
+     * create was sent twice at once (`wasRecentlyCreated` false).
      *
      * @param  array<string, mixed>  $data  validated create body with 1-3 `artifacts`
      */
     public function createWithArtifacts(Device $device, array $data): CaptureSession
     {
-        $this->uploads->assertOpenUploadCapacity($device, count($data['artifacts']));
-
         return DB::transaction(function () use ($device, $data): CaptureSession {
+            // One start at a time for the person, on all their devices: the limits are counted on what is saved by then.
+            User::query()->whereKey($device->user_id)->lockForUpdate()->first(['id']);
+            // The same create sent twice at once: the first one has made it, and nothing counts twice.
+            $made = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
+            if ($made !== null) {
+                return $made;
+            }
+            app(PlanLimits::class)->assertUploadsToday($device->workspace_id, $device->user_id);
+            $this->uploads->assertOpenUploadCapacity($device, count($data['artifacts']));
             $session = $this->create($device, $data, SessionStatus::Uploading);
             $chunkSize = ChunkedUploadService::advertisedChunkSize();
             foreach ($data['artifacts'] as $artifact) {

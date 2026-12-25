@@ -29,6 +29,9 @@ final class StorageMeter
 {
     public const PARTS = ['audio', 'screens', 'files', 'trash'];
 
+    /** How often a count starts again when the database asks for it (two that wait for each other). */
+    private const ATTEMPTS = 3;
+
     /** Hooks the events. Called once at boot. */
     public static function listen(): void
     {
@@ -97,39 +100,58 @@ final class StorageMeter
     /**
      * Counts the person again and keeps the counter; a level that went down is cleared at once (StorageAlerts). Never
      * throws: an upload or a delete must not fail because counting did; the nightly recount catches up.
+     *
+     * Inside a transaction the count waits until that one is saved (the answer is 0 then): what it reads is as old as the
+     * transaction, so the counter would lose what another upload or delete of the person has saved since.
      */
     public function refresh(int $userId): int
     {
-        try {
-            $total = $this->count($userId)['total'];
-            DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
-            if (app()->bound(StorageBanners::class)) {
-                app(StorageBanners::class)->forget();
+        $total = 0;
+        DB::afterCommit(function () use ($userId, &$total): void {
+            try {
+                // One count of a person after the other, each of what is saved by then: an older one never comes last.
+                $total = DB::transaction(function () use ($userId): int {
+                    DB::table('users')->where('id', $userId)->lockForUpdate()->value('id');
+                    $total = $this->count($userId)['total'];
+                    DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
+
+                    return $total;
+                }, self::ATTEMPTS);
+                if (app()->bound(StorageBanners::class)) {
+                    app(StorageBanners::class)->forget();
+                }
+                app(StorageAlerts::class)->settle($userId);
+            } catch (Throwable $e) {
+                report($e);
             }
-            app(StorageAlerts::class)->settle($userId);
+        });
 
-            return $total;
-        } catch (Throwable $e) {
-            report($e);
-
-            return 0;
-        }
+        return $total;
     }
 
-    /** A recording's audio or screens changed: its size, then its maker's counter. */
+    /** A recording's audio or screens changed: its size, then its maker's counter; after the commit, as refresh(). */
     public function touchSession(string $sessionId): void
     {
-        try {
-            $size = (int) DB::table('recordings')->where('capture_session_id', $sessionId)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'))
-                + (int) DB::table('screens')->where('capture_session_id', $sessionId)->sum(DB::raw('COALESCE(stored_bytes, bytes, 0)'));
-            DB::table('capture_sessions')->where('id', $sessionId)->update(['size_bytes' => $size]);
-            $userId = DB::table('capture_sessions')->where('id', $sessionId)->value('user_id');
-            if ($userId !== null) {
-                $this->refresh((int) $userId);
+        DB::afterCommit(function () use ($sessionId): void {
+            try {
+                $userId = DB::transaction(function () use ($sessionId): ?int {
+                    $userId = DB::table('capture_sessions')->where('id', $sessionId)->lockForUpdate()->value('user_id');
+                    if ($userId === null) {
+                        return null;
+                    }
+                    $size = (int) DB::table('recordings')->where('capture_session_id', $sessionId)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'))
+                        + (int) DB::table('screens')->where('capture_session_id', $sessionId)->sum(DB::raw('COALESCE(stored_bytes, bytes, 0)'));
+                    DB::table('capture_sessions')->where('id', $sessionId)->update(['size_bytes' => $size]);
+
+                    return (int) $userId;
+                }, self::ATTEMPTS);
+                if ($userId !== null) {
+                    $this->refresh($userId);
+                }
+            } catch (Throwable $e) {
+                report($e);
             }
-        } catch (Throwable $e) {
-            report($e);
-        }
+        });
     }
 
     /**

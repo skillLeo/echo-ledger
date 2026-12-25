@@ -155,6 +155,23 @@ final class ConsoleUploads
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
 
+        return DB::transaction(function () use ($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): array {
+            // One start at a time for the person: the same file in two tabs, or two files with one upload left today, wait
+            // for each other here, and the second finds what the first one made. Everything is read after this lock.
+            User::query()->whereKey($user->id)->lockForUpdate()->first(['id']);
+
+            return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
+        });
+    }
+
+    /**
+     * start() while no other upload of the person starts.
+     *
+     * @param  array{name: string, size: int, sha256: string, type?: string|null, duration_ms?: int|null, client_id?: string|null, language?: string|null}  $file
+     * @return array{recording: Recording, resumed: bool}
+     */
+    private function startNow(User $user, int $workspaceId, array $file, string $mime, int $size, string $sha, int $chunkSize): array
+    {
         // Live recordings only: the undo bin and deleted recordings do not count.
         $matches = Recording::query()->with('captureSession')
             ->where('role', RecordingRole::Primary->value)->where('sha256', $sha)
@@ -180,42 +197,40 @@ final class ConsoleUploads
         app(PlanLimits::class)->assertFileMinutes($workspaceId, isset($file['duration_ms']) ? (int) $file['duration_ms'] : null, $user->id);
         $this->assertOpenUploadCapacity($user, $workspaceId);
 
-        $recording = DB::transaction(function () use ($user, $workspaceId, $file, $client, $mime, $size, $sha, $chunkSize): Recording {
-            $duration = isset($file['duration_ms']) ? (int) $file['duration_ms'] : null;
-            $session = CaptureSession::query()->create([
-                'workspace_id' => $workspaceId,
-                'user_id' => $user->id,
-                'device_id' => null,
-                'client_id' => $client?->id,
-                'client_ref' => (string) Str::uuid(),
-                'origin' => CaptureSession::ORIGIN_IMPORTED,
-                'source_device' => SourceDevice::Web,
-                // Imported files are filed like the phone's imports and voice notes.
-                'source_app' => SourceApp::VoiceNote,
-                'title' => self::titleFromFileName($file['name']),
-                // Since 2.0.0-ah: the file's own name for Details; the title from it counts as nobody's (automatic title).
-                'file_name' => self::fileName($file['name']),
-                'language' => LanguageChoice::normalize($file['language'] ?? null),
-                'started_at' => now()->subMilliseconds($duration ?? 0),
-                'ended_at' => now(),
-                'duration_ms' => $duration,
-                'status' => SessionStatus::Uploading,
-                'final_provider' => $this->providerFor($file['language'] ?? null, $client),
-            ]);
-            // Since v1.5: a file uploaded without a project is filed by the title (its file name) and app rules.
-            app(FilingRules::class)->apply($session);
+        $duration = isset($file['duration_ms']) ? (int) $file['duration_ms'] : null;
+        $session = CaptureSession::query()->create([
+            'workspace_id' => $workspaceId,
+            'user_id' => $user->id,
+            'device_id' => null,
+            'client_id' => $client?->id,
+            'client_ref' => (string) Str::uuid(),
+            'origin' => CaptureSession::ORIGIN_IMPORTED,
+            'source_device' => SourceDevice::Web,
+            // Imported files are filed like the phone's imports and voice notes.
+            'source_app' => SourceApp::VoiceNote,
+            'title' => self::titleFromFileName($file['name']),
+            // Since 2.0.0-ah: the file's own name for Details; the title from it counts as nobody's (automatic title).
+            'file_name' => self::fileName($file['name']),
+            'language' => LanguageChoice::normalize($file['language'] ?? null),
+            'started_at' => now()->subMilliseconds($duration ?? 0),
+            'ended_at' => now(),
+            'duration_ms' => $duration,
+            'status' => SessionStatus::Uploading,
+            'final_provider' => $this->providerFor($file['language'] ?? null, $client),
+        ]);
+        // Since v1.5: a file uploaded without a project is filed by the title (its file name) and app rules.
+        app(FilingRules::class)->apply($session);
 
-            return $this->uploads->createRecording($session, [
-                'role' => RecordingRole::Primary->value,
-                'mime' => $mime,
-                'codec' => null,
-                'channels' => 1,
-                'sample_rate' => null,
-                'duration_ms' => $duration,
-                'size_bytes' => $size,
-                'sha256' => $sha,
-            ], $chunkSize);
-        });
+        $recording = $this->uploads->createRecording($session, [
+            'role' => RecordingRole::Primary->value,
+            'mime' => $mime,
+            'codec' => null,
+            'channels' => 1,
+            'sample_rate' => null,
+            'duration_ms' => $duration,
+            'size_bytes' => $size,
+            'sha256' => $sha,
+        ], $chunkSize);
 
         return ['recording' => $recording, 'resumed' => false];
     }

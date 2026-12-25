@@ -81,6 +81,9 @@ final class Teammates
         $audited = mb_substr($target instanceof Client ? $target->name : $target->outsideTitle(), 0, 200);
 
         DB::transaction(function () use ($sender, $target, $people, $note, $kind, $title): void {
+            // The same thing sent twice at once: one after the other, so each person has one item of it, and Stop sharing on
+            // it takes all of their access away.
+            $target->newQueryWithoutScopes()->whereKey($target->getKey())->lockForUpdate()->value('id');
             $held = $target instanceof Client ? $this->heldBy($target) : null;
             foreach ($people as $person) {
                 $item = SentItem::query()->firstOrNew([
@@ -323,29 +326,36 @@ final class Teammates
                 // One copy at a time in the workspace, with its projects' other changes waiting: two saves at once
                 // cannot both pass the plan's storage, and copied folders take names that are free (ProjectTree::place).
                 ProjectTree::lock($workspaceId);
+                // Save sent twice (a second tap, an app that waited too long): the copy made meanwhile is the answer.
+                $now = SentItem::query()->whereKey($item->id)->lockForUpdate()->first();
+                $key = $item->kind === 'project' && $item->client !== null ? 'client_id' : 'session_id';
+                if ($now?->saved_id !== null && $now->saved_id !== $item->saved_id) {
+                    return [$key => (string) $now->saved_id];
+                }
                 app(PlanLimits::class)->assertStorage($workspaceId, $bytes, $person->id);
-                if ($item->kind === 'project' && $item->client !== null) {
+                if ($key === 'client_id') {
                     $folders = $this->copyTree($item->client, null, $workspaceId, $person);
                     foreach ($sessions as $session) {
                         $this->copySession($session, $workspaceId, $person, $folders[$session->client_id] ?? null);
                     }
-
-                    return ['client_id' => $folders[$item->client->id]];
+                    $id = $folders[$item->client->id];
+                } else {
+                    $session = $sessions->first();
+                    if (! $session instanceof CaptureSession) {
+                        throw new ApiError(404, 'not_found', 'This recording is no longer available.');
+                    }
+                    $id = $this->copySession($session, $workspaceId, $person, null)->id;
                 }
-                $session = $sessions->first();
-                if (! $session instanceof CaptureSession) {
-                    throw new ApiError(404, 'not_found', 'This recording is no longer available.');
-                }
+                // With the copy, so whoever waits at the lock finds it: the one id of the copy, a project's or a recording's.
+                $item->forceFill(['saved_at' => now(), 'saved_id' => $id])->save();
 
-                return ['session_id' => $this->copySession($session, $workspaceId, $person, null)->id];
+                return [$key => $id];
             });
         } catch (Throwable $e) {
             // The rows were rolled back: the encrypted copies already written must not stay behind.
             app(RecordingFiles::class)->erase($this->writtenFiles());
             throw $e;
         }
-        // The one id of the copy, a project's or a recording's.
-        $item->forceFill(['saved_at' => now(), 'saved_id' => array_values($result)[0]])->save();
 
         return $result;
     }

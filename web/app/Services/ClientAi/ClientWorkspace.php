@@ -701,7 +701,12 @@ final class ClientWorkspace
             $file->delete();
             throw $e;
         }
-        $file->forceFill(['path' => $relative])->save();
+        // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
+        if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+            $files->erase($relative);
+            throw new ApiError(404, 'client_not_found', 'Project not found.');
+        }
+        $file->refresh();
         if (! $image) {
             ExtractClientFileJob::dispatch($file->id);
         }

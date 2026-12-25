@@ -183,8 +183,18 @@ final class ChunkedUploadService
         $files->finishPart($tmp, $relative);
 
         return DB::transaction(function () use ($recording, $index): Recording {
+            // The recording's row first, as everything else that changes it does; one in Trash is `404`.
+            $session = CaptureSession::acrossPeople()->lockForUpdate()->findOrFail($recording->capture_session_id);
             /** @var Recording $locked */
             $locked = Recording::query()->lockForUpdate()->findOrFail($recording->id);
+            // Sent again and finished by the other request while this one was still storing its part: it stays finished.
+            if (in_array($locked->upload_status, [UploadStatus::Assembling, UploadStatus::Ready], true)) {
+                if ($locked->upload_status === UploadStatus::Ready) {
+                    DB::afterRollBack(fn () => $this->files()->eraseFolder($locked->partsDirectory())); // The part just stored: nobody reads it any more.
+                }
+                throw new ConflictHttpException('Recording upload is already complete.');
+            }
+            $locked->setRelation('captureSession', $session);
             // The first chunk after a failure starts afresh: nothing received earlier is still on disk, and the upload's
             // clock starts again (Needs you's "stuck", since 2.0.0-p).
             $restart = $locked->upload_status === UploadStatus::Failed;
@@ -193,10 +203,10 @@ final class ChunkedUploadService
             sort($received);
             $locked->update(['received_chunks' => $received, 'upload_status' => UploadStatus::Uploading, 'error' => null,
                 ...($restart ? ['upload_started_at' => now()] : [])]);
-            $locked->captureSession->update(['status' => SessionStatus::Uploading]);
+            $session->update(['status' => SessionStatus::Uploading]);
             if ($restart) {
                 // No longer failed: the other devices hear of it with the library's changes.
-                $locked->captureSession->touch();
+                $session->touch();
             }
 
             return $locked;
