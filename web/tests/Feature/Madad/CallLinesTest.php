@@ -16,9 +16,9 @@ use App\Services\Accounts\AccountEraser;
 use App\Services\Accounts\AccountExporter;
 use App\Services\Madad\CallLines;
 use App\Services\Projects\ProjectTree;
-use App\Services\Storage\RecordingFiles;
 use App\Services\RetentionPolicy;
 use App\Services\Storage\AudioBin;
+use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Events\QueryExecuted;
@@ -131,6 +131,15 @@ describe('what comes back', function (): void {
         expect($lines)->not->toBeEmpty()->and(app(CallLines::class)->of($call))->toBe($lines);
     })->with(['en', 'ar', 'ur']);
 
+    it('is the newer record of a line that stands there twice, wherever it stands', function (): void {
+        [$old, $new] = [callLine(1, ['rev' => 3, 'state' => 'checking']), callLine(1, ['rev' => 7])];
+        foreach ([[$old, $new, callLine(2)], [callLine(2), $new, $old], [$new, callLine(2), $new]] as $sent) {
+            $call = captionedCall($this->device);
+            sendLines($this->device, $call, $sent)->assertCreated()->assertJsonPath('lines', 2);
+            expect(app(CallLines::class)->of($call))->toBe([$new, callLine(2)]);
+        }
+    });
+
     it('is the text to the last space, an empty translation, and a number as it was written', function (): void {
         $line = callLine(1, ['heard' => ['text' => ' two  spaces ', 'conf' => 1.0], 'shown' => ['text' => ' two  spaces ', 'from' => 'ear2', 'corrected' => false],
             'translation' => ['lang' => 'ar', 'text' => '', 'state' => 'settled', 'doubt' => [['at' => [0, 3]]]],
@@ -226,11 +235,11 @@ describe('when they are taken', function (): void {
         app(Workspaces::class)->switchTo($mate, $workspace);
         $staff = Fx::superAdmin();
         foreach ([$mate, $staff] as $person) {
-            sendLines(Fx::device($person->refresh()), $call, [callLine()])->assertNotFound();
+            sendLines(Fx::device($person->refresh(), ['workspace_id' => $person->is($mate) ? $workspace->id : $person->current_workspace_id]), $call, [callLine()])->assertNotFound();
         }
 
-        DB::table('workspace_user')->where(['workspace_id' => $workspace->id, 'user_id' => $mate->id])->update(['role' => WorkspaceRole::Viewer->value]);
-        sendLines(Fx::device($mate->refresh()), $call, [callLine()])->assertForbidden()->assertJsonPath('code', 'not_allowed');
+        app(Workspaces::class)->setRole($workspace, $mate, WorkspaceRole::Viewer);
+        sendLines(Fx::device($mate->refresh(), ['workspace_id' => $workspace->id]), $call, [callLine()])->assertForbidden()->assertJsonPath('code', 'not_allowed');
         expect(keptRows())->toBe(0);
     });
 });
@@ -252,7 +261,6 @@ describe('what is wrong with them', function (): void {
             'lines by name' => ['{"contract": "1.3.0", "lines": {"SAID": 1}}', 'lines'],
             'a line that is a text' => ['{"contract": "1.3.0", "lines": ["SAID"]}', 'lines.0'],
             'an id that is no line\'s' => [$line(['id' => 'SAID']), 'lines.1.id'],
-            'the same line twice' => [$line(['id' => 'them-1']), 'lines.1.id'],
             'no words shown' => [$line([], ['shown']), 'lines.1.shown'],
             'words that are a number' => [$line(['heard' => ['text' => 7]]), 'lines.1.heard.text'],
             'words without end' => [$line(['heard' => ['text' => str_repeat('SAID ', 5000)]]), 'lines.1.heard.text'],
@@ -332,7 +340,7 @@ describe('nobody else reads them', function (): void {
         sort($names);
         // Who comes next: App\Services\Madad\AfterCall, what the call leaves for the person to confirm (MA-12). A page never.
         expect($names)->toBe(['app/Models/TranscriptLineRecords.php', 'app/Services/Madad/CallLines.php'])
-            ->and(array_values(array_diff($reads, ['app/Services/Madad/AfterCall.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
+            ->and(array_values(array_diff($reads, ['app/Services/Madad/AfterCall.php', 'app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
                 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'routes/madad/MA-12b.api.php']);
     });
 
@@ -369,8 +377,9 @@ describe('nobody else reads them', function (): void {
             $asked[] = $query->sql;
         });
         $with = $peak();
+        $seen = $asked;
 
-        expect(keptRows())->toBe(50)->and($asked)->not->toBeEmpty()->and(array_filter($asked, fn (string $sql): bool => str_contains($sql, 'line_records')))->toBe([]);
+        expect(keptRows())->toBe(50)->and($seen)->not->toBeEmpty()->and(array_filter($seen, fn (string $sql): bool => str_contains($sql, 'line_records')))->toBe([]);
         foreach ($with as $i => $bytes) {
             // Less than one row of the fifty.
             expect($bytes - $without[$i])->toBeLessThan(1024 * 1024);
@@ -380,11 +389,12 @@ describe('nobody else reads them', function (): void {
 
 describe('when the recording goes', function (): void {
     beforeEach(function (): void {
+        // Somebody else's stay, whatever is deleted.
+        $stranger = Fx::device();
+        $this->other = captionedCall($stranger);
+        sendLines($stranger, $this->other, [callLine()])->assertCreated();
         $this->call = captionedCall($this->device);
         sendLines($this->device, $this->call, [markedLine()])->assertCreated();
-        // Somebody else's stay, whatever is deleted.
-        $this->other = captionedCall(Fx::device());
-        sendLines(Device::query()->findOrFail($this->other->device_id), $this->other, [callLine()])->assertCreated();
         $this->gone = fn (): bool => keptRows() === 1 && app(CallLines::class)->of($this->other) !== [] && app(CallLines::class)->of($this->call) === [];
     });
 
@@ -422,8 +432,9 @@ describe('when the recording goes', function (): void {
     it('goes with its workspace', function (): void {
         $owner = $this->device->user;
         $team = app(Workspaces::class)->createFor($owner, 'Team');
-        $call = captionedCall(Fx::device($owner, ['workspace_id' => $team->id]));
-        sendLines(Device::query()->findOrFail($call->device_id), $call, [markedLine()])->assertCreated();
+        $device = Fx::device($owner, ['workspace_id' => $team->id]);
+        $call = captionedCall($device);
+        sendLines($device, $call, [markedLine()])->assertCreated();
         expect(keptRows())->toBe(3);
 
         app(WorkspaceEraser::class)->erase($team->refresh(), $owner->refresh());

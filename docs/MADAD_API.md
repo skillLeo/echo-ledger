@@ -231,6 +231,7 @@ captions.
 
 - Lines only: never a card, a sentence or the deal. A line that was taken back (`line.gone`) is not among them.
 - The order does not matter. The texts are kept to the last space.
+- A line that stands there twice is kept once: the record with the higher `rev`.
 - A field the server does not know is left out, and so is `meta`. A known field of another kind (a number where a text
   belongs) refuses all of it, so that nothing is kept by half.
 
@@ -250,6 +251,7 @@ captions.
 | `409 no_captions_yet` | The live captions are not here yet | comes again |
 | `413 too_large` | More than 8 MB | throws them away |
 | `422 validation_failed` | `errors` names the place, such as `lines.3.heard.text`, never what stands there | throws them away |
+| `401`, `429`, any `5xx`, no answer at all | Signed out, too many at once, the server's own trouble, no internet | comes again, for 14 days |
 
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
 is deleted, and stand in the person's own export as `live-captions-records.json`. No address gives them back. In

@@ -156,14 +156,16 @@ final class CallLines
         }
         $contract = $sent['contract'];
         unset($sent);
-        $ids = [];
+        $last = [];
         foreach ($lines as $i => $line) {
-            $lines[$i] = $line = self::known($line, self::LINE, "lines.{$i}");
-            if (isset($ids[$line['id']])) {
-                self::wrong("lines.{$i}.id", 'stands there twice');
+            $line = self::known($line, self::LINE, "lines.{$i}");
+            unset($lines[$i]);
+            // The same line twice: the higher `rev` is the newer record, as for every reader of the contract.
+            if (! isset($last[$line['id']]) || $line['rev'] > $last[$line['id']]['rev']) {
+                $last[$line['id']] = $line;
             }
-            $ids[$line['id']] = true;
         }
+        $lines = array_values($last);
         usort($lines, static fn (array $a, array $b): int => [$a['start_ms'], $a['side'], $a['n']] <=> [$b['start_ms'], $b['side'], $b['n']]);
 
         return [$contract, $lines];
