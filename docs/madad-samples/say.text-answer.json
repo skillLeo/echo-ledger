@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "seq": 1702,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 451900,
+  "data": {
+    "id": "say-15",
+    "purpose": "answer",
+    "lang": "ur",
+    "text": "سعودی عرب میں VAT 15% ہے۔",
+    "meaning": {"lang": "en", "text": "VAT in Saudi Arabia is 15%."},
+    "why": {"line_id": "them-222"},
+    "sources": [
+      {
+        "kind": "web",
+        "url": "https://example.com/vat",
+        "title": "VAT in short",
+        "place": "Riyadh",
+        "quote": "The standard rate is 15%.",
+        "checked_at": "2026-12-25T11:09:41+03:00"
+      },
+      {
+        "kind": "document",
+        "file_id": "f_q2",
+        "name": "Quotation-v2.pdf",
+        "page": 3,
+        "quote": "Prices are without VAT.",
+        "quote_lang": "en"
+      }
+    ]
+  }
+}
