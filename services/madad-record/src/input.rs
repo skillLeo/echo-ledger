@@ -54,7 +54,8 @@ pub enum Input {
 
     // ---- the checks of the relay
     /// A card that is right, new or changed (the same `id`). When it is shown is decided here: in the order 7, 1, 2, 3, 4,
-    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped.
+    /// 6, 5, 9, 8, one at a time, at most one new one in 20 s except 7 and 1, and one that waited for 20 s is dropped. One that
+    /// our user has answered never comes again: the same thing said anew needs a new `id`.
     Card(FromChecks<Card>),
     /// The checks take a card back, also while it still waits: `answered`, `expired`.
     CardGone(Away),
