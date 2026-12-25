@@ -149,7 +149,20 @@ class V2WordsTest {
         assertTrue(undo.containsAll(listOf("cc_undo", "v2_undo", "n_undo", "v2_live_pill_undo", "n_undo_discard", "v2_vn_undo")))
         for (key in undo) assertTrue("$key: ${ur.getValue(key)}", ur.getValue(key).contains("واپس کریں"))
         val revoke = ur.filterValues { it.contains("واپس لیں") }.keys
-        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title"), revoke)
+        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title", "v2_links_revoke_named"), revoke)
+    }
+
+    /** What a person taps or ticks is said by a woman as well as by a man: the computer's and the website's words. */
+    @Test
+    fun whatThePersonSaysInUrduFitsAWomanAndAMan() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        for (key in listOf("v2_up_pay_later", "v2_priv_consent_ok", "v2_wiz_consent")) {
+            assertEquals(key, listOf(ur.getValue(key)), urduElsewhere(en.getValue(key).replace("\\'", "'")).distinct())
+        }
+        // "I do", "I have done" and "I will" as only a man says them. The sample call's lines are two people's own words.
+        val asAMan = Regex("(تا|گیا|چکا|رہا) ہوں|وں گا(?![\u0621-\u064A\u0671-\u06D3])")
+        assertEquals(setOf("v2_fd_sample_line_4"), ur.filterValues { asAMan.containsMatchIn(it) }.keys)
     }
 
     @Test

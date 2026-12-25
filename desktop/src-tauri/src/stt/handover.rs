@@ -54,6 +54,11 @@ impl Timeline {
         *lock(&self.0)
     }
 
+    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for.
+    pub fn begins_at(&self, base_ms: u64) {
+        self.set(base_ms, Instant::now());
+    }
+
     fn set(&self, base_ms: u64, start: Instant) {
         *lock(&self.0) = (base_ms, start);
     }

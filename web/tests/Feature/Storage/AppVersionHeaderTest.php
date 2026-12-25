@@ -55,7 +55,7 @@ function appVersionWrites(callable $call): int
 {
     $writes = 0;
     DB::listen(function (QueryExecuted $query) use (&$writes): void {
-        if (str_starts_with(strtolower($query->sql), 'update "devices"') && str_contains($query->sql, '"app_version"')) {
+        if (str_starts_with(plainSql(strtolower($query->sql)), 'update devices ') && str_contains($query->sql, 'app_version')) {
             $writes++;
         }
     });
@@ -174,4 +174,4 @@ it('never fails the call when the version cannot be kept', function () {
     configWithVersion($this, $token, '2.2.0');
 
     expect($device->fresh()->app_version)->toBe('2.1.0');
-});
+})->skip(fn (): bool => ! onSqlite(), 'refuses the write with a trigger in SQLite\'s own words');

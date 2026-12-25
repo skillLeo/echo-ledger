@@ -4,6 +4,8 @@
 // submission names them all. Every call of the send carries its token. A busy server or a dropped connection is tried again with
 // growing pauses; a send tried again carries the same Idempotency-Key, so the message is never made twice.
 
+import { assemblyPause } from './message-core.js';
+
 const subtle = () => (window.isSecureContext && window.crypto?.subtle) || null;
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -89,6 +91,13 @@ export function sender(config) {
                 progress(sent / state.total_chunks);
             }
             res = await call(base + '/complete', null, {});
+            // A large file is finished by the server after its last chunk: asked again until it is ready or refused.
+            for (let wait = 0; res.status === 200 && res.json.status === 'assembling'; wait++) {
+                const pause = assemblyPause(wait);
+                if (pause === null) throw new SendError(503, {});
+                await new Promise((resolve) => setTimeout(resolve, pause));
+                res = await call(base + '/complete', null, {});
+            }
             if (res.status === 200) return state.upload_id;
             // Parts the server no longer has (its files moved to other storage) go once more.
             if (round >= 2 || res.status !== 422 || res.json.code !== 'upload_incomplete') throw new SendError(res.status, res.json);

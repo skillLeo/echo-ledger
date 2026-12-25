@@ -33,6 +33,7 @@ use App\Services\Sharing\Teammates;
 use App\Services\TranscriptEditor;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
+use App\Services\Usage\CaptionTime;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
@@ -159,7 +160,7 @@ final class SessionController extends Controller
             return $this->sessionCreatedResponse($session, $stt, 200);
         }
 
-        return $this->sessionCreatedResponse($session, $stt, 201);
+        return $this->sessionCreatedResponse($session, $stt, $session->wasRecentlyCreated ? 201 : 200);
     }
 
     /**
@@ -575,6 +576,10 @@ final class SessionController extends Controller
         ])->save();
         $store->complete($transcript, new NormalizedTranscript(TranscriptNormalizer::plainText($segments), $segments, $data['language'] ?? null,
             ['source' => 'device']));
+        if ($kind === TranscriptKind::Live) {
+            // Its lines show for how long its captions streamed at least; the app reports that time itself.
+            app(CaptionTime::class)->checkLines($session);
+        }
 
         return (new TranscriptResource($transcript->refresh()))->response()->setStatusCode(201);
     }

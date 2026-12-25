@@ -245,8 +245,9 @@ final class Passkeys
                 return null;
             }
             $record = $this->serializer()->deserialize($passkey->credential, CredentialRecord::class, 'json');
+            // The handle stored with the passkey, which the device's answer has to match, not one made with today's app key.
             $updated = AuthenticatorAssertionResponseValidator::create($this->ceremonies()->requestCeremony())
-                ->check($record, $credential->response, $options, self::rpId(), self::userHandle($passkey->user));
+                ->check($record, $credential->response, $options, self::rpId(), $record->userHandle);
         } catch (Throwable $e) {
             report($e);
 

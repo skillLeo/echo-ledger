@@ -219,7 +219,8 @@ export default function MainApp() {
     wasPaired.current = pairedNow;
   }, [pairedNow]);
   const [tab, setTab] = useState<Tab>("library");
-  // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
+  // Interface flags: read at start (in a call too), on each page change and when a recording ends, else never while
+  // recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
   // waits for them (flagsWaiting: "Starting EchoLedger…" stays), so it never draws the classic look on its way to v2.
   const [ui, setUi, flagsReadFor, flagsWaiting] = useUiFlags(!!status?.paired, tab, !!status?.recording);
@@ -982,12 +983,12 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
-  // panel's status line shows it).
-  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends, with what came back (the search's Sync the library:
+  // none while the panel's status line shows it; a test notification: sent, or waiting for a share to end).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      const words = typeof ok === "function" ? ok() : ok;
+      const words = typeof ok === "function" ? ok(result) : ok;
       if (words) notify(words, false, target);
       refreshStatus();
       return result;
@@ -1328,7 +1329,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, settingsV2: ui.flags["ui_v2.settings"], screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
@@ -1470,7 +1471,7 @@ export default function MainApp() {
                   onRecordHere={canRecord && !status.recording ? () => void run(() => api.recordInto(ctx.project.id)) : null}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
-                  rules={ctx.rules} submissions={ui.flags.request_messages} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
+                  rules={ctx.rules} submissions={ui.flags.request_messages} labelsV2={ui.flags.labels_v2} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
                   onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
                   onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
                   onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />

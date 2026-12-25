@@ -24,6 +24,7 @@
         "title_auto": false,
         "title_source": "own",
         "file_name": null,
+        "request_submission_id": null,
         "caller": null,
         "started_at": "2026-12-11T11:15:00+00:00",
         "ended_at": "2026-12-11T11:15:18+00:00",
@@ -66,7 +67,6 @@
         "label_colors": {},
         "expires_at": null,
         "expires_scope": null,
-        "audio_deleted_at": null,
         "transcribe_estimate": null,
         "facets": {
             "source": "zoom",
@@ -76,6 +76,7 @@
             "state": "transcribing"
         },
         "processing_since": "2026-12-14T10:20:55+00:00",
+        "audio_deleted_at": null,
         "updated_at": "2026-12-14T10:20:55+00:00"
     },
     "transcript": {

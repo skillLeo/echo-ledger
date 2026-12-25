@@ -148,7 +148,7 @@ it('gives the last trial of the day from one network to only one of two sign-ups
     $started = [];
     // The second sign-up reaches the trial while the first is saving its claim, after the first passed the day's count.
     DB::listen(function (QueryExecuted $query) use (&$started, $trials, $second): void {
-        if (! array_key_exists('second', $started) && str_contains($query->sql, 'insert into "trial_claims"')) {
+        if (! array_key_exists('second', $started) && str_contains(plainSql($query->sql), 'insert into trial_claims ')) {
             $started['second'] = null;
             $started['second'] = $trials->startFor($second, botCheckOwn($second), checked: true, ip: '203.0.113.9');
         }

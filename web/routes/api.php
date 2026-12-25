@@ -211,6 +211,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-m: lists. A rename or delete changes every recording of the person in it, in one transaction.
             Route::post('lists', [ListController::class, 'store'])->middleware($own)->name('api.lists.store');
             Route::put('lists/order', [ListController::class, 'order'])->middleware($own)->name('api.lists.order');
+            // Since 2.0.0-ce, while labels_v2 is on for the person (else 404): the default labels, and Undo of a delete.
+            Route::post('lists/defaults', [ListController::class, 'defaults'])->middleware($own)->name('api.lists.defaults');
+            Route::post('lists/{key}/restore', [ListController::class, 'restore'])->middleware($own)->where('key', '.+')->name('api.lists.restore');
             Route::patch('lists/{key}', [ListController::class, 'update'])->middleware($own)->where('key', '.+')->name('api.lists.update');
             Route::delete('lists/{key}', [ListController::class, 'destroy'])->middleware($own)->where('key', '.+')->name('api.lists.destroy');
             // Since 2.0.0-p: saved views (My views). Any role keeps their own: a view changes nothing of the workspace.
@@ -392,6 +395,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-cc ("Request messages"): the maker's submissions, while the flag is on for them.
             Route::get('request-submissions', [RequestSubmissionController::class, 'index'])->name('api.request-submissions');
             Route::get('request-submissions/{id}', [RequestSubmissionController::class, 'show'])->whereUlid('id')->name('api.request-submissions.show');
+            Route::get('request-submissions/{id}/zip', [RequestSubmissionController::class, 'zip'])->whereUlid('id')->name('api.request-submissions.zip');
             // Links in the apps (v1.5): what a /s/, /p/ or /r/ link is for this device, to open it in place.
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');

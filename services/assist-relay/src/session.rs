@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::auth::{AuthError, Claims, TokenVerifier};
 use crate::budget::{Cause, allowed_modes, bound_micros, choose_mode, cost_micros, estimate_micros, micros_to_usd, worst_micros};
-use crate::config::{RelayConfig, Shared, TranscriptScope};
+use crate::config::{RelayConfig, Shared, TranscriptScope, caches_an_hour};
 use crate::context::{CallContext, Context, ContextBuilder, Reader, RewriteKind, Task, Transcript, TranscriptTurn};
 use crate::domain::{
     AnswerLanguage, Channel, DeeperTier, EffectiveMode, KeyWords, LanguageHelp, MeetingType, Mode, PracticeLevel, ProviderKind, Thinking, UiLanguage,
@@ -363,11 +363,11 @@ impl Active {
         let output = words(0, cuts[0]);
         let first = match self.usage {
             Some(usage) => Usage { output_tokens: usage.output_tokens.max(output), ..usage },
-            None => Usage { input_tokens: self.context.tokens(), cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: output },
+            None => Usage { input_tokens: self.context.tokens(), output_tokens: output, ..Usage::default() },
         };
         let mut attempts = vec![(self.model.clone(), first, priced(config, &self.model, &first))];
         for (i, (model, at)) in self.handoffs.iter().enumerate() {
-            let usage = Usage { input_tokens: self.context.tokens(), cached_input_tokens: 0, cache_write_tokens: 0, output_tokens: words(*at, cuts[i + 1]) };
+            let usage = Usage { input_tokens: self.context.tokens(), output_tokens: words(*at, cuts[i + 1]), ..Usage::default() };
             attempts.push((model.clone(), usage, priced(config, model, &usage)));
         }
         attempts
@@ -1795,7 +1795,7 @@ impl Engine {
         for (model, fallback, route) in candidates {
             let fallback = fallback.filter(|f| self.model_allowed(f));
             let lane = self.lane(route, &model, mode, &origin);
-            let base = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, has_server_fallback(&lane.options));
+            let base = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, &lane.options);
             let upgrade_worst = upgrade.as_deref().map_or(0, |m| self.worst_case(m, None, &context, self.lane(RouteKind::Upgrade, m, mode, &origin).max_output_tokens));
             if base.saturating_add(upgrade_worst) <= free {
                 chosen = Some((model, fallback, lane, upgrade.clone()));
@@ -1896,7 +1896,7 @@ impl Engine {
         let config = self.config();
         let provider = config.model(&model).map_or(ProviderKind::Anthropic, |spec| spec.provider);
         // Held back from the budget until the suggestion is charged (charge() releases it).
-        let worst = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, has_server_fallback(&lane.options));
+        let worst = self.lane_worst(&model, fallback.as_deref(), &context, lane.max_output_tokens, &lane.options);
         self.reserved.insert(id.clone(), worst);
         // A slow first word on the fast lane: the fallback is asked too after `hedge_after_ms`.
         let hedge = fallback
@@ -2958,11 +2958,12 @@ impl Engine {
         let tokens = fixed + ledger + self.transcript.upper_tokens(TranscriptScope::Full) + QUESTION_TOKENS * 2;
         // The cacheable part as the context places its breakpoints (`Context::upper_cacheable_tokens`).
         let cacheable = fixed + ledger + self.transcript.upper_full_block_tokens();
-        let bound = |model: &str, output: u32| config.model(model).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, output));
+        let bound =
+            |model: &str, hour: bool, output: u32| config.model(model).map_or(u64::MAX / 16, |spec| bound_micros(spec, tokens, cacheable, hour, output));
         // One answer on the fast lane (its model and its fallback can both bill), and the mode's Go deeper.
         let answer = std::iter::once(routes.answer.model.as_str())
             .chain(routes.answer.fallback.as_deref())
-            .map(|m| bound(m, self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() })))
+            .map(|m| bound(m, false, self.answer_tokens(&Origin::HelpNow { turn_id: None, question: String::new() })))
             .fold(0u64, u64::saturating_add);
         // On a route with the server-side fallback, the dearest known model's bound (the fallback may be dearer).
         let server_fallback = match mode_tier(mode) {
@@ -2970,16 +2971,16 @@ impl Engine {
             DeeperTier::Standard => has_server_fallback(&routes.deeper_standard.options),
             DeeperTier::Light => false,
         };
-        let deeper = self.mode_deeper(mode).map_or(0, |(model, output)| {
-            let own = bound(&model, output);
-            if server_fallback { config.models.keys().map(|m| bound(m, output)).fold(own, u64::max) } else { own }
+        let deeper = self.mode_deeper(mode).map_or(0, |(model, output, hour)| {
+            let own = bound(&model, hour, output);
+            if server_fallback { config.models.keys().map(|m| bound(m, hour, output)).fold(own, u64::max) } else { own }
         });
         answer.saturating_add(deeper)
     }
 
     /// The Go deeper tier a mode stands for (the budget ladder steps the deep jobs down first: Best, Standard, then
-    /// none), and its model and longest answer when the token allows it.
-    fn mode_deeper(&self, mode: Mode) -> Option<(String, u32)> {
+    /// none): its model, its longest answer and whether its cache is kept for an hour, when the token allows it.
+    fn mode_deeper(&self, mode: Mode) -> Option<(String, u32, bool)> {
         let config = self.config();
         let routes = &config.routes;
         let route = match mode_tier(mode) {
@@ -2989,20 +2990,22 @@ impl Engine {
         };
         // What a Go deeper request asks for: the visible cap and the thinking room on top (both can bill).
         let tokens = config.answers.deeper.min(route.max_output_tokens).saturating_add(route.thinking_tokens);
-        self.model_allowed(&route.model).then(|| (route.model.clone(), tokens))
+        self.model_allowed(&route.model).then(|| (route.model.clone(), tokens, caches_an_hour(&route.options)))
     }
 
     /// A model's worst case for a context: no cache, the longest answer; with its fallback, both (both can bill).
     fn worst_case(&self, model: &str, fallback: Option<&str>, context: &Context, max_output_tokens: u32) -> u64 {
-        self.lane_worst(model, fallback, context, max_output_tokens, false)
+        self.lane_worst(model, fallback, context, max_output_tokens, &toml::Table::new())
     }
 
-    /// As `worst_case`; on a route with the provider's server-side fallback (`fallbacks`), the model may hand over to
+    /// As `worst_case`, with a route's `options`: a cache kept for an hour costs more to write, and with the provider's
+    /// server-side fallback (`fallbacks`), the model may hand over to
     /// one this relay doesn't price, so its part is held at the dearest known model's worst case (at least its own).
-    fn lane_worst(&self, model: &str, fallback: Option<&str>, context: &Context, max_output_tokens: u32, server_fallback: bool) -> u64 {
+    fn lane_worst(&self, model: &str, fallback: Option<&str>, context: &Context, max_output_tokens: u32, options: &toml::Table) -> u64 {
         let config = self.config();
-        let worst = |m: &str| config.model(m).map_or(u64::MAX / 16, |spec| worst_micros(spec, context, max_output_tokens));
-        let dearest = || config.models.values().map(|spec| worst_micros(spec, context, max_output_tokens)).max().unwrap_or(0);
+        let (server_fallback, hour) = (has_server_fallback(options), caches_an_hour(options));
+        let worst = |m: &str| config.model(m).map_or(u64::MAX / 16, |spec| worst_micros(spec, context, hour, max_output_tokens));
+        let dearest = || config.models.values().map(|spec| worst_micros(spec, context, hour, max_output_tokens)).max().unwrap_or(0);
         let first = if server_fallback { worst(model).max(dearest()) } else { worst(model) };
         fallback.map_or(0, worst).saturating_add(first)
     }
@@ -3121,24 +3124,24 @@ impl Engine {
         let tokens = fixed + ledger + self.transcript.tokens(TranscriptScope::Full) + QUESTION_TOKENS;
         let cacheable = fixed + ledger + self.transcript.full_block_tokens();
         let output = config.budget.expected_output_tokens;
-        let one = |model: &str| -> u64 {
+        let one = |model: &str, hour: bool| -> u64 {
             let Some(spec) = config.model(model) else {
                 return u64::MAX / 16;
             };
             let warm = self.model_used_at.get(model).is_some_and(|at| at.elapsed() < CACHE_TTL);
-            estimate_micros(spec, tokens, cacheable, warm, output)
+            estimate_micros(spec, tokens, cacheable, warm, hour, output)
         };
         // Every answer on the fast lane; a share of them asked again on the mode's Go deeper model.
-        let mut micros = one(&config.routes.answer.model);
-        if let Some((model, _)) = self.mode_deeper(mode) {
-            micros = micros.saturating_add((one(&model) as f64 * config.budget.upgrade_share).ceil() as u64);
+        let mut micros = one(&config.routes.answer.model, false);
+        if let Some((model, _, hour)) = self.mode_deeper(mode) {
+            micros = micros.saturating_add((one(&model, hour) as f64 * config.budget.upgrade_share).ceil() as u64);
         }
         if config.upgrade.automatic
             && let Some(upgrade) = &plan.upgrade
             && self.model_allowed(upgrade)
         {
             // Only hard questions go to the upgrade model.
-            micros = micros.saturating_add((one(upgrade) as f64 * config.budget.upgrade_share).ceil() as u64);
+            micros = micros.saturating_add((one(upgrade, false) as f64 * config.budget.upgrade_share).ceil() as u64);
         }
         micros
     }
@@ -3314,7 +3317,7 @@ impl Engine {
         let worst = models
             .iter()
             .filter_map(|model| config.model(model))
-            .map(|spec| worst_micros(spec, &context, max_output_tokens))
+            .map(|spec| worst_micros(spec, &context, false, max_output_tokens))
             .fold(0u64, u64::saturating_add);
         // Room for the suggestions too: the budget's reserve in the mode that runs (one suggestion in Fast).
         let keep = match self.effective.mode() {
@@ -3849,7 +3852,7 @@ impl Engine {
         };
         // The warm-up spends too (a cache write): it starts only when its worst case fits what is free, and holds it.
         let tokens = request.context.upper_tokens();
-        let worst = bound_micros(spec, tokens, tokens, 1);
+        let worst = bound_micros(spec, tokens, tokens, caches_an_hour(&request.options), 1);
         let key = warm_key(model);
         if self.reserved.contains_key(&key) || worst > self.remaining() {
             return false;
@@ -3915,6 +3918,7 @@ fn add_usage(a: Usage, b: Usage) -> Usage {
         input_tokens: a.input_tokens.saturating_add(b.input_tokens),
         cached_input_tokens: a.cached_input_tokens.saturating_add(b.cached_input_tokens),
         cache_write_tokens: a.cache_write_tokens.saturating_add(b.cache_write_tokens),
+        cache_write_hour_tokens: a.cache_write_hour_tokens.saturating_add(b.cache_write_hour_tokens),
         output_tokens: a.output_tokens.saturating_add(b.output_tokens),
     }
 }

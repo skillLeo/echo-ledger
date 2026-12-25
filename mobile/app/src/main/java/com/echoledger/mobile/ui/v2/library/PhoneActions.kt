@@ -130,6 +130,9 @@ enum class PhoneAction(
     MoveUp("view.moveUp", R.string.v2_lf_move_up),
     MoveDown("view.moveDown", R.string.v2_lf_move_down),
     DeleteView("view.delete", R.string.v2_lf_delete_view, desktopIcon = "TrashIcon"),
+
+    // labels_v2: a label's name, colour and icon in one sheet (in place of Rename… and Change colour…).
+    EditLabel("label.edit", R.string.v2_lb_edit_ask, desktopIcon = "RenameIcon"),
     DeleteLabel("label.delete", R.string.v2_lf_delete_label, desktopIcon = "TrashIcon"),
     NewLabel("label.new", R.string.v2_lf_new_label_ask, desktopIcon = "PlusIcon");
 

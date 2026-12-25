@@ -356,7 +356,9 @@ class WorkspaceParityTest : ScreenTest() {
                         waitFor("40% in advance.")
                     }
 
-                    null -> Unit
+                    // Memory & instructions shows a skeleton until the project's memory is read; Write again needs both
+                    // that and the plan, so once it's there the whole tab is.
+                    null -> if (w.tab == m) waitForButton("Write again")
                 }
                 compose.waitForIdle()
                 tab = w.tab

@@ -21,7 +21,7 @@
     <string name="v2_up_apply">لگائیں</string>
     <string name="v2_up_note">ہماری ٹیم کے لیے نوٹ (اختیاری)</string>
     <string name="v2_up_note_hint">مثلاً، میری کمپنی کے نام پر انوائس</string>
-    <string name="v2_up_bank_next">اگلی اسکرین پر آپ ہمارے بینک کی تفصیلات دیکھیں گے۔</string>
+    <string name="v2_up_bank_next">اگلی اسکرین پر آپ ہماری ادائیگی کی تفصیلات دیکھیں گے۔</string>
     <string name="v2_up_to_pay">ادا کرنا ہے</string>
     <string name="v2_up_switch_on">%1$s آن کریں</string>
     <string name="v2_up_request">%1$s کی درخواست کریں</string>
@@ -50,7 +50,7 @@
     <string name="v2_up_share_head">EchoLedger %1$s کی ادائیگی</string>
     <string name="v2_up_paid_add">ادائیگی کر دی؟ رسید کا اسکرین شاٹ شامل کریں تاکہ ہم اسے دیکھ سکیں۔</string>
     <string name="v2_up_add_receipt">ادائیگی کی رسید شامل کریں</string>
-    <string name="v2_up_pay_later">میں بعد میں ادا کروں گا</string>
+    <string name="v2_up_pay_later">بعد میں ادائیگی کریں</string>
     <string name="v2_up_another">ہمیں ایک اور رسید چاہیے: %1$s</string>
     <string name="v2_up_receipt_help">آپ کی رسید کا اسکرین شاٹ یا PDF۔ اس میں رقم، تاریخ اور وقت، اور ٹرانزیکشن ID ہونی چاہیے۔ آپ اپنا بیلنس چھپا سکتے ہیں۔</string>
     <string name="v2_up_add_screenshot">اسکرین شاٹ شامل کریں</string>
@@ -70,7 +70,7 @@
     <string name="v2_up_the_amount">رقم</string>
     <string name="v2_up_c_requested">%1$s کی درخواست ہو گئی</string>
     <string name="v2_up_t_waiting">ادائیگی کا انتظار</string>
-    <string name="v2_up_b_waiting">%1$s ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔</string>
+    <string name="v2_up_b_waiting">%1$s ادائیگی کی تفصیلات میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔</string>
     <string name="v2_up_b_reference">ریفرنس %1$s۔</string>
     <string name="v2_up_c_checking">آپ کی ادائیگی دیکھی جا رہی ہے</string>
     <string name="v2_up_t_review">جائزے میں</string>

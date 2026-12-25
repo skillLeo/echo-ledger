@@ -254,10 +254,20 @@ final class EngineWait
         $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'route' => $route]])->save();
     }
 
+    /** When the wait for the engine began, where no failure noted it yet: a job whose result nobody could read since [$at]. */
+    public static function began(Transcript $transcript, CarbonInterface $at): void
+    {
+        $route = self::route($transcript);
+        if ($transcript->kind === TranscriptKind::Final && self::forUrdu($transcript) && self::since($route) === null) {
+            $transcript->forceFill(['meta' => [...($transcript->meta ?? []), 'route' => [...$route, 'wait_started_at' => $at->toAtomString()]]])->save();
+        }
+    }
+
     /**
      * Puts the transcript back to pending until [$at] and queues the run for that time. The copy an async engine kept
      * of the failed attempt is queued for deletion (ProviderCopyEraser), whatever provider_deleted_at still says about
-     * an earlier attempt (deleting a copy twice is harmless); the next run starts a new job.
+     * an earlier attempt (deleting a copy twice is harmless); the next run starts a new job. Nothing changes when somebody
+     * else went on with the run since it was read (its result came after all).
      *
      * @param  array<string, mixed>  $route
      */
@@ -268,7 +278,11 @@ final class EngineWait
             app(ProviderCopyEraser::class)->schedule($provider, $transcript->provider_job_id, $transcript->provider_transcript_id);
         }
         $token = $at->copy()->utc()->toAtomString();
-        DB::transaction(function () use ($transcript, $route, $token, $reason): void {
+        $waits = DB::transaction(function () use ($transcript, $route, $token, $reason): bool {
+            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+            if ($now === null || $transcript->wentOn($now)) {
+                return false;
+            }
             $transcript->update([
                 'status' => TranscriptStatus::Pending,
                 'provider_job_id' => null,
@@ -277,14 +291,18 @@ final class EngineWait
                 'submitted_at' => null,
                 'error' => null,
                 'error_code' => null,
-                'meta' => [...($transcript->meta ?? []), 'route' => [...$route, 'retry_at' => $token, 'retry_reason' => $reason]],
+                'meta' => [...(($transcript->isDirty('meta') ? $transcript->meta : $now->meta) ?? []), 'route' => [...$route, 'retry_at' => $token, 'retry_reason' => $reason]],
             ]);
             if ($transcript->kind === TranscriptKind::Final) {
                 // Touched as well: library sync and the console's live status see the new retry time, however long it waits.
                 $transcript->captureSession()->first()?->fill(['status' => SessionStatus::Processing])->touch();
             }
+
+            return true;
         });
-        TranscribeFinalJob::dispatch($transcript->id, $token)->delay($at)->afterCommit();
+        if ($waits) {
+            TranscribeFinalJob::dispatch($transcript->id, $token)->delay($at)->afterCommit();
+        }
     }
 
     private function deadline(CarbonInterface $since): CarbonInterface

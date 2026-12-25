@@ -246,6 +246,7 @@ final class ActivityFeed
             foreach ($user instanceof User ? array_chunk($ids, 500) : [] as $chunk) {
                 $user->notifications()->whereIn('data->viewData->missed_recording_id', $chunk)->delete();
             }
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Missed recordings\' Activity items were not deleted');
         }
@@ -421,18 +422,17 @@ final class ActivityFeed
     private static function upsert(User $user, string $kind, string $sessionId, array $data): void
     {
         $key = $kind.':'.$sessionId;
-        $existing = $user->notifications()->where('dedupe_key', $key)->first();
-        if ($existing instanceof DatabaseNotification) {
-            $existing->forceFill(['data' => $data, 'read_at' => null, 'resolved_at' => null, 'repeat_count' => (int) $existing->getAttribute('repeat_count') + 1,
-                'created_at' => now(), 'updated_at' => now()])->save();
-
+        $again = fn (?DatabaseNotification $item): bool => $item?->forceFill(['data' => $data, 'read_at' => null, 'resolved_at' => null,
+            'repeat_count' => (int) $item->getAttribute('repeat_count') + 1, 'created_at' => now(), 'updated_at' => now()])->save() ?? false;
+        if ($again($user->notifications()->where('dedupe_key', $key)->first())) {
             return;
         }
         try {
             $user->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
                 'read_at' => null, 'dedupe_key' => $key, 'repeat_count' => 1]);
         } catch (UniqueConstraintViolationException) {
-            self::upsert($user, $kind, $sessionId, $data);
+            // The other request's item. In a caller's transaction a plain read would never show it; one with a lock does.
+            $again($user->notifications()->where('dedupe_key', $key)->lockForUpdate()->first());
         }
     }
 
@@ -524,6 +524,7 @@ final class ActivityFeed
                 ->when($user !== null, fn ($q) => $q->where('notifiable_id', $user?->id))
                 ->whereNotIn('notifiable_id', User::query()->where('is_super_admin', true)->select('id'))
                 ->delete();
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Server problems of a former super admin were not removed');
         }
@@ -643,6 +644,7 @@ final class ActivityFeed
             }
             DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
                 ->where('dedupe_key', 'upload_failed:'.$session->id)->whereNotNull('resolved_at')->update(['resolved_at' => null, 'read_at' => null]);
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'An upload failure was not brought back');
         }

@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
@@ -29,6 +31,7 @@ import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
@@ -1242,6 +1245,28 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Hi, thanks for calling.")
     }
 
+    /** Both versions open in Roman Urdu: each shows its own, never the lines of the other one. */
+    @Test
+    fun eachVersionShowsItsOwnRomanUrdu() {
+        val old = "01JTRANSCRIPT0000000000OLD"
+        for ((id, line) in listOf(ServerFixtures.TRANSCRIPT_ID to "Shukriya call karne ka.", old to "Purane alfaaz.")) {
+            val json = ServerFixtures.transcript().replace(ServerFixtures.TRANSCRIPT_ID, id).trimEnd().removeSuffix("}") +
+                ""","views":{"available":["roman"],"status":"ready","default":"roman"}}"""
+            server.on("GET", "/api/transcripts/$id", FakeServer.json(200, json))
+            val roman = """{"status":"ready","available":["roman"],"roman":["Hello ji.","$line"],"english":null}"""
+            server.on("GET", "/api/transcripts/$id/views", FakeServer.json(200, roman))
+        }
+        val both = item().transcript!!.copy(alternateTranscriptId = old, alternateStatus = "completed", alternateLanguage = "ur")
+        open(item().copy(transcript = both))
+        awaitText("Shukriya call karne ka.")
+        press("Previous (Urdu)")
+        awaitText("Purane alfaaz.")
+        compose.onAllNodesWithText("Shukriya call karne ka.").assertCountEquals(0)
+        press("Current")
+        awaitText("Shukriya call karne ka.")
+        compose.onAllNodesWithText("Purane alfaaz.").assertCountEquals(0)
+    }
+
     @Test
     fun aTapOnALinePlaysFromItWhenTheRecordingCanPlay() {
         val played = mutableListOf<Long>()
@@ -1345,6 +1370,29 @@ class RecordingPageTest : ScreenTest() {
         press("Details")
         listOf("Device", "Pixel 9", "Length", "Recorded", "Project", "Acme Holdings", "Labels", "urgent", "Kept", "Forever", "Pinned")
             .forEach { compose.onAllNodesWithText(it).onFirst().assertExists() }
+    }
+
+    @Test
+    fun detailsSayWhichRuleFiledItAndWhichEngineTranscribedIt() {
+        serveTranscript(ServerFixtures.transcript(providerLabel = "Soniox"))
+        server.on(
+            "GET",
+            "/api/clients/01JCLIENT0000000000000000A/rules",
+            FakeServer.json(200, """{"data":[{"id":1,"kind":"app","value":"zoom"},{"id":2,"kind":"title","value":"acme"}]}""")
+        )
+        open(item().copy(filedBy = "rule"))
+        awaitText("Hi, thanks for calling.")
+        press("Details")
+        awaitText("Rule: title contains acme")
+        listOf("Filed by", "Transcribed in", "Soniox").forEach { compose.onAllNodesWithText(it).onFirst().assertExists() }
+    }
+
+    @Test
+    fun detailsSayAContactFiledIt() {
+        open(item().copy(filedBy = "contact"))
+        awaitText("Hi, thanks for calling.")
+        press("Details")
+        awaitText("Contact: the caller is one of Acme Holdings's contacts")
     }
 
     private fun transcriptJson(extra: String = "", status: String = "completed", errorCode: String? = null, segments: String? = null) =
@@ -1495,5 +1543,55 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("notes asked") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
         press("Moments")
         awaitText("Bookmark · Price")
+    }
+
+    @Test
+    fun writtenCallNotesCanBeWrittenAgainInTheOtherLanguage() {
+        val notes = """{"data":{"id":"n1","session_id":"${ServerFixtures.SESSION_ID}","status":"completed","language":"en",""" +
+            """"sections":[{"key":"asked","heading":"Asked for","items":[{"text":"Send the invoice","at_ms":1000}]}]}}"""
+        server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}/notes", FakeServer.json(200, notes))
+        val asked = notes.replace("\"completed\"", "\"pending\"").replace("\"en\"", "\"roman_urdu\"")
+        val gate = server.hold()
+        server.on("POST", "/api/sessions/${ServerFixtures.SESSION_ID}/notes") {
+            gate.await()
+            FakeServer.json(200, asked)
+        }
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Summary")
+        awaitText("Send the invoice")
+        val again = compose.onNode(hasText("Write again in Roman Urdu") and hasClickAction()).performScrollTo()
+        // Each asking is a paid job on the server: a second tap before the answer asks for nothing more.
+        again.performClick()
+        compose.onNode(hasText("Writing the notes") and hasClickAction()).assertIsNotEnabled().performClick()
+        pumpUntil("asked again in Roman Urdu") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
+        gate.open()
+        pumpUntil("the answer took the button's place") {
+            compose.onAllNodes(hasText("Writing the notes") and hasClickAction()).fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue(server.requestsTo("POST", "/api/sessions/.+/notes").single().bodyText().contains("roman_urdu"))
+    }
+
+    @Test
+    fun callNotesAreAskedForOnceHoweverOftenTheButtonsArePressed() {
+        val gate = server.hold()
+        server.on("POST", "/api/sessions/.+/notes") {
+            gate.await()
+            FakeServer.json(503, """{"message":"Try again."}""")
+        }
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Summary")
+        awaitText("Write call notes")
+        press("Write call notes")
+        compose.onNode(hasText("Writing the notes") and hasClickAction()).assertIsNotEnabled().performClick()
+        compose.onNode(hasText("In Roman Urdu") and hasClickAction()).assertIsNotEnabled().performClick()
+        pumpUntil("notes asked") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
+        gate.open()
+        // Refused: both can be pressed again.
+        awaitText("Write call notes")
+        compose.onNode(hasText("Write call notes") and hasClickAction()).assertIsEnabled()
+        compose.onNode(hasText("In Roman Urdu") and hasClickAction()).assertIsEnabled()
+        assertEquals(1, server.requestsTo("POST", "/api/sessions/.+/notes").size)
     }
 }

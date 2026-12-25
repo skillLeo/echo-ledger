@@ -4,7 +4,7 @@
 // label" makes one, and each has Show recordings, Rename…, Colour ›, Move up / Move down and Delete label…. A recording's ⋮ and
 // right-click have Labels ▸ to put it in or take it out of them. Every word is in the window's language (desktop Urdu,
 // D1b), the shared list dialogs' too (given their words here); a label's name is the person's own.
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type LibraryItem, type ListItem } from "../../lib/ipc";
 import {
@@ -95,6 +95,30 @@ export function useLists() {
   const setLists = useCallback((next: ListItem[]) => setShared(next), []);
   const reload = useCallback(() => reloadShared(), []);
   return { lists: now, setLists, reload };
+}
+
+const noSubscribe = () => () => undefined;
+const noLists = () => null;
+
+/**
+ * The person's labels by key, for rows' chips with labels_v2; without it nothing, and nothing is asked of the server
+ * (a row's colours are then the recording's own).
+ */
+export function useLabelsByKey(on: boolean): ReadonlyMap<string, ListItem> | null {
+  const now = useSyncExternalStore(on ? subscribe : noSubscribe, on ? snapshot : noLists, on ? snapshot : noLists);
+  return useMemo(() => (now ? new Map(now.map((l) => [l.key, l])) : null), [now]);
+}
+
+/**
+ * A row's labels as the Library draws them: each one's colour from the person's labels, else the recording's own, and
+ * with labels_v2 its icon for the chip. The Library, a project's Overview and its Recordings tab all draw them this way.
+ */
+export function rowLabels(item: LibraryItem, byKey: ReadonlyMap<string, ListItem> | null, labelsV2: boolean) {
+  return (item.labels ?? []).map((name) => {
+    const key = listKey(name);
+    const list = byKey?.get(key);
+    return { name, key, colour: list?.color ?? item.label_colors?.[name] ?? null, icon: labelsV2 ? list?.icon ?? null : undefined };
+  });
 }
 
 /**

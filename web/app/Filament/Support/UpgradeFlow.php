@@ -250,8 +250,8 @@ final class UpgradeFlow
                     'body' => [__('You can start again any time.')], 'primary' => null, 'secondary' => null],
             default => ['stage' => 'awaiting_payment', 'title' => __(':plan requested', ['plan' => $plan]), 'tag' => __('Waiting for payment'), 'tone' => 'neutral',
                 'body' => [$reference !== null
-                    ? __('Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.', ['amount' => self::amount($request), 'reference' => $reference])
-                    : __('Send :amount to our bank account, then add a screenshot of the receipt.', ['amount' => self::amount($request)])],
+                    ? __('Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.', ['amount' => self::amount($request), 'reference' => $reference])
+                    : __('Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.', ['amount' => self::amount($request)])],
                 'primary' => ['label' => 'Payment details', 'url' => self::payUrl($request)], 'secondary' => ['label' => 'Cancel request', 'action' => 'cancelRequest', 'danger' => true]],
         };
     }

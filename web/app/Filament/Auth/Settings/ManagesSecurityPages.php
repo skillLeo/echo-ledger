@@ -323,7 +323,7 @@ trait ManagesSecurityPages
             app(AccountProof::class)->check($this->account(), [$kind => $kind === 'password' ? $value : trim($value)]);
         } catch (ApiError $e) {
             $field = $schema->getComponent('proof');
-            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => __($e->getMessage())]);
+            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => $e->said()]);
         }
     }
 
@@ -344,7 +344,7 @@ trait ManagesSecurityPages
     private function tellAccountHolder(string $change, ?string $passkey = null): void
     {
         $user = $this->account();
-        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail($change, WebSessions::describe((string) request()->userAgent()),
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail($change, WebSessions::thisBrowserFor($user),
             EditProfile::settingsUrl('security'), $passkey, web: true));
     }
 

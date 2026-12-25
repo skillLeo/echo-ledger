@@ -256,7 +256,7 @@ it('puts the person\'s lists and saved views of every workspace in the account e
 
     expect($manifest['library'])->toBe('library.json')
         ->and($library['workspaces'])->toHaveCount(1)
-        ->and($library['workspaces'][0]['lists'])->toBe([['name' => 'Clients', 'color' => '#e15f56', 'position' => 0]])
+        ->and($library['workspaces'][0]['lists'])->toBe([['name' => 'Clients', 'color' => '#e15f56', 'icon' => null, 'position' => 0]])
         ->and($library['workspaces'][0]['views'][0])->toMatchArray(['name' => 'WhatsApp calls', 'search' => 'invoice', 'filters' => ['source' => ['op' => 'is', 'values' => ['whatsapp']]]])
         ->and((string) $zip->getFromName('library.json'))->not->toContain('NOT-MINE');
     $zip->close();

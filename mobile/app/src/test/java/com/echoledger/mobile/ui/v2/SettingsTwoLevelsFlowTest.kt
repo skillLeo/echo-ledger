@@ -118,7 +118,7 @@ class SettingsTwoLevelsFlowTest : ScreenTest() {
         compose.onNode(hasText("Password", substring = true) and hasClickAction()).assertExists()
         compose.onNode(hasText("Sign out everywhere…") and hasClickAction()).assertExists()
         // This month's minutes once, as the bar; the plan's own meters keep the storage only.
-        assertEquals(1, count("120 of 300 minutes used"))
+        assertEquals(1, count("180 of 300 minutes left"))
         assertEquals(0, count("Transcription"))
         assertEquals(1, count("This month"))
         // Devices: the section's title, then the count against the plan, no row repeating it.
@@ -189,7 +189,7 @@ class SettingsTwoLevelsFlowTest : ScreenTest() {
     fun theMinutesBarOnAccountAndPlanIsPlainAsTheMinutesAreAlreadyThere() {
         showSettings()
         press("Account & plan")
-        waitFor("120 of 300 minutes used")
+        waitFor("180 of 300 minutes left")
         // Plan & usage is this page: a tap on the bar would only come back here.
         assertTrue(compose.onAllNodes(hasText("This month") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }

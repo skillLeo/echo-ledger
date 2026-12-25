@@ -19,7 +19,7 @@ import { ROLE_LABEL } from "../lib/plan";
 import * as PrivacySettings from "../views/main/PrivacySettings";
 import { CUSTOM_RANGE } from "../components/ShareVisibility";
 import { MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN } from "../views/main/ScreenSettings";
-import { NOT_SHOWN } from "../views/main/SecuritySettings";
+import { NOT_SHOWN, SHOWN_AFTER_SHARE } from "../views/main/SecuritySettings";
 import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2 } from "../views/main/CaptureSettings";
 import { CAPTURE_HELP_V2 } from "../views/main/HelpDialog";
 import { BADGE_LABEL } from "../lib/privacy";
@@ -53,7 +53,7 @@ const SHOWN_CONSTANTS = [
   PrivacySettings.SHARE_PRIVACY_LEAD, PrivacySettings.SHARE_PRIVACY_MAIN, ...Object.values(PrivacySettings.HONEST_LINE), PrivacySettings.ALWAYS_SHOWN_VALUE,
   ...Object.values(PrivacySettings.ALWAYS_SHOWN).map((r) => r.subtitle), ...Object.values(PrivacySettings.LIVE_TRANSLATE_SUBTITLE), PrivacySettings.ZOOM_SETTING,
   PrivacySettings.HIDDEN_WHILE_SHARING, PrivacySettings.ONE_WINDOW_TIP, PrivacySettings.LIMITS, PrivacySettings.GUIDED_ALONE, ...Object.values(PrivacySettings.LINE_FIX_LABEL),
-  PrivacySettings.OPEN_SYSTEM_SETTINGS, MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN.trim(), CUSTOM_RANGE, NOT_SHOWN, CAPTIONS_SHARE_LINE, ...Object.values(ROLE_LABEL),
+  PrivacySettings.OPEN_SYSTEM_SETTINGS, MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN.trim(), CUSTOM_RANGE, NOT_SHOWN, SHOWN_AFTER_SHARE, CAPTIONS_SHARE_LINE, ...Object.values(ROLE_LABEL),
   ...Object.values(BADGE_LABEL), ...navKeys("windows").map(([, what]) => what),
   // ca_privacy_v2 (CA-A4): the switches' rows, the Mac's line, the captions' line, the help.
   PrivacySettings.SHARE_PRIVACY_MAIN_V2, PrivacySettings.SHARE_PRIVACY_INTRO_V2, PrivacySettings.MAC_STEP_AWAY_LINE, PrivacySettings.MAIN_DURING_CALLS,
@@ -124,7 +124,7 @@ describe("D3c's words, in English as before and in Urdu", () => {
     // Each name in its own isolate, the run right to left (an RLM first), so they read in order from the right.
     expect(nameList(["Zoom", "Teams", "Slack"])).toBe(`${iso(`\u200F${iso("Zoom")}، ${iso("Teams")}`)} اور ${iso("Slack")}`);
     expect(updateLine({ phase: "downloading", version: "2.1.0", progress: 45 } as never)).toBe(`EchoLedger ${iso("2.1.0")} ڈاؤن لوڈ ہو رہا ہے · ${iso(45)}%`);
-    // priceText stays the server's English (classic's upgrade sheet); Plan & usage says its own (planPrice).
+    // priceText stays the server's English; Plan & usage and the upgrade sheet say the app's own (monthlyPrice).
     expect(priceText(pro)).toBe("Rs 2,999 a month");
   });
 
@@ -143,7 +143,7 @@ describe("D3c's words, in English as before and in Urdu", () => {
     expect(mainShareValue(hide({ kind: "at", at_ms: at(14, 30, 3) }, "until Sat 29 14:30"), NOW)).toBe(`${iso("29 نومبر")} کو ${iso(time(14, 30, 3))} تک چھپا ہوا`);
   });
 
-  it("classic's lists stay English in an Urdu window: Help's keys and the upgrade sheet's plans; Settings' own are Urdu", async () => {
+  it("classic's list of Help's keys stays English in an Urdu window; Settings' own keys and the upgrade sheet's plans are Urdu", async () => {
     await urdu();
     const help = windowKeys("windows", true).map(([, what]) => what);
     expect(help).toContain("Hide or show the panel");
@@ -153,7 +153,9 @@ describe("D3c's words, in English as before and in Urdu", () => {
     respond("upgrade_request_latest", null);
     render(<UpgradeSheet />);
     act(() => openUpgradeSheet(null, {}));
-    expect(screen.getByRole("radio", { name: /^Pro, Rs 2,999 a month/ })).toBeInTheDocument();
+    const price = iso(`${iso("Rs 2,999")} ماہانہ`);
+    expect(screen.getByRole("radio", { name: `${iso("Pro")}، ${price}، منتخب` })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: `${iso("Business")}، ${iso(`${iso("Rs 12,499")} ماہانہ`)}` })).toBeInTheDocument();
     act(() => closeUpgradeSheet());
   });
 });
@@ -188,10 +190,11 @@ describe("Settings in Urdu", () => {
     await act(flushAsync);
     const value = screen.getByTestId("meter-monthly_minutes").querySelector(".el-meter-row__value")!;
     expect(value).toHaveAttribute("dir", "rtl");
-    expect(value).toHaveTextContent(`${iso(600)} میں سے ${iso(230)} منٹ`);
+    expect(value).toHaveTextContent(`${iso(600)} میں سے ${iso(370)} منٹ باقی`);
     // Said in full, the reset day without a stray comma ("1 دسمبر"): the year isn't cut from an Urdu date by an English rule.
     const spoken = within(screen.getByTestId("meter-monthly_minutes")).getByRole("meter").getAttribute("aria-label")!;
-    expect(spoken).toContain(`${iso(`${iso(600)} میں سے ${iso(230)} منٹ`)} استعمال ہوا`);
+    expect(spoken).toContain(iso(`${iso(600)} میں سے ${iso(370)} منٹ باقی ہیں`));
+    expect(spoken).not.toContain("استعمال ہوا");
     expect(spoken).toContain(iso(new Date(2026, 11, 1).toLocaleDateString("ur-PK", { day: "numeric", month: "long" })));
     const business = screen.getByTestId("plan-business");
     // "Rs 12,499" in one isolate: right to left it still reads Rs 12,499, never 12,499 Rs.

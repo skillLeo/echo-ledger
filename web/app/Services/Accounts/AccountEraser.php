@@ -22,6 +22,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Models\LabelColor;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\RequestLink;
 use App\Models\RequestUpload;
 use App\Models\User;
@@ -64,6 +65,12 @@ final class AccountEraser
     /** @return array{recordings: int, projects: int, workspaces: int} */
     public function erase(User $user): array
     {
+        // Since v1.8 P6.3: the invitations they sent and nobody used (their invite links too), and those waiting for
+        // their address: nobody joins on the word of an account that is gone. First of all, because erasing takes a
+        // while: somebody who joined after the next lines would lose the workspace, with what they had put into it.
+        WorkspaceInvitation::query()->whereNull('accepted_at')->where(fn ($q) => $q->where('invited_by', $user->id)->orWhere('email', $user->email))->delete();
+        WorkspaceInviteLink::query()->where('created_by', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+
         $this->handOverTeams($user);
         $solo = $this->soloWorkspaces($user);
 
@@ -126,8 +133,9 @@ final class AccountEraser
 
         // Since 2.0.0-i: their label colours (the foreign keys would take them with the account too).
         LabelColor::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
-        // Since 2.0.0-m: their lists.
+        // Since 2.0.0-m: their lists; since 2.0.0-ce what a deleted one took away, kept a minute for Undo.
         LabelList::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
+        LabelListUndo::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
         // Since 2.0.0-w: their call rules, with the numbers and names of the people in them (the account's own column
         // goes with the row).
         CallRule::query()->where('user_id', $user->id)->delete();
@@ -137,11 +145,6 @@ final class AccountEraser
         AiFeedback::query()->where('user_id', $user->id)->delete();
         // PR-H09: what they wrote with Send feedback (the foreign key would take it too).
         AppFeedback::query()->where('user_id', $user->id)->delete();
-
-        // Since v1.8 P6.3: the invitations they sent and nobody used (their invite links too), and those waiting for
-        // their address: nobody joins on the word of an account that is gone.
-        WorkspaceInvitation::query()->whereNull('accepted_at')->where(fn ($q) => $q->where('invited_by', $user->id)->orWhere('email', $user->email))->delete();
-        WorkspaceInviteLink::query()->where('created_by', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
 
         // Since v1.9: Live Assist, in every workspace, deleted sessions too: every line, suggestion, report, fact,
         // summary and usage row, every prep with its documents' links, and the memory lines its reports added.
@@ -160,12 +163,13 @@ final class AccountEraser
         $this->forgetDevicesInAudit($devices->modelKeys());
         $devices->each(fn (Device $device) => $device->delete());
 
-        foreach ($user->workspaces()->whereNotIn('workspaces.id', $solo)->get() as $team) {
+        // Only empty rows are left in them now (members, plans' usage rows, settings of the workspace).
+        $solo = array_values(array_filter($solo, fn (int $id): bool => $this->deleteEmptyWorkspace($id, $user)));
+        // The teams go on without them, one that somebody came into meanwhile too.
+        $this->handOverTeams($user);
+        foreach ($user->workspaces()->get() as $team) {
             $this->workspaces->removeMember($team, $user);
         }
-        // Only empty rows are left in them now (members, plans' usage rows, settings of the workspace).
-        $this->forgetWorkspacesInAudit($solo);
-        Workspace::query()->whereIn('id', $solo)->get()->each(fn (Workspace $workspace) => $workspace->delete());
 
         if (WebSessions::available()) {
             DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
@@ -259,14 +263,9 @@ final class AccountEraser
     private function handOverTeams(User $user): void
     {
         foreach ($user->workspaces()->wherePivot('role', WorkspaceRole::Owner->value)->get() as $workspace) {
-            $others = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $user->id);
-            if ((clone $others)->where('role', WorkspaceRole::Owner->value)->exists()) {
-                continue;
-            }
-            $heir = (clone $others)->orderBy('created_at')->orderBy('user_id')->value('user_id');
+            $heir = $this->workspaces->ownerAfter($workspace, $user);
             if ($heir !== null) {
-                DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $heir)->update(['role' => WorkspaceRole::Owner->value]);
-                $this->audit->record('role_changed', (int) $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
+                $this->audit->record('role_changed', $heir, $workspace, "Became an owner of {$workspace->name}: its owner's account was deleted");
             }
         }
     }
@@ -277,6 +276,24 @@ final class AccountEraser
         return $user->workspaces()->get()
             ->filter(fn (Workspace $w): bool => ! DB::table('workspace_user')->where('workspace_id', $w->id)->where('user_id', '!=', $user->id)->exists())
             ->map(fn (Workspace $w): int => $w->id)->values()->all();
+    }
+
+    /**
+     * Whether the workspace is gone. It stays when somebody else is in it by now: joining locks its row too, so nobody
+     * comes in between the look and the delete.
+     */
+    private function deleteEmptyWorkspace(int $id, User $user): bool
+    {
+        return DB::transaction(function () use ($id, $user): bool {
+            $workspace = Workspace::query()->whereKey($id)->lockForUpdate()->first();
+            if ($workspace !== null && DB::table('workspace_user')->where('workspace_id', $id)->where('user_id', '!=', $user->id)->exists()) {
+                return false;
+            }
+            $this->forgetWorkspacesInAudit([$id]);
+            $workspace?->delete();
+
+            return true;
+        });
     }
 
     private static function deleteFile(?string $path): void

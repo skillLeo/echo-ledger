@@ -153,7 +153,26 @@ pub fn send(app: &AppHandle, category: Category, title: &str, body: &str) -> boo
     show(app, &settings, category, title, body)
 }
 
-/// Shows it whatever the switches and the quiet hours say (the Test button), with the category's sound.
+/// What became of a notification that was to show now: Settings says it after its Test button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shown {
+    /// The system has it.
+    Sent,
+    /// It waits for the whole-screen share to end.
+    AfterShare,
+    /// The system didn't take it.
+    Refused,
+}
+
+/// The Test button's notification, whatever the switches and the quiet hours say. It shows at once in a call too: the
+/// person asked to see one now. Only a whole-screen share still holds it back ([`show_now`]).
+pub fn show_test(app: &AppHandle, settings: &crate::settings::Settings, category: Category) -> Shown {
+    let (title, body) = category.test_text();
+    show_now(app, settings, category, &title, &body)
+}
+
+/// Shows it whatever the switches and the quiet hours say, with the category's sound.
 pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
     // RD-1: during a call with the small windows' flag on, nothing pops up over it: it waits for the call's end (it is in
     // Activity already) and shows then if it is among the newest (`overlay::in_call`). Call capture and account notices
@@ -164,7 +183,7 @@ pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Cat
             return true;
         }
     }
-    show_now(app, settings, category, title, body)
+    show_now(app, settings, category, title, body) != Shown::Refused
 }
 
 /// Whether a notification of `category` waits for the call's end (pure): all but call capture and account notices.
@@ -174,20 +193,20 @@ pub fn waits_for_call(category: Category) -> bool {
 
 /// Shows it now, or once a whole-screen share is over: never held for the call (a notification let go after the call
 /// shows then, or after [`crate::overlay::in_call::HELD_AT_MOST`], and never waits again).
-fn show_now(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
+fn show_now(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> Shown {
     use tauri_plugin_notification::NotificationExt;
     // CA-A5: during a whole-screen share EchoLedger can't exclude its windows from, nothing of it appears (a Mac's
     // notifications show in screen shares): it waits, and shows once the share is over.
     if crate::privacy::notifications_held(app) {
         let held = Held::now(app, settings, category, title, body);
         crate::privacy::after_share(app, move || held.release());
-        return true;
+        return Shown::AfterShare;
     }
     let mut builder = app.notification().builder().title(title).body(body);
     if let Some(sound) = sound_name(settings, category, cfg!(target_os = "macos")) {
         builder = builder.sound(sound);
     }
-    builder.show().is_ok()
+    if builder.show().is_ok() { Shown::Sent } else { Shown::Refused }
 }
 
 /// A notification waiting (for a share or a call to end), and whose it was.
@@ -320,6 +339,20 @@ mod tests {
         assert_eq!(sound_name(&settings, Category::Recording, false), Some("Default"));
         settings.notification_sounds.insert("recording".into(), false);
         assert_eq!(sound_name(&settings, Category::Recording, false), None);
+    }
+
+    #[test]
+    fn a_test_held_for_a_share_is_never_said_to_be_sent() {
+        // The words Settings goes by (`api.notificationTest`).
+        assert_eq!(serde_json::json!([Shown::Sent, Shown::AfterShare, Shown::Refused]), serde_json::json!(["sent", "after_share", "refused"]));
+        let code = include_str!("notifications.rs");
+        let now = &code[code.find("\nfn show_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        let held = now.find("after_share(app, move || held.release());\n        return Shown::AfterShare;").expect("it waits, and that is what is said");
+        assert!(held < now.find("builder.show()").unwrap(), "{now}");
+        // The button's answer is this one, not a yes or no.
+        let commands = include_str!("commands.rs");
+        assert!(commands.contains("pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> crate::notifications::Shown {"));
     }
 
     #[test]

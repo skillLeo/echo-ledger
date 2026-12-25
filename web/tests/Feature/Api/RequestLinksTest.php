@@ -18,7 +18,9 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Sharing\RequestLinks;
 use App\Services\TempFileSweeper;
 use App\Stt\Support\WavFile;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -374,11 +376,14 @@ describe('the page', function () {
 
     it('has the page say a full account takes no more files, not that the server has trouble (since STO-B 507)', function () {
         $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
-        $refusal = substr($page, (int) strpos($page, 'function refusal(res)'), 600);
+        // Since the page reads in the visitor's language, a refusal is said by resources/js/request-files-core.cjs (inlined,
+        // and run under Node by tests/js/request-files-core.test.mjs) in the page's own words.
+        expect(substr_count($page, 'function refusal(res'))->toBe(1);
+        $refusal = substr($page, (int) strpos($page, 'function refusal(res'), 2000);
 
-        // The storage_full check comes before the 5xx words, and falls back to the link's own sentence.
-        expect($refusal)->toContain("res.json.code === 'storage_full'")->toContain('This link cannot take more files right now.')
-            ->and(strpos($refusal, "'storage_full'"))->toBeLessThan((int) strpos($refusal, 'res.status >= 500'));
+        // The storage_full check comes before the 5xx words, and says the link's own sentence.
+        expect($refusal)->toContain('storage_full: words.storageFull')->and($page)->toContain('This link cannot take more files right now.')
+            ->and(strpos($refusal, 'storage_full'))->toBeLessThan((int) strpos($refusal, 'status >= 500'));
     });
 
     it('refuses a small Word file whose body would unpack into too much', function () {
@@ -488,5 +493,13 @@ describe('the page', function () {
         foreach (['request.files.store', 'request.files.chunk', 'request.files.complete'] as $name) {
             expect(Route::getRoutes()->getByName($name)->gatherMiddleware())->toContain('throttle:request-upload');
         }
+    });
+
+    it('counts the upload calls of a network together: an IPv6 address by its /64', function () {
+        // The sends' own limits, by the same networks: RequestSubmissionsTest.
+        $key = fn (string $ip): string => RateLimiter::limiter('request-upload')(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]))->key;
+        expect($key('2001:db8:5:6::1'))->toBe($key('2001:db8:5:6:ffff::9'))
+            ->not->toBe($key('2001:db8:5:7::1'))
+            ->and($key('203.0.113.7'))->not->toBe($key('203.0.113.8'));
     });
 });

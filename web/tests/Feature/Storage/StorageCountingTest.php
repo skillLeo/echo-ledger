@@ -116,7 +116,7 @@ it('never lowers a counter an upload moved while the night\'s recount ran', func
     // An upload lands after the recount read everyone's totals and counters, before it writes.
     $landed = false;
     DB::listen(function ($query) use ($user, &$landed): void {
-        if (! $landed && str_contains($query->sql, 'from "users"') && str_contains($query->sql, '"used_bytes"') && str_starts_with(strtolower($query->sql), 'select')) {
+        if (! $landed && str_contains(plainSql($query->sql), 'from users') && str_contains($query->sql, 'used_bytes') && str_starts_with(strtolower($query->sql), 'select')) {
             $landed = true;
             St::recording($user, 5 * St::MB);
         }
@@ -147,7 +147,7 @@ it('reads the counter for GET /api/v1/storage and writes nothing', function () {
     $token = Fx::token(Fx::device($user));
     $writes = [];
     DB::listen(function ($query) use (&$writes): void {
-        if (preg_match('/^\s*(update|insert|delete)\b/i', $query->sql) === 1 && ! str_contains($query->sql, 'personal_access_tokens') && ! str_contains($query->sql, '"devices"')) {
+        if (preg_match('/^\s*(update|insert|delete)\b/i', $query->sql) === 1 && ! str_contains($query->sql, 'personal_access_tokens') && preg_match('/\bdevices\b/', $query->sql) !== 1) {
             $writes[] = $query->sql;
         }
     });

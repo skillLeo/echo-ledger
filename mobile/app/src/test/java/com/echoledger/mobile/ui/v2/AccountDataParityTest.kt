@@ -232,6 +232,43 @@ class AccountDataParityTest : ScreenTest() {
         assertEquals(null, shadowOf(app).nextStartedActivity)
     }
 
+    /** Classic's Account with an export made ready at once; each look at it gives [link]'s answer. */
+    private fun classicExportReady(link: () -> String) {
+        serve()
+        server.on("POST", "/api/account/export", FakeServer.json(202, ready(1)))
+        server.on("GET", "/api/account/export/e1") { FakeServer.json(200, link()) }
+        page = 0
+        showBoth()
+        pumpUntil("today's page") { shown("Export my data") && shown("Sign-in & security") }
+        export()
+        pumpUntil("ready") { shown("Download the export") }
+    }
+
+    private fun ready(link: Int) = """{"id":"e1","status":"ready","url":"https://echoledger.test/export/e1?once=$link"}"""
+
+    /** The page a Download opened in the browser, if any (this screen starts nothing else). */
+    private fun opened(): String? = shadowOf(app).nextStartedActivity?.dataString
+
+    @Test
+    fun classicsDownloadOpensANewLinkEachTime() {
+        var asked = 1
+        classicExportReady { ready(++asked) }
+        for (link in 2..3) {
+            press("Download the export")
+            var url: String? = null
+            pumpUntil("link $link") { opened()?.also { url = it } != null }
+            assertEquals("https://echoledger.test/export/e1?once=$link", url)
+        }
+    }
+
+    @Test
+    fun classicsDownloadOfAnExportThatIsGoneOpensNothingAndOffersExportMyDataAgain() {
+        classicExportReady { """{"id":"e1","status":"ready","url":null}""" }
+        press("Download the export")
+        pumpUntil("export again") { shown("Export my data") && !shown("Download the export") }
+        assertEquals(null, opened())
+    }
+
     /** Three checks fail in a row: the page says so with Try again, which asks again (here: ready). */
     private fun threeFailedChecksThenTryAgain(said: String, tryAgain: String, ready: String) {
         exports = mutableListOf(AccountExportDto("e1", "making"), null, null, null, AccountExportDto("e1", "ready", url = "https://x/e1"))

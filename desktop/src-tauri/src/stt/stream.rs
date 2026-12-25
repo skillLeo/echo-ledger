@@ -20,6 +20,7 @@ use super::protocol::{
     ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, assemblyai_session_seconds,
     elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
+use super::sound_time::SoundTime;
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
 
@@ -27,7 +28,9 @@ use crate::net::pinning::public_tls_config;
 pub enum Protocol {
     AssemblyAiV3,
     ElevenLabsRealtime,
-    /// Soniox's real-time stream (CA-A9): the server's fallback when AssemblyAI is busy.
+    /// Soniox's real-time stream (CA-A9): the server's fallback when AssemblyAI is busy. Its key goes with the connection
+    /// ([`soniox_opening`]): `soniox_rt_header` grants (API 2.0.0-ck) carry it as `api_key`, an older server's `soniox_rt`
+    /// grants inside their first message.
     SonioxRt,
 }
 
@@ -36,7 +39,7 @@ impl Protocol {
         match grant.protocol.as_deref() {
             Some("assemblyai_v3") => Some(Self::AssemblyAiV3),
             Some("elevenlabs_realtime") => Some(Self::ElevenLabsRealtime),
-            Some("soniox_rt") => Some(Self::SonioxRt),
+            Some("soniox_rt_header" | "soniox_rt") => Some(Self::SonioxRt),
             _ => None,
         }
     }
@@ -326,7 +329,20 @@ async fn run_grant(
     let protocol = Protocol::from_grant(grant).ok_or_else(|| format!("unsupported streaming protocol {:?}", grant.protocol))?;
     let url = grant.ws_url.clone().ok_or("grant has no ws_url")?;
     let uri: Uri = url.parse().map_err(|e| format!("invalid ws url: {e}"))?;
-    let request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
+    let mut request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
+    // Soniox's key goes with the connection and no message carries it (MA-01): the grant's frames, without it, are what
+    // this socket sends.
+    let opened;
+    let grant = if protocol == Protocol::SonioxRt {
+        let (key, init_messages) = soniox_opening(grant);
+        if let Some(key) = key {
+            request = request.with_header("Authorization", format!("Bearer {key}"));
+        }
+        opened = Grant { init_messages, api_key: None, ..grant.clone() };
+        &opened
+    } else {
+        grant
+    };
     let connect = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())));
     // Stopped while it opens: nothing opened, nothing to close.
     let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
@@ -351,6 +367,30 @@ async fn run_grant(
 /// length itself (Soniox, ElevenLabs); none for AssemblyAI, which ends its own there, or a grant that names none.
 pub fn session_limit(protocol: Protocol, max_session_seconds: Option<u64>) -> Option<Duration> {
     max_session_seconds.filter(|s| *s > 0 && protocol != Protocol::AssemblyAiV3).map(Duration::from_secs)
+}
+
+/// A Soniox grant's key and the frames its socket sends first (pure, MA-01). From 15 January 2027 Soniox refuses a key sent
+/// only in the first message, so the key goes with the connection as `Authorization: Bearer` and no frame carries it: the
+/// grant's own `api_key` (API 2.0.0-ck, `soniox_rt_header`), else the one an older server put in its first message
+/// (`soniox_rt`), which is taken out of every frame either way. None when the grant has neither: Soniox then refuses the
+/// stream, as it would any stream without a key.
+pub fn soniox_opening(grant: &Grant) -> (Option<String>, Vec<serde_json::Value>) {
+    let mut key = grant.api_key.clone().filter(|k| !k.is_empty());
+    let frames = grant
+        .init_messages
+        .iter()
+        .map(|frame| {
+            let mut frame = frame.clone();
+            if let Some(serde_json::Value::String(inside)) = frame.as_object_mut().and_then(|fields| fields.remove("api_key"))
+                && key.is_none()
+                && !inside.is_empty()
+            {
+                key = Some(inside);
+            }
+            frame
+        })
+        .collect();
+    (key, frames)
 }
 
 /// How a run its grant's limit ended ends (a dropped connection to `one_stream::classify`: a new token follows).
@@ -402,6 +442,13 @@ async fn stream_socket(
 
     let mut started = false;
     let mut pending: Vec<u8> = Vec::new();
+    // The engine times its words by the sound it got; they leave here timed by the sound this socket was given.
+    let sound = std::sync::Mutex::new(SoundTime::default());
+    let sound_time = || sound.lock().unwrap_or_else(|p| p.into_inner());
+    let on_event = &|event: SttEvent| {
+        let event = sound_time().timed(event);
+        on_event(event);
+    };
     // Before Begin: live sessions keep one second (more, sent at once, leaves a provider throttled to about 1.25x real
     // time catching up for four times as long); dictation keeps ten, its first words being the result.
     let max_buffer = pre_begin_bytes(frame_bytes, options.pre_begin);
@@ -538,6 +585,7 @@ async fn stream_socket(
                                     let whole = pending.len() - pending.len() % frame_bytes;
                                     for frame in pending[..whole].chunks(frame_bytes) {
                                         send_audio(&mut tx, protocol, frame).await?;
+                                        sound_time().sent(frame.len());
                                         waits.sent(frame);
                                         probe_sent(&options, frame);
                                     }
@@ -563,13 +611,16 @@ async fn stream_socket(
             audio = pcm.recv(), if !terminating => {
                 match audio {
                     // No feature listens: the audio stays on this computer (KeepAlive keeps the session).
-                    Some(_) if !options.audio_open() => {}
+                    Some(bytes) if !options.audio_open() => {
+                        sound_time().left_out(pending.len(), bytes.len());
+                    }
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
                             while pending.len() >= frame_bytes {
                                 let frame: Vec<u8> = pending.drain(..frame_bytes).collect();
                                 send_audio(&mut tx, protocol, &frame).await?;
+                                sound_time().sent(frame.len());
                                 waits.sent(&frame);
                                 probe_sent(&options, &frame);
                                 last_sent = tokio::time::Instant::now();
@@ -577,6 +628,7 @@ async fn stream_socket(
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
                             pending.drain(..excess);
+                            sound_time().left_out(0, excess);
                         }
                     }
                     None => {
@@ -647,6 +699,7 @@ async fn stream_socket(
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
                 if pending.is_empty() {
                     send_audio(&mut tx, protocol, &vec![0u8; frame_bytes]).await?;
+                    sound_time().added(frame_bytes);
                 }
             }
         }
@@ -897,7 +950,7 @@ type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketSt
 /// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
 /// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
 /// telling answers apart by order. Then the socket is closed.
-async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &impl Fn(SttEvent)) {
     let protocol = Protocol::ElevenLabsRealtime;
     waits.forced_end();
     let cap = tokio::time::Instant::now() + TERMINATE_WAIT;

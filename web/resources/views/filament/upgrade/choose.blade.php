@@ -81,7 +81,7 @@
                         @if ($this->promoError)
                             <p class="el-error" id="el-promo-error" role="alert">{{ $this->promoError }}</p>
                         @elseif ($promoLine)
-                            <p class="el-field-help" style="color:var(--success);font-size:14px;line-height:20px" role="status">{{ $promoLine }}</p>
+                            <p class="el-field-help" style="color:var(--success);font-size:14px;line-height:{{ app()->isLocale('ur') ? 28 : 20 }}px" role="status">{{ $promoLine }}</p>
                         @endif
                     </form>
                 @endif
@@ -112,7 +112,7 @@
                 } }}
             </button>
             @if (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasBank())
-                <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
+                <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our payment details on the next screen."), ENT_NOQUOTES) !!}</p>
             @elseif (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
                 <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our JazzCash details on the next screen."), ENT_NOQUOTES) !!}</p>
             @endif

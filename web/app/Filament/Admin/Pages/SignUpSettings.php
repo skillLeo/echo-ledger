@@ -7,6 +7,7 @@ namespace App\Filament\Admin\Pages;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
+use App\Rules\EmailDomain;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\EmailGate;
 use App\Services\Accounts\SignUp;
@@ -83,17 +84,19 @@ class SignUpSettings extends Page
         return $schema->statePath('data')->components([
             Section::make('Who can sign up')->schema([
                 Select::make('mode')->label('Sign-up')->options(SignUp::SETTING_LABELS)->selectablePlaceholder(false)->required()->helperText(SignUp::SETTING_HELP),
-                TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')
+                // One that is no domain is an error: left out, it could leave the list empty, and then any address may sign up.
+                TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')->nestedRecursiveRule(new EmailDomain)
                     ->helperText('Empty: any address (throwaway ones never). Otherwise only addresses at these domains may sign up.'),
                 TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
                     ->helperText('Email and Google sign-ups alike. A network is an IPv4 address, or an IPv6 address\'s /64.'),
-                // Since v1.6: the anti-bot check on and off; on works once its keys are saved.
+                // Since v1.6: the anti-bot check on and off; on works once its keys are saved. Request links' message pages
+                // (since 2.0.0-cc) use the same check, so while it is off the page says so.
                 Toggle::make('turnstile')->label('Anti-bot check (Cloudflare Turnstile)')
                     ->disabled(fn (): bool => ! app(Turnstile::class)->configured())
                     ->helperText(fn (): string => match (true) {
-                        ! app(Turnstile::class)->configured() => 'Off until its keys are saved under API Credentials → Turnstile; then the anti-bot check can be switched on here.',
-                        app(Turnstile::class)->active() => 'On: new accounts on the web sign-up page pass the anti-bot check first.',
-                        default => 'Off: the web sign-up page asks for no anti-bot check.',
+                        ! app(Turnstile::class)->configured() => 'Off until its keys are saved under API Credentials → Turnstile; then the anti-bot check can be switched on here. Until then the web sign-up page and request links\' message pages ask for no anti-bot check.',
+                        app(Turnstile::class)->active() => 'On: new accounts on the web sign-up page, and people sending through a request link\'s message page, pass the anti-bot check first.',
+                        default => 'Off: the web sign-up page and request links\' message pages ask for no anti-bot check, so a script can sign up and send to request links at will.',
                     }),
             ]),
             Section::make('New accounts')->schema([

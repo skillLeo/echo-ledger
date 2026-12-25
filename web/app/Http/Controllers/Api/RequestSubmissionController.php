@@ -9,12 +9,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
+use App\Services\Sharing\MessageBudget;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
+use App\Services\Sharing\RequestSubmissionZip;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * docs/API.md "Request messages" (since 2.0.0-cc): the maker's own submissions. Only the link's maker sees and changes
@@ -26,7 +29,7 @@ final class RequestSubmissionController extends Controller
 
     public function __construct(private readonly RequestSubmissionView $view, private readonly InterfaceFlags $flags) {}
 
-    /** GET /api/request-submissions?client_id=&request_link_id=&cursor=: newest first, 30 a page. */
+    /** GET /api/request-submissions?client_id=&request_link_id=&cursor=: newest first, 30 a page, the longest messages cut. */
     public function index(Request $request): JsonResponse
     {
         $device = $this->device($request);
@@ -54,7 +57,7 @@ final class RequestSubmissionController extends Controller
         $last = $page->last();
 
         return response()->json([
-            'data' => $this->view->many($page),
+            'data' => $this->view->many($page, new MessageBudget),
             'next_cursor' => $rows->count() > self::PAGE && $last instanceof RequestSubmission ? self::encodeCursor($last) : null,
         ]);
     }
@@ -71,6 +74,12 @@ final class RequestSubmissionController extends Controller
         $changes->delete($this->find($request, $id), $this->device($request)->user);
 
         return response()->noContent();
+    }
+
+    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, one at a time for each person. */
+    public function zip(Request $request, string $id, RequestSubmissionZip $zip): StreamedResponse
+    {
+        return $zip->download($this->find($request, $id), $request->isMethod('HEAD'));
     }
 
     /** POST /api/request-submissions/{id}/move: the whole submission, or only the parts named, to a project or none. */

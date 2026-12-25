@@ -24,8 +24,8 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -47,6 +47,7 @@ use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\Labels\LabelsV2;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Pages\ListRecords;
@@ -534,7 +535,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     $made = app(SavedViews::class)->create((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), ['name' => $data['name'], ...$this->viewState()]);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -556,7 +557,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     app(SavedViews::class)->update((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->savedView, $this->viewState());
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -1165,7 +1166,8 @@ class ListCaptureSessions extends ListRecords
             'file.copyLink' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuShare', $one) : null,
             'file.shareWithPeople' => $one !== null ? $this->mountForRecord('menuSend', $one) : null,
             'file.sendToWhatsApp' => $one !== null && ! $one->hasNoAudio() ? $this->mountForRecord('menuWhatsapp', $one) : null,
-            'label.new' => $this->mountForMenu('labelInMenu', $keys, $keep),
+            // labels_v2: the label editor (App\Livewire\Labels\LabelWindows); the recordings go in the label it makes.
+            'label.new' => LabelsV2::on() ? $this->dispatch('el-label-new', for: $keys) : $this->mountForMenu('labelInMenu', $keys, $keep),
             'recording.exportAs' => $value !== null && array_key_exists($value, CaptureSessionsTable::V2_EXPORT_FORMATS) ? $this->mountForMenu('exportInMenu'.ucfirst($value), $keys, $keep) : null,
             'recording.transcribe' => $this->mountForMenu('transcribeInMenu', $keys, $keep),
             'recording.moveToTrash' => $this->mountForMenu('trashFromMenu', $keys, $keep),
@@ -1184,7 +1186,7 @@ class ListCaptureSessions extends ListRecords
         try {
             app(LibraryOrganiser::class)->bulk((int) CurrentWorkspace::id(), $ids, $action, $client, $label, auth()->user());
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
         }
         $this->flushCachedTableRecords();
 

@@ -16,13 +16,14 @@ use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
 use App\Filament\Support\RecordingRow;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -68,6 +69,7 @@ use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
 use App\Support\Limits;
+use App\Support\NumberWords;
 use App\Support\Translation\IsolatingTranslator;
 use App\Support\UnsureMarkers;
 use Filament\Actions\Action;
@@ -299,7 +301,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(TranscriptEditor::class)->edit($final, [$index => $text], $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->getMessage()];
+            return ['error' => $e->said()];
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
@@ -332,7 +334,8 @@ class ViewCaptureSession extends ViewRecord
 
     /**
      * "Add to the vocabulary" after an edit (VocabularyOfferV2): the word goes into the project's keyterms, or the server's
-     * shared ones, as POST /api/vocabulary/keyterms adds it (checked the same way, each list at most 200).
+     * shared ones, as POST /api/vocabulary/keyterms adds it (checked the same way, each list at most 200). A shared word
+     * counts for everyone's recordings, so the page asks "Confirm it's you" first (confirmItsYouAction()).
      *
      * @return array{ok?: bool, error?: string}
      */
@@ -349,6 +352,11 @@ class ViewCaptureSession extends ViewRecord
         if (! in_array(mb_strtolower($term), array_map('mb_strtolower', $known), true)) {
             if (count($known) >= ($target instanceof Client ? VocabularyController::MAX_CLIENT_KEYTERMS : VocabularyController::MAX_GLOBAL_KEYTERMS)) {
                 return ['error' => $target instanceof Client ? __('This project already has 200 keyterms. Remove one first.') : __('The vocabulary already has 200 keyterms. Remove one first.')];
+            }
+            if ($target === null && ! ConfirmItsYou::done()) {
+                $this->mountAction('confirmItsYou', ['word' => $term]);
+
+                return [];
             }
             $target instanceof Client ? $target->keyterms()->create(['term' => $term])
                 : app(SettingsRepository::class)->set('vocabulary.keyterms', [...$known, $term]);
@@ -375,6 +383,9 @@ class ViewCaptureSession extends ViewRecord
         if ($rule === []) {
             return ['error' => __('Type the words to replace and what to write instead.')];
         }
+        if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
+            return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
+        }
         $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
         // The project's corrections are in its settings.
         Notification::make()->title(__('“:from” is now written “:to” for :name', ['from' => $rule[0]['from'], 'to' => $rule[0]['to'], 'name' => $client->name]))
@@ -398,7 +409,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->decideFix($final, $suggestion, $accept, $this->author());
         } catch (ApiError $e) {
-            return ['error' => $e->getMessage()];
+            return ['error' => $e->said()];
         }
 
         return TranscriptPlayerEntry::payload($this->session()->refresh());
@@ -425,7 +436,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             $state = app(TranscriptViews::class)->request($transcript);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
             $state = app(TranscriptViews::class)->state($transcript);
         }
         $this->viewsMaking = $state['status'] === 'making';
@@ -463,7 +474,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(TranscriptViews::class)->request($transcript);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -504,7 +515,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(ClientWorkspace::class)->assertCanWriteNotes($session->workspace_id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -606,7 +617,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(RetentionPolicy::class)->restore($session);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -661,7 +672,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(LibraryOrganiser::class)->update($this->session(), ['labels' => array_values((array) ($data['labels'] ?? []))]);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -950,7 +961,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $state = app(TranscriptViews::class)->request($transcript);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1135,7 +1146,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(Retranscriber::class)->start($record, $next, $record->finalTranscript?->language);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1184,7 +1195,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): SttProviderKey => SttProviderKey::from($v), (array) $data['engines']), (string) $data['language']);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1228,7 +1239,7 @@ class ViewCaptureSession extends ViewRecord
                         is_string($data['category'] ?? null) ? $data['category'] : null,
                     );
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1282,10 +1293,42 @@ class ViewCaptureSession extends ViewRecord
             ->modalHeading(__('Engine results'))
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('Close'))
-            ->modalContent(fn (CaptureSession $record): View => view('filament.pages.engine-results', ['runs' => app(EngineComparison::class)->results($record), 'canSetDefault' => self::isOwner()]));
+            ->modalContent(fn (CaptureSession $record): View => view('filament.pages.engine-results', ['runs' => app(EngineComparison::class)->results($record), 'canSetDefault' => self::isOwner()]))
+            // "Make default for <language>" opens it on top of this window.
+            ->registerModalActions([$this->confirmItsYouAction()]);
     }
 
-    /** "Make default for <language>" on a run in Engine results: the whole server's routing, so the operator's alone. */
+    /**
+     * "Confirm it's you" before something on this page changes everyone's recordings (ConfirmItsYou): the server's engine
+     * order (pickEngine()) or its shared vocabulary (addToVocabulary()). After the proof, what was asked for is done.
+     */
+    public function confirmItsYouAction(): Action
+    {
+        return Action::make('confirmItsYou')->modalHeading(__('Confirm it’s you'))
+            ->modalDescription(fn (): string => ConfirmItsYou::line())
+            ->modalSubmitActionLabel(__('Continue'))->modalWidth('md')
+            ->visible(fn (): bool => self::isOwner())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema, array $arguments): void {
+                ConfirmItsYou::confirm($data, $schema);
+                if (! is_string($arguments['word'] ?? null)) {
+                    $this->pickEngine((string) ($arguments['run'] ?? ''));
+
+                    return;
+                }
+                $error = $this->addToVocabulary($arguments['word'])['error'] ?? null;
+                if ($error !== null) {
+                    // The vocabulary for every recording is in Settings.
+                    Notification::make()->title($error)->url(Settings::canAccess() ? Settings::getUrl(panel: 'admin') : null)->danger()->send();
+                }
+            });
+    }
+
+    /**
+     * "Make default for <language>" on a run in Engine results: the whole server's routing, so the operator's alone, and
+     * asked for with "Confirm it's you" first, as in Settings and the Accuracy Lab.
+     */
     public function pickEngine(string $runId): void
     {
         abort_unless(self::isOwner(), 403);
@@ -1294,10 +1337,15 @@ class ViewCaptureSession extends ViewRecord
         if (! $run instanceof Transcript) {
             return;
         }
+        if (! ConfirmItsYou::done()) {
+            $this->mountAction('confirmItsYou', ['run' => $run->id]);
+
+            return;
+        }
         try {
             app(EngineComparison::class)->pick($run);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -1318,7 +1366,7 @@ class ViewCaptureSession extends ViewRecord
         try {
             app(EngineComparison::class)->useAsTranscript($run);
         } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
 
             return;
         }
@@ -1349,7 +1397,7 @@ class ViewCaptureSession extends ViewRecord
                     } catch (ApiError $e) {
                         $record->update(['language' => $before]);
                         // The glossary's words (docs/PLAN_V2_1_POLISH.md section 1): the recording stays Audio only.
-                        Notification::make()->title(__('Still audio only'))->body($e->getMessage())->danger()->send();
+                        Notification::make()->title(__('Still audio only'))->body($e->said())->danger()->send();
 
                         return;
                     }
@@ -1385,7 +1433,7 @@ class ViewCaptureSession extends ViewRecord
                     $person = auth()->user();
                     $run = app(Retranscriber::class)->startAs($record, $data['language'] ?? null, $person instanceof User ? $person : null);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1412,7 +1460,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     $run = app(Retranscriber::class)->startAs($session, LanguageChoice::normalize($session->language));
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -1440,7 +1488,7 @@ class ViewCaptureSession extends ViewRecord
                 try {
                     app(Retranscriber::class)->start($record, SttProviderKey::from((string) $data['provider']), $data['language'] ?? null);
                 } catch (RuntimeException $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }

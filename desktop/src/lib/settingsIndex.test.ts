@@ -251,3 +251,11 @@ describe("Show these offers again (contract 2.0.0-x)", () => {
     expect(pathOf(setting("calls.offers_reset"))).toContain("Calls & meetings");
   });
 });
+
+describe("the pay answer", () => {
+  it("points at the account the Pay screen shows: bank transfer or JazzCash", () => {
+    expect(firstSentence(setting("help.article.pay").answer ?? "")).toBe(
+      "Click Upgrade, choose a plan and send the amount to the account shown (bank transfer or JazzCash).",
+    );
+  });
+});

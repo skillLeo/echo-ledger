@@ -737,7 +737,7 @@
     })();
 </script>
 <style>
-    @font-face { font-family: "Noto Nastaliq Urdu"; src: url("https://echoledger.test/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+    @font-face { font-family: "EL Nastaliq"; src: url("https://echoledger.test/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 </style>
 
 <script>
@@ -1265,8 +1265,8 @@
     const PROJECT = ['project.open', 'project.pin', '-', 'project.rename', 'project.instructions', 'project.requestFiles', 'project.members', '-', 'project.archive', '-', 'project.delete'];
     /** One of My views: Open | Rename… · Edit filters… · Duplicate · Move up · Move down | Delete view…. */
     const MY_VIEW = ['place.open', '-', 'file.rename', 'view.editFilters', 'view.duplicate', 'view.moveUp', 'view.moveDown', '-', 'view.delete'];
-    /** A label: Show recordings | Rename… · Colour › · Move up · Move down | Delete label…. */
-    const LABEL = ['label.showRecordings', '-', 'file.rename', 'label.colour', 'view.moveUp', 'view.moveDown', '-', 'label.delete'];
+    /** A label: Show recordings | Edit label… (labels_v2) or Rename… · Colour › · Move up · Move down | Delete label…. */
+    const LABEL = ['label.showRecordings', '-', 'label.edit', 'file.rename', 'label.colour', 'view.moveUp', 'view.moveDown', '-', 'label.delete'];
     /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */
     const TRASH_ITEM = ['trash.restore', '-', 'recording.deleteNow'];
     const TRASH = ['trash.empty'];
@@ -2813,6 +2813,14 @@
         // UX-02: the top bar's ⊟ shows and says expanded as the frame decides (another component, so a store).
         const registerToggle = () => window.Alpine.store('elPanel', { show: false, expanded: null, label: null });
         if (window.Alpine) { registerToggle(); register(); } else document.addEventListener('alpine:init', () => { registerToggle(); register(); });
+
+        // BW-173: an answer that comes after its page was left (wire:navigate) is not drawn. Livewire would still draw it
+        // into the page that is gone, whose Alpine state is gone too, and every binding there would end in an error
+        // ("isHidden is not defined"). The rest of the answer goes on as before (a download, say).
+        const onlyOnThePage = () => window.Livewire.interceptMessage(({ message, onSuccess }) => onSuccess(({ payload }) => {
+            if (! message.component.el.isConnected) delete payload.effects.html;
+        }));
+        if (window.Livewire) onlyOnThePage(); else document.addEventListener('livewire:init', onlyOnThePage, { once: true });
 
         // The frame's keys, on every page (ElFrameCore.frameKey).
         const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -5232,7 +5240,7 @@ Request link</span>
                 
                 
                             <table
-            aria-label="capture sessions"
+            aria-label="recordings"
             class="fi-ta-table"
         >
                     <thead>

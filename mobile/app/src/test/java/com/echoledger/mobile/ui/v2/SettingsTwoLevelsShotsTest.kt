@@ -250,8 +250,10 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
         shoot("settings-privacy") {
             openSettings()
             openGroup(R.string.v2_set_group_privacy)
-            // Export and Delete my account in the page, as on the computer.
-            compose.onNode(hasText(words(R.string.v2_data_delete)) and hasClickAction()).performScrollTo()
+            // Export and Delete my account in the page, as on the computer: waited for, as the page comes in.
+            val delete = hasText(words(R.string.v2_data_delete)) and hasClickAction()
+            compose.waitUntil(5_000) { compose.onAllNodes(delete).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(delete).performScrollTo()
         }
     )
 

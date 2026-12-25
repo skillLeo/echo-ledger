@@ -89,10 +89,11 @@ describe("the sidebar's labels with labels_v2", () => {
     await act(flushAsync);
   };
 
-  it("each label has its mark in its colour (its dot until its icon is drawn here), its name and its count", async () => {
+  it("each label has its mark in its colour (its icon, or its dot without one), its name and its count", async () => {
     await show();
     expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0"]);
-    expect(label("Clients").querySelector(".el-label-dot.el-label--teal")).not.toBeNull();
+    expect(label("Clients").querySelector(".el-label-icon.el-label--teal svg")).not.toBeNull();
+    expect(label("Clients").querySelector(".el-label-dot")).toBeNull();
     expect(label("Home").querySelector(".el-label-dot.el-label--purple")).not.toBeNull();
     // A custom colour is drawn as chosen, with its shades.
     const own = label("Family").querySelector<HTMLElement>(".el-label-dot.el-label--own")!;

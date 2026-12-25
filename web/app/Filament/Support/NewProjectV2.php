@@ -21,7 +21,7 @@ use Filament\Support\Icons\Heroicon;
 /**
  * New project in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 4; the desktop's NewProjectDialog.tsx): its
  * name, with its mark drawn as it is typed (its initials on the colour its name gives it, until one is picked), its
- * colour, one line on what it is, and the calls to file into it from a contact (a filing rule). Create project always
+ * colour and icon, one line on what it is, and the calls to file into it from a contact (a filing rule). Create project always
  * looks ready: with no name, the field says so. Then the project's Overview opens, with its three first steps. The
  * Projects panel's + (App\Livewire\Shell\Sidebar) and All projects open the same dialog.
  */
@@ -51,9 +51,11 @@ final class NewProjectV2
                             $fail(__($clash));
                         }
                     }),
-                // Its mark as it is typed, on the colour its name gives it until one is picked (the desktop's dialog).
-                ProjectLookField::make('color_token')->label(__('Colour'))
+                // Its mark as it is typed, on the colour its name gives it until one is picked, and its icon, starting on
+                // No icon (the desktop's dialog, PROJECTS_REDESIGN 4 "Icon + colour").
+                ProjectLookField::make('color_token')->label(__('Colour'))->iconField('icon')
                     ->projectName(fn (Get $get): string => trim((string) $get('name')) !== '' ? trim((string) $get('name')) : __('New project')),
+                ProjectLookField::icon(),
                 // One line, cleaned as the API keeps it (ProjectLooks::description), so at most 140 once cleaned.
                 TextInput::make('description')->label(__('What is this project?'))->helperText(__('One line, if you like.'))
                     ->maxLength(Looks::DESCRIPTION_MAX)->extraInputAttributes(['dir' => 'auto', 'data-new-project-description' => true])
@@ -69,7 +71,7 @@ final class NewProjectV2
                         try {
                             FilingRules::normalise('contact', $value);
                         } catch (ApiError $e) {
-                            $fail(__($e->getMessage()));
+                            $fail($e->said());
                         }
                     }),
             ])
@@ -83,6 +85,7 @@ final class NewProjectV2
 
                         return Client::query()->create(['workspace_id' => $workspace, 'user_id' => auth()->id(), 'name' => $name,
                             'color_token' => in_array($data['color_token'] ?? null, Looks::COLOR_TOKENS, true) ? $data['color_token'] : null,
+                            'icon' => in_array($data['icon'] ?? null, Looks::ICONS, true) ? $data['icon'] : null,
                             'description' => Looks::description($data['description'] ?? null)]);
                     });
                     $from = trim((string) ($data['from'] ?? ''));
@@ -90,7 +93,7 @@ final class NewProjectV2
                         app(FilingRules::class)->add($project, 'contact', $from);
                     }
                 } catch (ApiError $e) {
-                    Notice::make()->title(__($e->getMessage()))->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;

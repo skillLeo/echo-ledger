@@ -134,6 +134,8 @@ describe('the rules', function () {
         expect(CallRules::normalizeNumber('+44 (0)20 7946 0958'))->toBe('+442079460958')
             ->and(CallRules::normalizeNumber('+92 (0)300 1234567'))->toBe('+923001234567')
             ->and(CallRules::normalizeNumber('0044 (0)20 7946 0958'))->toBe('+442079460958')
+            ->and(CallRules::normalizeNumber('0011 966 50 123 4567'))->toBe('+966501234567')
+            ->and(CallRules::sameNumber((string) CallRules::normalizeNumber('011 966 50 123 4567'), '+966501234567'))->toBeTrue()
             ->and(CallRules::normalizeNumber('(0300) 123-4567'))->toBe('03001234567');
         $rule = callRule($this, ['kind' => 'contact', 'number' => '+92 (0)300 1234567', 'action' => 'dont_record']);
         expect($rule['number'])->toBe('+923001234567')
@@ -250,6 +252,17 @@ describe('which rule wins', function () {
             // Without a country code both share the last 10 digits: no guess, the default.
             ->and($resolve(number: '03001234567', source: 'whatsapp'))->toBe('always_audio');
     });
+
+    it('knows a contact written the local way when the call has its country\'s code', function (string $home, string $abroad) {
+        callRule($this, ['kind' => 'contact', 'number' => $home, 'action' => 'dont_record']);
+
+        expect(($this->resolve)(number: $abroad, source: 'whatsapp'))->toBe('dont_record')
+            ->and(($this->resolve)(number: $home, source: 'whatsapp'))->toBe('dont_record');
+        // The same person: their rule changes, no second one comes.
+        $this->postJson('/api/call-rules', ['kind' => 'contact', 'number' => $abroad, 'action' => 'always_transcribe'])->assertOk();
+        expect(($this->resolve)(number: $home, source: 'whatsapp'))->toBe('always_transcribe');
+    })->with([['050 123 4567', '+966 50 123 4567'], ['04 123 4567', '+971 4 123 4567'], ['3312 3456', '+974 3312 3456'], ['3612 3456', '+973 3612 3456'],
+        ['5012 3456', '+965 5012 3456'], ['9212 3456', '+968 9212 3456'], ['0300 7654321', '+92 300 7654321'], ['07700 900123', '+44 7700 900123']]);
 
     it('drops short and missed calls unless the person keeps them', function () {
         $resolve = $this->resolve;

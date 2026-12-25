@@ -46,7 +46,7 @@ const PLAIN_CODES: [&str; 13] = [
 
 /// Projects, filing rules and sending (since v1.5): what the app says, whatever words the server chose. The commands
 /// that know more (which project has the rule, which address has no account) say that instead.
-const CODE_TEXT: [(&str, &str); 43] = [
+const CODE_TEXT: [(&str, &str); 44] = [
     ("invalid_parent", "A project can't go inside itself or one of its own folders. Pick another folder."),
     ("too_deep", "Projects can be nested 4 levels deep at most. Pick a folder higher up."),
     ("rule_exists", "Another project already has this rule. Remove it there first, or file these recordings by something else."),
@@ -94,6 +94,7 @@ const CODE_TEXT: [(&str, &str); 43] = [
     ("not_running", "The transcript isn't being improved any more."),
     ("cannot_cancel", "This is the recording's first transcript, so it can't be stopped."),
     ("busy", "The transcript is being improved. Try again when it is done."),
+    ("improved_often", "You can improve a recording 3 times a day. Try again tomorrow."),
     ("too_large", "This file is too large for the server."),
     ("too_many_labels", "A recording can have 20 labels at most. Remove one first."),
     ("session_required", "Captions need a recording to belong to. Start the recording again."),
@@ -470,6 +471,7 @@ mod server_text_tests {
         }
         assert!(!super::TRANSLATED_CODES.contains(&"busy") && !super::TRANSLATED_CODES.contains(&"needs_transcription_key"));
         assert_eq!(server(409, "x", Some("busy")).to_string(), "The transcript is being improved. Try again when it is done.");
+        assert_eq!(server(409, "x", Some("improved_often")).to_string(), "You can improve a recording 3 times a day. Try again tomorrow.");
     }
 
     #[test]

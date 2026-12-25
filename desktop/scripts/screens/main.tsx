@@ -16,7 +16,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, SUBMISSIONS, CUT_SUBMISSION, LONG_SUBMISSION, tableSubmission, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -50,6 +50,8 @@ if (params.get("lang") === "ur") {
   document.documentElement.dir = "rtl";
 }
 const controls = screen.startsWith("controls");
+/** Whether the address's uiflags have `flag`: for what the core answers by a flag the pages don't read themselves. */
+const flagOn = (flag: string) => (params.get("uiflags") ?? "").split(",").includes(flag);
 // "recording-window": a recording in a window of its own (the row menu's Open in new window), r5's, as the core builds it:
 // the system's title bar above the page, so no strip of ours and no lights.
 const recordingWindow = screen === "recording-window";
@@ -138,6 +140,13 @@ const plan = makePlan({
 });
 const opened = screen === "library-backup" ? "r2" : "r5";
 /** "&labels=defaults": the suggested labels with their icons (contract 2.0.0-ce), the person's Kick-off and Invoice, and Suppliers in a custom colour. */
+// `&projectlooks=1` (contract 2.0.0-cd): projects come with their colour and icon, as a 2.0.0-cd server sends them, so a
+// project's Settings offers the colour, the line and the icon.
+const PROJECT_LOOKS: Record<string, { color_token: string; icon: string | null }> = {
+  "c-acme": { color_token: "teal", icon: "briefcase" }, "c-north": { color_token: "blue", icon: "truck" },
+  "c-aria": { color_token: "pink", icon: "palette" }, "c-zed": { color_token: "amber", icon: null },
+};
+const looked = <T extends { id: string }>(c: T): T => (params.get("projectlooks") === "1" ? { ...c, ...(PROJECT_LOOKS[c.id] ?? { color_token: "green", icon: null }) } : c);
 const URDU_DEFAULT_NAMES: Record<string, string> = { urgent: "فوری", pending: "زیر التوا", "in progress": "جاری", "follow up": "فالو اپ", done: "مکمل" };
 const SUGGESTED_LABELS = [
   { key: "urgent", name: "Urgent", color: "#e15f56", icon: "flame", position: 0, count: 0 },
@@ -145,8 +154,8 @@ const SUGGESTED_LABELS = [
   { key: "in progress", name: "In progress", color: "#458cde", icon: "progress", position: 2, count: 0 },
   { key: "follow up", name: "Follow up", color: "#9159d6", icon: "arrow-back-up", position: 3, count: 0 },
   { key: "done", name: "Done", color: "#2d9a63", icon: "circle-check", position: 4, count: 0 },
-  { key: "kick-off", name: "Kick-off", color: LABEL_COLOURS.teal, icon: null, position: 5, count: 1 },
-  { key: "invoice", name: "Invoice", color: LABEL_COLOURS.amber, icon: null, position: 6, count: 1 },
+  { key: "kick-off", name: "Kick-off", color: LABEL_COLOURS.teal, icon: "users", position: 5, count: 1 },
+  { key: "invoice", name: "Invoice", color: LABEL_COLOURS.amber, icon: "file-invoice", position: 6, count: 1 },
   { key: "suppliers", name: "Suppliers", color: "#8a5a2b", icon: null, position: 7, count: 0 },
 ].map((l) => {
   // An Urdu account's defaults are added in Urdu (LB3, the server's LabelLists::DEFAULTS); a key is the name in lower case.
@@ -563,7 +572,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   // `&projectscreens=1` (D-264): Northwind keeps its meetings' screens (its switch on, which classic's page shows), and
   // its page lists the Weekly sync's three, with more to show.
   list_clients: () => ({ data: params.get("noprojects") === "1" ? [] : [
-    ...CLIENTS.map((c) => (params.get("archived") === "1" && c.id === "c-zed" ? { ...c, archived: true }
+    ...CLIENTS.map(looked).map((c) => (params.get("archived") === "1" && c.id === "c-zed" ? { ...c, archived: true }
       : params.get("projectscreens") === "1" && c.id === "c-north" ? { ...c, screens: true } : c)),
     ...(params.get("manyprojects") === "1" ? ["Bilal Traders", "Crescent Mills", "Dawood Exports", "Faisal Apparel", "Gulf Logistics", "Hamid & Sons", "Indus Cotton"]
       .map((name, i) => ({ id: `c-more-${i}`, name, session_count: 0, ai_notes: true, parent_id: null, path: [], children_count: 0, nested_session_count: 0 })) : []),
@@ -587,7 +596,13 @@ const commands: Record<string, (args: Args) => unknown> = {
   shared_with_me: () => ({ data: SHARED }),
   request_links: () => ({ data: REQUESTS }),
   // request_messages: a project's submissions, or "none" for those with no project (the Library's Submissions).
-  request_submissions: ({ clientId }) => ({ data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId), next_cursor: null }),
+  // `&longmessage=1`: the first of them is too long for the list and comes cut; Show more has it whole. `&widetable=1`: it
+  // has a table of six columns and one of twelve months.
+  request_submissions: ({ clientId }) => {
+    const first = params.get("longmessage") === "1" ? CUT_SUBMISSION : params.get("widetable") === "1" ? tableSubmission(params.get("applang") === "ur" ? "ur" : "en") : null;
+    return { data: SUBMISSIONS.filter((s) => (s.client_id ?? "none") === clientId).map((s) => (first && s.id === first.id ? first : s)), next_cursor: null };
+  },
+  request_submission: ({ id }) => ({ data: params.get("longmessage") === "1" && id === LONG_SUBMISSION.id ? LONG_SUBMISSION : SUBMISSIONS.find((s) => s.id === id) }),
   session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).
@@ -666,7 +681,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   // The server's Trash keeps 7 days (its default since RET-01, `trash.keep_hours` 168), as retention says.
   trash_keep_hours: () => 168,
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
-  client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
+  client_workspace: ({ id }) => ({ data: id === "c-acme" ? { ...WORKSPACE, client: looked(WORKSPACE.client) } : { ...WORKSPACE, client: looked({ ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }), brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
@@ -825,11 +840,15 @@ const commands: Record<string, (args: Args) => unknown> = {
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
   privacy_status: () => privacyStatus(),
-  // CA-A4: "&share=private" or "&share=visible": every window's own toggle (with ca_privacy_v2), during a call.
+  // CA-A4: every window's own toggle, as the core answers it with ca_privacy_v2 in uiflags (the launch's flags have it):
+  // private while a call or a recording is on, else the main window is visible. "&share=private" or "&share=visible": that,
+  // during a call.
   privacy_window_share: ({ which }) => {
-    if (!params.get("share")) return null;
-    const shown = params.get("share") === "visible";
+    const asked = params.get("share");
+    if (!asked && !flagOn("ca_privacy_v2")) return null;
     const name = (which as string | null) ?? (screen.startsWith("controls-assist") ? "card" : screen.startsWith("controls") ? "captions" : "main");
+    const inCall = !!asked || controls || !!(commands.app_status({}) as { recording: unknown }).recording;
+    const shown = asked ? asked === "visible" : name === "main" && !inCall;
     // V23-11: "share=account": private by the account's switch (the reason line); the captions shown by the person.
     const account = params.get("share") === "account";
     if (account && name === "captions" && screen.startsWith("settings")) {
@@ -840,13 +859,18 @@ const commands: Record<string, (args: Args) => unknown> = {
     }
     return {
       ...(account ? { reason: "account", reasonWords: "Set for your account" } : {}),
-      which: name, shown, inCall: true, chosen: shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
+      which: name, shown, inCall, chosen: !!asked && shown, toggle: true, v2: true, state: shown ? "shown" : "hidden",
       line: shown ? "visible" : "private",
       lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
       badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
       switchLabel: shown ? "Hide this window from screen shares" : "Show this window in screen shares",
     };
   },
+  // V23-11: the pill's Show in screen shares › (the four windows), with ca_privacy_v2 only.
+  privacy_share_windows: () => (flagOn("ca_privacy_v2") ? {
+    windows: ["main", "pill", "captions", "card"].map((which) => ({ which, shown: params.get("share") === "visible", open: which !== "card" || screen.startsWith("controls-assist"), held: true })),
+    line: "Unticked windows are private", names: flagOn("ca_names"),
+  } : null),
   privacy_concealed: () => false,
   privacy_diagnostics: () => "",
   share_check_card: () => null,
@@ -1551,8 +1575,8 @@ async function render() {
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
-      {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
-      <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
+      {/* With ca_privacy_v2 (or "&share=…") the captions are 18 px taller for their screen-share line. */}
+      <div className="screens-window" style={{ width: 560, height: params.get("share") || flagOn("ca_privacy_v2") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
   // "&mic=app|meet|site|tab|prep|exam|never|never_failed" (CA-A6, V23-13): the "Record?" prompt's second look as the core

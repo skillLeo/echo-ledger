@@ -673,7 +673,8 @@ pub fn seen_now(label: &str, asked: bool) -> bool {
 
 /// What the after-call window and the Record? prompt's do with what their page draws now (pure): on the screen with a
 /// card or a prompt (a hit region), off it with nothing (a Mac: `macos::see_through`; elsewhere clear, its clicks going
-/// through: no region for the click-through poll). None for the other windows, which keep their own way.
+/// through: no region for the click-through poll, until it is closed: `lifecycle::grace`). None for the other windows,
+/// which keep their own way.
 pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
     (label == REVIEW || label == MIC_PROMPT).then_some(!regions.is_empty())
 }
@@ -1381,6 +1382,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         // The "Record?" prompt's keys and the pointer over it (CA-A6).
         let mut prompt_keys = PromptKeys::default();
         let mut prompt_over = false;
+        let mut prompt_turn = 0;
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -1483,6 +1485,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 // button) and Esc (Not now) are read from the system, never while the pointer was only there as it
                 // appeared, nor in its first moment ([`PromptKeys`]); the keys still reach the app in front.
                 if label == MIC_PROMPT {
+                    // Another prompt in the place of the one that showed appeared now: neither a pointer already there
+                    // nor a key meant for the one before answers it.
+                    let turn = whose(&PROMPT_OF).turn();
+                    if std::mem::replace(&mut prompt_turn, turn) != turn {
+                        prompt_keys = PromptKeys::default();
+                    }
                     let shown = regions.contains_key(MIC_PROMPT);
                     let over = shown && !want_ignore;
                     let (esc, enter) = if shown { (pointer::escape_held(), pointer::return_held()) } else { (false, false) };
@@ -1828,33 +1836,108 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
     }
 }
 
-/// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn).
-pub fn show_prompt<S: serde::Serialize>(app: &AppHandle, payload: S) {
-    // RD-1: in a call with the small windows' flag on, it waits while the after-call window shows ([`in_call`]).
-    if let Ok(payload) = serde_json::to_value(&payload) {
-        let later = app.clone();
-        let kept = payload.clone();
-        if in_call::waits(app, MIC_PROMPT, "ask", move || show_prompt(&later, kept)) {
-            return;
+/// Which "Record?" prompt a window shows, or waits its turn to show, by its id (pure): the newest one asked for. A
+/// prompt's end (its answer, its time, its Undo) and a show that waited its turn name their own prompt and do nothing
+/// once another has the window: the 12 s of a prompt another had replaced used to take the new one away.
+#[derive(Debug, Default)]
+pub struct AskedFor {
+    id: Option<String>,
+    turn: u64,
+}
+
+impl AskedFor {
+    pub const fn nobody() -> Self {
+        Self { id: None, turn: 0 }
+    }
+
+    /// `id` is asked for: the window is its own from now on, whatever shows there.
+    pub fn take(&mut self, id: &str) {
+        if !self.is(id) {
+            self.id = Some(id.to_string());
+            self.turn += 1;
         }
+    }
+
+    /// Whether the window is `id`'s.
+    pub fn is(&self, id: &str) -> bool {
+        self.id.as_deref() == Some(id)
+    }
+
+    /// `id` is over: true when the window was its own (it goes with it).
+    pub fn end(&mut self, id: &str) -> bool {
+        let own = self.is(id);
+        if own {
+            self.id = None;
+        }
+        own
+    }
+
+    /// Counts the prompts that had the window: another number is another prompt.
+    pub fn turn(&self) -> u64 {
+        self.turn
+    }
+}
+
+/// Whose the prompt's own window is (its second look), and the after-call window's chip (its first look). Held while the
+/// window is shown or let go, so the end of one prompt and the start of the next never cross; nothing under it waits for
+/// the main thread.
+static PROMPT_OF: Mutex<AskedFor> = Mutex::new(AskedFor::nobody());
+static CHIP_OF: Mutex<AskedFor> = Mutex::new(AskedFor::nobody());
+
+fn whose(window: &'static Mutex<AskedFor>) -> std::sync::MutexGuard<'static, AskedFor> {
+    window.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn), in the place
+/// of any prompt it shows.
+pub fn show_prompt(app: &AppHandle, payload: crate::commands::AskPayload) {
+    whose(&PROMPT_OF).take(&payload.id);
+    put_prompt(app, payload);
+}
+
+/// The prompt as it is now, if the window is still its own: just asked for, its site named (the Automation permission
+/// was given), or its turn come.
+pub fn put_prompt(app: &AppHandle, payload: crate::commands::AskPayload) {
+    let window = whose(&PROMPT_OF);
+    if !window.is(&payload.id) {
+        return;
+    }
+    // RD-1: in a call with the small windows' flag on, it waits while the after-call window shows ([`in_call`]).
+    let (later, kept) = (app.clone(), payload.clone());
+    if in_call::waits(app, MIC_PROMPT, "ask", move || put_prompt(&later, kept)) {
+        return;
     }
     lifecycle::show(app, MIC_PROMPT, "ask");
     lifecycle::emit(app, MIC_PROMPT, "ask:show", payload);
 }
 
-pub fn hide_prompt(app: &AppHandle) {
-    lifecycle::emit(app, MIC_PROMPT, "ask:hide", ());
+/// The prompt `id` is over: its window goes with it, or stays when another prompt has it by now.
+pub fn hide_prompt(app: &AppHandle, id: &str) {
+    let mut window = whose(&PROMPT_OF);
+    if !window.end(id) {
+        return;
+    }
+    lifecycle::emit(app, MIC_PROMPT, "ask:hide", id);
     lifecycle::hide(app, MIC_PROMPT, "ask");
 }
 
-/// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window.
-pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+/// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window, in the place of any
+/// chip it shows.
+pub fn show_ask(app: &AppHandle, payload: crate::commands::AskPayload) {
+    whose(&CHIP_OF).take(&payload.id);
+    put_ask(app, payload);
+}
+
+/// The chip, if the after-call window's is still its own ([`put_prompt`]).
+fn put_ask(app: &AppHandle, payload: crate::commands::AskPayload) {
+    let window = whose(&CHIP_OF);
+    if !window.is(&payload.id) {
+        return;
+    }
     // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]).
-    if let Ok(payload) = serde_json::to_value(&payload) {
-        let later = app.clone();
-        if in_call::waits(app, REVIEW, "ask", move || show_ask(&later, payload)) {
-            return;
-        }
+    let (later, kept) = (app.clone(), payload.clone());
+    if in_call::waits(app, REVIEW, "ask", move || put_ask(&later, kept)) {
+        return;
     }
     let small = review_floor() != REVIEW_SIZE;
     REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1866,9 +1949,14 @@ pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
     lifecycle::emit(app, REVIEW, "ask:show", payload);
 }
 
-pub fn hide_ask(app: &AppHandle) {
+/// The chip `id` is over: it goes, or stays when another has its place by now ([`hide_prompt`]).
+pub fn hide_ask(app: &AppHandle, id: &str) {
+    let mut window = whose(&CHIP_OF);
+    if !window.end(id) {
+        return;
+    }
     let small = REVIEW_ASKING.swap(false, std::sync::atomic::Ordering::SeqCst) && review_floor() != REVIEW_SIZE;
-    lifecycle::emit(app, REVIEW, "ask:hide", ());
+    lifecycle::emit(app, REVIEW, "ask:hide", id);
     lifecycle::hide(app, REVIEW, "ask");
     if small {
         fit_to_text_size_later(app, REVIEW);
@@ -2269,6 +2357,42 @@ mod tests {
         assert_eq!(shown_for_regions(MIC_PROMPT, &[]), Some(false));
         assert_eq!(base_now(MIC_PROMPT), Some(MIC_PROMPT_SIZE));
         assert_ne!(MIC_PROMPT, REVIEW, "never the after-call card's window");
+    }
+
+    #[test]
+    fn a_prompt_that_is_over_never_takes_the_next_one_away() {
+        // Two apps take the microphone a few seconds apart: the second prompt takes the window from the first, whose 12 s
+        // go on without it.
+        let mut window = AskedFor::default();
+        window.take("first");
+        let turn = window.turn();
+        window.take("first");
+        assert_eq!(window.turn(), turn, "the same prompt with its site named");
+        window.take("second");
+        assert_ne!(window.turn(), turn, "another prompt: the keys and the pointer start over");
+        assert!(!window.end("first"), "the first one's time is over: the second stays");
+        assert!(window.is("second") && !window.is("first"), "and an answer or a site that comes late for the first changes nothing");
+        assert!(window.end("second"), "its own end takes the window away");
+        assert!(!window.end("second") && !window.is("second"), "once");
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        for (hide, whose, label) in [("pub fn hide_prompt(", "PROMPT_OF", "MIC_PROMPT"), ("pub fn hide_ask(", "CHIP_OF", "REVIEW")] {
+            let hide = body(hide);
+            // Asked first, and held to the end: a prompt that starts meanwhile never loses its window to this one.
+            let own = hide.find(&format!("let mut window = whose(&{whose});\n    if !window.end(id) {{\n        return;\n    }}")).expect("whose window it is");
+            let told = hide.find(&format!("lifecycle::emit(app, {label}, \"ask:hide\", id);")).expect("the page is told which prompt");
+            assert!(own < told && told < hide.find(&format!("lifecycle::hide(app, {label}, \"ask\");")).unwrap(), "{hide}");
+        }
+        for (show, take) in [("pub fn show_prompt(", "whose(&PROMPT_OF).take(&payload.id);"), ("pub fn show_ask(", "whose(&CHIP_OF).take(&payload.id);")] {
+            assert!(body(show).contains(take), "{show}");
+        }
+        // A key or a pointer meant for the prompt before is not read for the one in its place.
+        let poll = body("pub fn spawn_clickthrough_poll<");
+        let turned = poll.find("if std::mem::replace(&mut prompt_turn, turn) != turn {\n                        prompt_keys = PromptKeys::default();").expect("starts over");
+        assert!(turned < poll.find("prompt_keys.tick(").unwrap());
     }
 
     #[test]

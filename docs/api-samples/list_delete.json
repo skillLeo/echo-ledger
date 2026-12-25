@@ -1,4 +1,5 @@
 {
     "key": "someday",
-    "changed": 0
+    "changed": 0,
+    "restore_until": "2026-12-25T10:01:00+00:00"
 }

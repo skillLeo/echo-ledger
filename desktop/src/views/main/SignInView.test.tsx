@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SignInView } from "./SignInView";
+import { OPTIONS_AFTER_MS, SignInView } from "./SignInView";
 import { callsOf, emitEvent, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeStatus, anyTarget } from "../../test/fixtures";
 import { PairingView } from "./PairingView";
@@ -28,6 +28,9 @@ function setup({ builtIn = BUILT_IN, serverUrl = null as string | null } = {}) {
   render(<SignInView onSignedIn={onSignedIn} notify={notify} serverUrl={serverUrl} defaultServer={builtIn} />);
   return { onSignedIn, notify };
 }
+
+/** On the fake clock (a test's own `vi.useFakeTimers`): moves on by `ms` instead of waiting them out. */
+const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
 
 async function continueWith(address: string) {
   fireEvent.change(email(), { target: { value: ` ${address} ` } });
@@ -112,6 +115,7 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
     respond("sign_in_browser", true);
     respond("sign_in_browser_cancel", undefined);
   });
+  afterEach(() => vi.useRealTimers());
 
   it("asks only for the email: the built-in server is not a field, it is under Advanced", async () => {
     setup();
@@ -293,12 +297,14 @@ describe("SignInView: one flow, the email first (v1.6)", () => {
   });
 
   it("offers a new code once the wait is over, and sends it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     respond("auth_start", { account: "existing", methods: ["code"], signUp: true });
-    respond("auth_code_send", { resendAfter: 1, expiresIn: 600, sent: true });
+    respond("auth_code_send", { resendAfter: 60, expiresIn: 600, sent: true });
     setup();
     await continueWith("sam@example.test");
-    expect(await screen.findByRole("button", { name: "Send a new code in 1 s" })).toBeDisabled();
-    const again = await screen.findByRole("button", { name: "Send a new code" }, { timeout: 3000 });
+    expect(await screen.findByRole("button", { name: /^Send a new code in \d+ s$/ })).toBeDisabled();
+    await pass(60_000);
+    const again = await screen.findByRole("button", { name: "Send a new code" });
     expect(again).toBeEnabled();
     fireEvent.click(again);
     await waitFor(() => expect(callsOf("auth_code_send")).toHaveLength(2));
@@ -369,6 +375,7 @@ describe("SignInView: Google in the browser, and QR / code", () => {
     respond("sign_in_browser", true);
     respond("sign_in_browser_cancel", undefined);
   });
+  afterEach(() => vi.useRealTimers());
 
   it("opens the browser for the built-in server, waits, and enters the app when it comes back", async () => {
     const { onSignedIn, notify } = setup();
@@ -427,13 +434,16 @@ describe("SignInView: Google in the browser, and QR / code", () => {
   });
 
   it("shows only what the server offers: Google alone fills the row, and neither leaves no or line", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     respond("auth_options", { ...OPTIONS, browserSignIn: false });
     setup();
+    await pass(OPTIONS_AFTER_MS);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).not.toBeInTheDocument());
     expect(button("Continue with Google")).toBeInTheDocument();
     cleanup();
     respond("auth_options", { ...OPTIONS, google: false, browserSignIn: false });
     setup();
+    await pass(OPTIONS_AFTER_MS);
     await waitFor(() => expect(screen.queryByTestId("sign-in-alt")).not.toBeInTheDocument());
     expect(document.querySelector(".sign-in-or")).toBeNull();
   });
@@ -470,12 +480,15 @@ describe("SignInView: Google in the browser, and QR / code", () => {
   });
 
   it("asks the server what it offers once its address rests, and leaves out what it does not", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     respondWith("auth_options", ({ serverUrl }) => (serverUrl === "https://other.example.test" ? { ...OPTIONS, google: false } : OPTIONS));
     setup();
+    await pass(OPTIONS_AFTER_MS);
     await waitFor(() => expect(callsOf("auth_options")).toHaveLength(1));
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
     fireEvent.click(button("Advanced"));
     fireEvent.change(screen.getByLabelText(/Use a different server/), { target: { value: "https://other.example.test" } });
+    await pass(OPTIONS_AFTER_MS);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument());
     expect(button("Sign in with a passkey")).toBeInTheDocument();
     expect(callsOf("auth_options").map((c) => c.serverUrl)).toEqual([BUILT_IN, "https://other.example.test"]);

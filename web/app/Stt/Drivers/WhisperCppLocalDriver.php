@@ -24,6 +24,7 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\WavFile;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Request;
@@ -181,8 +182,11 @@ final class WhisperCppLocalDriver implements SttProvider
             }
         }
 
+        if (! EngineAnswer::holdsWords($response->json('segments'), $response->json('text'))) {
+            throw EngineAnswer::broken('whisper-server');
+        }
         $words = [];
-        foreach ((array) $response->json('segments', []) as $segment) {
+        foreach ((array) $response->json('segments') as $segment) {
             $segmentWords = (array) ($segment['words'] ?? []);
             if ($segmentWords === []) {
                 $segmentWords = [['word' => $segment['text'] ?? '', 'start' => $segment['start'] ?? 0, 'end' => $segment['end'] ?? 0]];
@@ -208,6 +212,11 @@ final class WhisperCppLocalDriver implements SttProvider
     public function fetchResult(Transcript $transcript, ?array $webhookPayload = null): ?NormalizedTranscript
     {
         return null;
+    }
+
+    public function keepsCopy(): bool
+    {
+        return false;
     }
 
     public function deleteRemote(Transcript $transcript): void

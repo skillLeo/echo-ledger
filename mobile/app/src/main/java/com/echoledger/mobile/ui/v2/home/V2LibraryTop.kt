@@ -80,12 +80,13 @@ data class NeedsBanner(
     /** Why calls are not recorded, as Setup & health words it (a string resource); null when unknown. */
     val reason: Int? = null
 ) {
-    enum class Kind { CallsOff, Waiting, FailedUploads, FailedTranscripts }
+    enum class Kind { CallsOff, Waiting, FailedUploads, FailedTranscripts, Skipped, Notifications }
 }
 
 object LibraryTop {
     /**
-     * The banner (most urgent first: calls not recorded, calls waiting, uploads, transcripts), or none. While the setup
+     * The banner (most urgent first: calls not recorded, calls waiting, uploads, transcripts, then as the computer's
+     * Home short calls skipped in the last day and notifications that need the person), or none. While the setup
      * card shows its "Call recording ready" row ([setupShowsCapture]), calls not recorded is left to that row and the
      * Calls chip, so the page says it once.
      */
@@ -104,6 +105,8 @@ object LibraryTop {
             needs.filterIsInstance<NeedsAction.FailedTranscripts>().firstOrNull()?.let {
                 add(NeedsBanner.Kind.FailedTranscripts to it.count)
             }
+            needs.filterIsInstance<NeedsAction.Skipped>().firstOrNull()?.let { add(NeedsBanner.Kind.Skipped to it.count) }
+            needs.filterIsInstance<NeedsAction.Notifications>().firstOrNull()?.let { add(NeedsBanner.Kind.Notifications to it.count) }
         }
         val all = listed.filter { (kind, count) -> hidden[kind] != count }
         val (kind, count) = all.firstOrNull() ?: return null
@@ -338,6 +341,11 @@ private fun NeedsLine(banner: NeedsBanner, actions: LibraryTopActions, hiding: B
         } else {
             res.getString(R.string.v2_home_failed_transcripts, banner.count)
         }
+
+        // As the computer's Home: "2 short calls were skipped in the last day · Review", "1 notification needs you".
+        NeedsBanner.Kind.Skipped -> res.getQuantityString(R.plurals.v2_lib_need_skipped, banner.count, banner.count)
+
+        NeedsBanner.Kind.Notifications -> res.getQuantityString(R.plurals.v2_lib_need_notifications, banner.count, banner.count)
     }
     val (label, run) = when (banner.kind) {
         NeedsBanner.Kind.CallsOff -> res.getString(R.string.v2_lib_need_fix) to actions.onFix

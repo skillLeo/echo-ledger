@@ -267,9 +267,9 @@ class SettingsTwoLevelsTest : ScreenTest() {
                 }
             }
         }
-        compose.onNodeWithText("120 of 300 minutes used").assertExists()
+        compose.onNodeWithText("180 of 300 minutes left").assertExists()
         // Above the plan's page, and plain: this page is where the minutes are.
-        val bar = compose.onNodeWithText("120 of 300 minutes used").fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithText("180 of 300 minutes left").fetchSemanticsNode().boundsInRoot
         assertTrue(bar.bottom <= compose.onNodeWithText("the plan").fetchSemanticsNode().boundsInRoot.top)
         val title = hasText(en.getString(R.string.v2_set_usage_title), substring = true)
         assertTrue(compose.onAllNodes(title and hasClickAction()).fetchSemanticsNodes().isEmpty())

@@ -137,3 +137,70 @@ export function shownName(name) {
 export function fill(text, values, rtl = false) {
     return Object.entries(values).reduce((out, [k, v]) => out.replaceAll(':' + k, rtl ? `\u2068${v}\u2069` : String(v)), String(text));
 }
+
+/** A message not sent yet is kept in the browser under this and its page's address, for this many days. */
+export const DRAFT_KEY = 'el-request-draft:';
+const DAY = 24 * 3600 * 1000;
+const DRAFT_DAYS = 7;
+
+/** The draft in what the browser kept, or null: nothing there, not readable, or older than 7 days. */
+export function draftOf(saved, now) {
+    try {
+        const draft = JSON.parse(saved ?? 'null');
+        // A day ahead at most (a clock set back since): a time further on would keep the draft for ever.
+        const fresh = typeof draft?.at === 'number' && now - draft.at < DRAFT_DAYS * DAY && draft.at - now < DAY;
+        return fresh && typeof draft.html === 'string' && draft.html !== '' ? draft : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Deletes every request link's draft that is no draft any more; what other pages keep in the browser stays. */
+export function dropOldDrafts(storage, now) {
+    try {
+        Array.from({ length: storage.length }, (_, i) => storage.key(i))
+            .filter((key) => key?.startsWith(DRAFT_KEY) && !draftOf(storage.getItem(key), now))
+            .forEach((key) => storage.removeItem(key));
+    } catch {
+        // The browser keeps nothing for this page.
+    }
+}
+
+/**
+ * How long the page waits before asking `complete` again while the server finishes a large file ([round] 0, 1, …):
+ * 2 seconds, growing to 15; null once it has waited about 15 minutes in all (the server finishes one within minutes).
+ */
+export function assemblyPause(round) {
+    if (round >= 64) return null;
+    return Math.min(15000, Math.round(2000 * 1.5 ** round));
+}
+
+/**
+ * The page's own words for a send that stopped, never the server's: those are English, and an address the server does
+ * not know answers with the framework's text. [error] is a SendError ({ status, code, json }); [words] the page's words
+ * ({ steps, files }); [config] its settings. A known refusal has its words; else the status decides.
+ */
+export function stoppedWords(error, words, config, rtl = false) {
+    const w = words.steps;
+    const json = error.json ?? {};
+    const known = {
+        offline: w.offline,
+        storage_full: w.storageFull,
+        rate_limited: w.rateLimited,
+        message_too_long: fill(w.tooLong, { limit: Number(json.limit ?? config.messageMaxChars ?? 20000).toLocaleString('en-US') }, rtl),
+        voice_note_too_long: fill(w.voiceTooLong, { minutes: json.limit_minutes ?? Math.round((config.voiceMaxSeconds ?? 1800) / 60) }, rtl),
+        turnstile_failed: w.humanCheck,
+        voice_unreadable: w.voiceUnreadable,
+        send_token_invalid: w.reopen,
+        not_found: w.gone,
+        empty_submission: w.nothing,
+        too_many_files: fill(words.files.tooMany, { count: config.maxFiles }, rtl),
+        unsupported_type: words.files.notTaken,
+    };
+    if (Object.prototype.hasOwnProperty.call(known, error.code ?? '')) return known[error.code];
+    if (error.status === 0) return w.offline;
+    if (error.status === 404 || error.status === 410) return w.gone;
+    if (error.status === 409) return w.alreadySent;
+    if (error.status === 429) return w.rateLimited;
+    return error.status >= 500 ? w.serverTrouble : w.failed;
+}

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\SessionStatus;
 use App\Services\ActionBadge;
 use App\Services\ActivityFeed;
 use Illuminate\Support\Facades\DB;
@@ -72,8 +73,38 @@ it('shows a notification read within the request in the number', function () {
     app(ActivityFeed::class)->post($user, 'missed_recording', 'Call not recorded', 'x', null, 'heroicon-o-phone');
     expect($badge->count($user, 0))->toBe(2);
 
-    $user->unreadNotifications()->latest()->first()->delete();
+    $user->unreadNotifications()->get()->first(fn ($n): bool => ActivityFeed::kindOf($n) === 'missed_recording')->delete();
     expect($badge->count($user, 0))->toBe(1);
+    app()->forgetInstance(ActionBadge::class);
+});
+
+it('shows a recording that starts or stops waiting within the request in the number', function () {
+    $user = Fx::user();
+    $workspace = (int) $user->current_workspace_id;
+    $badge = app()->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+    expect($badge->count($user, $workspace))->toBe(0);
+
+    [$kept, $discarded] = [Fx::session($user, null, ['status' => 'recording', 'ended_at' => now()]), Fx::session($user, null, ['status' => 'recording', 'ended_at' => now()])];
+    expect($badge->count($user, $workspace))->toBe(2);
+
+    $kept->update(['status' => SessionStatus::Uploading]);
+    expect($badge->count($user, $workspace))->toBe(1);
+
+    $discarded->delete();
+    expect($badge->count($user, $workspace))->toBe(0);
+    app()->forgetInstance(ActionBadge::class);
+});
+
+it('shows notifications changed many at once within the request in the number', function () {
+    $user = Fx::user();
+    $feed = app(ActivityFeed::class);
+    $feed->post($user, 'missed_recording', 'Call not recorded', 'x', null, 'heroicon-o-phone');
+    $user->notifications()->update(['data->viewData->missed_recording_id' => 'missed-1']);
+    $badge = app()->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+    expect($badge->count($user, 0))->toBe(1);
+
+    $feed->forgetMissedRecordings($user->id, ['missed-1']);
+    expect($badge->count($user, 0))->toBe(0);
     app()->forgetInstance(ActionBadge::class);
 });
 

@@ -478,7 +478,7 @@ describe("Sign-in & security v2", () => {
 describe("Notifications v2", () => {
   it("one switch for all, sounds, quiet hours and their times, a switch per kind, and a test", async () => {
     respond("get_settings", { ...SETTINGS, activityNotifications: true, quietHours: true, quietFrom: "22:00", quietTo: "07:00" });
-    respond("notification_test", true);
+    respond("notification_test", "sent");
     await show("notifications");
     fireEvent.click(screen.getByRole("switch", { name: "Play sounds" }));
     fireEvent.change(screen.getByLabelText("Quiet hours from"), { target: { value: "21:30" } });
@@ -501,15 +501,29 @@ describe("Notifications v2", () => {
     expect(screen.getByLabelText("Quiet hours to")).toBeDisabled();
   });
 
-  it("a test the system didn't show says how to allow it", async () => {
-    respond("notification_test", false);
+  it.each([
+    ["sent", "said: Test notification sent"],
+    // Nothing shows now: "sent" would send the person looking for it in their computer's settings.
+    ["after_share", "said: You're sharing your whole screen. The test notification shows when the share ends."],
+    ["refused", "problem: The system didn't show it. Allow notifications for EchoLedger in your computer's settings."],
+  ])("a test notification that was %s says what became of it", async (became, words) => {
+    respond("notification_test", became);
     const notices: string[] = [];
     render(<div className="el-root"><SettingsPagesV2 section={{ id: "notifications", seq: 1 }} onHome={vi.fn()} status={makeStatus()} onUnpaired={vi.fn()}
-      run={(fn) => fn().catch((e) => { notices.push(String(e)); return undefined; })} /></div>);
+      run={async (fn, ok) => {
+        try {
+          const result = await fn();
+          notices.push(`said: ${typeof ok === "function" ? ok(result) : ok}`);
+          return result;
+        } catch (e) {
+          notices.push(`problem: ${String(e)}`);
+          return undefined;
+        }
+      }} /></div>);
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Send a test notification" }));
     await act(flushAsync);
-    expect(notices).toEqual(["The system didn't show it. Allow notifications for EchoLedger in your computer's settings."]);
+    expect(notices).toEqual([words]);
   });
 });
 
@@ -960,11 +974,26 @@ describe("Plan & usage v2", () => {
     await showPlan(e);
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upgrade to Business" })).toBeInTheDocument();
-    expect(screen.getByRole("meter", { name: /^Transcription, 510 of 600 minutes used/ })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByRole("meter", { name: "Transcription, 90 of 600 minutes left, resets 1 December." })).toHaveAttribute("aria-valuenow", "85");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("90 of 600 min left");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
+  });
+
+  it("the minutes are never below zero left, and without a monthly limit the row says the minutes used", async () => {
+    const over = sampleEntitlements("pro");
+    over.limits.monthly_minutes = { limit: 600, used: 820, resets_at: "2026-12-01" };
+    await showPlan(over);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("0 of 600 min left");
+    cleanup();
+    const free = sampleEntitlements("pro");
+    free.limits.monthly_minutes = { limit: null, used: 230 };
+    await showPlan(free);
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("230 min");
+    expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("Transcription, 230 minutes used.");
+    expect(screen.getByTestId("meter-monthly_minutes")).not.toHaveTextContent("left");
   });
 
   it("an open request: its card has the main button, no Upgrade anywhere, and Cancel request asks first", async () => {
@@ -1284,8 +1313,8 @@ describe("parity with today's Settings pages, in every state", () => {
     "Paid until", "No end date", "There is nothing to cancel.", "Minutes reset on the 1st of each month. Unused minutes don't carry over.",
     "Every plan can record, organise, search, share links and export.", "Your Groq key", "Key added", "Not added",
     "No monthly limit", "You've used 85% of your minutes.", "New recordings can't upload until you free up space", "Sign out a device to add another.", "You've used 95% of your",
-    "Everything in Pro, plus:", "Payments are by bank transfer. We switch your plan on after we see the money in our account.",
-    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to our bank account, then add a screenshot of the receipt.",
+    "Everything in Pro, plus:", "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.",
+    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.",
     "Your request is still open. You don't need to pay again.", "If you've paid, reply to our email with your transaction ID and we'll look again.",
     "Cancelled by you", "If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.", "Uploads in the last 24 hours", "(yours)", "Shown below",
   ];

@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import com.echoledger.mobile.data.ListDto
+import com.echoledger.mobile.ui.v2.theme.shadeEnd
 import com.echoledger.mobile.ui.v2.workspace.ProjectLook
 import java.util.Locale
 
@@ -45,7 +46,13 @@ object LabelLook {
     }
 
     /** A stored colour as a colour, or null when it is not `#rrggbb`. */
-    fun parse(stored: String?): Color? = stored?.trim()?.takeIf { HEX.matches(it) }?.let { Color(0xFF000000 or it.drop(1).toLong(16)) }
+    fun parse(stored: String?): Color? = stored?.trim()?.takeIf { HEX.matches(it) }?.let(::opaque)
+
+    /** `#rrggbb` as an opaque colour. */
+    private fun opaque(hex: String): Color {
+        val (red, green, blue) = hex.drop(1).chunked(2).map { it.toInt(16) }
+        return Color(red, green, blue)
+    }
 
     /**
      * The label's shades on [page] (the page behind it): a soft fill of its colour, its name and icon in a shade of the
@@ -60,7 +67,7 @@ object LabelLook {
 
     /** [base] darkened (light theme) or lightened (dark) until it reads at [ratio] on [on]. */
     private fun shade(base: Color, on: Color, dark: Boolean, ratio: Float): Color {
-        val toward = if (dark) Color.White else Color.Black
+        val toward = shadeEnd(dark)
         var t = 0f
         var c = base
         while (ProjectLook.contrast(c, on) < ratio && t < 1f) {

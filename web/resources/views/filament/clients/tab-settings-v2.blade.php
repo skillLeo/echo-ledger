@@ -25,7 +25,8 @@
     @else
         <form class="v2-po-card v2-ps-form" wire:submit="saveSettings" aria-labelledby="ps-project" novalidate data-settings-form>
             <h3 id="ps-project" class="v2-po-title">{{ __('Project') }}</h3>
-            <x-el.v2.project-look :name="$client->name" model="settingsColour" :value="$this->settingsColour" :avatar="$client->avatar" />
+            <x-el.v2.project-look :name="$client->name" model="settingsColour" :value="$this->settingsColour" :avatar="$client->avatar"
+                icon-model="settingsIcon" :icon-value="$this->settingsIcon" />
             <div class="v2-ps-field">
                 <label class="v2-ps-label" for="ps-name">{{ __('Name') }}</label>
                 <input id="ps-name" type="text" class="el-field-input" wire:model="settingsName" maxlength="120" dir="auto" autocomplete="off"
@@ -84,7 +85,7 @@
                 <button type="button" class="v2-ps-btn" wire:click="mountAction('archiveProject')" data-settings-archive>{{ $archived ? __('Unarchive') : __('Archive') }}</button>
             </div>
             <div class="v2-ps-row">
-                <span class="v2-po-muted">{{ __('Its files, brief, notes, memory and filing rules are deleted with it.') }}</span>
+                <span class="v2-po-muted">{{ __('Its files, brief, notes, memory and filing rules are deleted with it.').\App\Filament\Support\SharingActions::sentStays($client) }}</span>
                 <button type="button" class="v2-ps-btn v2-ps-btn--danger" wire:click="mountAction('deleteProject')" data-settings-delete>{{ __('Delete project…') }}</button>
             </div>
         </section>
