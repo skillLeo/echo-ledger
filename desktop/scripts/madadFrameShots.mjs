@@ -7,6 +7,7 @@
 //     [--built=<folder>]  the built page is kept there and used again, so several runs of one state build it once.
 //     [--story=<saved pretend call> --at=<ms>,<ms>]  only that call at these moments, with its lines and its strip. The strip must be as high
 //     at each of them. [--with=<name>=<value>] is added to the page's address.
+//     [--side]  the side panel in that call instead: File, Ask, every kind of proof, and what a window may not show that others can see.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
 import { existsSync } from "node:fs";
@@ -39,7 +40,20 @@ const minutes = (ms) => `${Math.floor(ms / 60_000)}-${String(Math.floor(ms / 100
 
 /** name, query, the window's size, how many times bigger its text is (a 1024 x 700 window at 200% has 512 x 350 to use),
  *  what to press before the picture. */
-const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
+const [first] = arg("at", "0");
+const inPanel = ".mdf-top .mdf-icon-button[aria-expanded]";
+/** The side panel at one moment of a call, in the wide window, over the page, at 200% and in the side view. */
+const SIDE = [
+  ["file", "", 1440, 900], ["file-others-see", "privacy=visible", 1440, 900], ["file-1024", "", 1024, 700, 1, inPanel], ["file-1024-at-200", "", 1024, 700, 2, inPanel],
+  ["ask", "", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-empty", "asked=0", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-1024-at-200", "", 1024, 700, 2, [inPanel, ".mdf-tab >> nth=2"]],
+  ...["this_call", "call", "voice_note", "document", "calendar", "web", "user", "rule"].map((kind) => [`proof-${kind}`, `open=${kind}`, 1440, 900]),
+  ["proof-rule-others-see", "open=rule&privacy=visible", 1440, 900],
+  ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],
+  ["proof-playing", "open=call", 1440, 900, 1, ".mdx-play-button"],
+  ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
+  ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
+].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
+const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -75,6 +89,10 @@ const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-10
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
   ["page-before-nobody", "moment=before&page=nobody&file=none", 1440, 900],
   ["page-before-no-sound", "moment=before&page=no-sound", 1440, 900],
+  ["page-before-where", "moment=before&page=where", 1440, 900],
+  ["page-before-where-none", "moment=before&page=where-none", 1440, 900],
+  ["page-before-where-1024", "moment=before&page=where", 1024, 700],
+  ["page-before-where-side", "moment=before&page=where", 418, 860],
   ["page-before-1024", "moment=before&page=ready", 1024, 700],
   ["page-before-1024-at-200", "moment=before&page=ready", 1024, 700, 2],
   ["page-before-side", "moment=before&page=ready", 418, 860],
@@ -121,6 +139,7 @@ function measure() {
     if (card.scrollWidth > card.clientWidth + 1) problems.push(`${card.className}: words wider than it by ${card.scrollWidth - card.clientWidth}`);
     if (card.matches(".mdp-learned") && card.scrollHeight > card.clientHeight + 1) problems.push(`${card.className}: higher than its place by ${card.scrollHeight - card.clientHeight}`);
   }
+  for (const part of document.querySelectorAll(".mdx, .mdx-line, .mdx-play, .mdx-facts > li, .mdx-question, .mdx-rows > div")) if (part.scrollWidth > part.clientWidth + 1) problems.push(`${part.className || part.tagName} in the side panel: words wider than it by ${part.scrollWidth - part.clientWidth}`);
   // The strip in a call: nothing of a card is lost at its lower end, except in the side view, where it scrolls.
   for (const place of document.querySelectorAll(".mdf:not([data-side]) .mds-place")) {
     const { bottom } = place.getBoundingClientRect();
@@ -159,6 +178,21 @@ function measure() {
     const out = Math.max(row.left - own.left, own.right - row.right);
     if (out > 1) problems.push(`"${el.textContent.replace(/^[ ·]+/, "")}" leaves its row by ${Math.round(out)}`);
   }
+  // "5…" is another price than 5,000: a shortened line shows a number whole or not at all.
+  for (const el of document.querySelectorAll(".mdf *")) {
+    const own = getComputedStyle(el);
+    if (own.textOverflow !== "ellipsis" || !seen(el) || el.scrollWidth <= el.clientWidth + 1) continue;
+    const box = el.getBoundingClientRect(), dots = parseFloat(own.fontSize);
+    for (const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); texts.nextNode();) for (const number of texts.currentNode.data.matchAll(/\p{N}+(?:[.,:٫٬]\p{N}+)*/gu)) {
+      const inBox = texts.currentNode.parentElement;
+      if (inBox !== el && getComputedStyle(inBox).display === "inline-block") continue;
+      const range = document.createRange();
+      range.setStart(texts.currentNode, number.index);
+      range.setEnd(texts.currentNode, number.index + number[0].length);
+      const at = range.getBoundingClientRect();
+      if (own.direction === "rtl" ? at.left < box.left + dots && at.right > box.left + 1 : at.right > box.right - dots && at.left < box.right - 1) problems.push(`the number ${number[0]} can be cut in half in "${el.textContent.trim().slice(0, 60)}"`);
+    }
+  }
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle, .mdb") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
   const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
   if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
@@ -167,6 +201,8 @@ function measure() {
 }
 
 const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
+
+const lines = () => [...document.querySelectorAll(".mdf-middle, .mdf-strip, .mdf-bottom, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map((n) => Math.round(n * 10) / 10); });
 
 /** Everything the Tab key has to stop at: of a group of choices only the chosen one. Each gets a number. */
 const stops = () => {
@@ -238,11 +274,15 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
 async function shoot(browser, engine, theme, lang, [name, query, width, height, zoom, press]) {
   const { page, errors } = await open(browser, engine, theme, `${query}&lang=${lang}`, width, height, zoom);
   try {
+    const before = JSON.stringify(await page.evaluate(lines));
     for (const what of [press ?? []].flat()) await page.locator(what).first().click();
     if (press) await page.mouse.move(2, height / (zoom ?? 1) / 2);
+    // Whatever opens, nobody loses the line that is being read.
+    const after = press ? JSON.stringify(await page.evaluate(lines)) : before;
     const picture = `${name}-${lang}-${theme}-${engine}.png`;
     await page.screenshot({ path: join(out, picture) });
     const row = { picture, errors, ...(await page.evaluate(measure)) };
+    if (after !== before) row.moves = "the captions moved";
     if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press) {
       const empty = JSON.stringify(await page.evaluate(places));
       const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
@@ -282,7 +322,7 @@ try {
   if (!kept) await rm(built, { recursive: true, force: true });
 }
 report.sort((a, b) => a.picture.localeCompare(b.picture));
-if (story) for (const r of report) {
+if (story && !process.argv.includes("--side")) for (const r of report) {
   const same = r.picture.replace(/^\d+-\d+/, "");
   if (r.strip !== report.find((other) => other.picture.endsWith(same) && other.picture.replace(/^\d+-\d+/, "") === same).strip) r.problems.push(`the strip is ${r.strip} high here`);
 }

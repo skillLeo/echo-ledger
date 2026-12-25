@@ -180,7 +180,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
 export function CallStrip(props: CallStripProps) {
   const { lang, as, fact, privacy } = props;
   // From here on there is only what this window may show.
-  const call = { ...props.call, card: cardFor(props.call.card, privacy), say: sayFor(props.call.say) };
+  const call = { ...props.call, card: cardFor(props.call.card, privacy), say: sayFor(props.call.say, privacy) };
   // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
   const [text, setText] = useState("");
   const { card } = call;

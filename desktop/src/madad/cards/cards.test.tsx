@@ -183,10 +183,45 @@ describe("words of another language inside a sentence", () => {
     expect(container.textContent).toBe("Just to be sure: fifteen, one-five, or fifty, five-zero?الموعد 2026-12-25 مناسبa-very-long-chain-of-words-here");
   });
 
+  it("keeps every number whole, in Latin and in Eastern digits, so a shortened line never ends inside of one", () => {
+    const whole = (text: string, lang: string, digits?: "local") => {
+      const { container, unmount } = render(<Said text={text} lang={lang} digits={digits} />);
+      const found = [...container.querySelectorAll(".mdc-whole")].map((words) => words.textContent);
+      unmount();
+      return found;
+    };
+    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10"]);
+    expect(whole("From 5,000–6,000 or 4,500.50.", "en")).toEqual(["5,000", "6,000", "4,500.50"]);
+    expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
+    expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000"]);
+    expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠"]);
+  });
+
   it("have the face of their own letters in a row of Latin ones", () => {
     const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
     expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
     expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
+  });
+});
+
+describe("a name from outside", () => {
+  it("can not end its own place and turn round what stands behind it", () => {
+    const bad = "Ja\u2069\u202Emes";
+    const names = { en: bad, ar: bad, ur: bad };
+    const [changed, promise, clock] = ["2-changed-in-call", "5-promise", "8-other-words-clock"].map((name) => card(name) as unknown as { vars: object });
+    const texts = [
+      titleOf(card("8-other-words"), "en", bad),
+      sentenceOf({ ...changed, topic: { key: "t", names } } as unknown as CheckCard, "en"),
+      sentenceOf({ ...promise, vars: { ...promise.vars, by: "them", what: names } } as unknown as CheckCard, "en", { name: bad }),
+      sentenceOf({ ...clock, vars: { ...clock.vars, said: bad } } as unknown as CheckCard, "en"),
+      proofText({ kind: "document", file_id: "f", name: bad, page: 2, quote: "q", quote_lang: "en" }, "en")?.source,
+      proofText({ kind: "document", file_id: "f", name: "n", page: 2, quote: bad, quote_lang: "en" }, "en")?.quote?.text,
+    ];
+    for (const text of texts) {
+      expect(text).toContain("James");
+      expect(text).not.toMatch(/[\u202A-\u202E]/);
+      expect(text?.split("\u2069")).toHaveLength(text!.split("\u2068").length);
+    }
   });
 });
 
