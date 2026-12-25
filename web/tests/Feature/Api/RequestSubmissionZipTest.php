@@ -103,6 +103,27 @@ it('reads what the submission keeps itself, with safe names kept apart', functio
         ->and($name)->toContain('Ali Khan '.$submission->created_at->format('Y-m-d').'.zip');
 });
 
+it('makes a name of dots and spaces alone "file", and keeps every name one Windows can unpack', function () {
+    ownerLink($this, withProject: false);
+    app('auth')->forgetGuards();
+    $send = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    $ids = [];
+    foreach (['First', 'Second', 'Third', 'Fourth', 'Fifth'] as $n => $words) {
+        $ids[] = ownerUpload($this, $send, $words, "part{$n}.txt");
+    }
+    app('auth')->forgetGuards();
+    $id = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $send])->postJson($this->path.'/submissions', ['upload_ids' => $ids])
+        ->assertCreated()->json('data.id');
+    // Names a stranger's own page could send: no folder, no hidden file, nothing Windows refuses to write.
+    foreach (['. ..', '. .', 'Invoice: "March" <final>|v2?*.txt. . ', 'con.txt', " ..\u{00A0}notes.txt"] as $n => $name) {
+        RequestUpload::query()->whereKey($ids[$n])->update(['name' => $name]);
+    }
+
+    expect(submissionZipEntries($this, RequestSubmission::acrossPeople()->findOrFail($id)))->toBe([
+        'files/file' => 'First', 'files/file (2)' => 'Second', 'files/Invoice March finalv2.txt' => 'Third', 'files/_con.txt' => 'Fourth', 'files/notes.txt' => 'Fifth',
+    ]);
+});
+
 it('refuses more than 2 GB of parts before sending anything', function () {
     ownerLink($this, withProject: true);
     $submission = ownerSend($this);

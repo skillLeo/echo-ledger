@@ -27,6 +27,9 @@ final class RequestSubmissionZip
 
     private const FOLDERS = ['voice_note' => 'voice-notes', 'recording' => 'recordings', 'screenshot' => 'screenshots'];
 
+    /** Names Windows keeps for devices, with any extension: a file cannot be written under them. */
+    private const DEVICE_NAMES = '/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i';
+
     /** The decrypted copy being written now, erased at shutdown if the run is cut short while it is there. */
     private ?string $current = null;
 
@@ -144,7 +147,8 @@ final class RequestSubmissionZip
     private static function entry(string $folder, string $name, array &$taken): string
     {
         $name = self::safe($name);
-        $name = $name === '' ? 'file' : $name;
+        $name = in_array($name, ['', '.', '..'], true) ? 'file' : $name;
+        $name = preg_match(self::DEVICE_NAMES, $name) === 1 ? '_'.$name : $name;
         $extension = self::extension($name);
         $stem = $extension === '' ? $name : mb_substr($name, 0, -mb_strlen($extension));
         for ($n = 1, $try = $name; isset($taken[mb_strtolower($folder.'/'.$try)]); $n++) {
@@ -156,18 +160,21 @@ final class RequestSubmissionZip
     }
 
     /**
-     * A stranger's name made safe: no slashes, control or direction characters, one space at a time, no leading dots, at
-     * most 100 characters (its extension kept).
+     * A stranger's name made safe: no slashes, control or direction characters, none of the characters Windows refuses
+     * in a name (<>:"|?*), one space at a time, no dots or spaces at either end (no hidden file, no "." or "..", nothing
+     * Windows would cut off), at most 100 characters (its extension kept).
      */
     private static function safe(string $name): string
     {
-        $name = trim(ltrim(trim((string) preg_replace(['/[\/\\\\\p{C}]+/u', '/\s+/u'], ' ', $name)), '.'));
+        $name = (string) preg_replace(['/[\/\\\\\p{C}]+/u', '/[<>:"|?*]+/u', '/[\s\p{Z}]+/u'], [' ', '', ' '], $name);
+        // Spaces and dots stripped together, in any mix (". .." as well): what is left starts and ends with neither.
+        $name = trim($name, ' .');
         if (mb_strlen($name) <= 100) {
             return $name;
         }
         $extension = self::extension($name);
 
-        return rtrim(mb_substr($name, 0, 100 - mb_strlen($extension))).$extension;
+        return rtrim(mb_substr($name, 0, 100 - mb_strlen($extension)), ' .').$extension;
     }
 
     /** [$name]'s extension with its dot (at most 10 letters or digits), or ''. */
