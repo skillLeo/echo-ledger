@@ -219,7 +219,8 @@ final class Shell
             $places[] = ['key' => 'folder:'.$folder, 'label' => $label, 'icon' => ListCaptureSessions::FOLDER_ICONS[$folder], 'count' => $count,
                 'url' => $base.'?folder='.$folder, 'tab' => null, 'folder' => $folder, 'drop' => $folder === 'inbox' && ! ConsoleAccess::readOnly() ? 'inbox' : null];
         }
-        // Since 2.0.0-cc: what came through request links with no project, while request_messages is on for the person.
+        // Since 2.0.0-cc: what came through request links with no project, while request_messages is on for the person. A
+        // page of its own, as Shared with me: the column links to it (filament.shell.column), never a change of the list.
         if (SubmissionsPage::canAccess()) {
             $places[] = ['key' => 'submissions', 'label' => 'Submissions', 'icon' => 'inbox-arrow-down', 'count' => Submissions::query(null)->count(),
                 'url' => SubmissionsPage::getUrl(), 'tab' => null, 'folder' => 'submissions', 'drop' => null];

@@ -5214,7 +5214,7 @@ html[lang='ur'] .el-auth-btn {
 }
 
 /* Request messages (since 2.0.0-cc): the Submissions cards (livewire.submissions). The message keeps the editor's six
-   colours and two sizes, the same as the sender's page shows them (request.css). */
+   colours and two sizes as the sender's page shows them (request.css), in the console's type scale. */
 .el-submissions { display: flex; flex-direction: column; gap: var(--space-4); }
 .el-submission-list { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .el-submission { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -5229,14 +5229,14 @@ html[lang='ur'] .el-auth-btn {
 .el-message :is(ul, ol) { padding-inline-start: 1.4em; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
-.el-message h2 { font-size: 1.2em; font-weight: 600; }
-.el-message h3 { font-size: 1.05em; font-weight: 600; }
+.el-message h2 { font-size: 20px; font-weight: 600; }
+.el-message h3 { font-size: 16px; font-weight: 600; }
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
 .el-message a { color: var(--accent); text-decoration: underline; }
 .el-message table { border-collapse: collapse; }
 .el-message :is(td, th) { border: 1px solid var(--border); padding: 4px 8px; text-align: start; }
-.el-message [data-size="small"] { font-size: .85em; }
-.el-message [data-size="large"] { font-size: 1.25em; }
+.el-message [data-size="small"] { font-size: 12px; }
+.el-message [data-size="large"] { font-size: 16px; }
 .el-message [data-color="gray"] { color: var(--el-msg-gray); }
 .el-message [data-color="red"] { color: var(--el-msg-red); }
 .el-message [data-color="amber"] { color: var(--el-msg-amber); }
