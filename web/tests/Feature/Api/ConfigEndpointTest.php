@@ -122,13 +122,13 @@ describe('providers', function () {
 
     it('reports each use case separately', function () {
         app(SettingsRepository::class)->setMany([
-            'provider.live_captions' => 'elevenlabs', 'provider.dictation' => 'azure_mai', 'provider.final_transcript' => 'whispercpp_local', 'provider.voice_note' => 'parakeet_local',
+            'provider.live_captions' => 'azure_mai', 'provider.dictation' => 'whispercpp_local', 'provider.final_transcript' => 'whispercpp_local', 'provider.voice_note' => 'parakeet_local',
         ]);
 
         $providers = $this->getJson('/api/config')->json('providers');
 
         expect(array_map(fn ($p) => $p['provider'], $providers))->toBe([
-            'live_captions' => 'elevenlabs', 'dictation' => 'azure_mai', 'final_transcript' => 'whispercpp_local', 'voice_note' => 'parakeet_local',
+            'live_captions' => 'azure_mai', 'dictation' => 'whispercpp_local', 'final_transcript' => 'whispercpp_local', 'voice_note' => 'parakeet_local',
         ]);
         expect($providers['voice_note']['mode'])->toBe('device')->and($providers['final_transcript']['required_artifacts'])->toHaveCount(3);
     });

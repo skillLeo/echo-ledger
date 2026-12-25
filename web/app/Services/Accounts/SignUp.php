@@ -12,11 +12,13 @@ use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Trials;
+use App\Services\Lists\DefaultLabels;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Who may make an account on this server (Settings → Privacy & security → "Who can sign up", since v1.5): nobody (the
@@ -180,6 +182,13 @@ final class SignUp
 
             return $user;
         });
+        // Since 2.0.0-ce: the default labels once labels_v2 is on for everyone, in the language it signed up in, in each
+        // workspace it starts in. They never stop a sign-up: the apps' "Add suggested labels" adds them later.
+        try {
+            app(DefaultLabels::class)->atSignUp($user);
+        } catch (Throwable $e) {
+            report($e);
+        }
         // An account that starts with a proven address (an email code, Google) and came without an invitation is
         // welcomed now; one made with a password is welcomed when its address is confirmed (SendWelcomeMail).
         app(Welcome::class)->send($user);

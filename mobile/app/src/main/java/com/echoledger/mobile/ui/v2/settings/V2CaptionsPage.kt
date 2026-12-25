@@ -62,8 +62,9 @@ private const val OPACITY_STEPS = 11
 
 /**
  * Captions on the v2 components (classic's Live captions and Caption style, the same settings): Live captions while
- * recording; Text size, Lines, Position, Hide when nobody speaks, Background opacity, Compact captions and a colour for
- * Me and for Client; Reset to defaults. Every choice goes through [update] at once, sanitised as classic's.
+ * recording; Text size, Lines, Position, Width (the desktop's; classic has none), Hide when nobody speaks, Background
+ * opacity, Compact captions and a colour for Me and for Client; Reset to defaults. Every choice goes through [update] at
+ * once, sanitised as classic's.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -113,6 +114,16 @@ fun CaptionsPage(
                 style.position,
                 Modifier.highlightedIf(highlight == "captions.position")
             ) { save(style.copy(position = it)) }
+            Choices(
+                stringResource(R.string.v2_cap_width),
+                listOf(
+                    "narrow" to stringResource(R.string.v2_cap_narrow),
+                    "normal" to stringResource(R.string.v2_cap_normal),
+                    "wide" to stringResource(R.string.v2_cap_wide)
+                ),
+                style.width,
+                Modifier.highlightedIf(highlight == "captions.width")
+            ) { save(style.copy(width = it)) }
             Choices(
                 stringResource(R.string.v2_cap_hide),
                 CaptionStyle.AUTO_HIDE.sorted().map { s ->

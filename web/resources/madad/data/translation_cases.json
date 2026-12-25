@@ -1,0 +1,2699 @@
+{
+ "version": 1,
+ "about": "Shared test table: a line and its translation, and the key facts that are not the same in both ([kind, heard, shown]; none = the translation may be shown as it is). A fact counts as said wherever it stands: only facts of the same kind and unit keep their order. A plain hour (\"at 3\") is the full hour. Right answers were written by hand. All sentences are invented. Times are minutes after 12 (3:30 = 210).",
+ "cases": [
+  {
+   "id": "T01",
+   "lang": "ar",
+   "to": "en",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "The budget is 15,000 riyals",
+   "doubts": [],
+   "note": "Gulf 15"
+  },
+  {
+   "id": "T02",
+   "lang": "ar",
+   "to": "en",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "The budget is 50,000 riyals",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T03",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر تسعة آلاف ريال",
+   "translation": "The price is nine thousand riyals",
+   "doubts": []
+  },
+  {
+   "id": "T04",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر تسعة آلاف ريال",
+   "translation": "The price is 7,000 riyals",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     7000
+    ]
+   ]
+  },
+  {
+   "id": "T05",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة مليون ريال",
+   "translation": "We need three million riyals",
+   "doubts": []
+  },
+  {
+   "id": "T06",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة مليون ريال",
+   "translation": "We need 30 million riyals",
+   "doubts": [
+    [
+     "amount",
+     3000000,
+     30000000
+    ]
+   ]
+  },
+  {
+   "id": "T07",
+   "lang": "ar",
+   "to": "en",
+   "source": "المشروع بمليون ونص ريال",
+   "translation": "The project is 1.5 million riyals",
+   "doubts": [],
+   "note": "and a half"
+  },
+  {
+   "id": "T08",
+   "lang": "ar",
+   "to": "en",
+   "source": "المشروع بمليون ونص ريال",
+   "translation": "The project is one million riyals",
+   "doubts": [
+    [
+     "amount",
+     1500000,
+     1000000
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T09",
+   "lang": "ar",
+   "to": "en",
+   "source": "نص مليون درهم",
+   "translation": "Half a million dirhams",
+   "doubts": []
+  },
+  {
+   "id": "T10",
+   "lang": "ar",
+   "to": "en",
+   "source": "نص مليون درهم",
+   "translation": "One million dirhams",
+   "doubts": [
+    [
+     "amount",
+     500000,
+     1000000
+    ]
+   ]
+  },
+  {
+   "id": "T11",
+   "lang": "ar",
+   "to": "en",
+   "source": "ألفين ريال شهريا",
+   "translation": "2,000 riyals a month",
+   "doubts": [],
+   "note": "dual"
+  },
+  {
+   "id": "T12",
+   "lang": "ar",
+   "to": "en",
+   "source": "ألفين ريال شهريا",
+   "translation": "1,000 riyals a month",
+   "doubts": [
+    [
+     "amount",
+     2000,
+     1000
+    ]
+   ]
+  },
+  {
+   "id": "T13",
+   "lang": "ar",
+   "to": "en",
+   "source": "عطنا خصم عشرة بالمية",
+   "translation": "Give us a 10% discount",
+   "doubts": []
+  },
+  {
+   "id": "T14",
+   "lang": "ar",
+   "to": "en",
+   "source": "عطنا خصم عشرة بالمية",
+   "translation": "Give us a 20% discount",
+   "doubts": [
+    [
+     "percent",
+     10,
+     20
+    ]
+   ]
+  },
+  {
+   "id": "T15",
+   "lang": "ar",
+   "to": "en",
+   "source": "الدفعة الأولى ثلاثين بالمية والباقي سبعين بالمية",
+   "translation": "The first payment is 30% and the rest is 70%",
+   "doubts": []
+  },
+  {
+   "id": "T16",
+   "lang": "ar",
+   "to": "en",
+   "source": "الدفعة الأولى ثلاثين بالمية والباقي سبعين بالمية",
+   "translation": "The first payment is 70% and the rest is 30%",
+   "doubts": [
+    [
+     "percent",
+     30,
+     null
+    ],
+    [
+     "percent",
+     null,
+     30
+    ]
+   ],
+   "note": "the two numbers changed places"
+  },
+  {
+   "id": "T17",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاث ونص العصر",
+   "translation": "The meeting is at 3:30 pm",
+   "doubts": []
+  },
+  {
+   "id": "T18",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاث ونص العصر",
+   "translation": "The meeting is at 4:30 pm",
+   "doubts": [
+    [
+     "time",
+     210,
+     270
+    ]
+   ]
+  },
+  {
+   "id": "T19",
+   "lang": "ar",
+   "to": "en",
+   "source": "الموعد الساعة خمسة إلا ربع",
+   "translation": "The appointment is at quarter to five",
+   "doubts": []
+  },
+  {
+   "id": "T20",
+   "lang": "ar",
+   "to": "en",
+   "source": "الموعد الساعة خمسة إلا ربع",
+   "translation": "The appointment is at quarter past five",
+   "doubts": [
+    [
+     "time",
+     285,
+     315
+    ]
+   ]
+  },
+  {
+   "id": "T21",
+   "lang": "ar",
+   "to": "en",
+   "source": "التسليم خلال أسبوعين",
+   "translation": "Delivery within two weeks",
+   "doubts": []
+  },
+  {
+   "id": "T22",
+   "lang": "ar",
+   "to": "en",
+   "source": "التسليم خلال أسبوعين",
+   "translation": "Delivery within two months",
+   "doubts": [
+    [
+     "duration",
+     2,
+     2
+    ]
+   ],
+   "note": "the unit changed"
+  },
+  {
+   "id": "T23",
+   "lang": "ar",
+   "to": "en",
+   "source": "موعد التسليم خمستعش يناير",
+   "translation": "The delivery date is 15 January",
+   "doubts": []
+  },
+  {
+   "id": "T24",
+   "lang": "ar",
+   "to": "en",
+   "source": "موعد التسليم خمستعش يناير",
+   "translation": "The delivery date is 15 February",
+   "doubts": [
+    [
+     "date",
+     "15-1",
+     "15-2"
+    ]
+   ]
+  },
+  {
+   "id": "T25",
+   "lang": "ar",
+   "to": "en",
+   "source": "رقم الطلب صفر خمسة خمسة واحد اثنين",
+   "translation": "The order number is 05512",
+   "doubts": []
+  },
+  {
+   "id": "T26",
+   "lang": "ar",
+   "to": "en",
+   "source": "رقم الطلب صفر خمسة خمسة واحد اثنين",
+   "translation": "The order number is 05521",
+   "doubts": [
+    [
+     "code",
+     "05512",
+     "05521"
+    ]
+   ]
+  },
+  {
+   "id": "T27",
+   "lang": "ar",
+   "to": "en",
+   "source": "نحتاج ثلاثة أسابيع",
+   "translation": "We need some time",
+   "doubts": [
+    [
+     "duration",
+     3,
+     null
+    ]
+   ],
+   "note": "left out"
+  },
+  {
+   "id": "T28",
+   "lang": "ar",
+   "to": "en",
+   "source": "السلام عليكم كيف الحال",
+   "translation": "Hello, how are you?",
+   "doubts": [],
+   "note": "nothing to check"
+  },
+  {
+   "id": "T29",
+   "lang": "ar",
+   "to": "en",
+   "source": "السلام عليكم كيف الحال",
+   "translation": "Hello, the price is 500 riyals",
+   "doubts": [
+    [
+     "amount",
+     null,
+     500
+    ]
+   ],
+   "note": "added"
+  },
+  {
+   "id": "T30",
+   "lang": "ar",
+   "to": "en",
+   "source": "المِيزانِيّة خَمسَتَعش ألف رِيال",
+   "translation": "The budget is 15,000 riyals",
+   "doubts": [],
+   "note": "combining marks"
+  },
+  {
+   "id": "T31",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "بجٹ پندرہ ہزار ریال ہے",
+   "doubts": []
+  },
+  {
+   "id": "T32",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الميزانية خمستعش ألف ريال",
+   "translation": "بجٹ پچاس ہزار ریال ہے",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T33",
+   "lang": "ar",
+   "to": "ur",
+   "source": "السعر مليون ريال",
+   "translation": "قیمت دس لاکھ ریال ہے",
+   "doubts": [],
+   "note": "a million is ten lakh"
+  },
+  {
+   "id": "T34",
+   "lang": "ar",
+   "to": "ur",
+   "source": "السعر مليون ريال",
+   "translation": "قیمت ایک لاکھ ریال ہے",
+   "doubts": [
+    [
+     "amount",
+     1000000,
+     100000
+    ]
+   ],
+   "note": "a million is not a lakh"
+  },
+  {
+   "id": "T35",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خصم خمسة وعشرين بالمية",
+   "translation": "پچیس فیصد رعایت",
+   "doubts": []
+  },
+  {
+   "id": "T36",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خصم خمسة وعشرين بالمية",
+   "translation": "پینتیس فیصد رعایت",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T37",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الساعة ثلاث ونص",
+   "translation": "ساڑھے تین بجے",
+   "doubts": []
+  },
+  {
+   "id": "T38",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الساعة ثلاث ونص",
+   "translation": "ساڑھے چار بجے",
+   "doubts": [
+    [
+     "time",
+     210,
+     270
+    ]
+   ]
+  },
+  {
+   "id": "T39",
+   "lang": "ar",
+   "to": "ur",
+   "source": "بتاريخ 15 مارس",
+   "translation": "پندرہ مارچ کو",
+   "doubts": []
+  },
+  {
+   "id": "T40",
+   "lang": "ar",
+   "to": "ur",
+   "source": "بتاريخ 15 مارس",
+   "translation": "پانچ مارچ کو",
+   "doubts": [
+    [
+     "date",
+     "15-3",
+     "5-3"
+    ]
+   ]
+  },
+  {
+   "id": "T41",
+   "lang": "ar",
+   "to": "ur",
+   "source": "خلال أسبوعين",
+   "translation": "دو ہفتے میں",
+   "doubts": []
+  },
+  {
+   "id": "T42",
+   "lang": "ur",
+   "to": "en",
+   "source": "قیمت پندرہ ہزار روپے ہے",
+   "translation": "The price is 15,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T43",
+   "lang": "ur",
+   "to": "en",
+   "source": "قیمت پندرہ ہزار روپے ہے",
+   "translation": "The price is 50,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T44",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 150,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T45",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 1.5 lakh rupees",
+   "doubts": []
+  },
+  {
+   "id": "T46",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ لاکھ روپے چاہئیں",
+   "translation": "I need 100,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     150000,
+     100000
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T47",
+   "lang": "ur",
+   "to": "en",
+   "source": "بجٹ ڈھائی کروڑ روپے ہے",
+   "translation": "The budget is 25 million rupees",
+   "doubts": [],
+   "note": "a crore is ten million"
+  },
+  {
+   "id": "T48",
+   "lang": "ur",
+   "to": "en",
+   "source": "بجٹ ڈھائی کروڑ روپے ہے",
+   "translation": "The budget is 2.5 million rupees",
+   "doubts": [
+    [
+     "amount",
+     25000000,
+     2500000
+    ]
+   ],
+   "note": "a crore is not a million"
+  },
+  {
+   "id": "T49",
+   "lang": "ur",
+   "to": "en",
+   "source": "ساڑھے تین لاکھ روپے",
+   "translation": "Three and a half lakh rupees",
+   "doubts": []
+  },
+  {
+   "id": "T50",
+   "lang": "ur",
+   "to": "en",
+   "source": "ساڑھے تین لاکھ روپے",
+   "translation": "Three lakh rupees",
+   "doubts": [
+    [
+     "amount",
+     350000,
+     300000
+    ]
+   ]
+  },
+  {
+   "id": "T51",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے دو لاکھ روپے دے دیں",
+   "translation": "Please pay 175,000 rupees",
+   "doubts": [],
+   "note": "a quarter less than two"
+  },
+  {
+   "id": "T52",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے دو لاکھ روپے دے دیں",
+   "translation": "Please pay 225,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     175000,
+     225000
+    ]
+   ],
+   "note": "a quarter more, not less"
+  },
+  {
+   "id": "T53",
+   "lang": "ur",
+   "to": "en",
+   "source": "سوا سو روپے",
+   "translation": "125 rupees",
+   "doubts": [],
+   "note": "a quarter more than a hundred"
+  },
+  {
+   "id": "T54",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچیس فیصد ایڈوانس",
+   "translation": "25% in advance",
+   "doubts": []
+  },
+  {
+   "id": "T55",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچیس فیصد ایڈوانس",
+   "translation": "35% in advance",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T56",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے چار بجے ملتے ہیں",
+   "translation": "Let's meet at quarter to four",
+   "doubts": []
+  },
+  {
+   "id": "T57",
+   "lang": "ur",
+   "to": "en",
+   "source": "پونے چار بجے ملتے ہیں",
+   "translation": "Let's meet at quarter past four",
+   "doubts": [
+    [
+     "time",
+     225,
+     255
+    ]
+   ]
+  },
+  {
+   "id": "T58",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ جنوری کو دیں گے",
+   "translation": "We will deliver on 15 January",
+   "doubts": []
+  },
+  {
+   "id": "T59",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ جنوری کو دیں گے",
+   "translation": "We will deliver on 15 June",
+   "doubts": [
+    [
+     "date",
+     "15-1",
+     "15-6"
+    ]
+   ]
+  },
+  {
+   "id": "T60",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ مہینہ لگے گا",
+   "translation": "It will take a month and a half",
+   "doubts": []
+  },
+  {
+   "id": "T61",
+   "lang": "ur",
+   "to": "en",
+   "source": "ڈیڑھ مہینہ لگے گا",
+   "translation": "It will take a month",
+   "doubts": [
+    [
+     "duration",
+     1.5,
+     1
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T62",
+   "lang": "ur",
+   "to": "en",
+   "source": "دو اعشاریہ پانچ فیصد",
+   "translation": "2.5 percent",
+   "doubts": []
+  },
+  {
+   "id": "T63",
+   "lang": "ur",
+   "to": "en",
+   "source": "دو اعشاریہ پانچ فیصد",
+   "translation": "25 percent",
+   "doubts": [
+    [
+     "percent",
+     2.5,
+     25
+    ]
+   ],
+   "note": "the point was lost"
+  },
+  {
+   "id": "T64",
+   "lang": "ur",
+   "to": "en",
+   "source": "۲۵۰۰۰ روپے",
+   "translation": "25,000 rupees",
+   "doubts": [],
+   "note": "Urdu digits"
+  },
+  {
+   "id": "T65",
+   "lang": "ur",
+   "to": "en",
+   "source": "پچاس ہزار روپے بھیج دیے",
+   "translation": "The money was sent",
+   "doubts": [
+    [
+     "amount",
+     50000,
+     null
+    ]
+   ],
+   "note": "left out"
+  },
+  {
+   "id": "T66",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کیسے ہیں",
+   "translation": "How are you?",
+   "doubts": [],
+   "note": "nothing to check"
+  },
+  {
+   "id": "T67",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "budget pachees hazar rupay hai",
+   "translation": "The budget is 25,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T68",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "budget pachees hazar rupay hai",
+   "translation": "The budget is 35,000 rupees",
+   "doubts": [
+    [
+     "amount",
+     25000,
+     35000
+    ]
+   ]
+  },
+  {
+   "id": "T69",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "saat lakh rupay",
+   "translation": "700,000 rupees",
+   "doubts": []
+  },
+  {
+   "id": "T70",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "saat lakh rupay",
+   "translation": "60 lakh rupees",
+   "doubts": [
+    [
+     "amount",
+     700000,
+     6000000
+    ]
+   ],
+   "note": "saat is 7, saath is 60"
+  },
+  {
+   "id": "T71",
+   "lang": "en",
+   "to": "ur",
+   "source": "The fee is 15,000 rupees",
+   "translation": "فیس پندرہ ہزار روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T72",
+   "lang": "en",
+   "to": "ur",
+   "source": "The fee is 15,000 rupees",
+   "translation": "فیس پچاس ہزار روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T73",
+   "lang": "en",
+   "to": "ur",
+   "source": "The budget is 10 million rupees",
+   "translation": "بجٹ ایک کروڑ روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T74",
+   "lang": "en",
+   "to": "ur",
+   "source": "The budget is 10 million rupees",
+   "translation": "بجٹ دس کروڑ روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     10000000,
+     100000000
+    ]
+   ]
+  },
+  {
+   "id": "T75",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs half a million rupees",
+   "translation": "اس کی قیمت پانچ لاکھ روپے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T76",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs half a million rupees",
+   "translation": "اس کی قیمت پچاس لاکھ روپے ہے",
+   "doubts": [
+    [
+     "amount",
+     500000,
+     5000000
+    ]
+   ]
+  },
+  {
+   "id": "T77",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give a 15% discount",
+   "translation": "ہم پندرہ فیصد رعایت دیتے ہیں",
+   "doubts": []
+  },
+  {
+   "id": "T78",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give a 15% discount",
+   "translation": "ہم پچاس فیصد رعایت دیتے ہیں",
+   "doubts": [
+    [
+     "percent",
+     15,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "T79",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at half past three",
+   "translation": "کال ساڑھے تین بجے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T80",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at half past three",
+   "translation": "کال تین بجے ہے",
+   "doubts": [
+    [
+     "time",
+     210,
+     180
+    ]
+   ],
+   "note": "the half was lost"
+  },
+  {
+   "id": "T81",
+   "lang": "en",
+   "to": "ur",
+   "source": "The deadline is 20 February 2027",
+   "translation": "آخری تاریخ 20 فروری 2027 ہے",
+   "doubts": []
+  },
+  {
+   "id": "T82",
+   "lang": "en",
+   "to": "ur",
+   "source": "The deadline is 20 February 2027",
+   "translation": "آخری تاریخ 20 فروری 2028 ہے",
+   "doubts": [
+    [
+     "date",
+     "20-2",
+     "20-2"
+    ]
+   ],
+   "note": "the year changed"
+  },
+  {
+   "id": "T83",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need three weeks and 5,000 dollars",
+   "translation": "ہمیں تین ہفتے اور پانچ ہزار ڈالر چاہئیں",
+   "doubts": []
+  },
+  {
+   "id": "T84",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need three weeks and 5,000 dollars",
+   "translation": "ہمیں تین مہینے اور پانچ ہزار ڈالر چاہئیں",
+   "doubts": [
+    [
+     "duration",
+     3,
+     3
+    ]
+   ],
+   "note": "the unit changed"
+  },
+  {
+   "id": "T85",
+   "lang": "en",
+   "to": "ur",
+   "source": "It is 9,000 dollars",
+   "translation": "یہ نو ہزار روپے ہیں",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     9000
+    ]
+   ],
+   "note": "the money changed"
+  },
+  {
+   "id": "T86",
+   "lang": "en",
+   "to": "ar",
+   "source": "The price is 15,000 riyals",
+   "translation": "السعر خمسة عشر ألف ريال",
+   "doubts": []
+  },
+  {
+   "id": "T87",
+   "lang": "en",
+   "to": "ar",
+   "source": "The price is 15,000 riyals",
+   "translation": "السعر خمسين ألف ريال",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "15,000 became 50,000"
+  },
+  {
+   "id": "T88",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need two million riyals",
+   "translation": "نحتاج مليونين ريال",
+   "doubts": [],
+   "note": "dual"
+  },
+  {
+   "id": "T89",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need two million riyals",
+   "translation": "نحتاج مليون ريال",
+   "doubts": [
+    [
+     "amount",
+     2000000,
+     1000000
+    ]
+   ]
+  },
+  {
+   "id": "T90",
+   "lang": "en",
+   "to": "ar",
+   "source": "The discount is 25%",
+   "translation": "الخصم خمسة وعشرون بالمئة",
+   "doubts": [],
+   "note": "written Arabic"
+  },
+  {
+   "id": "T91",
+   "lang": "en",
+   "to": "ar",
+   "source": "The discount is 25%",
+   "translation": "الخصم خمسة وثلاثون بالمئة",
+   "doubts": [
+    [
+     "percent",
+     25,
+     35
+    ]
+   ]
+  },
+  {
+   "id": "T92",
+   "lang": "ur",
+   "to": "ar",
+   "source": "قیمت پندرہ ہزار ریال ہے",
+   "translation": "السعر خمسة عشر ألف ريال",
+   "doubts": []
+  },
+  {
+   "id": "T93",
+   "lang": "ur",
+   "to": "ar",
+   "source": "قیمت پندرہ ہزار ریال ہے",
+   "translation": "السعر خمسون ألف ريال",
+   "doubts": [
+    [
+     "amount",
+     15000,
+     50000
+    ]
+   ],
+   "note": "written Arabic 50"
+  },
+  {
+   "id": "T94",
+   "lang": "en",
+   "to": "ur",
+   "source": "I will pay 500 dollars in 3 days",
+   "translation": "میں 3 دن میں 500 ڈالر ادا کروں گا",
+   "doubts": [],
+   "note": "Urdu says the days first"
+  },
+  {
+   "id": "T95",
+   "lang": "en",
+   "to": "ur",
+   "source": "I will pay 500 dollars in 3 days",
+   "translation": "میں 5 دن میں 300 ڈالر ادا کروں گا",
+   "doubts": [
+    [
+     "amount",
+     500,
+     300
+    ],
+    [
+     "duration",
+     3,
+     5
+    ]
+   ],
+   "note": "Urdu says the days first"
+  },
+  {
+   "id": "T96",
+   "lang": "en",
+   "to": "ur",
+   "source": "We can deliver 20 chairs by 5 March",
+   "translation": "ہم 5 مارچ تک 20 کرسیاں دے سکتے ہیں",
+   "doubts": []
+  },
+  {
+   "id": "T97",
+   "lang": "en",
+   "to": "ur",
+   "source": "We can deliver 20 chairs by 5 March",
+   "translation": "ہم 20 مارچ تک 5 کرسیاں دے سکتے ہیں",
+   "doubts": [
+    [
+     "number",
+     20,
+     5
+    ],
+    [
+     "date",
+     "5-3",
+     "20-3"
+    ]
+   ]
+  },
+  {
+   "id": "T98",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs 9,000 riyals for two weeks",
+   "translation": "دو ہفتوں کے لیے 9,000 ریال لگیں گے",
+   "doubts": []
+  },
+  {
+   "id": "T99",
+   "lang": "en",
+   "to": "ur",
+   "source": "It costs 9,000 riyals for two weeks",
+   "translation": "نو ہفتوں کے لیے 2,000 ریال لگیں گے",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     2000
+    ],
+    [
+     "duration",
+     2,
+     9
+    ]
+   ]
+  },
+  {
+   "id": "T100",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین دن میں 500 ڈالر دوں گا",
+   "translation": "I will pay 500 dollars in three days",
+   "doubts": [],
+   "note": "days became weeks"
+  },
+  {
+   "id": "T101",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین دن میں 500 ڈالر دوں گا",
+   "translation": "I will pay 500 dollars in three weeks",
+   "doubts": [
+    [
+     "duration",
+     3,
+     3
+    ]
+   ],
+   "note": "days became weeks"
+  },
+  {
+   "id": "T102",
+   "lang": "ur",
+   "to": "en",
+   "source": "پانچ مارچ تک بیس کرسیاں چاہئیں",
+   "translation": "We need twenty chairs by 5 March",
+   "doubts": []
+  },
+  {
+   "id": "T103",
+   "lang": "ur",
+   "to": "en",
+   "source": "پانچ مارچ تک بیس کرسیاں چاہئیں",
+   "translation": "We need twenty chairs by 15 March",
+   "doubts": [
+    [
+     "date",
+     "5-3",
+     "15-3"
+    ]
+   ]
+  },
+  {
+   "id": "T104",
+   "lang": "ar",
+   "to": "ur",
+   "source": "نحتاج 20 كرسي قبل 5 مارس",
+   "translation": "ہمیں 5 مارچ سے پہلے 20 کرسیاں چاہئیں",
+   "doubts": []
+  },
+  {
+   "id": "T105",
+   "lang": "ar",
+   "to": "ur",
+   "source": "نحتاج 20 كرسي قبل 5 مارس",
+   "translation": "ہمیں 5 مارچ سے پہلے 30 کرسیاں چاہئیں",
+   "doubts": [
+    [
+     "number",
+     20,
+     30
+    ]
+   ]
+  },
+  {
+   "id": "T106",
+   "lang": "ar",
+   "to": "en",
+   "source": "خلال ثلاثة أيام ندفع 500 ريال",
+   "translation": "We will pay 500 riyals within three days",
+   "doubts": []
+  },
+  {
+   "id": "T107",
+   "lang": "ar",
+   "to": "en",
+   "source": "خلال ثلاثة أيام ندفع 500 ريال",
+   "translation": "We will pay 500 riyals within thirty days",
+   "doubts": [
+    [
+     "duration",
+     3,
+     30
+    ]
+   ]
+  },
+  {
+   "id": "T108",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر 9,000 ريال و 4,000 دولار",
+   "translation": "The price is $4,000 and 9,000 riyals",
+   "doubts": [],
+   "note": "two currencies are two units"
+  },
+  {
+   "id": "T109",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر 9,000 ريال و 4,000 دولار",
+   "translation": "The price is $9,000 and 4,000 riyals",
+   "doubts": [
+    [
+     "amount",
+     9000,
+     4000
+    ],
+    [
+     "amount",
+     4000,
+     9000
+    ]
+   ],
+   "note": "two currencies are two units"
+  },
+  {
+   "id": "T110",
+   "lang": "en",
+   "to": "ur",
+   "source": "The meeting is at 3:30 on 5 March",
+   "translation": "میٹنگ 5 مارچ کو ساڑھے تین بجے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T111",
+   "lang": "en",
+   "to": "ur",
+   "source": "The meeting is at 3:30 on 5 March",
+   "translation": "میٹنگ 5 مارچ کو تین بجے ہے",
+   "doubts": [
+    [
+     "time",
+     210,
+     180
+    ]
+   ]
+  },
+  {
+   "id": "T112",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give 10% discount if you pay in 7 days",
+   "translation": "اگر آپ 7 دن میں ادائیگی کریں تو ہم 10 فیصد رعایت دیں گے",
+   "doubts": []
+  },
+  {
+   "id": "T113",
+   "lang": "en",
+   "to": "ur",
+   "source": "We give 10% discount if you pay in 7 days",
+   "translation": "اگر آپ 10 دن میں ادائیگی کریں تو ہم 7 فیصد رعایت دیں گے",
+   "doubts": [
+    [
+     "percent",
+     10,
+     7
+    ],
+    [
+     "duration",
+     7,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "T114",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع يوم الأحد الساعة ثلاثة",
+   "translation": "The meeting is on Sunday at three",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T115",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع يوم الأحد الساعة ثلاثة",
+   "translation": "The meeting is on Sunday at half past three",
+   "doubts": [
+    [
+     "time",
+     180,
+     210
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T116",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at three",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T117",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at four",
+   "doubts": [
+    [
+     "time",
+     180,
+     4
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T118",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at three o'clock",
+   "doubts": []
+  },
+  {
+   "id": "T119",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at five o'clock",
+   "doubts": [
+    [
+     "time",
+     180,
+     300
+    ]
+   ]
+  },
+  {
+   "id": "T120",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at 3",
+   "doubts": []
+  },
+  {
+   "id": "T121",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at 3:15",
+   "doubts": [
+    [
+     "time",
+     180,
+     195
+    ]
+   ]
+  },
+  {
+   "id": "T122",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at 3 pm",
+   "doubts": []
+  },
+  {
+   "id": "T123",
+   "lang": "ar",
+   "to": "en",
+   "source": "الاجتماع الساعة ثلاثة",
+   "translation": "The meeting is at 8 pm",
+   "doubts": [
+    [
+     "time",
+     180,
+     480
+    ]
+   ]
+  },
+  {
+   "id": "T124",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین بجے ملتے ہیں",
+   "translation": "Let us meet at three",
+   "doubts": []
+  },
+  {
+   "id": "T125",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین بجے ملتے ہیں",
+   "translation": "Let us meet at half past three",
+   "doubts": [
+    [
+     "time",
+     180,
+     210
+    ]
+   ]
+  },
+  {
+   "id": "T126",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین بجے ملتے ہیں",
+   "translation": "Let us meet at 3",
+   "doubts": []
+  },
+  {
+   "id": "T127",
+   "lang": "ur",
+   "to": "en",
+   "source": "تین بجے ملتے ہیں",
+   "translation": "Let us meet at 2",
+   "doubts": [
+    [
+     "time",
+     180,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "T128",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3",
+   "translation": "تین بجے ملتے ہیں",
+   "doubts": []
+  },
+  {
+   "id": "T129",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3",
+   "translation": "چار بجے ملتے ہیں",
+   "doubts": [
+    [
+     "number",
+     3,
+     240
+    ]
+   ]
+  },
+  {
+   "id": "T130",
+   "lang": "ar",
+   "to": "en",
+   "source": "ندفع بعد ثلاثة أيام",
+   "translation": "We pay after three days",
+   "doubts": []
+  },
+  {
+   "id": "T131",
+   "lang": "ar",
+   "to": "en",
+   "source": "ندفع بعد ثلاثة أيام",
+   "translation": "We pay after three months",
+   "doubts": [
+    [
+     "duration",
+     3,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "T132",
+   "lang": "ar",
+   "to": "en",
+   "source": "بعد أسبوعين نرسل لكم عشرين جهاز",
+   "translation": "We will send you 20 devices in two weeks",
+   "doubts": []
+  },
+  {
+   "id": "T133",
+   "lang": "ar",
+   "to": "en",
+   "source": "بعد أسبوعين نرسل لكم عشرين جهاز",
+   "translation": "We will send you 12 devices in 20 weeks",
+   "doubts": [
+    [
+     "duration",
+     2,
+     20
+    ],
+    [
+     "number",
+     20,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "T134",
+   "lang": "ar",
+   "to": "en",
+   "source": "بخصم عشرة بالمية يصير السعر 4,500 ريال",
+   "translation": "The price comes to 4,500 riyals with a 10% discount",
+   "doubts": []
+  },
+  {
+   "id": "T135",
+   "lang": "ar",
+   "to": "en",
+   "source": "بخصم عشرة بالمية يصير السعر 4,500 ريال",
+   "translation": "The price comes to 4,500 riyals with a 20% discount",
+   "doubts": [
+    [
+     "percent",
+     10,
+     20
+    ]
+   ]
+  },
+  {
+   "id": "T136",
+   "lang": "ar",
+   "to": "en",
+   "source": "يوم 12 أبريل الساعة خمسة نسلم المشروع",
+   "translation": "We hand over the project at five on 12 April",
+   "doubts": []
+  },
+  {
+   "id": "T137",
+   "lang": "ar",
+   "to": "en",
+   "source": "يوم 12 أبريل الساعة خمسة نسلم المشروع",
+   "translation": "We hand over the project at 12 on 5 April",
+   "doubts": [
+    [
+     "date",
+     "12-4",
+     "5-4"
+    ],
+    [
+     "time",
+     300,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "T138",
+   "lang": "ar",
+   "to": "en",
+   "source": "لمدة ستة أشهر ندفع 2,000 ريال",
+   "translation": "We pay 2,000 riyals for six months",
+   "doubts": []
+  },
+  {
+   "id": "T139",
+   "lang": "ar",
+   "to": "en",
+   "source": "لمدة ستة أشهر ندفع 2,000 ريال",
+   "translation": "We pay 6,000 riyals for two months",
+   "doubts": [
+    [
+     "duration",
+     6,
+     2
+    ],
+    [
+     "amount",
+     2000,
+     6000
+    ]
+   ]
+  },
+  {
+   "id": "T140",
+   "lang": "ar",
+   "to": "en",
+   "source": "قبل 20 يونيو لازم توصل 300 قطعة",
+   "translation": "300 pieces must arrive before 20 June",
+   "doubts": []
+  },
+  {
+   "id": "T141",
+   "lang": "ar",
+   "to": "en",
+   "source": "قبل 20 يونيو لازم توصل 300 قطعة",
+   "translation": "200 pieces must arrive before 30 June",
+   "doubts": [
+    [
+     "date",
+     "20-6",
+     "30-6"
+    ],
+    [
+     "number",
+     300,
+     200
+    ]
+   ]
+  },
+  {
+   "id": "T142",
+   "lang": "ar",
+   "to": "en",
+   "source": "خلال شهر ندفع لكم النص، 7,500 درهم",
+   "translation": "We will pay you half, 7,500 dirhams, within a month",
+   "doubts": []
+  },
+  {
+   "id": "T143",
+   "lang": "ar",
+   "to": "en",
+   "source": "خلال شهر ندفع لكم النص، 7,500 درهم",
+   "translation": "We will pay you half, 75,000 dirhams, within a month",
+   "doubts": [
+    [
+     "amount",
+     7500,
+     75000
+    ]
+   ]
+  },
+  {
+   "id": "T144",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need 12 people for three days",
+   "translation": "تین دن کے لیے ہمیں 12 لوگ چاہئیں",
+   "doubts": []
+  },
+  {
+   "id": "T145",
+   "lang": "en",
+   "to": "ur",
+   "source": "We need 12 people for three days",
+   "translation": "بارہ دن کے لیے ہمیں 3 لوگ چاہئیں",
+   "doubts": [
+    [
+     "number",
+     12,
+     3
+    ],
+    [
+     "duration",
+     3,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "T146",
+   "lang": "en",
+   "to": "ur",
+   "source": "Please send 40,000 rupees before 10 May",
+   "translation": "براہ کرم 10 مئی سے پہلے 40,000 روپے بھیج دیں",
+   "doubts": []
+  },
+  {
+   "id": "T147",
+   "lang": "en",
+   "to": "ur",
+   "source": "Please send 40,000 rupees before 10 May",
+   "translation": "براہ کرم 10 مئی سے پہلے 14,000 روپے بھیج دیں",
+   "doubts": [
+    [
+     "amount",
+     40000,
+     14000
+    ]
+   ]
+  },
+  {
+   "id": "T148",
+   "lang": "en",
+   "to": "ur",
+   "source": "You get 25% off if you order 50 pieces",
+   "translation": "اگر آپ 50 عدد آرڈر کریں تو 25 فیصد رعایت ملے گی",
+   "doubts": []
+  },
+  {
+   "id": "T149",
+   "lang": "en",
+   "to": "ur",
+   "source": "You get 25% off if you order 50 pieces",
+   "translation": "اگر آپ 25 عدد آرڈر کریں تو 50 فیصد رعایت ملے گی",
+   "doubts": [
+    [
+     "percent",
+     25,
+     50
+    ],
+    [
+     "number",
+     50,
+     25
+    ]
+   ]
+  },
+  {
+   "id": "T150",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at 4 pm on 7 June",
+   "translation": "کال 7 جون کو شام چار بجے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T151",
+   "lang": "en",
+   "to": "ur",
+   "source": "The call is at 4 pm on 7 June",
+   "translation": "کال 4 جون کو شام سات بجے ہے",
+   "doubts": [
+    [
+     "time",
+     240,
+     420
+    ],
+    [
+     "date",
+     "7-6",
+     "4-6"
+    ]
+   ]
+  },
+  {
+   "id": "T152",
+   "lang": "en",
+   "to": "ur",
+   "source": "They paid 3,000 dollars after two weeks",
+   "translation": "دو ہفتے بعد انہوں نے 3,000 ڈالر دیے",
+   "doubts": [],
+   "note": "dollars became rupees"
+  },
+  {
+   "id": "T153",
+   "lang": "en",
+   "to": "ur",
+   "source": "They paid 3,000 dollars after two weeks",
+   "translation": "دو ہفتے بعد انہوں نے 3,000 روپے دیے",
+   "doubts": [
+    [
+     "amount",
+     3000,
+     3000
+    ]
+   ],
+   "note": "dollars became rupees"
+  },
+  {
+   "id": "T154",
+   "lang": "en",
+   "to": "ur",
+   "source": "We can finish 80% in five days",
+   "translation": "پانچ دن میں ہم 80 فیصد کام مکمل کر سکتے ہیں",
+   "doubts": []
+  },
+  {
+   "id": "T155",
+   "lang": "en",
+   "to": "ur",
+   "source": "We can finish 80% in five days",
+   "translation": "پانچ دن میں ہم 18 فیصد کام مکمل کر سکتے ہیں",
+   "doubts": [
+    [
+     "percent",
+     80,
+     18
+    ]
+   ]
+  },
+  {
+   "id": "T156",
+   "lang": "ur",
+   "to": "en",
+   "source": "دس دن کے اندر 30,000 روپے جمع کرائیں",
+   "translation": "Please deposit 30,000 rupees within ten days",
+   "doubts": []
+  },
+  {
+   "id": "T157",
+   "lang": "ur",
+   "to": "en",
+   "source": "دس دن کے اندر 30,000 روپے جمع کرائیں",
+   "translation": "Please deposit 10,000 rupees within thirty days",
+   "doubts": [
+    [
+     "duration",
+     10,
+     30
+    ],
+    [
+     "amount",
+     30000,
+     10000
+    ]
+   ]
+  },
+  {
+   "id": "T158",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ فیصد رعایت کے بعد قیمت 8,500 روپے ہے",
+   "translation": "The price is 8,500 rupees after a 15% discount",
+   "doubts": []
+  },
+  {
+   "id": "T159",
+   "lang": "ur",
+   "to": "en",
+   "source": "پندرہ فیصد رعایت کے بعد قیمت 8,500 روپے ہے",
+   "translation": "The price is 8,500 rupees after a 50% discount",
+   "doubts": [
+    [
+     "percent",
+     15,
+     50
+    ]
+   ]
+  },
+  {
+   "id": "T160",
+   "lang": "ur",
+   "to": "en",
+   "source": "8 اگست کو صبح دس بجے میٹنگ ہے",
+   "translation": "The meeting is at 10 am on 8 August",
+   "doubts": []
+  },
+  {
+   "id": "T161",
+   "lang": "ur",
+   "to": "en",
+   "source": "8 اگست کو صبح دس بجے میٹنگ ہے",
+   "translation": "The meeting is at 8 am on 10 August",
+   "doubts": [
+    [
+     "date",
+     "8-8",
+     "10-8"
+    ],
+    [
+     "time",
+     600,
+     480
+    ]
+   ]
+  },
+  {
+   "id": "T162",
+   "lang": "ur",
+   "to": "en",
+   "source": "چار ہفتوں میں 60 صفحات تیار ہوں گے",
+   "translation": "60 pages will be ready in four weeks",
+   "doubts": []
+  },
+  {
+   "id": "T163",
+   "lang": "ur",
+   "to": "en",
+   "source": "چار ہفتوں میں 60 صفحات تیار ہوں گے",
+   "translation": "16 pages will be ready in four weeks",
+   "doubts": [
+    [
+     "number",
+     60,
+     16
+    ]
+   ]
+  },
+  {
+   "id": "T164",
+   "lang": "ur",
+   "to": "en",
+   "source": "ایک سال کے لیے 1,200 ڈالر لگیں گے",
+   "translation": "It will cost 1,200 dollars for one year",
+   "doubts": []
+  },
+  {
+   "id": "T165",
+   "lang": "ur",
+   "to": "en",
+   "source": "ایک سال کے لیے 1,200 ڈالر لگیں گے",
+   "translation": "It will cost 12,000 dollars for one year",
+   "doubts": [
+    [
+     "amount",
+     1200,
+     12000
+    ]
+   ]
+  },
+  {
+   "id": "T166",
+   "lang": "ur",
+   "to": "en",
+   "source": "20 جنوری سے پہلے پانچ لاکھ روپے چاہئیں",
+   "translation": "We need 500,000 rupees before 20 January",
+   "doubts": []
+  },
+  {
+   "id": "T167",
+   "lang": "ur",
+   "to": "en",
+   "source": "20 جنوری سے پہلے پانچ لاکھ روپے چاہئیں",
+   "translation": "We need 50,000 rupees before 20 January",
+   "doubts": [
+    [
+     "amount",
+     500000,
+     50000
+    ]
+   ]
+  },
+  {
+   "id": "T168",
+   "lang": "en",
+   "to": "ar",
+   "source": "We will pay 2,500 dirhams in four days",
+   "translation": "خلال أربعة أيام ندفع 2,500 درهم",
+   "doubts": []
+  },
+  {
+   "id": "T169",
+   "lang": "en",
+   "to": "ar",
+   "source": "We will pay 2,500 dirhams in four days",
+   "translation": "خلال أربعة أيام ندفع 25,000 درهم",
+   "doubts": [
+    [
+     "amount",
+     2500,
+     25000
+    ]
+   ]
+  },
+  {
+   "id": "T170",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need 60 chairs by 9 October",
+   "translation": "بحلول 9 أكتوبر نحتاج 60 كرسي",
+   "doubts": []
+  },
+  {
+   "id": "T171",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need 60 chairs by 9 October",
+   "translation": "بحلول 6 أكتوبر نحتاج 90 كرسي",
+   "doubts": [
+    [
+     "number",
+     60,
+     90
+    ],
+    [
+     "date",
+     "9-10",
+     "6-10"
+    ]
+   ]
+  },
+  {
+   "id": "T172",
+   "lang": "en",
+   "to": "ar",
+   "source": "You get a 5% discount if you pay within 10 days",
+   "translation": "إذا دفعتم خلال 10 أيام تحصلون على خصم 5%",
+   "doubts": []
+  },
+  {
+   "id": "T173",
+   "lang": "en",
+   "to": "ar",
+   "source": "You get a 5% discount if you pay within 10 days",
+   "translation": "إذا دفعتم خلال 5 أيام تحصلون على خصم 10%",
+   "doubts": [
+    [
+     "percent",
+     5,
+     10
+    ],
+    [
+     "duration",
+     10,
+     5
+    ]
+   ]
+  },
+  {
+   "id": "T174",
+   "lang": "en",
+   "to": "ar",
+   "source": "The meeting is at 2:30 on 14 May",
+   "translation": "يوم 14 مايو الساعة ثنتين ونص الاجتماع",
+   "doubts": []
+  },
+  {
+   "id": "T175",
+   "lang": "en",
+   "to": "ar",
+   "source": "The meeting is at 2:30 on 14 May",
+   "translation": "يوم 14 مايو الساعة ثلاث ونص الاجتماع",
+   "doubts": [
+    [
+     "time",
+     150,
+     210
+    ]
+   ]
+  },
+  {
+   "id": "T176",
+   "lang": "en",
+   "to": "ar",
+   "source": "It takes three weeks and costs 6,000 riyals",
+   "translation": "التكلفة 6,000 ريال والمدة ثلاثة أسابيع",
+   "doubts": []
+  },
+  {
+   "id": "T177",
+   "lang": "en",
+   "to": "ar",
+   "source": "It takes three weeks and costs 6,000 riyals",
+   "translation": "التكلفة 3,000 ريال والمدة ستة أسابيع",
+   "doubts": [
+    [
+     "duration",
+     3,
+     6
+    ],
+    [
+     "amount",
+     6000,
+     3000
+    ]
+   ]
+  },
+  {
+   "id": "T178",
+   "lang": "ur",
+   "to": "ar",
+   "source": "تین دن میں 700 ریال دیں گے",
+   "translation": "ندفع 700 ريال خلال ثلاثة أيام",
+   "doubts": []
+  },
+  {
+   "id": "T179",
+   "lang": "ur",
+   "to": "ar",
+   "source": "تین دن میں 700 ریال دیں گے",
+   "translation": "ندفع 300 ريال خلال سبعة أيام",
+   "doubts": [
+    [
+     "duration",
+     3,
+     7
+    ],
+    [
+     "amount",
+     700,
+     300
+    ]
+   ]
+  },
+  {
+   "id": "T180",
+   "lang": "ur",
+   "to": "ar",
+   "source": "15 فروری تک 200 کرسیاں چاہئیں",
+   "translation": "نحتاج 200 كرسي بحلول 15 فبراير",
+   "doubts": []
+  },
+  {
+   "id": "T181",
+   "lang": "ur",
+   "to": "ar",
+   "source": "15 فروری تک 200 کرسیاں چاہئیں",
+   "translation": "نحتاج 200 كرسي بحلول 25 فبراير",
+   "doubts": [
+    [
+     "date",
+     "15-2",
+     "25-2"
+    ]
+   ]
+  },
+  {
+   "id": "T182",
+   "lang": "ur",
+   "to": "ar",
+   "source": "دو ہفتوں کے لیے 5,000 درہم لگیں گے",
+   "translation": "التكلفة 5,000 درهم لمدة أسبوعين",
+   "doubts": []
+  },
+  {
+   "id": "T183",
+   "lang": "ur",
+   "to": "ar",
+   "source": "دو ہفتوں کے لیے 5,000 درہم لگیں گے",
+   "translation": "التكلفة 5,000 درهم لمدة شهرين",
+   "doubts": [
+    [
+     "duration",
+     2,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "T184",
+   "lang": "ur",
+   "to": "ar",
+   "source": "صبح نو بجے 3 مئی کو ملتے ہیں",
+   "translation": "نلتقي يوم 3 مايو الساعة تسعة الصبح",
+   "doubts": []
+  },
+  {
+   "id": "T185",
+   "lang": "ur",
+   "to": "ar",
+   "source": "صبح نو بجے 3 مئی کو ملتے ہیں",
+   "translation": "نلتقي يوم 9 مايو الساعة ثلاثة الصبح",
+   "doubts": [
+    [
+     "time",
+     540,
+     180
+    ],
+    [
+     "date",
+     "3-5",
+     "9-5"
+    ]
+   ]
+  },
+  {
+   "id": "T186",
+   "lang": "ar",
+   "to": "ur",
+   "source": "نعطيكم خصم 20% إذا دفعتم خلال أسبوع",
+   "translation": "اگر آپ ایک ہفتے میں ادائیگی کریں تو ہم 20 فیصد رعایت دیں گے",
+   "doubts": []
+  },
+  {
+   "id": "T187",
+   "lang": "ar",
+   "to": "ur",
+   "source": "نعطيكم خصم 20% إذا دفعتم خلال أسبوع",
+   "translation": "اگر آپ ایک ہفتے میں ادائیگی کریں تو ہم 12 فیصد رعایت دیں گے",
+   "doubts": [
+    [
+     "percent",
+     20,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "T188",
+   "lang": "ar",
+   "to": "ur",
+   "source": "التكلفة 3,500 ريال لمدة شهرين",
+   "translation": "دو مہینوں کے لیے 3,500 ریال لگیں گے",
+   "doubts": []
+  },
+  {
+   "id": "T189",
+   "lang": "ar",
+   "to": "ur",
+   "source": "التكلفة 3,500 ريال لمدة شهرين",
+   "translation": "تین مہینوں کے لیے 2,500 ریال لگیں گے",
+   "doubts": [
+    [
+     "amount",
+     3500,
+     2500
+    ],
+    [
+     "duration",
+     2,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "T190",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الاجتماع الساعة أربعة يوم 6 مارس",
+   "translation": "میٹنگ 6 مارچ کو چار بجے ہے",
+   "doubts": []
+  },
+  {
+   "id": "T191",
+   "lang": "ar",
+   "to": "ur",
+   "source": "الاجتماع الساعة أربعة يوم 6 مارس",
+   "translation": "میٹنگ 4 مارچ کو چھ بجے ہے",
+   "doubts": [
+    [
+     "time",
+     240,
+     360
+    ],
+    [
+     "date",
+     "6-3",
+     "4-3"
+    ]
+   ]
+  },
+  {
+   "id": "T192",
+   "lang": "ar",
+   "to": "ur",
+   "source": "ندفع 1,000 دولار بعد خمسة أيام",
+   "translation": "پانچ دن بعد ہم 1,000 ڈالر دیں گے",
+   "doubts": []
+  },
+  {
+   "id": "T193",
+   "lang": "ar",
+   "to": "ur",
+   "source": "ندفع 1,000 دولار بعد خمسة أيام",
+   "translation": "پانچ دن بعد ہم 10,000 ڈالر دیں گے",
+   "doubts": [
+    [
+     "amount",
+     1000,
+     10000
+    ]
+   ]
+  },
+  {
+   "id": "T194",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "teen din mein 400 dollar dunga",
+   "translation": "I will pay 400 dollars in three days",
+   "doubts": []
+  },
+  {
+   "id": "T195",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "teen din mein 400 dollar dunga",
+   "translation": "I will pay 300 dollars in four days",
+   "doubts": [
+    [
+     "duration",
+     3,
+     4
+    ],
+    [
+     "amount",
+     400,
+     300
+    ]
+   ]
+  },
+  {
+   "id": "T196",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "do hafton ke liye 6,000 riyal lagen ge",
+   "translation": "It will cost 6,000 riyals for two weeks",
+   "doubts": []
+  },
+  {
+   "id": "T197",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "do hafton ke liye 6,000 riyal lagen ge",
+   "translation": "It will cost 6,000 riyals for two months",
+   "doubts": [
+    [
+     "duration",
+     2,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "T198",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "5 march tak 20 kursiyan chahiye",
+   "translation": "We need 20 chairs by 5 March",
+   "doubts": []
+  },
+  {
+   "id": "T199",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "5 march tak 20 kursiyan chahiye",
+   "translation": "We need 25 chairs by 5 March",
+   "doubts": [
+    [
+     "number",
+     20,
+     25
+    ]
+   ]
+  },
+  {
+   "id": "T200",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "das fisad discount ke baad 900 dollar banta hai",
+   "translation": "It comes to 900 dollars after a 10% discount",
+   "doubts": []
+  },
+  {
+   "id": "T201",
+   "lang": "ur-Latn",
+   "to": "en",
+   "source": "das fisad discount ke baad 900 dollar banta hai",
+   "translation": "It comes to 1,900 dollars after a 10% discount",
+   "doubts": [
+    [
+     "amount",
+     900,
+     1900
+    ]
+   ]
+  },
+  {
+   "id": "T202",
+   "lang": "ur-Latn",
+   "to": "ar",
+   "source": "paanch din mein 800 riyal denge",
+   "translation": "ندفع 800 ريال خلال خمسة أيام",
+   "doubts": []
+  },
+  {
+   "id": "T203",
+   "lang": "ur-Latn",
+   "to": "ar",
+   "source": "paanch din mein 800 riyal denge",
+   "translation": "ندفع 500 ريال خلال ثمانية أيام",
+   "doubts": [
+    [
+     "duration",
+     5,
+     8
+    ],
+    [
+     "amount",
+     800,
+     500
+    ]
+   ]
+  },
+  {
+   "id": "T204",
+   "lang": "en",
+   "to": "ur",
+   "source": "We pay 500 dollars now and 300 dollars later",
+   "translation": "ہم ابھی 500 ڈالر اور بعد میں 300 ڈالر دیں گے",
+   "doubts": [],
+   "note": "the same unit keeps its order"
+  },
+  {
+   "id": "T205",
+   "lang": "en",
+   "to": "ur",
+   "source": "We pay 500 dollars now and 300 dollars later",
+   "translation": "ہم ابھی 300 ڈالر اور بعد میں 500 ڈالر دیں گے",
+   "doubts": [
+    [
+     "amount",
+     500,
+     null
+    ],
+    [
+     "amount",
+     null,
+     500
+    ]
+   ],
+   "note": "the same unit keeps its order"
+  },
+  {
+   "id": "T206",
+   "lang": "ar",
+   "to": "en",
+   "source": "ثلاثة أيام للتصميم وخمسة أيام للطباعة",
+   "translation": "Three days for the design and five days for the printing",
+   "doubts": [],
+   "note": "the same unit keeps its order"
+  },
+  {
+   "id": "T207",
+   "lang": "ar",
+   "to": "en",
+   "source": "ثلاثة أيام للتصميم وخمسة أيام للطباعة",
+   "translation": "Five days for the design and three days for the printing",
+   "doubts": [
+    [
+     "duration",
+     3,
+     null
+    ],
+    [
+     "duration",
+     null,
+     3
+    ]
+   ],
+   "note": "the same unit keeps its order"
+  },
+  {
+   "id": "T208",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہم تین سے پانچ بجے تک یہاں ہیں",
+   "translation": "We are here from 3 to 5",
+   "doubts": [],
+   "note": "two plain hours"
+  },
+  {
+   "id": "T209",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہم تین سے پانچ بجے تک یہاں ہیں",
+   "translation": "We are here from 3 to 6",
+   "doubts": [
+    [
+     "time",
+     300,
+     6
+    ]
+   ],
+   "note": "two plain hours"
+  },
+  {
+   "id": "T210",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need 3 chairs at 3",
+   "translation": "الساعة ثلاثة نحتاج 3 كراسي",
+   "doubts": [],
+   "note": "the hour and the number are both 3"
+  },
+  {
+   "id": "T211",
+   "lang": "en",
+   "to": "ar",
+   "source": "We need 3 chairs at 3",
+   "translation": "الساعة أربعة نحتاج 3 كراسي",
+   "doubts": [
+    [
+     "number",
+     3,
+     240
+    ]
+   ],
+   "note": "the hour and the number are both 3"
+  },
+  {
+   "id": "T212",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3 or 4",
+   "translation": "تین یا چار بجے ملتے ہیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T213",
+   "lang": "en",
+   "to": "ur",
+   "source": "Let's meet at 3 or 4",
+   "translation": "تین یا پانچ بجے ملتے ہیں",
+   "doubts": [
+    [
+     "number",
+     4,
+     300
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T214",
+   "lang": "en",
+   "to": "ur",
+   "source": "Come between 3 and 5",
+   "translation": "تین اور پانچ بجے کے درمیان آئیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T215",
+   "lang": "en",
+   "to": "ur",
+   "source": "Come between 3 and 5",
+   "translation": "تین اور چھ بجے کے درمیان آئیں",
+   "doubts": [
+    [
+     "number",
+     5,
+     360
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T216",
+   "lang": "en",
+   "to": "ur",
+   "source": "Is 3 okay for you?",
+   "translation": "کیا تین بجے ٹھیک ہے؟",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T217",
+   "lang": "en",
+   "to": "ur",
+   "source": "Is 3 okay for you?",
+   "translation": "کیا چار بجے ٹھیک ہے؟",
+   "doubts": [
+    [
+     "number",
+     3,
+     240
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T218",
+   "lang": "en",
+   "to": "ur",
+   "source": "3 works for me, or 4 if you prefer",
+   "translation": "میرے لیے تین بجے ٹھیک ہے، یا چار بجے اگر آپ چاہیں",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T219",
+   "lang": "en",
+   "to": "ur",
+   "source": "3 works for me, or 4 if you prefer",
+   "translation": "میرے لیے تین بجے ٹھیک ہے، یا پانچ بجے اگر آپ چاہیں",
+   "doubts": [
+    [
+     "number",
+     4,
+     300
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T220",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہاں، تین بجے ٹھیک ہے",
+   "translation": "Yes, 3 is fine",
+   "doubts": [],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T221",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہاں، تین بجے ٹھیک ہے",
+   "translation": "Yes, 2 is fine",
+   "doubts": [
+    [
+     "time",
+     180,
+     2
+    ]
+   ],
+   "note": "a plain hour"
+  },
+  {
+   "id": "T222",
+   "lang": "en",
+   "to": "ur",
+   "source": "Meeting at 3 with 5 people",
+   "translation": "تین بجے 5 لوگوں کے ساتھ میٹنگ ہے",
+   "doubts": [],
+   "note": "five people are no hour"
+  },
+  {
+   "id": "T223",
+   "lang": "en",
+   "to": "ur",
+   "source": "Meeting at 3 with 5 people",
+   "translation": "پانچ بجے 3 لوگوں کے ساتھ میٹنگ ہے",
+   "doubts": [
+    [
+     "number",
+     5,
+     300
+    ]
+   ],
+   "note": "five people are no hour"
+  },
+  {
+   "id": "T224",
+   "lang": "en",
+   "to": "ur",
+   "source": "Send 3 invoices by 5",
+   "translation": "پانچ بجے تک 3 انوائسز بھیج دیں",
+   "doubts": [],
+   "note": "three invoices are no hour"
+  },
+  {
+   "id": "T225",
+   "lang": "en",
+   "to": "ur",
+   "source": "Send 3 invoices by 5",
+   "translation": "تین بجے تک 5 انوائسز بھیج دیں",
+   "doubts": [
+    [
+     "number",
+     3,
+     180
+    ]
+   ],
+   "note": "three invoices are no hour"
+  },
+  {
+   "id": "T226",
+   "lang": "en",
+   "to": "ur",
+   "source": "5,000 riyals for the design and 3,000 dollars for the printing",
+   "translation": "ڈیزائن کے لیے 3,000 ڈالر اور پرنٹنگ کے لیے 5,000 ریال",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  },
+  {
+   "id": "T227",
+   "lang": "ar",
+   "to": "en",
+   "source": "التصميم بخمسة آلاف ريال والطباعة بثلاثة آلاف دولار",
+   "translation": "The design is 3,000 dollars and the printing is 5,000 riyals",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  },
+  {
+   "id": "T228",
+   "lang": "ur",
+   "to": "en",
+   "source": "ایڈوانس 2,000 درہم اور باقی 900 ڈالر",
+   "translation": "900 dollars in advance and the remaining 2,000 dirhams",
+   "doubts": [],
+   "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  }
+ ]
+}

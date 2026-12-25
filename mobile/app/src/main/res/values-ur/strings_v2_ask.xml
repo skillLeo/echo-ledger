@@ -11,6 +11,7 @@
     <string name="v2_ask_no_projects_title">ابھی کوئی پروجیکٹ نہیں</string>
     <string name="v2_ask_no_projects_body">پوچھیں کسی پروجیکٹ کی ریکارڈنگز پر کام کرتا ہے۔ پہلے لائبریری سے ریکارڈنگز کسی پروجیکٹ میں رکھیں۔</string>
     <string name="v2_ask_error">جواب نہیں بن سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_ask_no_ai">پوچھیں کے لیے سرور پر اے آئی سیٹ اپ ہونا ضروری ہے۔ کنسول چلانے والے سے اسے سیٹ اپ کرنے کو کہیں۔</string>
     <string name="v2_ask_offline">آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ پوچھیں۔</string>
     <string name="v2_ask_answer_in">جواب کی زبان</string>
     <string name="v2_ask_lang_en">انگریزی</string>
