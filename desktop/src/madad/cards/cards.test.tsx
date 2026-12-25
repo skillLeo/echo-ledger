@@ -346,7 +346,52 @@ describe("where it is from", () => {
     const quote = { quote: "Five thousand.", quote_lang: "en" } as const;
     const proof: Proof[] = [{ kind: "this_call", line_id: "them-4", start_ms: 320_000, end_ms: 322_000, said_by: "them", ...quote }, { kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, ...quote }, { kind: "document", file_id: "g", name: "Notes.docx", ...quote }];
     const { container } = render(<Proofs proofs={proof} lang="en" />);
-    expect([...container.querySelectorAll(".mdc-proof-text > .mdc-small")].map((source) => [plain(source.textContent), source.querySelector(".mdc-source-place")?.textContent])).toEqual([["This call · minute 5:20", " · minute 5:20"], ["Quotation-v2.pdf · page 2", " · page 2"], ["Notes.docx", undefined]]);
+    expect([...container.querySelectorAll(".mdc-proof-text > .mdc-small")].map((source) => [plain(source.textContent), source.querySelector(".mdc-source-place")?.textContent])).toEqual([["This call · minute 5:20", "minute 5:20"], ["Quotation-v2.pdf · page 2", "page 2"], ["Notes.docx", undefined]]);
+    // The point goes with the name: where the name has no room, "page 2" stands alone and not "· page 2".
+    expect([...container.querySelectorAll(".mdc-source-lead")].map((lead) => plain(lead.textContent))).toEqual(["This call · ", "Quotation-v2.pdf · "]);
+  });
+
+  it("lets a file's name run in its own direction, so that a narrow row cuts its end and never its beginning", () => {
+    const file = (name: string, page?: number): Proof => ({ kind: "document", file_id: name, name, ...(page && { page }), quote: "q", quote_lang: "en" });
+    const call: Proof = { kind: "this_call", line_id: "them-4", start_ms: 320_000, end_ms: 322_000, said_by: "them", quote: "q", quote_lang: "en" };
+    const runs = (proofs: Proof[], lang: WindowLang) => {
+      const { container, unmount } = render(<Proofs proofs={proofs} lang={lang} />);
+      const found = [...container.querySelectorAll(".mdc-source-from, .mdc-name")].map((el) => el.getAttribute("dir"));
+      unmount();
+      return found;
+    };
+    expect(runs([file("Quotation-v2.pdf", 2), file("Notes.docx")], "ur")).toEqual(["ltr", "ltr"]);
+    expect(runs([file("عقد الخدمات.pdf", 2), file("ملاحظات.docx")], "en")).toEqual(["rtl", "rtl"]);
+    // So does the name of a list of holidays, but not our own words for the list of the weekend days.
+    const days = (source: string): Proof => ({ kind: "calendar", country: "SA", date: "2027-02-22", source });
+    expect(runs([days("Public holidays 2027")], "ar")).toEqual(["ltr"]);
+    expect(runs([days("Unicode CLDR 48")], "ar")).toEqual([]);
+    // Words of the window stay in the window's direction.
+    expect([runs([call], "ur"), runs([call], "ar"), runs([call], "en")]).toEqual([["rtl"], ["rtl"], ["ltr"]]);
+  });
+
+  it("ends a file's name after any letter: kept whole, Quotation-v2 would leave nothing but the three points", () => {
+    const quote = { quote: "Five thousand.", quote_lang: "en" } as const;
+    const wholes = (lang: WindowLang, digits?: "local") => {
+      const { container, unmount } = render(<Proofs lang={lang} digits={digits} proofs={[{ kind: "document", file_id: "f", name: "Quotation-v2 5,000.pdf", page: 2, ...quote }, { kind: "document", file_id: "g", name: "20261225_103000.pdf", ...quote }, { kind: "this_call", line_id: "them-4", start_ms: 320_000, end_ms: 322_000, said_by: "them", ...quote }]} />);
+      const found = [...container.querySelectorAll(".mdc-source-from, .mdc-name")].map((el) => [plain(el.textContent), el.querySelectorAll(".mdc-whole").length]);
+      const place = [...container.querySelectorAll(".mdc-source-place")].map((el) => el.querySelectorAll(".mdc-whole").length);
+      unmount();
+      return [found.slice(0, 2), place];
+    };
+    // The name keeps its own digits, also where the window writes others. A page and a minute stay whole.
+    const names = [["Quotation-v2 5,000.pdf", 0], ["20261225_103000.pdf", 0]];
+    expect([wholes("en"), wholes("ar", "local")]).toEqual([[names, [1, 1]], [names, [1, 1]]]);
+  });
+
+  it("writes a day of the calendar in the digits of the window, and what somebody said or wrote as it was", () => {
+    const proofs: Proof[] = [{ kind: "calendar", country: "SA", date: "2027-02-22", source: "Public holidays 2027" }, { kind: "this_call", line_id: "them-4", start_ms: 320_000, end_ms: 322_000, said_by: "them", quote: "قبل ذلك 50%", quote_lang: "ar" }, { kind: "web", url: "https://3m.com/a", title: "VAT 15%", quote: "q", checked_at: "2026-12-25T11:09:41+03:00" }];
+    const { container } = render(<Proofs lang="ar" digits="local" proofs={proofs} />);
+    const [day, said, site] = [...container.querySelectorAll(".mdc-quote")].map((el) => plain(el.textContent));
+    expect(day).toContain("٢٢");
+    expect(day).not.toMatch(/[0-9]/);
+    expect(said).toBe("“قبل ذلك 50%”");
+    expect(site).toBe("3m.com");
   });
 
   it("names a document with its page", () => {

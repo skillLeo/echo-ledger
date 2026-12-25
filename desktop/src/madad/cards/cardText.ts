@@ -218,6 +218,9 @@ export interface ProofText {
   source?: string;
   /** The end of the source, with the point before it: the minute or the page. It is never cut off. */
   place?: string;
+  /** The source is a name that is not ours, of a file or of a list of holidays: it runs in its own direction, or an Arabic row
+   *  would cut off its beginning. */
+  named?: boolean;
 }
 
 const quoted = (text: string) => `“${text.replace(TURNS, "")}”`;
@@ -236,14 +239,15 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "voice_note":
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)) };
     case "document":
-      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
+      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, named: true, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
       // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
-      const source = /^Unicode CLDR\b/.test(proof.source) ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
-      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source };
+      const weekend = /^Unicode CLDR\b/.test(proof.source);
+      const source = weekend ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
+      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source, named: !weekend };
     }
     case "web": {
       // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.
