@@ -464,6 +464,8 @@ fun improveFailedWords(reason: String?): String {
 
         "rate_limited", "too_many_attempts" -> R.string.v2_rec_improve_rate
 
+        "improved_often" -> R.string.v2_rec_improve_often
+
         "no_audio" -> R.string.v2_rec_fail_no_audio
 
         "budget_exceeded", "limit_reached" -> R.string.v2_rec_fail_budget
@@ -544,8 +546,8 @@ object ImproveLines {
     private const val RECENT_MS = 10 * 60_000L
     private const val FAILED_MS = 24 * 60 * 60_000L
 
-    /** Try again helps unless there is nothing to transcribe (as for a failed transcript). */
-    fun retryable(reason: String?): Boolean = reason !in setOf("no_audio", "recording_missing")
+    /** Try again helps unless there is nothing to transcribe (as for a failed transcript), or not before tomorrow. */
+    fun retryable(reason: String?): Boolean = reason !in setOf("no_audio", "recording_missing", "improved_often")
 
     /**
      * [job] the recording's newest Improve; [quick] the transcript is a quick one (a backup engine wrote it);
