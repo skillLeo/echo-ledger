@@ -177,9 +177,17 @@ pub fn came_through(call: &Call, answer: &str) -> bool {
     call.sent.iter().map(|message| &message["data"]["line"]).any(is_it)
 }
 
+/// The shared tables of sentences. They are built in: the virtual phone runs this program alone, without the files beside it.
+const TABLES: [(&str, &str); 4] = [
+    ("madad-core/data/translation_cases.json", include_str!("../../../madad-core/data/translation_cases.json")),
+    ("madad-translate/data/translation_cases.json", include_str!("../../../madad-translate/data/translation_cases.json")),
+    ("madad-translate/data/orders.json", include_str!("../../../madad-translate/data/orders.json")),
+    ("madad-translate/data/ready.json", include_str!("../../../madad-translate/data/ready.json")),
+];
+
 pub fn table(path: &str, rows: &str) -> Vec<Value> {
-    let path = format!("{}/../{path}", env!("CARGO_MANIFEST_DIR"));
-    let mut table: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("the table")).expect("JSON");
+    let (_, table) = TABLES.iter().find(|(name, _)| *name == path).unwrap_or_else(|| panic!("{path} is not built in"));
+    let mut table: Value = serde_json::from_str(table).expect("JSON");
     let Value::Array(rows) = table[rows].take() else { panic!("no {rows}") };
     rows
 }
