@@ -82,7 +82,8 @@ function Rest({ calls }: { calls: OldCalls }) {
   );
 }
 
-/** One recording at a time. What was said in it counts for nothing before the answer, and "Not sure" is an answer. */
+/** One recording at a time. What was said in it counts for nothing before the answer, and "Not sure" is an answer. One that is
+ *  read again for the answer costs money: the sum stands on what is pressed, and "Not sure" reads nothing. */
 export function WhichOneIsYou({ ask, onAnswer }: { ask: WhichVoice; onAnswer: (voice: string | null) => Promise<void> }) {
   const { w, lang } = useWords();
   const [busy, once] = useOnce();
@@ -92,11 +93,11 @@ export function WhichOneIsYou({ ask, onAnswer }: { ask: WhichVoice; onAnswer: (v
       <p className="el-caption"><bdi>{ask.name}</bdi>{ask.at && <> · {dayFull(ask.at, lang)}</>}</p>
       {ask.voices.map((voice) => (
         <button key={voice.id} type="button" className="el-people-choice__one el-people-which__one" aria-busy={busy || undefined} onClick={() => once(() => onAnswer(voice.id))}>
-          <span className="el-people-which__me">{w("whichMe")}</span>
+          <span className="el-people-which__me">{ask.usd > 0 ? w("whichMePaid", { price: usd(ask.usd) }) : w("whichMe")}</span>
           {voice.lines.map((line, i) => <Said key={i} text={`“${line.text}”`} lang={line.lang} />)}
         </button>
       ))}
-      <p id="el-people-which-about" className="el-caption">{w("whichAbout")}{ask.usd > 0 && <> {w("whichAgain", { price: usd(ask.usd) })}</>}</p>
+      <p id="el-people-which-about" className="el-caption">{w("whichAbout")}</p>
       <Button variant="quiet" aria-busy={busy || undefined} onClick={() => once(() => onAnswer(null))}>{w("whichNot")}</Button>
     </div>
   );
