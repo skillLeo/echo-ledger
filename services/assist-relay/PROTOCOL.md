@@ -1235,8 +1235,9 @@ computer. It does so only when `ready` said `piece: true`, and only for a line t
   `result` of `fact` has the question to our user and beside it `no_clip`, so that the app can say why.
 - **It is gone** at most 1 second after the last answer, 10 seconds after its first message, 5 seconds after the job when
   no sound came, and at once when the doubt is closed (`stop_listening`), the line is taken back, the call pauses its
-  checks or ends, the connection is lost or the right `again` goes. After a lost connection it does not go on: our user asks
-  again. The log has how long the sound was and how it ended, and nothing else of it.
+  checks or ends, or the right `again` goes. When the connection is lost, sound that is still coming goes at once; a line
+  that is here whole is heard to its end. A lost one does not go on by itself: our user asks again. The log has how long the
+  sound was and how it ended, and nothing else of it.
 - Sound with this first byte that no job announced is thrown away and never pauses anything.
 
 **The checks.** They need the right `checks`. The relay fetches the pack of the open file from the server
