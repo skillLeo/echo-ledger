@@ -15,9 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.isSpecified
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -62,11 +64,20 @@ fun EchoCountBadge(
     /** Above this the badge says "9+" (Activity, as classic) or "99+". */
     cap: Int = 99,
     /**
-     * A ring around it, 2 dp, in the colour of what it sits on: kept apart from an icon it overlaps (the bottom bar's).
-     * The ring is outside the badge, which keeps its size and place.
+     * A ring around it, 2 dp, in the colour of what it sits on: kept apart from an icon it overlaps (the bottom bar's,
+     * More's dots). The ring is outside the badge, which keeps its size and place; and such a badge's number grows with
+     * the text size up to 1.3× only, so it stays at the icon's corner instead of covering it.
      */
     ring: Color? = null
 ) {
+    val base = EchoV2.type.contentCaption.copy(fontWeight = EchoTokens.Type.bodyStrong.fontWeight)
+    val fontScale = LocalDensity.current.fontScale
+    val style = if (ring == null || fontScale <= BADGE_ON_ICON_SCALE_MAX) {
+        base
+    } else {
+        val k = BADGE_ON_ICON_SCALE_MAX / fontScale
+        base.copy(fontSize = base.fontSize * k, lineHeight = if (base.lineHeight.isSpecified) base.lineHeight * k else base.lineHeight)
+    }
     Box(
         modifier
             .then(
@@ -88,9 +99,12 @@ fun EchoCountBadge(
         // The number left to right in Urdu too ("99+", never "+99"), in the Latin face, so the pill keeps its height.
         Text(
             "\u2066" + (if (count > cap) "$cap+" else count.toString()) + "\u2069",
-            style = EchoV2.type.contentCaption.copy(fontWeight = EchoTokens.Type.bodyStrong.fontWeight),
+            style = style,
             color = EchoV2.colors.textOnAccent,
             maxLines = 1
         )
     }
 }
+
+/** The most a badge on an icon ([EchoCountBadge] with a ring) grows with the text size, as Material's. */
+private const val BADGE_ON_ICON_SCALE_MAX = 1.3f

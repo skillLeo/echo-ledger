@@ -301,8 +301,9 @@ fun EchoBottomBar(
 ) {
     val c = EchoV2.colors
     val half = centreAt.coerceIn(0, destinations.size)
-    // Each half as wide as its fuller side's tabs: the narrowest tab is the bar's width over that many, twice, and Record.
-    val side = maxOf(half, destinations.size - half, 1)
+    // Each half has room for two tabs (more only if a side had more): a lone tab sits in the middle of its half, in the
+    // same place with 1, 2 or 3 tabs, and the narrowest tab is the bar's width over that many, twice, and Record.
+    val side = maxOf(half, destinations.size - half, TABS_PER_SIDE)
     val slots = if (centre != null) side * 2 + 1 else destinations.size.coerceAtLeast(1)
     // The labels grow with the text size up to 1.3×, as Material's navigation bar does: four tabs and the Record
     // button share the phone's width, so at 200 % "Library" would be cut to "Libr…". The icons carry the meaning;
@@ -541,6 +542,9 @@ private fun TopBarRow(
 
 /** The most the bottom bar's labels grow with the text size. */
 private const val LABEL_SCALE_MAX = 1.3f
+
+/** The tabs each half of the bottom bar has room for, either side of Record. */
+private const val TABS_PER_SIDE = 2
 
 /** How small a bottom bar label may get to fit its tab whole (of its size), in steps of [EchoTokens.Type.shrinkStep]. */
 private const val LABEL_SHRINK_MIN = 0.7f

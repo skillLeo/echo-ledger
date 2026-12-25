@@ -206,6 +206,7 @@ class BottomBarScreenTest : ScreenTest() {
                 centre = { Box(Modifier.size(EchoTokens.Space.s48).testTag("record")) }
             )
         }
+        val lone = mutableListOf<Float>()
         for (n in listOf(4, 3, 2, 1)) {
             count = n
             compose.waitForIdle()
@@ -220,7 +221,13 @@ class BottomBarScreenTest : ScreenTest() {
                     ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
             }
             assertEquals(listOf("Ask", "Activity, 3 need you", "Projects", "Library").take(n), tabsInOrder)
+            // A tab alone in its half sits in its middle, the same with 3 tabs (the second half's) as with 1 (the first's).
+            val nodes = compose.onAllNodes(androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes()
+            val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            if (n == 3) lone += root.right - nodes.last().boundsInRoot.center.x
+            if (n == 1) lone += nodes.first().boundsInRoot.center.x - root.left
         }
+        assertTrue("a lone tab's place from its edge: $lone", abs(lone[0] - lone[1]) < 2f)
         compose.onNodeWithText("Ask").assertIsSelected()
     }
 
