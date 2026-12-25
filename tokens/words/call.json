@@ -827,6 +827,18 @@
       "ur": "صاف ہے",
       "note": "Shown 1.5 s after the red goes away with no change. en from plan 20 §1; ar and ur are the first word of line.clearNow in the design"
     },
+    "window.captionsOff": {
+      "en": "Captions are off. The call goes on.",
+      "ar": "الترجمة متوقفة. المكالمة مستمرة.",
+      "ur": "ترجمہ بند ہے۔ کال جاری ہے۔",
+      "note": "New text, not in the design: where the lines stand, while our user has switched the captions off"
+    },
+    "window.captionsOn": {
+      "en": "Turn captions on",
+      "ar": "تشغيل الترجمة",
+      "ur": "ترجمہ چلائیں",
+      "note": "New text, not in the design"
+    },
     "window.crashed": {
       "en": "Recording continues. Captions are back in a moment.",
       "ar": "التسجيل مستمر. ستعود الترجمة بعد لحظات.",

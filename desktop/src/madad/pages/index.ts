@@ -4,6 +4,7 @@ import "./pages.css";
 
 export { After, type AfterProps } from "./After";
 export { Before, type BeforeProps } from "./Before";
+export { CaptionsOff } from "./CaptionsOff";
 export { FilePicker, type FilePickerProps } from "./FilePicker";
 export { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
 export type { LearnedAnswer } from "./LearnedCards";

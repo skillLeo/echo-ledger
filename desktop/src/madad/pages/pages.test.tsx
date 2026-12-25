@@ -4,6 +4,7 @@ import { after, before, goal, people } from "../../../scripts/screens/madadPages
 import { word, type WindowLang } from "../words";
 import { After, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
+import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
@@ -59,6 +60,20 @@ describe("before the call", () => {
     expect(side({ first: <p>Ask everybody</p> })).toEqual([today[0], "Ask everybody", ...today.slice(1)]);
     // Also before the person is chosen.
     expect(side({ first: <p>Ask everybody</p>, data: { ...before("en", "ready"), them: null } })[1]).toBe("Ask everybody");
+  });
+
+  it("in one column the other side comes first only while something has to be done with it, and what is typed stays", () => {
+    const step = <button type="button">Ask everybody</button>;
+    const order = () => [...document.querySelectorAll(".mdp > .mdp-side")].map((side) => (side.classList.contains("mdp-side--me") ? "me" : "them"));
+    const page = (more: Partial<BeforeProps>) => <Before lang="en" assistant="Madad" data={before("en", "ready")} goal="Agree on the price" onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={null} {...more} />;
+    const { rerender } = render(page({ oneColumn: true, first: step }));
+    expect(order()).toEqual(["them", "me"]);
+    const goalField = screen.getByRole("textbox", { name: word("L.goalQ", "en") });
+    rerender(page({ oneColumn: true, first: null }));
+    expect([order(), screen.getByRole("textbox", { name: word("L.goalQ", "en") }) === goalField]).toEqual([["me", "them"], true]);
+    // Side by side both are seen, so nobody changes places.
+    rerender(page({ first: step }));
+    expect(order()).toEqual(["me", "them"]);
   });
 
   it("says beside the check that fails what to do, and a press opens that check", () => {
@@ -236,6 +251,19 @@ describe("what was learned", () => {
     expect(screen.getByText(word("X.learned", "en", { assistant: "Madad", count: 2 }))).toBeTruthy();
     const cards = screen.getAllByRole("region");
     expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
+  });
+});
+
+describe("captions that are switched off", () => {
+  it.each(LANGS)("says in %s why the middle is empty, and one press brings them back", (lang) => {
+    const onOn = vi.fn();
+    const { rerender } = render(<CaptionsOff lang={lang} onOn={onOn} />);
+    expect(screen.getByRole("status").textContent).toBe(word("window.captionsOff", lang));
+    const on = button(word("window.captionsOn", lang));
+    fireEvent.click(on);
+    rerender(<CaptionsOff lang={lang} onOn={null} />);
+    fireEvent.click(on);
+    expect([onOn.mock.calls.length, on.getAttribute("aria-disabled")]).toEqual([1, "true"]);
   });
 });
 

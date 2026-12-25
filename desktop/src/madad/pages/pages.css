@@ -139,7 +139,8 @@
 /* Small windows: one side under the other, and the page of the middle scrolls as one. */
 .mdf:is([data-stacked], [data-side]) .mdp { flex-direction: column; overflow: hidden auto; }
 .mdf:is([data-stacked], [data-side]) .mdp-side { flex: none; padding-inline: var(--el-space-16); overflow: visible; }
-.mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; border-block-end: var(--mdf-line); }
+.mdf:is([data-stacked], [data-side]) .mdp-side--me { border-inline-end: 0; }
+.mdf:is([data-stacked], [data-side]) .mdp-side + .mdp-side { border-block-start: var(--mdf-line); }
 .mdf[data-side] .mdp-two { grid-template-columns: minmax(0, 1fr); }
 .mdf:is([data-stacked], [data-side]) :is(.mdp-sentences, .mdp-sentence) { flex: none; max-block-size: none; }
 /* At 200% text the list keeps the room of the explanation. */
