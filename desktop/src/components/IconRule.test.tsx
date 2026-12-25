@@ -2,7 +2,7 @@
 // draws on the 24-unit grid with the one stroke and round ends, and uses the phone's metaphor for each concept.
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ComponentType } from "react";
@@ -14,6 +14,9 @@ const APPS = ["whatsapp", "whatsapp_business", "whatsapp_web", "google_meet", "z
 const SOURCES = ["phone", "desktop", "web"];
 /** The pages and places that have a filled form for when they are active. */
 const STATEFUL = ["LibraryIcon", "FolderIcon", "RecordIcon", "BellIcon", "SettingsIcon"];
+/** The call window has its design's own icons, on the same grid and with the same line of 1.75, which stands in its CSS.
+ *  Its captions are also used without its frame, so there are two files. */
+const CALL_WINDOW = ["madad/captions/icons.tsx", "madad/frame/icons.tsx"];
 
 type AnyIcon = ComponentType<Record<string, unknown>>;
 const glyphs = Object.entries({ ...Icons, ...Controls }).filter(([name, value]) => name.endsWith("Icon") && typeof value === "function") as [string, AnyIcon][];
@@ -54,14 +57,24 @@ describe("one icon family", () => {
     }
   });
 
-  it("uses one stroke width, and only the two icon files, the brand's mark and the source apps' logos draw SVG", () => {
+  it.each(CALL_WINDOW.filter((name) => existsSync(join(src, name))))("%s draws on the same grid and is hidden from assistive tools", async (name) => {
+    const icons = Object.values(await import(/* @vite-ignore */ join(src, name))).filter((value) => typeof value === "function") as AnyIcon[];
+    expect(icons.length).toBeGreaterThan(0);
+    for (const Icon of icons) {
+      const svg = render(<Icon />).container.querySelector("svg")!;
+      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
+      expect(svg.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it("uses one stroke width, and only the icon files, the brand's mark and the source apps' logos draw SVG", () => {
     expect(Icons.ICON_STROKE).toBe(1.75);
     const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
       const path = join(dir, f);
       return statSync(path).isDirectory() ? files(path) : [path];
     });
     // SourceLogos.tsx: other apps' own marks (WhatsApp, Zoom…), which no line icon may stand in for (PLAN_V2_PARITY 3).
-    const DRAWERS = ["components/Icons.tsx", "components/ControlIcons.tsx", "components/BrandMark.tsx", "components/SourceLogos.tsx"];
+    const DRAWERS = ["components/Icons.tsx", "components/ControlIcons.tsx", "components/BrandMark.tsx", "components/SourceLogos.tsx", ...CALL_WINDOW];
     const offenders: string[] = [];
     for (const file of files(src)) {
       const name = relative(src, file).split("\\").join("/");
@@ -75,8 +88,10 @@ describe("one icon family", () => {
         if (/>\s*[×✕✖✓✔✗⋯▾▸▴▲▼►◀☰⚙★☆]\s*</.test(text)) offenders.push(`${name}: a symbol character as an icon`);
       }
       if (name.endsWith(".css")) {
-        if (/content:\s*["'][^"']*[×✕✖✓✔✗⋯▾▸▴▲▼►◀☰⚙★☆][^"']*["']/.test(text)) offenders.push(`${name}: a symbol character as an icon`);
-        if (/url\([^)]*\.(svg|png|ico)|data:image\/svg/.test(text)) offenders.push(`${name}: an image as an icon`);
+        // The red wavy line under a word that was not heard clearly: a mark, no icon (tokens/build.mjs, wavePicture).
+        const css = text.replace(/--el-call-mark-wave-picture: url\("[^"]*"\);/g, "");
+        if (/content:\s*["'][^"']*[×✕✖✓✔✗⋯▾▸▴▲▼►◀☰⚙★☆][^"']*["']/.test(css)) offenders.push(`${name}: a symbol character as an icon`);
+        if (/url\([^)]*\.(svg|png|ico)|data:image\/svg/.test(css)) offenders.push(`${name}: an image as an icon`);
       }
     }
     expect(offenders).toEqual([]);

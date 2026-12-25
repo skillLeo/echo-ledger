@@ -1,0 +1,436 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FrameView } from "../frame";
+import { PRIVACY, type PrivacyKind } from "../frame/privacy";
+import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
+import type { CallView } from "../store/lineStore";
+import { word, type WindowLang } from "../words";
+import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
+import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
+import { answersOf, cardFor } from "./shown";
+
+const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
+const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")).data;
+// The contract's own card first: it is the one meant by its number alone.
+const cards: CheckCard[] = [sample("check.card").card, ...readdirSync(join(SAMPLES, "cards")).map((file) => sample(`cards/${file.replace(".json", "")}`).card)];
+const cardOf = (check: number, title?: string) => cards.find((card) => card.check === check && (!title || card.title_key === title))!;
+const LANGS: WindowLang[] = ["en", "ar", "ur"];
+const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
+
+const state: CallState = { ...(sample("call.state") as CallState), state: "live", checks: "on", level: "needed", pack: { state: "ready", read: 7, of: 7 }, sides: { me: { lang: "ar" }, them: { lang: "en", name: "James" } } };
+const say: Say = { id: "say-1", purpose: "reply", lang: "en", text: "Shall we keep fifty percent?", meaning: { lang: "ar", text: "هل نبقيها خمسين بالمئة؟" }, why: { line_id: "them-1" } };
+const open = { id: "them-88/f1", kind: "percent", state: "ask", readings: [{ value: 15, text: "15%", ears: 1 }, { value: null, text: "", ears: 1 }, { value: 50, text: "50%", ears: 1 }, { value: 50, text: "fifty percent", ears: 1 }] } as unknown as Fact;
+const all = () => Object.fromEntries(Object.keys(NO_ACTIONS).map((name) => [name, vi.fn()])) as unknown as { [K in keyof StripActions]: ReturnType<typeof vi.fn> };
+const base: CallStripProps = { lang: "en", as: "cards", call: { state }, fact: undefined, choices: { check: true, say: true, digits: "latin" }, privacy: "private", actions: NO_ACTIONS };
+const strip = (props: Partial<CallStripProps> = {}) => <CallStrip {...base} {...props} />;
+const draw = (props: Partial<CallStripProps> = {}) => render(strip(props));
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const text = () => document.body.textContent ?? "";
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+it("draws every card of the contract in every language and place, with no word missing", () => {
+  expect(cards.length).toBeGreaterThan(12);
+  for (const lang of LANGS) {
+    for (const as of ["cards", "row", "stack"] as const) {
+      for (const card of cards) {
+        draw({ lang, as, call: { state, card, say }, fact: open, actions: all() });
+        expect(text(), `${card.title_key} ${lang} ${as}`).not.toMatch(/\{\w+\}|undefined|NaN/);
+        cleanup();
+      }
+      draw({ lang, as }).unmount();
+    }
+  }
+});
+
+describe("a rule of the user", () => {
+  const rules = cards.filter((card) => card.check === 6 && card.vars && "limit" in card.vars);
+  const inProof = { ...cardOf(1), proof: [{ kind: "rule", rule_id: "r", text: "Never under 4,500 riyals" }] } as CheckCard;
+
+  it("stands only in a window that the system leaves out of screen shares", () => {
+    expect(rules.length).toBeGreaterThan(0);
+    for (const card of [...rules, ...rules.map(({ private: _, ...rest }) => rest as CheckCard), inProof]) {
+      for (const privacy of KINDS) {
+        for (const as of ["cards", "row", "stack"] as const) {
+          draw({ privacy, as, call: { state, card } });
+          if (as === "row") fireEvent.click(screen.getAllByRole("button")[0]);
+          expect(/4,?500/.test(text()), `${privacy} ${as}`).toBe(privacy === "private");
+          cleanup();
+        }
+      }
+    }
+  });
+
+  it("never stands among the sources of a sentence, and takes the sentence with it where somebody else may see the window", () => {
+    const [rule] = inProof.proof!;
+    const heard = cardOf(1).proof!.find((proof) => proof.kind === "call")!;
+    const onHear = vi.fn();
+    for (const privacy of KINDS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        draw({ privacy, as, actions: { ...NO_ACTIONS, onHear }, call: { state, say: { ...say, sources: [rule, heard] } } });
+        const isMine = privacy === "private";
+        // Its words may say the rule, so for others there is no sentence at all, also not for a screen reader.
+        expect(/fifty percent/i.test(text()), `${privacy} ${as}`).toBe(isMine);
+        if (isMine && as === "row") fireEvent.click(button(/keep fifty percent/));
+        expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never under/);
+        if (isMine) {
+          fireEvent.click(button(/^Hear it: /));
+          expect(onHear).toHaveBeenLastCalledWith(heard);
+        }
+        cleanup();
+      }
+    }
+  });
+
+  it("leaves every other card whole, and hands on nothing but that a private one is there", () => {
+    const [rule] = rules;
+    expect(cardFor(cardOf(1), "visible")).toBe(cardOf(1));
+    expect(cardFor(rule, "not_checked")).toEqual({ id: rule.id, check: 6, level: "amber", title_key: "check.your_rule", private: true });
+    expect(cardFor(undefined, "visible")).toBeUndefined();
+  });
+});
+
+describe("while no card is open", () => {
+  const good = () => screen.queryByText(word("L.okQuiet", "en")) !== null;
+
+  it("says that nothing is wrong only when the file is read and the checks run", () => {
+    const says = (change: Partial<CallState> | null) => {
+      draw({ call: { state: change ? { ...state, ...change } : undefined } });
+      const is = [good(), text().includes(word("strip.emptyCheck", "en")), text().includes(word("strip.noChecks", "en"))];
+      cleanup();
+      return is.indexOf(true);
+    };
+    expect([says({}), says(null), says({ pack: undefined }), says({ pack: { state: "reading", read: 3, of: 10 } }), says({ checks: "paused" }), says({ checks: "off" })]).toEqual([0, 1, 1, 1, 2, 2]);
+  });
+
+  it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
+    const topic = (en: string) => ({ id: en, names: { en, ar: en, ur: en } });
+    const sar = (value: number) => ({ kind: "amount", value, unit: "SAR" }) as const;
+    const quote = { quote: "Fine.", quote_lang: "en", start_ms: 0, end_ms: 1, said_by: "them" } as const;
+    const items: AgreedItem[] = [
+      { id: "1", version: 1, topic: topic("Website"), deal: { value: sar(5000), proof: [{ kind: "call", recording_id: "r", at: "2026-12-01T15:12:00+03:00", playable: true, ...quote }] } },
+      { id: "2", version: 1, topic: topic("App"), deal: { value: sar(3000), proof: [{ kind: "document", file_id: "f", name: "Q.pdf", quote: "x", quote_lang: "en" }] }, offer: { value: sar(2000), by: "them", state: "proposed", proof: [] } },
+      { id: "3", version: 1, topic: topic("First payment"), offer: { value: { kind: "percent", value: 50 }, by: "me", state: "proposed", proof: [] } },
+      { id: "4", version: 1, topic: topic("Go live") },
+      { id: "5", version: 1, topic: topic("Logo") },
+    ];
+    draw({ call: { state, agreed: { state: "draft", items } } });
+    expect(screen.getAllByRole("listitem").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
+      ["Website", "5,000 SAR", "Agreed 1 Dec"], ["App", "3,000 SAR", "James: 2,000 SAR"], ["First payment", "50%", "You said"], ["Go live", "…", "Not said yet"],
+    ]);
+    expect(screen.getByText("4/5")).toBeTruthy();
+    cleanup();
+    draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
+    expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");
+  });
+});
+
+it("calls a point that only stands in a document by its document, not by who wrote it", () => {
+  const items: AgreedItem[] = [{ id: "1", version: 0, topic: { id: "app", names: { en: "Mobile app", ar: "التطبيق", ur: "موبائل ایپ" } }, offer: { value: { kind: "text", names: { en: "Separate price", ar: "سعر منفصل", ur: "الگ قیمت" } }, by: "me", state: "proposed", proof: [{ kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, quote: "Mobile app: separate price.", quote_lang: "en" }] } }];
+  draw({ call: { state, agreed: { state: "draft", items } } });
+  expect(screen.getByRole("listitem").textContent).toBe("Mobile appSeparate priceFrom a document");
+});
+
+it("writes a day in a tile short enough to be read whole, without its year", () => {
+  const items: AgreedItem[] = [{ id: "1", version: 1, topic: { id: "live", names: { en: "Go live", ar: "الإطلاق", ur: "آغاز" } }, offer: { value: { kind: "date", value: { day: 14, month: 1, year: 2027 } }, by: "me", state: "proposed", proof: [] } }];
+  const says = LANGS.map((lang) => { draw({ lang, call: { state, agreed: { state: "draft", items } } }); const day = document.querySelector(".mds-tile-value")!.textContent; cleanup(); return day; });
+  expect(says).toEqual(["Thu 14 Jan", "14 يناير", "14 جنوری"]);
+});
+
+it("leaves the place as it is for a sentence it cannot read", () => {
+  const newer = { id: "say-20", purpose: "of_a_newer_contract", lang: "ar", why: { line_id: "them-236" }, words: ["متى؟"] } as unknown as Say;
+  const empty = { id: "say-21", purpose: "missed", lang: "ar", why: { line_id: "them-236" }, points: [] } as unknown as Say;
+  for (const as of ["cards", "row", "stack"] as const) {
+    for (const it of [newer, empty]) {
+      draw({ as, call: { state, say: it } });
+      expect(document.querySelector(".mds-in, .mds-row:nth-of-type(2)[data-full]"), `${it.purpose} ${as}`).toBeNull();
+      expect(text()).toContain(word("L.whatT", "en"));
+      cleanup();
+    }
+  }
+});
+
+describe("What did I miss?", () => {
+  const name = word("phone.missed", "en");
+  const nothing = () => text().includes(word("missed.nothing", "en"));
+
+  it("is off until its look is agreed", () => {
+    draw({ actions: all() });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("asks once, and says calmly that there is nothing when no point came in time", () => {
+    const actions = all();
+    draw({ missed: true, actions });
+    fireEvent.click(button(name));
+    fireEvent.click(button(name));
+    expect(actions.onMissed).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(NOTHING_MS - 1); });
+    expect(nothing()).toBe(false);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect([nothing(), screen.getAllByRole("status").some((el) => el.textContent === word("missed.nothing", "en"))]).toEqual([true, true]);
+    fireEvent.click(button(name));
+    expect([actions.onMissed.mock.calls.length, nothing()]).toEqual([2, false]);
+  });
+
+  it("goes while a sentence is open, and that sentence is its answer", () => {
+    const { rerender } = draw({ missed: true, actions: all() });
+    fireEvent.click(button(name));
+    rerender(strip({ missed: true, actions: all(), call: { state, say } }));
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    rerender(strip({ missed: true, actions: all() }));
+    act(() => { vi.advanceTimersByTime(NOTHING_MS * 2); });
+    expect(nothing()).toBe(false);
+  });
+
+  it("stays grey with the reason while it cannot be asked", () => {
+    draw({ missed: true });
+    fireEvent.click(button(name));
+    act(() => { vi.advanceTimersByTime(NOTHING_MS * 2); });
+    expect([button(name).getAttribute("aria-disabled"), nothing()]).toEqual(["true", false]);
+  });
+});
+
+it("shows what was missed, each point with who said it and when, and tells it to a screen reader", () => {
+  const missed = sample("say.text-missed") as Say & { points: { line_id: string; text: string }[] };
+  draw({ call: { state, say: missed }, lineStart: (id) => (id === "them-236" ? 521_000 : undefined) });
+  expect([...document.querySelectorAll(".mdc-point-says")].map((el) => el.textContent)).toEqual(missed.points.map((point) => point.text));
+  expect(document.querySelector(".mdc-point:last-child")!.textContent).toMatch(/James\u2069? said · .*8:41/);
+  expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(missed.points.map((point) => point.text).join(" "));
+  // Nothing in it is to be said aloud, so there is nothing to copy and no other way to say it.
+  expect(document.querySelector(".mds-place--say button")).toBeNull();
+});
+
+describe("words that need more room than their place has", () => {
+  const needs = (heights: Record<string, number>) => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.matches(".mdc-main") ? heights[this.closest<HTMLElement>(".mds-in")!.dataset.fit!] : 100; });
+  };
+  const step = () => document.querySelector<HTMLElement>(".mds-in")!.dataset.fit;
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("get smaller letters, scroll only when that is not enough, and are large again for a shorter sentence", () => {
+    needs({ "": 100 });
+    const { rerender } = draw({ call: { state, say } });
+    expect(step()).toBe("");
+    needs({ "": 130, small: 101 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("small");
+    needs({ "": 180, small: 140, scroll: 140 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("scroll");
+    needs({ "": 90 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("");
+  });
+});
+
+it("shows under the green card the points that both said yes to, and no other", () => {
+  const point = (id: string): AgreedItem => ({ id, version: 2, topic: { id, names: { en: `Point ${id}`, ar: id, ur: id } }, deal: { value: { kind: "percent", value: 50 }, proof: [] } });
+  draw({ call: { state, card: { ...cardOf(9), vars: { item_ids: ["a", "c"] } } as CheckCard, agreed: { state: "agreed", items: ["a", "b", "c"].map(point) } } });
+  expect(text()).toMatch(/Point a.*Point c/);
+  expect(text()).not.toContain("Point b");
+});
+
+describe("the level and the switches", () => {
+  const places = (props: Partial<CallStripProps>) => {
+    const { container, unmount } = draw(props);
+    const names = [...container.querySelectorAll(".mds-place")].map((el) => el.className.split("--")[1]);
+    unmount();
+    return names;
+  };
+
+  it("give both places, one, or none", () => {
+    const call = (level: CallState["level"]): CallView => ({ state: { ...state, level }, card: cardOf(1), say });
+    expect([places({ call: call("needed") }), places({ call: call("every_line") }), places({ call: call("captions") })]).toEqual([["check", "say"], ["check", "say"], []]);
+    expect([places({ choices: { ...base.choices, check: false } }), places({ choices: { ...base.choices, say: false } })]).toEqual([["say"], ["check"]]);
+    expect([stripOpen(call("captions"), base.choices), stripOpen(call("needed"), { check: false, say: false }), stripOpen(call("needed"), { check: false, say: true }), stripOpen({}, base.choices)]).toEqual([false, false, true, true]);
+  });
+
+  it("closed, the captions get the room and the level can still be changed", () => {
+    const frame = (stripOpen: boolean | undefined, sideView: boolean) => {
+      const { container, unmount } = render(<FrameView lang="en" moment="live" time={{ ms: 0, running: false }} assistant="Madad" file={null} them="James" privacy="private" layout="split" onLayout={() => {}} onAction={() => {}} captionsOn ownButtons={false}
+        sideView={sideView} panel={() => null} strip={() => <p>card</p>} stripOpen={stripOpen} stripHead={<b>level</b>}>{null}</FrameView>);
+      const is = [container.querySelector(".mdf-strip-cards") !== null, container.querySelector(".mdf-strip") !== null];
+      unmount();
+      return is;
+    };
+    expect([frame(undefined, false), frame(false, false), frame(true, true), frame(false, true)]).toEqual([[true, true], [false, true], [true, true], [false, false]]);
+  });
+});
+
+describe("the buttons", () => {
+  it("say what they are for", () => {
+    const actions = all();
+    const card = cardOf(1);
+    draw({ call: { state, card, say }, actions });
+    for (const name of ["Not important", /^Hear it: /, /^Open: Quotation/, "Say it another way", "Copy"]) fireEvent.click(button(name));
+    expect(actions.onNotImportant).toHaveBeenCalledExactlyOnceWith(card);
+    expect(actions.onHear).toHaveBeenCalledExactlyOnceWith(card.proof![0]);
+    expect(actions.onOpen).toHaveBeenCalledExactlyOnceWith(card.proof![1]);
+    expect(actions.onAnother).toHaveBeenCalledExactlyOnceWith(say);
+    expect(actions.onCopy).toHaveBeenCalledExactlyOnceWith(say.text);
+    expect(button("Copied")).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(button("Copy")).toBeTruthy();
+  });
+
+  it("give the right reading of an open question, and its sound again", () => {
+    const actions = all();
+    const card = cardOf(7);
+    draw({ call: { state, card }, fact: open, actions });
+    expect(answersOf(open, "en")).toEqual([{ reading: 0, text: "15%" }, { reading: 2, text: "50%" }]);
+    fireEvent.click(button("Hear it again"));
+    fireEvent.click(button("50%"));
+    fireEvent.click(button("15%"));
+    expect(actions.onHearAgain).toHaveBeenCalledExactlyOnceWith(card.why);
+    expect(actions.onPick).toHaveBeenCalledExactlyOnceWith(card.why, 2);
+  });
+
+  it("read a reading of another kind as what it is, and one without a value as it was said", () => {
+    const mixed = { ...open, kind: "amount", readings: [{ kind: "percent", value: 50, text: "fifty", ears: 1 }, { value: 15, unit: "SAR", text: "fifteen", ears: 1 }, { text: "fifty something", ears: 1 }] } as unknown as Fact;
+    expect(answersOf(mixed, "en").map((answer) => answer.text)).toEqual(["50%", "15 SAR", "fifty something"]);
+    expect(answersOf(undefined, "en")).toEqual([]);
+  });
+
+  it("ask once, and can ask again when nothing answers", () => {
+    const actions = all();
+    const { rerender } = draw({ call: { state, say }, actions });
+    const again = () => button("Say it another way");
+    fireEvent.click(again());
+    fireEvent.click(again());
+    expect([actions.onAnother!.mock.calls.length, again().getAttribute("aria-busy")]).toEqual([1, "true"]);
+    act(() => { vi.advanceTimersByTime(PRESS_AGAIN_MS); });
+    fireEvent.click(again());
+    expect(actions.onAnother).toHaveBeenCalledTimes(2);
+    rerender(strip({ call: { state, say: { ...say, id: "say-2" } }, actions }));
+    expect(again().getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("stay in their place, grey and with the reason, while their work cannot be done", () => {
+    draw({ call: { state, card: cardOf(1), say } });
+    const reason = word("after.notYet", "en");
+    for (const name of ["Not important", /^Hear it: /, /^Open: /, "Say it another way", "Copy"]) {
+      expect(button(name).getAttribute("aria-disabled"), String(name)).toBe("true");
+      expect(document.getElementById(button(name).getAttribute("aria-describedby")!)!.textContent).toBe(reason);
+      fireEvent.click(button(name));
+    }
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
+
+  it("are not there where they would do nothing: a rule, a calendar, a web page, a call without its sound", () => {
+    const spoken = { kind: "call", recording_id: "r", at: "2026-12-01T15:12:00+03:00", playable: false, quote: "Fine.", quote_lang: "en", start_ms: 0, end_ms: 1, said_by: "them" };
+    const web = { kind: "web", url: "https://example.com/tax", title: "Tax", quote: "15%", checked_at: "2026-12-25T11:00:00+03:00" };
+    draw({ call: { state, card: { ...cardOf(4), proof: [...cardOf(4).proof!, spoken, web] } as CheckCard, say: { ...say, sources: [web] } as Say }, actions: all() });
+    expect(screen.queryByRole("button", { name: /^(Hear it|Open)/ })).toBeNull();
+    expect(document.querySelector("a, [href]")).toBeNull();
+    cleanup();
+    draw({ call: { state, say: { id: "n", purpose: "reply", why: { line_id: "l" }, note: { lang: "en", text: "James agrees." } } }, actions: all() });
+    expect(screen.queryByRole("button", { name: /Copy|another way/ })).toBeNull();
+  });
+});
+
+it("lets the user choose a working day where that is connected, never one that is off, and only shows the days elsewhere", () => {
+  const card = cardOf(4) as Extract<CheckCard, { check: 4 }>;
+  const days = card.vars.days!;
+  const actions = all();
+  const { container, unmount } = draw({ call: { state, card }, actions });
+  const choices = [...container.querySelectorAll<HTMLButtonElement>("button.mdc-day")];
+  expect(choices.length).toBe(days.filter((day) => !day.off).length);
+  fireEvent.click(choices[0]);
+  expect(actions.onDay.mock.calls).toEqual([[card, days.find((day) => !day.off)!.date]]);
+  unmount();
+  expect(draw({ call: { state, card } }).container.querySelectorAll("button.mdc-day").length).toBe(0);
+});
+
+it("keeps the keyboard at its place when the card under it goes, and leaves it alone elsewhere", () => {
+  const { container, rerender } = draw({ call: { state, card: cardOf(1), say } });
+  button("Not important").focus();
+  rerender(strip({ call: { state, card: cardOf(4), say } }));
+  expect(document.activeElement).toBe(container.querySelector(".mds-place--check"));
+  button("Copy").focus();
+  rerender(strip({ call: { state, say } }));
+  expect(document.activeElement).toBe(button("Copy"));
+});
+
+describe("a question of the user", () => {
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Write in Arabic, get polite English" });
+
+  it("goes out whole, or empty for any good answer", () => {
+    const actions = all();
+    draw({ actions });
+    expect(field().maxLength).toBe(ASK_LETTERS);
+    fireEvent.change(field(), { target: { value: " ماذا عن الضريبة؟ " } });
+    fireEvent.submit(field().form!);
+    fireEvent.submit(field().form!);
+    expect(actions.onAsk!.mock.calls).toEqual([["ماذا عن الضريبة؟"], [""]]);
+    expect(field().value).toBe("");
+  });
+
+  it("is not lost when a sentence takes its place, nor when it cannot be sent", () => {
+    const { rerender } = draw();
+    fireEvent.change(field(), { target: { value: "VAT" } });
+    fireEvent.submit(field().form!);
+    rerender(strip({ call: { state, say } }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(strip());
+    expect(field().value).toBe("VAT");
+  });
+});
+
+describe("in a low window", () => {
+  const dialog = () => screen.queryByRole("dialog");
+
+  it("is one line that opens the whole card, and closes with Esc", () => {
+    const actions = all();
+    draw({ as: "row", call: { state, card: cardOf(1), say }, actions });
+    expect(screen.queryByRole("button", { name: "Not important" })).toBeNull();
+    fireEvent.click(button(/price changed/));
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "Not important" }));
+    expect(actions.onNotImportant).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(dialog()).toBeNull();
+  });
+
+  it("stays open for another sentence, closes when it is gone, and never opens by itself", () => {
+    const { rerender } = draw({ as: "row", call: { state, say } });
+    const now = (call: CallView) => { rerender(strip({ as: "row", call })); act(() => { vi.advanceTimersByTime(300); }); };
+    fireEvent.click(button(/keep fifty percent/));
+    now({ state });
+    now({ state, say: { ...say, id: "say-2" } });
+    expect(dialog()).not.toBeNull();
+    now({ state });
+    now({ state });
+    expect(dialog()).toBeNull();
+    now({ state, say: { ...say, id: "say-3" } });
+    expect(dialog()).toBeNull();
+    // Closed by hand, the next empty place is a new one: it stays open for a question.
+    fireEvent.click(button(/keep fifty percent/));
+    fireEvent.keyDown(document, { key: "Escape" });
+    now({ state });
+    fireEvent.click(button("What to say"));
+    now({ state });
+    now({ state });
+    expect(within(dialog()!).getByRole("textbox")).toBeTruthy();
+  });
+});
+
+it("tells a screen reader the card and the sentence, each once, without the buttons", () => {
+  const { rerender } = draw({ call: { state, card: cardOf(1) } });
+  const told = () => screen.getAllByRole("status").map((el) => el.textContent);
+  expect(told()[0]).toMatch(/^Careful: the price changed/);
+  expect(told()[1]).toBe("");
+  rerender(strip({ call: { state, card: cardOf(1), say } }));
+  expect(told()[1]).toBe(say.text);
+  expect(told().join(" ")).not.toMatch(/Not important|Copy/);
+});
+
+it("knows the readings of the story's open question", () => {
+  const line = sample("fact.ask").line as FinishedLine;
+  const fact = line.facts.find((f) => f.id === sample("fact.ask").fact_id)!;
+  expect(answersOf(fact, "en").length).toBeGreaterThan(1);
+});
