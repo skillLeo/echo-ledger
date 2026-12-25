@@ -896,10 +896,11 @@ impl LiveCaptions {
         heard::wanted(&crate::ui_flags::cached(&state)).then(|| {
             let everybody = state.capture.info().is_some_and(|info| info.mode == crate::audio::RecordingMode::MicNote);
             // A line of one or two words is too short to be found out as an echo: the levels over it say which side spoke.
-            let app = app.clone();
+            let (app, read_only) = (app.clone(), shared::read_only_run(recording).is_some());
             heard::ears().start(recording, everybody).with_other_side(Arc::new(move |channel: Channel, length_ms: u64| {
                 let (from, to) = echo::heard_span(&FinalTurn { wall_ms: now_ms(), channel, text: String::new(), start_ms: 0, end_ms: length_ms });
-                heard::is_the_other_side(channel, app.state::<crate::AppState>().capture.levels_between(from, to))
+                let levels = if read_only { crate::read_only::app::levels(&app, from, to) } else { app.state::<crate::AppState>().capture.levels_between(from, to) };
+                heard::is_the_other_side(channel, levels)
             }))
         })
     }
@@ -1027,7 +1028,7 @@ impl LiveCaptions {
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(heard) = &spec.heard else {
+        let Some(heard) = spec.heard.as_ref().filter(|_| sound_waits(recording)) else {
             *call = None;
             return None;
         };
@@ -1324,6 +1325,9 @@ fn keep_cut_half(app: &AppHandle, channel: Channel, targets: &[&str], recording:
         practice_heard(app, channel, Some(&seam::Said::Final(words)));
         return Heard::Kept;
     }
+    if let Some(run) = shared::read_only_run(recording) {
+        return crate::read_only::app::cut_half(app, run, channel, &words);
+    }
     let state = app.state::<crate::AppState>();
     state.screens.heard(&words.text);
     let heard = push_kept(&mut state.captions.lock().unwrap(), &state, recording, channel, &words);
@@ -1355,6 +1359,11 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     if recording == Some(shared::PRACTICE_RUN) {
         practice_heard(app, channel, kept.as_ref());
         return heard::Became::default();
+    }
+    // A call that is read only: its words go to its own window (`heard`), and nowhere else either. Nothing of them is kept
+    // to copy, to send or to answer.
+    if let Some(run) = recording.and_then(shared::read_only_run) {
+        return crate::read_only::app::heard(app, run, channel, &caption, kept.as_ref());
     }
     let hub = app.state::<CaptionHub>();
     let state = app.state::<crate::AppState>();
@@ -1440,6 +1449,12 @@ pub fn shown_events(caption: CaptionEvent, heard: &Heard, partial: Option<&echo:
     }
 }
 
+/// Whether what is said while `recording`'s stream is away may wait for the next one: never in a call that keeps nothing
+/// (`read_only`), whose sound goes to a stream or to nobody.
+fn sound_waits(recording: &str) -> bool {
+    shared::read_only_run(recording).is_none()
+}
+
 /// Whether a turn heard in `recording` shows in the caption windows (pure): one of no recording (dictation's), or of
 /// the recording `running` now, or the last ones after a recording stopped. Never another's, and never in the moment a
 /// call takes over from a voice note (`switching`: nothing records yet, and the note's late turns are not the call's).
@@ -1454,6 +1469,16 @@ fn shows_turn(recording: Option<&str>, running: Option<&str>, switching: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_that_keeps_nothing_keeps_no_sound_between_two_streams() {
+        assert!(sound_waits("rec-1"), "a call with Madad: what is said in a break comes late, but it comes");
+        assert!(!sound_waits(&shared::read_only_name(3)));
+        // Asked before any sound is kept.
+        let code = include_str!("mod.rs");
+        let call = &code[code.find("fn kept_call(").unwrap()..];
+        assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
+    }
 
     #[test]
     fn a_recording_s_turn_shows_only_while_it_records_and_never_in_a_call_s_takeover_gap() {

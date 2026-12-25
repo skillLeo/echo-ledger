@@ -76,6 +76,10 @@ export interface LiveBeforeProps {
   privacy?: PrivacyKind;
   /** What stands before all others: whether everybody in the call said yes. */
   first?: ReactNode;
+  /** The page comes at once with it. False: it asks nothing yet, so it waits with the page. */
+  atOnce?: boolean;
+  /** "Read only" is chosen for the call that comes. */
+  keepsNothing?: boolean;
 }
 
 export function LiveBefore(props: LiveBeforeProps) {
@@ -87,7 +91,8 @@ export function LiveBefore(props: LiveBeforeProps) {
     const end = setTimeout(() => setNone(true), NO_CALL_MS);
     return () => clearTimeout(end);
   }, [state]);
-  return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
+  const { atOnce = Boolean(props.first), ...page } = props;
+  return state || none || atOnce ? <BeforeNow {...page} call={call} /> : null;
 }
 
 /** Something is still being read, or somebody writes the sentences: the server is asked again. */
@@ -128,7 +133,7 @@ function useFile(id: string | null, lang: WindowLang) {
 }
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
-function BeforeNow({ call, file = null, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & LiveBeforeProps) {
+function BeforeNow({ call, file = null, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & Omit<LiveBeforeProps, "atOnce">) {
   const store = useLineStore();
   // Without a state there is no call yet, whatever call this window showed before.
   const of = (call.state && store.callId()) ?? null;

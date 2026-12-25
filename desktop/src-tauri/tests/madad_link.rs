@@ -448,6 +448,7 @@ impl Stage {
             reads: "ar".into(),
             speaks: Some("en".into()),
             with: None,
+            keeps_nothing: false,
         };
         change(&mut recorded);
         self.door.put(Order::Recorded(Some(recorded), self.time()));

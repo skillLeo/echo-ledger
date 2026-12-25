@@ -2033,12 +2033,15 @@ async fn a_long_call_keeps_only_its_newest() {
     call.ask_card("card-5090");
     assert_eq!((call.next().await.source(), call.next().await.source()), (Some(Source::Model), Some(Source::Model)));
 
-    // Five lines of a megabyte each: that is too much. The question holds only the beginning of such a line.
-    let much = "Is that right? ".repeat(70_000);
-    for n in 6_001..=6_005 {
-        call.line(&format!("them-{n}"), &much);
+    // One that is longer than anybody speaks is not kept at all.
+    call.line("them-6000", &"Is that right? ".repeat(70_000));
+    assert_eq!((kept(&call, "lines"), kept(&call, "said")), (5_000, 500));
+    // Many long ones are too much together: the oldest go, with their values. The question holds only the beginning of such a line.
+    let long = "Is that right? ".repeat(390);
+    for n in 6_001..=6_750 {
+        call.line(&format!("them-{n}"), &long);
     }
-    assert!(kept(&call, "lines") < 5, "{:?}", call.facts);
+    assert!((600..750).contains(&kept(&call, "lines")), "{:?}", call.facts);
     assert_eq!(kept(&call, "said"), 0);
     claude.now_says("One moment, please.\nلحظة من فضلك.");
     call.ask_help();

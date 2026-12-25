@@ -32,8 +32,13 @@ pub trait Link: Send {
 /// Makes the link of a new call from the call's id. It is called on the thread of the call's record.
 pub type Links = Arc<dyn Fn(&Arc<str>) -> Box<dyn Link> + Send + Sync>;
 
-/// There is no connection yet: nothing leaves this computer.
+/// There is no connection yet, or the call has none (it keeps nothing): nothing leaves this computer.
 pub struct Unreachable;
+
+/// Calls without a relay.
+pub fn none() -> Links {
+    Arc::new(|_| Box::new(Unreachable))
+}
 
 impl Link for Unreachable {
     fn give(&mut self, _now: Now, _out: &Out) -> bool {

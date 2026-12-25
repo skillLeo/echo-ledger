@@ -72,7 +72,7 @@ export function before(lang: WindowLang, state: BeforeState): BeforeData {
     checks: kinds.map((kind, n) => (n === 0 && state === "no-sound" ? { kind, value: w.checks[n], state: "wrong", help: w.noSound } : { kind, value: w.checks[n], state: "ok" })),
     lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [...waits.map(({ id, from }) => ({ id, text: asked.open, from })), { id: "o1", text: w.open[0], from: w.open[1] }], confirm: waits,
     which: state === "which" ? [{ id: "website", topic: asked.topic, about: "price", options: asked.two.map(([text, from], n) => ({ id: `f${n}`, text, from })) }] : [],
-    sentences: half ? null : state === "writing" ? "writing" : state === "no-sentences" ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] } })),
+    sentences: half ? null : state === "writing" ? "writing" : state === "no-sentences" ? [] : SENTENCES.map((s, n) => ({ id: `s${n}`, text: { lang: "en", text: s[0] }, meaning: { lang: lang === "ur" ? "ur" : "ar", text: s[mine] }, asksToRecord: n === 0 })),
   };
 }
 export const goal = (lang: WindowLang) => W[lang].goal;

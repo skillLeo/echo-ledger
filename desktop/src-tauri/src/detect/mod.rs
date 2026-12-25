@@ -563,6 +563,9 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let detect = &state.detect;
     *lock(&detect.looked) = Some(Instant::now());
     let recording = state.capture.is_recording();
+    // A call that is read only ends when its app has let the microphone go, and its rest stays unrecorded until then.
+    let on_calls: Vec<u32> = trees.iter().filter(|t| t.capture_active).map(|t| t.root_pid).collect();
+    crate::read_only::app::calls_seen(app, &on_calls, now_ms);
     // A call records after all (this loop's own second try, a shortcut): a prompt that says it isn't goes.
     if state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) {
         recorded_after_all(app);

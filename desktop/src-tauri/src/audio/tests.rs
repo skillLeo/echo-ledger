@@ -721,6 +721,7 @@ impl Record {
 fn recorded(capture: &CaptureController, captions: bool) -> Option<Recorded> {
     let now = capture.moment()?;
     Some(Recorded {
+        keeps_nothing: false,
         recording: now.recording.into(),
         paused: capture.is_paused(),
         elapsed_ms: now.elapsed_ms,

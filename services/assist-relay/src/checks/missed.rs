@@ -47,7 +47,7 @@ const MOST_TOKENS: u32 = 60;
 /// Nobody says so many lines in a minute.
 const MOST_LINES: usize = 200;
 /// Nobody says so much in one line either. All lines are read again at each press.
-const MOST_BYTES: usize = 6_000;
+pub(super) const MOST_BYTES: usize = 6_000;
 const MOST_FACTS: usize = 100;
 
 /// The last minute of one call.

@@ -122,7 +122,8 @@ function rustCommands(): Map<string, RustCommand> {
           const [name, ...type] = p.split(":");
           return { name: name.trim(), type: type.join(":").trim() };
         })
-        .filter((p) => !/^(AppHandle|State\b|WebviewWindow|Window)/.test(p.type))
+        // Tauri gives these itself; they may be written with or without its name (`tauri::State<…>`).
+        .filter((p) => !/^(?:tauri::)?(AppHandle|State\b|WebviewWindow|Window)/.test(p.type))
         .map((p) => ({ name: camel(p.name), optional: p.type.startsWith("Option<") }));
       found.set(match[1], { name: match[1], module: moduleOf(path), args });
     }

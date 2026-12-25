@@ -132,11 +132,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     hears(&door, move |told| watch.hears(told));
     let (tells, to) = (app.clone(), door.clone());
     let listens = app.listen_any("recording:state", move |_| {
-        // The time comes first, so what is read is never older than it says.
-        let at = time();
-        if let Some(recorded) = recorded_now(&tells) {
-            to.put(Order::Recorded(recorded, at));
-        }
+        tell(&tells, &to);
     });
     *runs = Some(Runs {
         door,
@@ -228,7 +224,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         .zip(state.capture.moment())
         .filter(|(info, moment)| info.client_ref == moment.recording)
     else {
-        return Some(None);
+        return Some(read_now(app));
     };
     let with = crate::pending::running_caller_name(
         state
@@ -247,7 +243,49 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         speaks: state.call_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),
+        keeps_nothing: false,
     }))
+}
+
+/// The call that is read only now (`read_only`), while nothing is recorded.
+fn read_now(app: &AppHandle) -> Option<Recorded> {
+    let read = crate::read_only::app::now(app)?;
+    let reads = languages::reads(&read.name);
+    Some(Recorded {
+        recording: read.name.into(),
+        paused: read.paused,
+        elapsed_ms: read.elapsed_ms,
+        captions: if read.captions {
+            Captions::On
+        } else {
+            Captions::Reconnecting
+        },
+        app: None,
+        reads,
+        speaks: app
+            .state::<crate::AppState>()
+            .settings()
+            .transcription_language,
+        with: None,
+        keeps_nothing: true,
+    })
+}
+
+/// Something about the call that is read only changed: no `recording:state` tells of it.
+pub fn look_again(app: &AppHandle) {
+    let Some(door) = runs().as_ref().map(|runs| runs.door.clone()) else {
+        return;
+    };
+    tell(app, &door);
+}
+
+/// The worker hears how the call is now, recorded or read only.
+fn tell(app: &AppHandle, door: &Door) {
+    // The time comes first, so what is read is never older than it says.
+    let at = time();
+    if let Some(recorded) = recorded_now(app) {
+        door.put(Order::Recorded(recorded, at));
+    }
 }
 
 /// How the captions are, in the contract's words. The first moments, while they connect, are not a fault.
@@ -364,7 +402,7 @@ pub struct VoicesOff {
 }
 
 /// "Your voice" and "Their voice" in the bottom bar. Without a `voice` it only says how it is. The switch belongs to the
-/// recording that runs: the next one starts with both voices.
+/// call that runs, recorded or only read: the next one starts with both voices.
 #[tauri::command]
 pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> AppResult<VoicesOff> {
     after::asks(&window)?;
@@ -374,15 +412,25 @@ pub fn madad_voice(window: WebviewWindow, voice: Option<Voice>, off: bool) -> Ap
             Voice::Me => Side::Mic,
             Voice::Them => Side::System,
         };
-        if !calls.as_ref().is_some_and(|calls| calls.mute(side, off)) {
+        let turned = calls.as_ref().is_some_and(|calls| calls.mute(side, off))
+            || crate::read_only::app::mute(window.app_handle(), side, off);
+        if !turned {
             return Err(AppError::msg("No recording is running."));
         }
         if side == Side::System {
             *theirs_off() = recording_now(window.app_handle()).filter(|_| off);
         }
     }
-    let off = calls.map_or([false; 2], |calls| calls.muted());
+    let off = voices_off(window.app_handle());
     Ok(VoicesOff { me: off[Side::Mic.index()], them: off[Side::System.index()] })
+}
+
+/// Which voices are off in the call that runs, recorded or only read.
+fn voices_off(app: &AppHandle) -> [bool; 2] {
+    let calls = runs().as_ref().map(|runs| runs.calls.clone());
+    crate::read_only::app::muted(app)
+        .or_else(|| calls.map(|calls| calls.muted()))
+        .unwrap_or_default()
 }
 
 /// The recording in which "Their voice" is off. It stands beside [`RUNS`]: with the window's switch gone in the middle of a
@@ -400,6 +448,9 @@ fn recording_now(app: &AppHandle) -> Option<String> {
 /// Whether "Their voice" is off in the recording that runs, from the press on until it is on again or the recording is over.
 /// Whatever else hears them on this computer asks here before anything leaves.
 pub fn their_voice_off(app: &AppHandle) -> bool {
+    if let Some(off) = crate::read_only::app::muted(app) {
+        return off[Side::System.index()];
+    }
     let off = theirs_off().clone();
     is_off(off, || recording_now(app))
 }
