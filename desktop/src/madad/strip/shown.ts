@@ -3,7 +3,7 @@ import type { ShareLineKind } from "../../lib/ipc";
 import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { valueText } from "../cards";
-import type { CardValue, CheckCard, Fact, HiddenCard, Level } from "../store/events";
+import type { CardValue, CheckCard, Fact, HiddenCard, Level, Say } from "../store/events";
 import type { WindowLang } from "../words";
 
 export type Card = CheckCard | HiddenCard;
@@ -18,6 +18,9 @@ export function cardFor(card: Card | undefined, privacy: ShareLineKind): Card | 
   const { id, check, level, title_key } = card;
   return { id, check, level, title_key, private: true };
 }
+
+/** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere: no window shows it. */
+export const sayFor = (say: Say | undefined): Say | undefined => (say?.sources?.some((proof) => proof.kind === "rule") ? { ...say, sources: say.sources.filter((proof) => proof.kind !== "rule") } : say);
 
 /** The places the user wants. With "Captions only" there is none. */
 export const placesFor = (level: Level | undefined, { check, say }: Pick<CallChoices, "check" | "say">) => (level === "captions" ? { check: false, say: false } : { check, say });

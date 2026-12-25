@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, NotImportant, ProofButton, SayButtons, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, placesFor, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, placesFor, sayFor, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -149,13 +149,15 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
 }
 
 export function CallStrip(props: CallStripProps) {
-  const { lang, as, call, fact, privacy } = props;
+  const { lang, as, fact, privacy } = props;
+  // From here on there is only what this window may show.
+  const call = { ...props.call, card: cardFor(props.call.card, privacy), say: sayFor(props.call.say) };
   // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
   const [text, setText] = useState("");
-  const card = cardFor(call.card, privacy);
+  const { card } = call;
   const places = placesFor(call.state?.level, props.choices);
   const around = { name: call.state?.sides.them.name, readings: answersOf(fact, lang).map((answer) => answer.text) };
-  const all = { ...props, card, around, text, onText: setText };
+  const all = { ...props, call, card, around, text, onText: setText };
   const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? lineOf(call.say) : ""];
   return (
     <>
