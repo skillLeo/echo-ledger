@@ -40,6 +40,12 @@ use crate::value::Value;
 /// Start value for ear 1's confidence. Every engine and language needs its own number.
 pub const NOT_SURE: f64 = 0.80;
 
+/// Whose words the screen shows when both ears agree and nobody says it. The bench has decided it for every language, with the
+/// real engine: ear 1.
+pub fn show_from_default(_lang: &str) -> &'static str {
+    "ear1"
+}
+
 /// Words that never change the meaning enough for a red line. The list may grow.
 fn small_words(lang: &str) -> &'static str {
     match language(lang) {
@@ -374,7 +380,7 @@ fn settle_parted(
     names: Option<&NameList>,
 ) -> Settled {
     let (ear1, ear2) = (one.text.as_str(), two.map(|two| two.text.as_str()));
-    let show_from = show_from.unwrap_or("ear1");
+    let show_from = show_from.unwrap_or_else(|| show_from_default(lang));
     let scores = Scores::new(ear1, lang, confidence, names);
     let low = scores.low();
     let unsure = |f: &Fact| tokens(&f.text, lang).iter().any(|t| low.contains(&t.word));
