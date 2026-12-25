@@ -507,7 +507,9 @@ impl Call {
         format!("cmd-{}", self.commands)
     }
 
+    /// The first question reads the tables of all sentences. On a busy machine that alone took longer than a sentence may.
     fn ask(&mut self, reason: Reason) -> SayId {
+        let _still = Still::new();
         self.sayings.ask(reason, &self.facts)
     }
 
