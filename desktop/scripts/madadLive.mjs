@@ -107,11 +107,16 @@ async function strip(browser, engine) {
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);
     const begin = messages[0].at;
-    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data }) => [`check${data.card.check}`, at_ms + 1900 - begin]);
+    // A reader gets what there is, and then the next message at once: that one must not be the card's end.
+    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => {
+      const last = messages.findLastIndex(({ at }) => at <= at_ms + 1900);
+      const { type, data } = JSON.parse(messages[last + 1].text);
+      return [`check${card.check}`, (type === "check.gone" && data.card_id === card.id ? messages[last].at - 1 : at_ms + 1900) - begin];
+    });
     const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
     const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
     for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
-      if ((theme === "light" || height === 640) && name !== "en") continue;
+      if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
       for (const [moment, at] of moments) {
         const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
         const core = await pretendCore(all, { at });
