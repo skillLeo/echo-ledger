@@ -1,14 +1,19 @@
 package com.echoledger.mobile.madad.call
 
 import android.app.Application
+import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
@@ -46,10 +51,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -375,6 +383,25 @@ class MouthToScreenTest {
         CaptionLines(now.lines, now.state, drawn.fillMaxWidth().height(190.dp))
     }
 
+    /** The frames of this phone, straight from its screen. */
+    private val frames = object : MonotonicFrameClock {
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = suspendCancellableCoroutine { waits ->
+            val screen = Choreographer.getInstance()
+            val frame = Choreographer.FrameCallback { at -> waits.resumeWith(runCatching { onFrame(at) }) }
+            screen.postFrameCallback(frame)
+            waits.invokeOnCancellation { screen.removeFrameCallback(frame) }
+        }
+    }
+
+    /**
+     * What draws the screen again when something changed. Compose has one of these for all screens of a process: after the
+     * test of another screen it can still wait for a frame that no longer comes.
+     */
+    private fun painter(): Recomposer {
+        val main = Handler(Looper.getMainLooper()).asCoroutineDispatcher() + frames
+        return Recomposer(main).also { scope.launch(main, CoroutineStart.UNDISPATCHED) { it.runRecomposeAndApplyChanges() } }
+    }
+
     /** The main thread goes on for as long as [until] is not there. */
     private fun goesOn(what: String, forMs: Long = 60_000, until: () -> Boolean) {
         val end = System.nanoTime() + forMs * 1_000_000
@@ -383,6 +410,7 @@ class MouthToScreenTest {
                 throw AssertionError("it takes longer than $forMs ms: $what, ${faults.distinct()}, $streams\n${missing()}")
             }
             shadowOf(Looper.getMainLooper()).idle()
+            Snapshot.sendApplyNotifications()
             LockSupport.parkNanos(200_000)
         }
     }
@@ -455,10 +483,13 @@ class MouthToScreenTest {
     private fun drawnAll() = words.all { it.drawn != 0L }
 
     /** The words that are not on the screen, how far each came, and what stands there. All of them are invented here. */
-    private fun missing() = words.filter { it.drawn == 0L }.take(8).joinToString("\n", postfix = "\n" + newest(feed.now.value)) {
-        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
-            listOf("recorded" to it.recorded, "shown" to it.shown)
-        "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
+    private fun missing(): String {
+        val all = words.filter { it.drawn == 0L }
+        return all.take(8).joinToString("\n", "${all.size} of ${words.size} words:\n", "\n" + newest(feed.now.value)) {
+            val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
+                listOf("recorded" to it.recorded, "shown" to it.shown)
+            "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
+        }
     }
 
     @Test
@@ -477,7 +508,7 @@ class MouthToScreenTest {
             feed.now.collect { if (talks) passes(null, newest(it), { word -> word.shown == 0L }) { word, at -> word.shown = at } }
         }
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        activity.get().setContent { Screen() }
+        activity.get().setContent(painter()) { Screen() }
         past()
         val behind = feed.now.value.lines.size
 
