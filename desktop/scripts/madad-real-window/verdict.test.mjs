@@ -267,13 +267,13 @@ test("every answer of the Windows tools is one that can be read", () => {
   // The answers are texts put together in C#, in words that JavaScript reads the same way.
   const text = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
   const answers = [...text.matchAll(/public static string (\w+)\(.*?\n    \}/gs)].flatMap(([body, name]) => [...body.matchAll(/return (.+?);(?=\s|$)/gm)].map(([, made]) => [name, made]));
-  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Count"]);
+  assert.deepEqual([...new Set(answers.map(([name]) => name))], ["List", "Resize", "ToCorner", "Keep", "Count"]);
   const csharp = {
     Join: (between, all) => all.join(between),
     Format: (_, form, ...values) => form.replaceAll(/\{\{|\}\}|\{(\d)[^}]*\}/g, (found, i) => (i === undefined ? found[0] : String(values[i])))
   };
   const read = ([, made]) => answer(new Function("string", "mode", "all", "there", "seen", "around", "CultureInfo", `return ${made}`)(csharp, { Width: 1024, Height: 768 }, ["[1024,768]", "[800,600]"], [0.5, 0.25], [1], [0.99], {}));
-  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
+  assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
   // Its answer is made in PowerShell: "" is a quotation mark there.
   const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
   assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
@@ -296,6 +296,11 @@ test("nothing of this starts on anybody's own computer", () => {
     const asks = text.indexOf("github-hosted");
     assert.ok(asks > 0 && asks < text.indexOf(first), script);
     if (!script.startsWith("screen-")) continue;
-    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
+    assert.match(text.replaceAll(/\r?\n(#|\/\/) /g, " "), /The (whole )?screen is counted in memory, never saved, never printed, and the test refuses to start outside GitHub \(the owner's screen is never read\)/);
   }
+  // The one picture that is kept is of the place where the call window stands, with the lines that the app made up itself.
+  const windows = readFileSync(new URL("screen-windows.ps1", import.meta.url), "utf8");
+  const keep = windows.match(/public static string Keep\(.*?\n    \}/s)[0];
+  assert.equal(windows.split(".Save(").length, 2, "one picture is saved");
+  assert.ok(keep.includes("CopyFromScreen(call.Location, Point.Empty, call.Size,") && keep.includes(".Save("));
 });

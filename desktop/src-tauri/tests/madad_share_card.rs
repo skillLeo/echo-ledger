@@ -133,6 +133,14 @@ fn the_file_s_name_holds_a_day_and_never_a_name() {
 }
 
 #[test]
+fn nothing_of_the_card_is_ever_written_into_a_log() {
+    let code = include_str!("../src/madad/share_card.rs");
+    for writes in ["print!", "println!", "log::", "tracing::", "dbg!"] {
+        assert!(!code.contains(writes), "{writes}");
+    }
+}
+
+#[test]
 fn no_card_takes_the_place_of_another_and_a_broken_one_leaves_the_text_alone() {
     let root = tempfile::tempdir().unwrap();
     let (_, first) = keep(
