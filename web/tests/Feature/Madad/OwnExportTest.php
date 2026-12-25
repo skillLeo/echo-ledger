@@ -233,7 +233,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     }
 
     // A person, a client or a call: by the name of a column, or by a tie to a table that has one.
-    $names = '/(^|_)(user_id|client_id|capture_session_id|transcript_id|assist_session_id|assist_prep_id|device_id)$|^(owner_id|created_by|email|notifiable_id|tokenable_id)$/';
+    $names = '/(^|_)(user_id|client_id|capture_session_id|transcript_id|assist_session_id|assist_prep_id|device_id|access_token_id)$|^(owner_id|created_by|email|notifiable_id|tokenable_id)$/';
     $tables = collect(Schema::getTables())->pluck('name')->reject(fn (string $table): bool => str_starts_with($table, 'sqlite_'))->values();
     $personal = $tables->filter(fn (string $table): bool => $table === 'users' || preg_grep($names, Schema::getColumnListing($table)) !== [])->all();
     do {
