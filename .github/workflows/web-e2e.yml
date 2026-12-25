@@ -177,7 +177,9 @@ jobs:
                   slow.append((sum(result["duration"] for result in test["results"]) / 1000, full))
                   if what == "failed":
                       errors = [error.get("message") for result in test["results"] for error in result.get("errors", [])]
-                      why = plain(errors[0]) if errors else "it passed, but it is marked as failing: the bug is fixed"
+                      # The message without the lines of code that follow it ("  22 |     await …").
+                      why = plain(re.split(r"\n[^\n\w]*\d+ \|", re.sub(r"\x1b\[[0-9;]*m", "", errors[0] or ""))[0]) if errors \
+                          else "it passed, but it is marked as failing: the bug is fixed"
                       failures.append({"test": full, "why": why[:400]})
                   elif what == "not run":
                       not_run.append(full)
