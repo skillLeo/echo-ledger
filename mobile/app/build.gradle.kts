@@ -129,6 +129,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The words of a call and how its values are written: the same two files the computer and the website read.
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../tokens/words").path)
+
     testOptions {
         animationsDisabled = true
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -270,7 +273,9 @@ tasks.withType<Test>().configureEach {
     inputs.files(
         rootProject.file("../desktop/src/v2/actions/actions.json"),
         rootProject.file("../desktop/src/i18n/ur.json"),
-        rootProject.file("../web/lang/ur.json")
+        rootProject.file("../web/lang/ur.json"),
+        rootProject.fileTree("../docs/madad-samples"), // the messages of a call, read by the computer's window too
+        rootProject.fileTree("../tokens/words") // their words, and the table of values with its cases
     ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
     // The same library for this computer, and the crate's own answers (services/madad-phone/build.sh --here): the tests of
     // madad/keeper ask it. On GitHub they fail without it, on a computer without Rust they are skipped.
