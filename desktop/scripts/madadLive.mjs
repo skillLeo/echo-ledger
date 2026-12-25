@@ -1,7 +1,7 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,around,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,keys,around,ends,late,killed,broken,fast,long,quiet,next,send] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
 //     --looks=before,proof: only these of "side" (readback, waiting, agreed, sent, different: the deal) or "around", or --looks=check8 of "strip" ·
 //     --sizes=1280x640: only these of "strip"
@@ -23,7 +23,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,side,keys,around,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,side,keys,around,ends,late,killed,broken,fast,quiet,next,send");
 const looks = arg("looks", "");
 const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
@@ -273,8 +273,8 @@ async function side(browser, engine) {
         if (height === 350 && !["nocall", "before", "proof", "readback", "agreed", "sent"].includes(part)) continue;
         // In the narrow window the panel opens over the page: its own pictures are the frame's.
         if (width === 430 && !["nocall", "before"].includes(part)) continue;
-        // Before the first word: what comes after this moment is not said yet.
-        const said = at !== null && at < 4_000 ? messages.filter((one) => one.at <= messages[0].at + at) : messages;
+        // Before the first word, and before the read back begins by itself: what comes after this moment is not said yet.
+        const said = at !== null && (at < 4_000 || part === "draft") ? messages.filter((one) => one.at <= messages[0].at + at) : messages;
         const core = at === null ? null : await pretendCore(said, { at });
         const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: width === 430 ? "&side=1" : "" });
         view.page.lang = lang;
@@ -668,7 +668,107 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, side, keys, around, ends, late, killed, broken, fast, long, quiet, next };
+/** The deal with the keyboard alone, in one window: Read back, "I said it", what both agreed, the sending, and the way out. Each is reached
+ *  with the Tab key and seen there, done with Enter, and the keyboard is never nowhere afterwards. (The rest of a call with the keyboard
+ *  alone: keys above, and madad-every-screen/wholeCall.mjs.) */
+async function send(browser, engine) {
+  // A Mac's Tab key stops at buttons only with the system's switch for it; with Option it always does.
+  const [platform, tab] = engine === "webkit" ? ["macos", "Alt+Tab"] : ["windows", "Tab"];
+  for (const [name, lang] of [["en", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    const word = (key) => WORDS[key][lang];
+    // The call stands still after each moment: how long the keyboard needs says nothing about the page.
+    const until = (ms) => messages.filter(({ at }) => at <= messages[0].at + ms);
+    let core = await pretendCore(until(547_800), { at: 547_800 });
+    const view = await open(browser, core.address, { lang, platform });
+    const { page } = view;
+    const [steps, wrong] = [[], []];
+    let doing = "the window opens";
+    const where = () => page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const shown = [el, el.closest("label"), el.nextElementSibling].filter(Boolean);
+      const b = (el.closest("label") ?? el).getBoundingClientRect();
+      const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return {
+        name: (el.getAttribute("aria-label") || el.textContent || "").replace(/[\u2066-\u2069]/g, "").trim(),
+        is: el.localName, off: el.getAttribute("aria-disabled") === "true",
+        part: [".mdf-proof", ".mdf-bottom", ".mdf-top"].find((part) => el.closest(part)) ?? "",
+        seen: shown.some((one) => { const own = getComputedStyle(one); return (own.outlineStyle !== "none" && parseFloat(own.outlineWidth) > 0) || own.boxShadow !== "none"; }) && shown.some((one) => one.contains(top) || top?.contains(one)),
+      };
+    });
+    /** The Tab key until the keyboard stands there, at most once around the window. */
+    const to = async (what, isIt) => {
+      doing = what;
+      for (let presses = 0; presses < 90; presses++) {
+        const at = await where();
+        if (at && isIt(at)) {
+          if (!at.seen) wrong.push(`one does not see that the keyboard is on ${what}`);
+          steps.push(`${what} ${presses}`);
+          return;
+        }
+        await page.keyboard.press(tab);
+      }
+      throw new Error(`the keyboard does not reach ${what}`);
+    };
+    const button = (key, part) => (at) => at.is === "button" && !at.off && at.name.startsWith(word(key)) && (!part || at.part === part);
+    /** The call goes on to this moment, with everything between. The keyboard stays where a person can go on from. */
+    const later = async (ms) => {
+      const from = (await view.state()).seq + 1;
+      const said = until(ms);
+      const next = await pretendCore(said, { at: ms, waits: true });
+      await page.evaluate(([address, from]) => window.madadLive.follow(address, from), [next.address, from]);
+      await core.end();
+      core = next;
+      await page.waitForFunction((seq) => window.madadLive.state().seq >= seq, said.at(-1).seq, { timeout: 15000 });
+      await page.waitForTimeout(300);
+    };
+    const told = (command) => page.waitForFunction((command) => window.madadLive.told.some((one) => one.command === command), command, { timeout: 5000 }).catch(() => { throw new Error(`${command} was not sent`); });
+    const held = async (what, isIt = () => true) => { const at = await where(); if (!at || !isIt(at)) wrong.push(`${what}: the keyboard is ${at ? `on "${at.name.slice(0, 40)}"` : "nowhere"}`); };
+    try {
+      await page.waitForSelector(".mdw-line", { timeout: 15000 });
+      await to("the read back", button("bar.7", ".mdf-bottom"));
+      await page.keyboard.press("Enter");
+      await told("agreed.read_back");
+      await later(551_000);
+      await held("in the read back", ({ part }) => part === ".mdf-proof");
+      await to("I said it", button("agreed.iSaidIt", ".mdf-proof"));
+      await page.keyboard.press("Enter");
+      await told("agreed.i_said_it");
+      await later(561_000);
+      await held("while they answer", ({ part }) => part === ".mdf-proof");
+      await later(575_000);
+      await held("when it is agreed", ({ part }) => part === ".mdf-proof");
+      await page.evaluate(() => window.madadLive.saved());
+      await page.waitForSelector(".mdf-proof .mdg-send .mdp-act:not([aria-disabled])");
+      await to("the sending", button("L.wa", ".mdf-proof"));
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".mdg-went:not(:empty)");
+      await held("after the sending", button("L.wa", ".mdf-proof"));
+      await page.screenshot({ path: join(out, `send-${name}-${engine}.png`) });
+      await to("the way out of the page", button("agreed.close", ".mdf-proof"));
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".mdf-proof", { state: "detached" });
+      await held("after the page", button("bar.7", ".mdf-bottom"));
+
+      // On a Mac the window's buttons are the system's, and so is the key for them.
+      if (platform !== "macos") {
+        await to("the way out of the window", button("L.close", ".mdf-top"));
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.madadLive.does.includes("close"), undefined, { timeout: 5000 }).catch(() => { throw new Error("the window was not asked to close"); });
+      }
+    } catch (e) {
+      wrong.push(`${doing}: ${e.message.split("\n")[0]}`);
+      await page.screenshot({ path: join(out, `send-${name}-${engine}-wrong.png`) }).catch(() => undefined);
+    }
+    wrong.push(...view.errors);
+    found(engine, `story-${name}: the deal, from the read back to the sending, with the keyboard alone`, wrong.length === 0, [...wrong, steps.join(", ")].join(" | "));
+    await page.close();
+    await core.end();
+  }
+}
+
+const parts = { pictures, strip, side, keys, around, ends, late, killed, broken, fast, long, quiet, next, send };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();
