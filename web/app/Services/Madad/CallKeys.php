@@ -56,7 +56,7 @@ final class CallKeys
         if ($current !== null && $previous !== null && $this->relayHas($current['kid'])) {
             $free = $this->overlapEnds();
             if ($free->isFuture()) {
-                throw new ApiError(409, 'key_change_running', 'The last change of this key is still under way. Try again in '.max(1, (int) ceil(now()->diffInSeconds($free, true) / 60)).' minutes.');
+                throw new ApiError(409, 'key_change_running', 'The last change of this key is still under way. Try again in '.max(1, (int) ceil(now()->diffInSeconds($free, true) / 60)).' minutes. For a stolen key: end the old key now, make the new one, then end the old key once more.');
             }
             $previous = null;
         }

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "seq": 1431,
+  "type": "say.text",
+  "call": "c_7f3k",
+  "at_ms": 319200,
+  "data": {
+    "id": "say-13",
+    "purpose": "reply",
+    "command_id": "k-86",
+    "lang": "en",
+    "text": "On 1 December we said 5,000 riyals for the website alone. Do you want the app too?",
+    "meaning": {"lang": "ar", "text": "في 1 ديسمبر قلنا 5,000 ريال للموقع وحده. هل تريد التطبيق أيضًا؟"},
+    "card_id": "card-7",
+    "file_id": "p_james",
+    "why": {"line_id": "them-188", "fact_id": "them-188/f1"}
+  }
+}

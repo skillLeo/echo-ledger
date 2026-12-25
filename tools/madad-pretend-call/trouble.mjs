@@ -17,6 +17,13 @@ const REPLY = {
   ur: 'شیلفوں کے لیے 15,000 ریال طے ہوئے تھے۔ کیا بدلا ہے؟',
 };
 
+/** Another sentence for the same card. */
+const ANOTHER = {
+  en: 'Is that the full price for the shelves? We agreed 15,000 riyals.',
+  ar: 'هل هذا هو السعر الكامل للرفوف؟ اتفقنا على 15,000 ريال.',
+  ur: 'کیا یہ شیلفوں کی پوری قیمت ہے؟ ہم نے 15,000 ریال طے کیے تھے۔',
+};
+
 /** The other office is closed, and this day is a better one. */
 const CLOSED = (en, ar, ur) => ({
   en: `Your office is closed that day. Does ${en} suit you?`,
@@ -148,15 +155,23 @@ export function* everythingGoesWrong(app) {
   yield line.settledAt + 7500;
   line = says('them', the('code'), { settle: { ear2: 'never' } });
   yield line.settledAt + 6000;
+  const unchecked = line;
   // Our user taps Listen again on it, and nobody hears more than before.
-  line.listenAgain(line.facts[0], 'nothing', { by: 'user' });
+  unchecked.listenAgain(unchecked.facts[0], 'nothing', { by: 'user' });
   yield app.time + 3500;
+  // And here nobody can hear the line again, so nothing waits: for the time of day one ear is enough, and the name is not
+  // checked, at once.
+  line = says('them', the('name', 'prayer'), { settle: { ear2: 'cannot', enough: ['prayer'] } });
+  yield line.settledAt + 1500;
 
-  // The translation still says another number after a second try, and then a "yes" that nobody said.
+  // The translation still says another number after a second try, then a "yes" that nobody said, and then none comes at all:
+  // nobody waits longer than six seconds for it.
   line = says('them', the('count'), { wrong: { count: pair('count')[1] }, settle: { translated: 2600 } });
   yield line.end + 3300;
   line = says('them', { ...SENTENCES[1], ar: 'نعم، هذا يناسبنا.', ur: 'جی ہاں، یہ ہمارے لیے ٹھیک ہے۔' }, { invented: true, settle: { translated: 2600 } });
   yield line.end + 3300;
+  line = says('them', SENTENCES[4], { untranslated: true });
+  yield line.end + 6700;
 
   // Nobody can tell which percent it was. Our user asks, and the side that said it says one of the two again.
   const asks = (one, fact) => {
@@ -187,20 +202,28 @@ export function* everythingGoesWrong(app) {
   line = says('me', the('word'), { settle: { ways: { word: 'open' } } });
   yield line.settledAt + 3500;
 
-  // The connection is lost while they speak: the line ends where it was, one ear is all there is, and the translation waits.
+  // The connection is lost while they speak: the line ends where it was, and one ear is all there is. What came of its
+  // translation has to do, until the connection is back and brings the whole one.
   line = says('them', BROKEN_OFF, { settle: { ear2: 'never' } });
   yield line.end - 500;
   app.lose(8000);
   yield app.time + 10_500;
 
-  // They name a price, and it stands beside the deal and on a card. Then a late ear hears another one: both go before the
-  // doubt comes, and return with the right price.
+  // They name a price, and it stands beside the deal and on a card. Our user asks about it, and then he wants another sentence,
+  // so the answer stands only in the side panel. Then a late ear hears another price: all of that goes before the doubt comes,
+  // also the answer, and the card returns with the right price.
   const newPrice = (one, fact) => {
     offers(one, { fact });
     priceChanged(app, one, fact);
   };
   line = says('them', SENTENCES.at(-1), { heard: { amount: pair('amount', 1) }, on: { settled: newPrice, clear: newPrice } });
-  yield line.end + 4600;
+  yield line.settledAt + 2700;
+  const answers = (words, source, why) => app.say({ purpose: 'answer', command_id: app.command(), note: { lang: app.state.sides.me.lang, text: words }, sources: [source], ...app.file, why });
+  const why = line.why(line.facts[0]);
+  answers('قالوا الآن 7,000 ريال للرفوف، والمتفق عليه 15,000 ريال.', AGREED, why);
+  yield app.time + 1000;
+  app.say({ purpose: 'reply', command_id: app.command(), ...toSay(app, ANOTHER), card_id: app.card.id, ...app.file, why });
+  yield line.end + 5400;
   line.doubt(line.facts[0], 'again');
   yield app.time + 7000;
   // This time our user knows better.
@@ -213,7 +236,7 @@ export function* everythingGoesWrong(app) {
   // The other office is closed on that day. Our user takes Wednesday from the week on the card: the same card comes again,
   // and then another sentence. After that he does not mind. In this week Riyadh works until Thursday, London until Friday.
   const days = [11, 12, 13, 14, 15, 16, 17].map((day) => ({ date: `2027-01-${day}`, off: day > 14 }));
-  const suggests = (one, words) => app.say({ purpose: 'reply', ...toSay(app, words), card_id: app.card.id, why: one.why(one.facts[0]) });
+  const suggests = (one, words, command_id) => app.say({ purpose: 'reply', command_id, ...toSay(app, words), card_id: app.card.id, why: one.why(one.facts[0]) });
   const dayOff = (one) => {
     app.show({
       check: 4, level: 'amber', title_key: 'check.day_off', vars: { date: '2027-01-17', country: 'GB', reason: 'weekend', better: '2027-01-14', days },
@@ -223,9 +246,10 @@ export function* everythingGoesWrong(app) {
   };
   line = says('them', the('weekday', 'time'), { heard: { weekday: pair('weekday', 1) }, on: { settled: dayOff } });
   yield line.settledAt + 3800;
+  const wednesday = app.command();
   app.showAgain({ better: '2027-01-13' });
   yield app.time + 1100;
-  suggests(line, CLOSED('Wednesday', 'الأربعاء', 'بدھ'));
+  suggests(line, CLOSED('Wednesday', 'الأربعاء', 'بدھ'), wednesday);
   yield app.time + 3500;
   app.close('not_important');
   yield app.time + 500;
@@ -241,7 +265,7 @@ export function* everythingGoesWrong(app) {
   yield line.settledAt + 1200;
   const texts = ['قلت إن المحل الجديد يفتح في يونيو.', 'يطلب القائمة ليراجع كل بند.', 'سينقلون الرفوف القديمة بعد العيد.'];
   const points = missed.map(({ id: line_id }, i) => ({ line_id, text: texts[i] }));
-  const lookBack = () => app.say({ purpose: 'missed', lang: app.state.sides.me.lang, points, why: line.why() });
+  const lookBack = () => app.say({ purpose: 'missed', command_id: app.command(), lang: app.state.sides.me.lang, points, why: line.why() });
   lookBack();
   yield line.end + 4800;
   line.doubt(line.facts[0], 'first');
@@ -251,7 +275,11 @@ export function* everythingGoesWrong(app) {
   app.unsay('closed');
   yield app.time + 500;
 
-  // It was the file of the wrong person: the card, the sentence and the deal go, and another file is read.
+  // Our user asks when he promised the drawings, and the answer comes from the file of this person.
+  answers('وعدتَ بإرسال الرسومات قبل يوم الجمعة.', PROMISED, line.why());
+  yield app.time + 2500;
+
+  // It was the file of the wrong person: the card, the sentence, that earlier answer and the deal go, and another file is read.
   line = says('them', the('amount'), { heard: { amount: turned('amount', 2) }, on: { settled: (one) => priceChanged(app, one) } });
   yield line.settledAt + 3500;
   app.pick('p_olivia', { state: 'reading', read: 0, of: 4 });

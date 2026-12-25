@@ -97,6 +97,9 @@ export class PretendEngines {
   #copies = [];
   #streams = new Set();
   #idleMs;
+  /** The clock of a job that goes on after its answer (`soniox-async-v6`). A test that looks at the job on its way puts its
+   * own here: on a busy machine the real one ends the job before anybody has looked. */
+  now = () => performance.now();
 
   /**
    * `port` 0 takes any free one. `answers` are the rows of README.md, "The answers". `idleMs` is how long a stream may
@@ -417,7 +420,7 @@ export class PretendEngines {
     else if (!hasKey(engine.key, headers)) answer = engine.refuse.key;
     else {
       try {
-        answer = found.answer({ params: found.fits.exec(`${method} ${path}`).groups ?? {}, query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, hear, pick, store: this.#storeOf(engine.id, kept.n, repeats) });
+        answer = found.answer({ params: found.fits.exec(`${method} ${path}`).groups ?? {}, query: new URLSearchParams(url.split('?')[1] ?? ''), headers, body, parts, hear, pick, now: this.now(), store: this.#storeOf(engine.id, kept.n, repeats) });
       } catch (error) {
         if (!(error instanceof Mistake)) throw error;
         answer = { status: 500, json: { error: error.message } };
