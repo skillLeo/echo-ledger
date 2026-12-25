@@ -9,8 +9,11 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\ProviderDeletion;
 use App\Models\Transcript;
+use App\Models\WebhookEvent;
+use App\Stt\Data\WebhookJob;
 use App\Stt\Exceptions\SttException;
 use App\Stt\SttManager;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Client\ConnectionException;
@@ -24,8 +27,10 @@ use Throwable;
  * Deletes the provider-side copy (uploaded audio and transcript) once its result is stored, when a job failed, and when
  * its session is deleted or pruned, also while a provider job is still running (docs/API.md DELETE /api/sessions/{id}).
  * The delete runs inline (drivers cap it at 10 s); a failure is queued in `provider_deletions` and tried again by
- * stt:reconcile until the company confirms it. Which companies keep a copy is each engine's own answer
- * (SttProvider::keepsCopy). Logs and stored errors name the company and the kind of failure, never what it answered.
+ * stt:reconcile until the company confirms it. A company may also keep a copy of a job we do not know it took (its answer
+ * to our start was lost): its callback names that job, and settle() queues the copy. Which companies keep a copy is each
+ * engine's own answer (SttProvider::keepsCopy). Logs and stored errors name the company and the kind of failure, never
+ * what it answered.
  */
 final class ProviderCopyEraser
 {
@@ -38,6 +43,9 @@ final class ProviderCopyEraser
 
     /** Failed deletes of one copy before the admin's Overview counts it (stuck()). */
     public const TELL_AFTER_FAILURES = 3;
+
+    /** A callback without a known job is looked at again after this long: a start is given up after 30 minutes. */
+    public const EARLY_CALLBACK_MINUTES = 30;
 
     public function __construct(private readonly SttManager $stt) {}
 
@@ -73,11 +81,12 @@ final class ProviderCopyEraser
 
     /**
      * erase() for a transcript that stays: the time its copy went is written on it, unless another engine has taken it
-     * over meanwhile (EngineFallbackJob) and it names that one's job now.
+     * over meanwhile (EngineFallbackJob) and it names that one's job now. Without a job id nobody was asked, and no time
+     * is written: the company's callback names the job (settle()).
      */
     public function eraseAndMark(Transcript $transcript): bool
     {
-        if (! $this->erase($transcript)) {
+        if (self::jobs($transcript->provider_job_id) === [] || ! $this->erase($transcript)) {
             return false;
         }
         $this->mark($transcript);
@@ -114,6 +123,87 @@ final class ProviderCopyEraser
             ->orderBy('id')->limit($limit)->get()
             ->filter(fn (Transcript $transcript): bool => $this->eraseAndMark($transcript))
             ->count();
+    }
+
+    /**
+     * A company's callback, before its result is read: true when no recording waits for it, and what the company keeps of
+     * that job is queued for deletion. That is so when another engine has the recording, the recording is gone, its
+     * transcript is finished, or the job is not the one it waits for. False when its result is still wanted.
+     */
+    public function settle(WebhookEvent $event): bool
+    {
+        $company = SttProviderKey::from($event->provider);
+        $job = WebhookJob::named($company, $event->payload);
+        $transcript = $event->transcript;
+        if ($transcript === null || ! $this->isJobOf($company, $job, $transcript)) {
+            $this->eraseStray($company, $job);
+        } elseif (! $transcript->status->isTerminal()) {
+            return false;
+        } elseif ($job?->keepsCopy === true && ($transcript->provider_deleted_at === null || ($job->copyId !== null && ($transcript->provider_transcript_id ?? '') === ''))) {
+            // Finished without this callback (given up after 6 hours): the copy is still there, or nobody could ask for it
+            // because the company had not told us its id.
+            $this->schedule($company, (string) $transcript->provider_job_id, $job->copyId ?? $transcript->provider_transcript_id);
+        }
+        // The body can hold the words of the call.
+        $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
+
+        return true;
+    }
+
+    /**
+     * Whether $job is the one $transcript has, or may still turn out to have: a callback can come before the answer to our
+     * start. A job whose copy is queued for deletion was given up, so it is not the one that is waited for.
+     */
+    private function isJobOf(SttProviderKey $company, ?WebhookJob $job, Transcript $transcript): bool
+    {
+        if ($transcript->provider !== $company->value) {
+            return false;
+        }
+        $known = self::jobs($transcript->provider_job_id);
+        if ($known !== []) {
+            return $job?->id === null || in_array($job->id, $known, true);
+        }
+
+        return ! $transcript->status->isTerminal() && ($job === null
+            || ProviderDeletion::query()->where('provider', $company->value)->where('provider_job_id', $job->key())->doesntExist());
+    }
+
+    /** Queues the copy of a job that no recording waits for. One that another recording still waits for is left alone. */
+    public function eraseStray(SttProviderKey $company, ?WebhookJob $job): void
+    {
+        if ($job === null || ! $job->keepsCopy) {
+            return;
+        }
+        $waitedFor = Transcript::query()->where('provider', $company->value)
+            ->whereNotIn('status', [TranscriptStatus::Completed->value, TranscriptStatus::Failed->value])
+            ->whereNotNull('provider_job_id')
+            ->whereHas('captureSession', fn (Builder $session) => $session->whereNull('deleted_at'))
+            ->pluck('provider_job_id')
+            ->contains(fn (string $jobs): bool => in_array($job->key(), self::jobs($jobs), true));
+        if (! $waitedFor) {
+            $this->schedule($company, $job->key(), $job->copyId);
+        }
+    }
+
+    /**
+     * stt:reconcile: callbacks that came before our start was answered and were left for later. By now the job is known,
+     * or the start has failed and another engine has the recording.
+     */
+    public function settleEarlyCallbacks(int $limit = 50): void
+    {
+        $early = WebhookEvent::query()->with('transcript')->whereIn('provider', array_map(fn (SttProviderKey $key): string => $key->value, WebhookJob::COMPANIES))
+            ->whereNull('processed_at')->where('created_at', '<', now()->subMinutes(self::EARLY_CALLBACK_MINUTES))
+            ->orderBy('id')->limit($limit)->get();
+        // Not each(): it ends at the first false, and one that is still waited for must not hold up the others.
+        foreach ($early as $event) {
+            rescue(fn (): bool => $this->settle($event));
+        }
+    }
+
+    /** @return list<string> the jobs a transcript names (Soniox: one per channel, with commas) */
+    private static function jobs(?string $jobIds): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) $jobIds)), fn (string $id): bool => $id !== ''));
     }
 
     /** @return list<SttProviderKey> the engines whose company keeps a copy that can be deleted, by their own answer */
@@ -153,14 +243,18 @@ final class ProviderCopyEraser
         }
     }
 
-    /** Queues (or re-queues) a provider copy for deletion by stt:reconcile. */
+    /**
+     * Queues (or re-queues) a provider copy for deletion by stt:reconcile. One that is due sooner stays so: a callback sent
+     * again and again must not put the delete off.
+     */
     public function schedule(SttProviderKey $provider, string $jobId, ?string $providerTranscriptId, ?string $error = null): void
     {
         $deletion = ProviderDeletion::query()->firstOrNew(['provider' => $provider->value, 'provider_job_id' => mb_substr($jobId, 0, 128)]);
+        $soon = now()->addMinutes(self::FIRST_RETRY_MINUTES);
         $deletion->fill([
             'provider_transcript_id' => $providerTranscriptId !== null ? mb_substr($providerTranscriptId, 0, 128) : $deletion->provider_transcript_id,
             'last_error' => $error ?? $deletion->last_error,
-            'next_attempt_at' => now()->addMinutes(self::FIRST_RETRY_MINUTES),
+            'next_attempt_at' => $deletion->next_attempt_at?->lt($soon) === true ? $deletion->next_attempt_at : $soon,
         ])->save();
     }
 

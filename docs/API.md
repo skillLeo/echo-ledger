@@ -4568,8 +4568,9 @@ Errors come back as tool errors in plain words ("No recording with that id", "Th
 ---
 
 ## Provider webhooks (server-to-server; not for device apps)
-`POST /api/webhooks/stt/{provider}` with `provider` ∈ `assemblyai` | `elevenlabs`. Public, throttled,
+`POST /api/webhooks/stt/{provider}` with `provider` ∈ `assemblyai` | `elevenlabs` | `soniox`. Public, throttled,
 signature-verified (AssemblyAI: per-recording HMAC in `X-EchoLedger-Webhook-Token`; ElevenLabs:
 `elevenlabs-signature` `t=…,v0=…`), idempotent via `webhook_events` (the ElevenLabs de-duplication key is derived
 from the signed payload, never from an unsigned header). `401` bad signature or malformed recording id; `5xx` only
-for transient faults.
+for transient faults. A callback about a job that no recording waits for changes no recording; the copy the
+provider keeps of that job is queued for deletion.

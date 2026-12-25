@@ -7,9 +7,11 @@ namespace App\Jobs;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
+use App\Models\Transcript;
 use App\Models\WebhookEvent;
 use App\Services\ProviderCopyEraser;
 use App\Services\TranscriptStore;
+use App\Stt\Data\WebhookJob;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\SttManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -18,7 +20,8 @@ use Throwable;
 
 /**
  * Fetches the finished transcript for a verified webhook, stores it in one transaction, THEN deletes the
- * provider-side copy (transcript + uploaded audio) and records provider_deleted_at.
+ * provider-side copy (transcript + uploaded audio) and records provider_deleted_at. The copy of a job that no recording
+ * waits for is only queued for deletion.
  */
 final class ProcessSttWebhookJob implements ShouldQueue
 {
@@ -33,18 +36,15 @@ final class ProcessSttWebhookJob implements ShouldQueue
 
     public function __construct(public readonly int $webhookEventId) {}
 
-    public function handle(SttManager $stt, TranscriptStore $store): void
+    public function handle(SttManager $stt, TranscriptStore $store, ProviderCopyEraser $copies): void
     {
         $event = WebhookEvent::query()->find($this->webhookEventId);
-        if ($event === null || $event->processed_at !== null || $event->transcript === null) {
+        // A callback nobody waits for is not read; what its company keeps of the job is queued for deletion.
+        if ($event === null || $event->processed_at !== null || $copies->settle($event) || $event->transcript === null) {
             return;
         }
         $transcript = $event->transcript;
-        if ($transcript->status->isTerminal()) {
-            $event->update(['status' => 'processed', 'processed_at' => now()]);
-
-            return;
-        }
+        $this->nameJob($event, $transcript);
 
         $driver = $stt->driver(SttProviderKey::from($event->provider));
         try {
@@ -73,6 +73,18 @@ final class ProcessSttWebhookJob implements ShouldQueue
         $this->deleteRemoteQuietly($event);
         // Drop the (encrypted) raw payload once normalized data is stored.
         $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
+    }
+
+    /**
+     * ElevenLabs can call back before our start is answered, or answer it without the job's id: the callback, which holds
+     * the whole result, names it. Without it the copy could not be asked for.
+     */
+    private function nameJob(WebhookEvent $event, Transcript $transcript): void
+    {
+        $job = $event->provider === SttProviderKey::ElevenLabs->value ? WebhookJob::named(SttProviderKey::ElevenLabs, $event->payload) : null;
+        if ($job?->id !== null && ($transcript->provider_job_id ?? '') === '') {
+            $transcript->update(['provider_job_id' => $job->id]);
+        }
     }
 
     private function deleteRemoteQuietly(WebhookEvent $event): void
