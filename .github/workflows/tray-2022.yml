@@ -1,6 +1,7 @@
-# Finding out why Windows Server 2022 sometimes "knows no place" for the tray icon in the MSIX check, second part: run
-# 51751041369 showed the icon behind the small arrow, where Windows answers S_FALSE. Here the repaired check's own code asks
-# Windows about an icon in every state (desktop/scripts/tray-look), and the app's Rust tests and lints run on Windows.
+# Finding out why Windows Server 2022 sometimes "knows no place" for the tray icon in the MSIX check, last part. Run
+# 51751041369 showed the icon behind the small arrow, where Windows answers S_FALSE; run 51754201260 asked the repaired
+# check about an icon in every state. Here the same on Windows 11 and Server 2025 with the icon put behind the arrow there,
+# the app's icon clicked from there, and the app's Rust tests and lints on Windows and on a Mac.
 # Runs only for a push to ci/tray-2022, holds no secret, only reads; never merged.
 name: Tray icon on Server 2022
 
@@ -25,10 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2022, machine: Server 2022 a }
-          - { runner: windows-2022, machine: Server 2022 b }
-          - { runner: windows-2022, machine: Server 2022 c }
-          - { runner: windows-2025, machine: Server 2025 }
+          - { runner: windows-2022, machine: Server 2022 a, target: x86_64-pc-windows-msvc, eleven: false }
+          - { runner: windows-2022, machine: Server 2022 b, target: x86_64-pc-windows-msvc, eleven: false }
+          - { runner: windows-2025, machine: Server 2025, target: x86_64-pc-windows-msvc, eleven: true }
+          - { runner: windows-11-arm, machine: Windows 11 Arm, target: aarch64-pc-windows-msvc, eleven: true }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -39,11 +40,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: 1.99.1-x86_64-pc-windows-msvc
+          toolchain: 1.99.1-${{ matrix.target }}
 
       - name: The check's own code, asked about an icon in every state
         shell: pwsh
         working-directory: desktop/scripts/tray-look
+        env:
+          ELEVEN: ${{ matrix.eleven }}
         run: |
           python take.py ../../src-tauri/src/package_check.rs src/from_the_app.rs
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -53,20 +56,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: always()
+        if: always() && matrix.eleven
         with:
           name: EchoLedger-windows-x64-msix
           path: msix
           run-id: 51737826940
           github-token: ${{ github.token }}
 
-      - name: The app's main thread before and after the pointer was on its icon
-        if: always()
+      - name: The app's icon behind the small arrow and shown, with clicks
+        if: always() && matrix.eleven
         shell: pwsh
         run: |
           $msix = Get-ChildItem msix -Filter 'EchoLedger-test-x64.msix' -Recurse | Select-Object -First 1
           $cert = Get-ChildItem msix -Filter 'EchoLedger-test.cer' -Recurse | Select-Object -First 1
-          ./desktop/scripts/tray-hover.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test
+          ./desktop/scripts/tray-eleven.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test
+
+      - name: Keep the pictures
+        if: always() && matrix.eleven
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tray-look-${{ matrix.machine }}
+          path: ${{ runner.temp }}/tray-look
+          if-no-files-found: ignore
+          retention-days: 14
 
   rust:
     name: Rust tests and clippy (Windows code)
@@ -95,3 +107,28 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
+
+  mac:
+    name: Rust tests and clippy (macOS code)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+          components: clippy
+
+      - name: The core's tests and clippy, as Desktop (macOS) runs them
+        run: |
+          mkdir -p ../dist && [ -f ../dist/index.html ] || echo '<!doctype html>' > ../dist/index.html
+          failed=0
+          cargo test --lib --no-fail-fast || failed=1
+          cargo clippy --all-targets -- -D warnings || failed=1
+          exit $failed

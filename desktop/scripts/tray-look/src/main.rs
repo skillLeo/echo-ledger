@@ -61,8 +61,21 @@ fn call(window: isize, what: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) -> 
         .collect()
 }
 
+/// Windows 11 keeps for each program's icon whether it is shown: this one's is put behind the small arrow, or shown, with
+/// that setting, as a person does it in the taskbar's settings. Older Windows keeps none and nothing happens.
+fn set_shown(shown: bool) {
+    let script = format!(
+        r#"$all = @(Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | Where-Object {{ $_.GetValue('ExecutablePath') -like '*tray-look.exe' }}); $all | ForEach-Object {{ "shown was '$($_.GetValue('IsPromoted'))', now {0}"; Set-ItemProperty -Path $_.PSPath -Name IsPromoted -Value {0} -Type DWord }}; "$($all.Count) of this program""#,
+        i32::from(shown)
+    );
+    let said = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", &script]).output();
+    println!("[      ] Windows' setting for the icon: {}", said.map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&o.stdout).trim().replace("\r\n", "; ")));
+}
+
 fn main() {
     let clock = Instant::now();
+    // Windows 11 and Server 2025: an icon the program has hidden gets an empty place there, which must fail like a missing one.
+    let eleven = std::env::var("ELEVEN").is_ok_and(|v| v == "true");
     let mut wrong = 0;
     let mut row = |what: &str, wait: Duration, icon: &TrayIcon, expected: Option<bool>| {
         let window = icon.window_handle() as isize;
@@ -78,6 +91,18 @@ fn main() {
     let icon = TrayIconBuilder::new().with_tooltip("Tray look").with_icon(picture).build().expect("a tray icon");
     let window = icon.window_handle() as isize;
     row("just added", TRAY_WAIT, &icon, Some(true));
+    if eleven {
+        set_shown(true);
+        std::thread::sleep(Duration::from_secs(3));
+        row("shown by the setting", TRAY_WAIT, &icon, Some(true));
+    }
+    let _ = icon.set_visible(false);
+    row("made invisible where it was", Duration::from_secs(2), &icon, if eleven { Some(false) } else { None });
+    let _ = icon.set_visible(true);
+    row("made visible again where it was", TRAY_WAIT, &icon, Some(true));
+    if eleven {
+        set_shown(false);
+    }
     let started = Instant::now();
     while !matches!(look(&icon), Ok(Some(TrayPlace::BehindTheArrow { .. }))) && started.elapsed() < Duration::from_secs(120) {
         std::thread::sleep(Duration::from_millis(100));
@@ -88,7 +113,7 @@ fn main() {
 
     // Made invisible by the program itself: a person sees none. What Windows says of it is only noted.
     let _ = icon.set_visible(false);
-    row("made invisible", Duration::from_secs(2), &icon, None);
+    row("made invisible behind the arrow", Duration::from_secs(2), &icon, None);
     println!("[{:6.1}] made invisible: a change of nothing is taken for number {:?}", clock.elapsed().as_secs_f32(), call(window, NIM_MODIFY));
     let _ = icon.set_visible(true);
     row("made visible again", TRAY_WAIT, &icon, Some(true));

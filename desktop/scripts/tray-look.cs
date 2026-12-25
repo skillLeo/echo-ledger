@@ -20,6 +20,14 @@ public sealed class TraySeen {
     public string Change { get { return "place: " + Place + "; listed: " + Where + "; small arrow: " + Arrow + "; hidden part: " + Open; } }
 }
 
+/// What Windows answers for one of the app's icons, by its number.
+public sealed class TrayAnswer {
+    public uint Id; public int Answer; public TrayRect Rect;
+    public bool Shown { get { return Answer == 0; } }
+    public bool Empty { get { return Rect.Right <= Rect.Left || Rect.Bottom <= Rect.Top; } }
+    public override string ToString() { return "id " + Id + " " + (Answer == 0 ? "S_OK" : Answer == 1 ? "S_FALSE" : "HRESULT") + " 0x" + Answer.ToString("X8") + " " + Rect; }
+}
+
 public static class TrayLook {
     [StructLayout(LayoutKind.Sequential)]
     struct NOTIFYICONIDENTIFIER { public uint cbSize; public IntPtr hWnd; public uint uID; public Guid guidItem; }
@@ -248,6 +256,21 @@ public static class TrayLook {
         return lines;
     }
 
+    /// The app's icons Windows has, asked for every number from 1 to 16 (a refused one is left out).
+    public static List<TrayAnswer> Answers(string process) {
+        uint owner; IntPtr window = AppWindow(process, out owner); var found = new List<TrayAnswer>();
+        for (uint id = 1; id <= 16 && window != IntPtr.Zero; id++) {
+            var identifier = new NOTIFYICONIDENTIFIER { cbSize = (uint)Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER)), hWnd = window, uID = id };
+            TrayRect rect; int answer = Shell_NotifyIconGetRect(ref identifier, out rect);
+            if (answer >= 0) found.Add(new TrayAnswer { Id = id, Answer = answer, Rect = rect });
+        }
+        return found;
+    }
+    public static TrayRect Rect(double left, double top, double width, double height) {
+        return new TrayRect { Left = (int)left, Top = (int)top, Right = (int)(left + width), Bottom = (int)(top + height) };
+    }
+    public static string ClickAt(TrayRect rect, bool right) { return Click(rect, right); }
+
     static uint Mouse(uint flags) {
         var input = new[] { new INPUT { type = 0, mi = new MOUSEINPUT { dwFlags = flags } } };
         return SendInput(1, input, Marshal.SizeOf(typeof(INPUT)));
@@ -306,11 +329,14 @@ public static class TrayLook {
         uint owner; IntPtr window = AppWindow(process, out owner);
         string where, tray, overflow; Icon icon;
         if (!Find(window.ToInt64(), 0, out where, out icon, out tray, out overflow) || !icon.HasRect) return "no place to move to: " + where;
-        int x = (icon.Rect.Left + icon.Rect.Right) / 2, y = (icon.Rect.Top + icon.Rect.Bottom) / 2;
+        return where + ", " + HoverAt(icon.Rect);
+    }
+    public static string HoverAt(TrayRect rect) {
+        int x = (rect.Left + rect.Right) / 2, y = (rect.Top + rect.Bottom) / 2;
         for (int i = 12; i > 0; i--) { SetCursorPos(x, y - i * 6); Thread.Sleep(8); }
         for (int i = 0; i < 20; i++) { SetCursorPos(x + i % 5, y + i % 3); Thread.Sleep(8); }
         for (int i = 1; i <= 40; i++) { SetCursorPos(x, y - i * 6); Thread.Sleep(8); }
-        return where + ", over it at (" + x + ", " + y + ") and away";
+        return "over it at (" + x + ", " + y + ") and away";
     }
 
     /// The windows of the app a person can see: their titles and places.
