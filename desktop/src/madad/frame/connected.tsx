@@ -40,7 +40,7 @@ function switches(lang: WindowLang, { moment, them, captionsOn }: Pick<LiveView,
     { label: word("bar.0", lang), on: !voicesOff.me, turn: () => press("your_voice") },
     { label: word("bar.1", lang, { name: them || word("before.they", lang) }), on: !voicesOff.them, turn: () => press("their_voice") },
   ] : [];
-  return moment === "live" ? [...voices, { label: word("bar.3", lang), on: captionsOn, turn: () => press("captions") }] : voices;
+  return moment === "live" ? [...voices, { label: word("adjust.captions", lang), on: captionsOn, turn: () => press("captions") }] : voices;
 }
 
 /** A Mac has the system's own three buttons above the page. */

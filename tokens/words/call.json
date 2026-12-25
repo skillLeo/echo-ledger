@@ -2226,6 +2226,12 @@
       "ur": "اس کال میں",
       "note": "New text, not in the design: a screen reader hears it before the switches for the voices and the captions in the side view"
     },
+    "adjust.captions": {
+      "en": "Captions",
+      "ar": "النص المباشر",
+      "ur": "لائیو کیپشنز",
+      "note": "New text, not in the design: the switch in the side view's settings. There it stands beside \"Translation\", which is the bar's word for captions in Arabic and Urdu"
+    },
     "window.captionsOff": {
       "en": "Captions are off. The call goes on.",
       "ar": "الترجمة متوقفة. المكالمة مستمرة.",
