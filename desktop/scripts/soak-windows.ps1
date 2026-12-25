@@ -24,7 +24,8 @@
 # whole; and its length is right to within -LengthToleranceS seconds. What it finds goes to -Out: soak.csv,
 # summary.md (also the job's summary), summary.json, the app's own output, the stand-in's request log (method, path,
 # status) and its upload summary. Never any audio: the uploaded file stays in the runner's temp folder.
-#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>]
+#   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>] [-Identifier com.echoledger.desktop]
+# -Identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Out = '',
@@ -34,7 +35,8 @@ param(
   [double]$WebViewGrowthMb = 96,
   [int]$HandleGrowth = 300,
   [int]$GuiGrowth = 100,
-  [double]$LengthToleranceS = 10
+  [double]$LengthToleranceS = 10,
+  [ValidatePattern('^[a-z.]+$')][string]$Identifier = 'com.echoledger.desktop'
 )
 # A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
 # keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
@@ -136,7 +138,7 @@ public static class ElSoak {
 $failures = [System.Collections.Generic.List[string]]::new()
 $notes = [System.Collections.Generic.List[string]]::new()
 $facts = [ordered]@{ windows = "$caption, build $($version.Build), $env:PROCESSOR_ARCHITECTURE, $cores cores"; minutes = $Minutes; warmup = $Warmup }
-$target = 'device-token.com.echoledger.desktop'
+$target = "device-token.$Identifier"
 $requests = Join-Path $Out 'requests.jsonl'
 $uploadsLog = Join-Path $Out 'uploads.jsonl'
 $csv = Join-Path $Out 'soak.csv'
@@ -145,7 +147,7 @@ $appErr = Join-Path $Out 'app-err.txt'
 $readyFile = Join-Path $work 'ready.json'
 $files = Join-Path $work 'uploads'
 $dumps = Join-Path $work 'dumps'
-$dataDir = Join-Path $env:APPDATA 'com.echoledger.desktop'
+$dataDir = Join-Path $env:APPDATA $Identifier
 $recordings = Join-Path $dataDir 'recordings'
 $server = $null; $player = $null; $app = $null
 $rows = [System.Collections.Generic.List[object]]::new()
