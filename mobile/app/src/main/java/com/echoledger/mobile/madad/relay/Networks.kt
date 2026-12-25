@@ -15,12 +15,12 @@ class PhoneNetworks(context: Context) : Networks {
 
     override fun watch(onNew: () -> Unit): AutoCloseable {
         val callback = object : ConnectivityManager.NetworkCallback() {
-            private var last: Network? = null
+            // The one of now, or none: Android names it right after the start, and that is no change. The first network of a
+            // call that began without one is a new one, and so is one that comes back after a hole.
+            private var last: Network? = runCatching { manager.activeNetwork }.getOrNull()
 
-            // Android names the network of now right after the start: that is no change. One that comes back after a hole
-            // is a new one to it.
             override fun onAvailable(network: Network) {
-                val changed = last != null && last != network
+                val changed = last != network
                 last = network
                 if (changed) onNew()
             }
