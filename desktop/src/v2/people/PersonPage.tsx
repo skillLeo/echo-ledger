@@ -11,6 +11,7 @@ import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
 import { fieldDir } from "../../i18n";
 import { timestamp } from "../../lib/format";
+import { langProps } from "../../madad/bidi";
 
 export type PersonTab = "facts" | "calls" | "documents" | "rules";
 
@@ -66,7 +67,7 @@ function FactRow({ topic, name, actions }: { topic: Topic; name: string; actions
         {topic.notes?.map((note) => <span key={note} className="el-caption" dir="auto">{inOrder(note)}</span>)}
       </div>
       <div className="el-people-fact__why">
-        {topic.quote && <p className="el-people-fact__quote" lang={saidIn(topic.quote)} title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
+        {topic.quote && <p className="el-people-fact__quote" {...langProps(saidIn(topic.quote))} title={topic.quote.text}><Said text={topic.quote.text} lang={topic.quote.lang} /></p>}
         <span className="el-caption">{proofsWords(topic.proofs, words)}</span>
       </div>
       <StateMark topic={topic} name={name} />
