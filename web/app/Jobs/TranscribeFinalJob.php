@@ -251,9 +251,10 @@ final class TranscribeFinalJob implements ShouldQueue
             'provider_transcript_id' => $result->transcriptId,
             'submitted_at' => now(),
         ]), $result->result ?? throw new \LogicException('Completed result without transcript.'));
-        $stored = $transcript->refresh();
-        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job.
-        if ($stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
+        // A forced re-run (wrong language) has already scheduled the copy's deletion and cleared the job, and so has a result
+        // that came too late (TranscriptStore); a run that was stopped meanwhile has no row any more.
+        $stored = Transcript::query()->find($transcript->id);
+        if ($stored instanceof Transcript && $stored->status === TranscriptStatus::Completed && $stored->provider_transcript_id !== null && $stored->provider_job_id !== null
             && app(ProviderCopyEraser::class)->erase($stored)) {
             $stored->update(['provider_deleted_at' => now()]);
         }
