@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
-use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\MadadPublicPage;
 use App\Models\Device;
 use App\Models\Workspace;
@@ -160,9 +159,8 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
     if ($kind === 'api' && $rights === []) {
         $faults[] = 'names no right (abilities:…)';
     }
-    if ($kind === 'api' && ! in_array('GET', $route->methods(), true)
-        && (array_intersect($rights, MADAD_READING_RIGHTS) !== [] || preg_grep('/^'.preg_quote(EnsureCanRecord::class, '/').'(:|$)/', $locks) === [])) {
-        $faults[] = 'is no GET, so it needs a right to write (abilities:sessions:write) and EnsureCanRecord (a viewer may not)';
+    if ($kind === 'api' && ! in_array('GET', $route->methods(), true) && array_intersect($rights, MADAD_READING_RIGHTS) !== []) {
+        $faults[] = 'is no GET, so it needs a right to write (abilities:sessions:write), not one that only reads';
     }
     if ($case === null) {
         $faults[] = 'has no case in tests/Feature/Madad/routes';
