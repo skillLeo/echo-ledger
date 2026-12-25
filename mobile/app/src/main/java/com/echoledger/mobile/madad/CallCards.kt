@@ -102,7 +102,7 @@ private fun ValueBox(box: CardBox, tone: Tone, modifier: Modifier) {
 internal fun ProofRow(proof: Proof, actions: CallActions, quote: Boolean = false) {
     val words = CallLook.words
     val app = CallLook.colors.app
-    val from = proofWords(proof, words) ?: return
+    val from = proofWords(proof, words)?.shortPartsWhole() ?: return
     val hear = actions.hear?.takeIf { proof.playable }
     val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
     val tap = if (hear == null) Modifier.semantics(mergeDescendants = true) { } else Modifier.clickable(role = Role.Button) { hear(proof) }

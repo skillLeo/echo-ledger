@@ -80,7 +80,8 @@ private fun LastAgreed(agreed: Agreed) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 val point = "${own(topic.names.of(words.code))}: ${own(value)}"
                 Said(point, words.code, EchoTokens.Phone.callLastAgreed, app.textPrimary)
-                proof?.let { words.texts.values.proof(it, words.code) }?.let { Word(it, EchoTokens.Phone.callStatus, app.textSecondary) }
+                val from = proof?.let { words.texts.values.proof(it, words.code) }?.shortPartsWhole()
+                from?.let { Word(it, EchoTokens.Phone.callStatus, app.textSecondary) }
             }
         }
     }

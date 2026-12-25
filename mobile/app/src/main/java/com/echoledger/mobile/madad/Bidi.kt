@@ -23,6 +23,14 @@ internal class DrawnRow(val text: String, val runs: List<IntRange>, private val 
     }
 }
 
+/** A proof's line, where no line ends inside a short part of it: "minute 14:32", "page 2". A date or a file's name may break. */
+internal fun String.shortPartsWhole(): String =
+    split(BETWEEN).joinToString(BETWEEN) { if (it.length <= SHORT_PART) it.replace(' ', '\u00A0') else it }
+
+private const val BETWEEN = " · "
+
+private const val SHORT_PART = 16
+
 /** In a left-to-right row nothing needs a place of its own. */
 internal fun drawnRow(text: String, rtl: Boolean): DrawnRow {
     if (!rtl) return DrawnRow(text, emptyList(), null)

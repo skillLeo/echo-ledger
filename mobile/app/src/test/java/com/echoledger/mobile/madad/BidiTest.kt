@@ -30,6 +30,14 @@ class BidiTest {
     }
 
     @Test
+    fun `no line of a proof ends between the word and its number, but it may inside a date or a name`() {
+        val call = "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32"
+        assertEquals(call.replace("minute ", "minute\u00A0"), call.shortPartsWhole())
+        assertEquals("Quotation for the website v2.pdf · صفحہ\u00A02", "Quotation for the website v2.pdf · صفحہ 2".shortPartsWhole())
+        assertEquals("You\u00A0wrote\u00A0this", "You wrote this".shortPartsWhole())
+    }
+
+    @Test
     fun `a left-to-right row is drawn as it is`() {
         val row = drawnRow("We agreed 5,000 riyals.", rtl = false)
         assertEquals("We agreed 5,000 riyals.", row.text)

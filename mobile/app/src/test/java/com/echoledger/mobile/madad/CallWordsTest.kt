@@ -88,7 +88,8 @@ class CallWordsTest {
             .flatMap { KEY.findAll(it.readText()).map { m -> m.groupValues[1] }.toList() }
             .distinct()
         assertTrue("the words are found in the sources", asked.size > 10)
-        for (key in asked) for (lang in languages) assertTrue("$key in $lang", words.of(key, lang).isNotBlank())
+        // The assistant's name is its word's only content ("{assistant}"), so that place is filled.
+        for (key in asked) for (lang in languages) assertTrue("$key in $lang", words.of(key, lang, "assistant" to "Madad").isNotBlank())
     }
 
     private companion object {
