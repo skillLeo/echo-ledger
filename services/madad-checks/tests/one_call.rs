@@ -3,7 +3,7 @@
 mod talk;
 
 use madad_checks::{Checks, Look, LookId, NoPack, Out, Pack, Step};
-use madad_record::record::{Agreed, State};
+use madad_record::record::{Agreed, Line, State};
 use serde_json::{Value, json};
 use talk::{answer, asked, call, give_pack, json as json_of, later, line, open_call, pack, say, state};
 
@@ -295,6 +295,39 @@ fn an_answer_for_other_words_or_another_file_is_dropped() {
     let id = asked(checks.line(&line("them-3", 3_000, "The website for 4,000 riyals.")).0);
     assert_eq!(question(&checks, &id).0["topics"], json!([]), "the pack of the first choice is not the one of the third");
     assert!(checks.line(&line("them-1", 0, "The website for 4,000 riyals.")).0 == Step::Quiet, "said before this file was open");
+}
+
+/// The line was on its way when our user picked another file, and it comes once more under the new one: the same words, so only the
+/// number of the choice tells the two answers apart.
+#[test]
+fn the_same_line_under_another_file_waits_for_its_own_answer() {
+    let mut checks = open_call();
+    let said = line("them-1", 2_000, "The website for 4,000 riyals.");
+    let old = asked(checks.line(&said).0);
+    state(&mut checks, &call(Some("p_other")), 1_000);
+    let mut other = pack();
+    (other["file_id"], other["topics"][0]["deal"]["value"]["value"]) = (json!("p_other"), json!(7_000));
+    give_pack(&mut checks, &other);
+    let new = asked(checks.line(&later(&said, 2, State::Clear)).0);
+    let look = || Look::new(answer("offer", &[("f1", "t-website")]));
+    assert!(checks.look(&old, look()).is_empty() && checks.no_look(&old).is_empty(), "the answer of the file before");
+    let cards: Vec<Value> = json_of(checks.look(&new, look())).into_iter().filter_map(|out| out.get("card").cloned()).collect();
+    assert_eq!((cards.len(), &cards[0]["item"]["vars"]["agreed"]["value"]), (1, &json!(7_000)));
+}
+
+/// What the loudspeaker says comes back through the microphone. Nobody is asked about it, and no card comes of it.
+#[test]
+fn an_echo_says_nothing() {
+    let mut checks = open_call();
+    let said = line("them-1", 0, "The website for 4,000 riyals.");
+    let echo = Line { echo: true, ..said.clone() };
+    let (step, out) = checks.line(&echo);
+    assert!(step == Step::Quiet && out.is_empty());
+    // It was asked about, and only then it turns out to be one.
+    let id = asked(checks.line(&Line { id: "them-2".into(), n: 2, start_ms: 4_000, ..said.clone() }).0);
+    let (_, out) = checks.line(&Line { id: "them-2".into(), n: 2, rev: 2, start_ms: 4_000, echo: true, ..said });
+    assert!(out.is_empty());
+    assert!(json_of(checks.look(&id, Look::new(answer("offer", &[("f1", "t-website")])))).iter().all(|out| out.get("card").is_none() && out.get("said").is_none()));
 }
 
 #[test]

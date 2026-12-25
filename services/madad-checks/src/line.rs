@@ -102,11 +102,6 @@ impl Seen {
         self.is_spoken() && is_settled && facts().filter(is_turn).all(|fact| is_clear(&fact)) && (values.peek().is_none() || values.any(|fact| is_clear(&fact)))
     }
 
-    /// Nothing in it is in doubt, but for words and names.
-    pub fn is_all_clear(&self) -> bool {
-        self.line.facts.iter().all(|fact| is_word(fact) || fact.state == State::Clear)
-    }
-
     /// Beside fact `at`, a value of this kind, stands one in doubt that could be another value for the same topic: then nobody knows
     /// which of the two counts. An amount beside a percent in doubt is fine.
     pub fn has_a_rival(&self, at: usize, kind: &str) -> bool {
@@ -176,7 +171,7 @@ impl Seen {
     /// The numbers that a "not" or a "no" takes away, as places in `line.facts`. The word itself says which side it looks at,
     /// because people mix languages:
     /// - "no", لا: the number before it. "No, four thousand" is a clear four thousand. But لا with a word behind it is a
-    ///   "do not": then the number behind that does not count.
+    ///   "do not": then the number behind that does not count, unless a comma stands before it.
     /// - نہیں, "nahi": the number before it, when no comma stands between.
     /// - "not", مو, ليس and all others: the number behind it, when no other word stands between.
     pub fn denied(&self) -> Vec<usize> {
@@ -196,7 +191,7 @@ impl Seen {
                 Some("ar") => {
                     let do_not = after.filter(|(i, _)| {
                         let number = self.places[*i].start;
-                        number > place.end && !self.has_sign_before(place.end, &COMMAS) && !sign(place.end, number, &[&ENDS])
+                        number > place.end && !sign(place.end, number, &[&COMMAS, &ENDS])
                     });
                     do_not.or(before)
                 }
