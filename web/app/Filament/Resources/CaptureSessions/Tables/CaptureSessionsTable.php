@@ -464,12 +464,13 @@ final class CaptureSessionsTable
 
     /**
      * A format's name in the console's language with its extension kept left to right, so Urdu reads "ورڈ (.docx)"
-     * rather than "(docx.)".
+     * rather than "(docx.)". lang/ur.json keeps the extension in a left-to-right isolate (U+2066 … U+2069) for the
+     * places that show it as text (the row menu, the Export window's title); here the <bdi> takes the isolate's place.
      */
     public static function formatLabel(string $label): Htmlable|string
     {
         $words = __($label);
-        if (preg_match('/^(.*?)\s*(\(\.[a-z0-9]+\))$/u', $words, $m) !== 1) {
+        if (preg_match('/^(.*?)\s*\x{2066}?(\(\.[a-z0-9]+\))\x{2069}?$/u', $words, $m) !== 1) {
             return $words;
         }
 

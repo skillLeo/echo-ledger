@@ -102,10 +102,13 @@ fn capabilities_name_only_windows_that_exist() {
         .map(|w| w["label"].as_str().unwrap())
         .collect();
     let known: Vec<&str> = KNOWN.iter().map(|(label, _)| *label).collect();
+    // The one pattern: a recording's own windows (`recording-<id>`, the id checked by recording_window::label_for).
+    let recordings = format!("{}*", desktop_lib::recording_window::PREFIX);
     for (file, capability) in capability_files() {
         for window in capability["windows"].as_array().unwrap() {
             let label = window.as_str().unwrap();
-            assert!(configured.contains(&label) || known.contains(&label), "{file} grants permissions to unknown window `{label}`");
+            let pattern = file == "capabilities/recording.json" && label == recordings;
+            assert!(configured.contains(&label) || known.contains(&label) || pattern, "{file} grants permissions to unknown window `{label}`");
         }
     }
     assert_eq!(WINDOWS, [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT]);
@@ -124,6 +127,22 @@ fn the_control_and_overlay_windows_get_no_more_than_events_dragging_and_their_ow
             serde_json::json!(["core:event:default", "core:window:default", "core:window:allow-start-dragging", format!("window-{label}")])
         );
     }
+}
+
+#[test]
+fn only_the_recording_capability_names_a_pattern_and_it_is_recording_windows_only() {
+    let patterns: Vec<(String, String)> = capability_files()
+        .into_iter()
+        .flat_map(|(file, c)| {
+            c["windows"].as_array().unwrap().iter().filter_map(|w| w.as_str()).filter(|w| w.contains('*')).map(|w| (file.clone(), w.to_owned())).collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(patterns, [("capabilities/recording.json".to_owned(), "recording-*".to_owned())]);
+    assert_eq!(json("capabilities/recording.json")["windows"], serde_json::json!(["recording-*"]), "nothing else in it");
+    // What the pattern stands for is only what label_for makes: the prefix and a checked id.
+    let label = desktop_lib::recording_window::label_for("abc-123").unwrap();
+    assert!(label.starts_with(desktop_lib::recording_window::PREFIX) && !label[desktop_lib::recording_window::PREFIX.len()..].contains('*'));
+    assert!(desktop_lib::recording_window::label_for("*").is_none());
 }
 
 #[test]

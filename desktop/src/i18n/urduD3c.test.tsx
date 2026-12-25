@@ -45,7 +45,7 @@ const NOW = new Date(2026, 10, 26, 15, 0);
 const FILES = [
   "lib/callChoice.ts", "lib/explainer.ts", "lib/zoom.ts", "lib/privacy.ts", "lib/entitlements.ts", "components/ShareVisibility.tsx",
   "views/main/UpdateSettings.tsx", "views/main/AppSettings.tsx", "views/main/HelpDialog.tsx", "views/main/PrivacySettings.tsx", "views/main/ScreenSettings.tsx",
-  "views/main/CaptureSettings.tsx", "views/main/SecuritySettings.tsx", "views/main/Upgrade.tsx", "views/main/AccountFlows.tsx", "views/main/MacCheck.tsx",
+  "views/main/CaptureSettings.tsx", "views/main/SecuritySettings.tsx", "views/main/Upgrade.tsx", "views/main/PlanBadge.tsx", "views/main/AccountFlows.tsx", "views/main/MacCheck.tsx",
   "views/main/AccountSettings.tsx", "v2/settings/pages/CallsV2.tsx",
 ];
 /** The English constants Settings says in the window's language where it shows them (t(CONSTANT)). */

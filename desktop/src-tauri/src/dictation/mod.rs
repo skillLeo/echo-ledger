@@ -179,7 +179,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
         set_overlay_visible(app, DICTATION, true);
         let hub = app.state::<CaptionHub>();
         hub.send(TARGETS, CaptionEvent::Clear);
-        hub.send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(crate::permissions::NO_DICTATION.to_string()), retry: false });
+        hub.send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(crate::permissions::NO_DICTATION.to_string()), retry: false, plan: None });
         emit_state_with(app, false, Some("microphone"));
         return Ok(());
     }
@@ -211,8 +211,14 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
             return Ok(());
         }
         Err(e) => {
-            app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false });
+            app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false, plan: None });
             emit_state(app, false);
+            // Not in the plan (API 2.0.0-ch): the person started it, so the upgrade sheet opens at once.
+            if let Some(offer) = crate::stt::captions::PlanOffer::of(&e) {
+                crate::actions::see_plans(app, Some(offer.plan));
+            } else if e.code() == Some("feature_not_in_plan") {
+                crate::actions::see_plans(app, None);
+            }
             return Err(e);
         }
     }

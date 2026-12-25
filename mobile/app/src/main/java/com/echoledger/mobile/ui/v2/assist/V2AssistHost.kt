@@ -184,3 +184,15 @@ internal fun openPlan(context: Context) {
         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
     runCatching { context.startActivity(open) }
 }
+
+/**
+ * See plans beside live captions or a dictation the plan refused (API 2.0.0-ch): Settings › Plan with the upgrade open at
+ * [plan], the refusal's `lowest_plan`; without a plan's key, Plan itself ([openPlan]).
+ */
+internal fun openUpgrade(context: Context, plan: String?) {
+    val key = com.echoledger.mobile.net.CaptionTokens.planKey(plan) ?: return openPlan(context)
+    val open = android.content.Intent(context, com.echoledger.mobile.MainActivity::class.java)
+        .putExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN, com.echoledger.mobile.MainActivity.OPEN_UPGRADE_PREFIX + key)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    runCatching { context.startActivity(open) }
+}
