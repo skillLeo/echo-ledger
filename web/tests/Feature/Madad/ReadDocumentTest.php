@@ -15,6 +15,7 @@ use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Usage\UnusableAnswer;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Psr\Http\Message\RequestInterface;
@@ -243,4 +244,22 @@ it('draws twenty pages a minute for a person, whatever they ask for', function (
     }
     $this->get(pageAddress($file))->assertOk();
     $this->getJson(pageAddress($file))->assertStatus(429)->assertHeader('Retry-After');
+});
+
+it('draws one page at a time for a person', function () {
+    [$device, $token] = $this->enroll();
+    [$other, $theirs] = $this->enroll();
+    madadFlag('md_people', true);
+    pretendPoppler(['pdftotext' => 'echo "pdftotext version 26.12.0" >&2', 'pdftoppm' => "printf '\\211PNG a page'"]);
+    [$mine, $yours] = [projectPaper($device), projectPaper($other)];
+    $busy = Cache::lock('madad-page-picture-now:'.$device->user_id, 30);
+    expect($busy->get())->toBeTrue();
+
+    $this->asToken($token)->getJson(pageAddress($mine))->assertStatus(429)->assertJsonPath('code', 'rate_limited')->assertHeader('Retry-After', '1');
+    $this->asToken($theirs)->get(pageAddress($yours))->assertOk();
+    $busy->release();
+    $this->asToken($token)->get(pageAddress($mine))->assertOk();
+    // Whatever comes of it, the next one is free again.
+    $this->getJson(pageAddress($mine, 'x'))->assertNotFound();
+    $this->get(pageAddress($mine))->assertOk();
 });

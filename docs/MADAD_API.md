@@ -392,7 +392,7 @@ the picture for this answer and keeps it nowhere; the app must not keep it eithe
 | Answer | When |
 |---|---|
 | `404 page_not_found` | Not the person's own project in this workspace, not a file they added to it, not a PDF, or a page it does not have. All of these say the same |
-| `429 rate_limited` | More than 20 pages in a minute, from all the person's devices together. `Retry-After` says when to ask again |
+| `429 rate_limited` | More than 20 pages in a minute, from all the person's devices together, or another page of theirs is being made right now (`Retry-After: 1`): ask for one page after the other |
 | `503 not_available` | This server cannot read PDFs at the moment |
 
 ## MC-13

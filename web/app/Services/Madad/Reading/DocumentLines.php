@@ -9,6 +9,7 @@ use App\Services\Documents\PdfPage;
 use App\Services\Documents\PdfText;
 use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
+use App\Services\Documents\WordFile;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
@@ -27,6 +28,17 @@ use Closure;
  */
 final class DocumentLines
 {
+    /** Seconds for looking through all lines of a file for words nobody can see. */
+    private const SECONDS = 8.0;
+
+    /** What a fact that waits keeps of the numbers only the other reader has: so many, and none with more signs. */
+    private const OTHERS = 20;
+
+    private const OTHER_LENGTH = 30;
+
+    /** Signs that write what comes after them from right to left, or from left to right: 5001 looks like 1005. */
+    private const TURNS = '/[\x{202D}\x{202E}]/u';
+
     /** The longest place a fact can keep (its column `line_ref`). */
     private const MAX_REF = 64;
 
@@ -34,6 +46,9 @@ final class DocumentLines
     private const WRAPPED = 45;
 
     private const WRAPPED_SHARE = 0.75;
+
+    /** Lines are put together up to this many bytes, more than a page full of words: then a new one begins. */
+    private const JOINED = 8_000;
 
     /**
      * "[12/03/2027, 09:41] Ahmed: " and "12/03/27, 9:41 am - Ahmed: ", as phones write a chat they share. The name and the
@@ -50,8 +65,9 @@ final class DocumentLines
      * @param  list<string>|null  $asked
      * @return list<Line>
      */
-    public static function ofPdf(PdfText $pdf, array $seen = [], ?array $asked = null): array
+    public static function ofPdf(PdfText $pdf, array $seen = [], ?array $asked = null, float $seconds = self::SECONDS): array
     {
+        $end = microtime(true) + $seconds;
         $lines = [];
         foreach ($pdf->pages as $page) {
             if ($page->state !== PdfPage::GOOD) {
@@ -59,9 +75,12 @@ final class DocumentLines
             }
             $rows = self::rows($page->text, true);
             $isSure = self::isSureOnPage($page, array_column($rows, 'text'), $seen[$page->number] ?? null);
-            $other = $page->compared ? $page->differences()['other'] : [];
+            $other = array_slice(array_values(array_filter($page->compared ? $page->differences()['other'] : [],
+                static fn (int|float|string $number): bool => strlen((string) $number) <= self::OTHER_LENGTH)), 0, self::OTHERS);
             foreach ($rows as $row) {
-                $lines[] = self::line("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $page->hides($row['raw']), $isSure, $asked, $other);
+                // A line there was no time for counts as one with hidden words.
+                $isHidden = $page->hidden !== [] && (microtime(true) >= $end || $page->hides($row['raw']));
+                $lines[] = self::line("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $isHidden, $isSure, $asked, $other);
             }
         }
 
@@ -69,15 +88,56 @@ final class DocumentLines
     }
 
     /**
-     * A Word file's text, a text file or pasted text: L14 is its line 14 (a paragraph of a Word file). Nothing stands
-     * between its letters and the person, so it needs no second reader.
+     * A Word file: L14 is its line 14, a paragraph or a row of a table. Its reader (WordText) has left out what nobody can
+     * see, and says of which lines the page may show something else.
+     *
+     * @param  list<string>|null  $asked
+     * @return list<Line>
+     */
+    public static function ofWord(WordFile $file, ?array $asked = null): array
+    {
+        $lines = $before = $heads = [];
+        $isSure = static fn (int ...$at): Closure => static fn (): bool => array_filter($at, static fn (int $n): bool => ! $file->lines[$n - 1]->sure) === [];
+        // The paragraphs since the last table: tabs can make a table of them too, but never one with the table before.
+        $paragraphs = static function () use (&$lines, &$before, $isSure, $asked): void {
+            $first = array_key_first($before) ?? 1;
+            foreach (self::rows(implode("\n", $before), false) as $row) {
+                $at = $first + $row['at'] - 1;
+                $lines[$at] = self::line("L{$at}", $row['text'], null, true, $isSure($at, ...$row['head'] === null ? [] : [$first + $row['head'] - 1]), $asked);
+            }
+            $before = [];
+        };
+        foreach ($file->lines as $n => $line) {
+            if ($line->table === null) {
+                $before[$n + 1] = $line->text;
+
+                continue;
+            }
+            $paragraphs();
+            $isFirst = ! isset($heads[$line->table]);
+            $heads[$line->table] ??= ['at' => $n + 1, 'cells' => self::isHead($line->cells) ? $line->cells : []];
+            ['at' => $at, 'cells' => $of] = $heads[$line->table];
+            $named = ! $isFirst && count($of) === count($line->cells);
+            $text = self::cells(array_map(static fn (int $i): array => [$named ? $of[$i] : null, $line->cells[$i]], array_keys($line->cells)));
+            if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
+                $lines[$n + 1] = self::line('L'.($n + 1), $text, null, true, $isSure($n + 1, ...$named ? [$at] : []), $asked);
+            }
+        }
+        $paragraphs();
+
+        return array_values($lines);
+    }
+
+    /**
+     * A text file or pasted text: L14 is its line 14. Nothing stands between its letters and the person, so it needs no
+     * second reader; only signs that turn letters round make a line wait.
      *
      * @param  list<string>|null  $asked
      * @return list<Line>
      */
     public static function ofText(string $text, ?array $asked = null): array
     {
-        return array_map(static fn (array $row): Line => self::line("L{$row['at']}", $row['text'], null, true, static fn (): bool => true, $asked),
+        return array_map(static fn (array $row): Line => self::line("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'], $asked),
             self::rows($text, false));
     }
 
@@ -147,16 +207,18 @@ final class DocumentLines
      * The lines of a text with words in them, by their number. A sentence the paper's edge broke is one line again, with the
      * number of its first; a row of a table gets the heads of its columns.
      *
-     * @return list<array{at: int, text: string, raw: string, cut: bool}> `cut`: a number may go on in the next line
+     * @return list<array{at: int, text: string, raw: string, cut: bool, head: int|null, turns: bool}> `cut`: a number may go on in
+     *                                                                                                 the next line; `head`: the line with the heads of its columns; `turns`: signs in it turn letters round
      */
     private static function rows(string $text, bool $wraps): array
     {
         $lines = explode("\n", self::plain($text));
         $longest = max([0, ...array_map(static fn (string $line): int => str_contains($line, "\t") ? 0 : mb_strlen(trim($line)), $lines)]);
         $rows = [];
-        $heads = null;
+        $heads = $headAt = null;
         $goesOn = false;
         foreach ($lines as $i => $raw) {
+            $turns = preg_match(self::TURNS, $raw) === 1;
             $chat = $wraps ? null : self::chat($raw);
             $line = $chat === null ? trim($raw) : $chat['text'];
             if (preg_match('/[\p{L}\p{N}]/u', $line) !== 1) {
@@ -168,24 +230,25 @@ final class DocumentLines
             $cells = self::split($line);
             if (count($cells) > 1) {
                 $isFirst = $heads === null;
-                $heads = $isFirst ? self::heads($cells, $lines, $i) : $heads;
+                [$heads, $headAt] = $isFirst ? [self::heads($cells, $lines, $i), $i] : [$heads, $headAt];
                 $named = ! $isFirst && count($heads) === count($cells);
                 $rows[] = ['at' => $i + 1, 'text' => self::cells(array_map(static fn (int $n): array => [$named ? $heads[$n] : null, $cells[$n]], array_keys($cells))),
-                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false];
+                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null,
+                    'turns' => $turns || $named && preg_match(self::TURNS, $lines[$headAt]) === 1];
                 $goesOn = false;
 
                 continue;
             }
             $heads = null;
             $before = array_key_last($rows);
-            if ($goesOn && $before !== null && self::isNumberCut($rows[$before]['raw'], $line, self::isFull($lines[$i - 1], $longest))) {
+            if ($goesOn && $before !== null && self::isNumberCut(trim($lines[$i - 1]), $line, self::isFull($lines[$i - 1], $longest))) {
                 // "5," and "000" on the next line: neither says a number anybody may use.
                 $rows[$before]['cut'] = true;
-                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true];
-            } elseif ($goesOn && $before !== null && self::isWrapped($lines[$i - 1], $line, $longest)) {
-                $rows[$before] = [...$rows[$before], 'text' => $rows[$before]['text'].' '.$line, 'raw' => $rows[$before]['raw'].' '.$line];
+                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true, 'head' => null, 'turns' => $turns];
+            } elseif ($goesOn && $before !== null && strlen($rows[$before]['raw']) < self::JOINED && self::isWrapped($lines[$i - 1], $line, $longest)) {
+                $rows[$before] = [...$rows[$before], 'text' => $rows[$before]['text'].' '.$line, 'raw' => $rows[$before]['raw'].' '.$line, 'turns' => $rows[$before]['turns'] || $turns];
             } else {
-                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => false];
+                $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => false, 'head' => null, 'turns' => $turns];
             }
             $goesOn = $wraps;
         }

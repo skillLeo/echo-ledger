@@ -7,6 +7,8 @@ use App\Services\Documents\PdfText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
+use App\Services\Documents\WordFile;
+use App\Services\Documents\WordLine;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
@@ -274,4 +276,73 @@ it('takes nothing from a page that gives orders', function () {
 
     expect(paperFact($lines, 'P1:L1', '5,000 riyals'))->toBe('order')
         ->and(paperFact($lines, 'P2:L1', '300 riyals'))->toBe('offered amount 300 riyal');
+});
+
+it('reads a Word file by its lines, each table with the heads of its own', function () {
+    $row = static fn (int $table, bool $sure, string ...$cells): WordLine => new WordLine(implode("\t", $cells), array_values($cells), $table, $sure);
+    $lines = DocumentLines::ofWord(new WordFile(PopplerTool::OK, [
+        new WordLine('Our offer'), new WordLine(''),
+        $row(1, true, 'Item', 'Price', 'Note'), $row(1, true, 'Website', '5,000 SAR', ''), $row(1, true, '', '750 SAR', 'a month'), $row(1, false, 'Care', '90 SAR', ''),
+        new WordLine(''),
+        $row(2, true, 'Item', 'Discount', 'Note'), $row(2, true, 'Website', '500 SAR', ''),
+        $row(3, false, 'Item', 'Price'), $row(3, true, 'Hosting', '300 SAR'),
+        new WordLine("Domain\t40 SAR"), new WordLine('Hosting is 200 riyals.', sure: false),
+    ]));
+
+    expect(lineTexts($lines))->toBe([
+        'L1' => 'Our offer',
+        'L3' => 'Item | Price | Note',
+        'L4' => 'Item: Website | Price: 5,000 SAR',
+        'L5' => 'Price: 750 SAR | Note: a month',
+        'L6' => 'Item: Care | Price: 90 SAR',
+        'L8' => 'Item | Discount | Note',
+        'L9' => 'Item: Website | Discount: 500 SAR',
+        'L10' => 'Item | Price',
+        'L11' => 'Item: Hosting | Price: 300 SAR',
+        'L12' => 'Domain | 40 SAR',
+        'L13' => 'Hosting is 200 riyals.',
+    ])->and(paperFact($lines, 'L4', '5,000 SAR'))->toBe('offered amount 5000 SAR')
+        ->and(paperFact($lines, 'L6', '90 SAR'))->toBe('offered amount 90 SAR (waits)')
+        ->and(paperFact($lines, 'L11', '300 SAR'))->toBe('offered amount 300 SAR (waits)')
+        ->and(paperFact($lines, 'L12', '40 SAR'))->toBe('offered amount 40 SAR')
+        ->and(paperFact($lines, 'L13', '200 riyals'))->toBe('offered amount 200 riyal (waits)');
+});
+
+it('lets the numbers of a line wait that is turned round for the eye', function (string $text, string $ref, string $quote) {
+    expect(paperFact(DocumentLines::ofText($text), $ref, $quote))->toStartWith('offered amount 1005')->toEndWith('(waits)');
+})->with([
+    'the number itself' => ["The price is \u{202E}1005 riyals.", 'L1', '1005 riyals'],
+    'the other way' => ["\u{202D}The price is 1005 riyals.", 'L1', '1005 riyals'],
+    'from the start of a line in a chat' => ["\u{202E}[12/03/2027, 09:41:12] Ahmed: The price is 1005 riyals", 'L1', '1005 riyals'],
+    'by the name of who wrote it' => ["12/03/2027, 09:41 - Ah\u{202E}med: The price is 1005 riyals", 'L1', '1005 riyals'],
+    'by the head of its column' => ["Item\tPrice\u{202E}\nCare\t1005 SAR", 'L2', '1005 SAR'],
+]);
+
+it('still takes a line with signs that turn nothing round', function () {
+    expect(paperFact(DocumentLines::ofText("\u{200F}The price is \u{2067}5,000 riyals.\nSee \u{202E}abc"), 'L1', '5,000 riyals'))->toBe('offered amount 5000 riyal');
+});
+
+it('is through a page with thousands of hidden pieces in a moment', function () {
+    $rows = array_map(static fn (int $n): string => "Row {$n} costs {$n} riyals.", range(1, 4_000));
+    $page = paperPage(implode("\n", $rows), '5,000', hidden: array_map(static fn (int $n): string => "Hidden  {$n}  costs {$n} riyals.", range(1, 4_000)));
+    $used = static fn (): float => ($now = getrusage())['ru_utime.tv_sec'] + $now['ru_utime.tv_usec'] / 1e6;
+    $from = $used();
+    $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [$page]), asked: ['P1:L7']);
+
+    expect($used() - $from)->toBeLessThan(3.0)
+        ->and($lines)->toHaveCount(4_000)
+        ->and(array_filter($lines, static fn (Line $line): bool => ! $line->clear))->toBe([]);
+});
+
+it('gives nothing from a line it had no time to look at', function () {
+    $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [paperPage('The price is 5,000 riyals.', '5,000', hidden: ['Paid']), paperPage('Hosting is 300 riyals.', '300', 2)]), seconds: 0.0);
+
+    expect(paperFact($lines, 'P1:L1', '5,000 riyals'))->not->toContain('offered')
+        ->and(paperFact($lines, 'P2:L1', '300 riyals'))->toBe('offered amount 300 riyal');
+});
+
+it('keeps twenty of the numbers only the other reader has, and none as long as a book', function () {
+    $lines = paperLines(paperPage('The price is 5,000 riyals.', implode(' ', [str_repeat('7', 500), ...range(100, 900)])));
+
+    expect($lines[0]->seenOnly)->toHaveCount(20)->and($lines[0]->seenOnly[0])->toBe(100);
 });
