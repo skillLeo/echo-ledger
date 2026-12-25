@@ -331,7 +331,7 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         assertTrue(shown("Business requested"))
         assertTrue(shown("Waiting for payment"))
-        assertTrue(shown("Send Rs 12,499 to our bank account"))
+        assertTrue(shown("Send Rs 12,499 to the account shown in Payment details (bank transfer or JazzCash)"))
         assertTrue(shown("Reference EL-7K2Q9M."))
         press("Payment details")
         assertEquals(FlowStart("business", step = FlowStep.Pay), flows.last())
@@ -380,7 +380,7 @@ class PlanPageParityTest : ScreenTest() {
 
     /** Nothing on the page sells or prices a plan: no price, no Upgrade, no Compare, no Choose, no bank transfer. */
     private fun nothingForSale() {
-        for (words in listOf("Rs ", "Payments are by bank transfer.")) assertTrue(words, !shown(words))
+        for (words in listOf("Rs ", "Payments are by bank transfer or JazzCash.")) assertTrue(words, !shown(words))
         for (words in listOf("Upgrade", "Compare plans", "Choose ")) {
             assertTrue(words, compose.onAllNodes(hasText(words, substring = true) and hasClickAction()).fetchSemanticsNodes().isEmpty())
         }

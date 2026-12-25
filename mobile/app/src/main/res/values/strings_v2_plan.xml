@@ -25,7 +25,7 @@
     <string name="v2_pl_open_request">Open the request</string>
     <string name="v2_pl_rq_requested">%1$s requested</string>
     <string name="v2_pl_rq_waiting">Waiting for payment</string>
-    <string name="v2_pl_rq_send">Send %1$s to our bank account, then add a screenshot of the receipt.</string>
+    <string name="v2_pl_rq_send">Send %1$s to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.</string>
     <string name="v2_pl_rq_reference">Reference %1$s.</string>
     <string name="v2_pl_rq_the_amount">the amount</string>
     <string name="v2_pl_rq_checking">Checking your payment</string>
@@ -82,7 +82,7 @@
     <string name="v2_pl_plans">Plans</string>
     <string name="v2_pl_everything_in">Everything in %1$s, plus:</string>
     <string name="v2_pl_choose">Choose %1$s</string>
-    <string name="v2_pl_bank">Payments are by bank transfer. We switch your plan on after we see the money in our account.</string>
+    <string name="v2_pl_bank">Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.</string>
     <string name="v2_pl_no_limit">No limit</string>
     <string name="v2_pl_of">%1$s of %2$s</string>
     <string name="v2_pl_min">%1$s min</string>

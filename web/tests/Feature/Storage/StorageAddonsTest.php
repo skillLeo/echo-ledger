@@ -462,12 +462,12 @@ describe('the console', function () {
         SettingsContext::forget();
     });
 
-    it('promises bank details on the next screen only when some are saved', function () {
-        $this->get('/app/settings/storage/more')->assertOk()->assertSee('+5 GB')->assertDontSee('bank details on the next screen');
+    it('promises payment details on the next screen only when some are saved', function () {
+        $this->get('/app/settings/storage/more')->assertOk()->assertSee('+5 GB')->assertDontSee('payment details on the next screen');
 
         app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.account_number' => '0123456789']);
         SettingsContext::forget();
-        $this->get('/app/settings/storage/more')->assertOk()->assertSee("You'll see our bank details on the next screen.", false);
+        $this->get('/app/settings/storage/more')->assertOk()->assertSee("You'll see our payment details on the next screen.", false);
     });
 
     it('lists the packs beside the plans, asks for one and goes on to pay', function () {
@@ -573,7 +573,7 @@ describe('the console', function () {
 
     it('says add-ons do not renew on their own, and how renewing and cancelling work', function () {
         $this->get('/app/settings/storage/more')->assertOk()
-            ->assertSee("Add-ons don't renew on their own: you pay by bank transfer, with no automatic payments and no part-period charges.", false)
+            ->assertSee("Add-ons don't renew on their own: you pay by bank transfer or JazzCash, with no automatic payments and no part-period charges.", false)
             ->assertSee('We remind you 3 days before one ends. Renewing is a new request; once approved before the end date, the new period starts when the old one ends, with no gap and no overlap.', false)
             ->assertSee("To cancel, don't renew: the add-on simply ends. Nothing you stored is deleted.", false);
     });
