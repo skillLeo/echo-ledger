@@ -6,8 +6,9 @@ set on release day. Before then, see [Release day](#release-day) at the end.
 - The store versions fit Google Play's limit of 500 characters for each language. The Microsoft Store takes up to
   1,500, so the same short text fits there too.
 - The full list is for the GitHub release and the website's downloads page.
-- Only what is on for everyone at launch is listed. Screen help, Show on my phone, the project folder, private
-  windows in calls and the Windows title row stay off until the owner decides, so they are not here.
+- Only what is on for everyone at launch is listed. Show on my phone, the project folder and the Windows title row are
+  off at launch, so they are not here. Screen help, private windows in calls and the new "Record?" prompt go on once
+  their conditions are met; their lines are still to be added (see [Release day](#release-day)).
 
 ## Google Play (phone, at most 500 characters)
 
@@ -162,5 +163,7 @@ Call Assistant (was Live Assist): short, natural answers on a card during your c
      1 hour, the captions' width, and a Plan & payments notification kind.
    - Phone: the recording page says who filed it and which engine transcribed it.
    - Phone: Needs action also lists short calls skipped in the last day and notifications that need you.
+   - Once their flags are on for everyone (docs/runbooks/LAUNCH_DAY.md, step 4): screen help and private windows in
+     calls (phone and computer), and the new "Record?" prompt (computer).
 3. Take out any line whose flag is not on for everyone that day (docs/runbooks/LAUNCH_DAY.md, step 4).
 4. Count the store texts again: at most 500 characters for each language on Google Play.

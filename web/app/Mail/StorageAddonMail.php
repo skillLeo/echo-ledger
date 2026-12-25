@@ -71,7 +71,7 @@ final class StorageAddonMail extends AccountMail
                 ],
                 self::ENDING => [
                     __('Your :size storage add-on ends on :date.', ['size' => $this->size, 'date' => (string) $this->until], $l),
-                    __("Add-ons don't renew on their own: you pay by bank transfer, with no automatic payments and no part-period charges.", [], $l),
+                    __("Add-ons don't renew on their own: you pay by bank transfer or JazzCash, with no automatic payments and no part-period charges.", [], $l),
                     __('To keep it, renew now. Once approved, the new period starts when this one ends, with no gap and no overlap.', [], $l),
                     __('If you do nothing, it simply ends. Nothing you stored is deleted.', [], $l),
                 ],
@@ -85,7 +85,7 @@ final class StorageAddonMail extends AccountMail
                     __('Reply to this email if you have a question.', [], $l),
                 ],
                 default => [
-                    __('Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.', ['amount' => $this->amount, 'reference' => $this->reference], $l),
+                    __('Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.', ['amount' => $this->amount, 'reference' => $this->reference], $l),
                     __('We add the storage as soon as we see your payment. Your plan stays as it is.', [], $l),
                 ],
             })),

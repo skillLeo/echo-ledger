@@ -80,6 +80,8 @@
             @font-face { font-family: "EchoLedger Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
             html[lang='ur'] body { font-family: "EchoLedger Nastaliq", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.95; }
             html[lang='ur'] h1, html[lang='ur'] h2, html[lang='ur'] h3 { line-height: 1.9; letter-spacing: 0; }
+            /* The logo is left to right in every language, so its free space is on its left here: it stands at the start of the line, on the right. */
+            header.site .brand { margin-inline: auto 0; }
         </style>
     @endif
     @stack('head')
