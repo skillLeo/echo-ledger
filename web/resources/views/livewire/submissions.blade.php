@@ -1,7 +1,7 @@
 {{--
     What people sent through request links (App\Livewire\Submissions): one card per submission, newest first. The
     sender, the link's title, file and project names are a stranger's or the person's words and are printed escaped;
-    the message is its stored HTML cleaned again (RequestMessage::clean), so only the allow-list reaches the page.
+    the message is its stored HTML cleaned again (RequestMessage::shown), so only the allow-list reaches the page.
 --}}
 @php
     $tiles = ['message' => ['heroicon-s-document-text', 'el-tile-slate'], 'voice_note' => ['heroicon-s-microphone', 'el-tile-teal'],

@@ -8,6 +8,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Storage\RecordingFiles;
@@ -128,6 +129,23 @@ it('makes a name of dots and spaces alone "file", and keeps every name one Windo
     expect(submissionZipEntries($this, RequestSubmission::acrossPeople()->findOrFail($id)))->toBe([
         'files/file' => 'First', 'files/file (2)' => 'Second', 'files/Invoice March finalv2.txt' => 'Third', 'files/_con.txt' => 'Fourth', 'files/notes.txt' => 'Fifth',
     ]);
+});
+
+it('puts the message in message.html only as the allow-list keeps it, as the console shows it', function () {
+    ownerLink($this, withProject: false);
+    $submission = ownerSend($this, file: false);
+    $submission->forceFill(['message_html' => '<p>Hi <span data-color="red">there</span></p><img src="x" onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">go</a>'])->save();
+
+    $page = submissionZipEntries($this, $submission)['message.html'];
+    expect($page)->toContain('<p>Hi <span data-color="red">there</span></p>')->toContain('go')
+        ->not->toContain('<script')->not->toContain('<img')->not->toContain('onerror')->not->toContain('javascript:');
+
+    // A stored message larger than a page may send (cleaning can make it so) is still shown, cleaned as any.
+    $submission->forceFill(['message_html' => str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1).'<script>alert(4)</script>'])->save();
+    $entries = submissionZipEntries($this, $submission);
+    expect(substr_count($entries['message.html'], '<p>a</p>'))->toBe(RequestMessage::MAX_ELEMENTS + 1)
+        ->and($entries['message.html'])->not->toContain('<script')
+        ->and($entries['message.txt'])->toBe('Here are the files.');
 });
 
 it('refuses more than 2 GB of parts before sending anything', function () {

@@ -11,6 +11,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestMessage;
 use Filament\Facades\Filament;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -72,6 +73,13 @@ it('shows a message only as the allow-list keeps it, even if what was stored had
 
     expect($this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html())
         ->toContain('<span data-color="red">there</span>')->not->toContain('<script')->not->toContain('onerror')->not->toContain('javascript:');
+});
+
+it('shows a stored message larger than a page may send, cleaned as any', function () {
+    consoleSubmission($this, $this->project, str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1).'<script>alert(1)</script>');
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    expect(substr_count($html, '<p>a</p>'))->toBe(RequestMessage::MAX_ELEMENTS + 1)->and($html)->not->toContain('<script>alert(1)');
 });
 
 it('lists what came with no project in the Library\'s Submissions, with its row in the Library', function () {

@@ -15,6 +15,7 @@ use App\Support\ZipWriter;
 use Closure;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /**
  * A submission as one ZIP (docs/API.md "Request messages", since 2.0.0-cc): `message.html` (the cleaned message in a
@@ -38,7 +39,7 @@ final class RequestSubmissionZip
     /** Names Windows keeps for devices, with any extension: a file cannot be written under them. */
     private const DEVICE_NAMES = '/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i';
 
-    public function __construct(private readonly RecordingFiles $files) {}
+    public function __construct(private readonly RecordingFiles $files, private readonly RequestMessage $message) {}
 
     /**
      * [$userId]'s turn: one ZIP at a time for each person, as each holds a worker for as long as it is sent (the
@@ -58,8 +59,10 @@ final class RequestSubmissionZip
     {
         $entries = [];
         if ($submission->message_text !== null && $submission->message_removed_at === null) {
-            $entries[] = ['name' => 'message.html', 'text' => '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Message</title></head><body>'
-                .(string) $submission->message_html."</body></html>\n"];
+            // A page opened from the disk: nothing in it may load or run anything.
+            $entries[] = ['name' => 'message.html', 'text' => '<!DOCTYPE html><html><head><meta charset="utf-8">'
+                .'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Message</title></head><body>'
+                .$this->cleanMessage($submission->message_html)."</body></html>\n"];
             $entries[] = ['name' => 'message.txt', 'text' => $submission->message_text];
         }
         $bytes = 0;
@@ -121,6 +124,19 @@ final class RequestSubmissionZip
         }
         if (! $zip->stopped()) {
             $zip->finish();
+        }
+    }
+
+    /**
+     * The message as the console shows it (Livewire Submissions): its stored HTML cleaned again (RequestMessage::shown),
+     * so nothing past the allow-list ever reaches the page; nothing when it cannot be read.
+     */
+    private function cleanMessage(?string $html): string
+    {
+        try {
+            return $this->message->shown((string) $html);
+        } catch (Throwable) {
+            return '';
         }
     }
 
