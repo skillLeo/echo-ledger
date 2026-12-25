@@ -1143,7 +1143,9 @@ set up, with `model`, `timeout_ms` and `relays`; in `companies` what this relay 
 of our customers were told "too many". An engine that is not named, that lacks one of these or whose company is not there
 gets no sound any more, 20 seconds after it was switched off at the latest, also for a line that is being heard: the next
 one is asked. A clip that finds no room does not leave and costs nothing. Before the first answer nothing is open; an
-answer that does not come or has another form changes nothing for 15 minutes, and after that nothing is open.
+answer that does not come or has another form changes nothing for 15 minutes, and after that nothing is open. The relay
+counts in its memory: after a restart the count of a day begins at 0 again, so on a day with restarts a company may get more
+than `a_day` (at most that much once more for each restart). Set it below the company's own limit.
 
 ### App → relay, in a call
 
