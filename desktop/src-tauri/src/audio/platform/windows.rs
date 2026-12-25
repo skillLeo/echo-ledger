@@ -761,6 +761,9 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
             continue;
         }
         let (image, pfn) = identity(root);
+        if crate::detect::own::is_own_program(&image) {
+            continue;
+        }
         let name = if image.is_empty() { "a protected process".to_string() } else { image };
         trees.push(TreeAudio { root_pid: root, name, pfn, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new(), test_page: false });
     }

@@ -12,8 +12,10 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use ring::rand::{SecureRandom, SystemRandom};
 
-/// Where the browser is sent back to once the person signed in.
+/// Where the browser is sent back to once the person signed in: EchoLedger's link, the only one the server accepts.
 pub const REDIRECT_URI: &str = "echoledger://signed-in";
+/// Said in EchoLedger Test (package.rs), whose links are not EchoLedger's: the browser would come back to EchoLedger.
+pub const NOT_IN_THE_TEST_APP: &str = "EchoLedger Test can't sign in with the browser. Use your email and password, or a code.";
 /// How long a browser sign-in waits for its link: the server's code lives 5 minutes, the sign-in page takes a while.
 pub const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
 /// Longer codes or states are not the server's.
@@ -56,6 +58,9 @@ pub struct BrowserSignIn {
 
 impl BrowserSignIn {
     pub fn start(server: &str, pins: Vec<String>, name: &str, now: Instant) -> Result<Self, String> {
+        if crate::package::TEST_APP {
+            return Err(NOT_IN_THE_TEST_APP.into());
+        }
         Ok(Self { server: server.trim().trim_end_matches('/').to_string(), pins, verifier: random_token(32)?, state: random_token(24)?, name: name.to_string(), started: now })
     }
 

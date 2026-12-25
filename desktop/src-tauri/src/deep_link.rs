@@ -6,8 +6,8 @@
 //! The link inside is untrusted input from any web page: only an https (or local development) page link with a plain
 //! token is let through, and it is resolved only with the paired server when it is that server's own link.
 
-/// The app's URL scheme.
-pub const SCHEME: &str = "echoledger";
+/// The app's URL scheme; EchoLedger Test's is its own (package.rs), as Info.test.plist and tauri.test.conf.json have it.
+pub const SCHEME: &str = if crate::package::TEST_APP { "echoledger-test" } else { "echoledger" };
 /// Longer links are not ours.
 const MAX_LINK_CHARS: usize = 2048;
 /// The pages a link may open: a recording's share, a project's share, a request link.
