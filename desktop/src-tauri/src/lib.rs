@@ -42,6 +42,7 @@ pub mod notifications;
 pub mod overlay;
 pub mod owner;
 pub mod pending;
+pub mod people;
 pub mod playback_cache;
 pub mod permissions;
 pub mod plan;
@@ -1272,6 +1273,17 @@ pub fn run() {
             commands::client_memory_add,
             commands::client_memory_update,
             commands::client_memory_delete,
+            people::people_list,
+            people::person_get,
+            people::person_label,
+            people::person_where,
+            people::person_where_set,
+            people::person_rules,
+            people::person_rule_read,
+            people::person_rule_save,
+            people::person_rule_delete,
+            people::fact_answer,
+            people::topic_answer,
             commands::client_files_pick,
             commands::client_file_upload,
             commands::client_instructions_add,
