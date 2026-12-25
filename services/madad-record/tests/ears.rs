@@ -194,6 +194,117 @@ fn a_question_has_room_in_the_longest_line_and_ends_when_it_has_none() {
     assert!(units(shown(&call)) <= 2_000);
 }
 
+/// A line of so many units on the screen, which is more than ear 1 wrote: the names of the list are longer. 5,000 riyals, "a month"
+/// and 15% are in it, each in this state, with a second reading when it is in doubt.
+fn long_line(length: usize, states: [&str; 3]) -> Call {
+    let mut call = Call::new("en", "ar", &[]);
+    let line = |length: usize| {
+        let mut line = "We can pay 5,000 riyals a month or 15% first".to_string();
+        while units(&line) + 100 <= length {
+            line.push_str(&format!(" {}", "e".repeat(99)));
+        }
+        let room = length - units(&line);
+        line + &"e".repeat(room)
+    };
+    let (heard, shown) = (line(1_500), line(length));
+    call.end(&heard, "en");
+    let all = [
+        ("amount", json!(5_000), json!(9_000), Some("riyal"), "5,000 riyals", "9,000 riyals"),
+        ("per", json!("month"), json!("year"), None, "a month", "a year"),
+        ("percent", json!(15), json!(50), None, "15%", "50%"),
+    ];
+    let facts = all.into_iter().zip(states).enumerate().map(|(k, ((kind, one, two, unit, words, others), state))| {
+        let from = shown.find(words).unwrap();
+        let place = [from, from + words.len()];
+        let mut readings = vec![json!({"value": one, "unit": unit, "text": words, "ears": 1})];
+        if state != "held" {
+            readings.push(json!({"value": two, "unit": unit, "text": others, "ears": 1}));
+        }
+        let per = (kind == "amount").then_some("month");
+        json!({"id": format!("them-1/f{}", k + 1), "kind": kind, "value": one, "unit": unit, "per": per, "state": if state == "held" { "held" } else { "checking" },
+            "ears": 1, "tries": 0, "in_heard": place, "in_shown": place, "sound": [1_200, 1_600], "readings": readings})
+    });
+    let facts: Vec<Value> = facts.collect();
+    let shown = json!({"text": shown, "from": "ear1", "names": true});
+    call.put(2_900, "settled", json!({"line_id": "them-1", "made_from": heard, "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": false}, "facts": facts}));
+    assert_eq!(units(self::shown(&call)), length);
+    for (kind, _) in ["amount", "per"].into_iter().zip(states).filter(|(_, state)| *state == "ask") {
+        stays_open(&mut call, 3_000, kind);
+    }
+    call
+}
+
+/// Listening again found the amount, in many more words, and it waits for its "a month". Then a question takes the room that was
+/// left, or there was none from the start. Whatever has no room ends all the same, and nothing that was not heard twice turns white.
+#[test]
+fn what_was_found_ends_when_its_words_have_no_room_any_more() {
+    for length in 1_985..=2_000 {
+        for amount in ["held", "checking", "ask"] {
+            for per in ["held", "checking", "ask"] {
+                for percent in ["held", "checking", "ask"] {
+                    for waits in [false, true] {
+                        let what = format!("{length}: {amount}, {per}, {percent}, waits: {waits}");
+                        let mut call = long_line(length, [amount, per, percent]);
+                        if waits {
+                            let mut now = fact(&call, "amount").clone();
+                            let long = json!({"value": 9_000, "unit": "riyal", "text": "nine thousand riyals", "ears": 2});
+                            now["readings"] = json!([now["readings"][0], long]);
+                            (now["value"], now["ears"], now["state"]) = (json!(9_000), json!(2), json!("clear"));
+                            let words = "nine thousand riyals";
+                            let data = json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "listen_again", "words": words, "fact": now});
+                            call.put(3_500, "fact", data);
+                        }
+                        // Now the longer words had room, and "15% or 50%?" takes it.
+                        if percent == "ask" {
+                            stays_open(&mut call, 4_000, "percent");
+                        }
+                        // Our user answers the question of the "a month", so what waited for it may come in.
+                        if per == "ask" {
+                            let pick = json!({"line_id": "them-1", "fact_id": "them-1/f2", "reading": 0});
+                            call.put(6_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": pick}));
+                        }
+                        call.until(60_000);
+                        assert_eq!(call.keeper.next_ms(), None, "{what}: something is due for ever");
+                        assert!(units(shown(&call)) <= 2_000, "{what}");
+                        for fact in call.now()["facts"].as_array().unwrap() {
+                            let (state, ears) = (fact["state"].as_str().unwrap(), fact["ears"].as_u64().unwrap());
+                            assert!(!["held", "checking"].contains(&state), "{what}: {fact}");
+                            let is_tapped = per == "ask" && fact["kind"] == "per";
+                            assert!(state != "clear" || ears >= 2 || is_tapped, "{what}: {fact}");
+                            let place: Vec<usize> = fact["in_shown"].as_array().unwrap().iter().map(|at| at.as_u64().unwrap() as usize).collect();
+                            let words = &shown(&call)[place[0]..place[1]];
+                            assert!(state != "clear" || fact["value"] != 9_000 || words == "nine thousand riyals", "{what}: {words}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Both ends of a range are heard again. One stays a question, and nobody heard anything new about the other one: that one cannot
+/// be clear without it, and it ends too.
+#[test]
+fn an_end_of_a_range_never_waits_for_ever() {
+    let line = "We can pay 4,000 to 5,000 riyals first";
+    for first in [0, 1] {
+        let mut call = heard("en", line, line);
+        assert!(call.now()["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear"));
+        let both = json!({"line_id": "them-1", "at": [11, 32]});
+        call.put(5_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": both}));
+        let mut other = call.now()["facts"][first].clone();
+        assert_eq!(other["state"], "checking");
+        let value = if first == 0 { 40_000 } else { 9_000 };
+        other["readings"].as_array_mut().unwrap().push(json!({"value": value, "unit": "riyal", "text": format!("{value} riyals"), "ears": 1}));
+        other["state"] = json!("ask");
+        call.put(7_000, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 2, "by": "listen_again", "fact": other}));
+        call.until(60_000);
+        assert_eq!(call.keeper.next_ms(), None, "{first}: something is due for ever");
+        let states: Vec<&Value> = call.now()["facts"].as_array().unwrap().iter().map(|fact| &fact["state"]).collect();
+        assert_eq!((states[first], states[1 - first]), (&json!("ask"), &json!("not_checked")), "{}", call.now());
+    }
+}
+
 /// People who speak Urdu or Arabic say "discount" and "payment", and an ear may write "hmm". What was heard in a line may always stand
 /// in its question.
 #[test]

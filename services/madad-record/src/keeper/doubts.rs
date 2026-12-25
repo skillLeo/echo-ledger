@@ -106,28 +106,40 @@ impl Shape {
     fn with(&self, change: &Change, lang: &str, until: u64) -> Option<Result<Shape, Shape>> {
         let id = &change.fact.id;
         let mut all = vec![change];
+        // What waited for this one and has no room in the line any more waits for nothing now, and ends by itself. What waits for
+        // that one goes on waiting.
+        let (mut no_room, mut waits): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
         loop {
-            let next = self.with_all(&all, lang, until)?;
+            let Some(next) = self.with_all(&all, &no_room, lang, until) else {
+                let last = all.pop().filter(|last| last.fact.id != *id)?;
+                no_room.push(&last.fact.id);
+                continue;
+            };
             if change.fact.state == State::Clear && next.is_waiting(id) {
                 // Nothing of it is in the record yet.
                 let mut waiting: Vec<Waiting> = self.waiting.iter().filter(|one| one.id != *id).cloned().collect();
                 waiting.push(Waiting { id: id.clone(), change: Some(change.clone()) });
                 return Some(Err(Shape { waiting, ..self.clone() }));
             }
-            let is_free = |one: &&Waiting| !next.is_waiting(&one.id) && !all.iter().any(|other| other.fact.id == one.id);
-            let free: Vec<&Change> = self.waiting.iter().filter(is_free).filter_map(|one| one.change.as_ref()).collect();
-            if free.is_empty() {
-                return Some(Ok(next));
+            if let Some(k) = all.iter().position(|one| next.is_waiting(&one.fact.id)) {
+                waits.push(&all.remove(k).fact.id);
+                continue;
             }
-            all.extend(free);
+            let was_looked_at = |id: &str| all.iter().any(|one| one.fact.id == id) || no_room.contains(&id) || waits.contains(&id);
+            let mut free = self.waiting.iter().filter(|one| !next.is_waiting(&one.id) && !was_looked_at(&one.id)).filter_map(|one| one.change.as_ref());
+            match free.next() {
+                Some(one) => all.push(one),
+                None => return Some(Ok(next)),
+            }
         }
     }
 
-    /// The line with all of these in it.
-    fn with_all(&self, all: &[&Change], lang: &str, until: u64) -> Option<Shape> {
+    /// The line with all of these in it. `no_room`: these are clear by themselves and cannot come in, so they stay what they are.
+    fn with_all(&self, all: &[&Change], no_room: &[&str], lang: &str, until: u64) -> Option<Shape> {
         let Shape { mut line, mut asked, .. } = self.clone();
         let before = line.facts.clone();
-        let mut own: Vec<State> = line.facts.iter().map(|fact| if self.is_waiting(&fact.id) { State::Clear } else { fact.state }).collect();
+        let is_clear = |fact: &Fact| self.is_waiting(&fact.id) && !no_room.contains(&fact.id.as_str());
+        let mut own: Vec<State> = line.facts.iter().map(|fact| if is_clear(fact) { State::Clear } else { fact.state }).collect();
         for one in all {
             let id = &one.fact.id;
             let k = line.facts.iter().position(|fact| fact.id == *id)?;
@@ -642,7 +654,7 @@ impl Keeper {
         self.ask_after_change(i);
     }
 
-    /// The words of a fact that is clear cannot be put into the line. Everything else always can.
+    /// The words of a fact that is clear cannot be put into the line, so it ends without them. Everything else always can.
     fn cannot(&mut self, i: usize, change: &Change) {
         if change.fact.state != State::Clear {
             self.counts.unreadable += 1;
@@ -653,8 +665,14 @@ impl Keeper {
         if is_nothing_left && has_one_place {
             // Nobody said the only word of this line.
             self.remove(i, GoneReason::Empty);
-        } else {
-            self.give_up(i, &change.fact.id);
+            return;
+        }
+        let id = &change.fact.id;
+        self.lines[i].waiting.retain(|one| one.id != *id);
+        match self.lines[i].fact(id).map(|fact| fact.state) {
+            Some(State::Held) => self.leave(i, id),
+            Some(State::Checking) => self.give_up(i, id),
+            _ => self.counts.unreadable += 1,
         }
     }
 
@@ -834,7 +852,34 @@ impl Keeper {
             _ => State::NotChecked,
         };
         let heard_by = found.and_then(|found| found.heard_by);
+        let with = partners(&fact, &self.lines[i].line.facts);
         self.put(i, &Change { heard_by, ..Change::new(fact, state, By::ListenAgain) }, None);
+        // It is clear again by itself, and only our user can answer what it waits for.
+        let entry = &self.lines[i];
+        let is_in = |id: &str, states: &[State]| entry.fact(id).is_some_and(|fact| states.contains(&fact.state));
+        if is_in(id, &[State::Checking]) && !with.iter().any(|id| is_in(id, &[State::Held, State::Checking])) {
+            self.leave(i, id);
+        }
+    }
+
+    /// A fact ends without being clear: it cannot wait any longer, for an ear or for the one beside it.
+    fn leave(&mut self, i: usize, id: &str) {
+        let entry = &mut self.lines[i];
+        let Some(fact) = entry.fact(id).cloned() else { return };
+        let state = match (fact.readings.len() > 1, fact.kind.as_str(), fact.state) {
+            (true, "word", _) => State::Unsure,
+            (true, _, State::Checking) => State::Ask,
+            _ => State::NotChecked,
+        };
+        // What waits goes on waiting: when our user answers the one beside it, both are clear. Only a question needs its own answer.
+        let waiting = std::mem::take(&mut entry.waiting);
+        self.put(i, &Change::new(fact, state, By::Ears), None);
+        let entry = &mut self.lines[i];
+        for one in waiting.into_iter().filter(|one| one.id != id || state != State::Ask) {
+            if !entry.waiting.iter().any(|other| other.id == one.id) && entry.fact(&one.id).is_some_and(|fact| fact.state != State::Clear) {
+                entry.waiting.push(one);
+            }
+        }
     }
 
     /// Nobody said more about a fact in time: it ends by what was heard so far.
@@ -843,31 +888,20 @@ impl Keeper {
             // An ear has said it, and only the translation of its words is not there yet.
             self.release(i, None);
         }
-        let entry = &self.lines[i];
+        let entry = &mut self.lines[i];
         let Some(fact) = entry.fact(id).filter(|fact| fact.state == State::Held).cloned() else { return };
+        // What waits for the one beside it comes in now, or never does by itself.
+        let waits = entry.waiting.iter().position(|one| one.id == *id).map(|k| entry.waiting.remove(k));
         let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.fact.id == *id)).cloned();
         let heard_by = agreed.as_ref().and_then(|one| one.heard_by.clone());
-        let best = Fact { in_shown: fact.in_shown, ..agreed.map_or_else(|| fact.clone(), |one| one.fact) };
+        let best = Fact { in_shown: fact.in_shown, ..agreed.map_or(fact, |one| one.fact) };
         let is_clear = best.ears.unwrap_or(1) >= 2 && may_be_clear(&best) && best.readings.len() == 1;
-        let waits = entry.waiting.iter().find(|one| one.id == *id);
         if is_clear || waits.is_some() {
-            let found = waits.and_then(|one| one.change.clone());
-            let change = found.unwrap_or_else(|| Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) });
+            let change = waits.and_then(|one| one.change).unwrap_or_else(|| Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) });
             self.put(i, &change, None);
-            if self.lines[i].fact(id).is_none_or(|fact| fact.state != State::Held) {
-                return;
-            }
         }
-        // By itself it may be clear, but it cannot wait any longer for the other one.
-        let waiting = std::mem::take(&mut self.lines[i].waiting);
-        // Only a word may wait with two readings: the ears did not agree, and that is said.
-        let state = if fact.kind == "word" && fact.readings.len() > 1 { State::Unsure } else { State::NotChecked };
-        self.put(i, &Change::new(fact, state, By::Ears), None);
-        let entry = &mut self.lines[i];
-        for one in waiting {
-            if !entry.waiting.iter().any(|other| other.id == one.id) && entry.fact(&one.id).is_some_and(|fact| fact.state != State::Clear) {
-                entry.waiting.push(one);
-            }
+        if self.lines[i].fact(id).is_some_and(|fact| fact.state == State::Held) {
+            self.leave(i, id);
         }
     }
 

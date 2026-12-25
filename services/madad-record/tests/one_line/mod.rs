@@ -48,7 +48,10 @@ impl Call {
     }
 
     pub fn until(&mut self, at: u64) {
+        let mut last = (0, 0);
         while let Some(due) = self.keeper.next_ms().filter(|due| *due <= START + at) {
+            last = if last.0 == due { (due, last.1 + 1) } else { (due, 0) };
+            assert!(last.1 < 100, "something is due at {} for ever: {}", due - START, self.now());
             let out = self.keeper.tick(Now { steady_ms: due, rec_ms: due - START });
             self.give(out);
         }
