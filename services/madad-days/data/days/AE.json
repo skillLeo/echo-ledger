@@ -1,0 +1,33 @@
+{
+  "country": "AE",
+  "name": {"en": "United Arab Emirates", "ar": "الإمارات", "ur": "متحدہ عرب امارات"},
+  "years": [2027, 2028],
+  "weekend": [{"days": ["sat", "sun"], "half": ["fri"], "by_law": [], "sources": ["ae-hours"]}, {"where": ["Sharjah"], "days": ["fri", "sat", "sun"], "by_law": [], "sources": ["ae-hours"]}],
+  "moved": {"given_back": "no", "says": "a holiday on a weekend is not moved; the Cabinet may move a holiday by a decision", "sources": ["ae-holidays"]},
+  "days": {
+    "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},
+    "eid_al_fitr": {"en": "Eid al-Fitr", "ar": "عيد الفطر", "ur": "عید الفطر"},
+    "arafah": {"en": "Arafah Day", "ar": "يوم عرفة", "ur": "یومِ عرفہ"},
+    "eid_al_adha": {"en": "Eid al-Adha", "ar": "عيد الأضحى", "ur": "عید الاضحیٰ"},
+    "hijri_year": {"en": "Islamic New Year", "ar": "رأس السنة الهجرية", "ur": "اسلامی نیا سال"},
+    "prophet": {"en": "The Prophet's birthday", "ar": "المولد النبوي الشريف", "ur": "عید میلاد النبی ﷺ"},
+    "national_day": {"en": "National Day", "ar": "اليوم الوطني", "ur": "قومی دن"}
+  },
+  "needs_native_check": ["ar", "ur"],
+  "rows": [
+    {"from": "2027-01-01", "to": "2027-01-01", "day": "new_year", "who": ["everyone"], "state": "fixed", "why": "1 January every year", "sources": ["ae-holidays"]},
+    {"from": "2027-03-09", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "1 to 3 Shawwal; one day more if Ramadan has 30 days", "sources": ["ae-holidays", "moon-uq", "ae-2027"]},
+    {"from": "2027-05-15", "to": "2027-05-15", "day": "arafah", "who": ["everyone"], "state": "expected", "why": "9 Dhu al-Hijjah", "sources": ["ae-holidays", "moon-uq", "ae-2027"]},
+    {"from": "2027-05-16", "to": "2027-05-18", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "10 to 12 Dhu al-Hijjah", "sources": ["ae-holidays", "moon-uq", "ae-2027"]},
+    {"from": "2027-06-06", "to": "2027-06-06", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["ae-holidays", "moon-uq", "ae-2027"]},
+    {"from": "2027-08-14", "to": "2027-08-14", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["ae-holidays", "moon-uq", "ae-2027"]},
+    {"from": "2027-12-02", "to": "2027-12-03", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "2 and 3 December every year", "sources": ["ae-holidays"]},
+    {"from": "2028-01-01", "to": "2028-01-01", "day": "new_year", "who": ["everyone"], "state": "fixed", "why": "1 January every year", "sources": ["ae-holidays"]},
+    {"from": "2028-02-26", "to": "2028-02-28", "day": "eid_al_fitr", "who": ["everyone"], "state": "expected", "why": "1 to 3 Shawwal; one day more if Ramadan has 30 days", "sources": ["ae-holidays", "moon-uq"]},
+    {"from": "2028-05-04", "to": "2028-05-04", "day": "arafah", "who": ["everyone"], "state": "expected", "why": "9 Dhu al-Hijjah", "sources": ["ae-holidays", "moon-uq"]},
+    {"from": "2028-05-05", "to": "2028-05-07", "day": "eid_al_adha", "who": ["everyone"], "state": "expected", "why": "10 to 12 Dhu al-Hijjah", "sources": ["ae-holidays", "moon-uq"]},
+    {"from": "2028-05-25", "to": "2028-05-25", "day": "hijri_year", "who": ["everyone"], "state": "expected", "why": "1 Muharram", "sources": ["ae-holidays", "moon-uq"]},
+    {"from": "2028-08-03", "to": "2028-08-03", "day": "prophet", "who": ["everyone"], "state": "expected", "why": "12 Rabi al-Awwal", "sources": ["ae-holidays", "moon-uq"]},
+    {"from": "2028-12-02", "to": "2028-12-03", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "2 and 3 December every year", "sources": ["ae-holidays"]}
+  ]
+}
