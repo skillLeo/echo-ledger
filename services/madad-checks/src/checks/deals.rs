@@ -504,5 +504,5 @@ fn is_all_known(seen: &Seen, at: usize, named: &[Named], topic: &Topic, lists: &
     let hangs_on = |at: &Range<usize>| seen.sentence_of(at.start).is_some_and(|sentence| sentence.words.end == at.end);
     known.extend(lists.iter().flat_map(|list| words::find(*list, &seen.words, seen.lang).into_iter().filter(|(at, _)| *list != List::Tags || hangs_on(at))).map(|(at, _)| at));
     known.extend(seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_known_yes(fact)).map(|(_, place)| place.clone()));
-    (0..seen.words.len()).all(|word| known.iter().any(|place| place.contains(&word)))
+    words::are_all_in(0..seen.words.len(), &known)
 }

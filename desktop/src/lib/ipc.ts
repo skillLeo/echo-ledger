@@ -2603,6 +2603,8 @@ export interface EventPayloads {
   "call:bar": CallBarNews;
   /** Asked four times a second while the call window shows; a page that does not answer for a second is loaded again. */
   "call:ask": null;
+  /** Whether every finished line of the call can be heard again from now on (`madadHearsOlder`). */
+  "madad:older": boolean;
   /** Something in CallFacts may have changed: read them again. */
   "call:changed": null;
   "app:status": AppStatus;
@@ -2930,6 +2932,8 @@ export const api = {
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
   /** What the user does in the call window. No answer: what changes comes to `followCall`. */
   madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
+  /** Whether every finished line of this call can be heard again now, not only the last ones. `madad:older` says when that changes. */
+  madadHearsOlder: () => invoke<boolean>("madad_hears_older"),
   /** "Hear it": makes a proof ready without a sound, asked when its card comes. An old recording is fetched now. */
   madadHearReady: (proof: HearProof) => invoke<HearReady>("madad_hear_ready", { proof }),
   /** The core plays it into the headphones. Answers when it is over: null when it was heard or stopped. */
@@ -2937,8 +2941,8 @@ export const api = {
   madadHearStop: () => invoke<void>("madad_hear_stop"),
   /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
   madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
-  /** Every device that was asked about, with its answer. */
-  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
+  /** Every device that was asked about, with its answer. Null: this app does not play yet, so nobody is asked. */
+  madadHeadsets: () => invoke<HeadsetAnswer[] | null>("madad_headsets"),
   /** The saved agreement of a call and its client's page. Null: nothing is saved (yet). */
   madadCard: (call: string) => invoke<SavedCard | null>("madad_card", { call }),
   /** A new address for the client. `press`: one id for each press. */

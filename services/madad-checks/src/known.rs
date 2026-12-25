@@ -6,9 +6,11 @@ use madad_core::text::tokens;
 use madad_days::date::Date;
 use madad_record::record::{CallState, Checks, Level, Moment, Worth};
 
+use crate::card::Finding;
 use crate::line::Seen;
 use crate::look::{Looked, NewTopic, Pointed};
 use crate::pack::{Deal, Pack, Topic, TopicWords};
+use crate::value;
 
 const DAY_MS: i64 = 86_400_000;
 /// So much memory the lines of one call may take: more than five hours of talk.
@@ -228,6 +230,14 @@ impl Known {
         let start_ms = self.lines.get(at).map_or(u64::MAX, |seen| seen.line.start_ms);
         let of_call = self.deals.iter().rev().find(|known| known.topic == topic.id && known.after_ms < start_ms);
         of_call.and_then(|known| known.deal.as_ref()).or(topic.deal.as_ref())
+    }
+
+    /// Both sides have said yes to this value since line `at`: it is the newest deal of a topic of this card.
+    pub fn came_true(&self, at: usize, finding: &Finding, value: &Worth) -> bool {
+        let start_ms = self.lines[at].line.start_ms;
+        let newest = |topic: &str| self.deals.iter().rev().find(|known| known.topic == topic);
+        let is_it = |known: &CallDeal| known.after_ms >= start_ms && known.deal.as_ref().is_some_and(|deal| value::same(&self.in_code(&deal.value), &self.in_code(value)));
+        self.deals.iter().filter(|known| finding.is_about(&known.topic)).any(|known| newest(&known.topic).is_some_and(is_it))
     }
 
     /// The newest number somebody named for a topic before line `at`.

@@ -54,7 +54,8 @@ it('is the example of docs/MADAD_PACK.md, field by field', function () {
     packDoor();
     $answer = packAsk($story['now']->id, $story['file']->id)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 
-    $names = [$story['file']->id => 'p_james', $story['paper']->id => 'f_q2', 'n-c'.$story['file']->contacts()->value('id') => 'n-c1'];
+    $names = [$story['file']->id => 'p_james', $story['paper']->id => 'f_q2', 'n-c'.$story['file']->contacts()->value('id') => 'n-c1',
+        'n-k'.$story['file']->keyterms()->value('id') => 'n-k1'];
     foreach (['first' => 'r_1dec', 'second' => 'r_8dec', 'third' => 'r_15dec'] as $call => $name) {
         $names[$story['calls'][$call]->id] = $name;
     }
@@ -342,10 +343,10 @@ it('gives the ears names, and never one with a number in it', function () {
     $names = array_map(fn (array $name): array => array_diff_key($name, ['id' => 0]), packOf($file)['names']);
     expect($names)->toBe([
         ['kind' => 'person', 'ur' => 'بلال أحمد'],
-        ['kind' => 'person', 'ar' => 'خالد'],
-        ['kind' => 'company', 'en' => 'Blue Dunes'],
         ['kind' => 'person', 'en' => 'Nadia Hussain', 'ar' => 'نادية حسين'],
         ['kind' => 'person', 'en' => 'Sara Malik'],
+        ['kind' => 'person', 'ar' => 'خالد'],
+        ['kind' => 'product', 'en' => 'Blue Dunes'],
         ['kind' => 'product', 'en' => 'Falcon CRM'],
     ])->and(array_unique(array_column(packOf($file)['names'], 'id')))->toHaveCount(6);
 });

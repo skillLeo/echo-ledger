@@ -161,7 +161,10 @@ async fn without_the_right_there_are_no_checks_and_when_it_is_taken_away_the_car
 #[tokio::test]
 async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     let world = World::simple().await;
-    world.switch(|rows| rows["asks"]["first_look"]["most_asks"] = json!(3));
+    world.switch(|rows| {
+        with_writer(rows);
+        rows["asks"]["first_look"]["most_asks"] = json!(3);
+    });
     let mut app = world.call(&james()).await;
     let mut came = Vec::new();
     for n in 1..=6 {
@@ -170,9 +173,13 @@ async fn a_call_never_asks_more_than_its_money_and_its_limits_let_it() {
     }
     came.extend(app.stay(A_MOMENT).await);
     assert_eq!(world.model.times(), 3);
-    // The rules go on without a model, and nobody is told of it: "used up" is about suggestions (`checks_sentences.rs`).
+    // Nobody waits for a first look, so nobody is told of it: "used up" is about suggestions (`checks_sentences.rs`). The rules go on alone.
     assert_eq!(cards(&came).iter().filter_map(said).next_back(), Some(7_060), "the code alone has a card for it");
     assert!(came.iter().all(|message| message["type"] != "checks"), "{came:?}");
+    say_price(&mut app, 7, 7_500).await;
+    let came = cards(&app.stay(A_MOMENT).await);
+    assert!(came.iter().any(|card| said(card) == Some(7_500)), "{came:?}");
+    assert_eq!(world.model.times(), 3);
     assert!(world.bills.0.lock().unwrap().iter().all(|bill| bill.call == "c-1" && bill.kind == "first_look" && bill.how == "measured"));
 }
 
@@ -201,7 +208,7 @@ async fn a_call_that_comes_back_does_not_begin_to_count_again() {
     assert_eq!(world.model.times(), 2, "both questions of this call were sent before");
 }
 
-/// A switch that an admin turned off while the server is away may not stay on for ever: a minute without an answer, and
+/// A switch that an admin turned off while the server is away stays on for a minute at most: without an answer for so long
 /// nothing is asked any more.
 #[tokio::test]
 async fn a_server_that_is_silent_for_long_switches_the_questions_off() {

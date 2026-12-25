@@ -282,12 +282,18 @@ describe("a device that only the person can name", () => {
     expect(callsOf("madad_hear")).toEqual([]);
   });
 
-  it("an answer that was not kept leaves the question, and one for a proof that was closed plays nothing", async () => {
+  it("an answer that was not kept leaves the question and says so, and one for a proof that was closed plays nothing", async () => {
     fail("madad_headset", "disk full");
     const { result } = opened(old(1));
     await press(old(1));
     await act(async () => { result.current!.ask!.onAnswer(true); await flushAsync(); });
-    expect(result.current?.ask?.device).toBe("External Headphones");
+    expect(result.current?.ask).toMatchObject({ device: "External Headphones", unkept: true });
+    // The device is looked at again: it is still the same question.
+    await act(async () => { vi.advanceTimersByTime(ASK_AGAIN_MS); await flushAsync(); });
+    expect(result.current?.ask?.unkept).toBe(true);
+    respond("madad_hear_ready", { ...ASKS, device: "Another one" });
+    await act(async () => { vi.advanceTimersByTime(ASK_AGAIN_MS); await flushAsync(); });
+    expect(result.current?.ask).toMatchObject({ device: "Another one", unkept: false });
 
     const saving = later<undefined>();
     respondWith("madad_headset", () => saving.promise);

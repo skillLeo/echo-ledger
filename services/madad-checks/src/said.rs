@@ -241,7 +241,7 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
         };
     };
     let size = value::number(like).filter(|_| matches!(like.kind.as_str(), "amount" | "percent" | "number" | "duration"))?;
-    value::is_near(size, number).then(|| Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said })
+    value::is_near(size, number).then(|| known.in_code(&Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said }))
 }
 
 /// "The fifteenth" with the month and the year it means on the day of the call, for the one who says it. As it was said when that is

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::json;
-use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
+use crate::record::{Agreed, Card, Ear2, Fact, Say, Sentences, SentencesWhy, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
@@ -62,6 +62,9 @@ pub enum Input {
     /// A sentence to say, whole and checked.
     Say(FromChecks<Say>),
     SayGone(Away),
+    /// Somebody can write a sentence now, or nobody can: `sentences` in `call.state`. Once they are used up they stay so until
+    /// the call ends, whatever comes after that.
+    Sentences(CanWrite),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -99,6 +102,13 @@ pub enum Relay {
     Away,
     /// It is there again but does not know this call: every open doubt ends at once.
     New,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CanWrite {
+    pub state: Sentences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<SentencesWhy>,
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new

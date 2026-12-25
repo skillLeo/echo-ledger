@@ -755,6 +755,7 @@
         "captions": {"enum": ["on", "reconnecting", "off"]},
         "checks": {"enum": ["on", "paused", "off"]},
         "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
+        "sentences_why": {"description": "Only beside off. used_up: this call has had as many as it may, until it ends.", "enum": ["used_up"]},
         "wall": {"$ref": "#/$defs/moment"},
         "level": {"$ref": "#/$defs/level"},
         "sides": {
@@ -773,7 +774,9 @@
         "device": {"type": "string"},
         "message_key": {"$ref": "#/$defs/id"},
         "vars": {"type": "object", "additionalProperties": true}
-      }
+      },
+      "if": {"properties": {"sentences": {"const": "off"}}, "required": ["sentences"]},
+      "else": {"properties": {"sentences_why": false}}
     },
     "level": {"enum": ["captions", "needed", "every_line"]},
     "call.snapshot": {

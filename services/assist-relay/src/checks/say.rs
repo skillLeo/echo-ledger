@@ -1790,6 +1790,8 @@ fn to_say(id: &SayId, about: &About, sentence: &Sentence, checked: &Checked) -> 
         note: None,
         card_id: about.card.as_ref().filter(|_| about.is_open).map(|card| card.id.clone()),
         file_id: about.file_id.clone(),
+        // The answer puts it on when it goes out ([`Answer::json`]).
+        command_id: None,
         why: about.why.clone(),
         sources: Vec::new(),
         points: Vec::new(),

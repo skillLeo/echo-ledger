@@ -111,6 +111,20 @@ describe("the side panel in the real window", () => {
     expect(document.querySelectorAll(".mdx-question")).toHaveLength(0);
   });
 
+  it("says at once that the suggested answers of the call are used up: to a question that waits, and where the next one would be written", () => {
+    const { say, show } = start({ ask: () => "k-1" });
+    say("call.state", state());
+    press("Ask from the strip");
+    expect(text("ask")).toContain("Looking it up");
+    say("call.state", state({ sentences: "off", sentences_why: "used_up" }));
+    show({ ask: null });
+    expect(text("ask")).toBe("You asked: From the strip?Suggested answers are used up for this call.Suggested answers are used up for this call. Captions and checks go on.");
+    expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
+    // Off for another reason: nobody is told that they are used up.
+    say("call.state", state({ sentences: "off" }));
+    expect(document.querySelector("form")!.textContent).toBe("This does not work yet");
+  });
+
   it("asks nobody before the call and after it", () => {
     const ask = vi.fn(() => "k-1");
     const { say, show } = start({ ask });
