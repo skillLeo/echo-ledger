@@ -19,4 +19,23 @@ class VocabularyTermsTest {
         assertEquals(listOf("Ali", "Sana", "Bilal"), VocabularyTerms.newTerms("", "Ali Sana Bilal Omar Farah"))
         assertEquals("one letter is never a word for the vocabulary", emptyList<String>(), VocabularyTerms.newTerms("", "I A"))
     }
+
+    @Test
+    fun aCorrectedNumberIsNeverOffered() {
+        fun offered(before: String, after: String) = VocabularyTerms.newTerms(before, after)
+        assertEquals(listOf("Farah"), offered("the price is 4,000 for you", "the price is 5,000 for Farah"))
+        val plain = listOf("5,000", "15%", "3:30", "2027", "12/01/2027")
+        val withUnit = listOf("5pm", "10k", "3rd", "50kg", "Rs5,000", "Rs.5,000", "5,000SAR", "$5,000")
+        for (number in plain + withUnit) {
+            assertEquals("$number is a number", emptyList<String>(), offered("it was wrong", "it is $number"))
+        }
+        assertEquals("digits of any script", emptyList<String>(), offered("قیمت ٤٠٠٠", "قیمت ٥٠٠٠ یا ۶٬۰۰۰"))
+    }
+
+    @Test
+    fun aNameWithADigitIsStillOffered() {
+        for (name in listOf("Q3", "PO-4471", "COVID-19", "5G", "3D", "B2B", "M3", "iPhone17")) {
+            assertEquals(listOf(name), VocabularyTerms.newTerms("we use it", "we use $name."))
+        }
+    }
 }
