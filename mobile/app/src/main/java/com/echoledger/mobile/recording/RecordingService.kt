@@ -1386,6 +1386,7 @@ class RecordingService : LifecycleService() {
         failure?.let {
             Log.e(TAG, "the recording's sound failed", it)
             CaptureLog.add(this, "sound failed", it.javaClass.simpleName)
+            session.writeFailed = true
         }
         // A line goes dead a moment before the phone and the helper say that the call is over.
         main.postDelayed({ endBySound(session) }, if (session.viaHelper) CALL_END_WAIT_MS else 0)
@@ -2433,7 +2434,8 @@ class RecordingService : LifecycleService() {
                     answered = gate?.answered ?: true,
                     keptMs = durationMs,
                     shorterThanS = shorterThanS,
-                    speechMs = session.speech.speechMs()
+                    speechMs = session.speech.speechMs(),
+                    brokeOff = session.endedEarly
                 )
                 val meta = LocalRecording(
                     id = session.id,
@@ -2494,6 +2496,8 @@ class RecordingService : LifecycleService() {
             // was never answered is not a capture problem: it is skipped like the short ones.
             val unanswered = skip == SkippedCalls.Reason.NOT_ANSWERED
             val silent = stored != null && !unanswered && (stored.durationMs <= 0 || session.levels.silent())
+            // The sound came, and not one piece of it could be written: that is this phone's fault, not a missing sound.
+            val unwritten = silent && session.soundLogged && session.writeFailed && stored?.durationMs == 0L
             // A5: both sides of a kept call are checked; only your voice says why, in a notification and the Ready check.
             val oneSided = if (isCall && stored != null && !silent && skip == null && session.channels == 2) {
                 com.echoledger.mobile.core.AfterCallCheck.oneSided(
@@ -2552,7 +2556,7 @@ class RecordingService : LifecycleService() {
                 // Not over yet: the journal hears what became of it from the try that saves it.
                 later -> Notifications.notSavedYet(this)
 
-                stored == null -> journalFailed(session.id, MissedReason.UNKNOWN, "Saving the recording failed.")
+                stored == null || unwritten -> journalFailed(session.id, MissedReason.UNKNOWN, "Saving the recording failed.")
 
                 deleteAtMs != null -> CallJournal.finish(this, session.id, CallJournal.Result.DISCARDED, "by you, as the call ended")
 
@@ -2612,8 +2616,8 @@ class RecordingService : LifecycleService() {
             }
             // Nothing asked for its end, or no sound of it could be written: said once, never left to be found out. Not for
             // one being deleted, nor for a call whose Phone app recording takes its place.
-            if (deleteAtMs == null && !silent && !held) {
-                if (stored == null && !later && skip == null && !phoneAppCovers) {
+            if (deleteAtMs == null && (!silent || unwritten) && !held) {
+                if ((unwritten || (stored == null && !later)) && skip == null && !phoneAppCovers) {
                     Notifications.nothingRecorded(this)
                 } else if (session.endedEarly && skip == null && (stored != null || later)) {
                     Notifications.stoppedEarly(this)
@@ -2622,7 +2626,9 @@ class RecordingService : LifecycleService() {
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire
-                if (silent && sim) {
+                if (unwritten) {
+                    // Said above, with what helps then: the phone line was heard too.
+                } else if (silent && sim) {
                     // The phone line gave nothing: said quietly, or not at all when the Phone app's recording is coming.
                     com.echoledger.mobile.calls.PhoneAppRecordings.lineNotice(this, settings)?.let {
                         Notifications.phoneLineNotRecorded(this, it)
@@ -2842,6 +2848,9 @@ class RecordingService : LifecycleService() {
 
         /** Its sound ended by itself, not at Stop nor at the call's end ([soundEnded]). */
         @Volatile var endedEarly = false
+
+        /** The reader ended on a fault: after its first sound that is a piece the phone could not write. */
+        @Volatile var writeFailed = false
         var readerThread: Thread? = null
         var helperStop: (() -> Unit)? = null
 
@@ -3017,10 +3026,11 @@ class RecordingService : LifecycleService() {
         /** Audio that goes into the recording: the file, the level and speech counts, and (with [stream]) live captions. */
         private fun write(bytes: ByteArray, length: Int, samples: ShortArray, stream: Boolean = true) {
             if (length <= 0) return
-            encoder.feed(bytes, length)
-            debugWav?.write(bytes, length)
+            // Heard before it is written: a sound this phone can't write is no silence.
             levels.add(samples)
             speech.add(samples)
+            encoder.feed(bytes, length)
+            debugWav?.write(bytes, length)
             if (!stream || streamers.isEmpty()) return
             if (channels == 2) {
                 val (me, client) = Pcm.deinterleave(samples)
