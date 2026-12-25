@@ -3,10 +3,12 @@
 // leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
 // everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.
 //   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--jobs=4]
+//     [--built=<folder>]  the built page is kept there and used again, so several runs of one state build it once.
 //     [--story=<saved pretend call> --at=<ms>,<ms>]  only that call at these moments, with its lines and its strip. The strip must be as high
 //     at each of them.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,6 +26,7 @@ const themes = arg("themes", "dark,light");
 const axe = process.argv.includes("--axe");
 const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
+const [kept] = arg("built", "");
 await mkdir(out, { recursive: true });
 
 /** Every message of a saved call; its first line is about the file. */
@@ -133,8 +136,8 @@ const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .
 // Built once, so a page loads a few files and not hundreds; and a file changed meanwhile does not change the pictures half way. Built for
 // development, because only then a word without its place and React's own warnings are errors.
 process.env.NODE_ENV = "development";
-const built = await mkdtemp(join(tmpdir(), "madad-frame-"));
-await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
+const built = kept ?? (await mkdtemp(join(tmpdir(), "madad-frame-")));
+if (!existsSync(join(built, "scripts/screens/madadFrame.html"))) await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
 const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5236, strictPort: false } });
 const base = server.resolvedUrls.local[0];
 const report = [];
@@ -194,7 +197,7 @@ try {
   await Promise.all(engines.map(run));
 } finally {
   await server.close();
-  await rm(built, { recursive: true, force: true });
+  if (!kept) await rm(built, { recursive: true, force: true });
 }
 report.sort((a, b) => a.picture.localeCompare(b.picture));
 if (story) for (const r of report) {

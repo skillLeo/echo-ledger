@@ -73,7 +73,7 @@ describe("a rule of the user", () => {
       for (const as of ["cards", "row", "stack"] as const) {
         draw({ privacy, as, actions: { ...NO_ACTIONS, onHear }, call: { state, say: { ...say, sources: [rule, heard] } } });
         if (as === "row") fireEvent.click(button(/keep fifty percent/));
-        expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never below/);
+        expect(text(), `${privacy} ${as}`).not.toMatch(/4,?500|Never under/);
         fireEvent.click(button(/^Hear it: /));
         expect(onHear).toHaveBeenLastCalledWith(heard);
         cleanup();
