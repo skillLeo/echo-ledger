@@ -39,6 +39,8 @@ pub(crate) struct Deeds {
     phrases: [Phrases; 4],
     /// So many words has the longest phrase.
     longest: usize,
+    /// Words that only say when it was done or for whom, by the first of them: they may stand in the middle of any phrase.
+    between: [HashMap<String, Vec<Vec<String>>>; 4],
     /// `wish` is `Sure`, `will` is `Likely`, `if` is `Maybe`, `that` is `Weak`, `behind` is `Near`.
     waits: [Table; 4],
     /// "Karenge" is "will do" in one word.
@@ -109,6 +111,7 @@ impl Deeds {
             names: words.keys().cloned().collect(),
             phrases: LANGS.map(|_| HashMap::new()),
             longest: 0,
+            between: LANGS.map(|_| HashMap::new()),
             waits: LANGS.map(|lang| table(&d["waits"], lang)),
             will_end: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["will_end"], lang).into_iter().flatten().collect()),
             who: LANGS.map(|lang| ["did", "new"].map(|name| keys(&d["who"][lang.tag()][name], lang).into_iter().flatten().collect())),
@@ -123,7 +126,11 @@ impl Deeds {
                 Lang::Ur => &[Lang::En, Lang::UrLatn],
                 _ => &[],
             };
-            for from in std::iter::once(&lang).chain(more) {
+            let all = || std::iter::once(&lang).chain(more);
+            for key in all().flat_map(|from| keys(&d["between"][from.tag()], lang)) {
+                deeds.between[lang as usize].entry(key[0].clone()).or_default().push(key);
+            }
+            for from in all() {
                 let list = |name: &str| keys(&d[name][from.tag()], lang);
                 let (past, past_he) = (list("past"), list("past_he"));
                 let verbs = [(list("past_verb"), DONE), (list("past_verb_he"), HE | YET)];
@@ -171,23 +178,38 @@ impl Deeds {
         if key.is_empty() {
             return;
         }
-        let mut hash = DefaultHasher::new();
-        key.iter().for_each(|word| word.hash(&mut hash));
+        let (mut hash, mut len, mut k) = (DefaultHasher::new(), 0, 0);
+        while k < key.len() {
+            key[k].hash(&mut hash);
+            len += 1;
+            k = self.behind(lang, k + 1, |k| key.get(k).map(String::as_str));
+        }
         self.phrases[lang as usize].entry(hash.finish()).or_default()[deed] |= way;
-        self.longest = self.longest.max(key.len());
+        self.longest = self.longest.max(len);
+    }
+
+    /// The next word of a phrase, behind all that only says when or for whom: "payment (kal) ho gayi", "تم (أمس) توقيع العقد".
+    fn behind<'a>(&self, lang: Lang, mut k: usize, word: impl Fn(usize) -> Option<&'a str>) -> usize {
+        // "Payment aap ko kal subah kar di". Nobody says more than that.
+        for _ in 0..3 {
+            let fits = |key: &&Vec<String>| key.iter().enumerate().all(|(n, one)| word(k + n) == Some(one.as_str()));
+            let Some(all) = word(k).and_then(|first| self.between[lang as usize].get(first)) else { break };
+            let Some(len) = all.iter().filter(fits).map(Vec::len).max() else { break };
+            k += len;
+        }
+        k
     }
 
     /// The longest phrase that begins with this word. `word`: how it is written here.
     fn phrase(&self, toks: &[Token], i: usize, word: &str, lang: Lang) -> Option<(usize, Of)> {
-        let (mut hash, mut found) = (DefaultHasher::new(), None);
-        for len in 1..=self.longest.min(toks.len() - i) {
-            let next = &toks[i + len - 1];
-            if len > 1 && is_pause(&next.gap, false) {
-                break;
-            }
-            let word = if len == 1 { word } else { &next.word };
+        let next = |k: usize| toks.get(k).filter(|next| !is_pause(&next.gap, false)).map(|next| next.word.as_str());
+        let (mut hash, mut found, mut k) = (DefaultHasher::new(), None, i);
+        word.hash(&mut hash);
+        for _ in 0..self.longest {
+            found = self.phrases[lang as usize].get(&hash.finish()).map(|of| (k + 1 - i, *of)).or(found);
+            k = self.behind(lang, k + 1, next);
+            let Some(word) = next(k) else { break };
             word.hash(&mut hash);
-            found = self.phrases[lang as usize].get(&hash.finish()).map(|of| (len, *of)).or(found);
         }
         found
     }
