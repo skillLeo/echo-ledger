@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /*
@@ -32,6 +33,8 @@ require_once __DIR__.'/Support/madad_routes.php';
 require_once dirname(__DIR__).'/Facts/Support/fact_world.php';
 
 beforeEach(function (): void {
+    // On the server every request begins clean. Here a console test before this one can leave its wish for Livewire's script.
+    Livewire::flushState();
     madadOpen(base_path('routes/madad'));
     madadFlag(InterfaceFlags::MD_AGREED, true);
     $this->travelTo(now()->startOfSecond());
