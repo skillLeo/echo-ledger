@@ -87,6 +87,8 @@ pub struct CallFacts {
     pub on_top: bool,
     /// The person shows the window and its small bar in screen shares.
     pub shown: bool,
+    /// Only a press on that switch can show them from here on; the start of the next call can't.
+    pub stays_private: bool,
     /// The line for both, that of the one of which more must be said; in the app's English words too.
     pub line: ShareLine,
     pub line_words: &'static str,
@@ -730,13 +732,14 @@ pub async fn call_facts(window: WebviewWindow) -> crate::error::AppResult<CallFa
     }
     let app = window.app_handle().clone();
     let (shown, line) = crate::privacy::call_window_share(&app).await;
+    let stays_private = crate::privacy::call_window_stays_private(&app);
     let (side, on_top) = tauri::async_runtime::spawn_blocking(move || {
         let call = app.get_webview_window(CALL);
         (call.as_ref().is_some_and(is_side), call.as_ref().is_some_and(is_on_top))
     })
     .await
     .unwrap_or_default();
-    Ok(CallFacts { side, on_top, shown, line, line_words: line.words() })
+    Ok(CallFacts { side, on_top, shown, stays_private, line, line_words: line.words() })
 }
 
 /// Shows the call window and its small bar in screen shares, or leaves them out; the facts after it. Their own switch, as
@@ -1234,9 +1237,9 @@ mod tests {
     /// The panel draws what the system says, so the page gets these names and no others.
     #[test]
     fn the_facts_reach_the_page_under_the_names_it_reads() {
-        let facts = CallFacts { side: false, on_top: true, shown: false, line: ShareLine::CouldNotHide, line_words: ShareLine::CouldNotHide.words() };
+        let facts = CallFacts { side: false, on_top: true, shown: false, stays_private: false, line: ShareLine::CouldNotHide, line_words: ShareLine::CouldNotHide.words() };
         let json = serde_json::to_value(facts).unwrap();
-        assert_eq!(json, serde_json::json!({ "side": false, "onTop": true, "shown": false, "line": "could_not_hide", "lineWords": ShareLine::CouldNotHide.words() }));
+        assert_eq!(json, serde_json::json!({ "side": false, "onTop": true, "shown": false, "staysPrivate": false, "line": "could_not_hide", "lineWords": ShareLine::CouldNotHide.words() }));
         // One line for two windows: the one of which more must be said.
         assert_eq!(ShareLine::Private.max(ShareLine::CouldNotHide), ShareLine::CouldNotHide);
         assert_eq!(ShareLine::Visible.max(ShareLine::MayShow), ShareLine::Visible);
