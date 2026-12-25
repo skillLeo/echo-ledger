@@ -7,6 +7,8 @@
 
 use std::collections::VecDeque;
 
+use zeroize::Zeroize;
+
 use crate::frame::{self, PACKETS};
 use crate::{Encoder, Format, PACKET_MS, PACKET_SAMPLES, SAMPLES_PER_MS, Side, Sound};
 
@@ -28,11 +30,26 @@ pub struct Piece<'a> {
     pub samples: &'a [i16],
 }
 
+/// The samples of one packet. They are overwritten with zeros when it is dropped.
+struct Samples(Box<[i16; PACKET_SAMPLES]>);
+
+impl Samples {
+    fn new() -> Self {
+        Self(Box::new([0; PACKET_SAMPLES]))
+    }
+}
+
+impl Drop for Samples {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 /// 20 ms, cut but not packed: a packet is packed when it leaves, so that sound thrown away before it never leaves a
 /// trace in the ones after it.
 struct Cut {
     start_ms: u64,
-    samples: Box<[i16; PACKET_SAMPLES]>,
+    samples: Samples,
 }
 
 impl Cut {
@@ -51,8 +68,9 @@ pub struct Ready {
 pub struct Line {
     side: Side,
     format: Format,
-    /// Less than a packet, waiting for the rest of it, and the place of its first sample.
-    rest: Vec<i16>,
+    /// The packet that is not full yet, how many samples it has, and the place of the first one.
+    rest: Samples,
+    filled: usize,
     rest_at: u64,
     /// Where the last piece ended: the next one starts here, or something is missing. `None` before the first piece.
     heard_to: Option<u64>,
@@ -65,7 +83,7 @@ pub struct Line {
 
 impl Line {
     pub fn new(side: Side, format: Format) -> Self {
-        Self { side, format, rest: Vec::new(), rest_at: 0, heard_to: None, waiting: VecDeque::new(), packer: None, missed: 0 }
+        Self { side, format, rest: Samples::new(), filled: 0, rest_at: 0, heard_to: None, waiting: VecDeque::new(), packer: None, missed: 0 }
     }
 
     /// Takes the next piece of this side.
@@ -77,24 +95,32 @@ impl Line {
             self.missed += sound_from.saturating_sub(heard_to);
         }
         if follows && !piece.broken && piece.silence < CLOCK_STEP {
-            self.rest.resize(self.rest.len() + piece.silence as usize, 0);
-            self.rest.extend_from_slice(piece.samples);
+            self.fill(&[0; CLOCK_STEP as usize][..piece.silence as usize]);
+            self.fill(piece.samples);
         } else {
             // A gap: what does not fill a packet goes, and the next message starts at a whole millisecond.
             let skip = (piece.start.next_multiple_of(SAMPLES_PER_MS as u64) - piece.start) as usize;
-            self.rest.clear();
-            self.rest.extend_from_slice(piece.samples.get(skip..).unwrap_or_default());
+            self.filled = 0;
             self.rest_at = piece.start + skip as u64;
+            self.fill(piece.samples.get(skip..).unwrap_or_default());
         }
         self.heard_to = Some(piece.start + piece.samples.len() as u64);
-        let whole = self.rest.len() / PACKET_SAMPLES;
-        for packet in self.rest.chunks_exact(PACKET_SAMPLES) {
-            let mut samples = Box::new([0; PACKET_SAMPLES]);
-            samples.copy_from_slice(packet);
-            self.waiting.push_back(Cut { start_ms: self.rest_at / SAMPLES_PER_MS as u64, samples });
-            self.rest_at += PACKET_SAMPLES as u64;
+    }
+
+    /// Puts samples behind those that wait. Never in a list that grows: it would leave copies of them behind.
+    fn fill(&mut self, mut samples: &[i16]) {
+        while !samples.is_empty() {
+            let (now, later) = samples.split_at(samples.len().min(PACKET_SAMPLES - self.filled));
+            self.rest.0[self.filled..][..now.len()].copy_from_slice(now);
+            self.filled += now.len();
+            samples = later;
+            if self.filled == PACKET_SAMPLES {
+                let samples = std::mem::replace(&mut self.rest, Samples::new());
+                self.waiting.push_back(Cut { start_ms: self.rest_at / SAMPLES_PER_MS as u64, samples });
+                self.rest_at += PACKET_SAMPLES as u64;
+                self.filled = 0;
+            }
         }
-        self.rest.drain(..whole * PACKET_SAMPLES);
     }
 
     /// Throws away the oldest sound past [`KEEP_PACKETS`]; how much, in milliseconds.
@@ -107,7 +133,8 @@ impl Line {
     /// Nobody may have what waits here. The next piece starts a new message at its own place.
     pub fn forget(&mut self) {
         self.waiting.clear();
-        self.rest.clear();
+        self.rest = Samples::new();
+        self.filled = 0;
         self.heard_to = None;
     }
 
@@ -150,7 +177,7 @@ impl Line {
             Some((packer, packed_to)) if packed_to == start_ms => packer,
             _ => Encoder::new(self.format).ok()?,
         };
-        let packets: Vec<_> = cuts.iter().map(|cut| packer.encode(&cut.samples)).collect::<Result<_, _>>().ok()?;
+        let packets: Vec<_> = cuts.iter().map(|cut| packer.encode(&cut.samples.0)).collect::<Result<_, _>>().ok()?;
         let bytes = frame::write(self.side, start_ms, &packets).ok()?;
         self.packer = Some((packer, end_ms));
         Some(Ready { bytes, start_ms, end_ms })

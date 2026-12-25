@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
 use common::voice;
 use madad_sound::frame::{read, write};
+use madad_sound::line::{Line, Piece};
 use madad_sound::{Encoder, Format, Ring, Side};
 
 struct Watching;
@@ -118,5 +119,24 @@ fn a_call_is_small_in_memory_and_leaves_no_sound_behind() {
             forget(ring);
         });
         assert_eq!(found, 0, "the encoder, the packet, the message or the ring");
+    }
+
+    // What an app keeps before it goes: whole packets, and the 7.5 ms that wait for the rest of theirs. Plain packets, so
+    // the same bytes stand in the packet and in the message too.
+    let part = &said[1][16_000..19_000];
+    let places = [100, 500, 1_500, 2_900].map(|at| bytes_of(&part[at..at + 8]));
+    let gone: [fn(Line); 4] = [|mut line| line.forget(), |mut line| drop(line.take(false)), |mut line| while line.take(true).is_some() {}, drop];
+    for (n, gone) in gone.into_iter().enumerate() {
+        let found = left_behind(places, || {
+            let mut line = Line::new(Side::Them, Format::Plain);
+            let mut start = 0;
+            for samples in part.chunks(441) {
+                line.push(Piece { start, silence: 0, broken: false, samples });
+                start += samples.len() as u64;
+            }
+            assert_eq!(line.waiting_ms(), 180);
+            gone(line);
+        });
+        assert_eq!(found, 0, "what waits in a line, way {n}");
     }
 }
