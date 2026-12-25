@@ -57,6 +57,20 @@ describe("the focus and a pop-up", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(outside);
   });
+
+  it("closes when the Tab key goes on to the page, and lets the keyboard stay there", () => {
+    render(<><FrameView {...base} /><input aria-label="outside" /></>);
+    const tabTo = (el: HTMLElement) => { act(() => el.focus()); fireEvent.keyUp(el, { key: "Tab" }); };
+    fireEvent.click(button("James"));
+    tabTo(screen.getAllByRole("option")[0] ?? screen.getByRole("combobox"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Its own button lies beside it, not under it.
+    tabTo(button("James"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    tabTo(screen.getByLabelText("outside"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("outside"));
+  });
 });
 
 it("closes only the newest of two with Esc, one at a time", () => {

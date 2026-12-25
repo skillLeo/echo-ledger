@@ -1,14 +1,16 @@
 // A small pop-up of the frame, drawn in the page. Esc closes the newest one and never the window, so the key stops here; a press outside
-// closes it too. However it goes, the focus goes back to the button it came from when it was inside.
+// closes it too, and so does the Tab key when it goes on to the page: nobody is on a button that lies under it. However it goes, the focus goes back to the button it came from when it was inside.
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 /** The open ones, the newest last. */
 const opened: object[] = [];
 
-export function PopUp({ id, label, from, onClose, className, children }: { id: string; label: string; from: RefObject<HTMLElement | null>; onClose: () => void; className: string; children: ReactNode }) {
+export function PopUp({ id, label, from, onClose, onLeave = onClose, className, children }: { id: string; label: string; from: RefObject<HTMLElement | null>; onClose: () => void; /** The keyboard went on to the page. */ onLeave?: () => void; className: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
   // Before the browser takes it out of the page: afterwards nobody knows where the focus was.
   useLayoutEffect(() => {
     const own = box.current;
@@ -30,10 +32,18 @@ export function PopUp({ id, label, from, onClose, className, children }: { id: s
       const at = e.target as Node;
       if (!box.current?.contains(at) && !from.current?.contains(at)) close.current();
     };
+    // When the key is let go the keyboard is where it went. A page that it left altogether changes nothing.
+    const went = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (e.key !== "Tab" || opened[opened.length - 1] !== me || !at || at === document.body) return;
+      if (!box.current?.contains(at) && !from.current?.contains(at)) leave.current();
+    };
+    document.addEventListener("keyup", went, true);
     document.addEventListener("keydown", key, true);
     document.addEventListener("pointerdown", press, true);
     return () => {
       opened.splice(opened.indexOf(me), 1);
+      document.removeEventListener("keyup", went, true);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", press, true);
     };
