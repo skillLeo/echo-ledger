@@ -165,20 +165,21 @@ pub async fn change(recording: &str, pair: Pair, by: By) -> Result<(), No> {
 /// What our user reads in the call it was changed in.
 static READS: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-fn changed() -> MutexGuard<'static, Option<(String, String)>> {
+/// Its name is its own: the check of the main thread's locks goes by names.
+fn picked_to_read() -> MutexGuard<'static, Option<(String, String)>> {
     READS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// The language our user reads in `recording`: the app's, unless he picked another one for this call.
 pub fn reads(recording: &str) -> String {
-    let changed = changed().as_ref().filter(|(of, _)| of == recording).map(|(_, language)| language.clone());
+    let changed = picked_to_read().as_ref().filter(|(of, _)| of == recording).map(|(_, language)| language.clone());
     changed.unwrap_or_else(crate::words::language)
 }
 
 /// He picked `language` for `recording`.
 pub fn reads_now(recording: &str, language: &str) {
     if reads(recording) != language {
-        *changed() = Some((recording.to_string(), language.to_string()));
+        *picked_to_read() = Some((recording.to_string(), language.to_string()));
     }
 }
 
