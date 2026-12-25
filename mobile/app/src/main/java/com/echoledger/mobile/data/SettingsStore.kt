@@ -304,7 +304,9 @@ data class CaptionStyle(
     val compact: Boolean = false,
     val autoHideSeconds: Int = 0,
     val meColor: String? = null,
-    val clientColor: String? = null
+    val clientColor: String? = null,
+    /** The captions panel's width: narrow, normal or wide (as the desktop's captions). */
+    val width: String = "normal"
 ) {
     /** The style with each out-of-range value replaced by its default. */
     fun sanitized(): CaptionStyle {
@@ -316,8 +318,16 @@ data class CaptionStyle(
             position = position.takeIf { it in POSITIONS } ?: d.position,
             autoHideSeconds = autoHideSeconds.takeIf { it in AUTO_HIDE } ?: 0,
             meColor = meColor?.takeIf(::isHexColour),
-            clientColor = clientColor?.takeIf(::isHexColour)
+            clientColor = clientColor?.takeIf(::isHexColour),
+            width = width.takeIf { it in WIDTHS } ?: d.width
         )
+    }
+
+    /** The captions panel's width in dp on a screen [screenDp] wide, a margin kept at each side. */
+    fun panelWidthDp(screenDp: Int): Int = when (width) {
+        "narrow" -> minOf(screenDp - 24, 300)
+        "wide" -> minOf(screenDp - 8, 640)
+        else -> minOf(screenDp - 24, 440)
     }
 
     /** Caption text size in sp. */
@@ -332,6 +342,7 @@ data class CaptionStyle(
         val LINES = listOf(2, 3, 5)
         val POSITIONS = listOf("top", "bottom")
         val AUTO_HIDE = listOf(0, 5, 10, 30)
+        val WIDTHS = listOf("narrow", "normal", "wide")
 
         fun isHexColour(value: String): Boolean = Regex("#[0-9a-fA-F]{6}").matches(value)
     }
