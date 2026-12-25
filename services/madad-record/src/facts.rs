@@ -90,6 +90,15 @@ pub fn with_late_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList) -> Se
     settle::with_ear2(job, ear2, names, true)
 }
 
+/// Whether the words at this place are no value that anybody says ("8-1000 riyals", "3hirtwo"). Who hears them once more has
+/// still not heard a value.
+pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
+    let text = text::Text::new(text, lang);
+    let Some(span) = text.span(place) else { return false };
+    let found = read::read(&text, &NameList::new(&[]));
+    found.iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| core.odd))
+}
+
 /// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names
 /// with one `ref` are one name.
 pub fn same(a: &Fact, b: &Fact) -> bool {

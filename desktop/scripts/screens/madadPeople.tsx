@@ -3,6 +3,8 @@
 //     &platform=macos|windows&state=loading|failed|offline
 //     &only=calls (there are calls, and nobody yet) &only=server (what the server cannot do yet is missing, as in the app)
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
+//     &old=price|part|little|dearer|going|held|failed (earlier calls nobody read: the offer, credits for some or for none, a price that rose, half
+//      read, waiting for credits, some that could not be read)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -15,6 +17,7 @@ import { People, type PeopleView } from "../../src/v2/people/People";
 import type { PersonTab } from "../../src/v2/people/PersonPage";
 import { SAMPLE_NOW, sampleSource } from "../../src/v2/people/sample";
 import { PeopleError } from "../../src/v2/people/data";
+import type { OldCalls } from "../../src/v2/people/useOldCalls";
 import { triedFrom, type Tried } from "../../src/v2/people/tried";
 import { wordsOf, type PeopleLang } from "../../src/v2/people/words";
 
@@ -26,6 +29,13 @@ const platform = one("platform", ["macos", "windows"], "macos");
 const page = one("page", ["list", "person", "teach", "first"], "list");
 const tab = one<PersonTab>("tab", ["facts", "calls", "documents", "rules"], "facts");
 const state = one("state", ["ready", "loading", "failed", "offline"], "ready");
+const old = one("old", ["none", "price", "part", "little", "dearer", "going", "held", "failed"], "none");
+const NONE = { calls: 0, minutes: 0, usd: 0 };
+const OLD = {
+  none: null, price: {}, dearer: {}, going: { price: NONE, offer: null, done: 5, waiting: 7, asked: true }, held: { price: NONE, offer: null, done: 5, waiting: 7, asked: true, waitsFor: "credits" },
+  part: { offer: { calls: 8, minutes: 250, usd: 1.67 }, creditsLeft: 1.7, leftOut: 2 }, little: { offer: null, creditsLeft: 0.04 },
+  failed: { price: { calls: 1, minutes: 31, usd: 0.21 }, offer: { calls: 1, minutes: 31, usd: 0.21 }, done: 9, ask: [], failed: [{ why: "refused", calls: 2 }, { why: "try_again", calls: 1 }] },
+} satisfies Record<string, Partial<OldCalls> | null>;
 const root = document.documentElement;
 root.dataset.theme = theme;
 root.style.colorScheme = theme;
@@ -49,7 +59,11 @@ const NAV: Record<PeopleLang, string[]> = {
   ur: ["ریکارڈ", "لائبریری", "", "لائیو کیپشنز", "اسسٹنٹ", "پوچھیں", "سرگرمی"],
 };
 const ICONS = [Icons.RecordIcon, Icons.LibraryIcon, Icons.UsersIcon, Icons.CaptionsIcon, Icons.HeadsetIcon, Icons.AskIcon, Icons.BellIcon];
-const source = sampleSource(lang, { empty: page === "first", wait: state === "loading", fail: state === "failed" || state === "offline" ? state : null });
+const source = sampleSource(lang, { empty: page === "first", wait: state === "loading", fail: state === "failed" || state === "offline" ? state : null, old: OLD[old] });
+if (old === "dearer" && source.oldCalls) {
+  const way = source.oldCalls("james");
+  source.oldCalls = () => ({ ...way, read: async () => ({ dearer: true, calls: { ...(await way.look())!, price: { calls: 13, minutes: 420, usd: 2.8 }, offer: { calls: 13, minutes: 420, usd: 2.8 } } }) });
+}
 const only = one("only", ["all", "calls", "server", "try"], "all");
 if (only === "calls") {
   const all = await source.list();

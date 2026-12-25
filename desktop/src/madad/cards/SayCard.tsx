@@ -18,7 +18,8 @@ export interface SayCardProps {
   /** The other side's name, and when a line began: a point says whose line it is from. */
   name?: string;
   lineStart?: (line_id: string) => number | undefined;
-  /** One line only: the icon, the title and the sentence. */
+  /** One line only: the icon, the title and the sentence. Of what was missed only the title: a point never stands without who said it and when,
+   *  and for all of that a line has no room. */
   row?: boolean;
   actions?: {
     /** At the end of the title row. */
@@ -38,12 +39,12 @@ export function SayCard({ say, lang, digits, name, lineStart, row = false, actio
     <Row className="mdc-head">
       <CardIcon name="say" />
       <Said own className="mdc-title" as="strong" text={word(points ? "phone.missed" : say.text === undefined ? "L.whatT" : "L.sayT", lang)} lang={lang} />
-      {row && <Said own={!points && say.text === undefined} className="mdc-line" text={main.text} lang={main.lang} />}
+      {row && !points && <Said own={say.text === undefined} className="mdc-line" text={main.text} lang={main.lang} />}
       {actions?.end && <span className="mdc-end">{actions.end}</span>}
     </Row>
   );
   const box = { className: "mdc mdc--say", "data-long": main.text.length > 96 ? "" : undefined, ...menuProps(lang) };
-  if (row) return <span {...box} data-row="">{head}</span>;
+  if (row) return <span {...box} data-row="" data-missed={points && ""}>{head}</span>;
   if (say.purpose === "missed") {
     return (
       <div {...box} data-points="">

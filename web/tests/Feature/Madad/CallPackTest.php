@@ -120,10 +120,13 @@ it('gives the later of two asks the higher version, so the relay never keeps the
     $first = CallPack::of($file);
     expect($later['version'])->toBeGreaterThan($first['version'])->and(collect($later['topics'])->firstWhere('id', 'website'))->not->toHaveKey('deal');
 
-    // And the higher version never has the older name: the file is renamed after the address has found it.
+    // And the higher version never has the older row of the file: it is changed after the address has found it. What it is
+    // called stays here (names of a call, MA-10), old and new.
     packDoor();
-    packMeanwhile(fn (QueryExecuted $query): bool => str_contains($query->sql, 'clients') && in_array($file->id, $query->bindings, true), fn () => Client::query()->whereKey($file->id)->update(['name' => 'James · Blue Dunes']));
-    expect(array_column(packAsk($story['now']->id, $file->id)->assertOk()->json('names'), 'en'))->toContain('Blue Dunes');
+    packMeanwhile(fn (QueryExecuted $query): bool => str_contains($query->sql, 'clients') && in_array($file->id, $query->bindings, true),
+        fn () => Client::query()->whereKey($file->id)->update(['name' => 'James · Blue Dunes', 'kind' => 'supplier']));
+    $asked = packAsk($story['now']->id, $file->id)->assertOk();
+    expect($asked->json('kind'))->toBe('supplier')->and($asked->getContent())->not->toContain('Blue Dunes');
 });
 
 it('is sure of no deal when a later call is read at that very moment', function () {
