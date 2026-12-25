@@ -45,8 +45,8 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     let mut app = relay.open(&ticket("user-1", "ws-1", "c-1")).await.unwrap();
     assert_eq!(
         app.next().await,
-        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true}),
-        "no record has a name yet"
+        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true, "sentences": "off"}),
+        "no record has a name yet, and this relay has no key for a model"
     );
     app.state("live", "on").await;
     app.sounds(Side::Them, 0, 4_000).await;
@@ -239,9 +239,10 @@ async fn after_a_break_the_app_gives_its_jobs_again_and_gets_the_results_it_miss
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_is_left_alone() {
+async fn a_job_this_relay_cannot_do_is_answered_at_once_and_an_unknown_one_is_left_alone() {
     let relay = relay();
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    // The fact in it cannot be read.
     app.job("listen_again", json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "side": "them", "lang": "en",
         "sound": [21_300, 22_100], "shown": "seven thousand", "fact": {"id": "them-2/f1"}})).await;
     assert_eq!(
@@ -254,8 +255,9 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
     )
     .await;
     assert_eq!(
-        app.next().await,
-        json!({"type": "not_here", "call": "c_1", "do": "stop_listening", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
+        app.stay(SECOND).await,
+        Vec::<Value>::new(),
+        "it is done, and there is nothing to say about it"
     );
     app.job(
         "translate",
@@ -1306,10 +1308,13 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(app.next().await, close);
 
-    // A right, and the file, from a call that comes later.
+    // A right, and the first choice of a file, from a call that comes later.
     relay.calls.take_right("c-2", up_to(3), "ear2");
-    relay.calls.take_right("c-2", up_to(3), "file");
-    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
+    relay.calls.take_file("c-2", 1);
+    let with = |n: u64| {
+        let file_v = if n == 4 { 2 } else { 1 };
+        number(n, with_file(file_v, ticket("user-1", "ws-1", "c-2")))
+    };
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     let mut app = relay.open(&with(2)).await.unwrap();
     assert_eq!(app.next().await["rights"], json!(left));
@@ -1361,16 +1366,14 @@ async fn a_ticket_that_was_signed_before_the_server_took_something_away_brings_n
         .await;
     assert_eq!(other.next().await["rights"], json!(ALL));
 
-    // The same for a right, and for the file.
+    // The same for a right.
     relay.calls.take_right("c-2", asked_about_1, "web");
-    relay.calls.take_right("c-2", asked_about_1, "file");
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "web").collect();
     assert_eq!(other.next().await["rights"], json!(left));
     for (n, iat, rights) in [(3, said, json!(left)), (4, said + 1, json!(ALL))] {
         let ticket = signed_at(n, "c-2", iat);
         other.say("ticket", json!({"token": signed(&ticket)})).await;
         assert_eq!(other.next().await["rights"], rights, "ticket {n}");
-        assert_eq!(relay.calls.may_have_file(&ticket), n == 4);
     }
 
     let now = Until::now(7);
@@ -2157,7 +2160,11 @@ async fn a_call_with_marked_sound(addr: SocketAddr, marker: &[u8]) {
     }
     app.finish("them-1", 500, 2_000).await;
     app.sound(&marker[..50]).await;
-    while app.next().await["code"] != "bad_sound" {}
+    // The answer for the line comes too, before it or after it.
+    let seen = app.stay(SECOND).await;
+    let errors = seen.iter().filter(|message| message["type"] == "error");
+    let codes: Vec<&Value> = errors.map(|error| &error["code"]).collect();
+    assert_eq!(codes, ["bad_sound"], "{seen:?}");
     // More than a second after the last error.
     sleep(SECOND * 5 / 4).await;
     for _ in 0..200 {
