@@ -9,6 +9,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +26,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
+import com.echoledger.mobile.testsupport.pumpStep
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.assist.V2AssistStart
 import com.echoledger.mobile.ui.v2.assistant.helpOnCallOffered
@@ -100,6 +102,8 @@ class StartOnRecordingTest : ScreenTest() {
 
     @Before
     fun signedInOnANewPhone() {
+        // No screen yet: at each step of a wait the rule would hold the main thread for 2 s, looking for one.
+        pumpStep = null
         AssistHub.reset()
         runBlocking {
             app.pairLocally(server)
@@ -160,7 +164,13 @@ class StartOnRecordingTest : ScreenTest() {
         )
     }
 
-    private fun showStartScreen(microphone: Microphone, onRecord: () -> Unit) = show {
+    /** Shows [content]; from now on a wait runs its effects too. */
+    private fun showScreen(content: @Composable () -> Unit) {
+        pumpStep = { compose.waitForIdle() }
+        show(content)
+    }
+
+    private fun showStartScreen(microphone: Microphone, onRecord: () -> Unit) = showScreen {
         CompositionLocalProvider(LocalActivityResultRegistryOwner provides microphone) {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 V2AssistStart(
@@ -234,7 +244,7 @@ class StartOnRecordingTest : ScreenTest() {
     @Test
     fun `Get help on this call is offered as soon as a call is recorded, and asks the server for nothing by itself`() {
         var offered = false
-        show { offered = helpOnCallOffered() }
+        showScreen { offered = helpOnCallOffered() }
         compose.waitForIdle()
         assertFalse("nothing is recorded", offered)
         recordCall()
