@@ -28,8 +28,7 @@
                 <section class="el-col" aria-label="{{ $run['label'] }}">
                     <div class="el-head">
                         <strong>{{ $run['label'] }}</strong>
-                        @if ($run['model'])<span class="el-muted">{{ $run['model'] }}</span>@endif
-                        <span class="el-muted">· {{ $run['language'] }} · {{ $statusLabels[$run['status']] ?? $run['status'] }}</span>
+                        <span class="el-muted">{{ implode(' · ', array_filter([$run['model'], $run['language'], $statusLabels[$run['status']] ?? $run['status']])) }}</span>
                     </div>
                     <div class="el-muted">
                         @if ($run['cost_usd'] !== null)
