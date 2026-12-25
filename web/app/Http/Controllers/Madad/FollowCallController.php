@@ -14,6 +14,7 @@ use App\Models\MadadCall;
 use App\Models\User;
 use App\Services\Assist\RelayToken;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\FollowedCall;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\JsonResponse;
@@ -51,7 +52,7 @@ final class FollowCallController extends Controller
         [$user, $workspaceId] = $this->asking($request);
         $call = CaptureSession::query()->where(['user_id' => $user->id, 'workspace_id' => $workspaceId])->find($session) ?? throw new NotFoundHttpException;
         $recording = CaptureSessionResource::getUrl('view', ['record' => $call], panel: 'app');
-        if (! CallTicket::runs($call->status, $call->created_at)) {
+        if (! FollowedCall::goesOn($call)) {
             return redirect()->to($recording)->withHeaders(self::PRIVATE);
         }
 
@@ -78,6 +79,9 @@ final class FollowCallController extends Controller
                 throw new ApiError(429, 'rate_limited', 'Too many requests. Try again in a minute.', headers: ['Retry-After' => (string) max(1, RateLimiter::availableIn($limit))]);
             }
             $ticket = $tickets->view($user, $workspaceId, $session);
+            if (! FollowedCall::goesOn(CaptureSession::query()->findOrFail($session))) {
+                throw new ApiError(409, 'session_not_recording', 'This call is over.');
+            }
         } catch (ApiError $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => $e->apiCode()], $e->getStatusCode(), $e->getHeaders() + self::PRIVATE);
         }

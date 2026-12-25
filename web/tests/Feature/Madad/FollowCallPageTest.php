@@ -34,7 +34,7 @@ beforeEach(function (): void {
     $this->device = Fx::device();
     $this->person = $this->device->user;
     callChecksFor($this->device);
-    $this->call = Fx::session($this->person, $this->device, ['status' => SessionStatus::Recording, 'workspace_id' => $this->device->workspace_id, 'title' => 'SECRETTITLE']);
+    $this->call = Fx::session($this->person, $this->device, ['status' => SessionStatus::Recording, 'ended_at' => null, 'workspace_id' => $this->device->workspace_id, 'title' => 'SECRETTITLE']);
     $this->address = '/madad/calls/'.$this->call->id;
     $this->actingAs($this->person, 'web');
 });
@@ -134,8 +134,48 @@ it('leads to the recording once the call is over, and gives no ticket then', fun
     $this->postJson($this->address.'/ticket')->assertConflict()->assertJsonPath('code', 'session_not_recording');
 })->with([
     'finished' => [fn (): array => ['status' => SessionStatus::Completed->value]],
+    'ended, its sound not here yet' => [fn (): array => ['ended_at' => now()]],
     'left open for hours' => [fn (): array => ['created_at' => now()->subHours(4)->subMinute()]],
 ]);
+
+it('is found at the top of the Library while the call runs, by its own person alone', function (): void {
+    $library = function (): ?string {
+        app('auth')->forgetGuards();
+        $this->actingAs($this->person->refresh(), 'web');
+        $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+        if (preg_match('#<div[^>]*data-follow-call.*?</div>#s', $html, $line) !== 1) {
+            return null;
+        }
+        expect($line[0])->toContain('A call is running now.')->toContain('Follow the call here')->not->toContain('SECRETTITLE')
+            ->and(preg_match('#href="([^"]*)"#', $line[0], $m))->toBe(1);
+
+        return $m[1];
+    };
+    expect($library())->toBe($this->address);
+
+    // Over, or the page not open for this person: no word of it.
+    $this->call->forceFill(['ended_at' => now()])->save();
+    expect($library())->toBeNull();
+    $this->call->forceFill(['ended_at' => null, 'created_at' => now()->subHours(4)->subMinute()])->save();
+    expect($library())->toBeNull();
+    $this->call->forceFill(['created_at' => now()])->save();
+    madadFlag('md_window', false);
+    expect($library())->toBeNull();
+    madadFlag('md_window', true);
+    config(['madad.open' => false]);
+    expect($library())->toBeNull();
+    config(['madad.open' => true]);
+    expect($library())->toBe($this->address);
+
+    // Somebody else's call in the same workspace, and an own one in another workspace.
+    $mate = Fx::user();
+    app(Workspaces::class)->addMember($this->person->currentWorkspace()->firstOrFail(), $mate, WorkspaceRole::Admin);
+    $this->call->forceFill(['user_id' => $mate->id])->save();
+    expect($library())->toBeNull();
+    $second = app(Workspaces::class)->createFor($this->person, 'Second');
+    $this->call->forceFill(['user_id' => $this->person->id, 'workspace_id' => $second->id])->save();
+    expect($library())->toBeNull();
+});
 
 it('is an unknown address for everybody else: an admin of the workspace, staff, the person in another workspace', function (): void {
     $unknown = '/madad/calls/'.str()->ulid();
