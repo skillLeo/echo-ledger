@@ -30,6 +30,11 @@ beforeEach(function (): void {
         {
             return [];
         }
+
+        public function read(string $path): ?array
+        {
+            return ['code' => 160, 'name' => '1.6.0'];
+        }
     });
 });
 

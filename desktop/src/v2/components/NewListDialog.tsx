@@ -72,6 +72,8 @@ export type NewListDialogProps = {
   /** The lists' stored colours, so the next colour no list has is chosen to start with. */
   usedColours?: readonly (string | null | undefined)[];
   words?: Partial<NewListWords>;
+  /** The name to start with (labels_v2's Create label “xyz”: what was typed in the Labels list's search). */
+  initialName?: string;
 };
 
 /**
@@ -84,11 +86,11 @@ export function NewListDialog({ open, ...rest }: NewListDialogProps) {
   return <NewListForm {...rest} />;
 }
 
-function NewListForm({ onClose, onCreate, existing, reserved, usedColours = [], words: given }: Omit<NewListDialogProps, "open">) {
+function NewListForm({ onClose, onCreate, existing, reserved, usedColours = [], words: given, initialName = "" }: Omit<NewListDialogProps, "open">) {
   const words = { ...NEW_LIST_WORDS, ...given };
   const formId = useId();
   const field = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [colour, setColour] = useState<LabelColour>(() => nextListColour(usedColours));
   const clash = listNameTaken(name, existing, reserved);
   const ready = name.trim().length > 0 && !clash;

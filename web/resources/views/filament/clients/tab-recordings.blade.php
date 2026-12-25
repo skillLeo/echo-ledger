@@ -34,7 +34,7 @@
         @endif
     </div>
 
-    @if ($recordings === [])
+    @if ($recordings->isEmpty())
         <div class="el-empty">
             <span class="el-empty-icon">@svg('heroicon-o-film', ['aria-hidden' => 'true'])</span>
             @if (trim($this->search) !== '')
@@ -46,29 +46,28 @@
             @endif
         </div>
     @else
-        <ul class="el-rows" role="list">
-            @foreach ($recordings as $row)
-                <li class="el-row-item" wire:key="client-recording-{{ $row['id'] }}">
-                    <a href="{{ $row['url'] }}" class="el-row el-row-btn" wire:navigate>
-                        @include('filament.library.tile', ['row' => $row])
-                        <span class="el-row-main">
-                            <span class="el-row-top">
-                                <span class="el-row-title" dir="auto">{{ $row['title'] }}</span>
-                                <time class="el-row-time" datetime="{{ $row['iso'] }}" title="{{ $row['full_time'] }}">{{ $row['time'] }}</time>
-                            </span>
-                            <span class="el-row-sub">
-                                <span class="el-sr">{{ $row['app'] }} · {{ $row['device'] }} · </span>
-                                <span class="el-row-meta">{{ $row['meta'] }}</span>
-                                @if ($row['status'] !== null)
-                                    @include('filament.library.status', ['status' => $row['status']])
-                                @endif
-                            </span>
-                        </span>
-                    </a>
-                </li>
+        {{-- The Library's own rows, live as in the Library (filament.v2.live-watch); a row new since the last drawing is
+             highlighted. Sorted by date, under the Library's day headings. --}}
+        <div data-project-rows>
+            @foreach ($byDay ? $recordings->groupBy(fn ($session): string => \App\Filament\Support\LibraryView::dayKey($session)) : collect(['all' => $recordings]) as $day => $rows)
+                <section class="el-row-group" wire:key="client-day-{{ $day }}">
+                    @if ($byDay)
+                        <h3 class="el-row-day">{{ \App\Filament\Support\LibraryView::dayTitle($rows->first()) }}</h3>
+                    @endif
+                    <ul class="el-rows" role="list">
+                        @foreach ($rows as $session)
+                            <li @class(['el-row-item', 'el-row-new' => in_array((string) $session->id, $fresh, true)]) wire:key="client-recording-{{ $session->id }}"
+                                @if (in_array((string) $session->id, $fresh, true)) data-new @endif>
+                                <a href="{{ \App\Filament\Resources\CaptureSessions\CaptureSessionResource::getUrl('view', ['record' => $session]) }}" @class(['el-row-btn', 'el-project-row', 'is-v2' => $v2Rows]) wire:navigate>
+                                    @include($v2Rows ? 'filament.v2.library-row' : 'filament.library.row', ['getRecord' => fn () => $session])
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
             @endforeach
-        </ul>
-        @if (count($recordings) >= 100)
+        </div>
+        @if ($recordings->count() >= 100)
             <a class="el-text-btn" href="{{ $libraryUrl }}" style="margin-top: var(--space-3)">{{ __('See them all in the Library') }}</a>
         @endif
     @endif

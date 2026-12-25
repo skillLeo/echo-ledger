@@ -34,7 +34,12 @@ import { MembersTab } from "./MembersTab";
 import { AskV2 } from "../ask/AskV2";
 import { RulesV2 } from "./Rules";
 import { RecordingsTab } from "./RecordingsTab";
+import { useFrontRefresh, useLiveLibrary } from "../library/liveLibrary";
+import { QueueV2, queueFor, queueNotice } from "../library/QueueV2";
+import { useLibraryQueue } from "../../views/main/LibraryQueue";
+import { useRowViews } from "../../lib/rowViews";
 import { FilesTab, fileLine } from "./FilesTab";
+import { SubmissionsPanel } from "../shared/Submissions";
 import { rowDuration } from "../library/model";
 import { language, lineDir, t, tc, useLanguage } from "../../i18n";
 
@@ -47,7 +52,7 @@ export function latestStart(items: readonly Pick<LibraryItem, "started_at">[]): 
   return best;
 }
 
-type Tab = "recordings" | "files" | "memory" | "ask" | "members";
+type Tab = "recordings" | "files" | "submissions" | "memory" | "ask" | "members";
 
 /** The kinds of memory line, their names and headings in the window's language (read when shown). */
 export const MEMORY_KINDS: readonly { value: MemoryKind; label: string; heading: string }[] = [
@@ -133,6 +138,8 @@ export type WorkspaceV2Props = {
   startTab?: { tab: "memory" | "members"; seq: number } | null;
   /** Filing rules are shown (a server with projects in folders). */
   rules?: boolean;
+  /** request_messages (2.0.0-cc): a Submissions tab, what people sent through its request links. */
+  submissions?: boolean;
   /** The plan has call notes, memory writing and Ask (`ai_notes`); without it they wait for an upgrade, as today. */
   aiNotesInPlan?: boolean;
   /** Recordings dragged from here onto a project (or the Inbox) in the sidebar. */
@@ -150,16 +157,20 @@ export type WorkspaceV2Props = {
 };
 
 export function WorkspaceV2({
-  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
+  project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, submissions = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
   notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary,
 }: WorkspaceV2Props) {
   useLanguage();
   const [tab, setTab] = useState<Tab>(startTab?.tab ?? "recordings");
+  // Its submissions' count, from the tab's first page once it has been opened (none before).
+  const [sent, setSent] = useState<number | null>(null);
   useEffect(() => {
     if (startTab) setTab(startTab.tab);
   }, [startTab?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [items, setItems] = useState<LibraryItem[] | null>(null);
-  const [itemsFailed, setItemsFailed] = useState(false);
+  // Its recordings: the Library's own live list (liveLibrary.ts), so what the Library shows this page shows at once.
+  const live = useLiveLibrary();
+  const items = live.items;
+  const itemsFailed = !!live.error && !items;
   const [ws, setWs] = useState<ClientWorkspace | null>(null);
   const [wsFailed, setWsFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -178,10 +189,13 @@ export function WorkspaceV2({
     }
   };
 
+  const reloadItems = live.load;
   useEffect(() => {
-    setItemsFailed(false);
-    api.library().then((l) => setItems(Array.isArray(l) ? l : []), () => setItemsFailed(true));
-  }, [attempt]);
+    if (attempt > 0) void reloadItems();
+  }, [attempt, reloadItems]);
+  // What is on its way into this project (an import with its percent), as the Library's queue says it.
+  const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
+  const projectQueue = useMemo(() => queueFor(queue, project.id), [queue, project.id]);
   const load = useCallback(async () => {
     setWsFailed(null);
     try {
@@ -191,8 +205,10 @@ export function WorkspaceV2({
     }
   }, [project.id]);
   useEffect(() => void load(), [load, attempt]);
-  // Anything the server is still writing or reading is asked for again until it is done, as today.
+  // Anything the server is still writing or reading is asked for again until it is done, as today; and its files and
+  // notes follow the library's changes and the window coming back (a request link's file, another device's work).
   usePoll(workspaceBusy(ws), load);
+  useFrontRefresh(() => void load());
   // Work that finished while the person looked elsewhere: a native notification says what is ready (classic's).
   const previous = useRef<ClientWorkspace | null>(null);
   useEffect(() => {
@@ -211,6 +227,8 @@ export function WorkspaceV2({
   const all = useMemo(() => (projects.length ? projects : [project as ClientFolder]), [projects, project]);
   const own = useMemo(() => (items ? items.filter((i) => !i.deleted && i.client?.id === project.id) : null), [items, project.id]);
   const ownCount = own ? own.length : null;
+  // Its rows' "Converting to Roman Urdu… 60%", as the Library's rows say it.
+  const rowViews = useRowViews(own, live.quietSync);
   // Classic's summary: how many, and when the last call was.
   const lastCall = useMemo(() => (own ? latestStart(own) : undefined), [own]);
   const summary = ownCount === null ? null : summaryLine(ownCount, lastCall);
@@ -220,6 +238,7 @@ export function WorkspaceV2({
   const tabs: { value: Tab; label: string; badge?: string | null; count?: number | null; countLabel?: string }[] = [
     { value: "recordings", label: t("Recordings"), count: ownCount, countLabel: ownCount === null ? undefined : tc(":count recording|:count recordings", ownCount) },
     { value: "files", label: t("Files"), count: ws ? ws.files.length : null, countLabel: ws ? tc(":count file|:count files", ws.files.length) : undefined },
+    ...(submissions ? [{ value: "submissions" as const, label: t("Submissions"), count: sent, countLabel: sent === null ? undefined : tc(":count submission|:count submissions", sent) }] : []),
     { value: "memory", label: t("Memory & instructions") },
     ...(aiNotesInPlan ? [{ value: "ask" as const, label: t("Ask") }] : []),
     { value: "members", label: t("Members") },
@@ -261,6 +280,7 @@ export function WorkspaceV2({
         )}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
+            summaryFor={rowViews.summaryFor} onTheirWay={<QueueV2 queue={projectQueue} parts="progress" />}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
             rules={rules ? <RulesV2 projectId={project.id} projectName={project.name} say={say} /> : undefined} />
         )}
@@ -275,6 +295,9 @@ export function WorkspaceV2({
               <ScreensTab project={project as ClientFolder} notify={notify} onOpenRecording={onOpenRecording} onProjectChanged={onProjectChanged} />
             </section>
           </>
+        )}
+        {tab === "submissions" && submissions && (
+          <SubmissionsPanel clientId={project.id} projects={all} notify={notify} onOpenRecording={(id) => onOpenRecording(id)} onCount={setSent} />
         )}
         {tab === "ask" && (askLocked ? (
           <LockedChip feature="ai_notes" label={t("Ask: answers about this project, from its recordings and files")} />

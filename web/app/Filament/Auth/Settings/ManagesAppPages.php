@@ -10,6 +10,7 @@ use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
+use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\SettingsContext;
@@ -26,10 +27,12 @@ use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\InterfaceFlags;
 use App\Services\Retention\RetentionChoice;
 use App\Services\RetentionPolicy;
+use App\Services\Sidebar\SidebarLayout;
 use App\Services\Storage\FreeUp;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageMeter;
+use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
@@ -70,13 +73,97 @@ trait ManagesAppPages
                 'clock' => ['appearance.clock', ['12h' => '12-hour', '24h' => '24-hour']],
                 'layout' => ['appearance.library_view', Shell::LAYOUTS],
             ],
-            // The rail is the three-level frame's: its switch is there only (null hides it).
-            'compactRail' => ConsoleV2::frame() ? $prefs['compact_rail'] : null,
+            // The rail is the three-level frame's: its switch is there only (null hides it); with the person's own
+            // sidebar (sidebar_custom) its Show names under icons takes its place.
+            'compactRail' => ConsoleV2::frame() && NavFrame::sidebar() === null ? $prefs['compact_rail'] : null,
+            // Since 2.0.0-cg: Settings › Appearance › Sidebar (null hides it).
+            'sidebarRail' => ConsoleV2::frame() ? NavFrame::rail() : null,
             'languages' => ['' => 'Automatic', 'en' => 'English', 'ur' => 'Urdu', 'ar' => 'Arabic'],
             // Since 2.0.0-g: the design switch both ways (classic: Try the new design; v2: Switch back to classic).
             'design' => app(InterfaceFlags::class)->design($this->account()),
             'more' => LanguageChoice::MORE,
         ];
+    }
+
+    /** Since 2.0.0-cg: Settings › Appearance › Sidebar › Move up or Move down, one change; the rail is drawn again. */
+    public function sidebarMove(string $id, int $by): void
+    {
+        $rail = ConsoleV2::frame() ? NavFrame::rail()['sidebar'] : null;
+        if ($rail === null) {
+            return;
+        }
+        $middle = $rail['middle'];
+        $at = array_search($id, $middle, true);
+        $to = is_int($at) ? $at + ($by < 0 ? -1 : 1) : -1;
+        if (! is_int($at) || $to < 0 || $to >= count($middle)) {
+            return;
+        }
+        [$middle[$at], $middle[$to]] = [$middle[$to], $middle[$at]];
+        $this->changeSidebar(['order' => SidebarLayout::withDrawnOrder($rail['order'], $middle)]);
+    }
+
+    /**
+     * Since 2.0.0-cg: an item dragged by its handle to another place in the list, one change.
+     *
+     * @param  array<mixed>  $middle
+     */
+    public function sidebarOrder(array $middle): void
+    {
+        $rail = ConsoleV2::frame() ? NavFrame::rail()['sidebar'] : null;
+        $middle = array_values(array_filter($middle, 'is_string'));
+        if ($rail === null || count($middle) !== count($rail['middle']) || array_diff($rail['middle'], $middle) !== []) {
+            return;
+        }
+        $this->changeSidebar(['order' => SidebarLayout::withDrawnOrder($rail['order'], $middle)]);
+    }
+
+    /** Since 2.0.0-cg: an item's switch: shown in the rail, or hidden (in More), one change. */
+    public function sidebarShow(string $id, bool $on): void
+    {
+        $rail = ConsoleV2::frame() ? NavFrame::rail()['sidebar'] : null;
+        if ($rail === null || ! in_array($id, $rail['middle'], true)) {
+            return;
+        }
+        $hidden = array_values(array_diff($rail['hidden'], [$id]));
+        $this->changeSidebar(['hidden' => $on ? $hidden : [...$hidden, $id]]);
+    }
+
+    /** Since 2.0.0-cg: Show names under icons (off: icons only, each name in its tooltip), one change. */
+    public function sidebarNames(bool $on): void
+    {
+        if (ConsoleV2::frame() && NavFrame::sidebar() !== null) {
+            $this->changeSidebar(['names' => $on]);
+        }
+    }
+
+    /** Since 2.0.0-cg: Reset sidebar to default: asks, then the original order with every item shown (one change). */
+    public function resetSidebarAction(): Action
+    {
+        return Action::make('resetSidebar')
+            ->requiresConfirmation()
+            ->modalHeading(__('Put the sidebar back to the original order and show all items?'))
+            ->modalDescription(null)
+            ->modalSubmitActionLabel(__('Reset'))
+            ->visible(fn (): bool => ConsoleV2::frame() && NavFrame::sidebar() !== null)
+            ->action(fn () => $this->changeSidebar(['reset' => true]));
+    }
+
+    /**
+     * One change of the person's sidebar from Settings: the page and the rail (Sidebar::sidebarChanged) drawn again.
+     *
+     * @param  array<string, mixed>  $change
+     */
+    private function changeSidebar(array $change): void
+    {
+        try {
+            app(SidebarLayout::class)->update($this->account(), CurrentWorkspace::id(), $change);
+        } catch (ApiError) {
+            Notification::make()->title(__("Couldn't save the sidebar. Try again."))->warning()->send();
+        }
+        $this->account()->refresh();
+        NavFrame::forgetSidebar();
+        SettingsContext::forget();
+        $this->dispatch('el-sidebar-changed');
     }
 
     /** One preference, saved at once. */

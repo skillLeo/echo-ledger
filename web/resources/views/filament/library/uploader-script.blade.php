@@ -90,7 +90,7 @@
         return (config) => ({
             cfg: config,
             files: [],
-            clientId: '',
+            clientId: {!! \App\Filament\Support\ConsoleV2::projectsV2() ? "config.project || ''" : "''" !!},{{-- projects_v2: a project's Record here comes with its project chosen; without the flag the page stays as it was, byte for byte. --}}
             // Since v1.6 (P4.5): the language chosen in Account → Preferences, else Automatic.
             language: config.language || '',
             dragging: false,

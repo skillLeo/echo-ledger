@@ -2,9 +2,9 @@
 // transcripts), the sort, "Include its folders", its folders, dragging a recording onto another project in the
 // sidebar (moved there), and its filing rules. Its words are the window's language (D-261); a recording's, a folder's
 // and a project's name is its own.
-import { RowMetaText } from "../library/RecordingRow";
+import { RecordingRow } from "../library/RecordingRow";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type ClientFolder, type LibraryItem, type SearchResult } from "../../lib/ipc";
+import { api, type ClientFolder, type LibraryItem, type SearchResult, type ViewsSummary } from "../../lib/ipc";
 import { searchItems, sortItems, type SortKey } from "../../lib/library";
 import { projectRecordings } from "../../lib/projects";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
@@ -12,7 +12,8 @@ import { snippetParts } from "../../lib/player";
 import { timestamp } from "../../lib/format";
 import { BackToTop, Button, Card, Checkbox, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, Select, SkeletonRow } from "../components";
 import { dayGroups, rowModel } from "../library/model";
-import { ScreensMark } from "../library/screens";
+import { useFreshIds } from "../library/liveLibrary";
+import { listKey } from "../library/lists";
 import { lineDir, t, useLanguage } from "../../i18n";
 
 /** The sorts, their names in the window's language (read when shown). */
@@ -27,7 +28,7 @@ const hitName = (title: string | null | undefined): string => title?.trim() || t
 /** A line of the app's own words around a name, read in its own words' direction (dir="auto" in English, as before). */
 const Said = ({ children }: { children: string }) => <span dir={lineDir(children)}>{children}</span>;
 
-export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules }: {
+export function RecordingsTab({ project, projects, items, itemsFailed, folders, onRetry, onOpenRecording, onOpenProject, onMoveRecordings, onLibrary, rules, summaryFor, onTheirWay }: {
   project: { id: string; name: string };
   projects: readonly ClientFolder[];
   items: LibraryItem[] | null;
@@ -39,6 +40,10 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
   onMoveRecordings?: (ids: string[], projectId: string | null) => void;
   onLibrary: () => void;
   rules?: ReactNode;
+  /** A row's views as the Library knows them ("Converting to Roman Urdu… 60%"). */
+  summaryFor?: (item: LibraryItem) => ViewsSummary | null;
+  /** What is on its way into the project (the Library's queue, only this project's): above the list. */
+  onTheirWay?: ReactNode;
 }) {
   useLanguage();
   const [query, setQuery] = useState("");
@@ -66,14 +71,19 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
     };
   }, [query, project.id]);
 
-  const row = (item: LibraryItem) => {
-    const r = rowModel(item);
+  // A row that just arrived (imported, moved here, filed by a rule) is tinted for a moment, in its place.
+  const fresh = useFreshIds(all ? all.map((i) => i.id) : null, project.id);
+  // The Library's own row (RecordingRow): the same mark, title, live state, first words, time and length.
+  const row = (item: LibraryItem, timeOnly = false) => {
+    const base = rowModel(item, undefined, summaryFor ? summaryFor(item) : item.transcript?.views, timeOnly);
+    // A recording of one of its folders says the folder first.
     const inFolder = item.client && item.client.id !== project.id ? item.client.name : null;
+    const r = inFolder ? { ...base, meta: `${inFolder} · ${base.meta}` } : base;
     return (
-      <ListRow key={item.id} icon={(p) => <Icons.SourceAppIcon app={r.app} {...p} />} title={r.title} meta={<>{inFolder ? `${inFolder} · ` : null}<RowMetaText r={r} /></>}
-        mark={r.screens ? <ScreensMark count={r.screens} /> : undefined}
-        endTop={r.when} endBottom={r.duration ? <span className="el-ltr">{r.duration}</span> : undefined}
-        onPointerDown={onMoveRecordings ? (e) => beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings) : undefined}
+      <RecordingRow key={item.id} item={item} r={r} compact={false} choosing={false} picked={false} fresh={fresh.has(item.id)}
+        labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: item.label_colors?.[l] ?? null }))}
+        recovered={null} onContextMenu={() => undefined}
+        onPointerDown={(e) => { if (onMoveRecordings) beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMoveRecordings); }}
         onClick={() => { if (!dragJustEnded()) onOpenRecording(item.id); }} />
     );
   };
@@ -91,6 +101,7 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
           </List>
         </Card>
       )}
+      {onTheirWay}
       <div className="el-workspace-tools">
         <SearchField label={t("Search :name", { name: project.name })} clearLabel={t("Clear search")} value={query} onChange={setQuery} />
         <Select label={t("Sort recordings")} hideLabel value={sort} onChange={(v) => setSort(v as SortKey)} options={PROJECT_SORTS.map((s) => ({ value: s.value, label: s.label }))} className="el-workspace-sort" />
@@ -123,10 +134,10 @@ export function RecordingsTab({ project, projects, items, itemsFailed, folders, 
       ) : sort === "newest" || sort === "oldest" ? (
         <List label={t("Recordings")}>
           {/* The day headings are the app's words (Today, Yesterday, This week, Earlier), said in the window's language. */}
-          {dayGroups(shown).map((g) => [<ListSection key={g.label} title={t(g.label)} />, ...g.items.map(row)])}
+          {dayGroups(shown).map((g) => [<ListSection key={g.label} title={t(g.label)} />, ...g.items.map((item) => row(item))])}
         </List>
       ) : (
-        <List label={t("Recordings")}>{shown.map(row)}</List>
+        <List label={t("Recordings")}>{shown.map((item) => row(item))}</List>
       )}
       {rules}
       {(shown?.length ?? 0) > 0 && <BackToTop first=".el-row__hit" />}

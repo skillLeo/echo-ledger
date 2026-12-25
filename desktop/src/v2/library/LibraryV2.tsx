@@ -8,23 +8,22 @@
 // a time, with Undo after a delete. The row ⋮, a right-click and the selection bar's ⋮ are one menu (organise.tsx).
 import { PanelToggle, usePageHistory } from "../shell/NavRail";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type BinItem, type BulkAction, type BulkExportFormat, type ClientFolder, type LibraryItem, type ListItem, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { formatDuration, rowDate, timestamp } from "../../lib/format";
 import { snippetParts } from "../../lib/player";
 import { useTrashKeepHours } from "../../lib/trash";
-import type { NoticeTarget, Notify } from "../../lib/notice";
+import type { Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
-  Toast, ToastRegion, BackToTop, scrollRootOf,
+  Toast, ToastRegion, BackToTop, scrollRootOf, LabelMark,
 } from "../components";
 import { binHours, binSentence, eraseInWords, groupTitle, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
 import { GROUP_NAMES, GROUP_ORDER, sections, SORT_NAMES, SORT_ORDER } from "./filters";
-import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
+import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, ROW_MENU_MANY, ROW_MENU_ONE, ROW_SHARE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
 import { confirmAction } from "../../lib/confirm";
 import { appWords, currentPlatform, popupNative } from "../actions/popup";
 import { latinKey } from "../actions/latinKey";
@@ -42,6 +41,7 @@ import type { CallAction } from "../../lib/ipc";
 import { isView, useMyViews, viewsStore, type ViewSpec } from "./myViews";
 import { ALL_SCOPE, fromFolder, fromOldView, scopeKey, scopeName, type LibraryScope } from "./scope";
 import { syncLibrary } from "./syncClock";
+import { useLiveLibrary } from "./liveLibrary";
 import { ViewNameDialog } from "./LibraryNav";
 import { groupPick, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { recordingName, type SortKey } from "../../lib/library";
@@ -50,33 +50,31 @@ import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type 
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
-import { QueueV2, queueNeedsCount } from "./QueueV2";
+import { QueueV2, queueNeedsCount, queueNotice } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
-import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
+import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem, type MenuSearch } from "../components/Menu";
+import type { RowMenuFrom } from "../components/rowMenuPlace";
 import {
   copyForAiToClipboard, exportMenu, exportRecordings, knownLabels, shownExportView, LabelDialog, MoveDialog, RenameDialog,
   sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS, AI_EXPORT_FORMATS, exportForAi, aiTranscriptOf,
 } from "./organise";
 import { moveRecordings } from "../../views/main/ProjectDialogs";
+import { ShareDialog } from "../../views/main/ShareDialog";
 import { projectLabel } from "../../lib/projects";
 import { t, tc, useLanguage } from "../../i18n";
 
 /** The recording page's own parts of the menu; `ai` copies for AI in the view on screen (a row copies in its default view). */
-export type RecordingMenuParts = { organise?: MenuItem[]; export?: MenuItem; export_more?: MenuItem[]; whatsapp?: () => void; ai?: () => void };
+export type { RecordingMenuParts } from "./recordingMenuParts";
+import type { RecordingMenuParts } from "./recordingMenuParts";
 
 type Organise =
   | { kind: "move" | "label" | "transcribe"; ids: string[]; title?: string | null; current?: string | null; of?: number }
   | { kind: "rename" | "whatsapp"; item: LibraryItem };
 
-/** How often the list syncs while something uploads or is transcribed (classic's)… */
-export const RESYNC_MS = 5000;
-/** …for this long; something still under way after it (a transcript stuck waiting) is asked about once a minute. */
-export const RESYNC_FAST_FOR_MS = 10 * 60_000;
-export const RESYNC_SLOW_MS = 60_000;
-/** A transcript is being made for it. */
-const isUnderWay = (i: LibraryItem) => ["pending", "submitted", "processing"].includes(i.transcript?.final_status ?? "");
+// The list's live source, the project page's too (liveLibrary.ts): its sync times stay importable from here.
+export { RESYNC_FAST_FOR_MS, RESYNC_MS, RESYNC_SLOW_MS } from "./liveLibrary";
 
 /** The core's limits (src-tauri commands.rs MAX_BULK, MAX_TRANSCRIBE): more picked than this and the bar says so. */
 const MAX_BULK = 200;
@@ -160,16 +158,6 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 type Message = { id: number; text: string; action?: { label: string; run: () => void }; error?: boolean };
 
-/**
- * A notice of the queue's (classic's Notify) in the Library's toast. A fix done in place ("Deleted · Undo", its target
- * an action) becomes the toast's own button: "Deleted" with Undo, which runs it; the queue's other targets are places
- * this Library already is.
- */
-export function queueNotice(say: (text: string, action?: Message["action"], error?: boolean) => void, text: string, error?: boolean, target?: NoticeTarget): void {
-  if (target?.kind !== "action") return say(text, undefined, error);
-  const tail = / · ([^·]+)$/.exec(text);
-  say(tail ? text.slice(0, tail.index) : text, { label: tail ? tail[1] : t("Undo"), run: target.run }, error);
-}
 
 const readPanel = () => {
   try {
@@ -270,14 +258,22 @@ export type LibraryV2Props = {
    * nothing changes.
    */
   previewPane?: boolean;
+  /** ROW_MENU.md (flag row_menu_v2): rows with one chevron and one menu of the app's own, kept inside the window. */
+  rowMenu?: boolean;
+  /**
+   * Labels v2 (flag labels_v2, contract 2.0.0-ce): the Labels list with each label's icon (or dot) in its colour, a
+   * search field and Create label; L on a row and selection mode's Labels open it; the rows show labels as chips.
+   */
+  labelsV2?: boolean;
 };
 
-export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false }: LibraryV2Props) {
+export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false, rowMenu: rowMenuOn = false, labelsV2 = false }: LibraryV2Props) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
-  const [items, setItems] = useState<LibraryItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The recordings, live (liveLibrary.ts): the same source as a project's page, so the two show the same.
+  const libraryChanged = useRef<() => void>(() => undefined);
+  const { items, setItems, error, setError, synced, setSynced, syncError, setSyncError, load, quietSync } = useLiveLibrary(() => libraryChanged.current());
   const [scope, setScopeNow] = useState<LibraryScope>(ALL_SCOPE);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<LibraryTab>("all");
@@ -341,8 +337,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, []);
   useEffect(() => () => window.clearTimeout(debounce.current), []);
   const { lists, reload: reloadLists } = useLists();
+  // labels_v2: each label's list by key (its icon on the rows).
+  const listByKey = useMemo(() => new Map((lists ?? []).map((l) => [l.key, l])), [lists]);
   const myViews = useMyViews();
-  const [newLabel, setNewLabel] = useState<{ ids: string[] } | null>(null);
+  const [newLabel, setNewLabel] = useState<{ ids: string[]; name?: string } | null>(null);
   const [savingView, setSavingView] = useState(false);
   // The filter panel: open or closed is remembered; under 1440 px it slides over the list and starts closed.
   const { width, height } = useWindowSize();
@@ -370,8 +368,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const [choice, setChoiceNow] = useState<LibraryViewChoice>(() => loadChoice("all"));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
-  // The server didn't answer a sync: the list shown is what this computer saved (classic's banner, with Retry).
-  const [syncError, setSyncError] = useState<string | null>(null);
+  // The server didn't answer a sync (syncError): the list shown is what this computer saved (classic's banner, with Retry).
   // Show as List or Table, and the table's columns, kept on this computer (classic's).
   const [layout, setLayoutNow] = useState<Layout>(loadLayout);
   const [columns, setColumnsNow] = useState<Column[]>(loadColumns);
@@ -473,7 +470,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const anchor = useRef<string | null>(null);
   /** Our right-click menu (Windows; a Mac shows the system's): a recording's or the picked ones', or the list's space. */
   const [context, setContext] = useState<{ at: { x: number; y: number }; ids: string[]; space?: true; trash?: true } | null>(null);
+  // row_menu_v2: the row menu that is open, from the row's chevron or the pointer, and the row it was opened on.
+  // The row menu open now (row_menu_v2), or with labels_v2 the Labels list alone (L on a row, selection mode's Labels).
+  const [rowMenuAt, setRowMenuAt] = useState<{ ids: string[]; from: RowMenuFrom; rowId: string; chevron: boolean; labels?: boolean } | null>(null);
   const [organise, setOrganise] = useState<Organise | null>(null);
+  // The row menu's Share › (RM5): Copy link opens the share link part, Share with people… the sending part.
+  const [sharing, setSharing] = useState<{ item: LibraryItem; start: "link" | "send" } | null>(null);
   const endSelection = useCallback(() => {
     setSelecting(false);
     setPicked(new Set());
@@ -485,14 +487,6 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // the list is away (Trash, a selection, a recording open).
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
 
-  const load = useCallback(async () => {
-    try {
-      setItems(await api.library());
-      setError(null);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }, []);
   const loadBin = useCallback(async () => {
     try {
       setBin((await api.bin())?.data ?? []);
@@ -512,46 +506,19 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, []);
 
   // The rows' "Converting to Roman Urdu… 60%" (U19): asked about while written; once one is ready or failed the
-  // Library syncs, for the title the server may have written in Roman Urdu meanwhile.
-  // The server's list has come at least once (the local list is empty on a new computer until then): the first day
-  // (PR-H06) is decided only after it.
-  const [synced, setSynced] = useState(false);
-  const quietSync = useCallback(() => {
-    syncLibrary().then((list) => { setItems(list); setSynced(true); }).catch(() => undefined);
-  }, []);
+  // Library syncs, for the title the server may have written in Roman Urdu meanwhile. (`synced`: the server's list has
+  // come at least once, the local list being empty on a new computer until then; the first day, PR-H06, waits for it.)
   const rowViews = useRowViews(items, quietSync);
-  useEffect(() => {
-    void load().then(() => syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e))));
-    loadImported();
-    const un = listen("library:updated", () => {
-      void load();
-      loadImported();
-    });
-    return () => {
-      void un.then((f) => f());
-    };
-  }, [load, loadImported]);
+  // Which recordings it imported and the projects: read at the start and with each change of the library.
+  libraryChanged.current = loadImported;
+  useEffect(() => loadImported(), [loadImported]);
   // The sidebar counts from the same recordings.
   const onItemsRef = useRef(onItems);
   onItemsRef.current = onItems;
   useEffect(() => {
     if (items) onItemsRef.current?.(items, readHere);
   }, [items, readHere]);
-  // While something uploads or is transcribed the list syncs every 5 s (classic's), until nothing is under way.
-  const busyItems = (items ?? []).some((i) => !i.deleted && (i.status === "uploading" || isUnderWay(i)));
-  useEffect(() => {
-    if (!busyItems) return;
-    const started = Date.now();
-    let timer = 0;
-    const next = () => {
-      timer = window.setTimeout(() => {
-        syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e)));
-        next();
-      }, Date.now() - started < RESYNC_FAST_FOR_MS ? RESYNC_MS : RESYNC_SLOW_MS);
-    };
-    next();
-    return () => window.clearTimeout(timer);
-  }, [busyItems]);
+  // While something uploads or is transcribed the list syncs every 5 s (classic's): the live list does it (liveLibrary.ts).
   const trash = scope.kind === "trash";
   // UX-17: the pane beside the list, only with its flag, the list (not the table or Trash) and a window 1280 px or wider.
   const paneOn = previewPane && previewMode === "right" && layout === "list" && !trash && width >= PREVIEW_FROM;
@@ -1398,7 +1365,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     else setOpenId(item.id);
   };
   const rowMenu = (item: LibraryItem, e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLButtonElement>) => {
-    const at = "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget);
+    const pointer = "clientX" in e && (e.clientX || e.clientY);
+    if (rowMenuOn) {
+      // A right-click: at the pointer. Shift+F10 or the Menu key: under the row's chevron, as a click on it does.
+      const chevron = e.currentTarget.closest("li")?.querySelector<HTMLElement>(".el-rec__chevron");
+      if (pointer) openRowMenu(item, { point: { x: (e as ReactMouseEvent).clientX, y: (e as ReactMouseEvent).clientY } }, false);
+      else if (chevron) openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true);
+      else { const at = menuPointFor(e.currentTarget); openRowMenu(item, { point: at }, false); }
+      return;
+    }
+    const at = pointer ? { x: (e as ReactMouseEvent).clientX, y: (e as ReactMouseEvent).clientY } : menuPointFor(e.currentTarget);
     showMenu({ at, ids: choosing && picked.has(item.id) ? pickedIds : [item.id] });
   };
   /** A row's checkbox: ticks it (Shift: the range from the last one ticked). */
@@ -1618,6 +1594,15 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     } else if (key === "x" && focused && !mod && !e.altKey) {
       e.preventDefault();
       toggle(focused);
+    } else if (labelsV2 && lists && key.toLowerCase() === "l" && focused && !mod && !e.altKey && !e.shiftKey) {
+      // labels_v2: L opens the Labels list under the row's end (its chevron with row_menu_v2), on the ticked ones when
+      // it is one of them.
+      e.preventDefault();
+      const row = root.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(focused)}"]`)?.closest("li");
+      const at = row?.querySelector<HTMLElement>(".el-rec__chevron") ?? row?.querySelector<HTMLElement>(".el-rec__end") ?? row;
+      if (!at) return;
+      setContext(null);
+      setRowMenuAt({ ids: choosing && picked.has(focused) ? pickedIds : [focused], from: { anchor: at.getBoundingClientRect() }, rowId: focused, chevron: false, labels: true });
     }
   };
   // UX-17: the keyup half of Space on a row given to the pane's player (a button would open the full page on it).
@@ -1697,11 +1682,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   };
   /** A choice of one (a project, a sort order): a radio item. */
   const oneOf = (item: MenuItem): MenuItem => ({ ...item, radio: true });
-  const recordingMenu = (ids: readonly string[]): { title?: string; items: MenuItem[] } => {
+  const recordingMenu = (ids: readonly string[], v2 = false): { title?: string; items: MenuItem[] } => {
     // More than the core takes at once: only Mark as read and unread (any number), then a line that says so.
     if (ids.length > MAX_BULK) {
       return { title: manyTitle(ids.length), items: [...readItems(ids, true).map(({ item }) => item), { label: overWords(ids.length), disabled: true, separator: true }] };
     }
+    // row_menu_v2: the row menu is the app's own on every system, so its words are the same everywhere (never a Mac's
+    // Title Case) and it shows this system's keys (ROW_MENU.md 5, RM3).
+    if (v2) return rowMenuItems(ids);
     const ctx = recordingContext(ids);
     const chosen = (items ?? []).filter((i) => ids.includes(i.id));
     const one = chosen.length === 1 ? chosen[0] : null;
@@ -1729,6 +1717,80 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: appWords(f.label, ctx.platform) })), ctx),
       }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
+  };
+  /**
+   * The Labels list (Labels ▸, L, selection mode's Labels): every label ticked when all the chosen recordings carry it,
+   * then New label…. With labels_v2 each label shows its icon (or dot) in its colour, and ticking leaves the list open
+   * (several labels at once).
+   */
+  const labelChoices = (ids: readonly string[], ctx: ActionContext): MenuItem[] => {
+    const chosen = (items ?? []).filter((i) => ids.includes(i.id));
+    const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
+    const marks = labelsV2 ? new Map((lists ?? []).map((l) => [l.key, l])) : null;
+    return [
+      ...(lists ? choiceItems("recording.labels", lists.map((l) => ({ value: l.key, label: l.name, checked: inList(l.key) })), ctx) : []).map((item) => {
+        const list = marks?.get(item.choice ?? "");
+        return list ? { ...item, keepOpen: true, mark: <LabelMark name={list.name} colour={list.color} icon={list.icon} decorative /> } : item;
+      }),
+      ...contextItems(["-", "label.new"], ctx).map((item, at) => (at === 0 && lists?.length ? { ...item, separator: true } : item)),
+    ];
+  };
+  /** labels_v2: the Labels list's search field; a name no label has offers Create label “name” (the new-label dialog, filled in). */
+  const labelSearch = (ids: readonly string[]): MenuSearch | undefined => (labelsV2 && lists ? {
+    label: t("Search labels"),
+    create: (name) => ({ label: t("Create label “:name”", { name }), icon: Icons.PlusIcon, onPick: () => setNewLabel({ ids: [...ids], name }) }),
+  } : undefined);
+  /** row_menu_v2's items (ROW_MENU.md 5): ROW_MENU_ONE or ROW_MENU_MANY, in sentence case, with this system's keys. */
+  const rowMenuItems = (ids: readonly string[]): { title?: string; items: MenuItem[] } => {
+    const real = currentPlatform();
+    const ctx: ActionContext = { ...recordingContext(ids), platform: "windows" };
+    const chosen = (items ?? []).filter((i) => ids.includes(i.id));
+    const one = chosen.length === 1 ? chosen[0] : null;
+    // RM5: Transcribe only while it is Audio only, as the classic menu's.
+    const list = one
+      ? ROW_MENU_ONE.filter((id) => (id !== "recording.transcribe" || rowState(one)?.key === "audio_only") && (id !== "recording.exportForAi" || !!aiTranscriptOf(one)))
+      : ROW_MENU_MANY;
+    // Share › (RM5, the website's): Copy link and Send to WhatsApp… need something heard; Share with people… doesn't.
+    const shareRuns: Record<string, () => void> = one ? {
+      "file.copyLink": () => setSharing({ item: one, start: "link" }),
+      "file.shareWithPeople": () => setSharing({ item: one, start: "send" }),
+      "file.sendToWhatsApp": () => setOrganise({ kind: "whatsapp", item: one }),
+    } : {};
+    const heard = !!one && rowState(one)?.key !== "no_audio";
+    const share = one
+      ? menuItems(ROW_SHARE.filter((id) => heard || id === "file.shareWithPeople"), { ...ctx, context: true }).map((item) => ({ ...item, onPick: shareRuns[item.action] }))
+      : [];
+    const where = one ? one.client?.id ?? "none" : null;
+    // Mark as important, and Remove important (the plan's words) for any that are; both for a mix.
+    const important = (on: boolean) => contextItems(["recording.important"], { ...ctx, state: { ...ctx.state, important: on } }, {}, LIBRARY_KEYS);
+    const anyOff = chosen.length === 0 || chosen.some((i) => !i.important);
+    const both = [
+      ...(anyOff ? important(false) : []),
+      ...(chosen.some((i) => !!i.important) ? important(true).map((item) => ({ ...item, label: t("Remove important"), shortcut: anyOff ? undefined : item.shortcut })) : []),
+    ].map((item) => ({ item }));
+    const shown = withBothImportant(both, contextItems(list, ctx, {
+      "recording.labels": labelChoices(ids, ctx),
+      "recording.moveToProject": choiceItems("recording.moveToProject", [
+        { value: "none", label: t("No project"), checked: where === "none" },
+        ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
+      ], ctx).map(oneOf),
+      "file.share": share,
+      "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: t(f.label) })), ctx),
+      "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: f.label })), ctx),
+    }, LIBRARY_KEYS));
+    // The keys this window answers, as this system writes them (⌘⌫ on a Mac, Delete on Windows); Select's own X.
+    const keys = (item: MenuItem): MenuItem => {
+      if (item.action === "recording.select") return { ...item, shortcut: "X" };
+      if (!item.action || item.choice !== undefined || !LIBRARY_KEYS.has(item.action)) return item;
+      return { ...item, shortcut: shortcutOf(item.action, real) ?? undefined };
+    };
+    const search = labelSearch(ids);
+    return { title: manyTitle(ids.length), items: shown.map(keys).map((item) => (search && item.action === "recording.labels" && item.items ? { ...item, search } : item)) };
+  };
+  /** Opens the row menu (row_menu_v2) on a row: on the ticked rows when it is one of them in selection mode. */
+  const openRowMenu = (item: LibraryItem, from: RowMenuFrom, chevron: boolean) => {
+    setContext(null);
+    setRowMenuAt({ ids: choosing && picked.has(item.id) ? pickedIds : [item.id], from, rowId: item.id, chevron });
   };
   /** A recording in Trash: Restore | Delete immediately…; Trash itself (its empty space): Empty trash…. */
   const trashMenu = (ids: readonly string[]): MenuItem[] =>
@@ -1815,6 +1877,24 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const runs: Record<string, ((ctx: ActionContext) => void) | undefined> = {
     // UX-17: beside the preview pane Open is the full page, on from where the pane's player is.
     "recording.open": (c) => { if (c.targets?.[0]) openFull(c.targets[0]); },
+    // Open in new window (ROW_MENU.md 5, the desktop only): the recording in a window of its own, its open one in front.
+    "recording.openWindow": (c) => {
+      const id = c.targets?.length === 1 ? c.targets[0] : null;
+      if (!id) return;
+      void api.openRecordingWindow(id).catch((e: unknown) => {
+        const err = e as { code?: string; max?: number; why?: string } | null;
+        // Kept off the screen (EchoLedger's windows hidden, or a whole-screen share): it comes back with them. Kept on screen
+        // as a problem is, so the person sees why no window came up.
+        if (err?.code === "recording_window_away") {
+          sayProblem(say, err.why === "hidden"
+            ? t("EchoLedger's windows are hidden. This recording's window comes back when you show them.")
+            : t("This recording's window stays off the screen while you share your whole screen. It comes back when the share ends."));
+          return;
+        }
+        const full = err?.code === "recording_windows_full";
+        sayProblem(say, full ? t("At most :count recordings open in windows of their own. Close one first.", { count: err?.max ?? 8 }) : errorMessage(e));
+      });
+    },
     "recording.transcribe": (c) => setOrganise({ kind: "transcribe", ids: [...(c.targets ?? [])] }),
     "recording.pin": (c) => void bulk(c.targets ?? [], c.state?.pinned ? "unpin" : "pin", c.state?.pinned ? t("Unpinned") : t("Pinned")),
     "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("No longer important") : t("Marked as important")),
@@ -1849,6 +1929,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       if (transcriptId && c.targets?.length === 1 && (c.value === "ai_zip" || c.value === "ai_pdf")) void exportForAi(transcriptId, c.value, say);
     },
     "recording.moveToTrash": (c) => deleteOrAsk(c.targets ?? []),
+    // row_menu_v2's Select: selection mode with this recording ticked (as X does).
+    "recording.select": (c) => { if (c.targets?.length === 1) startSelecting(c.targets[0]); },
     "file.newRecording": onRecord ? () => onRecord() : undefined,
     // A voice note from the microphone (3b's New voice note), where this computer can record.
     "file.newVoiceNote": onRecord ? () => void api.toggleMicNote().catch((e) => sayProblem(say, errorMessage(e))) : undefined,
@@ -1903,6 +1985,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const dialogs = (
     <>
       {context?.trash && <ContextMenu label={context.ids.length ? t("Deleted recording actions") : t("Trash actions")} items={trashMenu(context.ids)} at={context.at} onClose={() => setContext(null)} />}
+      {rowMenuAt && !rowMenuAt.labels && (
+        <RowMenu label={rowMenuAt.ids.length === 1 ? t("Recording actions") : t("Actions for :count recordings", { count: rowMenuAt.ids.length })} title={manyTitle(rowMenuAt.ids.length)}
+          items={recordingMenu(rowMenuAt.ids, true).items} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />
+      )}
+      {rowMenuAt?.labels && (
+        <RowMenu label={t("Labels")} title={manyTitle(rowMenuAt.ids.length)} items={labelChoices(rowMenuAt.ids, { ...recordingContext(rowMenuAt.ids), platform: "windows" })}
+          search={labelSearch(rowMenuAt.ids)} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />
+      )}
       {context && !context.trash && (context.space
         ? <ContextMenu label={t("List actions")} items={listSpaceMenu()} at={context.at} onClose={() => setContext(null)} />
         : <ContextMenu label={context.ids.length === 1 ? t("Recording actions") : t("Actions for :count recordings", { count: context.ids.length })} title={manyTitle(context.ids.length)}
@@ -1911,7 +2001,11 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       {organise?.kind === "label" && <LabelDialog ids={organise.ids} known={knownLabels(items ?? [])} onClose={closeOrganise} say={say} />}
       {organise?.kind === "transcribe" && <TranscribeDialog ids={organise.ids} of={organise.of} onClose={closeOrganise} say={say} />}
       {organise?.kind === "whatsapp" && <WhatsAppDialog item={organise.item} onClose={() => setOrganise(null)} say={say} />}
-      {newLabel && <NewLabelFor ids={newLabel.ids} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
+      {sharing && (
+        <ShareDialog target={{ kind: "session", id: sharing.item.id, title: sharing.item.title ?? null, hasAudio: !sharing.item.audio_deleted_at }}
+          start={sharing.start} view={shownExportView([sharing.item])} onClose={() => setSharing(null)} notify={(text, error) => say(text, undefined, error)} />
+      )}
+      {newLabel && <NewLabelFor ids={newLabel.ids} name={newLabel.name} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
       {savingView && (
         <ViewNameDialog title={t("Save as view")} save={t("Save view")} onClose={() => setSavingView(false)}
           note={unsaved ? t("Saves these filters, the search and the sort as a view in the sidebar, on every device. :place itself stays in the sidebar.", { place: scopeName(scope) })
@@ -2052,24 +2146,33 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               <h2 className="el-body-strong el-lib-row2__selected" aria-live="polite" dir="auto">{pickedIds.length ? t(":count selected", { count: pickedIds.length }) : t("Select recordings")}</h2>
               {tooMany && <span className="el-caption el-secondary" role="status">{overWords(pickedIds.length)}</span>}
               <div className="el-lib-row2__end">
-                <Button size="sm" variant="quiet" icon={Icons.TranscriptIcon} disabled={!pickedIds.length || tooMany || pickedIds.length > MAX_TRANSCRIBE}
-                  onClick={() => setOrganise({ kind: "transcribe", ids: pickedIds })}>
-                  {pickedIds.length > MAX_TRANSCRIBE && !tooMany ? t("Transcribe (:max at a time)", { max: MAX_TRANSCRIBE }) : t("Transcribe")}
-                </Button>
+                {/* row_menu_v2 (ROW_MENU.md 5): Move to project, Labels, Export, Move to Trash and ✕; Transcribe in ⋯. */}
+                {!rowMenuOn && (
+                  <Button size="sm" variant="quiet" icon={Icons.TranscriptIcon} disabled={!pickedIds.length || tooMany || pickedIds.length > MAX_TRANSCRIBE}
+                    onClick={() => setOrganise({ kind: "transcribe", ids: pickedIds })}>
+                    {pickedIds.length > MAX_TRANSCRIBE && !tooMany ? t("Transcribe (:max at a time)", { max: MAX_TRANSCRIBE }) : t("Transcribe")}
+                  </Button>
+                )}
                 <Button size="sm" variant="quiet" icon={Icons.MoveIcon} disabled={!pickedIds.length || tooMany}
                   onClick={() => setOrganise({ kind: "move", ids: pickedIds })}>{t("Move to project")}</Button>
                 <Button size="sm" variant="quiet" icon={Icons.LabelIcon} disabled={!pickedIds.length || tooMany}
-                  onClick={() => setOrganise({ kind: "label", ids: pickedIds })}>{t("Label")}</Button>
+                  {...(labelsV2 && lists ? { "aria-haspopup": "menu" as const, "aria-expanded": !!rowMenuAt?.labels && !rowMenuAt.rowId } : {})}
+                  onClick={(e) => {
+                    // labels_v2: the Labels list under the button, on every ticked recording (ticks for those all carry).
+                    if (!labelsV2 || !lists) return setOrganise({ kind: "label", ids: pickedIds });
+                    if (rowMenuAt?.labels && !rowMenuAt.rowId) return setRowMenuAt(null);
+                    setRowMenuAt({ ids: pickedIds, from: { anchor: e.currentTarget.getBoundingClientRect() }, rowId: "", chevron: false, labels: true });
+                  }}>{rowMenuOn || labelsV2 ? t("Labels") : t("Label")}</Button>
                 {pickedIds.length > 0 && !tooMany && (
                   <Menu label={t("Share or export")} button={{ variant: "quiet", size: "sm", icon: Icons.ShareIcon, text: t("Export"), "aria-label": t("Share or export"), title: t("Share or export") }}
                     items={[...exportMenu((format) => void exportRecordings(pickedIds, format, say, shownExportView((items ?? []).filter((i) => pickedIds.includes(i.id))))).items!.map((i) => ({ ...i, group: t("Export transcripts") })),
                       { label: t("Copy for AI"), icon: Icons.SparkleIcon, group: t("Copy"), onPick: () => void copyForAiToClipboard((items ?? []).filter((i) => pickedIds.includes(i.id)), say) }]} />
                 )}
                 <Button size="sm" variant="quiet" icon={Icons.TrashIcon} title={t("Delete (:key)", { key: "Del" })} aria-keyshortcuts="Delete" disabled={!pickedIds.length || tooMany}
-                  onClick={() => deleteOrAsk(pickedIds)}>{t("Delete")}</Button>
+                  onClick={() => deleteOrAsk(pickedIds)}>{rowMenuOn ? t("Move to Trash") : t("Delete")}</Button>
                 {pickedIds.length > 0 && (
                   <Menu label={t("More actions")} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }}
-                    items={menuFor(pickedIds, new Set(["open", "select", "move", "label", "transcribe", "export", "ai", "delete"]))} />
+                    items={menuFor(pickedIds, new Set(["open", "select", "move", "label", ...(rowMenuOn ? [] : ["transcribe"]), "export", "ai", "delete"]))} />
                 )}
                 <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel selection")} aria-keyshortcuts="Escape" onClick={endSelection} />
               </div>
@@ -2235,13 +2338,17 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                   const r = rowModel(item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key));
                   return (
                     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
-                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l) }))}
+                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l), icon: labelsV2 ? listByKey.get(listKey(l))?.icon ?? null : undefined }))}
+                      labelChips={labelsV2}
                       onLabel={(key) => quick("labels", key)}
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
                       current={paneOn && paneId === item.id && !choosing}
-                      actions={choosing ? undefined : rowActions(item, r)} />
+                      important={!!item.important}
+                      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id, active: rowMenuAt?.rowId === item.id,
+                        onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
+                      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} />
                   );
                 }),
               ])}
