@@ -3902,5 +3902,9 @@
     "Icon": "آئیکن",
     "No icon": "کوئی آئیکن نہیں",
     "Search icons": "آئیکن تلاش کریں",
-    "No icon matches": "کوئی آئیکن نہیں ملا"
+    "No icon matches": "کوئی آئیکن نہیں ملا",
+    "Check amount": "عدد چیک کریں",
+    "Check number": "نمبر چیک کریں",
+    "Check date": "تاریخ چیک کریں",
+    "Check time": "وقت چیک کریں"
 }

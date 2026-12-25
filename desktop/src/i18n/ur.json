@@ -4200,5 +4200,9 @@
   ":label, :value, resets :date.": ":label، :value، :date کو نئے سرے سے شروع ہوگا۔",
   ":label, :value.": ":label، :value۔",
   ":left of :limit min left": ":limit میں سے :left منٹ باقی",
-  ":left of :limit minutes left": ":limit میں سے :left منٹ باقی ہے|:limit میں سے :left منٹ باقی ہیں"
+  ":left of :limit minutes left": ":limit میں سے :left منٹ باقی ہے|:limit میں سے :left منٹ باقی ہیں",
+  "Check amount": "عدد چیک کریں",
+  "Check number": "نمبر چیک کریں",
+  "Check date": "تاریخ چیک کریں",
+  "Check time": "وقت چیک کریں"
 }
