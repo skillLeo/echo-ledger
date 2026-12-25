@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad.keeper
 
 import java.io.File
+import java.nio.file.Files
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -118,13 +119,21 @@ class KeeperLibraryTest {
     }
 }
 
-/** The library for the computer the tests run on, once for all of them. */
+/**
+ * The library for the computer the tests run on. A library's file belongs to the class loader that loads it first, and
+ * Robolectric's tests have loaders of their own: each one gets a copy, and the app's code in it finds that one too.
+ */
 internal object MadadLibrary {
     /** services/madad-phone/out/here, from the build file. */
     val folder = File(System.getProperty("madad.library") ?: "none")
     private val there: Boolean by lazy {
         val file = File(folder, System.mapLibraryName("madad_phone"))
-        Keeper.load { System.load(file.absolutePath) }
+        if (file.exists()) {
+            val own = Files.createTempDirectory("madad").toFile().apply { deleteOnExit() }
+            val copy = file.copyTo(File(own, file.name)).apply { deleteOnExit() }
+            Keeper.library = { System.load(copy.absolutePath) }
+        }
+        file.exists() && Keeper.load()
     }
 
     /** On GitHub a run without it is red, never skipped: a test that does not run proves nothing. */

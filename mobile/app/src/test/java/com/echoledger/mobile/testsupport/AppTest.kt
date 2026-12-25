@@ -89,6 +89,12 @@ abstract class AppTest {
         return controller
     }
 
+    /** Destroys a service in the middle of a test. The end of the test leaves it alone: a service is destroyed once. */
+    protected fun destroyNow(controller: ServiceController<*>) {
+        services -= controller
+        controller.destroy()
+    }
+
     /** A view model the test created itself; its coroutines are cancelled when the test ends. */
     protected fun <T : ViewModel> T.clearedAfterTest(): T = also { viewModels += it }
 

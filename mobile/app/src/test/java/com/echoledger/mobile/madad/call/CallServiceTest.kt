@@ -8,6 +8,7 @@ import com.echoledger.mobile.capture.ICaptureHelper
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.madad.keeper.Follower
 import com.echoledger.mobile.madad.keeper.MadadLibrary
+import com.echoledger.mobile.madad.sound.voice
 import com.echoledger.mobile.recording.CallEar
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.Pcm
@@ -20,7 +21,6 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -95,9 +95,11 @@ class CallServiceTest : AppTest() {
         override fun destroy() = Unit
     }
 
-    private val rate = Pcm.CAPTURE_RATE
+    /** Two people talk at the same time; what they say comes again every four seconds. */
     private val helper = Helper(
-        ShortArray(2 * SECONDS * rate) { (sin(2 * Math.PI * (180 + 40 * (it % 2)) * (it / 2) / rate) * 9_000).toInt().toShort() }
+        listOf(voice(4_000, 1), voice(4_000, 2)).let { (me, them) ->
+            ShortArray(2 * SECONDS * Pcm.CAPTURE_RATE) { (if (it % 2 == 0) me else them)[it / 2 % me.size] }
+        }
     )
     private lateinit var service: ServiceController<RecordingService>
     private val engine = MockWebServer()
@@ -224,6 +226,7 @@ class CallServiceTest : AppTest() {
 
     @Test
     fun `with it on the call has its checks, its captions cost the same, and its recording is the same`() {
+        MadadLibrary.need()
         on(false)
         val without = call { linesCame() }!!
         val streams = engine.requestCount

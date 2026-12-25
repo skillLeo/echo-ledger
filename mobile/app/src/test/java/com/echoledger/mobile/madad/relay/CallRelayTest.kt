@@ -355,7 +355,11 @@ class CallRelayTest {
         assertEquals(1, talk.losses)
         relay.cut()
         waitFor("the loss") { talk.losses == 2 }
-        slept += 600_000
+        // The wait for the next try is counted from a moment after the loss was told.
+        waitFor("the next try") {
+            slept += 600_000
+            relay.connections.size >= 3
+        }
         connected(3)
     }
 
