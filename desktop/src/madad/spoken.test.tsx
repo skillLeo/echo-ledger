@@ -80,6 +80,8 @@ function call(name: (typeof NAMES)[number], layout: Layout = "split") {
   if (!played.has(key)) played.set(key, play(name, layout));
   return played.get(key)!;
 }
+/** "Correction, James: " in the window's language; without a name before a line of our user. */
+const CORRECTION = /^(Correction|تصحيح|تصحیح)([,،] [^:]+)?: ?$/;
 /** What our user reads in big letters: the line itself, or its translation where the other side spoke. */
 const inTheirWords = ({ shown, translation, lang: spoken }: LineRecord, lang: string) => (spoken === lang ? shown.text : translation!.text);
 
@@ -99,7 +101,13 @@ describe.each(CALLS)("somebody who listens to the ten minutes of %s", (name) => 
     const lines = store.lists.all.ids().map((id) => store.line(id)!).filter((line) => !line.gone && line.record.state !== "moving").map(({ record }) => ({ text: inTheirWords(record, lang), corrected: record.state !== "moving" && record.shown.corrected }));
     const told = heard.flatMap((one) => one.lines);
     expect(lines.length).toBeGreaterThan(WHOLE ? 20 : 10);
-    for (const { text } of lines) expect(told.filter((words) => words === text), text).toHaveLength(1);
+    for (const { text, corrected } of lines) {
+      const [words, ...again] = told.filter((one) => one.endsWith(text));
+      expect(again, text).toEqual([]);
+      // After a corrected number the whole sentence comes once more, and says first that it is a correction.
+      if (corrected) expect(words?.slice(0, -text.length), text).toMatch(CORRECTION);
+      else expect(words).toBe(text);
+    }
     expect(told).toHaveLength(lines.length + lines.filter((line) => line.corrected).length);
   });
 
