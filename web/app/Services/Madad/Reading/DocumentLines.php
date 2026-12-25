@@ -40,6 +40,9 @@ final class DocumentLines
     /** Signs that write what comes after them from right to left, or from left to right: 5001 looks like 1005. */
     private const TURNS = '/[\x{202D}\x{202E}]/u';
 
+    /** Nobody writes a line of so many letters, more than three pages: it is not read, or a few of them would take minutes. */
+    public const LONGEST = 10_000;
+
     /** The longest place a fact can keep (its column `line_ref`). */
     private const MAX_REF = 64;
 
@@ -319,8 +322,9 @@ final class DocumentLines
      */
     private static function line(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
     {
-        $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear, written: true);
-        if ($asked !== null && ! in_array($ref, $asked, true)) {
+        $isShort = mb_strlen($text) <= self::LONGEST;
+        $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear && $isShort, written: true);
+        if (! $isShort || ($asked !== null && ! in_array($ref, $asked, true))) {
             return $plain;
         }
         $sure = [];

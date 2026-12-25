@@ -13,64 +13,12 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Reading\DocumentLines;
 
+require_once __DIR__.'/Support/office_files.php';
+
 /*
 | A Word file as a person sees it (MM-03d): words that are not on the page are not in its lines, and a line the page may
 | show in another way is not sure. Every file here is written part by part, as somebody who wants to cheat would do it.
 */
-
-const WORD_SPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const WORD_LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-
-/**
- * A Word file with this body; [$parts] are its other parts (styles, theme, numbering, header …) by the kind of their link.
- *
- * @param  array<string, string>  $parts
- * @param  array<string, string>  $more  parts by their full name, over the usual ones
- */
-function wordFile(string $body, array $parts = [], array $more = []): string
-{
-    $spaces = 'xmlns:w="'.WORD_SPACE.'" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
-        .' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w10="urn:schemas-microsoft-com:office:word"'
-        .' xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:x="urn:nobody"';
-    $links = static fn (array $of): string => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.implode('', array_map(
-        static fn (string $kind, string $target): string => '<Relationship Id="'.$kind.'" Type="'.WORD_LINKS.'/'.$kind.'" Target="'.$target.'"/>', array_keys($of), $of)).'</Relationships>';
-    $files = ['_rels/.rels' => $links(['officeDocument' => 'word/document.xml']), 'word/document.xml' => "<w:document {$spaces}>".(str_contains($body, '<w:body') ? $body : "<w:body>{$body}</w:body>").'</w:document>',
-        'word/_rels/document.xml.rels' => $links(array_combine(array_keys($parts), array_map(static fn (string $kind): string => $kind.'.xml', array_keys($parts))))];
-    $roots = ['styles' => 'w:styles', 'settings' => 'w:settings', 'fontTable' => 'w:fonts', 'theme' => 'a:theme', 'numbering' => 'w:numbering', 'header' => 'w:hdr', 'footer' => 'w:ftr'];
-    foreach ($parts as $kind => $part) {
-        $files["word/{$kind}.xml"] = "<{$roots[$kind]} {$spaces}>{$part}</{$roots[$kind]}>";
-    }
-    $path = (string) tempnam(sys_get_temp_dir(), 'word-test-');
-    $zip = new ZipArchive;
-    $zip->open($path, ZipArchive::OVERWRITE);
-    foreach ([...$files, ...$more] as $name => $part) {
-        $zip->addFromString($name, $part);
-    }
-    $zip->close();
-    $bytes = (string) file_get_contents($path);
-    unlink($path);
-
-    return $bytes;
-}
-
-/** A run of letters with this look. */
-function wordRun(string $text, string $look = ''): string
-{
-    return '<w:r>'.($look === '' ? '' : "<w:rPr>{$look}</w:rPr>").'<w:t xml:space="preserve">'.$text.'</w:t></w:r>';
-}
-
-function wordParagraph(string $runs, string $look = ''): string
-{
-    return '<w:p>'.($look === '' ? '' : "<w:pPr>{$look}</w:pPr>").$runs.'</w:p>';
-}
-
-/** A table: rows of cells, each cell with what stands before its words (`tcPr`) when it is a list of two. */
-function wordTable(array $rows, string $look = ''): string
-{
-    $cell = static fn (string|array $cell): string => '<w:tc>'.(is_array($cell) ? "<w:tcPr>{$cell[1]}</w:tcPr>".$cell[0] : wordParagraph(wordRun($cell))).'</w:tc>';
-
-    return "<w:tbl><w:tblPr>{$look}</w:tblPr>".implode('', array_map(static fn (array $row): string => '<w:tr>'.implode('', array_map($cell, $row)).'</w:tr>', $rows)).'</w:tbl>';
-}
 
 /** @return list<string> the lines of a file, a "?" behind each that is not sure */
 function wordLines(string $bytes): array

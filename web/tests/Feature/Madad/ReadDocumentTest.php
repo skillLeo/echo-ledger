@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Anthropic\Client;
 use App\Exceptions\ApiError;
 use App\Services\CredentialVault;
 use App\Services\Documents\PageText;
@@ -16,18 +15,17 @@ use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Madad\Reading\PageWords;
 use App\Services\Usage\UnusableAnswer;
-use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
-use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
 
 beforeEach(fn () => madadOpen(base_path('routes/madad')));
 
+require_once __DIR__.'/Support/page_answers.php';
 require_once __DIR__.'/Support/page_pdf.php';
 require_once __DIR__.'/Support/project_papers.php';
 require_once __DIR__.'/Support/madad_routes.php';
@@ -37,88 +35,9 @@ require_once __DIR__.'/Support/madad_routes.php';
 | picture, and the person can look at the page a fact came from.
 */
 
-/** The provider's answers are given here, one after the other: the rows of the pages, or a status it refuses with; `sent` keeps what it was asked. */
-trait AnswersForPages
-{
-    /** @var list<array<string, mixed>> */
-    public array $sent = [];
-
-    public function __construct(PopplerTool $poppler, CredentialVault $vault, private readonly array $answers, private readonly string $stop)
-    {
-        parent::__construct($poppler, $vault);
-    }
-
-    protected function client(string $key): Client
-    {
-        return new Client(apiKey: $key, requestOptions: ['maxRetries' => 0, 'middleware' => [function (RequestInterface $request): Response {
-            $this->sent[] = json_decode((string) $request->getBody(), true);
-            $answer = $this->answers[count($this->sent) - 1];
-            if (is_int($answer)) {
-                return new Response($answer, ['Content-Type' => 'application/json'], '{"type": "error", "error": {"type": "api_error", "message": "Offer for Ahmed"}}');
-            }
-
-            return new Response(200, ['Content-Type' => 'application/json'], (string) json_encode([
-                'id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-haiku-5-5', 'stop_reason' => $this->stop, 'stop_sequence' => null,
-                'content' => [['type' => 'text', 'text' => json_encode(['pages' => $answer], JSON_UNESCAPED_UNICODE)]],
-                'usage' => ['input_tokens' => 2300, 'output_tokens' => 40, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
-            ], JSON_UNESCAPED_UNICODE));
-        }]]);
-    }
-}
-
-/** The real second reader with those answers. */
-function pageReader(array $answers, string $stop = 'end_turn'): PageNumbers
-{
-    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
-
-    return new class(app(PopplerTool::class), app(CredentialVault::class), $answers, $stop) extends PageNumbers
-    {
-        use AnswersForPages;
-    };
-}
-
-/** The same for the reader of the words of a page. */
-function wordReader(array $answers, string $stop = 'end_turn'): PageWords
-{
-    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
-
-    return new class(app(PopplerTool::class), app(CredentialVault::class), $answers, $stop) extends PageWords
-    {
-        use AnswersForPages;
-    };
-}
-
-/** @return array<string, mixed> */
-function wordsOfPage(int $page, string $text, bool $orders = false): array
-{
-    return ['page' => $page, 'text' => $text, 'orders' => $orders];
-}
-
-/** @param  list<string>  $numbers */
-function seenPage(int $page, array $numbers, bool $orders = false): array
-{
-    return ['page' => $page, 'numbers' => $numbers, 'orders' => $orders];
-}
-
-/** Pays without a ledger and remembers what each question was booked at. */
-function payInto(array &$booked): Closure
-{
-    return static function (array $worst, Closure $call) use (&$booked): array {
-        $booked[] = $worst;
-
-        return $call();
-    };
-}
-
 function codePages(string ...$texts): PdfText
 {
     return new PdfText(PopplerTool::OK, array_map(static fn (string $text, int $n): PdfPage => new PdfPage($n + 1, $text, PdfPage::CODE, PdfPage::GOOD, lookedForHidden: true), $texts, array_keys($texts)));
-}
-
-/** A folder of programs in which every page has a picture. */
-function everyPageHasAPicture(): void
-{
-    pretendPoppler(['pdftoppm' => "printf '\\211PNG a page'"]);
 }
 
 function samplePaper(string $name): string

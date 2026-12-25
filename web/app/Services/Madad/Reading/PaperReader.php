@@ -15,6 +15,7 @@ use App\Services\Documents\PdfPage;
 use App\Services\Documents\PdfText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Documents\SheetText;
+use App\Services\Documents\WordFile;
 use App\Services\Documents\WordText;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
@@ -41,6 +42,7 @@ use Throwable;
  *
  * @phpstan-import-type Taken from ProjectFacts
  *
+ * @phpstan-type Part array{why: string|null, lines: list<Line>, sure: Closure(list<string>): list<Line>, from: int, to: int, last: bool, missed: bool}
  * @phpstan-type GoingPaper array{taken: Taken, part: int, key: string, missed?: bool, numbers?: int, sure?: int}
  */
 final class PaperReader
@@ -49,6 +51,9 @@ final class PaperReader
     private const LINES = 450;
 
     private const LETTERS = 40_000;
+
+    /** More letters than this, about 300 full pages without a page break, is no paper of a project. */
+    private const MOST_LETTERS = 1_000_000;
 
     /** So many lines before a part go with it: the heading over a price can stand on the page before. */
     private const BEFORE = 20;
@@ -85,12 +90,12 @@ final class PaperReader
      */
     public function read(ProjectFacts $door, Client $file, User $person, ClientFile $paper, ?array $going): ?string
     {
-        $start = microtime(true);
+        $start = now();
         $bytes = $this->bytes($paper);
         $hash = self::hash($bytes ?? '');
         $part = $going['part'] ?? 0;
         $taken = $going === null ? $door->takeToRead(self::source($paper), ['text_hash' => $hash, 'reader' => 'kf-'.Book::data()['version'], 'prompt' => $this->model->version()]) : $going['taken'];
-        if ($taken === null || $taken['text_hash'] !== $hash) {
+        if ($taken === null || ($bytes !== null && $taken['text_hash'] !== $hash)) {
             return null;
         }
         $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part): string {
@@ -121,21 +126,23 @@ final class PaperReader
             ['lines' => $lines, 'from' => $from, 'to' => $to, 'last' => $isLast] = $read;
             $own = array_slice($lines, $from, $to - $from);
             $hasWords = array_any($own, static fn (Line $line): bool => $line->clear);
-            if (! $hasWords && $part === 0 && $isLast && ! $read['missed']) {
+            $missed = ($going['missed'] ?? false) || $read['missed'] || count(self::readable($own)) < count($own);
+            if (! $hasWords && $part === 0 && $isLast && ! $missed) {
                 return $over('skipped', 'empty');
             }
-            if ($hasWords && microtime(true) - $start > self::FOR_PAGES) {
+            if ($hasWords && $start->diffInSeconds(now()) > self::FOR_PAGES) {
                 throw new NotRead('time', later: true);
             }
             $near = max(0, $from - self::BEFORE);
             $claims = ! $hasWords ? new Claims([]) : PaidCall::forProject($file, null,
-                fn (): Claims => $this->model->read('document', array_slice($lines, $near, $to - $near), $door->topics(), $pay('paper_facts')));
-            $refs = array_flip(array_map(static fn (Line $line): string => $line->ref, $own));
+                fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $pay('paper_facts')));
+            $refs = array_flip(array_column($own, 'ref'));
             $claims = (new Claims(array_values(array_filter($claims->claims, static fn (Claim $claim): bool => isset($refs[$claim->ref]))), $claims->topics))->where($lines);
-            $passed = Gates::run('document', $lines, $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
+            // Which numbers of a line are sure takes time, so only the lines that were pointed at are looked at for it.
+            $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $soFar = [
-                'missed' => ($going['missed'] ?? false) || $read['missed'],
+                'missed' => $missed,
                 'numbers' => ($going['numbers'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null)),
                 'sure' => ($going['sure'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null && ! $found->value->check)),
             ];
@@ -175,10 +182,11 @@ final class PaperReader
     }
 
     /**
-     * The lines of a paper, those from [from] up to [to] being this part's own.
+     * The lines of a paper, those from [from] up to [to] being this part's own; [sure] gives them once more, those with these
+     * places with the numbers that are sure in them.
      *
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @return array{why: string|null, lines: list<Line>, from: int, to: int, last: bool, missed: bool}
+     * @return Part
      */
     private function part(string $mime, string $bytes, int $part, Closure $pay): array
     {
@@ -191,17 +199,20 @@ final class PaperReader
                 return self::not(self::STATES[$file->state] ?? 'broken');
             }
 
-            return self::ofLines($mime === self::WORD ? DocumentLines::ofWord($file) : DocumentLines::ofSheet($file), $part);
+            return self::ofLines(static fn (array $sure): array => $file instanceof WordFile ? DocumentLines::ofWord($file, $sure) : DocumentLines::ofSheet($file, $sure), $part);
+        }
+        if (! str_starts_with($mime, 'text/')) {
+            return self::not('kind');
         }
 
-        return str_starts_with($mime, 'text/') ? self::ofLines(DocumentLines::ofText(mb_convert_encoding($bytes, 'UTF-8', 'UTF-8')), $part) : self::not('kind');
+        return strlen($bytes) > 4 * self::MOST_LETTERS || mb_strlen($bytes) > self::MOST_LETTERS ? self::not('large') : self::ofLines(static fn (array $sure): array => DocumentLines::ofText($bytes, $sure), $part);
     }
 
     /**
      * Five pages: those that are not for code are read from their pictures, and the numbers of the others are seen a second
      * time. The pages before them that code can read stand before them, for what a line goes back to.
      *
-     * @return array{why: string|null, lines: list<Line>, from: int, to: int, last: bool, missed: bool}
+     * @return Part
      */
     private function pages(string $pdf, int $part, Closure $pay): array
     {
@@ -216,19 +227,24 @@ final class PaperReader
         }
         ['text' => $text, 'seen' => $seen] = $this->numbers->check($pdf, $text, $pay, $own);
         // Later pages come with their own part.
-        $lines = DocumentLines::ofPdf(new PdfText($text->state, array_slice($text->pages, 0, ($part + 1) * PageQuestion::PAGES)), $seen);
+        $upTo = new PdfText($text->state, array_slice($text->pages, 0, ($part + 1) * PageQuestion::PAGES));
+        $lines = DocumentLines::ofPdf($upTo, $seen, []);
         $from = count(array_filter($lines, static fn (Line $line): bool => (int) $line->page < $own[0]));
 
-        return ['why' => null, 'lines' => $lines, 'from' => $from, 'to' => count($lines), 'last' => count($text->pages) <= ($part + 1) * PageQuestion::PAGES,
+        return ['why' => null, 'lines' => $lines, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => count($text->pages) <= ($part + 1) * PageQuestion::PAGES,
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && $page->state === PdfPage::BROKEN)];
     }
 
     /**
-     * @param  list<Line>  $lines
-     * @return array{why: string|null, lines: list<Line>, from: int, to: int, last: bool, missed: bool}
+     * @param  Closure(list<string>): list<Line>  $all  the lines of the whole file, those with these places with their sure numbers
+     * @return Part
      */
-    private static function ofLines(array $lines, int $part): array
+    private static function ofLines(Closure $all, int $part): array
     {
+        $lines = $all([]);
+        if (array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) > self::MOST_LETTERS) {
+            return self::not('large');
+        }
         $from = 0;
         for ($n = 0; ; $n++) {
             $to = $from;
@@ -237,16 +253,27 @@ final class PaperReader
                 $letters += mb_strlen($lines[$to++]->text);
             }
             if ($n === $part || $to === count($lines)) {
-                return ['why' => null, 'lines' => $lines, 'from' => $n === $part ? $from : $to, 'to' => $to, 'last' => $to === count($lines), 'missed' => false];
+                return ['why' => null, 'lines' => $lines, 'sure' => $all, 'from' => $n === $part ? $from : $to, 'to' => $to, 'last' => $to === count($lines), 'missed' => false];
             }
             $from = $to;
         }
     }
 
-    /** @return array{why: string, lines: list<Line>, from: int, to: int, last: bool, missed: bool} */
+    /**
+     * Without the lines that are too long to be looked at (DocumentLines::LONGEST).
+     *
+     * @param  list<Line>  $lines
+     * @return list<Line>
+     */
+    private static function readable(array $lines): array
+    {
+        return array_values(array_filter($lines, static fn (Line $line): bool => mb_strlen($line->text) <= DocumentLines::LONGEST));
+    }
+
+    /** @return Part */
     private static function not(string $why): array
     {
-        return ['why' => $why, 'lines' => [], 'from' => 0, 'to' => 0, 'last' => true, 'missed' => false];
+        return ['why' => $why, 'lines' => [], 'sure' => static fn (): array => [], 'from' => 0, 'to' => 0, 'last' => true, 'missed' => false];
     }
 
     /** The file as it was sent, or the words of a pasted text. */
