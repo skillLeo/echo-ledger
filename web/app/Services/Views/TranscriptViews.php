@@ -231,7 +231,8 @@ final class TranscriptViews
                 : ($to === 'en' && KeyFacts::isEnglish($source, $text) ? 'en' : 'ur-Latn');
 
             return array_values(array_filter(
-                KeyFacts::compare($source, $text, $from, $to),
+                // The same words in other letters keep their order; a translation may turn it round.
+                self::isTransliteration($view, $language) ? KeyFacts::compare($source, $text, $from, $to) : KeyFacts::translated($source, $text, $from, $to),
                 fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true) && ($d->second !== null || ! self::isTransliteration($view, $language)),
             ));
         } catch (Throwable $e) {

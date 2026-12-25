@@ -32,7 +32,7 @@ function translationCases(): array
 }
 
 it('finds the facts of the shared translation cases that are not the same', function (array $case) {
-    $doubts = array_map(fn (Doubt $d): array => [$d->kind, $d->first?->value, $d->second?->value], KeyFacts::compare($case['source'], $case['translation'], $case['lang'], $case['to']));
+    $doubts = array_map(fn (Doubt $d): array => [$d->kind, $d->first?->value, $d->second?->value], KeyFacts::translated($case['source'], $case['translation'], $case['lang'], $case['to']));
     expect(translatedValue($doubts))->toBe(translatedValue($case['doubts']));
 })->with(translationCases());
 
@@ -42,6 +42,25 @@ it('fails exactly the wrong lines of the shared translation cases in a Show as v
     $view = ['en' => 'english', 'ur' => 'urdu'][$case['to']];
     expect(TranscriptViews::failures($case['source'], [$view => $case['translation']], [$view], $language))->toBe($case['doubts'] === [] ? [] : [$view]);
 })->with(array_filter(translationCases(), fn (array $row): bool => in_array($row[0]['to'], ['en', 'ur'], true)));
+
+it('lets a translation turn its numbers round, and still finds two that swapped their places', function () {
+    $line = 'I will pay 500 dollars in 3 days';
+    expect(TranscriptViews::failures($line, ['urdu' => 'میں 3 دن میں 500 ڈالر ادا کروں گا'], ['urdu'], 'en'))->toBe([])
+        ->and(TranscriptViews::failures($line, ['urdu' => 'میں 500 دن میں 3 ڈالر ادا کروں گا'], ['urdu'], 'en'))->toBe(['urdu'])
+        ->and(TranscriptViews::failures('12 people for three days', ['urdu' => 'بارہ دن کے لیے 3 لوگ'], ['urdu'], 'en'))->toBe(['urdu'])
+        // Two amounts of the same money keep their order.
+        ->and(TranscriptViews::failures('500 dollars now and 300 dollars later', ['urdu' => 'ابھی 300 ڈالر اور بعد میں 500 ڈالر'], ['urdu'], 'en'))->toBe(['urdu'])
+        // Roman Urdu is the same line in other letters: nothing in it changes its place.
+        ->and(TranscriptViews::failures('تین دن میں 500 ڈالر', ['roman' => '500 dollar teen din mein'], ['roman'], 'ur'))->toBe(['roman']);
+});
+
+it('takes a plain hour for the full hour, and three chairs for no hour', function () {
+    expect(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting is at three', 'english', 'ar'))->toBe([])
+        ->and(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting is at half past three', 'english', 'ar'))->toHaveCount(1)
+        ->and(TranscriptViews::factDoubts('الاجتماع الساعة ثلاثة', 'The meeting has 3 chairs', 'english', 'ar'))->toHaveCount(1)
+        ->and(TranscriptViews::factDoubts('الساعة ثلاثة نحتاج 3 كراسي', 'We need 3 chairs at three', 'english', 'ar'))->toBe([])
+        ->and(TranscriptViews::factDoubts('الساعة ثلاثة نحتاج 3 كراسي', 'We need 3 chairs', 'english', 'ar'))->toHaveCount(1);
+});
 
 it('has at least 60 shared translation cases, with 15,000 that became 50,000 from each language', function () {
     $cases = Book::table('translation_cases')['cases'];
