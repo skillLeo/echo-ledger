@@ -361,7 +361,7 @@ describe('Ask and Copy for AI', function () {
             ->and($passages[0]['blocks'][1])->toBe('Payment: 50% upfront');
     });
 
-    it('keeps the words of an Arabic or Urdu document whole when a line ends with meem', function (string $text, array $blocks) {
+    it('keeps the words of a document whole: Arabic and Urdu lines that end with meem, and one with a broken byte', function (string $text, array $blocks) {
         ClientFile::query()->create(['workspace_id' => $this->client->workspace_id, 'user_id' => $this->device->user_id, 'client_id' => $this->client->id,
             'name' => 'terms.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready', 'text' => $text]);
 
@@ -375,6 +375,8 @@ describe('Ask and Copy for AI', function () {
             ["شروط الدفع payment terms: بعد التسليم\nخمسون بالمئة", 'الموعد: كل يوم', 'انتهى']],
         'Urdu, with the line ends of Windows' => ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد\r\n\r\nکل رقم",
             ["payment terms: پہلے آدھی رقم\r\nباقی کام کے بعد", 'کل رقم']],
+        'one broken byte, kept from before' => ["=== Page 1 ===\npayment terms: \xE9 50% upfront\n\nشروط الدفع",
+            ['payment terms: ? 50% upfront', 'شروط الدفع']],
     ]);
 
     it('bundles the brief, memory and recent notes for pasting into an AI project', function () {
