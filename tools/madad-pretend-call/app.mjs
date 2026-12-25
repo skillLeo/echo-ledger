@@ -90,9 +90,10 @@ class Line {
   /**
    * `sentence`: the same words in three languages. `heard`: what ear 1 heard for each fact in it, and what another one
    * heard. The rest is optional: `plain` (ear 1 writes no full stop), `listed` (how the user's own list writes a name),
-   * `wrong` (what the translation says for a fact), `invented` (nobody said what the translation says), `kinds` (for a
-   * fact that is not in FACTS), the fields `dialect`, `speaker`, `sound` and `echo` of the record, and `on`: what the
-   * script does when the line is `settled`, when a fact is `clear` later, and when it becomes a question (`ask`).
+   * `wrong` (what the translation says for a fact), `invented` (nobody said what the translation says), `untranslated` (no
+   * translation ever comes), `kinds` (for a fact that is not in FACTS), the fields `dialect`, `speaker`, `sound` and `echo`
+   * of the record, and `on`: what the script does when the line is `settled`, when a fact is `clear` later, and when it
+   * becomes a question (`ask`).
    */
   constructor(app, { side, n, start, lang, to, sentence, heard = {}, kinds = {}, plain = false, on = {}, ...more }) {
     Object.assign(this, { app, side, n, start, lang, to, sentence, on, ...more });
@@ -160,18 +161,22 @@ class Line {
     return fill(this.sentence[this.to], (key) => this.wrong?.[key]?.said[this.to] ?? this.#textOf(key, 'translated', this.to));
   }
 
-  /** What is there of the translation, and the places in it. In the reader's own language there is none. */
+  /**
+   * What is there of the translation, and the places in it. In the reader's own language there is none. When its time is
+   * over, what is there has to do, and its last word has a mark for each fact that it leaves out.
+   */
   #translation() {
     const { to: lang, made: { units, stable } } = this;
     if (lang === this.lang) return [{ lang, text: '', state: this.phase === 'moving' ? 'moving' : 'settled' }, {}];
-    const { text, places } = this.#meaning();
-    if (units < Infinity) {
-      const there = Object.entries(places).filter(([, [, end]]) => end <= units);
-      return [{ lang, text: text.slice(0, units), state: 'moving', stable }, Object.fromEntries(there)];
-    }
-    const doubt = this.found.filter(({ key }) => this.wrong?.[key]).map(({ key, id }) => ({ at: places[key], fact_id: id }));
+    const { text: whole, places } = this.#meaning();
+    const text = whole.slice(0, units);
+    const there = Object.fromEntries(Object.entries(places).filter(([, [, end]]) => end <= units));
+    if (units < Infinity && !this.isOver) return [{ lang, text, state: 'moving', stable }, there];
+    if (text === '') return [{ lang, text, state: 'settled' }, there];
+    const last = wordsOf(text).at(-1);
+    const doubt = this.found.filter(({ key }) => this.wrong?.[key] || !there[key]).map(({ key, id }) => ({ at: there[key] ?? last, fact_id: id }));
     if (this.invented) doubt.push({ at: [0, text.length] });
-    return [{ lang, text, state: 'settled', ...(doubt.length > 0 && { doubt }) }, places];
+    return [{ lang, text, state: 'settled', ...(doubt.length > 0 && { doubt }) }, there];
   }
 
   #fact(fact, heard, shown, translation) {
@@ -279,7 +284,7 @@ class Line {
     const stay = Math.min(count, spoken.filter(([, end]) => end < at - 700).length);
     this.stable = places[stay - 1]?.[1] ?? 0;
     // The translation comes two words behind. Its last two words may still change, and so may a number that does not fit.
-    if (this.to !== this.lang) {
+    if (this.to !== this.lang && !this.untranslated) {
       const { text, places: stand } = this.#meaning();
       const meaning = wordsOf(text);
       const upTo = (words) => meaning[Math.min(words, meaning.length - 1) - 1]?.[1] ?? 0;
@@ -295,14 +300,17 @@ class Line {
   /**
    * Plans line.settled and what follows. `ways` says for each fact what happens to it: `sure` (both ears agree), `again`
    * (ear 1 was wrong and listening again finds it), `first` (ear 1 was right after all) or `open` (nobody can tell).
-   * `ear2` is `late` when it answers after line.settled, and `never` when it does not come at all.
+   * `ear2` is `late` when it answers after line.settled, `never` when it does not come at all, and `cannot` when nobody can
+   * hear the line again: then the facts in `enough` are clear with one ear, and nothing waits for the others.
    */
-  settle({ ways = {}, ear2 = 'in time', after, translated } = {}) {
+  settle({ ways = {}, ear2 = 'in time', enough = [], after, translated } = {}) {
     const { app } = this;
     const { random } = app;
     const differ = this.facts.filter(({ key }) => (ways[key] ?? 'sure') !== 'sure');
     this.settledAt = this.finalAt + (after ?? random.whole(180, 620));
     this.#askTranslation(Math.max(this.end + (translated ?? random.whole(900, 1900)), this.finalAt + 30));
+    app.at(this.end + 2000, () => this.made.units > 0 && this.#endTranslation());
+    app.at(this.end + 6000, () => this.#endTranslation());
     app.at(this.settledAt, () => {
       this.phase = 'settled';
       if (this.ready) this.#translate();
@@ -314,6 +322,7 @@ class Line {
         if (differ.length === 0 && !this.listed && this.template !== this.sentence[this.lang]) this.from = 'ear2';
         this.#answers(differ.length === 0 && this.from === 'ear1');
       }
+      if (ear2 === 'cannot') for (const fact of this.facts) fact.state = enough.includes(fact.key) ? 'clear' : 'not_checked';
       this.#send('line.settled', { changed: this.from === 'ear2' });
       if (ear2 === 'in time') for (const fact of differ) this.#check(fact, ways[fact.key]);
       if (ear2 === 'late') app.in(random.whole(1200, 2900), () => this.#answersLate(differ, ways));
@@ -369,15 +378,16 @@ class Line {
 
   /**
    * Up to three tries on the sound of a fact, each by another engine; the last one decides. `way` as in `settle`, or
-   * `nothing` when no engine hears more than before.
+   * `nothing` when no engine hears more than before. When our user wants it, every message about it names his command.
    */
   listenAgain(fact, way, { by = 'ears', tries = way === 'open' ? 3 : this.app.random.whole(1, 3) } = {}) {
     const { app } = this;
     const right = way === 'again' ? 1 : 0;
+    fact.command_id = by === 'user' ? app.command() : undefined;
     const start = (n) => {
       app.withdraw(this, fact);
       Object.assign(fact, { state: 'checking', tries: n });
-      this.#send('fact.checking', { fact_id: fact.id, by });
+      this.#news('fact.checking', fact, { by });
       app.in(app.random.whole(420, 900), () => {
         // With an open one the first try says this, the second says that, and the third hears nothing.
         if (way === 'open' && n < 3) this.#hear(fact, n - 1);
@@ -398,7 +408,7 @@ class Line {
     Object.assign(fact, { state: 'clear', best: right, shown: [right] });
     if (right > 0) this.corrected = true;
     if (moved) this.#translateAgain(fact);
-    this.#send('fact.clear', { fact_id: fact.id, changed: right > 0, by });
+    this.#news('fact.clear', fact, { changed: right > 0, by });
     this.on.clear?.(this, fact);
   }
 
@@ -406,18 +416,24 @@ class Line {
   #stay(fact) {
     if (fact.kind === 'word') {
       fact.state = 'unsure';
-      return this.#send('fact.unsure', { fact_id: fact.id });
+      return this.#news('fact.unsure', fact);
     }
     Object.assign(fact, { state: 'ask', shown: [0, 1] });
     this.#translateAgain(fact);
-    this.#send('fact.ask', { fact_id: fact.id });
+    this.#news('fact.ask', fact);
     return this.on.ask?.(this, fact);
   }
 
   /** Nobody else heard it, or not in time. */
   #leave(fact) {
     fact.state = 'not_checked';
-    this.#send('fact.not_checked', { fact_id: fact.id });
+    this.#news('fact.not_checked', fact);
+  }
+
+  /** News about one fact. While our user waits for it, it names his command. */
+  #news(type, fact, more) {
+    this.#send(type, { fact_id: fact.id, ...more, command_id: fact.command_id });
+    if (fact.state !== 'checking') fact.command_id = undefined;
   }
 
   // ------------------------------------------------------------------------------------------------ its translation
@@ -426,7 +442,7 @@ class Line {
     this.asked += 1;
     const question = this.asked;
     const comes = () => {
-      if (question !== this.asked || this.to === this.lang) return;
+      if (question !== this.asked || this.to === this.lang || this.untranslated) return;
       if (this.app.away) this.app.waiting.push(comes);
       else if (this.phase !== 'settled') this.ready = true;
       else {
@@ -435,6 +451,13 @@ class Line {
       }
     };
     this.app.at(at, comes);
+  }
+
+  /** The time of the first translation is over. A whole one that still comes takes the place of what is there. */
+  #endTranslation() {
+    if (this.to === this.lang || this.asked > 1 || this.isOver) return;
+    this.isOver = true;
+    this.#send('line.translation');
   }
 
   /** The translation of the words as they are now is there. */
@@ -449,6 +472,7 @@ class Line {
     if (this.to === this.lang) return;
     if (this.app.random.chance(70)) return void this.#translate();
     const [{ text, stable = text.length }, places] = this.#translation();
+    this.isOver = false;
     this.made = { units: text.length, stable: Math.min(stable, places[fact.key]?.[0] ?? text.length) };
     this.#askTranslation(this.app.time + this.app.random.whole(700, 2600));
   }
@@ -464,12 +488,14 @@ export class App {
   waited = 0;
   stopped = null;
   #last = 0;
-  #count = { me: 0, them: 0, both: 0, card: 0, say: 0 };
+  #count = { me: 0, them: 0, both: 0, card: 0, say: 0, command: 0 };
   /** While the connection is lost, translations wait here. */
   away = false;
   waiting = [];
   card = null;
   sentence = null;
+  /** The answers of this call that are still right: the side panel shows them, also when the strip shows something else. */
+  answers = [];
   deal = { state: 'none', items: [] };
 
   constructor(name, title, seed, state) {
@@ -568,6 +594,7 @@ export class App {
   pick(file_id, pack) {
     this.close('file_changed');
     this.unsay('file_changed');
+    this.#takeBack('file_changed', (one) => one.file_id === this.state.file_id);
     this.agree('none', []);
     this.change({ file_id, pack });
   }
@@ -610,15 +637,29 @@ export class App {
     this.card = null;
   }
 
+  /** Our user wants something: the id of his command, for the answer. */
+  command() {
+    this.#count.command += 1;
+    return `k-${this.#count.command}`;
+  }
+
   say(sentence) {
     this.#count.say += 1;
     this.sentence = { id: `say-${this.#count.say}`, ...sentence };
+    if (sentence.purpose === 'answer') this.answers.push(this.sentence);
     this.send('say.text', this.sentence);
   }
 
   unsay(reason) {
     if (this.sentence) this.send('say.gone', { id: this.sentence.id, reason });
+    if (['fact_changed', 'line_gone', 'file_changed'].includes(reason)) this.answers = this.answers.filter((one) => one !== this.sentence);
     this.sentence = null;
+  }
+
+  /** The answers that are not right any more. The one in the strip has gone already. */
+  #takeBack(reason, isWrong) {
+    for (const { id } of this.answers.filter(isWrong)) this.send('say.gone', { id, reason });
+    this.answers = this.answers.filter((one) => !isWrong(one));
   }
 
   agree(state, items, more) {
@@ -632,6 +673,7 @@ export class App {
     const reason = fact ? 'fact_changed' : 'line_gone';
     if (this.card && stands([this.card.why, ...(this.card.proof ?? [])])) this.close(reason);
     if (this.sentence && stands([this.sentence.why, ...(this.sentence.points ?? [])])) this.unsay(reason);
+    this.#takeBack(reason, ({ why }) => stands([why]));
     const { items } = this.deal;
     if (items.some(({ offer }) => stands(offer?.proof))) {
       this.agree('draft', items.map(({ offer, ...item }) => (stands(offer?.proof) ? item : { ...item, offer })));

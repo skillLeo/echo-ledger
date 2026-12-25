@@ -20,7 +20,7 @@ import { MADE, makeCall } from './madad-pretend-call/make.mjs';
 import { countSaid, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
 import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
 import { checker } from './madad-pretend-call/schema.mjs';
-import { SENTENCES, the } from './madad-pretend-call/sentences.mjs';
+import { FACTS, SENTENCES, the } from './madad-pretend-call/sentences.mjs';
 import { answer, readCall, Reader } from './madad-pretend-call/state.mjs';
 
 const DOCS = new URL('../docs/', import.meta.url);
@@ -615,12 +615,41 @@ describe('made calls', () => {
     assert.deepEqual(all(rows.map(({ data }) => data.by)).filter(Boolean), ['answer', 'ear2', 'ears', 'listen_again', 'tap', 'user']);
     assert.ok(rows.some(({ data }) => data.line?.side === 'both') && rows.some(({ wait_ms }) => wait_ms > 40_000));
 
-    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['missed', 'read_back', 'reply']);
+    assert.deepEqual(all(rows.map(({ data }) => data.purpose)).filter(Boolean), ['answer', 'missed', 'read_back', 'reply']);
     const better = rows.map(({ data }) => data.card).filter((card) => card?.check === 4).map(({ id, vars }) => `${id} ${vars.better}`);
     assert.deepEqual(better, ['card-7 2027-01-14', 'card-7 2027-01-13'], 'our user takes another day');
     const deals = rows.filter(({ type }) => type === 'agreed.changed').map(({ data: { state, items } }) => ({ state, proof: items.flatMap(({ deal }) => deal?.proof ?? []) }));
     assert.ok(deals.some(({ state }, i) => state === 'reading_back' && deals[i + 1].state === 'draft'), 'a read back is stopped');
     assert.ok(deals.some(({ proof }) => proof.some(({ kind, said_by }) => kind === 'user' && said_by === 'them')), 'their yes is given by hand');
+
+    const answered = Object.values(Object.groupBy(rows.filter(({ data }) => data.command_id), ({ data }) => data.command_id)).map((some) => some.at(-1));
+    const ends = ['fact.not_checked', 'answer', 'reply', 'fact.clear', 'reply', 'missed', 'missed', 'answer'];
+    assert.deepEqual(answered.map(({ type, data }) => data.purpose ?? type), ends, 'what our user waits for names his command');
+    const answers = rows.filter(({ data }) => data.purpose === 'answer').map(({ data }) => data.id);
+    const back = rows.filter(({ type, data }) => type === 'say.gone' && answers.includes(data.id)).map(({ data }) => data.reason);
+    assert.deepEqual(back, ['fact_changed', 'file_changed'], 'an answer that is not right any more is taken back');
+    const lines = rows.filter(({ data }) => data.line).map(({ type, at_ms, data: { line } }) => ({ type, at_ms, ...line }));
+    const [none] = lines.filter(({ type, lang, translation }) => type === 'line.translation' && translation.text === '' && translation.lang !== lang);
+    assert.equal(none.at_ms - none.end_ms, 6000, 'after six seconds a line has no translation');
+    assert.ok(lines.some(({ type, facts }) => type === 'line.settled' && facts.some(({ state }) => state === 'not_checked')), 'nobody can hear this line again');
+  });
+
+  test('a translation that is only begun has to do when its time is over, with a mark for each fact that it leaves out', () => {
+    const app = new App('small', 'A small call', 1, { sides: SIDES });
+    const call = app.run((function* () {
+      app.change({ state: 'live' });
+      yield 500;
+      yield app.line({ side: 'them', sentence: the('month'), heard: { month: FACTS.month.pairs[0] } }).speak().settle({ translated: 3500 }).end + 5000;
+      app.finish();
+    })());
+    assert.deepEqual(checkCall(call).errors, []);
+    const [begun, whole] = rowsOf(call).filter(({ type }) => type === 'line.translation')
+      .map(({ at_ms, data: { line } }) => ({ after: at_ms - line.end_ms, ...line.translation, facts: line.facts }));
+    assert.deepEqual([begun.after, begun.state, whole.after, whole.state, whole.doubt], [2000, 'settled', 3500, 'settled', undefined]);
+    assert.ok(whole.text.startsWith(begun.text) && begun.text.length < whole.text.length);
+    const [{ at: [from, to], fact_id }] = begun.doubt;
+    assert.deepEqual([fact_id, begun.facts[0].in_translation], ['them-1/f1', undefined]);
+    assert.equal(begun.text.slice(from, to), begun.text.split(' ').at(-1));
   });
 });
 
@@ -689,6 +718,18 @@ describe('a reader that comes late', () => {
     assert.deepEqual(sentence.points.filter(({ line_id }) => !lines.has(line_id)), []);
   });
 
+  test('loses only what a message names: an earlier answer goes, and the sentence in the strip stays', () => {
+    const reader = new Reader();
+    const take = (type, data) => reader.take({ seq: reader.last + 1, type, call: 'c_1', at_ms: 0, data });
+    const [answer, other] = ['say.text-answer-to-our-user', 'say.text-another'].map((name) => sample(name).data);
+    take('say.text', answer);
+    take('say.text', other);
+    take('say.gone', sample('say.gone-earlier-answer').data);
+    assert.deepEqual([sample('say.gone-earlier-answer').data.id, reader.sentence], [answer.id, other]);
+    take('say.gone', { id: other.id, reason: 'closed' });
+    assert.equal(reader.sentence, null);
+  });
+
   test('keeps one record of each line, however many messages come', () => {
     const lines = new Set(messages.map(({ text }) => JSON.parse(text).data.line?.id).filter(Boolean));
     const gone = messages.filter(({ text }) => JSON.parse(text).type === 'line.gone').length;
@@ -733,7 +774,7 @@ describe('every rule', () => {
       again.type = 'line.settled';
       again.data.changed = false;
     },
-    ends: (rows) => void remove(rows, about(rows, plain).at(-1)),
+    ends: (rows) => void remove(rows, last(rows, 'say.gone')),
     times: (rows) => (newest(rows, plain).end_ms -= 10),
     length: (rows) => about(rows, plain).forEach(({ line }) => (line.start_ms -= 20_000)),
     echo: (rows) => about(rows, plain).filter(({ line }) => line.heard).forEach(({ line }) => (line.echo = true)),
@@ -773,8 +814,12 @@ describe('every rule', () => {
       const { id } = last(rows, 'fact.ask', ({ line }) => about(rows, line.id).at(-1).line.state === 'ask').line;
       about(rows, id).filter(({ line }) => line.state === 'ask').forEach(onlyOne);
     },
-    'late-doubt': (rows) => all(rows, 'fact.checking').forEach((data) => (data.by = 'ears')),
+    'late-doubt': (rows) => rows.filter(({ data }) => data?.fact_id && data.command_id).forEach(({ data }) => {
+      delete data.command_id;
+      if (data.by === 'user') data.by = 'ears';
+    }),
     answer: (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'tap').by = 'answer'),
+    command: (rows) => delete first(rows, 'fact.clear', ({ command_id }) => command_id).command_id,
     'one-card': (rows) => void remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'replaced')),
     say: (rows) => JSON.parse(JSON.stringify(rows).replaceAll('"say-2"', '"say-1"')),
     missed: (rows) => {
@@ -800,6 +845,20 @@ describe('every rule', () => {
   test('what was missed goes before one of its lines is doubted', () => {
     const { id } = first(wrong, 'say.text', ({ purpose }) => purpose === 'missed');
     assert.deepEqual(after((rows) => void remove(rows, first(rows, 'say.gone', (data) => data.id === id))), ['withdrawn']);
+  });
+
+  test('an answer that is not right any more is taken back, also when it has left the strip', () => {
+    const answers = all(wrong, 'say.text', ({ purpose }) => purpose === 'answer').map(({ id }) => id);
+    const gone = (rows, why) => first(rows, 'say.gone', ({ id, reason }) => answers.includes(id) && reason === why);
+    assert.deepEqual(after((rows) => void remove(rows, gone(rows, 'file_changed'))), ['file']);
+    assert.deepEqual(after((rows) => void remove(rows, gone(rows, 'fact_changed'))), ['withdrawn', 'file']);
+    assert.deepEqual(after((rows) => (gone(rows, 'fact_changed').reason = 'closed')), ['say', 'withdrawn', 'file'], 'it was closed long ago');
+  });
+
+  test('a round that the ears began names no command, and one of our user the same in every message', () => {
+    const inRound = (fits) => after((rows) => (first(rows, 'fact.checking', fits).command_id = 'k-99'));
+    assert.deepEqual(inRound(({ by }) => by === 'ears'), ['command']);
+    assert.deepEqual(inRound(({ command_id, line, fact_id }) => command_id && line.facts.find(({ id }) => id === fact_id).tries === 2), ['command']);
   });
 
   /** The rules a small call breaks: a script in the recording app of the made calls. */
@@ -842,6 +901,11 @@ describe('every rule', () => {
     });
     assert.deepEqual(settle(600), []);
     assert.deepEqual(settle(1500), ['limit']);
+
+    const untranslated = (ms) => small(function* (app) {
+      yield app.line({ side: 'them', sentence: SENTENCES[4], untranslated: true }).speak().settle().end + 7000;
+    }, (rows) => (rows.find(({ type }) => type === 'line.translation').at_ms += ms));
+    assert.deepEqual([untranslated(0), untranslated(1)], [[], ['limit']], 'after six seconds nobody waits for a translation any longer');
   });
 
   test('one engine is never counted twice, and each new round of Listen again may bring other ones', () => {
