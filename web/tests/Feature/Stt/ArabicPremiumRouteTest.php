@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptStatus;
+use App\Jobs\EngineFallbackJob;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
@@ -170,4 +173,84 @@ it('routes an Arabic recording on Auto to ElevenLabs once its language is heard 
     // Auto starts on Auto's list (Whisper hears the language); TranscriptStore then routes the heard language again.
     expect(app(LanguageRouter::class)->final(null, SttUseCase::FinalTranscript, $session)->provider)->toBe(SttProviderKey::Groq)
         ->and(app(LanguageRouter::class)->final('ar', SttUseCase::FinalTranscript, $session)->provider)->toBe(SttProviderKey::ElevenLabs);
+});
+
+/** What a recording of [$user] on Auto starts on, when it was made with the engine [$stored]: `meta.route`, with the engine. */
+function gt01Auto(User $user, string $stored): array
+{
+    $session = Fx::session($user, Fx::device($user), ['language' => null, 'final_provider' => $stored]);
+    $transcript = app(FinalTranscriptCoordinator::class)->start($session, queued: true)->fresh();
+    $route = $transcript->meta['route'];
+    // The route always names the engine that runs, and the session keeps that engine.
+    expect($route['used'])->toBe($transcript->provider)->and($session->fresh()->final_provider)->toBe($transcript->provider);
+
+    return [$transcript->provider, $route['wanted'], $route['fallback']];
+}
+
+it('does not keep ElevenLabs for a recording made as Arabic that is on Auto when it is transcribed', function (string $which, string $engine) {
+    $user = Fx::user();
+    gt01Put($user, $which);
+    // Saved as audio in Arabic (its engine is chosen then), switched to Auto before anyone asked for the transcript.
+    expect(gt01Auto($user, 'elevenlabs'))->toBe([$engine, 'groq', false]);
+})->with([
+    'Free' => ['free', 'groq'],
+    'Pro' => ['pro', 'groq'],
+    'Pro trial' => ['trial', 'groq'],
+    // Premium engines: Auto keeps the engine chosen when the recording was made, as before.
+    'Personal' => ['personal', 'elevenlabs'],
+    'Business' => ['business', 'elevenlabs'],
+]);
+
+it('does not keep ElevenLabs for an Auto recording of the trial that is transcribed after it ended', function () {
+    $user = Fx::user();
+    gt01On($user, gt01Shipped('free'), ['trial_ends_at' => now()->subDay(), 'trial_ended_at' => null]);
+
+    expect(gt01Auto($user, 'elevenlabs'))->toBe(['groq', 'groq', false]);
+});
+
+it('keeps an engine every plan has for an Auto recording, also when the list starts with another one now', function (string $which) {
+    $user = Fx::user();
+    gt01Put($user, $which);
+
+    // Made when Auto's list started with AssemblyAI; it starts with Whisper now.
+    expect(gt01Auto($user, 'assemblyai'))->toBe(['assemblyai', 'groq', false]);
+})->with(['Free' => ['free'], 'Pro' => ['pro'], 'Business' => ['business']]);
+
+it('takes the next engine the plan allows when the first one has no key', function () {
+    $user = Fx::user();
+    gt01Put($user, 'pro');
+    $vault = app(CredentialVault::class);
+
+    // Auto: ElevenLabs is not kept, Whisper has no key, Soniox is next.
+    $vault->forget('groq', 'api_key');
+    expect(gt01Auto($user, 'elevenlabs'))->toBe(['soniox', 'groq', true]);
+
+    // Arabic: ElevenLabs has no key, Whisper is next; without both, Soniox.
+    $vault->put('groq', 'api_key', 'gsk_test_key_1234567890');
+    $vault->forget('elevenlabs', 'api_key');
+    $arabic = function () use ($user): array {
+        $session = Fx::session($user, Fx::device($user), ['language' => 'ar']);
+
+        return app(FinalTranscriptCoordinator::class)->start($session, queued: true)->fresh()->meta['route'];
+    };
+    expect($arabic())->toBe(['used' => 'groq', 'wanted' => 'elevenlabs', 'language' => 'ar', 'fallback' => true]);
+    $vault->forget('groq', 'api_key');
+    expect($arabic())->toBe(['used' => 'soniox', 'wanted' => 'elevenlabs', 'language' => 'ar', 'fallback' => true]);
+});
+
+it('gives Pro\'s Arabic recording to Whisper when ElevenLabs fails, so it still gets its transcript', function () {
+    $user = Fx::user();
+    gt01Put($user, 'pro');
+    $session = Fx::session($user, Fx::device($user), ['language' => 'ar']);
+    $transcript = app(FinalTranscriptCoordinator::class)->start($session, queued: true);
+    expect($transcript->provider)->toBe('elevenlabs');
+    $transcript->update(['status' => TranscriptStatus::Failed, 'error_code' => TranscriptErrorCode::ProviderUnreachable->value, 'error' => 'ElevenLabs is down']);
+
+    (new EngineFallbackJob($transcript->id))->handle(app(LanguageRouter::class));
+
+    $transcript->refresh();
+    expect($transcript->provider)->toBe('groq')
+        ->and($transcript->status)->toBe(TranscriptStatus::Pending)
+        ->and($transcript->meta['route'])->toMatchArray(['used' => 'groq', 'wanted' => 'elevenlabs', 'fallback' => true])
+        ->and($transcript->meta['route']['tried'][0]['engine'])->toBe('elevenlabs');
 });

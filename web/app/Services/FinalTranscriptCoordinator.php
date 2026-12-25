@@ -95,9 +95,9 @@ final class FinalTranscriptCoordinator
     /**
      * The engine a final transcript of [$session] runs on if it starts now, as start() picks it, and whether that is
      * the person's own key: the language decides (manual choice > client > console default, App\Stt\LanguageRouter);
-     * Automatic keeps the engine chosen when the session was created; without transcription on EchoLedger (the Free
-     * plan, since v1.6) a server engine becomes the person's own Groq key. Since v1.8 the estimate of an audio-only
-     * recording (App\Services\TranscribeLater) asks the same.
+     * Automatic keeps the engine chosen when the session was created while the plan allows it; without transcription on
+     * EchoLedger (the Free plan, since v1.6) a server engine becomes the person's own Groq key. Since v1.8 the estimate
+     * of an audio-only recording (App\Services\TranscribeLater) asks the same.
      *
      * @return array{provider: SttProviderKey, own_key: bool, language: ?string, route: RouteDecision}
      */
@@ -106,7 +106,13 @@ final class FinalTranscriptCoordinator
         $router = app(LanguageRouter::class);
         $language = $router->languageFor($session);
         $route = $router->final($language, self::useCaseFor($session), $session);
-        $provider = $language === null ? $this->providerFor($session) : $route->provider;
+        // Automatic keeps the engine chosen when the session was created. Since GT-01 that can be a premium one opened for
+        // its language then (Arabic, now on Auto) or by a trial that ended since: one the plan does not allow is not kept.
+        $kept = $language === null ? $this->providerFor($session) : $route->provider;
+        if ($kept !== $route->provider && $router->planAllowsFinal($kept, $session, $language)) {
+            $route = new RouteDecision($kept, $route->wanted, $language, false); // `meta.route` names the engine that runs
+        }
+        $provider = $route->provider;
         // [$platformTranscription] when the caller already knows it (a Library page asks once, not once a row).
         $ownKey = $platformTranscription === null ? self::needsOwnKey($session, $provider) : UsageLedger::isBillable($provider) && ! $platformTranscription;
 
