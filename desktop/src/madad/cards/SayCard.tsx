@@ -1,7 +1,7 @@
 // One sentence to say: whole, already checked, in the other side's language, with its meaning in yours. Or a short hint, or
 // what the person missed: the last minute in at most three points.
 import type { ReactNode } from "react";
-import { langProps } from "../bidi";
+import { menuProps } from "../frame/menuText";
 import type { Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CardIcon } from "./CardIcon";
@@ -37,12 +37,12 @@ export function SayCard({ say, lang, digits, name, lineStart, row = false, actio
   const head = (
     <Row className="mdc-head">
       <CardIcon name="say" />
-      <Said className="mdc-title" as="strong" text={word(points ? "phone.missed" : say.text === undefined ? "L.whatT" : "L.sayT", lang)} lang={lang} />
-      {row && <Said className="mdc-line" text={main.text} lang={main.lang} />}
+      <Said own className="mdc-title" as="strong" text={word(points ? "phone.missed" : say.text === undefined ? "L.whatT" : "L.sayT", lang)} lang={lang} />
+      {row && <Said own={!points && say.text === undefined} className="mdc-line" text={main.text} lang={main.lang} />}
       {actions?.end && <span className="mdc-end">{actions.end}</span>}
     </Row>
   );
-  const box = { className: "mdc mdc--say", "data-long": main.text.length > 96 ? "" : undefined, ...langProps(lang) };
+  const box = { className: "mdc mdc--say", "data-long": main.text.length > 96 ? "" : undefined, ...menuProps(lang) };
   if (row) return <span {...box} data-row="">{head}</span>;
   if (say.purpose === "missed") {
     return (
@@ -53,7 +53,7 @@ export function SayCard({ say, lang, digits, name, lineStart, row = false, actio
             <li key={n} className="mdc-point">
               <span className="mdc-point-text">
                 <Said className="mdc-point-says" text={text} lang={main.lang} digits={digits} />
-                <Said className="mdc-small" text={pointFrom(line_id, lineStart?.(line_id), lang, name)} lang={lang} digits={digits} />
+                <Said own className="mdc-small" text={pointFrom(line_id, lineStart?.(line_id), lang, name)} lang={lang} digits={digits} />
               </span>
               {actions?.source?.(n)}
             </li>
@@ -66,8 +66,8 @@ export function SayCard({ say, lang, digits, name, lineStart, row = false, actio
     <div {...box}>
       {head}
       <div className="mdc-main">
-        {say.text !== undefined && say.note && <Said className="mdc-note" as="p" text={say.note.text} lang={say.note.lang} digits={digits} />}
-        <Said className={say.text === undefined ? "mdc-note" : "mdc-say"} as="p" text={main.text} lang={main.lang} />
+        {say.text !== undefined && say.note && <Said own className="mdc-note" as="p" text={say.note.text} lang={say.note.lang} digits={digits} />}
+        <Said own={say.text === undefined} className={say.text === undefined ? "mdc-note" : "mdc-say"} as="p" text={main.text} lang={main.lang} />
         {say.text !== undefined && say.meaning && <Said className="mdc-meaning" as="p" text={say.meaning.text} lang={say.meaning.lang} digits={digits} />}
         <Proofs proofs={say.sources} lang={lang} digits={digits} action={actions?.source} />
       </div>

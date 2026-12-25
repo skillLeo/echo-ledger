@@ -41,6 +41,8 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
+  startReason?: string | null;
   captionsOn: boolean;
   /** Who speaks now, for the bars beside the voices. */
   talking?: "me" | "them" | null;
@@ -390,12 +392,13 @@ function TopBar({ lang, moment, time, file, app, privacy, layout, onLayout, onAc
   );
 }
 
-function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
   const cannot = (action: FrameAction) => notYet(action, { works, lang });
+  const noStart = startReason || cannot("start");
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
   const tools = useMemo(() => [
@@ -417,7 +420,7 @@ function BottomBar({ lang, moment, them, talking, captionsOn, onAction, works, s
       </footer>
     );
   }
-  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={cannot("start") ? "plain" : "record"} reason={cannot("start")} onPress={press("start")} /> : (
+  const ends = moment === "before" ? <BarButton icon="start" label={w("bar.10")} look={noStart ? "plain" : "record"} reason={noStart} onPress={press("start")} /> : (
     <>
       {moment === "paused" ? <BarButton icon="play" label={w("bar.11")} reason={cannot("resume")} onPress={press("resume")} /> : <BarButton icon="pause" label={w("bar.8")} reason={cannot("pause")} onPress={press("pause")} />}
       <BarButton icon="stop" label={w("bar.9")} look={cannot("stop") ? "plain" : "record"} reason={cannot("stop")} onPress={press("stop")} />

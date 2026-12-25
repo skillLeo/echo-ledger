@@ -20,14 +20,20 @@ export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proo
   const more = known.length - ROOM;
   return (
     <ul className="mdc-proofs">
-      {known.map(({ n, icon, quote, source }, i) => (
+      {known.map(({ n, icon, quote, source, place }, i) => (
         <li key={n} className="mdc-proof">
           <CardIcon name={icon} />
           <span className="mdc-proof-text">
-            {quote && <Said className="mdc-quote" text={quote.text} lang={quote.lang} />}
-            {source && <Said className="mdc-small" text={source} lang={lang} digits={digits} />}
+            {quote && <Said own={quote.own} className="mdc-quote" text={quote.text} lang={quote.lang} />}
+            {source && !place && <Said own className="mdc-small" text={source} lang={lang} digits={digits} />}
+            {source && place && (
+              <span className="mdc-small mdc-source">
+                <Said own className="mdc-source-from" text={source.slice(0, -place.length)} lang={lang} digits={digits} />
+                <Said own className="mdc-source-place" text={place} lang={lang} digits={digits} />
+              </span>
+            )}
           </span>
-          {more > 0 && i === ROOM - 1 && <Said className="mdc-small mdc-more" text={`+${more}`} lang={lang} digits={digits} />}
+          {more > 0 && i === ROOM - 1 && <Said own className="mdc-small mdc-more" text={`+${more}`} lang={lang} digits={digits} />}
           {action?.(n)}
         </li>
       ))}

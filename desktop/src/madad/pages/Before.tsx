@@ -1,6 +1,6 @@
 // The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
 // three sentences you may need. "You are ready" stands there only while every check is good.
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -20,6 +20,8 @@ export interface BeforeProps {
   onHear: ((id: string) => void) | null;
   /** The sentence that is being read aloud. */
   hearing?: string | null;
+  /** What has to be done with the other side before the call can start. It stands above all that is known about them. */
+  first?: ReactNode;
 }
 
 /** A goal is one sentence, not a note. */
@@ -28,7 +30,7 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, onHear, hearing }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, onHear, hearing, first }: BeforeProps) {
   const id = useId();
   const { them, file } = data;
   const name = them?.name ?? "";
@@ -63,6 +65,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
           <h2 id={`${id}-them`}>{them ? w("L.brief", { name }) : w("L.pickT")}</h2>
           {them && file.state === "reading" && <span className="mdp-quiet" role="status">{w("before.reading", { assistant, read: file.read, of: file.of })}</span>}
         </div>
+        {first}
         {!them ? (
           <div className="mdp-empty"><p>{w("before.pickWhy", { assistant })}</p><Act look="main" onPress={onPick}>{w("before.pick")}</Act></div>
         ) : (
