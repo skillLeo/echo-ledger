@@ -43,3 +43,11 @@ export function questions(lang: WindowLang): Question[] {
     { id: "q4", text: logo, state: "looking" },
   ];
 }
+
+/** One plain answer, and one that leans on a rule: only a private window has the second, and its question. */
+export const leaning = (lang: WindowLang): Question[] => [
+  questions(lang)[1],
+  { id: "q5", text: LEAST[lang], state: "answered", say: say("a5", [PROOFS.rule], { note: { lang, text: STAY[lang] } }) },
+];
+const LEAST: Record<WindowLang, string> = { en: "Is 4,500 too low for the website?", ar: "هل 4,500 أقل من اللازم للموقع؟", ur: "کیا ویب سائٹ کے لیے 4,500 بہت کم ہے؟" };
+const STAY: Record<WindowLang, string> = { en: "Yes. Stay above it.", ar: "نعم. ابقَ فوق ذلك.", ur: "جی ہاں۔ اس سے اوپر رہیں۔" };

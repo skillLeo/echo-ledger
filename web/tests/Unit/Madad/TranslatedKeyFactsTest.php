@@ -10,7 +10,7 @@ use App\Services\Madad\KeyFacts\Text;
 use App\Services\Views\TranscriptViews;
 
 /*
- * Gulf plan GT-02: a translated view keeps every number, amount, percent, date and time of its line. A line whose
+ * A translated view keeps every number, amount, percent, date and time of its line. A line whose
  * translation changes one is asked once more; if it still differs, the translation stays, marked to check.
  */
 
@@ -66,6 +66,10 @@ it('finds a number that was left out of Roman Urdu or of اردو when the view 
 it('knows March and May alone from the word beside them in the other language', function () {
     expect(TranscriptViews::factDoubts('The contract starts in March', 'معاہدہ مارچ میں شروع ہوگا', 'urdu', 'en'))->toBe([])
         ->and(TranscriptViews::factDoubts('يبدأ في مايو', 'It starts in May', 'english', 'ar'))->toBe([])
+        ->and(TranscriptViews::factDoubts('معاہدہ مارچ میں شروع ہوگا', 'The contract starts in March', 'english', 'ur'))->toBe([])
+        ->and(TranscriptViews::factDoubts('معاہدہ مارچ میں شروع ہوگا', 'Muahida March mein shuru hoga', 'roman', 'ur'))->toBe([])
+        ->and(TranscriptViews::factDoubts('نبدأ في ماي', 'We start in May', 'english', 'ar'))->toBe([])
+        ->and(TranscriptViews::factDoubts('معاہدہ مارچ میں شروع ہوگا', 'The contract starts soon', 'english', 'ur'))->toHaveCount(1)
         ->and(TranscriptViews::factDoubts('The contract starts in March', 'معاہدہ مئی میں شروع ہوگا', 'urdu', 'en'))->toHaveCount(1);
 });
 
@@ -251,4 +255,19 @@ it('reads no date where a part is not a whole number', function () {
 // With something to check: tests/Feature/Madad/CheckAmountTest.php, for the page gets it in the reader's words.
 it('gives the page nothing to check when there is nothing', function () {
     expect(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => (object) []]))->toBe(['status' => 'ready']);
+});
+
+it('keeps a number in doubt that both texts have, written as nobody says it', function () {
+    $line = 'We need six to three chairs';
+    $made = 'ہمیں چھ سے تین کرسیاں چاہئیں';
+    expect(TranscriptViews::failures($line, ['urdu' => $made], ['urdu'], 'en'))->toBe(['urdu'])
+        ->and(TranscriptViews::checkedTranslation($line, [$made], 'urdu', 'en')[1])->not->toBe([])
+        ->and(TranscriptViews::failures('We need three to six chairs', ['urdu' => 'ہمیں تین سے چھ کرسیاں چاہئیں'], ['urdu'], 'en'))->toBe([]);
+});
+
+it('takes the answer that keeps the "not", and marks numbers only', function () {
+    $answers = ['I agree, the price is 5,000 riyals', 'I do not agree, the price is 5,000 riyals'];
+    expect(TranscriptViews::failures('أنا مو موافق، السعر خمسة آلاف ريال', ['english' => $answers[0]], ['english'], 'ar'))->toBe(['english'])
+        ->and(TranscriptViews::checkedTranslation('أنا مو موافق، السعر خمسة آلاف ريال', $answers, 'english', 'ar'))->toBe([$answers[1], []])
+        ->and(TranscriptViews::checkedTranslation('أنا مو موافق', ['I agree'], 'english', 'ar'))->toBe(['I agree', []]);
 });
