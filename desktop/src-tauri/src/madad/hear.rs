@@ -513,6 +513,8 @@ pub async fn madad_headset(app: AppHandle, device: String, headset: bool) -> App
     TURNS.next(play::stop);
     let dir = app.state::<AppState>().data_dir.clone();
     let kept = away(move || play::answers::keep(&dir, &device, headset)).await;
+    // What was pressed while it was being kept has read the old answer.
+    TURNS.next(play::stop);
     kept.ok()
         .and_then(Result::ok)
         .ok_or_else(|| AppError::msg("This could not be saved. Please try again."))
@@ -525,15 +527,18 @@ pub struct Headset {
     headset: bool,
 }
 
-/// Every answer that is kept. Empty where nobody was ever asked.
+/// Every answer that is kept: empty where nobody was ever asked. None: this app does not play yet, so nobody is asked.
 #[tauri::command]
-pub async fn madad_headsets(app: AppHandle) -> Vec<Headset> {
+pub async fn madad_headsets(app: AppHandle) -> Option<Vec<Headset>> {
+    if !play::ON {
+        return None;
+    }
     let answers = answers(&app).await.unwrap_or_default();
     let all = answers.all().map(|(device, headset)| Headset {
         device: device.to_owned(),
         headset,
     });
-    all.collect()
+    Some(all.collect())
 }
 
 async fn answers(app: &AppHandle) -> Result<Answers, Cannot> {

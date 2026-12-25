@@ -47,7 +47,7 @@ export interface SettingRequires {
   phoneView?: boolean;
   /** Only with ui_compact_floating (RD-1: the captions and the card small by default, and their size keys). */
   compactFloating?: boolean;
-  /** Only with md_window (the call window, whose "Hear it" plays into a headset). */
+  /** Only with md_window (the call window), and where its "Hear it" plays into a headset. */
   callWindow?: boolean;
   /** Only with labels_v2 (contract 2.0.0-ce: Settings › Labels, the label editor and the suggested labels). */
   labelsV2?: boolean;

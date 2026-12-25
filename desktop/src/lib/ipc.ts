@@ -2937,8 +2937,8 @@ export const api = {
   madadHearStop: () => invoke<void>("madad_hear_stop"),
   /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
   madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
-  /** Every device that was asked about, with its answer. */
-  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
+  /** Every device that was asked about, with its answer. Null: this app does not play yet, so nobody is asked. */
+  madadHeadsets: () => invoke<HeadsetAnswer[] | null>("madad_headsets"),
   /** The saved agreement of a call and its client's page. Null: nothing is saved (yet). */
   madadCard: (call: string) => invoke<SavedCard | null>("madad_card", { call }),
   /** A new address for the client. `press`: one id for each press. */

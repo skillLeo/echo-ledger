@@ -17,8 +17,8 @@ const MAY_CHANGE = new Set<HearCannot>(["headphones", "ask", "computer", "later"
 interface Hearing {
   /** What plays, since when. */
   playing: { id: string; since: number } | null;
-  /** The core's last answer about a proof. */
-  answer: ({ id: string } & HearReady) | null;
+  /** The core's last answer about a proof. `unkept`: what the person said of its device could not be saved. */
+  answer: ({ id: string; unkept?: boolean } & HearReady) | null;
 }
 let hearing: Hearing = { playing: null, answer: null };
 /** The proof somebody wanted to hear while its device is still asked about. */
@@ -88,7 +88,8 @@ async function answered(proof: Proof, call: string | undefined, device: string, 
   try {
     await api.madadHeadset(device, headset);
   } catch {
-    // It was not kept, so the question stays.
+    // It was not kept, so the question stays, and says so.
+    if (hearing.answer?.id === id) change({ answer: { ...hearing.answer, unkept: true } });
     return;
   }
   if (!ask) return;
@@ -125,7 +126,8 @@ export function useSound(proof: Proof | null, call: string | undefined): ProofSo
     const look = async () => {
       const said = await ready(ask);
       if (gone) return;
-      change({ answer: { id, ...said } });
+      const { answer } = hearing;
+      change({ answer: { id, ...said, unkept: said.cannot === "ask" && answer?.id === id && answer.device === said.device && answer.unkept } });
       if (said.cannot && MAY_CHANGE.has(said.cannot)) timer = window.setTimeout(look, ASK_AGAIN_MS);
     };
     void look();
@@ -155,7 +157,7 @@ export function useSound(proof: Proof | null, call: string | undefined): ProofSo
     onStop: () => void stopHearing(),
     playing: plays ? Math.max(0, at - playing.since) : null,
     cannot: !said || said.cannot === "later" ? "coming" : said.cannot === "ask" ? "headphones" : said.cannot,
-    ask: asks === null ? null : { device: asks, onAnswer: (headset) => void answered(proof, call, asks, headset) },
+    ask: asks === null ? null : { device: asks, unkept: said?.unkept, onAnswer: (headset) => void answered(proof, call, asks, headset) },
     levels: said?.levels.length ? said.levels : undefined,
   };
 }

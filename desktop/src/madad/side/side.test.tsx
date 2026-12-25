@@ -133,6 +133,15 @@ describe("an opened proof", () => {
     expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("says when the answer could not be saved, and still asks", () => {
+    const asks = (unkept?: boolean) => still({ cannot: "headphones", ask: { device: "External Headphones", unkept, onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks() });
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<ProofPanel {...base} proof={call} sound={asks(true)} />);
+    expect(screen.getByRole("alert").textContent).toBe(word("after.notSaved", "en"));
+    expect(button("Headset")).toBeTruthy();
+  });
+
   it("puts the keyboard on the play button after the answer, and leaves one that stands somewhere else", () => {
     const asks = still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer: () => {} } });
     const { rerender } = open(call, { sound: asks });
