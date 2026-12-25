@@ -125,6 +125,9 @@ pub fn cut(words: &[HeardWord], settled: usize, closed: bool, lang: Option<&str>
     found.or_else(|| if long > MOST_UNITS { places.iter().filter(|p| p.units <= MOST_UNITS).max_by_key(|p| p.words).map(|p| p.words) } else { None })
 }
 
+/// So many letters at the end of what was heard may still wait for their translation: about five seconds of speech.
+const NOT_YET_TRANSLATED: f64 = 60.0;
+
 /// How many words of a translation go with `said`, the words of a line up to a cut that `rest` follows. `ours`: what has
 /// come of the translation since the cut before, each word with how many words of the stream's line had been heard by
 /// then; `from` of those lie before `said`. `whole`: all of it has come. None: all there is so far, and more may come.
@@ -150,10 +153,15 @@ pub fn translation_share(said: &[HeardWord], rest: &[HeardWord], ours: &[(&str, 
     let (expected, upto) = if whole {
         (last * all(said) / (all(said) + all(rest)).max(1.0), ours.len())
     } else {
-        let expected = translated_letters(&line, &text(ours));
+        let guess = translated_letters(&line, &text(ours));
         // Enough has come after it to see where it ends.
-        let enough = expected * if sentence { 1.8 } else { 1.5 };
-        (expected, come.iter().position(|sum| *sum >= enough)?)
+        let enough = guess * if sentence { 1.8 } else { 1.5 };
+        let upto = come.iter().position(|sum| *sum >= enough)?;
+        // What has come is the translation of all that was heard since the cut before, but for the last few seconds. That
+        // says how long a translation of these words really is; the guess alone would be further off with each line.
+        let (letters, heard) = (all(said), all(said) + all(rest));
+        let by_length = |heard: f64| last * letters / heard.max(letters).max(1.0);
+        (guess.clamp(by_length(heard), by_length(heard - NOT_YET_TRANSLATED)), upto)
     };
     let off = |at: usize| {
         let sum = if at == 0 { 0.0 } else { come[at - 1] };
