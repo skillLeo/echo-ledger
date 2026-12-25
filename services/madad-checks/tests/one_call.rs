@@ -17,6 +17,12 @@ fn said(line_id: &str, fact: Option<u32>, topic: &str, value: Value) -> Value {
     json!({"said": said})
 }
 
+/// What was said, without the cards: which of them come is told in data/cases.json.
+fn no_cards(mut out: Vec<Value>) -> Vec<Value> {
+    out.retain(|out| out.get("card").is_none() && out.get("gone").is_none());
+    out
+}
+
 fn riyals(value: u32) -> Value {
     json!({"kind": "amount", "value": value, "unit": "SAR"})
 }
@@ -115,17 +121,17 @@ fn what_a_side_said_comes_out_and_is_taken_back() {
     let look = || Look::new(answer("offer", &[("f1", "t-website")]));
     let (step, _) = checks.line(&later(&price, 1, State::Held));
     assert!(checks.look(&asked(step), look()).is_empty(), "the second ear has not answered yet");
-    assert_eq!(json_of(checks.line(&later(&price, 2, State::Clear)).1), [said("them-1", Some(1), "t-website", riyals(4000))]);
+    assert_eq!(no_cards(json_of(checks.line(&later(&price, 2, State::Clear)).1)), [said("them-1", Some(1), "t-website", riyals(4000))]);
     // Somebody doubts it, and then it was right: the answer is still good.
-    assert_eq!(json_of(checks.line(&later(&price, 3, State::Checking)).1), [json!({"unsaid": "them-1"})]);
+    assert_eq!(no_cards(json_of(checks.line(&later(&price, 3, State::Checking)).1)), [json!({"unsaid": "them-1"})]);
     let (step, out) = checks.line(&later(&price, 4, State::Clear));
-    assert!(step == Step::Quiet && json_of(out) == [said("them-1", Some(1), "t-website", riyals(4000))]);
+    assert!(step == Step::Quiet && no_cards(json_of(out)) == [said("them-1", Some(1), "t-website", riyals(4000))]);
     assert!(checks.line(&later(&price, 3, State::Checking)).1.is_empty(), "an older message changes nothing");
     // Other words: a new question.
     let (step, out) = checks.line(&later(&line("them-1", 0, "The website for 4,500 riyals."), 5, State::Clear));
-    assert_eq!(json_of(out), [json!({"unsaid": "them-1"})]);
-    assert_eq!(json_of(checks.look(&asked(step), look())), [said("them-1", Some(1), "t-website", riyals(4500))]);
-    assert_eq!(json_of(checks.line_gone("them-1")), [json!({"unsaid": "them-1"})]);
+    assert_eq!(no_cards(json_of(out)), [json!({"unsaid": "them-1"})]);
+    assert_eq!(no_cards(json_of(checks.look(&asked(step), look()))), [said("them-1", Some(1), "t-website", riyals(4500))]);
+    assert_eq!(no_cards(json_of(checks.line_gone("them-1"))), [json!({"unsaid": "them-1"})]);
     assert!(checks.line_gone("them-1").is_empty());
 }
 
@@ -135,13 +141,13 @@ fn one_price_for_two_topics_and_something_for_free() {
     let mut look = answer("offer", &[("f1", "none")]);
     look["facts"][0]["covers"] = json!(["t-app", "t-website"]);
     let included = json!({"kind": "text", "names": {"en": "Included", "ar": "ضمن السعر", "ur": "قیمت میں شامل"}});
-    let out = say(&mut checks, &line("them-1", 0, "So the website and the app are 4,000 riyals."), look);
+    let out = no_cards(say(&mut checks, &line("them-1", 0, "So the website and the app are 4,000 riyals."), look));
     assert_eq!(out, [said("them-1", Some(1), "t-website", riyals(4000)), said("them-1", None, "t-app", included.clone())], "the number goes to the one with a deal");
     let mut look = answer("offer", &[]);
     look["includes"] = json!(["t-app"]);
     let mut asks = said("them-2", None, "t-app", included);
     asks["said"]["asked"] = json!(true);
-    assert_eq!(say(&mut checks, &line("them-2", 3_000, "Can the app be included?"), look), [asks]);
+    assert_eq!(no_cards(say(&mut checks, &line("them-2", 3_000, "Can the app be included?"), look)), [asks]);
 }
 
 /// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
@@ -185,6 +191,53 @@ fn a_discount_is_a_topic_of_its_own() {
     assert!(say(&mut open(), &line("them-1", 0, "The discount: 900 riyals upfront."), answer("offer", &[("f1", "discount")])).is_empty());
 }
 
+/// "The website is agreed. The tax is 30 percent.": a model that points at the website makes no price of it. A percent stands only
+/// for what is a share itself: a payment, a discount, a tax.
+#[test]
+fn a_percent_is_never_a_price() {
+    let mut file = pack();
+    let topics = file["topics"].as_array_mut().expect("topics");
+    topics.push(json!({"id": "discount", "kind": "price", "names": {"en": "Discount", "ar": "الخصم", "ur": "رعایت"}, "words": {"en": ["discount"], "ar": ["خصم"], "ur": ["رعایت"]}}));
+    topics.push(json!({"id": "vat", "kind": "other", "names": {"en": "VAT", "ar": "الضريبة", "ur": "ٹیکس"}, "words": {"en": ["vat"], "ar": ["الضريبة"], "ur": ["ٹیکس"]}}));
+    topics.push(json!({"id": "delivery", "kind": "date", "names": {"en": "Delivery"}, "words": {"en": ["delivery"]}}));
+    let open = || {
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        checks
+    };
+    for (text, topic) in [
+        ("The website is agreed. The tax is 30 percent.", "t-website"),
+        ("The website is 30 percent.", "t-website"),
+        ("الموقع متفق عليه. النسبة 30%.", "t-website"),
+        ("ویب سائٹ طے ہے۔ یہ 30 فیصد ہے۔", "t-website"),
+        ("The app is 30 percent.", "t-app"),
+        ("The delivery is 30 percent.", "delivery"),
+    ] {
+        for side in ["me-1", "them-1"] {
+            let mut checks = open();
+            assert!(say(&mut checks, &line(side, 0, text), answer("statement", &[("f1", topic)])).is_empty(), "{side} {text}");
+            assert_eq!(checks.counts().quiet.get("percent_of_a_price"), Some(&1), "{side} {text}");
+        }
+    }
+    // A topic of this call that is a price.
+    let mut look = answer("offer", &[("f1", "n1")]);
+    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": "logo"}}]);
+    assert!(say(&mut open(), &line("them-1", 0, "The logo is 30 percent."), look).is_empty());
+    for (text, topic) in [
+        ("The first payment is 30 percent.", "t-first-payment"),
+        ("The discount is 30 percent.", "discount"),
+        ("الخصم 30%.", "discount"),
+        ("رعایت 30 فیصد ہے۔", "discount"),
+        ("The VAT is 30 percent.", "vat"),
+        ("الضريبة 30%.", "vat"),
+    ] {
+        let said = say(&mut open(), &line("them-1", 0, text), answer("offer", &[("f1", topic)]));
+        assert_eq!(said.len(), 1, "{text}");
+        assert_eq!((&said[0]["said"]["topic"]["id"], &said[0]["said"]["value"]), (&json!(topic), &percent(30)), "{text}");
+    }
+}
+
 /// "Fifty." alone is no price and no percentage. After "How much is the first payment? 30 percent?" it is one.
 #[test]
 fn a_bare_number_means_what_was_named_before_it() {
@@ -215,8 +268,8 @@ fn nobody_waits_long_for_an_answer() {
     assert!(checks.look(&next, look()).is_empty());
     // Nobody told us that the first answer never comes. A line that ends 3 s later goes on without it.
     let (_, out) = checks.line(&line("them-2", 4_000, "Hello?"));
-    assert_eq!(json_of(out), [said("them-1", Some(1), "t-website", riyals(4000))]);
-    assert_eq!(json_of(checks.look(&late, look())), [said("me-1", Some(1), "t-website", riyals(5000))], "it still counts when it does come");
+    assert_eq!(no_cards(json_of(out)), [said("them-1", Some(1), "t-website", riyals(4000))]);
+    assert_eq!(no_cards(json_of(checks.look(&late, look()))), [said("me-1", Some(1), "t-website", riyals(5000))], "it still counts when it does come");
 
     let id = asked(checks.line(&line("me-2", 6_000, "The website is 5,500 riyals.")).0);
     assert!(checks.no_look(&id).is_empty() && checks.look(&id, look()).is_empty(), "after \"no answer\" there is none");
@@ -381,7 +434,7 @@ fn a_text_that_is_no_pack() {
     let mut older = pack();
     older["topics"] = json!([]);
     give_pack(&mut checks, &older);
-    assert_eq!(say(&mut checks, &line("them-1", 0, "The website for 4,000 riyals."), answer("offer", &[("f1", "t-website")])).len(), 1);
+    assert_eq!(no_cards(say(&mut checks, &line("them-1", 0, "The website for 4,000 riyals."), answer("offer", &[("f1", "t-website")]))).len(), 1);
 }
 
 /// What the relay may write down: names of rules and numbers.

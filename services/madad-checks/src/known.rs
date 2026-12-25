@@ -3,11 +3,14 @@
 use std::ops::Range;
 
 use madad_core::text::tokens;
+use madad_days::date::Date;
 use madad_record::record::{CallState, Checks, Level, Moment, Worth};
 
 use crate::line::Seen;
 use crate::look::{Looked, NewTopic, Pointed};
 use crate::pack::{Deal, Pack, Topic, TopicWords};
+
+const DAY_MS: i64 = 86_400_000;
 
 #[derive(Default)]
 pub(crate) struct Known {
@@ -216,6 +219,22 @@ impl Known {
     /// The code of a money word in this file: "riyal" is SAR in one and QAR in another. Every other unit stays as it is.
     pub fn money<'a>(&'a self, unit: &'a str) -> &'a str {
         self.pack.as_ref().and_then(|pack| pack.money.get(unit)).map_or(unit, String::as_str)
+    }
+
+    /// The value with the code of its money in this file.
+    pub fn in_code(&self, worth: &Worth) -> Worth {
+        Worth { unit: worth.unit.as_deref().map(|unit| self.money(unit).to_string()), ..worth.clone() }
+    }
+
+    /// The day at that moment where our user is.
+    pub fn today(&self, at_ms: u64) -> Option<Date> {
+        let wall = &self.call.as_ref()?.wall;
+        let mut time = wall.get(11..19)?.split(':').map(str::parse::<i64>);
+        let mut next = || time.next()?.ok();
+        let of_day = (next()? * 60 + next()?) * 60 + next()?;
+        // No call lasts longer than a day.
+        let later = (i64::try_from(at_ms).ok()? - i64::try_from(self.wall_at_ms).ok()?).clamp(-DAY_MS, DAY_MS);
+        Some(Date::parse(wall.get(..10)?)?.plus(i32::try_from((of_day * 1_000 + later).div_euclid(DAY_MS)).ok()?))
     }
 
     /// The topics one number pays for, with those inside them.
