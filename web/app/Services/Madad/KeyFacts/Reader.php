@@ -221,11 +221,50 @@ final class Reader
         return self::small($t->word) ? ['small', 0, false, false] : null;
     }
 
-    /** دوبارہ, "again", that an engine cut in two: "2 بارہ" and "دو بارہ". Not two at twelve o'clock. */
+    /** الفان وخمسمية is 2,500: a van is not followed by "and five hundred". */
+    private function hundredsWithAnd(int $i, int $ahead): bool
+    {
+        $n = $this->word($i) === 'و' ? $i + 1 : $i;
+        if ($i >= $this->n || ($n === $i && ! str_starts_with($this->word($i), 'و')) || ! $this->joined($i)) {
+            return false;
+        }
+        $v = self::readDigits(preg_replace('/^و+/u', '', $this->word($n)))[0] ?? ($ahead > 0 ? $this->look($n, $ahead - 1)[1] ?? 0 : 0);
+
+        return $v >= 100 && $v < 1000;
+    }
+
+    /**
+     * دوبارہ, "again", as an engine writes it that puts digits for numbers: "2 بارہ". Not two at twelve o'clock, and two words may
+     * be a number: "room دو بارہ".
+     */
     private function isAgain(int $i): bool
     {
-        return $this->lang === 'ur' && $this->word($i + 1) === 'باره' && in_array($this->word($i), ['دو', '2'], true) && $this->joined($i + 1)
-            && $this->at('clock_after', $i + 2) === null && ! $this->unitAt($i + 2) && ! $this->thingAfter($i + 1);
+        return $this->word($i) === '2' && $this->lang === 'ur' && $this->word($i + 1) === 'باره' && $this->joined($i + 1)
+            && $this->at('clock_after', $i + 2) === null && ! $this->unitAt($i + 2) && ! $this->thingAfter($i + 1) && ! $this->isSize($i + 2);
+    }
+
+    /** A hundred, a thousand, a lakh: "2 بارہ ہزار" is two or twelve thousand, and not "a thousand again". */
+    private function isSize(int $i): bool
+    {
+        $w = $this->word($i);
+
+        return $i < $this->n && array_any($this->lists($i), static fn (Words $l): bool => isset($l->hundred[$w]) || isset($l->scale[$w]));
+    }
+
+    /**
+     * A half or a quarter spoken in front of digits: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500, where the engine wrote the whole number
+     * behind its first word.
+     */
+    private static function withPart(float $digits, float $part): float
+    {
+        foreach ([1e7, 1e5, 1e3, 1e2] as $scale) {
+            $rest = fmod($digits, $scale);
+            if ($digits >= $scale && ($rest === 0.0 || $rest === ($part < 0 ? 1 + $part : $part) * $scale)) {
+                return $rest === 0.0 ? $digits + $part * $scale : $digits;
+            }
+        }
+
+        return $digits + $part;
     }
 
     /**
@@ -259,7 +298,7 @@ final class Reader
         // Only the word itself is looked at: in a line of nothing else each one would ask all those before it.
         $part = static fn (string $w): bool => self::small($w) || isset($l->half[$w]) || isset($l->hundred[$w]) || isset($l->prefixPart[$w]);
         $behind = fn (): bool => $this->afterNumber($i, $l) || ($i > 0 && $this->joined($i) && $part($this->word($i - 1)));
-        if (((isset($l->scaleBehind[$w]) && ! $behind()) || (isset($l->dualOrThing[$w]) && ! str_contains($this->toks[$i]->text, 'أ')))
+        if (((isset($l->scaleBehind[$w]) && ! $behind()) || (isset($l->dualOrThing[$w]) && ! str_contains($this->toks[$i]->text, 'أ') && ! $this->hundredsWithAnd($i + 1, $ahead)))
             && ! $this->isAny(['currency', 'percent'], $i + 1)) {
             return null;
         }
@@ -767,9 +806,7 @@ final class Reader
                             $cur = $next[1] + $v;
                             $step = 2;
                         } elseif ($digits !== null) {
-                            // ساڑھے 6,000 is 6,500: the half belongs to the thousand that the digits stand for
-                            $of = array_find([1e7, 1e5, 1e3, 1e2], static fn (float $scale): bool => $digits[0] >= $scale && fmod($digits[0], $scale) === 0.0);
-                            $cur = $digits[0] + $v * ($of ?? 1);
+                            $cur = self::withPart($digits[0], $v);
                             $step = 2;
                         } elseif (($nextKind === 'hundred' || $nextKind === 'scale') && $v != 0.5) {
                             $cur = 1 + $v;

@@ -18028,9 +18028,20 @@
   {
    "id": "R1400",
    "lang": "ur",
-   "text": "وہ دو بارہ کال کریں گے",
-   "facts": [],
-   "note": "the same in words"
+   "text": "دو بارہ ہزار روپے والے پیکج",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "rupee"
+    ],
+    [
+     "amount",
+     12000,
+     "rupee"
+    ]
+   ],
+   "note": "two or twelve thousand, and not \"a thousand again\""
   },
   {
    "id": "R1401",
@@ -18070,6 +18081,141 @@
     ]
    ],
    "note": "August as it sounds"
+  },
+  {
+   "id": "R1404",
+   "lang": "ar",
+   "text": "الفان وخمسمية ريال",
+   "facts": [
+    [
+     "amount",
+     2500,
+     "riyal"
+    ]
+   ],
+   "note": "no van is followed by \"and five hundred\""
+  },
+  {
+   "id": "R1405",
+   "lang": "ar",
+   "text": "السعر الفان و500 ريال",
+   "facts": [
+    [
+     "amount",
+     2500,
+     "riyal"
+    ]
+   ],
+   "note": "the same in digits"
+  },
+  {
+   "id": "R1406",
+   "lang": "ar",
+   "text": "الفان وثلاثمية وخمسين درهم",
+   "facts": [
+    [
+     "amount",
+     2350,
+     "dirham"
+    ]
+   ],
+   "note": "the same, a longer number"
+  },
+  {
+   "id": "R1407",
+   "lang": "ar",
+   "text": "الفان وخمسة رجال",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "\"the van and five men\""
+  },
+  {
+   "id": "R1408",
+   "lang": "ur",
+   "text": "ساڑھے 6,500 روپے",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "note": "the digits hold the half already"
+  },
+  {
+   "id": "R1409",
+   "lang": "ur",
+   "text": "سوا 1,250 روپے",
+   "facts": [
+    [
+     "amount",
+     1250,
+     "rupee"
+    ]
+   ],
+   "note": "the digits hold the quarter already"
+  },
+  {
+   "id": "R1410",
+   "lang": "ur",
+   "text": "پونے 1,750 روپے",
+   "facts": [
+    [
+     "amount",
+     1750,
+     "rupee"
+    ]
+   ],
+   "note": "the same, a quarter less"
+  },
+  {
+   "id": "R1411",
+   "lang": "ur",
+   "text": "ساڑھے 350,000 روپے",
+   "facts": [
+    [
+     "amount",
+     350000,
+     "rupee"
+    ]
+   ],
+   "note": "the same with a lakh"
+  },
+  {
+   "id": "R1412",
+   "lang": "ur-Latn",
+   "text": "sarhe 6,500 rupay",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "note": "the same in Roman Urdu"
+  },
+  {
+   "id": "R1413",
+   "lang": "ur",
+   "text": "2 بارہ سو روپے",
+   "facts": [
+    [
+     "amount",
+     200,
+     "rupee"
+    ],
+    [
+     "amount",
+     1200,
+     "rupee"
+    ]
+   ],
+   "note": "before a hundred it is no \"again\""
   }
  ],
  "compare": [
