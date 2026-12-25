@@ -107,6 +107,16 @@ final class FinalTranscriptCoordinator
         $language = $router->languageFor($session);
         $route = $router->final($language, self::useCaseFor($session), $session);
         $provider = $language === null ? $this->providerFor($session) : $route->provider;
+        // Since GT-01, only while the console opens a premium engine for a language: the engine kept for Automatic can be
+        // one opened for Arabic (the recording is on Auto now) or by a trial that ended since. One the plan does not allow
+        // is not kept, and `meta.route` names the engine that runs.
+        if ($provider !== $route->provider && app(Entitlements::class)->opensPremium()) {
+            if ($router->planAllowsFinal($provider, $session, $language)) {
+                $route = new RouteDecision($provider, $route->wanted, $language, false);
+            } else {
+                $provider = $route->provider;
+            }
+        }
         // [$platformTranscription] when the caller already knows it (a Library page asks once, not once a row).
         $ownKey = $platformTranscription === null ? self::needsOwnKey($session, $provider) : UsageLedger::isBillable($provider) && ! $platformTranscription;
 

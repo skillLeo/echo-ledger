@@ -1,4 +1,4 @@
-# Madad contract · one line, one record · version 1.2.0
+# Madad contract · one line, one record · version 1.2.1
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
 readers can ignore raises the middle number (1.3.0). Anything an old reader would misread raises the first number (2.0.0).
@@ -265,6 +265,7 @@ fact:  held ─► clear
   `in_translation` cover it. No reader builds this sentence.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
   "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
+- From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
 - `ask`, `unsure` and `not_checked` stay as they are when the call ends.
 
 **Time limits**, on the steady clock of the recording app, never on `at_ms`:
@@ -309,7 +310,8 @@ becomes `ask`, or `unsure` for a `word`; `held` becomes `not_checked`; an open c
   at any time and is the last one.
 - **`changed`** in `line.settled`: `shown.text` is not the text of `line.final`. In `fact.clear`: the value is not the one ear 1 wrote.
 - At `line.settled` facts that agree are `clear`, or stay `held` for the quiet check when ear 1 was not sure of the word. Facts that differ are `checking`,
-  and the first `fact.checking` follows at once. Facts whose ear is late stay `held` until the next engine answers.
+  and the first `fact.checking` follows at once. Facts whose ear is late stay `held` until the next engine answers. Only a fact of the
+  kind `word` may be `held` with two readings that differ: that is the quiet check of section 5, and it ends as `clear` or `unsure`.
 - **Every line that began ends** with `line.final` or `line.gone`, at the latest 2 s after a break, a pause or the end of the call.
 - **A line is cut** at a sentence end, a comma or a pause near 160 units, or after 12 seconds at the next small pause, at the latest after
   18 seconds, and never inside a fact. 2,000 units is the hard limit.
@@ -513,6 +515,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.2.1 | 2026-12-25 | The schema refuses what section 6 already forbade: a settled line with a fact that has two readings and is `clear`. `checking` may end as `not_checked` when the fact has only one reading: Listen again heard nothing new |
 | 1.2.0 | 2026-12-25 | A reading may say its own `kind`: two engines can hear a time and a price for the same words, and a tap must find the right one |
 | 1.1.0 | 2026-12-25 | Before any reader existed: every message carries the whole line; one part gives the numbers; `line.settled`, `line.gone`, `say.gone`, `not_checked`; kinds of the shared tables; a lost "not"; a wrong translation; values only as they were said; deal and offer apart; private cards; proof that opens; commands; snapshots in parts |
 | 1.0.0 | 2026-12-25 | First version |

@@ -100,5 +100,7 @@
 <style>
     .el-browser-perm { margin: 0; cursor: default; font-size: 13px; color: var(--text-muted); }
     .el-set-time { min-width: 7.5rem; }
+    /* A time is written left to right on an Urdu page too, so its arrow stays after it, not on it. */
+    [dir='rtl'] .el-set-time { background-position: right 10px center; }
     .el-set-time:disabled { opacity: .6; }
 </style>

@@ -13,6 +13,7 @@ const VALUES = new Map([
   ...counted('عشرين|عشرون ثلاثين|ثلاثون أربعين|أربعون خمسين|خمسون ستين|ستون سبعين|سبعون ثمانين|ثمانون تسعين|تسعون', 20, 10),
   ...counted('مئتين|مئتان|مائتين|مائتان ثلاثمئة|ثلاثمائة أربعمئة|أربعمائة خمسمئة|خمسمائة ستمئة|ستمائة سبعمئة|سبعمائة ثمانمئة|ثمانمائة تسعمئة|تسعمائة', 200, 100),
   ...counted('ألفين|ألفان', 2000),
+  ...counted('حادية ثانية ثالثة رابعة خامسة سادسة سابعة ثامنة تاسعة عاشرة', 1), // the hours of the clock: الخامسة is five o'clock
   ...counted('صفر ایک دو تین چار پانچ چھ|چھے سات آٹھ نو دس گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس بیس اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس'),
   ...counted('تیس اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس چالیس اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس', 30),
   ...counted('پچاس اکاون باون ترپن چون پچپن چھپن ستاون اٹھاون انسٹھ ساٹھ اکسٹھ باسٹھ تریسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر', 50),
@@ -67,7 +68,7 @@ function numberWord(word) {
   const name = fold(word);
   for (const [start, and] of [['', false], ['و', true], ['ال', false], ['ب', false], ['ل', false]]) {
     const rest = name.startsWith(start) ? name.slice(start.length) : '';
-    if (VALUES.has(rest)) return { value: VALUES.get(rest), and, teen: rest === 'عشر' };
+    if (VALUES.has(rest)) return { value: VALUES.get(rest), and, teen: rest === 'عشر' || (rest === 'عشرة' && !and) };
     if (TIMES.has(rest)) return { times: TIMES.get(rest) };
     if (PARTS.has(rest)) return { part: true };
   }
@@ -75,10 +76,10 @@ function numberWord(word) {
 }
 
 /**
- * Every number in the text, in its order: 'four or 5,500' → [4, 5500]. Empty when there is none, and also when this
- * reader cannot be sure: a part of a number is said (one and a half), or an unknown word stands before a thousand.
+ * Every number in the text, in its order: 'four or 5,500' → [4, 5500]. Nothing when this reader cannot be sure: a part of
+ * a number is said (one and a half), or an unknown word stands before a thousand.
  */
-export function numbersIn(text) {
+function read(text) {
   const found = [];
   let [total, group, joined, unknown] = [0, null, false, false];
   const end = () => {
@@ -87,7 +88,7 @@ export function numbersIn(text) {
   };
   for (const [word] of westernDigits(text.replace(PERCENT, '%')).matchAll(new RegExp(`${DIGITS}|[\\p{L}\\p{M}]+`, 'gu'))) {
     const { value, times, part, and, teen, link } = numberWord(word);
-    if (part || (times && group === null && total === 0 && unknown)) return [];
+    if (part || (times && group === null && total === 0 && unknown)) return undefined;
     unknown = value === undefined && !times && !link;
     if (value !== undefined) {
       // One number: twenty five · one hundred five · خمسة عشر · خمسة وعشرون. Two: nine fifty · one five · خمسة وعشرة.
@@ -109,9 +110,14 @@ export function numbersIn(text) {
   return found;
 }
 
+/** The numbers in the text. Empty when there is none, and also when this reader cannot be sure. */
+export const numbersIn = (text) => read(text) ?? [];
+
+/** Minutes after 12: 3:30 → 210. */
+const clock = (hour, minute) => (hour % 12) * 60 + minute;
+
 /** The times of day in the text, in minutes after 12: 'at 3:30' → [210], 'nine fifty' → [590], 'nine' → [540]. */
 function timesIn(text) {
-  const clock = (hour, minute) => (hour % 12) * 60 + minute;
   const written = [...westernDigits(text).matchAll(/(\d{1,2}):(\d{2})/g)].map(([, hour, minute]) => clock(Number(hour), Number(minute)));
   if (written.length > 0) return written;
   const [first, second, ...more] = numbersIn(text);
@@ -119,18 +125,19 @@ function timesIn(text) {
   return [second === undefined && first > 99 ? clock(Math.floor(first / 100), first % 100) : clock(first, second ?? 0)];
 }
 
+/** The first of two numbers may leave its thousand to the second: 4 to 5 thousand. */
+const SHARED = [1, 100, 1000, 100_000, 1_000_000];
+
 /** What the words say of a fact of this kind: for each number in them, whether it is the value. */
 function compare({ kind, value, range }, words) {
   if (kind === 'time') return timesIn(words).map((minutes) => minutes === value?.min);
   const numbers = numbersIn(words);
   if (kind === 'date') return numbers.some((number) => number === value?.day) ? [true] : numbers.map(() => false);
   if (numbers.length === 2 && numbers[0] * 100 + numbers[1] === value) return [true]; // nine fifty is 950
-  // The first number of a range may leave out its thousand: 4 to 5 thousand.
-  const left = range ? [1, 100, 1000, 100_000, 1_000_000] : [1];
-  return numbers.map((number) => left.some((times) => number * times === value));
+  return numbers.map((number) => (range ? SHARED : [1]).some((times) => number * times === value));
 }
 
-const isNumber = ({ kind, value }) => (typeof value === 'number' && kind !== 'month') || ((kind === 'time' || kind === 'date') && Boolean(value));
+export const isNumber = ({ kind, value }) => (typeof value === 'number' && kind !== 'month') || ((kind === 'time' || kind === 'date') && Boolean(value));
 
 /** Whether the words say another number than the fact: seven thousand for 9000. Words without a number are never wrong. */
 export function saysAnother(fact, words) {
@@ -145,4 +152,36 @@ export function saysTheSame(fact, words) {
   const units = [...words.matchAll(/[\p{L}\p{M}]+|[$£]/gu)].map(([word]) => UNITS.get(fold(word)) ?? (/^[A-Z]{3}$/.test(word) ? word : undefined));
   const fits = fact.kind === 'percent' ? !units.some(Boolean) : !percent && units.every((unit) => fact.kind === 'time' || sameUnit(unit, fact.unit));
   return said.length === 1 && said[0] && fits;
+}
+
+/** The places in the list of the numbers that say this value: one, or two for "nine fifty". Nothing when none does. */
+function placesOf({ kind, value }, numbers) {
+  for (const [i, number] of numbers.entries()) {
+    const next = numbers[i + 1];
+    if (kind === 'time') {
+      if (clock(number, 0) === value.min || clock(Math.floor(number / 100), number % 100) === value.min) return [i];
+      if (clock(number, next) === value.min) return [i, i + 1];
+    } else if (kind === 'date' ? number === value.day : SHARED.some((times) => number * times === value)) {
+      return [i];
+    } else if (number * 100 + next === value) return [i, i + 1];
+  }
+  return undefined;
+}
+
+/**
+ * How many of these readings a longer text says, each with a number of its own: two in "15% or 50%?", one in "15%". What
+ * this reader cannot tell counts as said: a value that is no number, and a text with a part of a number in it.
+ */
+export function countSaid(readings, text) {
+  const numbers = read(text);
+  const count = (list) => {
+    const left = [...(numbers ?? [])];
+    return list.filter((reading) => {
+      if (!numbers || !isNumber(reading)) return true;
+      const places = placesOf(reading, left) ?? [];
+      for (const i of places) left[i] = NaN;
+      return places.length > 0;
+    }).length;
+  };
+  return Math.max(count(readings), count(readings.toReversed()));
 }

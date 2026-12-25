@@ -75,12 +75,20 @@ final class LibraryOrganiser
     /** A label as stored: single spaces, no control characters, at most 40 characters; null when nothing is left. */
     public static function cleanLabel(mixed $label): ?string
     {
+        $clean = self::spacedLabel($label);
+
+        return $clean === null || mb_strlen($clean) > self::MAX_LABEL_CHARS ? null : $clean;
+    }
+
+    /** A label or a list's name with single spaces and no control characters, whatever its length; null when nothing is left. */
+    public static function spacedLabel(mixed $label): ?string
+    {
         if (! is_string($label)) {
             return null;
         }
         $clean = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/\p{C}+/u', '', $label)));
 
-        return $clean === '' || mb_strlen($clean) > self::MAX_LABEL_CHARS ? null : $clean;
+        return $clean === '' ? null : $clean;
     }
 
     /**
@@ -396,6 +404,9 @@ final class LibraryOrganiser
     /** @param list<mixed> $labels */
     private function replaceLabels(CaptureSession $session, array $labels): void
     {
+        // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list is
+        // refused, before anything changes (and counted again under the lists' lock below).
+        $adding = app(LabelLists::class)->admit((int) $session->workspace_id, (int) $session->user_id, array_map(self::spacedLabel(...), $labels), 'labels');
         $clean = [];
         foreach ($labels as $label) {
             $value = self::cleanLabel($label);
@@ -411,7 +422,7 @@ final class LibraryOrganiser
             $session->labels()->create(['label' => $label]);
         }
         // Since 2.0.0-m: a new label is a new list of the person's, at the end of their row.
-        app(LabelLists::class)->ensure((int) $session->workspace_id, (int) $session->user_id, $clean);
+        app(LabelLists::class)->ensure((int) $session->workspace_id, (int) $session->user_id, $clean, $adding);
     }
 
     /**
@@ -430,13 +441,22 @@ final class LibraryOrganiser
         if ($sessions->isEmpty()) {
             return 0;
         }
+        $adding = [];
+        if ($action === 'label') {
+            // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list
+            // is refused, before anything changes (and counted again under the lists' lock below).
+            foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
+                [$personWorkspace, $personId] = array_map('intval', explode('|', $person));
+                $adding[$person] = app(LabelLists::class)->admit($personWorkspace, $personId, [self::spacedLabel($label)], 'label');
+            }
+        }
         $label = in_array($action, ['label', 'unlabel'], true) ? self::cleanLabel($label) : null;
         if (in_array($action, ['label', 'unlabel'], true) && $label === null) {
             throw new ApiError(422, 'validation_failed', 'The label is required.', ['errors' => ['label' => ['The label is required.']]]);
         }
         $client = $action === 'move' ? $this->ownedClient($workspaceId, $clientId) : null;
 
-        DB::transaction(function () use ($sessions, $action, $client, $label): void {
+        DB::transaction(function () use ($sessions, $action, $client, $label, $adding): void {
             foreach ($sessions as $session) {
                 match ($action) {
                     'move' => $session->client_id = $client?->id,
@@ -462,7 +482,7 @@ final class LibraryOrganiser
             if ($action === 'label') {
                 foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
                     [$workspaceId, $userId] = array_map('intval', explode('|', $person));
-                    app(LabelLists::class)->ensure($workspaceId, $userId, [(string) $label]);
+                    app(LabelLists::class)->ensure($workspaceId, $userId, [(string) $label], $adding[$person] ?? false);
                 }
             }
         });
