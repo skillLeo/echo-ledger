@@ -287,7 +287,8 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
         .stage
         .does("mai-2.5", says(3_000, "Has Faisal seen it?"));
     app.line("Has Faisal seen it?", "en", "").await;
-    app.pass(1_000).await;
+    // The next engine is asked after 900 ms.
+    app.pass(800).await;
     assert_eq!(relay.stage.asked().len(), 3);
     relay.calls.take_right(CALL, Until::now(1), "file");
     app.pass(8_000).await;
