@@ -104,6 +104,18 @@ it('draws a project in the colour and with the initials it keeps, as the server 
         ->toContain('v2-project-icon--sm v2-project-icon--teal" aria-hidden="true" data-project-color="cyan"><span class="v2-project-icon-letters" dir="auto">QU</span>');
 });
 
+it('draws a project\'s icon in its mark, in the panel\'s search too, and its initials for one the console doesn\'t draw', function () {
+    $this->acme->forceFill(['icon' => 'building-store', 'color_token' => 'green'])->save();
+    $this->quiet->forceFill(['icon' => 'from-a-newer-app'])->save();
+    $panel = projectsPanelOf(($this->page)('/app/clients'));
+
+    expect($panel)->toMatch('~v2-project-icon--sm v2-project-icon--green" aria-hidden="true" data-project-color="green"><svg class="v2-icon" [^>]*data-icon="building-store">~')
+        ->toContain('<span class="v2-project-icon-letters" dir="auto">QU</span>')->not->toContain('from-a-newer-app')
+        // The search's rows carry the drawing, or nothing and draw the initials.
+        ->toContain('x-html="match.mark"')->toContain('x-show="! match.mark"')
+        ->and(substr_count($panel, 'data-icon=\\\\u0022building-store\\\\u0022'))->toBe(1);
+});
+
 it('shows a project\'s folder and its 5 newest recordings, the newest first, then View all', function () {
     $panel = projectsPanelOf(($this->page)('/app/clients'));
     preg_match('~data-projects-fold="'.$this->acme->id.'".*?(?=<li class="v2-pv2-item" style="--el-tree-depth: 0")~s', $panel, $acme);

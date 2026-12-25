@@ -5,6 +5,7 @@
 // it opens outside the app, through the core, only for http, https and mailto (the core checks the same); any other
 // link is its words alone.
 import { createElement, type ReactNode } from "react";
+import type { DataColour } from "./dataColours";
 
 /** Tags kept as themselves. */
 const SAME = new Set(["p", "h2", "h3", "ul", "ol", "li", "blockquote", "strong", "em", "u", "s", "br", "table", "thead", "tbody", "tr", "th", "td", "span", "a"]);
@@ -16,9 +17,9 @@ const DROP = new Set(["script", "style", "template", "noscript", "iframe", "obje
 /** Text sizes and colours a message may carry (`data-size`, `data-color`), each drawn by the page's own class. */
 export const MESSAGE_SIZES = ["small", "large"] as const;
 export const MESSAGE_COLOURS = ["gray", "red", "amber", "green", "blue", "purple"] as const;
-/** The colour each is drawn in: the app's own label colours. It has no purple (no purple anywhere in the app), so a
- * sender's purple words take the nearest of them, pink. */
-const COLOUR_CLASS: Record<(typeof MESSAGE_COLOURS)[number], string> = { gray: "gray", red: "red", amber: "amber", green: "green", blue: "blue", purple: "pink" };
+/** The data colour each is drawn in (lib/dataColours): the label preset of that name gives the text its shade, the same
+ * check for contrast in both themes. A sender's purple is purple here too, as on the request page they wrote it on. */
+const COLOUR_OF: Record<(typeof MESSAGE_COLOURS)[number], DataColour> = { gray: "grey", red: "red", amber: "amber", green: "green", blue: "blue", purple: "purple" };
 const DIRS = new Set(["auto", "ltr", "rtl"]);
 const BLOCKS = new Set(["p", "h2", "h3", "ul", "ol", "li", "blockquote", "table", "th", "td"]);
 /** Past this depth the rest is shown as words: no message needs it, and it keeps the walk short. */
@@ -80,7 +81,7 @@ function element(node: Node, walk: Walk, depth: number): ReactNode {
     const size = el.getAttribute("data-size");
     const colour = el.getAttribute("data-color");
     if (size && (MESSAGE_SIZES as readonly string[]).includes(size)) classes.push(`msg-size-${size}`);
-    if (colour && (MESSAGE_COLOURS as readonly string[]).includes(colour)) classes.push(`msg-colour-${COLOUR_CLASS[colour as (typeof MESSAGE_COLOURS)[number]]}`);
+    if (colour && (MESSAGE_COLOURS as readonly string[]).includes(colour)) classes.push("msg-colour", `el-label--${COLOUR_OF[colour as (typeof MESSAGE_COLOURS)[number]]}`);
     if (classes.length) props.className = classes.join(" ");
   }
   if (tag === "th" || tag === "td") {
