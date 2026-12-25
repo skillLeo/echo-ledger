@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.2.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.3.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -88,6 +88,26 @@ marks what still does not fit:
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
 ```
 
+Nobody could hear the line again, so nothing waits for it: what one ear is enough for is clear, as when ear 2 is late, and the rest is
+`not_checked`: grey, never red, and never clear by itself. `why` is `too_old`, `gap`, `not_yet`, `empty`, `too_long`, `busy`, `no_ear` or
+`not_here`, for the log only; another word counts like these:
+
+```json
+{"in": "not_heard_again", "data": {"line_id": "them-2", "why": "no_ear"}}
+```
+
+The same for one fact that our user wanted heard again, with the `round` of its job. It is again what it was before:
+
+```json
+{"in": "not_heard_again", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "why": "too_old"}}
+```
+
+And nobody translates it, so ear 1's own translation has to do, and a corrected word does not wait:
+
+```json
+{"in": "not_translated", "data": {"line_id": "them-2"}}
+```
+
 A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
 
 ```json
@@ -142,7 +162,8 @@ Or it is over here:
 {"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": []}}
 ```
 
-After a break the keeper gives the jobs for every line that is still open again.
+After a break the keeper gives the jobs for every line that is still open again. A job that will have no result needs an answer too
+(`not_heard_again`, `not_translated`), except `stop_listening` and the commands.
 
 ## What the keeper does by itself
 
@@ -157,4 +178,6 @@ After a break the keeper gives the jobs for every line that is still open again.
   a rule among its proofs, or with no proof. A number is no secret when it was said in this call or stands in the quote that proves it.
 - Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
   taken back. Everything of another `file_id` is dropped.
+- The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
+  not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
 - A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.

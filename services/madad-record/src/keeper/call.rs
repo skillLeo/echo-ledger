@@ -85,7 +85,7 @@ impl Keeper {
         self.forget_help(Reason::CallEnded, true);
     }
 
-    fn checks_now(&self) -> Checks {
+    pub(super) fn checks_now(&self) -> Checks {
         match (self.checks, self.relay) {
             (Checks::Off, _) => Checks::Off,
             (_, Relay::Away) => Checks::Paused,
@@ -171,7 +171,14 @@ impl Keeper {
                 }
                 true
             }
-            "say.another" | "say.ask" | "agreed.read_back" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
+            "card.day" => self.may_take_day(&text("card_id"), &text("date")),
+            "agreed.they_said_yes" => self.they_said_yes(),
+            "agreed.stop" => self.stop_reading_back(),
+            "agreed.read_back" => {
+                self.start_reading_back();
+                true
+            }
+            "say.another" | "say.ask" | "say.missed" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,
             _ => {
                 self.counts.unreadable += 1;
                 false

@@ -11,6 +11,7 @@ use crate::record::{Fact, Side};
 
 /// In the order they must leave.
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
 pub enum Out {
     /// To every reader: the windows, the web page, the relay's checks.
     Send(Message),
@@ -46,6 +47,7 @@ impl Message {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "do", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
 pub enum Job {
     /// Hear this finished line with ear 2 and compare. The answer is `Input::Settled`, best within 1.2 s after the end of the line.
     SecondEar(SecondEar),

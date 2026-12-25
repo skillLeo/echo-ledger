@@ -103,7 +103,7 @@ fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, names: &NameList)
         same.readings[0].ears = 2;
         same.ears = Some(2);
     }
-    link(&pair.twos, &mut facts, |k| Some(k));
+    link(&pair.twos, &mut facts, Some);
     let (ears, answer) = answer(Some((ear2.ms, false)));
     let shown = screen.shown(Ear::Ear2);
     Some(Settled { line_id: job.line_id.clone(), made_from: job.heard.clone(), shown, ears, ear2: answer, facts })

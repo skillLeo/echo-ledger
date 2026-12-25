@@ -232,6 +232,10 @@ impl Keeper {
             self.counts.late += 1;
             return std::mem::take(&mut self.out);
         }
+        // A card tells a rule of our user also when nobody can show it.
+        if let Input::Card(from) = &input {
+            self.remember_secrets(&from.item);
+        }
         if !input.is_known() {
             self.counts.unreadable += 1;
             return std::mem::take(&mut self.out);
@@ -251,6 +255,8 @@ impl Keeper {
             Input::Settled(settled) => self.ear2(settled),
             Input::Fact(news) => self.news(news),
             Input::Translation(translated) => self.translation(&translated),
+            Input::NotHeardAgain(said) => self.not_heard_again(&said),
+            Input::NotTranslated(said) => self.not_translated(&said.line_id),
             Input::Card(card) => self.card(card),
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
@@ -272,6 +278,8 @@ impl Keeper {
                 input @ (Input::Settled(_)
                 | Input::Fact(_)
                 | Input::Translation(_)
+                | Input::NotHeardAgain(_)
+                | Input::NotTranslated(_)
                 | Input::Card(_)
                 | Input::CardGone(_)
                 | Input::Say(_)
@@ -471,6 +479,8 @@ pub struct Counts {
     pub late: u64,
     pub other_file: u64,
     pub unreadable: u64,
+    /// Lines and facts that nobody could hear again.
+    pub not_heard_again: u64,
 }
 
 #[cfg(test)]
