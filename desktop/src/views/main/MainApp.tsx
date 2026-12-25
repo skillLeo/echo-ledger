@@ -219,7 +219,8 @@ export default function MainApp() {
     wasPaired.current = pairedNow;
   }, [pairedNow]);
   const [tab, setTab] = useState<Tab>("library");
-  // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
+  // Interface flags: read at start (in a call too), on each page change and when a recording ends, else never while
+  // recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
   // waits for them (flagsWaiting: "Starting EchoLedger…" stays), so it never draws the classic look on its way to v2.
   const [ui, setUi, flagsReadFor, flagsWaiting] = useUiFlags(!!status?.paired, tab, !!status?.recording);
