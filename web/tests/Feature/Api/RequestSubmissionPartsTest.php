@@ -9,6 +9,7 @@ use App\Models\ClientFile;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
+use App\Services\RecordingCipher;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionFiling;
@@ -77,22 +78,67 @@ it('takes a document out of the project\'s Files to Trash, and puts it back', fu
     ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk();
 });
 
-it('takes a document out for good when its stored original is gone or cannot be read', function (string $harm) {
+it('takes a document out for good when its stored original is gone', function () {
     $submission = ownerSend($this);
     $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
     $filed = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id);
     $disk = app(RecordingFiles::class)->disk();
-    $harm === 'gone' ? $disk->delete((string) $filed->path) : $disk->put((string) $filed->path, substr((string) $disk->get((string) $filed->path), 0, -4));
+    $disk->delete((string) $filed->path);
 
     $out = ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk()->json('data');
     expect(partOf($out, 'file'))->toMatchArray(['file_id' => null, 'client_id' => null])
         ->and(partOf($out, 'file')['removed_at'])->not->toBeNull()
         ->and($out['counts']['files'])->toBe(0)
         ->and(ClientFile::query()->withoutGlobalScopes()->find($filed->id))->toBeNull()
-        ->and($disk->exists((string) $filed->path))->toBeFalse()
         ->and($upload->fresh()->path)->toBeNull();
     ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
-})->with(['gone', 'broken']);
+});
+
+it('erases nothing of a document it cannot read, and puts it back once it can', function () {
+    $submission = ownerSend($this);
+    $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $filed = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id);
+    $stored = (string) $filed->path;
+    $disk = app(RecordingFiles::class)->disk();
+    $sealed = (string) $disk->get($stored);
+
+    // The server runs with another key for a while: every file looks broken.
+    $right = config('echoledger.recordings_key');
+    config(['echoledger.recordings_key' => RecordingCipher::generateKey()]);
+    $out = ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk()->json('data');
+    expect(partOf($out, 'file'))->toMatchArray(['file_id' => null, 'client_id' => null])
+        ->and(partOf($out, 'file')['removed_at'])->not->toBeNull()
+        ->and($out['counts']['files'])->toBe(0)
+        ->and(ClientFile::query()->withoutGlobalScopes()->find($filed->id))->toBeNull()
+        ->and($disk->get($stored))->toBe($sealed);
+    ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
+    expect($upload->fresh()->removed_at)->not->toBeNull()->and($disk->get($stored))->toBe($sealed);
+
+    config(['echoledger.recordings_key' => $right]);
+    $back = ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk()->json('data');
+    $again = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->fresh()->client_file_id);
+    $plain = RecordingFiles::tempPath('test');
+    app(RecordingFiles::class)->decryptToFile((string) $again->path, $plain, $again->id);
+    expect(partOf($back, 'file'))->toMatchArray(['client_id' => $this->project->id, 'removed_at' => null])
+        ->and(hash_file('sha256', $plain))->toBe($upload->sha256)
+        ->and($disk->exists($stored))->toBeFalse();
+    @unlink($plain);
+});
+
+it('erases a document it cannot read once Trash\'s time is over', function () {
+    $submission = ownerSend($this);
+    $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $stored = (string) ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id)->path;
+    $disk = app(RecordingFiles::class)->disk();
+    $disk->put($stored, substr((string) $disk->get($stored), 0, -4));
+    ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk();
+    app(TempFileSweeper::class)->sweep();
+    expect($disk->exists($stored))->toBeTrue();
+
+    $this->travel(CaptureSession::binHours() + 1)->hours();
+    app(TempFileSweeper::class)->sweep();
+    expect($disk->exists($stored))->toBeFalse()->and($upload->fresh()->path)->toBeNull();
+});
 
 it('takes the message and a voice note out and puts them back', function () {
     $submission = ownerSend($this);

@@ -14,6 +14,7 @@ use App\Models\RequestSubmission;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Deletions\DeletedKinds;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
@@ -362,11 +363,7 @@ final class ProjectTree
             throw new ApiError(403, 'not_allowed', 'Only the person who made a project can delete it.');
         }
         if ($actor !== null) {
-            // What came with a request message goes back to it first (an account or workspace that ends keeps nothing).
-            // Every one of them: each() would stop at the first that cannot go back, and lose the others with the project.
-            foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get() as $file) {
-                app(RequestSubmissionChanges::class)->backToMessage($file);
-            }
+            $this->sentFilesBack($project); // an account or workspace that ends keeps nothing
         }
         $paths = [];
 
@@ -385,8 +382,9 @@ final class ProjectTree
             // Bumping updated_at makes every device pick the move up on its next sync.
             $sessions->update(['client_id' => null, 'filed_by' => null, 'updated_at' => $now]);
             // Locked: a file being stored is saved with its path before this reads it, or finds its row gone (storeFile).
-            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()
-                ->pluck('path')->filter()->map(fn ($p): string => (string) $p)->values()->all();
+            $files = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('path', 'id');
+            $paths = $files->filter()->map(fn ($p): string => (string) $p)->values()->all();
+            DeletedKinds::filesGone($files->keys());
 
             /** @var Collection<int, Client> $children */
             $children = Client::acrossPeople()->where('parent_id', $project->id)->orderBy('name')->get();
@@ -405,6 +403,15 @@ final class ProjectTree
         app(RecordingFiles::class)->erase($paths);
 
         return $result;
+    }
+
+    /** What came with a request message goes back to it, before [$project] is deleted. */
+    public function sentFilesBack(Client $project): void
+    {
+        // Every one of them: each() would stop at the first that cannot go back, and lose the others with the project.
+        foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get() as $file) {
+            app(RequestSubmissionChanges::class)->backToMessage($file);
+        }
     }
 
     /**

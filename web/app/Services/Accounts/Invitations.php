@@ -59,7 +59,9 @@ final class Invitations
         return DB::transaction(function () use ($workspace, $inviter, $email, $role, $existing, $days): string {
             // One invitation of the workspace at a time, so two cannot both take its last seat.
             Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
-            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $email)->whereNull('accepted_at')->delete();
+            // One by one: each is written down as taken back (Deletions\DeletedKinds).
+            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $email)->whereNull('accepted_at')->get()
+                ->each(static fn (WorkspaceInvitation $older) => $older->delete());
             $this->limits->assertSeat($workspace->id, null, $inviter->id);
             $token = Str::random(48);
             $invitation = WorkspaceInvitation::query()->create([
@@ -80,6 +82,14 @@ final class Invitations
     public function signUpUrl(string $token): string
     {
         return Filament::getPanel('app')->getRegistrationUrl(['invite' => $token]) ?? url('/app/register?invite='.$token);
+    }
+
+    /** The open invitation's page, for someone who opened its sign-up link while signed in; null when it is used or over. */
+    public function pageUrl(string $token): ?string
+    {
+        $invitation = $this->find($token);
+
+        return $invitation !== null ? $this->acceptUrl($invitation, $token) : null;
     }
 
     /** The signed page that asks an account to join; the signature ends with the invitation. */

@@ -196,7 +196,7 @@ it('gives a message its files back when its project is deleted, and leaves none 
     }
 });
 
-it('deletes a sent file, and a project with one, when its original is gone or cannot be read', function (string $harm, string $delete) {
+it('deletes a sent file, and a project with one, when its original is gone, and gives one it cannot read back as it is', function (string $harm, string $delete) {
     filingLink($this, withProject: true);
     $submission = filingSend($this);
     filingRun($submission);
@@ -208,15 +208,17 @@ it('deletes a sent file, and a project with one, when its original is gone or ca
         'broken' => $disk->put((string) $copy->path, substr((string) $disk->get((string) $copy->path), 0, -4)),
         'another file' => $disk->put((string) $copy->path, 'not one of ours'),
     };
+    $stored = $harm === 'gone' ? null : $disk->get((string) $copy->path);
     $project = '/api/clients/'.$this->project->id;
 
     $delete === 'the file'
         ? $this->asToken($this->token)->deleteJson($project.'/files/'.$copy->id)->assertNoContent()
         : $this->asToken($this->token)->deleteJson($project)->assertOk();
 
-    // It could not go back to its message, so it is deleted; what can be read still goes back, and the message stays.
-    expect(ClientFile::query()->withoutGlobalScopes()->whereKey($copy->id)->exists())->toBeFalse()->and($disk->exists((string) $copy->path))->toBeFalse()
-        ->and($upload->fresh())->client_file_id->toBeNull()->path->toBeNull()
+    // What is gone cannot go back to its message; anything else goes back, and what is stored is never erased unread.
+    expect(ClientFile::query()->withoutGlobalScopes()->whereKey($copy->id)->exists())->toBeFalse()
+        ->and($disk->exists((string) $copy->path) ? $disk->get((string) $copy->path) : null)->toBe($stored)
+        ->and($upload->fresh())->client_file_id->toBeNull()->path->toBe($harm === 'gone' ? null : $copy->path)
         ->and($submission->fresh()->message_text)->toBe('Here are the files.')
         ->and(RequestUpload::query()->where('name', 'shot.png')->sole()->path !== null)->toBe($delete === 'the project')
         ->and(Client::query()->withoutGlobalScopes()->whereKey($this->project->id)->exists())->toBe($delete === 'the file');

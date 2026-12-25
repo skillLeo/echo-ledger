@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Backup;
 
 use App\Models\RequestUpload;
+use App\Services\Deletions\DeletionCopies;
+use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\FileAttributes;
 use League\Flysystem\FilesystemOperator;
@@ -29,6 +32,9 @@ use Throwable;
  *   brought back until then.
  *
  * No target set: only the local database copy. A run that fails says why, is logged, and alerts (ErrorAlerts).
+ *
+ * What is deleted after a backup is kept in a list of its own (Deletions\DeletionList), beside the database and in the same
+ * bucket: a finished run lets go of the days older than every backup file.
  */
 final class Backups
 {
@@ -95,6 +101,9 @@ final class Backups
         }
 
         $report['ok'] = $report['errors'] === [];
+        if ($report['ok']) {
+            $this->pruneDeletions($report, $offsite);
+        }
         BackupStatus::write($report);
 
         return $report;
@@ -133,9 +142,15 @@ final class Backups
         $plain = RecordingFiles::tempPath('db-backup');
         $sealed = $plain.'.enc';
         try {
+            if (app(SettingsRepository::class)->restoredCopy()) {
+                // Its own mark would be in the middle of the new file, and say the import is whole before it is.
+                throw new RuntimeException('this database was restored from a backup and is not open yet. Run `php artisan echoledger:after-restore` first.');
+            }
+            // The time in its name is the time before it: the copy holds the database as it was then, or a little later.
+            $started = now()->utc();
             $report['database_bytes'] = $this->dumper->dump($plain);
             $cipher = BackupCipher::configured();
-            $name = 'db-'.now()->utc()->format('Ymd-His').'.sql.gz';
+            $name = 'db-'.$started->format('Ymd-His').'.sql.gz';
             $file = $plain;
             if ($cipher !== null) {
                 $cipher->encryptFile($plain, $sealed);
@@ -256,6 +271,32 @@ final class Backups
         }
     }
 
+    /**
+     * Lets go of the days of the list of deletions (Deletions\DeletionList) that no backup needs any more: past their own
+     * days, and older than every database file still here or off the server.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    private function pruneDeletions(array &$report, ?Filesystem $offsite): void
+    {
+        try {
+            $oldest = [now()->utc()->subDays(max(1, (int) config('echoledger.deletions.keep_days', 60)))->format('Ymd')];
+            $here = is_dir((string) config('echoledger.backup.local_path')) ? $this->local() : null;
+            foreach ([[$here, 'db'], [$offsite, self::prefix().'db']] as [$disk, $folder]) {
+                foreach ($disk?->files($folder) ?? [] as $file) {
+                    if (preg_match('/^db-(\d{8})-\d{6}\./', basename($file), $m) === 1) {
+                        // The day before too: what was deleted minutes before a backup may still be in it.
+                        $oldest[] = Carbon::createFromFormat('!Ymd', $m[1], 'UTC')->subDay()->format('Ymd');
+                    }
+                }
+            }
+            app(DeletionCopies::class)->prune(min($oldest));
+        } catch (Throwable $e) {
+            // Nothing is lost: the days are kept longer than they need to be, and the next run lets go of them.
+            $report['notes'][] = 'The old days of the list of deletions could not be removed: '.self::short($e);
+        }
+    }
+
     private static function skipped(string $path): bool
     {
         if (! str_ends_with($path, '.elr')) {
@@ -321,7 +362,8 @@ final class Backups
             'permissions' => ['file' => ['public' => 0600, 'private' => 0600], 'dir' => ['public' => 0700, 'private' => 0700]]]);
     }
 
-    private function offsite(): Filesystem
+    /** The off-site target. Throws when it is not set up. */
+    public function offsite(): Filesystem
     {
         $disk = trim((string) config('echoledger.backup.disk'));
         if ($disk !== '') {
@@ -340,7 +382,7 @@ final class Backups
     }
 
     /** BACKUP_PREFIX: a folder inside the bucket, so one bucket can hold more than one server's backups. */
-    private static function prefix(): string
+    public static function prefix(): string
     {
         $prefix = trim((string) config('echoledger.backup.prefix'), '/');
 
