@@ -50,7 +50,7 @@ class LeftPageTest : AppTest() {
 
     @Test
     fun `a page left while it loads says nothing`() {
-        leaveDuring("GET", "/api/clients/c1/shares", """{"data":[]}""") { vm.projectShares("c1") }
+        leaveDuring("GET", "/api/shares", """{"data":[]}""") { vm.projectShares("c1") }
         assertNull(vm.message.value)
     }
 
@@ -64,7 +64,7 @@ class LeftPageTest : AppTest() {
 
     @Test
     fun `a page that is still open says what went wrong, never a connection's own words`() {
-        server.on("GET", "/api/clients/c1/shares", FakeServer.json(403, """{"message":"Only an admin can see these links."}"""))
+        server.on("GET", "/api/shares", FakeServer.json(403, """{"message":"Only an admin can see these links."}"""))
         runBlocking { vm.projectShares("c1") }
         assertEquals("Only an admin can see these links.", vm.message.value)
         server.close()
