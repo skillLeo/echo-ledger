@@ -17,7 +17,7 @@ path = "src/bin/madad-clip.rs"
 
 [features]
 # The pretend vendor on 127.0.0.1 and the checks every driver must pass (src/testing.rs). Never in a release build.
-testing = ["dep:axum", "dep:futures-util"]
+testing = ["dep:axum", "dep:futures-util", "dep:log"]
 
 [dependencies]
 base64 = "0.22.1"
@@ -30,9 +30,13 @@ serde_json = "1.0.157"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"
+# Sound is overwritten when its last copy is dropped.
+zeroize = { version = "1.9.1", default-features = false, features = ["alloc"] }
 # The pretend vendor's server (feature `testing`).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"], optional = true }
+# What the HTTP client writes to a log, to look for words and keys in it (feature `testing`).
+log = { version = "0.4.35", optional = true }
 
 [dev-dependencies]
 # This crate's own tests use the pretend vendor.

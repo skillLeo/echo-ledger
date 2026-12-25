@@ -16,19 +16,24 @@
 //! ```
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
-use futures_util::stream;
+use futures_util::{StreamExt as _, stream};
 use serde_json::Value;
+use tokio::sync::Semaphore;
+use tracing::field::{Field, Visit};
+use tracing::span;
 
 use crate::clip::Clip;
+use crate::copies::Pace;
 use crate::engine::{Ask, ClipEngine};
 use crate::error::EngineError;
 use crate::http::Host;
@@ -46,9 +51,9 @@ pub fn clip(ms: u64) -> Clip {
     Clip::new((0..samples).map(|i| if i % 40 < 20 { 400 } else { -400 }).collect::<Vec<i16>>())
 }
 
-/// Turned on, with a long time limit: a busy test machine is no slow vendor.
+/// Turned on, with a long time limit: a busy test machine is no slow vendor. And the pretend vendor trains on nothing.
 pub fn patient() -> Settings {
-    Settings { timeout_ms: Some(30_000), ..Settings::on() }
+    Settings { timeout_ms: Some(30_000), opted_out: true, ..Settings::on() }
 }
 
 /// A names list from plain texts.
@@ -64,6 +69,8 @@ pub struct Reply {
     body: Vec<u8>,
     /// Send this many bytes in small pieces, without saying the length first.
     endless: usize,
+    /// The connection breaks after the body.
+    cut: bool,
     after: Duration,
 }
 
@@ -73,7 +80,7 @@ impl Reply {
     }
 
     pub fn status(status: u16) -> Reply {
-        Reply { status, headers: Vec::new(), body: Vec::new(), endless: 0, after: Duration::ZERO }
+        Reply { status, headers: Vec::new(), body: Vec::new(), endless: 0, cut: false, after: Duration::ZERO }
     }
 
     /// `bytes` of spaces, in pieces.
@@ -88,6 +95,11 @@ impl Reply {
 
     pub fn body(self, body: &str) -> Reply {
         Reply { body: body.as_bytes().to_vec(), ..self }
+    }
+
+    /// The connection breaks once the body is sent, so that nobody can know whether it was all.
+    pub fn cut(self) -> Reply {
+        Reply { cut: true, ..self }
     }
 
     /// The answer comes this long after the request.
@@ -206,6 +218,8 @@ pub struct PretendVendor {
     script: Arc<Mutex<Script>>,
     /// Bytes given out by [`Reply::endless`].
     given: Arc<AtomicUsize>,
+    /// Requests it answers at the same time ([`PretendVendor::at_most`]).
+    places: Arc<OnceLock<Arc<Semaphore>>>,
 }
 
 impl fmt::Debug for PretendVendor {
@@ -217,7 +231,7 @@ impl fmt::Debug for PretendVendor {
 impl PretendVendor {
     pub async fn start() -> PretendVendor {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let vendor = PretendVendor { port: listener.local_addr().unwrap().port(), script: Arc::default(), given: Arc::default() };
+        let vendor = PretendVendor::at(listener.local_addr().unwrap().port());
         let state = vendor.clone();
         let answer = move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
             let state = state.clone();
@@ -227,6 +241,11 @@ impl PretendVendor {
         let app = axum::Router::new().fallback(answer).layer(axum::extract::DefaultBodyLimit::disable());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         vendor
+    }
+
+    /// Whoever listens on this port, or nobody.
+    pub fn at(port: u16) -> PretendVendor {
+        PretendVendor { port, script: Arc::default(), given: Arc::default(), places: Arc::default() }
     }
 
     /// The next answer for `POST /path` (without the query). Answers for one path are used in the order given.
@@ -239,7 +258,16 @@ impl PretendVendor {
         self.script.lock().unwrap().always.insert(route.to_owned(), reply);
     }
 
+    /// It takes so many requests at the same time. One more is answered with a 429.
+    pub fn at_most(&self, requests: usize) {
+        self.places.set(Arc::new(Semaphore::new(requests))).expect("said once");
+    }
+
     async fn answer(&self, method: &Method, uri: &Uri, headers: HeaderMap, body: Bytes) -> Response {
+        let place = self.places.get().map(|places| Arc::clone(places).try_acquire_owned());
+        if matches!(place, Some(Err(_))) {
+            return Response::builder().status(StatusCode::TOO_MANY_REQUESTS).body(Body::empty()).unwrap();
+        }
         let route = format!("{method} {}", uri.path());
         let reply = {
             let mut script = self.script.lock().unwrap();
@@ -251,6 +279,15 @@ impl PretendVendor {
         let mut response = Response::builder().status(StatusCode::from_u16(reply.status).unwrap());
         for (name, value) in &reply.headers {
             response = response.header(*name, value);
+        }
+        if reply.cut {
+            let body = stream::once(async move { Ok(Bytes::from(reply.body)) });
+            // The body is on its way before the break.
+            let cut = stream::once(async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Err(std::io::Error::other("cut"))
+            });
+            return response.body(Body::from_stream(body.chain(cut))).unwrap();
         }
         if reply.endless == 0 {
             return response.body(Body::from(reply.body)).unwrap();
@@ -287,13 +324,20 @@ impl PretendVendor {
         self.engine_with(id, &patient())
     }
 
+    /// The opt-out is done: the pretend vendor trains on nothing.
     pub fn engine_with(&self, id: &str, settings: &Settings) -> Arc<dyn ClipEngine> {
-        self.engine_of(registry::info(id).expect("a registered engine"), KEY, settings)
+        self.engine_of(registry::info(id).expect("a registered engine"), KEY, &Settings { opted_out: true, ..settings.clone() })
     }
 
     /// An engine that need not be in the registry.
     pub fn engine_of(&self, info: &'static Info, key: &str, settings: &Settings) -> Arc<dyn ClipEngine> {
         Arc::new(registry::front_door(info, &Key::new(key), settings, Some(self.host())).expect("the engine is set up"))
+    }
+
+    /// The same, and it looks for the copies an earlier run forgot: those that are there for `old`, once in `every`.
+    pub fn engine_that_cleans_up(&self, info: &'static Info, old: Duration, every: Duration) -> Arc<dyn ClipEngine> {
+        let door = registry::clean_front_door(info, &Key::new(KEY), &patient(), Some(self.host()), Pace { old, every });
+        Arc::new(door.expect("the engine is set up"))
     }
 
     /// A judge from the registry, turned on ([`patient`]), that sends to this vendor.
@@ -355,32 +399,164 @@ pub const NAMES: [&str; 2] = ["خالد", "Al Noor Trading"];
 /// A word the pretend vendor puts into its error answers. It must not come back in an error.
 const HEARD: &str = "secretword";
 
+/// Everything this thread logs at any level, through `tracing` or `log`, for as long as this is there. A test's runtime
+/// has one thread, unless the test asks for more.
+pub struct Logged {
+    lines: Lines,
+    _tracing: tracing::subscriber::DefaultGuard,
+}
+
+type Lines = Arc<Mutex<Vec<String>>>;
+
+impl fmt::Debug for Logged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Logged({})", self.lines().len())
+    }
+}
+
+impl Logged {
+    pub fn start() -> Logged {
+        static LOG: Once = Once::new();
+        LOG.call_once(|| {
+            log::set_logger(&ThreadLog).expect("no other logger in a test");
+            log::set_max_level(log::LevelFilter::Trace);
+        });
+        // While there is one collector only, `tracing` asks the thread that reaches a line first whether anybody listens,
+        // and keeps a "no" of another test's thread for all. A second one that is never dropped makes it ask them all.
+        static ALWAYS: OnceLock<tracing::Dispatch> = OnceLock::new();
+        ALWAYS.get_or_init(|| tracing::Dispatch::new(Collector(Lines::default())));
+        let lines = Lines::default();
+        THREAD_LOG.set(Some(Arc::clone(&lines)));
+        Logged { _tracing: tracing::subscriber::set_default(Collector(Arc::clone(&lines))), lines }
+    }
+
+    /// Every line so far: where it was written, then its fields.
+    pub fn lines(&self) -> Vec<String> {
+        self.lines.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Logged {
+    fn drop(&mut self) {
+        THREAD_LOG.set(None);
+    }
+}
+
+thread_local! {
+    static THREAD_LOG: RefCell<Option<Lines>> = const { RefCell::new(None) };
+}
+
+/// For packages that use `log`, as the HTTP client does.
+struct ThreadLog;
+
+impl log::Log for ThreadLog {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        THREAD_LOG.with_borrow(|lines| {
+            if let Some(lines) = lines {
+                lines.lock().unwrap().push(format!("{}: {}", record.target(), record.args()));
+            }
+        });
+    }
+
+    fn flush(&self) {}
+}
+
+/// For packages that use `tracing`.
+struct Collector(Lines);
+
+impl Collector {
+    fn keep(&self, from: &str, record: impl FnOnce(&mut Fields)) {
+        let mut fields = Fields(format!("{from}:"));
+        record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+}
+
+struct Fields(String);
+
+impl Visit for Fields {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        write!(self.0, " {field}={value}").unwrap();
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        write!(self.0, " {field}={value:?}").unwrap();
+    }
+}
+
+impl tracing::Subscriber for Collector {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, span: &span::Attributes<'_>) -> span::Id {
+        self.keep(span.metadata().target(), |fields| span.record(fields));
+        span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &span::Id, values: &span::Record<'_>) {
+        self.keep("a span", |fields| values.record(fields));
+    }
+
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        self.keep(event.metadata().target(), |fields| event.record(fields));
+    }
+
+    fn enter(&self, _: &span::Id) {}
+
+    fn exit(&self, _: &span::Id) {}
+}
+
 /// What every driver must do, whatever its vendor: turn each failure into its own error, stop at the time limit, read
 /// no endless answer, follow no redirect, send nothing when it should not, never send a price or a date as a hint,
-/// and show the key in one header only. Panics with what is wrong.
+/// show the key in one header only, and write no key, heard word or name to a log. Panics with what is wrong.
 pub async fn check_engine(contract: &Contract<'_>) {
-    let check = Check::Engine(contract);
+    check_engine_of(registry::info(contract.engine).expect("a registered engine"), contract).await;
+}
+
+/// The same for an engine that need not be in the registry.
+pub async fn check_engine_of(info: &'static Info, contract: &Contract<'_>) {
+    let logged = Logged::start();
+    let check = Check { info, of: Of::Engine(contract) };
     check.failures().await;
     check.nothing_is_sent().await;
-    check.names(contract).await;
+    let heard = check.names(contract).await;
+    let said = heard.split_whitespace().filter(|word| word.chars().count() > 3);
+    check.log(&logged, "engine_heard", said.chain(NAMES).chain(NUMBERS));
 }
 
 /// The same for a judge's driver. An answer that is not the vendor's JSON is `BadAnswer`; what the model wrote inside
 /// it is read by [`crate::judge`], so a driver hands on any text, an empty one too.
 pub async fn check_judge(contract: &JudgeContract<'_>) {
-    let check = Check::Judge(contract);
+    let logged = Logged::start();
+    let check = Check { info: registry::info(contract.judge).expect("a registered judge"), of: Of::Judge(contract) };
     check.failures().await;
     check.nothing_is_sent().await;
     let vendor = check.vendor(Reply::json(contract.good)).await;
     assert_eq!(check.ask(&vendor, &patient()).await, Ok(()), "{}: the good answer", check.id());
     assert_eq!(vendor.requests().len(), 2, "{}: asked twice", check.id());
     check.key(&vendor);
+    check.log(&logged, "judge_asked", ["we meet at", QUESTION.a, QUESTION.b]);
 }
 
-enum Check<'a> {
+struct Check<'a> {
+    info: &'static Info,
+    of: Of<'a>,
+}
+
+enum Of<'a> {
     Engine(&'a Contract<'a>),
     Judge(&'a JudgeContract<'a>),
 }
+
+/// What [`check_judge`] asks.
+const QUESTION: JudgeAsk<'static> = JudgeAsk { language: "en", sentence: "we meet at ___", a: "the office", b: "the hotel" };
 
 /// One try of [`Check::ask_with`].
 struct Try<'a> {
@@ -394,41 +570,44 @@ struct Try<'a> {
 
 impl Check<'_> {
     fn id(&self) -> &str {
-        match self {
-            Check::Engine(contract) => contract.engine,
-            Check::Judge(contract) => contract.judge,
-        }
-    }
-
-    fn info(&self) -> &'static Info {
-        registry::info(self.id()).expect("a registered id")
+        self.info.id
     }
 
     fn good(&self) -> &str {
-        match self {
-            Check::Engine(contract) => contract.good,
-            Check::Judge(contract) => contract.good,
+        match self.of {
+            Of::Engine(contract) => contract.good,
+            Of::Judge(contract) => contract.good,
         }
     }
 
     fn languages(&self) -> (&str, &str) {
-        match self {
-            Check::Engine(contract) => (contract.language, contract.not_heard),
-            Check::Judge(_) => ("en", "xx"),
+        match self.of {
+            Of::Engine(contract) => (contract.language, contract.not_heard),
+            Of::Judge(_) => (QUESTION.language, "xx"),
+        }
+    }
+
+    /// No key, no text of an error answer and none of `words` in any line of the log.
+    fn log<'w>(&self, logged: &Logged, sure: &str, words: impl IntoIterator<Item = &'w str>) {
+        let lines = logged.lines();
+        assert!(lines.iter().any(|line| line.contains(sure)), "{}: nothing was logged, so nothing is proven", self.id());
+        for secret in [KEY, HEARD].into_iter().chain(words) {
+            let line = lines.iter().find(|line| line.contains(secret));
+            assert!(line.is_none(), "{}: \"{secret}\" is in the log: {}", self.id(), line.unwrap());
         }
     }
 
     /// A vendor that gives the good answers of the requests before, and `reply` to the one under test.
     async fn vendor(&self, reply: Reply) -> PretendVendor {
         let vendor = PretendVendor::start().await;
-        let route = match self {
-            Check::Engine(contract) => {
+        let route = match self.of {
+            Of::Engine(contract) => {
                 for (route, good) in contract.before {
                     vendor.on(route, Reply::json(good));
                 }
                 contract.route
             }
-            Check::Judge(contract) => contract.route,
+            Of::Judge(contract) => contract.route,
         };
         vendor.always(route, reply);
         vendor
@@ -442,9 +621,9 @@ impl Check<'_> {
     async fn ask_with(&self, vendor: &PretendVendor, a_try: Try<'_>) -> Result<(), EngineError> {
         let Try { key, settings, clip, language, switched_off } = a_try;
         let shown;
-        let result = match self {
-            Check::Engine(_) => {
-                let engine = vendor.engine_of(self.info(), key, settings);
+        let result = match self.of {
+            Of::Engine(_) => {
+                let engine = vendor.engine_of(self.info, key, settings);
                 if switched_off {
                     engine.set_enabled(false);
                 }
@@ -452,12 +631,12 @@ impl Check<'_> {
                 shown = format!("{engine:?} {heard:?}");
                 heard.map(|_| ())
             }
-            Check::Judge(_) => {
-                let judge = vendor.judge_of(self.info(), key, settings);
+            Of::Judge(_) => {
+                let judge = vendor.judge_of(self.info, key, settings);
                 if switched_off {
                     judge.set_enabled(false);
                 }
-                let ask = JudgeAsk { language, sentence: "we meet at ___", a: "the office", b: "the hotel" };
+                let ask = JudgeAsk { language, ..QUESTION };
                 let verdict = judge.decide(&clip, &ask).await;
                 shown = format!("{judge:?} {verdict:?}");
                 verdict.map(|_| ())
@@ -514,7 +693,7 @@ impl Check<'_> {
     async fn time_limit(&self) {
         let vendor = self.vendor(Reply::json(self.good()).after(Duration::from_secs(20))).await;
         let started = Instant::now();
-        let limited = Settings { timeout_ms: Some(300), ..Settings::on() };
+        let limited = Settings { timeout_ms: Some(300), ..patient() };
         assert_eq!(self.ask(&vendor, &limited).await, Err(EngineError::Timeout), "{}", self.id());
         assert!(started.elapsed() < Duration::from_secs(10), "{}: the caller waited too long", self.id());
     }
@@ -525,6 +704,7 @@ impl Check<'_> {
         for body in [half.as_str(), "", "[]", "{}", "null", "\"text\"", "<html>busy</html>"] {
             self.fails_with(Reply::json(body), EngineError::BadAnswer, "an answer that is not the vendor's JSON").await;
         }
+        self.fails_with(Reply::json(good).cut(), EngineError::Network, "a connection that breaks in the answer").await;
     }
 
     async fn endless_answers(&self) {
@@ -532,26 +712,26 @@ impl Check<'_> {
         let vendor = self.vendor(Reply::endless(HUGE)).await;
         assert_eq!(self.ask(&vendor, &patient()).await, Err(EngineError::TooLarge), "{}", self.id());
         assert!(vendor.given.load(Ordering::Relaxed) < HUGE, "{}: the whole answer was read", self.id());
-        // The length told first: refused before a byte is read.
+        // The length told first.
         self.fails_with(Reply::json(&" ".repeat(3 * 1024 * 1024)), EngineError::TooLarge, "a large answer").await;
     }
 
     async fn no_connection(&self) {
-        let nobody = PretendVendor { port: closed_port().await, script: Arc::default(), given: Arc::default() };
+        let nobody = PretendVendor::at(closed_port().await);
         assert_eq!(self.ask(&nobody, &patient()).await, Err(EngineError::Network), "{}", self.id());
     }
 
     async fn nothing_is_sent(&self) {
         let vendor = self.vendor(Reply::json(self.good())).await;
         let (language, not_heard) = self.languages();
-        let on = patient();
+        let (on, off) = (patient(), Settings { enabled: false, ..patient() });
         let usual = || Try { key: KEY, settings: &on, clip: clip(1_200), language, switched_off: false };
         for (a_try, error) in [
             (Try { language: not_heard, ..usual() }, EngineError::Unsupported),
             (Try { clip: clip(0), ..usual() }, EngineError::TooShort),
-            (Try { clip: clip(self.info().min_ms.saturating_sub(1)), ..usual() }, EngineError::TooShort),
+            (Try { clip: clip(self.info.min_ms.saturating_sub(1)), ..usual() }, EngineError::TooShort),
             (Try { key: " ", ..usual() }, EngineError::Auth),
-            (Try { settings: &Settings::default(), ..usual() }, EngineError::Off),
+            (Try { settings: &off, ..usual() }, EngineError::Off),
             (Try { switched_off: true, ..usual() }, EngineError::Off),
         ] {
             assert_eq!(self.ask_with(&vendor, a_try).await, Err(error), "{}", self.id());
@@ -559,11 +739,13 @@ impl Check<'_> {
         assert_eq!(vendor.lines(), Vec::<String>::new(), "{}: something was sent", self.id());
     }
 
-    /// The names that go out, for an engine. Of the requests up to the one under test: a later one may carry them.
-    async fn names(&self, contract: &Contract<'_>) {
+    /// The names that go out, for an engine. Of the requests up to the one under test: a later one may carry them. Gives
+    /// back what it heard.
+    async fn names(&self, contract: &Contract<'_>) -> String {
         let vendor = self.vendor(Reply::json(contract.good)).await;
         let given = terms(&[&NUMBERS[..], &NAMES[..]].concat());
-        let heard = vendor.engine(contract.engine).hear(&clip(1_200), &Ask::new(contract.language, &given)).await;
+        let engine = vendor.engine_of(self.info, KEY, &patient());
+        let heard = engine.hear(&clip(1_200), &Ask::new(contract.language, &given)).await;
         self.key(&vendor);
         let requests = vendor.requests();
         for request in &requests {
@@ -571,12 +753,13 @@ impl Check<'_> {
                 assert!(!holds(&request.body, number) && !request.line.contains(number), "{} holds {number}", request.line);
             }
         }
-        if let Ok(heard) = heard {
+        if let Ok(heard) = &heard {
             let sent = NAMES.iter().filter(|name| requests.iter().any(|request| holds(&request.body, name))).count();
-            let takes_names = self.info().terms.max_terms > 0;
+            let takes_names = self.info.terms.max_terms > 0;
             assert_eq!(sent, if takes_names { NAMES.len() } else { 0 }, "{}: names sent", self.id());
             assert_eq!(heard.terms_dropped, given.len() - sent, "{}: names dropped", self.id());
         }
+        heard.map(|heard| heard.text).unwrap_or_default()
     }
 
     /// The key is in the vendor's own header of every request, and nowhere else.
@@ -588,7 +771,7 @@ impl Check<'_> {
             assert!(!holds(&request.body, KEY) && !line.contains(KEY), "{line}: the key belongs in a header");
             let with_key = request.headers.values().filter(|value| holds(value.as_bytes(), KEY)).count();
             assert_eq!(with_key, 1, "{line}: the key belongs in one header");
-            assert!(request.header(self.info().auth.header).ends_with(KEY), "{line}");
+            assert!(request.header(self.info.auth.header).ends_with(KEY), "{line}");
         }
     }
 }

@@ -8,9 +8,12 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::engine::Driver;
+use crate::error::EngineError;
 use crate::http::{Auth, Http};
 use crate::judge::JudgeDriver;
 use crate::price::Price;
+use crate::privacy::{Privacy, Sound};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 /// The time limit of an engine when the settings name none.
@@ -64,6 +67,14 @@ pub struct Info {
     pub id: &'static str,
     pub kind: Kind,
     pub vendor: &'static str,
+    /// What the vendor does with a clip.
+    pub privacy: Privacy,
+    /// It trains its models on what it gets until our account has said no (or, with one vendor, pays). The engine is then
+    /// not made before the settings say that this is done: [`Settings::opted_out`].
+    pub trains_unless_opted_out: bool,
+    pub quota: Quota,
+    /// Those of [`Info::models`] that the vendor calls a preview: test sound only, whatever the row says otherwise.
+    pub previews: &'static [&'static str],
     /// Whose model hears, in small letters. Engines of one family make the same mistakes; a second opinion comes from
     /// another one.
     pub family: &'static str,
@@ -94,6 +105,24 @@ impl Info {
     pub fn is_built(&self) -> bool {
         !matches!(self.build, Build::NotBuilt)
     }
+
+    fn is_preview(&self, settings: &Settings) -> bool {
+        let model = settings.model.as_deref().or(self.models.first().copied());
+        model.is_some_and(|model| self.previews.contains(&model))
+    }
+
+    /// Why no driver is made with these settings, if so.
+    pub(crate) fn closed(&self, settings: &Settings) -> Option<EngineError> {
+        if !self.is_built() {
+            Some(EngineError::NotBuilt)
+        } else if self.trains_unless_opted_out && !settings.opted_out {
+            Some(EngineError::NotOptedOut)
+        } else if settings.sound == Sound::Customers && (self.is_preview(settings) || !self.privacy.is_settled()) {
+            Some(EngineError::NotForCustomers)
+        } else {
+            None
+        }
+    }
 }
 
 /// One engine's settings. An engine is off until the settings turn it on.
@@ -107,12 +136,20 @@ pub struct Settings {
     pub region: Option<String>,
     /// The time limit of one call; [`ENGINE_TIMEOUT`] or [`JUDGE_TIMEOUT`] when left out.
     pub timeout_ms: Option<u64>,
+    /// Whose sound it gets. Customers' when left out: then the engine's row must be complete ([`crate::privacy`]).
+    pub sound: Sound,
+    /// Our account at the vendor has opted out of training, and somebody has checked it. Only for an engine whose row asks
+    /// for it ([`Info::trains_unless_opted_out`]).
+    pub opted_out: bool,
+    /// How many relays call the vendor with this account, one when left out. Each keeps to its part of what the clips may
+    /// use ([`crate::quota`]).
+    pub relays: Option<u32>,
 }
 
 impl Settings {
-    /// Turned on, everything else as usual.
+    /// Turned on for test sound, everything else as usual.
     pub fn on() -> Self {
-        Settings { enabled: true, ..Settings::default() }
+        Settings { enabled: true, sound: Sound::Test, ..Settings::default() }
     }
 
     pub(crate) fn time_limit(&self, kind: Kind) -> Duration {
