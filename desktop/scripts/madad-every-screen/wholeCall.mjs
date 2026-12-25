@@ -122,7 +122,8 @@ async function walk(browser, lang, size) {
       await check(back && (back.name === from?.name || (row && back.inStrip)), `after Esc the keyboard is at ${back ? `"${back.name}"` : "nothing"}, not at "${from?.name}"`);
     });
     await step("Not important, and the card goes", async () => {
-      if (row && !(await page.locator(".mds-over").count())) await openCard();
+      // The proof was opened from the end of the card. "Not important" stands at its start, so the card is opened again.
+      if (row) { if (await page.locator(".mds-over").count()) await key("Escape"); await openCard(); }
       const asked = await press(`${inCard}button`, say("L.notImp"));
       await check(asked[0]?.[0] === "onNotImportant", `"${say("L.notImp")}" asks for ${JSON.stringify(asked[0]?.[0])}`);
       await to(gone(price) + 200);
