@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use madad_core::key_facts::said_numbers;
 use madad_core::text::tokens;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,6 +30,11 @@ pub const GAP: &str = "___";
 /// or a text that wants to tell the judge something. In characters.
 const LONGEST_SENTENCE: usize = 400;
 const LONGEST_READING: usize = 80;
+
+/// The most a judge may write for one question, its thinking included: thinking is billed too, also when our time limit has
+/// dropped the call. The answer is some 20 tokens, and in a judge's few seconds hardly more than this can arrive. An answer
+/// that is cut off here is no vote. Every judge's request names this limit in the vendor's own field.
+pub const MAX_OUTPUT_TOKENS: u32 = 2_048;
 
 /// Two readings of one place.
 #[derive(Clone, Copy)]
@@ -193,24 +199,37 @@ struct Written {
     words: String,
 }
 
-/// Reads one answer. Anything but the exact JSON object is "cannot tell".
-fn read(text: &str, swapped: bool) -> Choice {
+/// The words without their spelling forms and marks.
+fn folded(text: &str, language: &str) -> Vec<String> {
+    tokens(text, language).into_iter().map(|token| token.word).collect()
+}
+
+/// Reads one answer to `ask`, whose readings changed places when `swapped`. Anything but the exact JSON object is "cannot
+/// tell", and so is a letter with the words of the other one.
+fn read(text: &str, swapped: bool, ask: &JudgeAsk<'_>) -> Choice {
     // A list would be read as the fields in their order.
     let written = Some(text).filter(|text| text.trim_start().starts_with('{')).and_then(|text| serde_json::from_str::<Written>(text).ok());
     let Some(written) = written else {
         return Choice::CannotTell;
     };
-    match (written.answer.as_str(), swapped) {
-        ("A", false) | ("B", true) => Choice::A,
-        ("B", false) | ("A", true) => Choice::B,
-        ("other", _) if !written.words.trim().is_empty() => Choice::Other(written.words.trim().to_owned()),
-        _ => Choice::CannotTell,
-    }
+    let (choice, chosen, other) = match (written.answer.as_str(), swapped) {
+        ("A", false) | ("B", true) => (Choice::A, ask.a, ask.b),
+        ("B", false) | ("A", true) => (Choice::B, ask.b, ask.a),
+        ("other", _) if !written.words.trim().is_empty() => return Choice::Other(written.words.trim().to_owned()),
+        _ => return Choice::CannotTell,
+    };
+    let folded = |text: &str| folded(text, ask.language);
+    // "fifty percent" is 50%, whichever way it is written.
+    let numbers = |text: &str| said_numbers(text, Some(ask.language));
+    let (words, said) = (folded(&written.words), numbers(&written.words));
+    let other_words = words == folded(other) && words != folded(chosen);
+    let other_number = !said.is_empty() && said == numbers(other) && said != numbers(chosen);
+    if other_words || other_number { Choice::CannotTell } else { choice }
 }
 
 /// The two answers as one. Spelling forms and marks do not make two words different.
 fn together(first: Choice, second: Choice, language: &str) -> Choice {
-    let folded = |text: &str| tokens(text, language).into_iter().map(|token| token.word).collect::<Vec<_>>();
+    let folded = |text: &str| folded(text, language);
     match (first, second) {
         (Choice::Other(one), Choice::Other(two)) if !folded(&one).is_empty() && folded(&one) == folded(&two) => Choice::Other(one),
         (Choice::A, Choice::A) => Choice::A,
@@ -223,8 +242,12 @@ fn together(first: Choice, second: Choice, language: &str) -> Choice {
 struct Ready<'a> {
     driver: &'a dyn JudgeDriver,
     language: Language,
-    /// The same question twice, with the readings changed.
-    questions: [Question; 2],
+    /// The language's name in the instruction.
+    name: &'static str,
+    /// What the instruction quotes.
+    sentence: String,
+    a: String,
+    b: String,
     _pass: Pass,
 }
 
@@ -290,16 +313,16 @@ impl Bench {
         if clip.ms() > self.info.max_ms {
             return Err(EngineError::TooLarge);
         }
-        let question = |a: &str, b: &str| Question { clip: clip.clone(), instruction: instruction(name, &sentence, a, b) };
-        let questions = [question(&a, &b), question(&b, &a)];
-        Ok(Ready { driver: driver.as_ref(), language, questions, _pass: self.gate.enter()? })
+        Ok(Ready { driver: driver.as_ref(), language, name, sentence, a, b, _pass: self.gate.enter()? })
     }
 
     async fn checked(&self, clip: &Clip, ask: &JudgeAsk<'_>) -> Result<Verdict, NoVerdict> {
         let ready = self.ready(clip, ask).map_err(|error| NoVerdict { error, bill: Bill::Nothing })?;
-        let Ready { driver, language, questions: [one, two], _pass } = ready;
+        let Ready { driver, language, name, sentence, a, b, _pass } = &ready;
+        let asked = JudgeAsk { language: &language.code, sentence, a, b };
 
         let started = Instant::now();
+        let question = |a: &str, b: &str| Question { clip: clip.clone(), instruction: instruction(name, sentence, a, b) };
         // What the answers that came have cost, also when the other one failed.
         let cost = AtomicU64::new(0);
         let answer = |question: Question| async {
@@ -309,7 +332,7 @@ impl Bench {
             Ok(reply)
         };
         // One failed answer is no vote already: then the other one is not waited for.
-        let both = async { tokio::try_join!(answer(one), answer(two)) };
+        let both = async { tokio::try_join!(answer(question(a, b)), answer(question(b, a))) };
         let both = tokio::time::timeout(self.time_limit, both).await.unwrap_or(Err(EngineError::Timeout));
         self.gate.watch(&both);
         let cost_micro_usd = cost.load(Ordering::Relaxed);
@@ -318,7 +341,7 @@ impl Bench {
             judge: self.info.id,
             model: self.model,
             cost_micro_usd,
-            choice: together(read(&first.text, false), read(&second.text, true), &language.code),
+            choice: together(read(&first.text, false, &asked), read(&second.text, true, &asked), &language.code),
             ms: elapsed_ms(started),
         })
     }
@@ -327,7 +350,7 @@ impl Bench {
     fn usual_input_tokens(&self, clip: &Clip) -> u64 {
         let per_second = match self.info.price.rate {
             Rate::Tokens { sound_per_second, .. } => sound_per_second,
-            Rate::Sound { .. } => 0,
+            Rate::Sound { .. } | Rate::Steps { .. } => 0,
         };
         (clip.ms() * per_second).div_ceil(1000) + 200
     }
@@ -370,8 +393,9 @@ mod tests {
 
     #[test]
     fn only_the_exact_json_is_an_answer() {
+        let read = |text: &str, swapped: bool| read(text, swapped, &SEVEN_OR_NINE);
         assert_eq!(read(r#"{"answer":"A","words":"seven"}"#, false), Choice::A);
-        assert_eq!(read(r#" {"words":"seven","answer":"A"} "#, true), Choice::B, "A is B in the second question");
+        assert_eq!(read(r#" {"words":"nine","answer":"A"} "#, true), Choice::B, "A is B in the second question");
         assert_eq!(read(r#"{"answer":"B","words":""}"#, true), Choice::A);
         assert_eq!(read(r#"{"answer":"other","words":" eight "}"#, false), Choice::Other("eight".into()));
         for no in [
@@ -390,6 +414,26 @@ mod tests {
         ] {
             assert_eq!(read(no, false), Choice::CannotTell, "{no}");
         }
+    }
+
+    const SEVEN_OR_NINE: JudgeAsk<'static> = JudgeAsk { language: "en", sentence: "at ___", a: "seven", b: "nine" };
+
+    #[test]
+    fn a_letter_with_the_words_of_the_other_one_is_no_vote() {
+        let read = |answer: &str, words: &str, swapped: bool| {
+            read(&json!({"answer": answer, "words": words}).to_string(), swapped, &SEVEN_OR_NINE)
+        };
+        for (answer, swapped, chosen, other) in [("A", false, "seven", "Nine."), ("B", false, "nine", "Seven"), ("A", true, "nine", "seven"), ("B", true, "seven", "nine")] {
+            let choice = if chosen == "seven" { Choice::A } else { Choice::B };
+            assert_eq!(read(answer, chosen, swapped), choice);
+            assert_eq!(read(answer, other, swapped), Choice::CannotTell, "{answer} with \"{other}\", swapped: {swapped}");
+            assert_eq!(read(answer, "at seven or nine", swapped), choice, "neither of the two");
+        }
+        let percent = JudgeAsk { language: "en", sentence: "___ off", a: "15%", b: "50%" };
+        let read_percent = |words: &str| super::read(&json!({"answer": "A", "words": words}).to_string(), false, &percent);
+        assert_eq!((read_percent("fifteen percent"), read_percent("fifty percent")), (Choice::A, Choice::CannotTell));
+        let two_forms = JudgeAsk { language: "ar", sentence: "___", a: "ثمانية", b: "ثمانيه" };
+        assert_eq!(super::read(r#"{"answer":"A","words":"ثمانيه"}"#, false, &two_forms), Choice::A, "one word, written in two ways");
     }
 
     #[test]

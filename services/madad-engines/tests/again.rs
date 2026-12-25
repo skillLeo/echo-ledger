@@ -672,7 +672,8 @@ fn random_runs(seed: u64, runs: usize) {
     const ENGINES: &[&str] = &["mai-2.5", "sada", "gpt-transcribe", "scribe-v3", "munsit", "munsit-en-ar", "groq-whisper", "assemblyai-sync"];
     let mut dice = Dice(seed);
     let mut ends: HashMap<String, usize> = HashMap::new();
-    for run in 0..runs {
+    let mut run = 0;
+    while run < runs {
         let kind = dice.pick(KINDS);
         let (ear1, ear2) = (dice.below(2), dice.below(2));
         let agree = kind.same(ear1, ear2);
@@ -702,6 +703,7 @@ fn random_runs(seed: u64, runs: usize) {
         if place.ear1.fact.is_none() && place.ear2.as_ref().is_none_or(|ear| ear.fact.is_none()) {
             continue;
         }
+        run += 1;
 
         // The engines, some of them twice in the row, and what each will say: a reading, or nothing about the place.
         let mut bench = Bench::new();
@@ -1334,11 +1336,14 @@ async fn the_same_loop_with_a_real_driver_over_http() {
     assert_eq!(vendor.requests().len(), 1);
 
     // An answer that is no JSON, and too many requests: both readings and the question. After that the engine is left alone.
-    let broken = Reply::json("{\"text\": \"The");
-    for (reply, why, requests) in [(broken, "bad_answer", 2), (Reply::status(429), "rate_limited", 3), (assembly(SEVEN), "rate_limited", 3)] {
+    // What went out counts at its full price, and what never left costs nothing and is no try.
+    let (broken, full) = (Reply::json("{\"text\": \"The"), info("assemblyai-sync").price.sound_cost(5_600, 1));
+    let replies = [(broken, "bad_answer", 2, full), (Reply::status(429), "rate_limited", 3, full), (assembly(SEVEN), "rate_limited", 3, 0)];
+    for (reply, why, requests, price) in replies {
         vendor.on(ROUTE, reply);
         let done = again.listen(&place, &call, &mut |_| {}).await;
         assert_eq!((done.news.state, answers(&done)[0].1, vendor.requests().len()), (State::Ask, why, requests));
+        assert_eq!((done.counts.micro_usd, done.news.tries), (price, u32::from(price > 0)));
     }
 }
 

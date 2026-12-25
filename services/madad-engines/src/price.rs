@@ -29,6 +29,8 @@ pub enum Rate {
         /// More for each name sent, whatever the clip's length.
         per_term: u64,
     },
+    /// By the length of the clip in whole steps, at least one: the vendor counts whole seconds, or whole credits.
+    Steps { per_hour: u64, step_ms: u64 },
     /// By tokens, for a judge. The sound counts as input.
     Tokens { input_per_million: u64, output_per_million: u64, sound_per_second: u64 },
 }
@@ -47,14 +49,17 @@ impl Price {
     pub fn billed_ms(&self, ms: u64) -> u64 {
         match self.rate {
             Rate::Sound { min_billed_ms, .. } => ms.max(min_billed_ms),
+            Rate::Steps { step_ms, .. } => ms.max(1).checked_next_multiple_of(step_ms).unwrap_or(ms),
             Rate::Tokens { .. } => ms,
         }
     }
 
     /// The price of one clip of `ms` with `terms` names, rounded up: never less than the vendor takes.
     pub fn sound_cost(&self, ms: u64, terms: usize) -> u64 {
-        let Rate::Sound { per_hour, terms_per_hour, per_term, .. } = self.rate else {
-            return 0;
+        let (per_hour, terms_per_hour, per_term) = match self.rate {
+            Rate::Sound { per_hour, terms_per_hour, per_term, .. } => (per_hour, terms_per_hour, per_term),
+            Rate::Steps { per_hour, .. } => (per_hour, 0, 0),
+            Rate::Tokens { .. } => return 0,
         };
         let hourly = u128::from(per_hour) + if terms > 0 { u128::from(terms_per_hour) } else { 0 };
         let cost = (u128::from(self.billed_ms(ms)) * hourly).div_ceil(HOUR_MS) + u128::from(per_term) * terms as u128;
@@ -96,6 +101,16 @@ mod tests {
         let price = row(Rate::Sound { per_hour: 200_000, min_billed_ms: 0, terms_per_hour: 50_000, per_term: 14 });
         assert_eq!(price.sound_cost(3_600_000, 0), 200_000);
         assert_eq!(price.sound_cost(3_600_000, 2), 250_028);
+    }
+
+    #[test]
+    fn a_vendor_that_counts_in_steps_takes_the_whole_last_one() {
+        let price = row(Rate::Steps { per_hour: 540_000, step_ms: 1_000 });
+        assert_eq!([0, 1, 1_000, 1_001, 2_400].map(|ms| price.billed_ms(ms)), [1_000, 1_000, 1_000, 2_000, 3_000]);
+        assert_eq!(price.sound_cost(2_400, 9), 450, "3 seconds at 0.54 USD an hour");
+        let credits = row(Rate::Steps { per_hour: 210_000, step_ms: 600 });
+        assert_eq!((credits.billed_ms(1_300), credits.sound_cost(1_300, 0)), (1_800, 105), "3 credits of 35 millionths");
+        assert_eq!(price.billed_ms(u64::MAX), u64::MAX, "a nonsense length never stops us");
     }
 
     #[test]

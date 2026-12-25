@@ -93,6 +93,7 @@ async fn the_request_is_the_one_the_page_describes_and_holds_nothing_else() {
                     },
                 }},
                 "thinkingConfig": {"thinkingLevel": "low"},
+                "maxOutputTokens": 2048,
             },
             "store": false,
         })
@@ -109,6 +110,7 @@ async fn the_request_is_the_one_the_page_describes_and_holds_nothing_else() {
         let config = &sent["generationConfig"];
         assert_eq!(sent["store"].to_string(), option(JUDGE, "store"));
         assert_eq!(config["thinkingConfig"]["thinkingLevel"], option(JUDGE, "thinkingLevel"));
+        assert_eq!(config["maxOutputTokens"].to_string(), option(JUDGE, "maxOutputTokens"));
         assert_eq!(config["responseFormat"]["text"]["mimeType"], option(JUDGE, "responseFormat"));
         assert_eq!(sent["contents"][0]["parts"][1]["inlineData"]["mimeType"], option(JUDGE, "inlineData"));
     }
@@ -116,7 +118,7 @@ async fn the_request_is_the_one_the_page_describes_and_holds_nothing_else() {
 
 #[tokio::test]
 async fn the_reading_it_hears_both_times_wins() {
-    let (a, b) = (wrote(r#"{"answer": "A", "words": "fifteen percent"}"#), wrote(r#"{"answer": "B", "words": "fifteen percent"}"#));
+    let (a, b) = (wrote(r#"{"answer": "A", "words": "percent off"}"#), wrote(r#"{"answer": "B", "words": "percent off"}"#));
     let (verdict, vendor) = decide(&a, &b).await;
     // "A" to the question as it was asked and "B" to the changed one is the reading A; the other way round it is B.
     let first = vendor.requests()[0].json()["contents"][0]["parts"][0]["text"].to_string();
@@ -145,7 +147,7 @@ async fn only_the_exact_json_is_a_vote() {
         assert_eq!(choice(&wrote(text)).await, Choice::CannotTell, "{text}");
     }
     // Small letters would be a vote if they were read as the large ones.
-    let small = |letter: &str| wrote(&json!({"answer": letter, "words": "fifteen percent"}).to_string());
+    let small = |letter: &str| wrote(&json!({"answer": letter, "words": "percent off"}).to_string());
     assert_eq!(decide(&small("a"), &small("b")).await.0.unwrap().choice, Choice::CannotTell);
 }
 

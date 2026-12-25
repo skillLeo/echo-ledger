@@ -22,6 +22,8 @@ testing = ["dep:axum", "dep:futures-util", "dep:log"]
 [dependencies]
 base64 = "0.22.1"
 madad-core = { path = "../madad-core" }
+# `Retry-After` may be a date. The HTTP client brings this package along already.
+httpdate = "1.0.3"
 # The vendors' APIs. TLS through rustls with ring, as in the relay; the system's root certificates; HTTP/1.1 only.
 reqwest = { version = "0.13.5", default-features = false, features = ["multipart", "rustls-no-provider"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

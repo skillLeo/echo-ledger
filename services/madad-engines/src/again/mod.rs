@@ -48,7 +48,7 @@ pub use self::news::{Checking, Counts, Done, Listen, News, Question, Reading, St
 use self::place::Sameness;
 pub use self::place::{Clips, Ear, Place, Side, sound_alike};
 use crate::clip::Clip;
-use crate::engine::{Ask, ClipEngine, Pending};
+use crate::engine::{Ask, ClipEngine, Pending, Told};
 use crate::error::EngineError;
 use crate::info::Info;
 use crate::judge::{Bill, Choice, Judge, JudgeAsk};
@@ -561,7 +561,8 @@ fn ask_engine<'a>(engine: Arc<dyn ClipEngine>, place: &'a Place, call: InCall<'a
         let highest = engine.info().price.sound_cost(clip.ms(), names.len());
         let ask = Ask::new(&place.language, names).with_english(place.english_inside);
         let asked = async {
-            let heard = engine.hear(&clip, &ask).await.map_err(|error| (error, engine_bill(error)))?;
+            let Told { sent, answer } = engine.hear_and_tell(&clip, &ask).await;
+            let heard = answer.map_err(|error| (error, if sent { Bill::AtLeast(0) } else { Bill::Nothing }))?;
             Ok((Said::Words(heard.text), heard.cost_micro_usd))
         };
         paid(call.limit, highest, &price, asked).await
@@ -625,14 +626,4 @@ async fn paid(
     };
     held.settle(micro_usd);
     Reply { said, micro_usd }
-}
-
-/// What an engine's error says about the bill. `RateLimited` and `Auth` come from our own checks or from the vendor, and
-/// nobody can tell which: they count as sent.
-fn engine_bill(error: EngineError) -> Bill {
-    use EngineError::{BadAsk, NotBuilt, NotForCustomers, NotOptedOut, Off, TooShort, Unsupported};
-    match error {
-        Off | NotBuilt | NotOptedOut | NotForCustomers | Unsupported | BadAsk | TooShort => Bill::Nothing,
-        _ => Bill::AtLeast(0),
-    }
 }

@@ -130,3 +130,29 @@ async fn when_the_company_is_busy_the_clips_give_way() {
     assert!(matches!(hear().await, Some(EngineError::RateLimited { retry_after: Some(_) })));
     assert_eq!(vendor.requests().len(), 2);
 }
+
+#[tokio::test]
+async fn the_caller_learns_whether_the_clip_went_out() {
+    let vendor = PretendVendor::start().await;
+    vendor.on(ROUTE, Reply::status(429).with("retry-after", "60"));
+    let engine = vendor.engine_of(&NARROW, KEY, &patient());
+    let clip = clip(500);
+    let ask = Ask::new("en", &[]);
+    let busy = |answer: &Result<_, _>| matches!(answer, Err(EngineError::RateLimited { .. }));
+
+    let company = engine.hear_and_tell(&clip, &ask).await;
+    assert!(company.sent && busy(&company.answer), "{company:?}");
+    let ours = engine.hear_and_tell(&clip, &ask).await;
+    assert!(!ours.sent && busy(&ours.answer), "the same error, and nothing was sent: {ours:?}");
+
+    let no_key = vendor.engine_of(&NARROW, "", &patient()).hear_and_tell(&clip, &ask).await;
+    assert_eq!((no_key.sent, no_key.answer.err()), (false, Some(EngineError::Auth)));
+    assert_eq!(vendor.requests().len(), 1, "only the first one");
+
+    vendor.on(ROUTE, Reply::status(401));
+    let wrong_key = vendor.engine_of(&NARROW, KEY, &patient()).hear_and_tell(&clip, &ask).await;
+    assert_eq!((wrong_key.sent, wrong_key.answer.err()), (true, Some(EngineError::Auth)));
+    vendor.on(ROUTE, Reply::status(200));
+    let heard = vendor.engine_of(&NARROW, KEY, &patient()).hear_and_tell(&clip, &ask).await;
+    assert!(heard.sent && heard.answer.is_ok());
+}
