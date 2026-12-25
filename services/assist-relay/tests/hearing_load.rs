@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use assist_relay::auth::MAX_TTL_SECS;
 use assist_relay::config::{DEFAULT_CONFIG, RelayConfig};
 use assist_relay::hearing::ticket::{CALL_AUDIENCE, CallClaims, CallSigner};
 use assist_relay::time::unix_now;
@@ -37,7 +38,7 @@ use futures_util::{SinkExt, StreamExt};
 use madad_sound::frame::write;
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
-use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio::time::{MissedTickBehavior, interval, sleep, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
@@ -244,6 +245,23 @@ async fn ask(sockets: &mut [common::Socket], long: Duration) -> Vec<f64> {
     all
 }
 
+/// Lets `long` go by without a question, and goes on reading as an app does: a connection that answers no ping for a
+/// minute is closed by the relay.
+async fn quiet(sockets: &mut [common::Socket], long: Duration) {
+    let until = Instant::now() + long;
+    let reading = sockets.iter_mut().map(|socket| async move {
+        while let Ok(read) = timeout_at(until.into(), socket.next()).await {
+            match read {
+                Some(Ok(Message::Close(why))) => panic!("a live session was closed: {why:?}"),
+                Some(Ok(_)) => {}
+                Some(Err(error)) => panic!("a live session was lost: {error}"),
+                None => panic!("a live session is over"),
+            }
+        }
+    });
+    futures_util::future::join_all(reading).await;
+}
+
 fn at(sorted: &[f64], share: f64) -> f64 {
     sorted[((sorted.len() - 1) as f64 * share).round() as usize]
 }
@@ -379,7 +397,10 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
 
     let mut sockets = Vec::new();
     for n in 0..ASKING {
-        let mut socket = common::open(addr, Some(&sign(&claims(&format!("s-{n}")))))
+        // Longer than the run: nobody fetches a new ticket here.
+        let mut claims = claims(&format!("s-{n}"));
+        claims.exp = claims.iat + MAX_TTL_SECS;
+        let mut socket = common::open(addr, Some(&sign(&claims)))
             .await
             .expect("live answers");
         assert_eq!(receive(&mut socket).await["type"], "ready");
@@ -434,7 +455,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
         }
         seen
     });
-    sleep(full + Duration::from_secs(3)).await;
+    quiet(&mut sockets, full + Duration::from_secs(3)).await;
     let during = ask(
         &mut sockets,
         until
@@ -446,7 +467,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     for call in running {
         call.await.unwrap();
     }
-    sleep(Duration::from_secs(2)).await;
+    quiet(&mut sockets, Duration::from_secs(2)).await;
     let (after_mb, _) = used(process);
     let after = ask(&mut sockets, Duration::from_secs(15)).await;
 
@@ -470,9 +491,9 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
     );
     let heard = counts.no_clip.lock().unwrap().clone();
     let without: u64 = heard.values().sum();
+    let reasons = relay.no_clip();
     println!(
-        "lines without a clip: {without}; the apps heard {heard:?}; the relay's reasons {:?}",
-        relay.no_clip()
+        "lines without a clip: {without}; the apps heard {heard:?}; the relay's reasons {reasons:?}"
     );
     println!("checks paused {paused} times, connections lost {lost}");
     // 90 seconds of both sides are 1,800 pieces, each with 10 bytes before its sound.
@@ -501,6 +522,19 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
             times.len()
         );
     }
+
+    println!(
+        "| calls | speak at once | ceiling | memory at most | for each call | answer p95 before | during | after | paused | lines without a clip | why |"
+    );
+    println!(
+        "| {calls} | {together} | {} MB | {most:.0} MB | {:.2} MB | {:.0} ms | {:.0} ms | {:.0} ms | {paused} | {:.2} % | {reasons:?} |",
+        all_bytes / 1_048_576,
+        (last.1.0 - quiet_mb) / calls as f64,
+        at(&before, 0.95),
+        at(&during, 0.95),
+        at(&after, 0.95),
+        without as f64 * 100.0 / lines.max(1) as f64
+    );
 
     // From the middle of the run to its end: ten measurements each, because one alone jumps.
     let half = memory.len().max(20) / 2;
