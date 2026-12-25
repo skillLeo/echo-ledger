@@ -295,3 +295,99 @@ fn a_translation_that_belongs_to_nothing_changes_nothing() {
     call.until(20_000);
     assert_eq!((call.sent.len(), call.keeper.counts().late), (sent, 2));
 }
+
+/// The translation in the first message of this kind: its text, and whether it is settled without a mark.
+fn translation_in(call: &Call, kind: &str) -> (String, bool) {
+    let line = call.lines(kind).next().unwrap_or_else(|| panic!("no {kind}"));
+    let translation = &line["translation"];
+    (translation["text"].as_str().expect("a text").to_string(), translation["state"] == "settled" && !is_marked(line))
+}
+
+/// Every form of the table, in every direction, with the relay there and gone.
+#[test]
+fn a_line_that_is_only_a_yes_has_its_translation_at_once_and_asks_nobody() {
+    let mut lines = 0;
+    for row in table("madad-translate/data/ready.json", "lines") {
+        for (from, all) in row["said"].as_object().expect("the languages") {
+            for (to, wanted) in row["write"].as_object().expect("the languages").iter().filter(|(to, _)| from[..2] != to[..2]) {
+                for (said, relay) in texts(all).into_iter().flat_map(|said| [(said, "on"), (said, "away")]) {
+                    let line = format!("{said}.");
+                    let mut call = Call::new(from, to, &[]);
+                    call.put(500, "relay", json!(relay));
+                    call.end(&line, from);
+                    assert_eq!(translation_in(&call, "line.final"), (wanted.as_str().unwrap().to_string(), true), "{line} {from}-{to} {relay}");
+                    call.until(20_000);
+                    assert_eq!(call.now()["translation"]["text"], *wanted, "{line}");
+                    assert_eq!((call.asked.len(), call.lines("line.translation").count()), (0, 0), "{line} {from}-{to} {relay}");
+                    lines += 1;
+                }
+            }
+        }
+    }
+    assert!(lines > 700, "{lines}");
+}
+
+#[test]
+fn okay_thank_you_and_yes_as_they_are_said() {
+    for (line, from, to, wanted) in [("Okay.", "en", "ar", "تمام"), ("شكراً", "ar", "en", "Thank you"), ("جی ہاں", "ur", "en", "Yes")] {
+        for relay in ["on", "away"] {
+            let mut call = Call::new(from, to, &[]);
+            call.put(500, "relay", json!(relay));
+            call.end(line, from);
+            assert_eq!((translation_in(&call, "line.final"), call.asked.len()), ((wanted.to_string(), true), 0), "{line} {relay}");
+        }
+    }
+    // Somebody who asks "Okay?" has said no "okay", and in the reader's own language there is nothing to translate.
+    let mut call = Call::new("en", "ar", &[]);
+    call.end("Okay?", "en");
+    assert_eq!((translation_in(&call, "line.final"), call.asked.len()), ((String::new(), false), 1));
+    let mut call = Call::new("en", "ar", &[]);
+    call.end("تمام", "ar");
+    assert_eq!((translation_in(&call, "line.final"), call.asked.len()), ((String::new(), true), 0));
+}
+
+/// What ear 1 has written of it was read already: it stays when it says the same. Otherwise the right one comes as soon as
+/// the text may change.
+#[test]
+fn a_yes_that_ear_1_has_translated_keeps_its_words_when_they_are_right() {
+    for (live, at_the_end, settled) in [("موافق", ("موافق", false), "تمام"), ("حسنا.", ("حسنا.", true), "حسنا."), ("تم", ("تمام", true), "تمام")] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.live("Okay.", Some(live));
+        call.end("Okay.", "en");
+        let at_the_end = (at_the_end.0.to_string(), at_the_end.1);
+        assert_eq!(translation_in(&call, "line.final"), at_the_end, "{live}");
+        call.heard(2_900, "Okay.");
+        assert_eq!((translation_in(&call, "line.settled"), call.asked.len()), ((settled.to_string(), true), 0), "{live}");
+    }
+}
+
+/// Only ear 2 heard the "yes".
+#[test]
+fn words_that_become_a_yes_have_its_translation_in_the_same_message() {
+    let mut call = Call::new("en", "ar", &[]);
+    call.end("Yet.", "en");
+    assert_eq!(call.asked.len(), 1, "that is no yes");
+    let heard = json!({"line_id": "them-1", "made_from": "Yet.", "shown": {"text": "Yes.", "from": "ear2"}, "ears": 1, "ear2": {"ms": 900, "agrees": false}, "facts": []});
+    call.put(2_900, "settled", heard);
+    assert_eq!((translation_in(&call, "line.settled"), call.asked.len()), (("نعم".to_string(), true), 1));
+
+    // Or our user wanted the word to be heard again, with the translation of "Yet." there or still on its way.
+    for is_translated in [true, false] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.end("Yet.", "en");
+        call.heard(2_900, "Yet.");
+        if is_translated {
+            call.answer(3_000, "Yet.", "بعد.");
+            assert_eq!(call.now()["translation"]["text"], "بعد.");
+        }
+        call.put(3_500, "command", json!({"command": "line.listen_again", "command_id": "1", "call": "c_1", "data": {"line_id": "them-1", "at": [0, 3]}}));
+        let mut fact = call.now()["facts"][0].clone();
+        assert_eq!((&fact["kind"], &fact["state"]), (&json!("word"), &json!("checking")));
+        (fact["value"], fact["state"], fact["ears"]) = (json!("Yes"), json!("clear"), json!(2));
+        fact["readings"].as_array_mut().expect("readings").push(json!({"value": "Yes", "text": "Yes", "ears": 2}));
+        call.put(4_000, "fact", json!({"line_id": "them-1", "made_from": "Yet.", "round": 2, "by": "listen_again", "words": "Yes", "fact": fact}));
+        let clear = call.lines("fact.clear").next().unwrap_or_else(|| panic!("no fact.clear {is_translated}: {}", call.now()));
+        assert_eq!((&clear["shown"]["text"], &clear["translation"]["text"], &clear["translation"]["state"]), (&json!("Yes."), &json!("نعم"), &json!("settled")), "{is_translated}");
+        assert!(!is_marked(clear) && call.asked.len() == 1, "{is_translated}");
+    }
+}
