@@ -85,6 +85,12 @@ fn is_same_words(words: &str, wanted: &str) -> bool {
     words == wanted || (!wanted.is_empty() && words.strip_suffix(wanted.as_str()).is_some_and(is_start))
 }
 
+/// Adds what was heard about a fact and is not in its record yet: how many ears each reading has now. Its value stays.
+pub fn add_votes(fact: &mut Fact, other: &Fact) {
+    fact.readings = add_readings(fact, &fact.readings, &kind_of_readings(other, &fact.kind));
+    fact.ears = reading_of(fact).map(|k| fact.readings[k].ears).or(fact.ears);
+}
+
 /// Whether the fact says something else than ear 1 wrote (`changed` in `fact.clear`).
 pub fn is_changed(fact: &Fact) -> bool {
     reading_of(fact) != Some(0)
@@ -209,10 +215,24 @@ fn waits_for<'a>(fact: &'a Fact, facts: &'a [Fact]) -> Vec<&'a Fact> {
     waits
 }
 
+/// How often an amount is paid is what the fact beside it says ("a month"), so that changes only together with this one: "a
+/// year", or nobody said it. `before`: the same facts before the change.
+pub fn follow_per(before: &[Fact], facts: &mut [Fact]) {
+    let says = |fact: &Fact| fact.value.as_ref().and_then(Value::as_str).filter(|_| fact.kind == "per").map(str::to_string);
+    for k in 0..facts.len() {
+        let (Some(old), "amount", "amount") = (before.get(k), before[k].kind.as_str(), facts[k].kind.as_str()) else { continue };
+        let far = |other: &Fact| other.in_shown[0].abs_diff(old.in_shown[1]).min(old.in_shown[0].abs_diff(other.in_shown[1]));
+        let beside = before.iter().enumerate().filter(|(_, other)| old.per.is_some() && says(other) == old.per).min_by_key(|(_, other)| far(other));
+        if let Some((j, _)) = beside {
+            facts[k].per = says(&facts[j]);
+        }
+    }
+}
+
 /// Gives every fact the state it may be painted in beside the others. `own` is what each one would be by itself. One that
 /// is clear by itself and waits for another is painted like the other: `held` while that one is open, `not_checked` when it
-/// stayed open. A doubt that waits like this keeps its red line until then, and what was called "not checked" does not go
-/// back to grey. Returns the facts that wait.
+/// stayed open. A doubt that waits like this keeps its red line until then, and with two readings until it is a question itself.
+/// What was called "not checked" does not go back to grey. Returns the facts that wait.
 pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     let before: Vec<State> = facts.iter().map(|fact| fact.state).collect();
     for (fact, state) in facts.iter_mut().zip(own) {
@@ -229,7 +249,11 @@ pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     for ((fact, own), before) in facts.iter_mut().zip(own).zip(before) {
         if *own == State::Clear && fact.state != State::Clear {
             waiting.push(fact.id.clone());
-            if fact.state == State::Held && matches!(before, State::Checking | State::NotChecked) {
+            let stays = match fact.state {
+                State::Held => matches!(before, State::Checking | State::NotChecked),
+                _ => before == State::Checking && fact.readings.len() > 1,
+            };
+            if stays {
                 fact.state = before;
             }
         }

@@ -73,7 +73,8 @@ Later the words stay, and until 6 s after the end only another value still opens
 ```
 
 News about one fact (`made_from` is `shown.text`; only the words of this fact must still be the same, so two doubts in one line never
-wait for each other). `words` are the words that stand there from now on. For `ask` it stays out: the keeper writes "A or B?":
+wait for each other). `words` are the words that stand there from now on; empty when nobody said it, and then a word of the line that
+stands in the same place stays. For `ask` it stays out: the keeper writes "A or B?":
 
 ```json
 {"in": "fact", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.", "round": 1, "by": "listen_again", "words": "fifty percent",
@@ -177,7 +178,8 @@ After a break the keeper gives the jobs for every line that is still open again.
 
 - Numbers, order, the calm rules on moving lines, at most 10 `line.words` a second for each side.
 - Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
-- "15% or 50%?" in the words and in the translation, and the red card for it (check 7).
+- "15% or 50%?" in the words and in the translation, and the red card for it (check 7). What was said has room for 1,600 units in a line,
+  the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.
 - An open question closes when the side that said it says exactly one of the readings again and both ears hear it, or with a tap
   (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
 - Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.

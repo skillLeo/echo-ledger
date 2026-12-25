@@ -129,6 +129,12 @@ pub fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact]) -> Option<us
     answer::answers(open, line, lang, facts)
 }
 
+/// "15% or 50%?" in the line that both were heard in: its own words are always allowed there, whatever letters they have. `None`:
+/// there is only one reading.
+pub fn both(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
+    say::both(kind, readings, lang)
+}
+
 /// "15% or 50%?" in the language of the text. `None`: this kind cannot be written from its value in that language.
 pub fn either(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
     say::either(kind, readings, lang)

@@ -1,4 +1,4 @@
-//! One call's record (docs/MADAD_CONTRACT.md 1.3.0). The app that records gives this crate what was heard and what the
+//! One call's record (docs/MADAD_CONTRACT.md 1.5.0). The app that records gives this crate what was heard and what the
 //! relay found; it gets back the numbered messages for every reader and the work to hand out. Only this part sets
 //! `seq`, `at_ms` and `rev`, and only it holds the whole lines. README.md shows what goes in and what comes out.
 //!
@@ -9,6 +9,7 @@
 //!
 //! None of the types that hold words has `Debug`: the words of a call never reach a log or a panic message by accident.
 
+mod edges;
 pub mod facts;
 pub mod input;
 pub mod json;

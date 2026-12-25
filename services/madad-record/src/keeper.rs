@@ -141,8 +141,9 @@ enum Phase {
 struct Work {
     /// The steady clock at the end of the line.
     ended_at: u64,
-    /// Since when a fact of it is `held`.
-    held_from: u64,
+    /// The facts that are `held` once more, because another one beside them is heard again, and since when. All others are since the
+    /// end of the line.
+    held_since: Vec<(String, u64)>,
     /// Ear 2 was asked, its answer has not come.
     ear2: bool,
     /// The words of ear 1 with their times, until the line is settled.
@@ -151,6 +152,13 @@ struct Work {
     agreed: Vec<doubts::Change>,
     doubts: Vec<doubts::Open>,
     translating: translate::Translating,
+}
+
+impl Work {
+    /// How long this fact may be `held`.
+    fn held_until(&self, id: &str) -> u64 {
+        self.held_since.iter().find(|(held, _)| held == id).map_or(self.ended_at, |(_, since)| *since) + limit::HELD
+    }
 }
 
 impl Entry {
@@ -181,7 +189,7 @@ impl Entry {
         if self.phase == Phase::Final {
             return Some(work.ended_at + limit::SETTLED);
         }
-        let held = self.line.facts.iter().any(|fact| fact.state == State::Held).then_some(work.held_from + limit::HELD);
+        let held = self.line.facts.iter().filter(|fact| fact.state == State::Held).map(|fact| work.held_until(&fact.id)).min();
         let doubts = work.doubts.iter().map(|doubt| doubt.until).min();
         let translation = work.translating.due(&self.line);
         [held, doubts, translation].into_iter().flatten().min()

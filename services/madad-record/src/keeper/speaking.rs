@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::line::{KINDS, close_ranges, in_order, is_lang, is_speaker, matching, mend};
 use super::places::{fits, tidy, units, word_places};
-use super::row::{MOST_UNITS, Row};
+use super::row::{MOST_SAID, MOST_UNITS, Row};
 use super::translate::Trust;
 use super::{About, Entry, Keeper, Phase, Work, limit, place_of};
 use crate::facts::{self, HeardLine};
@@ -396,7 +396,7 @@ impl Keeper {
         let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
         let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
         let ended_at = self.passed(end_ms);
-        let work = Work { ended_at, held_from: ended_at, ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
+        let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
         entry.sounds = sounds;
@@ -532,10 +532,10 @@ pub fn name_facts(facts: &mut [Fact], ids: &[String]) {
     close_ranges(facts);
 }
 
-/// The words of a line that is too long, up to the hard limit (section 6).
+/// The words of a line that is too long, up to the limit (section 6).
 fn shorten(text: &str) -> String {
     let text = tidy(text);
-    match word_places(&text).iter().rposition(|place| place[1] <= MOST_UNITS) {
+    match word_places(&text).iter().rposition(|place| place[1] <= MOST_SAID) {
         Some(last) => text.split(' ').take(last + 1).collect::<Vec<_>>().join(" "),
         None => String::new(),
     }

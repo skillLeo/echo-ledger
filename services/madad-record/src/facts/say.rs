@@ -342,6 +342,14 @@ pub(super) fn plural(v: f64, lang: &str) -> u8 {
     }
 }
 
+/// See [`super::both`].
+pub(super) fn both(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
+    let (a, b) = choice(kind, readings)?;
+    let heard = |r: &Reading| latin_digits(r.text.trim());
+    let own = || speech(lang).map_or_else(|| format!("{} / {}?", heard(a), heard(b)), |speech| speech.either(&heard(a), &heard(b)));
+    Some(either(kind, readings, lang).unwrap_or_else(own))
+}
+
 /// See [`super::either`].
 pub(super) fn either(kind: &str, readings: &[Reading], lang: &str) -> Option<String> {
     let (a, b) = choice(kind, readings)?;

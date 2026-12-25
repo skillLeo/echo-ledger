@@ -10,6 +10,8 @@ use super::places::units;
 const HALF_MS: u64 = 200;
 /// A line has at most so many units (contract, section 6).
 pub const MOST_UNITS: usize = 2000;
+/// So many of them are for what was said. The rest is for the questions that may come into it: "15% or 50%?" for "15%".
+pub const MOST_SAID: usize = 1600;
 
 #[derive(Default)]
 pub struct Row {
@@ -69,7 +71,7 @@ impl Row {
         for word in &self.line.words {
             let space = usize::from(!text.is_empty());
             let more = space + units(&word.text);
-            if length + more > MOST_UNITS {
+            if length + more > MOST_SAID {
                 break;
             }
             if space == 1 {
