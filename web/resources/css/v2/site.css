@@ -959,7 +959,7 @@ a {
     margin-top: var(--el-space-40);
 }
 
-/* Urdu. Nastaliq's letters reach well above and below the line: with the English line heights (20px under 14px letters)
+/* Urdu. Nastaliq's letters reach well above and below the line: with the English line heights
    two lines of a price card, a note or a heading touch, and the dots of one lie on the letters of the next. Every class
    above that sets a line height for words has its Urdu one here (tests: UrduSiteLineHeightTest). Prices stay as they
    are: they are written in Latin digits. */
