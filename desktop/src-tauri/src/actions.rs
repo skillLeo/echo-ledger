@@ -2405,9 +2405,10 @@ pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
             None
         }
     };
-    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
+    // Every session it has on the server, also one that opened before a stop that failed.
+    let mut sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(&client_ref);
+    sessions.extend(session.filter(|one| !sessions.contains(one)));
     let _ = take_call_choice(&state, &client_ref);
-    let sessions: Vec<String> = session.into_iter().chain(late).collect();
     drop_for_rule(app, &dir, &client_ref, &sessions, started.as_ref());
     forget_captions(app, Some(client_ref.as_str()));
     emit_status(app);
@@ -4344,6 +4345,7 @@ mod pill_tests {
             assert!(over < place(done) && place(done) < left, "{done}");
         }
         assert!(left < place("end_capture(app).await"), "a call that began since runs on");
+        assert!(place("end_capture(app).await") < place(".end_failed_stop(&client_ref);"), "a session that opened before a stop that failed goes too");
         // Asked once, and before anything is stored, sent or shown.
         let decide = body(code(), "fn decide_finished(");
         let place = |what: &str| decide.find(what).unwrap_or_else(|| panic!("{what}"));
