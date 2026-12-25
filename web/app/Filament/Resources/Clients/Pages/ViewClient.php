@@ -58,6 +58,7 @@ use App\Services\TranscriptExporter;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\PlaceNames;
 use App\Support\UrduText;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -1075,7 +1076,7 @@ class ViewClient extends ViewRecord
         $client = $this->client();
         $nodes = Client::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->get(['id', 'parent_id', 'name'])
             ->mapWithKeys(fn (Client $c): array => [$c->id => ['parent_id' => $c->parent_id, 'name' => $c->name]])->all();
-        $crumbs = [ClientResource::getUrl('index') => __('Projects')];
+        $crumbs = [ClientResource::getUrl('index') => PlaceNames::t('name')];
         foreach (ProjectTree::pathOf($client->id, $nodes) as $ancestor) {
             $crumbs[ClientResource::getUrl('view', ['record' => $ancestor['id']])] = $ancestor['name'];
         }

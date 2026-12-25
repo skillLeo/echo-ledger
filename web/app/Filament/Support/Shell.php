@@ -42,6 +42,7 @@ use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
 use App\Support\AssistName;
+use App\Support\PlaceNames;
 use Filament\Facades\Filament;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -370,7 +371,7 @@ final class Shell
         $list = [
             ['home', 'Home', '', Dashboard::getUrl(panel: 'app'), 'dashboard start overview', true],
             ['library', 'Library', '', CaptureSessionResource::getUrl('index', panel: 'app'), 'recordings calls voice notes', CaptureSessionResource::canAccess()],
-            ['projects', 'Projects', '', ClientResource::getUrl('index', panel: 'app'), 'folders customers', ClientResource::canAccess()],
+            ['projects', PlaceNames::key('name'), '', ClientResource::getUrl('index', panel: 'app'), 'folders customers', ClientResource::canAccess()],
             ['activity', 'Activity', '', Activity::getUrl(panel: 'app'), 'notifications bell problems', Activity::canAccess()],
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
@@ -430,7 +431,7 @@ final class Shell
             }
         }
         foreach (array_slice(self::projects(), 0, 60) as $project) {
-            $pages[] = ['id' => 'project-'.$project['id'], 'label' => $project['name'], 'group' => 'Projects', 'url' => $project['url'], 'words' => 'project'];
+            $pages[] = ['id' => 'project-'.$project['id'], 'label' => $project['name'], 'group' => PlaceNames::key('name'), 'url' => $project['url'], 'words' => 'project'];
         }
 
         return $pages;

@@ -19,6 +19,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Models\User;
 use App\Services\Workspaces\ConsoleAccess;
+use App\Support\PlaceNames;
 
 /**
  * Where the v2.0 console's navigation goes (docs/v2/IA.md, docs/PLAN_V2_PARITY.md section 2): Upload recording at the
@@ -55,7 +56,7 @@ final class ConsoleV2Nav
             ['key' => 'home', 'label' => __('Home'), 'icon' => 'home', 'url' => Dashboard::getUrl(), 'reason' => null, 'active' => $is('filament.app.pages.dashboard')],
             ['key' => 'library', 'label' => __('Library'), 'icon' => 'library', 'url' => CaptureSessionResource::canAccess() ? CaptureSessionResource::getUrl('index') : null,
                 'reason' => __('Your workspace shows you what is shared with you.'), 'active' => $is(array_values(array_diff(self::LIBRARY_ROUTES, ['filament.app.resources.clients.*'])))],
-            ['key' => 'projects', 'label' => __('Projects'), 'icon' => 'folder', 'url' => ClientResource::canAccess() ? ClientResource::getUrl('index') : null,
+            ['key' => 'projects', 'label' => PlaceNames::t('name'), 'short' => PlaceNames::short(), 'icon' => 'folder', 'url' => ClientResource::canAccess() ? ClientResource::getUrl('index') : null,
                 'reason' => __('Your role in this workspace can\'t open projects.'), 'active' => $is('filament.app.resources.clients.*')],
             ['key' => 'live', 'label' => __('Assistant'), 'icon' => 'live', 'url' => Live::canAccess() ? Live::getUrl() : null,
                 'reason' => __('Recording calls and meetings is in the phone and computer apps.'), 'active' => $is(['filament.app.pages.live', 'filament.app.pages.live-assist.*'])],

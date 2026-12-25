@@ -100,10 +100,6 @@ function oldNamesIn(file: string, code: string): string[] {
  * file changed to ask placeNames.ts leaves it, and nothing new can join it. It must be empty before `md_people` opens.
  */
 const WAITING: Readonly<Record<string, readonly string[]>> = {
-  "v2/projects/ProjectSettings.tsx": [PLACE_LINES.restores.off, PLACE_LINES.archives.off],
-  "v2/workspace/WorkspaceV2.tsx": ["Projects", "Projects"],
-  "views/main/MainApp.tsx": ["Projects", PLACE_LINES.restored.off, "Projects", "Projects"],
-  "views/main/ProjectsView.tsx": ["Projects", "Projects", "Projects"],
 };
 
 describe("no screen writes the old name itself", () => {

@@ -20,12 +20,12 @@
             @elseif ($tab['url'] !== null)
                 <a href="{{ $tab['url'] }}" @class(['v2-bn-item', 'is-on' => $tab['active']]) @if ($tab['active']) aria-current="page" @endif data-bottom="{{ $tab['key'] }}">
                     <x-el.v2.icon :name="$tab['icon']" :filled="$tab['active']" />
-                    <span>{{ $tab['label'] }}</span>
+                    <span>@if (($tab['short'] ?? $tab['label']) !== $tab['label'])<span aria-hidden="true">{{ $tab['short'] }}</span><span class="v2-sr">{{ $tab['label'] }}</span>@else{{ $tab['label'] }}@endif</span>
                 </a>
             @else
                 <span class="v2-bn-item is-off" aria-disabled="true" title="{{ $tab['reason'] }}" data-bottom="{{ $tab['key'] }}">
                     <x-el.v2.icon :name="$tab['icon']" />
-                    <span>{{ $tab['label'] }}</span>
+                    <span>@if (($tab['short'] ?? $tab['label']) !== $tab['label'])<span aria-hidden="true">{{ $tab['short'] }}</span><span class="v2-sr">{{ $tab['label'] }}</span>@else{{ $tab['label'] }}@endif</span>
                 </span>
             @endif
         @endforeach

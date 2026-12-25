@@ -13,6 +13,7 @@ import { RulesSection } from "./FilingRules";
 import { ShareDialog } from "./ShareDialog";
 import { RequestLinksSheet } from "./RequestLinks";
 import { NO_TARGET, type Notify } from "../../lib/notice";
+import { placeEnglish } from "../../lib/placeNames";
 import { language, useLanguage, wordsIn, type Lang } from "../../i18n";
 
 /** What a project's page in the new look needs from the Projects page: the project, where it sits, its folders, the
@@ -363,7 +364,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
   }
   return (
     <div className="projects-home">
-      <PageHeader crumbs={[{ label: "Projects" }]} title="Projects"
+      <PageHeader crumbs={[{ label: placeEnglish("name") }]} title={placeEnglish("name")}
         subtitle="Calls, files, a brief and notes together, for each client or piece of work. Recordings in no project are in the Inbox."
         actions={<>
           {requests && (
@@ -405,7 +406,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
         </div>
       )}
       {projects && projects.length > 0 && (
-        <ProjectTree projects={projects} label="Projects" variant="page" expanded={expanded} onToggle={onToggle} onOpen={onOpenProject} items={items} />
+        <ProjectTree projects={projects} label={placeEnglish("name")} variant="page" expanded={expanded} onToggle={onToggle} onOpen={onOpenProject} items={items} />
       )}
       </div>
       </div>

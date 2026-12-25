@@ -19,7 +19,7 @@
         title="{{ $tip }}"@if ($dot) aria-label="{{ __(':name, needs setup', ['name' => $place['label']]) }}"@endif data-module="{{ $place['key'] }}" data-rail="{{ $place['key'] }}"@if ($place['shortcut'] !== null) data-rail-shortcut="{{ $place['shortcut'] }}"@endif tabindex="{{ $place['active'] ? '0' : '-1' }}"
         x-on:click="railClick($event, @js($place['key']))" x-effect="expanded($el, @js($place['key']))"@if ($place['key'] === 'projects') x-on:dragenter="dragPeek('projects')"@endif>
         <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" :filled="$place['active']" /><?php if ($dot): ?><span class="v2-rail-dot" aria-hidden="true"></span><?php endif; ?><?php if ($fresh): ?><span class="v2-rail-new" aria-hidden="true" data-rail-new></span><?php endif; ?></span>
-        <span class="v2-rail-label">{{ $place['label'] }}<?php if ($fresh): ?><span class="v2-sr">{{ __(', new') }}</span><?php endif; ?></span>
+        <span class="v2-rail-label">@if (($place['short'] ?? $place['label']) !== $place['label'])<span aria-hidden="true">{{ $place['short'] }}</span><span class="v2-sr">{{ $place['label'] }}</span>@else{{ $place['label'] }}@endif<?php if ($fresh): ?><span class="v2-sr">{{ __(', new') }}</span><?php endif; ?></span>
         @if ($place['badge'] !== null)
             {{-- After the name, so it reads "Activity, needs you: 4"; drawn on the icon's corner. --}}
             <span class="v2-rail-badge"><span class="v2-sr">{{ __(', needs you:') }} </span>{{ $place['badge'] }}</span>
@@ -28,6 +28,6 @@
 @else
     <span class="v2-rail-item is-off" aria-disabled="true" title="{{ $place['reason'] }}" data-module="{{ $place['key'] }}">
         <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" /></span>
-        <span class="v2-rail-label">{{ $place['label'] }}</span>
+        <span class="v2-rail-label">@if (($place['short'] ?? $place['label']) !== $place['label'])<span aria-hidden="true">{{ $place['short'] }}</span><span class="v2-sr">{{ $place['label'] }}</span>@else{{ $place['label'] }}@endif</span>
     </span>
 @endif
