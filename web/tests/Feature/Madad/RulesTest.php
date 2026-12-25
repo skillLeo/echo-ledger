@@ -39,9 +39,9 @@ afterEach(fn () => Fx::cleanupDisks());
  *
  * @param  array<string, mixed>  $body
  */
-function rulesCall(object $test, array $w, string $method, string $path = '', array $body = []): TestResponse
+function rulesCall(array $w, string $method, string $path = '', array $body = []): TestResponse
 {
-    return $test->api(Fx::token($w['device']))->json($method, "/api/madad/projects/{$w['client']->id}/rules{$path}", $body);
+    return test()->api(Fx::token($w['device']))->json($method, "/api/madad/projects/{$w['client']->id}/rules{$path}", $body);
 }
 
 /** @return array{user: User, device: Device, client: Client} */
@@ -68,42 +68,42 @@ const RULES_TYPED = ['text' => 'Not below 4,500 SAR', 'op' => 'at_least', 'kind'
 
 it('adds, lists, changes and deletes a rule, in the order they were added', function () {
     $w = rulesFile();
-    $first = rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertCreated()->assertHeader('Cache-Control', 'no-store, private')->json('data');
-    $second = rulesCall($this, $w, 'POST', '', ['text' => 'قسطوں میں نہیں', 'op' => 'never', 'kind' => 'payment'])->assertCreated()->json('data');
+    $first = rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated()->assertHeader('Cache-Control', 'no-store, private')->json('data');
+    $second = rulesCall($w, 'POST', '', ['text' => 'قسطوں میں نہیں', 'op' => 'never', 'kind' => 'payment'])->assertCreated()->json('data');
 
     expect($first)->toMatchArray(['kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'text' => 'Not below 4,500 SAR',
         'language' => 'en', 'topic_id' => null, 'private' => true])
         ->and($second)->toMatchArray(['kind' => 'payment', 'op' => 'never', 'value' => null, 'language' => 'ur']);
 
     $this->travel(1)->minutes();
-    $changed = rulesCall($this, $w, 'PUT', "/{$first['id']}", ['text' => 'At most 7,777 SAR', 'op' => 'at_most', 'kind' => 'payment', 'updated_at' => $first['updated_at']])->assertOk()->json('data');
+    $changed = rulesCall($w, 'PUT', "/{$first['id']}", ['text' => 'At most 7,777 SAR', 'op' => 'at_most', 'kind' => 'payment', 'updated_at' => $first['updated_at']])->assertOk()->json('data');
     expect($changed)->toMatchArray(['id' => $first['id'], 'op' => 'at_most', 'kind' => 'payment', 'value' => ['kind' => 'amount', 'value' => 7777, 'unit' => 'SAR']])
         ->and($changed['updated_at'])->not->toBe($first['updated_at'])
         // The same place in the list, and the old words are nowhere, not even under a seal.
-        ->and(rulesCall($this, $w, 'GET')->assertOk()->json('data'))->toBe([$changed, $second])
+        ->and(rulesCall($w, 'GET')->assertOk()->json('data'))->toBe([$changed, $second])
         ->and(rulesDatabase(opened: true))->toContain('At most 7,777 SAR')->not->toContain('Not below 4,500 SAR');
 
-    rulesCall($this, $w, 'DELETE', "/{$first['id']}")->assertNoContent();
-    expect(rulesCall($this, $w, 'GET')->json('data'))->toBe([$second])->and(rulesDatabase(opened: true))->not->toContain('At most 7,777 SAR');
-    rulesCall($this, $w, 'DELETE', "/{$first['id']}")->assertNotFound();
-    rulesCall($this, $w, 'PUT', "/{$first['id']}", RULES_TYPED)->assertNotFound();
+    rulesCall($w, 'DELETE', "/{$first['id']}")->assertNoContent();
+    expect(rulesCall($w, 'GET')->json('data'))->toBe([$second])->and(rulesDatabase(opened: true))->not->toContain('At most 7,777 SAR');
+    rulesCall($w, 'DELETE', "/{$first['id']}")->assertNotFound();
+    rulesCall($w, 'PUT', "/{$first['id']}", RULES_TYPED)->assertNotFound();
 });
 
 it('reads the words back and saves nothing', function () {
     $w = rulesFile();
 
-    rulesCall($this, $w, 'POST', '/read-back', ['text' => 'Not below 4,500 SAR'])->assertOk()
+    rulesCall($w, 'POST', '/read-back', ['text' => 'Not below 4,500 SAR'])->assertOk()
         ->assertExactJson(['data' => ['kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'language' => 'en', 'which_money' => false]]);
     // What the words do not say for sure is null: the person picks it.
-    rulesCall($this, $w, 'POST', '/read-back', ['text' => '50% before the work starts'])->assertOk()->assertJsonPath('data.op', null)->assertJsonPath('data.kind', null)
+    rulesCall($w, 'POST', '/read-back', ['text' => '50% before the work starts'])->assertOk()->assertJsonPath('data.op', null)->assertJsonPath('data.kind', null)
         ->assertJsonPath('data.value', ['kind' => 'percent', 'value' => 50]);
-    rulesCall($this, $w, 'POST', '/read-back', ['text' => 'Not below 4,500 or 5,000 SAR'])->assertStatus(422)->assertJsonPath('code', 'rule_one_number');
+    rulesCall($w, 'POST', '/read-back', ['text' => 'Not below 4,500 or 5,000 SAR'])->assertStatus(422)->assertJsonPath('code', 'rule_one_number');
     expect(DB::table('client_rules')->count())->toBe(0);
 });
 
 it('answers a clear error with a key and never the words, and saves nothing', function (string $path, array $typed, string $code) {
     $w = rulesFile();
-    $answer = rulesCall($this, $w, 'POST', $path, [...RULES_TYPED, ...$typed])->assertStatus(422)->assertJsonPath('code', $code);
+    $answer = rulesCall($w, 'POST', $path, [...RULES_TYPED, ...$typed])->assertStatus(422)->assertJsonPath('code', $code);
 
     expect($answer->getContent())->not->toContain('MARKWORD')->and(DB::table('client_rules')->count())->toBe(0);
 })->with(['', '/read-back'])->with([
@@ -124,10 +124,10 @@ it('needs an op, and a kind or a topic, before it saves', function () {
     $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
     $topic = $door->saveTopic('website', 'price', ['en' => 'Website'], 'user');
 
-    rulesCall($this, $w, 'POST', '', ['text' => 'Not below 4,500 SAR', 'kind' => 'price'])->assertStatus(422)->assertJsonPath('errors.op.0', fn (string $said): bool => $said !== '');
-    rulesCall($this, $w, 'POST', '', ['text' => 'Not below 4,500 SAR', 'op' => 'at_least'])->assertStatus(422)->assertJsonPath('errors.kind.0', fn (string $said): bool => $said !== '');
+    rulesCall($w, 'POST', '', ['text' => 'Not below 4,500 SAR', 'kind' => 'price'])->assertStatus(422)->assertJsonPath('errors.op.0', fn (string $said): bool => $said !== '');
+    rulesCall($w, 'POST', '', ['text' => 'Not below 4,500 SAR', 'op' => 'at_least'])->assertStatus(422)->assertJsonPath('errors.kind.0', fn (string $said): bool => $said !== '');
     // With a topic the kind is the topic's.
-    rulesCall($this, $w, 'POST', '', ['text' => 'At most 10%', 'op' => 'at_most', 'topic_id' => $topic])->assertCreated()->assertJsonPath('data.kind', 'price')->assertJsonPath('data.topic_id', $topic);
+    rulesCall($w, 'POST', '', ['text' => 'At most 10%', 'op' => 'at_most', 'topic_id' => $topic])->assertCreated()->assertJsonPath('data.kind', 'price')->assertJsonPath('data.topic_id', $topic);
 });
 
 it('takes a bare number in the money of the file\'s own facts', function () {
@@ -137,43 +137,43 @@ it('takes a bare number in the money of the file\'s own facts', function () {
         'happened_at' => now(), 'made_by' => 'user', 'reader' => 'kf-1']);
 
     foreach (['Not below 4500', 'Not below 4500 riyals'] as $text) {
-        rulesCall($this, $w, 'POST', '/read-back', ['text' => $text, 'kind' => 'price'])->assertOk()->assertJsonPath('data.value', ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'])->assertJsonPath('data.which_money', false);
+        rulesCall($w, 'POST', '/read-back', ['text' => $text, 'kind' => 'price'])->assertOk()->assertJsonPath('data.value', ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'])->assertJsonPath('data.which_money', false);
     }
     // Another file of the same person has no money yet.
-    rulesCall($this, ['client' => Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id])] + $w, 'POST', '/read-back', ['text' => 'Not below 4500', 'kind' => 'price'])
+    rulesCall(['client' => Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id])] + $w, 'POST', '/read-back', ['text' => 'Not below 4500', 'kind' => 'price'])
         ->assertStatus(422)->assertJsonPath('code', 'rule_needs_money');
 });
 
 it('changes nothing when the rule was changed on another screen meanwhile', function () {
     $w = rulesFile();
-    $rule = rulesCall($this, $w, 'POST', '', RULES_TYPED)->json('data');
+    $rule = rulesCall($w, 'POST', '', RULES_TYPED)->json('data');
     $this->travel(5)->seconds();
-    rulesCall($this, $w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,800 SAR', 'updated_at' => $rule['updated_at']])->assertOk();
+    rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,800 SAR', 'updated_at' => $rule['updated_at']])->assertOk();
 
-    rulesCall($this, $w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR', 'updated_at' => $rule['updated_at']])->assertStatus(409)->assertJsonPath('code', 'rule_changed');
-    expect(rulesCall($this, $w, 'GET')->json('data.0.text'))->toBe('Not below 4,800 SAR');
+    rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR', 'updated_at' => $rule['updated_at']])->assertStatus(409)->assertJsonPath('code', 'rule_changed');
+    expect(rulesCall($w, 'GET')->json('data.0.text'))->toBe('Not below 4,800 SAR');
     // An app that does not say what it saw changes it all the same.
-    rulesCall($this, $w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR'])->assertOk()->assertJsonPath('data.text', 'Not below 4,100 SAR');
+    rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR'])->assertOk()->assertJsonPath('data.text', 'Not below 4,100 SAR');
 });
 
 it('holds as many rules as the call pack takes, for each file', function () {
     config(['madad.MM-15a.rules' => 3]);
     $w = rulesFile();
     foreach (range(1, 3) as $n) {
-        $last = rulesCall($this, $w, 'POST', '', [...RULES_TYPED, 'text' => "Not below {$n},000 SAR"])->assertCreated()->json('data.id');
+        $last = rulesCall($w, 'POST', '', [...RULES_TYPED, 'text' => "Not below {$n},000 SAR"])->assertCreated()->json('data.id');
     }
 
-    rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertStatus(422)->assertJsonPath('code', 'rules_full')->assertJsonPath('message', 'This file has 3 rules, and that is the most. Delete one first.');
+    rulesCall($w, 'POST', '', RULES_TYPED)->assertStatus(422)->assertJsonPath('code', 'rules_full')->assertJsonPath('message', 'This file has 3 rules, and that is the most. Delete one first.');
     // A full file still changes a rule, and another file has its own places.
-    rulesCall($this, $w, 'PUT', "/{$last}", RULES_TYPED)->assertOk();
-    rulesCall($this, rulesFile($w['user']), 'POST', '', RULES_TYPED)->assertCreated();
-    rulesCall($this, $w, 'DELETE', "/{$last}")->assertNoContent();
-    rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertCreated();
+    rulesCall($w, 'PUT', "/{$last}", RULES_TYPED)->assertOk();
+    rulesCall(rulesFile($w['user']), 'POST', '', RULES_TYPED)->assertCreated();
+    rulesCall($w, 'DELETE', "/{$last}")->assertNoContent();
+    rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated();
 });
 
 it('makes a rule only from typed words: no field says where it came from or shows it to others', function () {
     $w = rulesFile();
-    $rule = rulesCall($this, $w, 'POST', '', [...RULES_TYPED, 'private' => false, 'value' => ['kind' => 'amount', 'value' => 1, 'unit' => 'SAR'], 'source' => 'document', 'source_type' => 'call',
+    $rule = rulesCall($w, 'POST', '', [...RULES_TYPED, 'private' => false, 'value' => ['kind' => 'amount', 'value' => 1, 'unit' => 'SAR'], 'source' => 'document', 'source_type' => 'call',
         'reader' => 'x', 'user_id' => 1, 'client_id' => 'x'])->assertCreated()->json('data');
 
     expect($rule['private'])->toBeTrue()->and($rule['value']['value'])->toBe(4500)
@@ -182,7 +182,7 @@ it('makes a rule only from typed words: no field says where it came from or show
 
 it('gives a teammate nothing of it, also when the project is shared with the whole team', function () {
     $w = rulesFile();
-    rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertCreated();
+    rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated();
     $mate = Fx::user();
     app(Workspaces::class)->addMember(Workspace::query()->findOrFail($w['client']->workspace_id), $mate);
     $mates = Fx::device($mate, ['workspace_id' => $w['client']->workspace_id]);
@@ -197,15 +197,15 @@ it('leaves the words and the number of a rule in its own list and nowhere else',
     $w = rulesFile();
     $marked = ['text' => 'MARKWORDS not below 7,654,321 SAR', 'op' => 'at_least', 'kind' => 'price'];
 
-    $rule = rulesCall($this, $w, 'POST', '', $marked)->assertCreated()->json('data');
-    rulesCall($this, $w, 'POST', '/read-back', $marked)->assertOk();
-    rulesCall($this, $w, 'PUT', "/{$rule['id']}", $marked)->assertOk();
+    $rule = rulesCall($w, 'POST', '', $marked)->assertCreated()->json('data');
+    rulesCall($w, 'POST', '/read-back', $marked)->assertOk();
+    rulesCall($w, 'PUT', "/{$rule['id']}", $marked)->assertOk();
     // The ways it goes wrong leave nothing either.
     $answers = [
-        rulesCall($this, $w, 'POST', '', [...$marked, 'text' => $marked['text'].' or 7,654,322 SAR'])->assertStatus(422),
-        rulesCall($this, $w, 'POST', '', [...$marked, 'topic_id' => 'nowhere'])->assertNotFound(),
-        rulesCall($this, $w, 'PUT', '/nowhere', $marked)->assertNotFound(),
-        rulesCall($this, rulesFile(), 'PUT', "/{$rule['id']}", $marked)->assertNotFound(),
+        rulesCall($w, 'POST', '', [...$marked, 'text' => $marked['text'].' or 7,654,322 SAR'])->assertStatus(422),
+        rulesCall($w, 'POST', '', [...$marked, 'topic_id' => 'nowhere'])->assertNotFound(),
+        rulesCall($w, 'PUT', '/nowhere', $marked)->assertNotFound(),
+        rulesCall(rulesFile(), 'PUT', "/{$rule['id']}", $marked)->assertNotFound(),
         $this->api(Fx::token($w['device']))->getJson("/api/clients/{$w['client']->id}/workspace")->assertOk(),
         $this->api(Fx::token($w['device']))->getJson('/api/search?q=MARKWORDS')->assertOk(),
         $this->api(Fx::token($w['device']))->postJson('/api/account/export')->assertSuccessful(),
@@ -219,7 +219,7 @@ it('leaves the words and the number of a rule in its own list and nowhere else',
         ->and(preg_match_all($marks, (string) file_get_contents($log)))->toBe(0)
         // It is there, sealed, and in the person's own list once.
         ->and(rulesDatabase(opened: true))->toContain('MARKWORDS')
-        ->and(array_column(rulesCall($this, $w, 'GET')->json('data'), 'text'))->toBe([$marked['text']]);
+        ->and(array_column(rulesCall($w, 'GET')->json('data'), 'text'))->toBe([$marked['text']]);
     unlink($log);
 });
 
@@ -229,13 +229,13 @@ it('stops an app after its tries of a minute, and not its list', function () {
     madadOpen(base_path('routes/madad'));
     $w = rulesFile();
     foreach (range(1, 3) as $ignored) {
-        rulesCall($this, $w, 'POST', '/read-back', RULES_TYPED)->assertOk();
+        rulesCall($w, 'POST', '/read-back', RULES_TYPED)->assertOk();
     }
 
-    rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertStatus(429)->assertHeader('Retry-After');
-    rulesCall($this, $w, 'GET')->assertOk();
+    rulesCall($w, 'POST', '', RULES_TYPED)->assertStatus(429)->assertHeader('Retry-After');
+    rulesCall($w, 'GET')->assertOk();
     $this->travel(61)->seconds();
-    rulesCall($this, $w, 'POST', '', RULES_TYPED)->assertCreated();
+    rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated();
 });
 
 it('gives the website\'s tab the same list through the same class', function () {
@@ -243,5 +243,5 @@ it('gives the website\'s tab the same list through the same class', function () 
     $rules = Rules::of($w['client']);
     $rule = $rules->add(RULES_TYPED);
 
-    expect($rules->all())->toBe([$rule])->and(rulesCall($this, $w, 'GET')->json('data'))->toBe([$rule]);
+    expect($rules->all())->toBe([$rule])->and(rulesCall($w, 'GET')->json('data'))->toBe([$rule]);
 });
