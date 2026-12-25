@@ -104,7 +104,7 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
     return known(entry, filled(key, lang, { topic, value, ...(mine ? {} : { name }) }));
   });
   const last = answer.last_agreed;
-  const agreed = last && valueOf(last);
+  const agreed = last ? valueOf(last) : undefined;
   return {
     them: { name, initial: initial(name) },
     file: { state: read.done < read.of ? "reading" : "ready", read: read.done, of: read.of },
