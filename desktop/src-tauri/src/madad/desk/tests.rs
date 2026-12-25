@@ -1280,6 +1280,31 @@ fn a_record_that_breaks_begins_again_as_a_new_call_without_the_lines_that_had_be
     }
 }
 
+/// The relay says it once in a call, and would not say it again to the record that comes after the broken one.
+#[test]
+fn a_record_that_begins_again_knows_that_the_answers_are_used_up() {
+    let (mut rig, window) = Rig::with_call();
+    let used_up = json!({"in": "sentences", "data": {"state": "off", "why": "used_up"}}).to_string();
+    let call = window.calls()[0].clone();
+    rig.put(
+        500,
+        Order::Relay {
+            call: call.into(),
+            says: FromRelay::Result(used_up),
+        },
+    );
+    let says = |state: Value| (state["sentences"].clone(), state["sentences_why"].clone());
+    assert_eq!(says(window.state()), (json!("off"), json!("used_up")));
+    lock(&rig.far).breaks_on = Some(("Poison".into(), 1));
+    rig.line(3_100, "Poison is the first word here");
+    assert_eq!(window.calls().len(), 2);
+    assert_eq!(says(window.state()), (json!("off"), json!("used_up")));
+    // The next recording is another call and has its own.
+    rig.end(5_000);
+    rig.record(60_000, "r2");
+    assert_eq!(says(window.state()), (json!(null), json!(null)));
+}
+
 #[test]
 fn after_too_many_breaks_the_window_is_told_that_there_are_no_captions() {
     let (mut rig, window) = Rig::with_call();
