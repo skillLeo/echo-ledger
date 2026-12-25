@@ -223,7 +223,8 @@ it('gives both answers, a yes and later something different, and the first yes k
     expect($now['sent']['version'])->toBe(2)->and($now['first_yes'])->toBeNull()->and(array_column($now['answers'], 'version'))->toBe([1, 1]);
 
     $this->travel(AgreementLinks::DAYS + 1)->days();
-    expect(linkCall($w, 'GET')->json('data'))->toMatchArray(['state' => 'ended', 'open' => 0, 'ends_at' => null]);
+    $w['device']->forceFill(['last_seen_at' => now()])->save(); // They used the app meanwhile: one not used for 90 days is signed out.
+    expect(linkCall($w, 'GET')->assertOk()->json('data'))->toMatchArray(['state' => 'ended', 'open' => 0, 'ends_at' => null]);
 });
 
 it('gives forty texts of a stranger back as the text they are, and puts none into the bell or the email', function () {
