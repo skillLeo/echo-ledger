@@ -26,6 +26,7 @@ use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\Pack\NameForms;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
@@ -172,7 +173,7 @@ final class ProjectFacts
     public function topics(): array
     {
         return array_values($this->rows(ClientTopic::class)->with(['covers' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])])
-            ->orderBy('slug')->get()->map(fn (ClientTopic $topic): array => [
+            ->orderBy('slug')->get()->reject(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))->values()->map(fn (ClientTopic $topic): array => [
                 'id' => $topic->id,
                 'slug' => $topic->slug,
                 'kind' => $topic->kind,
@@ -184,6 +185,41 @@ final class ProjectFacts
                 'confirmed_at' => $topic->confirmed_at,
                 'asked_at' => $topic->asked_at,
             ])->all());
+    }
+
+    /**
+     * How names of this project are written in the other alphabets (NameForms). They are kept beside the topics and are none:
+     * nobody speaks of them, no fact is about them, and `topics` does not show them.
+     *
+     * @return array<string, array<string, string>> by their id: the name by language, what was typed first
+     */
+    public function nameForms(): array
+    {
+        return $this->rows(ClientTopic::class)->where('kind', 'person')->get(['slug', 'names'])->filter(static fn (ClientTopic $topic): bool => NameForms::isOne($topic->slug))
+            ->mapWithKeys(static fn (ClientTopic $topic): array => [$topic->slug => $topic->names])->all();
+    }
+
+    /**
+     * The projects that keep names in other alphabets, for the night that drops those of deleted names. Ids only.
+     *
+     * @return list<string>
+     */
+    public static function withNameForms(): array
+    {
+        return ClientTopic::query()->withoutGlobalScopes()->where('kind', 'person')->where('slug', 'like', 'name-%')->distinct()->orderBy('client_id')->pluck('client_id')->all();
+    }
+
+    /**
+     * Those of names this project no longer has go: a name that was deleted is not kept in other letters.
+     *
+     * @param  list<string>  $ids
+     */
+    public function dropNameForms(array $ids): void
+    {
+        $ids = array_values(array_filter($ids, NameForms::isOne(...)));
+        if ($ids !== []) {
+            $this->saving(fn () => $this->rows(ClientTopic::class)->whereIn('slug', $ids)->get()->each(static fn (ClientTopic $topic) => $topic->delete()));
+        }
     }
 
     /**

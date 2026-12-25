@@ -372,7 +372,8 @@ right `stt:token`, and the flag `gt_captions` or `md_window`.
 - `sample_rate`, `reports_all`: as in `POST /api/stt/token`.
 
 `200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
-`"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
+`"translate": "on"`, and `"names_cut": true` when the project has more names than an engine may be told (100): the likeliest
+were told. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
 header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
 (`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
 while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as all its streams have ended, also
