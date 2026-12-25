@@ -16,7 +16,8 @@ use crate::record::{
     Agreed, AgreedState, Card, CardLevel, Checks, Deal, Fact, Level, Line, Moment, Names, Offer, OfferState, Proof, Purpose, Say, Side, State, Why, Worth,
 };
 
-/// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait.
+/// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait, and no
+/// other card waits because of them: with a question every 15 s nothing else would ever come.
 const BETWEEN_MS: u64 = 20_000;
 /// "What did I miss?" looks back so far, and has so many points at most.
 const MISSED_MS: u64 = 60_000;
@@ -72,6 +73,11 @@ impl Default for Help {
     }
 }
 
+/// A question and a changed price: "at most one new card in 20 seconds, except checks 7 and 1".
+fn never_waits(card: &Card) -> bool {
+    matches!(card.check, 1 | 7)
+}
+
 /// The most important first: a question, then what changed in the deal, a deadline, a day off, a hint.
 fn rank(card: &Card) -> usize {
     [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|check| *check == card.check).unwrap_or(9)
@@ -80,8 +86,7 @@ fn rank(card: &Card) -> usize {
 impl Help {
     /// When this card may take the place on the screen.
     fn turn_of(&self, waiting: &WaitingCard) -> u64 {
-        let never_waits = waiting.is_back || matches!(waiting.card.check, 1 | 7);
-        let after_last = self.last.filter(|_| !never_waits).map_or(0, |last| last + BETWEEN_MS);
+        let after_last = self.last.filter(|_| !waiting.is_back && !never_waits(&waiting.card)).map_or(0, |last| last + BETWEEN_MS);
         let after_open = self.card.as_ref().filter(|open| rank(&waiting.card) >= rank(&open.card)).map_or(0, |open| open.since + BETWEEN_MS);
         after_last.max(after_open)
     }
@@ -218,6 +223,16 @@ fn quote_of(proof: &Proof) -> Option<(&str, &str)> {
     }
 }
 
+/// What our user wrote himself, in a language nobody knows.
+fn notes_of(proof: &[Proof]) -> impl Iterator<Item = (&str, Option<&str>)> {
+    proof.iter().filter_map(|proof| if let Proof::User { text, .. } = proof { Some((text.as_str(), None)) } else { None })
+}
+
+/// Whether a card stands on one of our user's own rules.
+fn is_own(card: &Card) -> bool {
+    card.check == 6 || card.proof.iter().flatten().any(is_rule)
+}
+
 fn texts_of(names: &Names) -> [(&str, &str); 3] {
     [(&names.en, "en"), (&names.ar, "ar"), (&names.ur, "ur")]
 }
@@ -292,8 +307,8 @@ impl Keeper {
         if !self.is_of_this_file(card.file_id.as_ref()) {
             return;
         }
-        // A card with something from our user's own rules is always private, also when its maker forgot to say so.
-        card.private |= card.check == 6 || card.proof.iter().flatten().any(|proof| matches!(proof, Proof::Rule { .. }));
+        // Always private, also when its maker forgot to say so.
+        card.private |= is_own(&card) || self.card_tells(&card);
         if !self.is_right(&card) || !self.is_about(&made_from, &grounds_of(&card)) {
             self.counts.old_text += 1;
             return;
@@ -303,7 +318,6 @@ impl Keeper {
 
     fn offer_card(&mut self, mut card: Card) {
         let now = self.now.steady_ms;
-        self.remember_secrets(&card);
         card.since_ms = None;
         if let Some(open) = self.help.card.as_mut().filter(|open| open.card.id == card.id) {
             card.since_ms = open.card.since_ms;
@@ -378,9 +392,10 @@ impl Keeper {
             self.send("check.gone", &CardGone { card_id: &open.card.id, reason: Reason::Replaced });
         }
         card.since_ms = Some(self.at_ms);
+        card.private |= self.card_tells(&card);
         self.send("check.card", &CardIn { card: &card });
         let help = &mut self.help;
-        if !is_back {
+        if !is_back && !never_waits(&card) {
             help.last = Some(now);
         }
         help.shown.insert(card.id.clone());
@@ -499,10 +514,10 @@ impl Keeper {
         is_there
     }
 
-    /// The limit of a rule, its text and every number in the text. An open sentence that holds one of them goes at once, and so
-    /// does a value of the deal.
-    fn remember_secrets(&mut self, card: &Card) {
-        if !card.private {
+    /// The limit of a rule, its text and every number in the text, also of a card that is not taken. An open sentence that holds
+    /// one of them goes at once, and so does a value of the deal. An open card that does is private from now on.
+    pub(super) fn remember_secrets(&mut self, card: &Card) {
+        if !card.private && !is_own(card) {
             return;
         }
         let limit = card.vars.as_ref().and_then(|vars| vars.get("limit")).and_then(|limit| limit.get("value")).and_then(Value::as_f64);
@@ -514,10 +529,14 @@ impl Keeper {
                 found.extend((!text.trim().is_empty()).then(|| Secret::Words(text.trim().to_string())));
             }
         }
+        let before = self.help.secrets.len();
         for secret in found {
             if !self.help.secrets.contains(&secret) {
                 self.help.secrets.push(secret);
             }
+        }
+        if self.help.secrets.len() == before {
+            return;
         }
         if let Some(id) = self.help.sentence().filter(|say| self.tells_secret(say)).map(|say| say.id.clone()) {
             self.close_say(&id, Reason::Expired);
@@ -525,6 +544,36 @@ impl Keeper {
         let mut deal = self.help.deal.clone();
         self.keep_for_both(&mut deal);
         self.set_deal(deal);
+        if let Some(card) = self.help.card().filter(|card| !card.private && self.card_tells(card)).cloned() {
+            self.offer_card(Card { private: true, ..card });
+        }
+    }
+
+    /// Whether a card tells one of our user's own rules. What proves it may say it.
+    fn card_tells(&self, card: &Card) -> bool {
+        if self.help.secrets.is_empty() {
+            return false;
+        }
+        let proof = card.proof.as_deref().unwrap_or_default();
+        let quoted: Vec<f64> = proof.iter().filter_map(quote_of).flat_map(|(text, lang)| said_numbers(text, Some(lang))).collect();
+        let is_known = |number: f64| self.was_said(number) || quoted.contains(&number);
+        let names = card.topic.iter().flat_map(|topic| texts_of(&topic.names)).map(|(text, lang)| (text, Some(lang)));
+        let is_told = names.chain(notes_of(proof)).any(|(text, lang)| self.is_secret(text, lang, is_known));
+        is_told || card.vars.iter().flatten().any(|(name, value)| self.value_tells(name, value, &is_known))
+    }
+
+    fn value_tells(&self, name: &str, value: &Value, is_known: &impl Fn(f64) -> bool) -> bool {
+        // An id or a time is no value.
+        if ["id", "ids"].contains(&name) || ["_id", "_ids", "_ms"].iter().any(|end| name.ends_with(end)) {
+            return false;
+        }
+        match value {
+            Value::Number(number) => number.as_f64().is_some_and(|number| self.help.secrets.contains(&Secret::Number(number)) && !is_known(number)),
+            Value::String(text) => ["en", "ar", "ur"].into_iter().any(|lang| self.is_secret(text, Some(lang), is_known)),
+            Value::Array(values) => values.iter().any(|value| self.value_tells("", value, is_known)),
+            Value::Object(fields) => fields.iter().any(|(name, value)| self.value_tells(name, value, is_known)),
+            _ => false,
+        }
     }
 
     /// Whether these words hold something from our user's own rules. A number may stand there when the other side knows it.
@@ -543,7 +592,7 @@ impl Keeper {
     fn tells_secret(&self, say: &Say) -> bool {
         let more = say.meaning.iter().chain(&say.note).map(|words| (words.text.as_str(), Some(words.lang.as_str())));
         let own = say.text.iter().chain(say.points.iter().map(|point| &point.text)).map(|text| (text.as_str(), say.lang.as_deref()));
-        let mut texts = own.chain(more);
+        let mut texts = own.chain(more).chain(notes_of(&say.sources));
         texts.any(|(text, lang)| self.is_secret(text, lang, |number| self.was_said(number)))
     }
 
@@ -586,11 +635,7 @@ impl Keeper {
         let number = value.value.as_ref().and_then(Value::as_f64);
         let is_limit = number.is_some_and(|number| self.help.secrets.contains(&Secret::Number(number)) && !is_known(number));
         let names = value.names.iter().flat_map(texts_of).map(|(text, lang)| (text, Some(lang)));
-        let notes = proof.iter().filter_map(|proof| match proof {
-            Proof::User { text, .. } => Some((text.as_str(), None)),
-            _ => None,
-        });
-        !proof.is_empty() && !proof.iter().any(is_rule) && !is_limit && !names.chain(notes).any(|(text, lang)| self.is_secret(text, lang, is_known))
+        !proof.is_empty() && !proof.iter().any(is_rule) && !is_limit && !names.chain(notes_of(proof)).any(|(text, lang)| self.is_secret(text, lang, is_known))
     }
 
     fn set_deal(&mut self, deal: Agreed) {
@@ -842,6 +887,50 @@ mod tests {
     }
 
     #[test]
+    fn a_card_that_is_not_taken_tells_its_rule_too() {
+        // Its line is not there, it belongs to another person, or a word in it is of a later version.
+        for (field, value) in [("why", json!({"line_id": "them-9"})), ("file_id", json!("p_2")), ("level", json!("purple"))] {
+            let mut call = call();
+            let topic = json!({"id": "t-1", "names": {"en": "Price", "ar": "السعر", "ur": "قیمت"}});
+            let deal = json!({"value": {"kind": "amount", "value": 4_300, "unit": "SAR"}, "proof": [quote(2, 3_000, "Now it is 4,000 riyals.")]});
+            call.put(5_900, "agreed", json!({"made_from": [], "item": {"state": "draft", "items": [{"id": "ag-1", "version": 1, "topic": topic, "deal": deal}]}}));
+            let mut card = json!({"id": "card-2", "check": 6, "level": "amber", "title_key": "check.your_rule", "proof": [rule()], "why": {"line_id": "them-2"}});
+            card[field] = value;
+            let before = call.sent.len();
+            call.put(6_000, "card", json!({"made_from": [], "item": card}));
+            say(&mut call, 6_200, "say-1", json!({"text": "I cannot go below 4,300 riyals."}));
+            assert_eq!(call.kinds(before), ["agreed.changed"], "{field}");
+            assert_eq!(call.newest("agreed.changed")["items"], json!([]), "{field}");
+        }
+    }
+
+    #[test]
+    fn a_card_that_tells_a_limit_is_private_as_soon_as_the_rule_is_known() {
+        let paper = json!({"kind": "document", "file_id": "d-1", "name": "Offer", "quote": "All of it for 4,300 riyals.", "quote_lang": "en"});
+        for (proof, is_secret) in [(quote(1, 1_000, "It is 5,000 riyals."), true), (paper, false)] {
+            // The rule is known before the card comes, or only after it.
+            for is_first in [true, false] {
+                let mut call = call();
+                let vars = json!({"limit": {"kind": "amount", "value": 4_300, "unit": "SAR"}});
+                let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.price_changed", "vars": vars, "proof": [proof],
+                    "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+                let card = json!({"made_from": [], "item": card});
+                if !is_first {
+                    call.put(6_000, "card", card.clone());
+                }
+                let before = call.web.len();
+                private(&mut call, 6_100, true);
+                if is_first {
+                    call.put(6_200, "card", card);
+                }
+                let shown = call.newest("check.card")["card"].clone();
+                assert_eq!((&shown["id"], shown.get("private").is_some()), (&json!("card-1"), is_secret), "the rule first: {is_first}");
+                assert_eq!(call.web[before..].iter().any(|message| message.contains("4300")), !is_secret && is_first, "the rule first: {is_first}");
+            }
+        }
+    }
+
+    #[test]
     fn no_sentence_and_no_deal_stands_on_a_rule() {
         let mut call = call();
         say(&mut call, 6_000, "say-1", json!({"text": "That is too low.", "sources": [rule()]}));
@@ -1066,5 +1155,21 @@ mod tests {
         missed(&mut call, 6_300, "say-2", &[("them-2", "4,000 riyals, which is under your 4,300.")]);
         missed(&mut call, 6_400, "say-3", &[("them-2", "1"), ("them-2", "2"), ("them-2", "3"), ("them-1", "4")]);
         assert_eq!(call.kinds(before), [""; 0]);
+    }
+
+    #[test]
+    fn a_question_or_a_changed_price_keeps_no_other_card_away() {
+        // The other card comes one second after the first one has left.
+        for (check, title, comes) in [(1, "check.price_changed", true), (3, "check.extra_work", false)] {
+            let mut call = call();
+            let first = json!({"id": "card-1", "check": check, "level": "amber", "title_key": title, "proof": [quote(1, 1_000, "It is 5,000 riyals.")],
+                "why": {"line_id": "them-2", "fact_id": "them-2/f1"}});
+            call.put(6_000, "card", json!({"made_from": [], "item": first}));
+            command(&mut call, 8_000, "card.close", json!({"card_id": "card-1"}));
+            private(&mut call, 9_000, false);
+            assert_eq!(call.newest("check.card")["card"]["id"] == "card-2", comes, "check {check}");
+            call.until(26_500);
+            assert_eq!(call.newest("check.card")["card"]["id"], "card-2", "it comes when its time has come");
+        }
     }
 }
