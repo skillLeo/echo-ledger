@@ -51,7 +51,7 @@ const MINE = {
 
 const story = params.has("story") ? readStory((window as unknown as { __story: CallEvent[] }).__story, Number(params.get("story"))) : null;
 const nothing = () => {};
-const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing };
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: nothing, onPick: nothing, onDay: nothing, onHearAgain: nothing, onHear: nothing, onOpen: nothing, onAnother: nothing, onCopy: nothing, onAsk: nothing };
 /** The other side as the call names it. */
 const other = story?.state.sides.them.name ?? FILE[lang].them;
 

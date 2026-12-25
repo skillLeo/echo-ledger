@@ -12,6 +12,8 @@ export interface StripActions {
   onNotImportant: ((card: Card) => void) | null;
   /** The right reading of an open question: its place in the fact's readings. */
   onPick: ((why: Why, reading: number) => void) | null;
+  /** Another day than the one that is off. Null: the days are only shown. */
+  onDay: ((card: Card, date: string) => void) | null;
   /** Plays the open words again. */
   onHearAgain: ((why: Why) => void) | null;
   onHear: ((proof: Proof) => void) | null;
@@ -21,7 +23,7 @@ export interface StripActions {
   /** What the user wants to say or know; empty for any good answer. */
   onAsk: ((text: string) => void) | null;
 }
-export const NO_ACTIONS: StripActions = { onNotImportant: null, onPick: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null };
+export const NO_ACTIONS: StripActions = { onNotImportant: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null };
 
 /** When nothing answers a press for so long, it can be pressed again. */
 export const PRESS_AGAIN_MS = 5000;

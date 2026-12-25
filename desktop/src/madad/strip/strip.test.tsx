@@ -228,6 +228,19 @@ describe("the buttons", () => {
   });
 });
 
+it("lets the user choose a working day where that is connected, never one that is off, and only shows the days elsewhere", () => {
+  const card = cardOf(4) as Extract<CheckCard, { check: 4 }>;
+  const days = card.vars.days!;
+  const actions = all();
+  const { container, unmount } = draw({ call: { state, card }, actions });
+  const choices = [...container.querySelectorAll<HTMLButtonElement>("button.mdc-day")];
+  expect(choices.length).toBe(days.filter((day) => !day.off).length);
+  fireEvent.click(choices[0]);
+  expect(actions.onDay.mock.calls).toEqual([[card, days.find((day) => !day.off)!.date]]);
+  unmount();
+  expect(draw({ call: { state, card } }).container.querySelectorAll("button.mdc-day").length).toBe(0);
+});
+
 it("keeps the keyboard at its place when the card under it goes, and leaves it alone elsewhere", () => {
   const { container, rerender } = draw({ call: { state, card: cardOf(1), say } });
   button("Not important").focus();

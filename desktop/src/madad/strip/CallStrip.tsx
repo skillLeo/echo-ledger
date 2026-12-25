@@ -69,6 +69,7 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
           // The deal both said yes to, and help with a word, are not something to wave away.
           end: card.level === "amber" || card.level === "red" ? <NotImportant card={card} lang={lang} onPress={actions.onNotImportant} /> : undefined,
           choices: card.check === 7 ? <Answers card={card} fact={fact} lang={lang} digits={digits} {...actions} /> : undefined,
+          day: actions.onDay ? (date) => actions.onDay?.(card, date) : undefined,
           proof: proof && ((n) => <ProofButton proof={proof[n]} lang={lang} {...actions} />),
         }} />
       </Coming>
