@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Madad (MM-17): the recording notice. The same Urdu as the computer's (desktop/src/v2/madad/noticeText.ts). -->
+<resources>
+    <string name="md_notice_label">کال سے پہلے یہ بھیجیں</string>
+    <string name="md_notice_language">ان کی زبان</string>
+    <string name="md_notice_copy">کاپی</string>
+    <string name="md_notice_copied">کاپی ہو گیا۔ اسے ان کے ساتھ اپنی چیٹ میں پیسٹ کریں۔</string>
+    <string name="md_notice_copy_failed">کاپی نہیں ہو سکا۔ متن منتخب کر کے کاپی کریں۔</string>
+</resources>
