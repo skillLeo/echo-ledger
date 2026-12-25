@@ -47,6 +47,26 @@ final class Sentences
         return [$start, $end];
     }
 
+    /**
+     * Every part of a text between commas, full stops and question marks.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function parts(string $text): array
+    {
+        $length = mb_strlen($text, 'UTF-8');
+        $parts = [];
+        for ($at = 0; $at < $length; $at = $end + 1) {
+            [$from, $end] = self::around($text, $at, $at, clauses: true);
+            if ($end > $from) {
+                $parts[] = [$from, $end];
+            }
+            $end = max($end, $at);
+        }
+
+        return $parts;
+    }
+
     /** Whether the sentence that goes on after character [$at] ends with a question mark. */
     public static function isAsked(string $text, int $at): bool
     {

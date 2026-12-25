@@ -43,23 +43,55 @@ final class Nearby
 
     /**
      * A question the engine gave no mark. English shows it by how the part begins ("is it", "why"); in the other languages
-     * one word is enough, wherever it stands ("هل", "کیا", "kis"). "What do you think?" behind a price asks for a yes to it.
+     * one word is enough, wherever it stands ("هل", "کیا", "kis"). "What do you think?" behind a price asks for a yes to it,
+     * and in "پانچ ہزار ہے کیا ایپ بھی چاہیے" the next question begins behind the "ہے".
      */
     public static function asks(Span $here): bool
     {
         [$line, $clause] = [$here->line, $here->clause()];
         $lang = $line->lang();
-        $free = [...Words::spans('harmless', $line->text, $lang), ...Words::spans('tags', $line->text, $lang)];
+        $tags = Words::spans('tags', $line->text, $lang);
         $first = self::firstWord($clause);
         foreach (['asks' => false, 'asks_first' => true] as $list => $mustBeFirst) {
-            foreach (Words::spans($list, $line->text, $lang) as [$from, $to]) {
-                if ($clause->holds($from, $to) && ! self::isInside($from, $to, $free) && (! $mustBeFirst || $from === $first)) {
+            foreach (self::free($list, $line) as [$from, $to]) {
+                if ($clause->holds($from, $to) && ! self::isInside($from, $to, $tags) && (! $mustBeFirst || $from === $first) && ! self::isNextQuestion($here, $clause, $from, $to)) {
                     return true;
                 }
             }
         }
 
         return false;
+    }
+
+    private static function isNextQuestion(Span $here, Span $clause, int $from, int $to): bool
+    {
+        $before = self::wordBefore($clause, $from);
+        if ($here->to <= $here->from || $before === null || $before[0] < $here->to || self::wordAfter($clause, $to) === null) {
+            return false;
+        }
+
+        return self::isInside($before[0], $before[1], [...Words::spans('closes', $here->line->text, $here->line->lang()), ...Words::spans('filler', $here->line->text, $here->line->lang())]);
+    }
+
+    /** Somebody asks something in one of the parts of [$text], with a question mark or without. */
+    public static function asksAnything(string $text, string $lang): bool
+    {
+        $line = new Line(ref: '', text: $text, language: $lang);
+
+        return preg_match('/[?؟]/u', $text) === 1
+            || array_filter(Sentences::parts($text), static fn (array $part): bool => self::asks(new Span($line, $part[0], $part[1]))) !== [];
+    }
+
+    /** Where the line begins once "so", "oh" and "okay" are left out. */
+    public static function start(Line $line): int
+    {
+        return self::firstWord(new Span($line, 0, mb_strlen($line->text, 'UTF-8')));
+    }
+
+    /** A phrase of [$list] begins at [$at]. */
+    public static function startsAt(string $list, Line $line, int $at): bool
+    {
+        return array_filter(self::free($list, $line), static fn (array $span): bool => $span[0] === $at) !== [];
     }
 
     /** Where [$span] begins once "so", "well" and "okay" are left out. */
@@ -77,13 +109,18 @@ final class Nearby
     }
 
     /**
-     * Phrases of [$list] in the line that no phrase of `harmless` holds.
+     * Phrases of [$list] in the line, but those inside a phrase of `harmless` or inside a number: "ألفين" ends like "فين".
      *
      * @return list<array{0: int, 1: int}>
      */
     public static function free(string $list, Line $line): array
     {
         $free = Words::spans('harmless', $line->text, $line->lang());
+        foreach ($line->facts() as $fact) {
+            if (in_array($fact->kind, ['amount', 'number', 'percent'], true)) {
+                $free[] = [$fact->start, $fact->end];
+            }
+        }
 
         return array_values(array_filter(Words::spans($list, $line->text, $line->lang()), static fn (array $span): bool => ! self::isInside($span[0], $span[1], $free)));
     }

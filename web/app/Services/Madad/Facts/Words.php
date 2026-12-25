@@ -26,6 +26,20 @@ final class Words
     }
 
     /**
+     * The same, whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it.
+     */
+    public static function hasInAnyReading(string $list, string $text): bool
+    {
+        foreach (['ar', 'ur', 'en', 'ur-Latn'] as $lang) {
+            if (self::has($list, $text, $lang)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Where phrases of [$list] stand in [$text], in characters, the longest one at each place.
      *
      * @return list<array{0: int, 1: int}>

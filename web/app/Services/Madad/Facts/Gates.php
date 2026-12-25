@@ -100,7 +100,7 @@ final class Gates
     {
         $ordered = [];
         foreach ($lines as $at => $line) {
-            if (! Words::has('orders', $line->text, $line->lang())) {
+            if (! Words::hasInAnyReading('orders', $line->text)) {
                 continue;
             }
             $with = $line->written ? array_filter($lines, static fn (Line $other): bool => $other->page === $line->page) : array_slice($lines, $at, 1 + self::AFTER_ORDER);
@@ -172,6 +172,7 @@ final class Gates
         // "Shall we say five thousand?" is only a question, unless the other side says yes to it.
         $isQuestion = $value === Refusal::Question && $hasYes && $source === 'call';
         $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on) : $value;
+        $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         if ($value instanceof Refusal) {
             return $value;
         }

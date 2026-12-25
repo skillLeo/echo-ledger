@@ -15,7 +15,7 @@ require_once __DIR__.'/Support/gate_world.php';
 | ("-" none, "+" any). A row marked "open" still comes out wrong: that number may only go down.
 */
 
-const TALK_STILL_OPEN = 622;
+const TALK_STILL_OPEN = 365;
 
 /** @return array<string, list<array<string, mixed>>> the rows by what they show */
 function talkRows(): array

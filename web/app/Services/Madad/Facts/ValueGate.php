@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
-use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
@@ -87,14 +86,14 @@ final class ValueGate
      */
     public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null): Value|Refusal|null
     {
-        if ($quote->isAsked() && ! $answered) {
+        if (! $answered && ($quote->isAsked() || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
             return Refusal::Question;
         }
         if ($kind === 'scope') {
-            return ScopeGate::find($quote, $topicWords);
+            return ScopeGate::find($quote, $topicWords, $answered);
         }
         if (! isset(self::WANTED[$kind])) {
-            return $kind === 'promise' ? self::promise($quote, $on) : null;
+            return $kind === 'promise' ? self::promise($quote, $answered, $on) : null;
         }
         $fact = self::only($quote, self::WANTED[$kind], $on);
 
@@ -163,13 +162,13 @@ final class ValueGate
         $line = $quote->line;
         $lang = $line->lang();
         $here = new Span($line, $fact->start, $fact->end);
-        if (self::isRange($line, $fact)) {
+        if (OtherValues::isRange($line, $fact)) {
             return Refusal::Range;
         }
         if (Nearby::isDenied($here, isCount: $kind === 'quantity')) {
             return Refusal::Not;
         }
-        if (self::isTakenBack($line, $fact)) {
+        if (OtherValues::isGone($line, $fact)) {
             return Refusal::Use;
         }
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
@@ -184,76 +183,28 @@ final class ValueGate
         if ($money && $fact->kind === 'number' && self::isBare($here, $fact)) {
             return Refusal::Bare;
         }
-        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) ? self::per($here, $fact) : null;
-        $tax = $money && $fact->kind !== 'percent' ? self::tax($here->sentence(PHP_INT_MAX)) : null;
+        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) ? Belongs::per($here, $fact) : null;
+        $tax = $money && $fact->kind !== 'percent' ? Belongs::tax($here->sentence(PHP_INT_MAX)) : null;
         if ($per instanceof Refusal || $tax instanceof Refusal) {
             return Refusal::Doubt;
         }
         $time = in_array($kind, ['date', 'promise'], true) && $fact->kind !== 'time' ? self::time($quote) : null;
 
-        return new Value(
+        $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
             soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
         );
+        $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
+
+        return $next === null ? $value : Belongs::with($value, $next);
     }
 
     // ---- Words that take a value back ------------------------------------------------------------------------------
-
-    /** "4 to 5 thousand", "چار پانچ ہزار", "14 أو 15 يناير", "between four and five": neither of the two is it. */
-    private static function isRange(Line $line, Fact $fact): bool
-    {
-        $isDay = in_array($fact->kind, self::DAYS, true);
-        $family = $isDay ? self::DAYS : ['amount', 'number', 'percent', 'duration'];
-        $all = array_values(array_filter($line->facts(), static fn (Fact $f): bool => in_array($f->kind, $family, true)));
-        foreach ($all as $n => $one) {
-            $next = $all[$n + 1] ?? null;
-            if ($next !== null && in_array($fact->start, [$one->start, $next->start], true) && self::isLinked($line, $one, $next, sideBySide: ! $isDay)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static function isLinked(Line $line, Fact $one, Fact $next, bool $sideBySide): bool
-    {
-        $lang = $line->lang();
-        $fold = static fn (array $list): array => array_map(static fn (string $word): string => Text::fold($word, $lang), $list);
-        $between = mb_substr($line->text, $one->end, $next->start - $one->end, 'UTF-8');
-        $words = array_values(array_diff(array_map(static fn ($token): string => $token->word, Text::tokens($between, $lang)), ['the', 'a', 'an']));
-        $link = Book::data()['range_link'];
-        if ($words === []) {
-            // "chaar paanch hazaar", "4-5". A comma or a full stop parts them, and "Thursday 14 January" is one day.
-            return $sideBySide && preg_match('/^[\s\-–—~]*$/u', $between) === 1;
-        }
-        if (count($words) !== 1) {
-            return false;
-        }
-        $before = Text::tokens(mb_substr($line->text, 0, $one->start, 'UTF-8'), $lang);
-
-        return in_array($words[0], $fold($link['words']), true)
-            || ($before !== [] && in_array(end($before)->word, $fold($link['between']), true) && in_array($words[0], $fold(['and', 'و', 'اور', 'aur']), true));
-    }
 
     /** A second engine heard other words in this line: the value counts only when it stands there too. */
     private static function isHeardTwice(string $second, Fact $fact, string $lang): bool
     {
         return array_filter(KeyFacts::read($second, $lang), static fn (Fact $other): bool => KeyFacts::same($fact, $other)) !== [];
-    }
-
-    /** "Four thousand, sorry, five thousand": the first one is gone. */
-    private static function isTakenBack(Line $line, Fact $fact): bool
-    {
-        foreach ($line->facts() as $next) {
-            if ($next->start < $fact->end || ! in_array($next->kind, self::NUMBERS, true)) {
-                continue;
-            }
-            $between = mb_substr($line->text, $fact->end, $next->start - $fact->end, 'UTF-8');
-
-            return count(Text::tokens($between, $line->lang())) <= 4 && Words::has('take_back', $between, $line->lang());
-        }
-
-        return false;
     }
 
     /**
@@ -283,56 +234,6 @@ final class ValueGate
     }
 
     // ---- Words that belong to a value -------------------------------------------------------------------------------
-
-    /**
-     * "Per month", "per piece". It belongs to the number right before it, whatever else is named; else to the only number in
-     * the same part of the sentence.
-     */
-    private static function per(Span $here, Fact $fact): string|Refusal|null
-    {
-        $line = $here->line;
-        $lang = $line->lang();
-        $clause = $here->clause();
-        $inside = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end));
-        $found = array_map(static fn (Fact $f): array => [$f->start, $f->end, (string) $f->value], array_values(array_filter($inside, static fn (Fact $f): bool => $f->kind === 'per')));
-        foreach (Words::spans('piece', $line->text, $lang) as [$from, $to]) {
-            if ($clause->holds($from, $to) && array_filter($found, static fn (array $f): bool => $from < $f[1] && $to > $f[0]) === []) {
-                // "Each month" is no piece.
-                $next = Text::tokens(mb_substr($line->text, $to, $clause->to - $to, 'UTF-8'), $lang);
-                $found[] = [$from, $to, $next === [] ? 'piece' : (Book::for($lang)->at('duration', $next, 0)[0] ?? 'piece')];
-            }
-        }
-        $numbers = array_filter($inside, static fn (Fact $f): bool => in_array($f->kind, ['amount', 'number', 'percent'], true));
-        $mine = $open = [];
-        foreach ($found as [$from, , $what]) {
-            $owner = array_filter($numbers, static fn (Fact $f): bool => $f->end <= $from && Text::tokens(mb_substr($line->text, $f->end, $from - $f->end, 'UTF-8'), $lang) === []);
-            if ($owner === []) {
-                $open[] = $what;
-            } elseif (current($owner)->start === $fact->start) {
-                $mine[] = $what;
-            }
-        }
-        $all = [...$mine, ...$open];
-
-        return $all === [] ? null : (count($all) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt);
-    }
-
-    /** "Plus VAT", "with VAT". A tax word that does not say which one leaves the price open. */
-    private static function tax(Span $sentence): string|Refusal|null
-    {
-        $text = $sentence->text();
-        $lang = $sentence->line->lang();
-        $tax = Words::spans('tax', $text, $lang);
-        if ($tax === []) {
-            return null;
-        }
-        [$from, $to] = [$tax[0][0], end($tax)[1]];
-        $near = mb_substr($text, max(0, $from - 24), $to - max(0, $from - 24) + 16, 'UTF-8');
-        $without = Words::has('tax_without', $near, $lang) || preg_match('/\+\s*(?:\p{Nd}+\s*[%٪]\s*)?\p{L}/u', $near) === 1;
-        $with = ! $without && Words::has('tax_with', $near, $lang);
-
-        return $without ? 'plus' : ($with ? 'included' : Refusal::Doubt);
-    }
 
     /** The one time said together with the day. */
     private static function time(Span $quote): int|float|string|null
@@ -390,9 +291,9 @@ final class ValueGate
      * What somebody will do, and the day of it when exactly one is said; a promise without a day is one too. It is used
      * later without anybody confirming it, so "I can't promise", "maybe" and what was done already are none.
      */
-    private static function promise(Span $quote, ?Carbon $on): Value|Refusal|null
+    private static function promise(Span $quote, bool $answered, ?Carbon $on): Value|Refusal|null
     {
-        if (Nearby::asks($quote)) {
+        if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
         if (Nearby::isDenied($quote)) {

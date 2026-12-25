@@ -29,10 +29,19 @@ final class ScopeGate
         ['rejected', 'clause', Refusal::Not],
     ];
 
-    /** @param  list<string>  $topicWords  what the source calls the thing it is about */
-    public static function find(Span $quote, array $topicWords): Value|Refusal
+    /** @return list<string> the lists whose words say this value */
+    public static function listsOf(Value $value): array
     {
-        if (Nearby::asks($quote)) {
+        return $value->kind === 'scope' ? array_keys(self::SAYS, $value->value, true) : [];
+    }
+
+    /**
+     * @param  list<string>  $topicWords  what the source calls the thing it is about
+     * @param  bool  $answered  the other side's yes is there, so it may be a question
+     */
+    public static function find(Span $quote, array $topicWords, bool $answered = false): Value|Refusal
+    {
+        if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
         foreach (self::AGAINST as [$list, $where, $why]) {
@@ -52,7 +61,7 @@ final class ScopeGate
         if ($says[0] === null) {
             return Refusal::Not;
         }
-        if ($says[0] !== 'cancelled' && Nearby::stands('wished', $quote, 'clause')) {
+        if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {
             return Refusal::Doubt;
         }
         foreach ($mine as [, $from, $to, $list]) {
