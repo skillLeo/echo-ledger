@@ -826,6 +826,22 @@ pub fn translation(first: &str, second: &str, lang: &str, to: &str) -> Vec<Doubt
     out
 }
 
+/// "Not more than 5,000" that the translation makes "more than 5,000": the words of the limit in the first text, with their "not",
+/// and those in the second. [`translation`] says of it only that a "not" is lost, for whoever looks at every "not" himself.
+pub fn limit_without_its_not(first: &str, second: &str, lang: &str, to: &str) -> Option<(Fact, Fact)> {
+    let (a, b) = (line(first, lang), line(second, to));
+    if no_line(&a, &b) {
+        return None;
+    }
+    let (x, y) = (Limits::of(&a, lang), Limits::of(&b, to));
+    let not = not_in_translation(&x, &y)?;
+    let (one, two) = turned_pair(&x, &y)?;
+    if !is_not_of(&not, one, two) {
+        return None;
+    }
+    Some((x.with_not(one)?, y.with_not(two)?))
+}
+
 /// بعد الظهر is "in the afternoon" and "after noon" as well: then neither the prayer nor the noon needs a partner.
 fn prayer_said(a: &mut Line, b: &mut Line, to: &str) {
     if b.every.iter().any(|f| f.kind == "prayer") {
@@ -919,6 +935,12 @@ impl<'l> Limits<'l> {
     fn fact(&self, limit: &Limit) -> Option<Fact> {
         said(self.l, &limit.at)
     }
+
+    /// The words of a limit from its "not" on, or as far as it in Urdu.
+    fn with_not(&self, limit: &Limit) -> Option<Fact> {
+        let not = self.l.every.iter().find(|f| limit.not == Some(f.uid)).map_or(limit.at.clone(), |f| span(&self.l.toks, f));
+        said(self.l, &(not.start.min(limit.at.start)..not.end.max(limit.at.end)))
+    }
 }
 
 /// The "not" in the same part of the sentence: in front of the limit, in Urdu mostly behind it. One that may be no "not" at
@@ -942,6 +964,21 @@ fn not_of(l: &Line, lang: &str, facts: &[(&Fact, Range<usize>)], limit: &Range<u
 /// "At least 5,000" that became "at most", or "will not be more than" that became "will not be less than": the numbers are
 /// right and the limit is turned round. `not`: the "not" that is already a doubt.
 fn limit_turned(a: &Limits, b: &Limits, not: Option<&Doubt>) -> Option<Doubt> {
+    let (x, y) = turned_pair(a, b)?;
+    if not.is_some_and(|not| is_not_of(not, x, y)) {
+        return None;
+    }
+    Some(Doubt::new("word", a.fact(x), b.fact(y)))
+}
+
+/// Whether the "not" that one text lost is that of one of these limits.
+fn is_not_of(lost: &Doubt, x: &Limit, y: &Limit) -> bool {
+    let uid = lost.first.as_ref().or(lost.second.as_ref()).map(|f| f.uid);
+    uid.is_some() && (x.not == uid || y.not == uid)
+}
+
+/// The first limit of `a` that stands on the other side in `b`.
+fn turned_pair<'x>(a: &'x Limits, b: &'x Limits) -> Option<(&'x Limit, &'x Limit)> {
     let one_side = |l: &Limits| (!l.all.is_empty()).then(|| l.count(0).min(l.count(1))) == Some(0);
     let turned = match a.all.len() == b.all.len() {
         true => a.count(0) != b.count(0),
@@ -953,12 +990,7 @@ fn limit_turned(a: &Limits, b: &Limits, not: Option<&Doubt>) -> Option<Doubt> {
         return None;
     }
     let more = usize::from(a.count(0) <= b.count(0)); // the side that the first text has more of
-    let (x, y) = a.all.iter().zip(&b.all).find(|(x, y)| x.means() == more && y.means() != more)?;
-    let doubted = not.and_then(|d| d.first.as_ref().or(d.second.as_ref())).map(|f| f.uid);
-    if doubted.is_some_and(|uid| x.not == Some(uid) || y.not == Some(uid)) {
-        return None;
-    }
-    Some(Doubt::new("word", a.fact(x), b.fact(y)))
+    a.all.iter().zip(&b.all).find(|(x, y)| x.means() == more && y.means() != more)
 }
 
 /// Words of a line as a fact, for a doubt.

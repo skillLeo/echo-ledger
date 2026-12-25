@@ -104,6 +104,38 @@ fn a_polite_not_hides_no_real_one() {
     assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// "Not more than 5,000" that became "more than 5,000": every number is right, and only the "not" of the limit is gone. A
+/// translation may say the same limit in words of its own.
+#[test]
+fn a_limit_that_lost_its_not_never_stands_without_a_mark() {
+    let rows = [
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ أكثر من 5,000 ريال", true),
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ لا يزيد عن 5,000 ريال", false),
+        ("en", "ar", "The amount is not more than 5,000 riyals", "المبلغ 5,000 ريال كحد أقصى", false),
+        ("en", "ur", "The amount is not more than 5,000 riyals", "رقم 5,000 ریال سے زیادہ ہے", true),
+        ("en", "ur", "The amount is not more than 5,000 riyals", "رقم 5,000 ریال سے زیادہ نہیں ہے", false),
+        ("en", "ar", "It takes no less than 10 days", "يستغرق أقل من 10 أيام", true),
+        ("en", "ar", "It takes no less than 10 days", "يستغرق على الأقل 10 أيام", false),
+        ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is less than 5,000 riyals", true),
+        ("ar", "en", "المبلغ لا يقل عن 5,000 ريال", "The amount is at least 5,000 riyals", false),
+        ("ar", "ur", "الخصم ما يزيد عن 15%", "رعایت 15% سے زیادہ ہے", true),
+        ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is more than 5,000 riyals", true),
+        ("ur", "en", "رقم 5,000 ریال سے زیادہ نہیں ہے", "The amount is at most 5,000 riyals", false),
+        // The "not" that nobody said
+        ("en", "ar", "The amount is more than 5,000 riyals", "المبلغ لا يزيد عن 5,000 ريال", true),
+        ("ar", "en", "المبلغ يزيد عن 5,000 ريال", "The amount is not more than 5,000 riyals", true),
+    ];
+    let mut wrong = Vec::new();
+    for (from, to, line, answer, must) in rows {
+        for way in WAYS {
+            let call = play(&Row { from, to, line, names: Vec::new() }, None, answer, way);
+            let is_right = if must { !came_through(&call, answer) } else { !is_marked(call.now()) };
+            wrong.extend((!is_right).then(|| format!("{line} {way:?}: {}", call.now()["translation"])));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn a_wrong_number_never_stands_without_a_mark() {
     every_row("madad-core/data/translation_cases.json");
