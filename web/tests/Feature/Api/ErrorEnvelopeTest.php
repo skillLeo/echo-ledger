@@ -552,7 +552,8 @@ it('names a row that is doubled, short or broken', function (string $row, string
 ]);
 
 it('has every code of the program in the contract', function () {
-    $docs = file_get_contents(dirname(__DIR__, 4).'/docs/API.md')."\n".file_get_contents(dirname(__DIR__, 4).'/docs/API_ASSIST.md');
+    // The contract is every page of it: API.md, API_ASSIST.md, and one a new door brings.
+    $docs = implode("\n", array_map(file_get_contents(...), glob(dirname(__DIR__, 4).'/docs/*API*.md') ?: []));
     $codes = programErrorCodes(app_path());
 
     // The search finds what the program says; a pattern that found nothing would pass everything.
