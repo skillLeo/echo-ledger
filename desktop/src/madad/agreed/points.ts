@@ -27,12 +27,12 @@ export interface Point {
 
 const isYes = (proof: Proof) => proof.kind === "this_call" || proof.kind === "user";
 /** The yes of the other side comes last in the proof of a deal. When the second ear was off, it is the user's own word. */
-export const heardByYou = (proofs: readonly Proof[] | undefined) => proofs?.at(-1)?.kind === "user";
+export const heardByYou = (proofs: readonly Proof[] | undefined) => proofs?.[proofs.length - 1]?.kind === "user";
 
 /** The day both said yes, when that was not in this call. */
 function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined {
   if (proofs.some(isYes)) return undefined;
-  const at = proofs.flatMap((proof) => ("at" in proof && proof.at ? [proof.at] : [])).sort().at(-1);
+  const at = proofs.flatMap((proof) => ("at" in proof && proof.at ? [proof.at] : [])).sort().pop();
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
 }
 
