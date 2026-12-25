@@ -293,7 +293,7 @@ final class Workspaces
         // One by one, as in removeMember().
         ShareLink::query()->whereNull('revoked_at')
             ->where(fn ($q) => $q->whereIn('capture_session_id', $own('capture_sessions'))->orWhereIn('client_id', $own('clients')))
-            ->lockForUpdate()->get()->each(static fn (ShareLink $link) => $link->update(['revoked_at' => now()]));
+            ->with(['captureSession', 'client'])->lockForUpdate()->get()->each(static fn (ShareLink $link) => $link->update(['revoked_at' => now()]));
         RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')
             ->lockForUpdate()->get()->each(static fn (RequestLink $link) => $link->update(['revoked_at' => now()]));
     }
