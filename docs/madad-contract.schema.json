@@ -342,7 +342,7 @@
     "month": {"properties": {"value": {"type": ["integer", "null"], "minimum": 1, "maximum": 12}, "unit": false}},
     "per": {"properties": {"value": {"enum": ["hour", "day", "week", "month", "year", "piece", null]}, "unit": false}},
     "prayer": {"properties": {"value": {"enum": ["fajr", "dhuhr", "asr", "maghrib", "isha", null]}, "unit": {"enum": ["after", "before"]}}},
-    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", null]}, "unit": {"enum": ["after", "before"]}}},
+    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", "q1", "q2", "q3", "q4", null]}, "unit": {"enum": ["after", "before"]}}},
     "not": {"properties": {"value": {"enum": ["not", null]}, "unit": false}},
     "yesno": {"properties": {"value": {"enum": ["yes", "no", "not yet", null]}, "unit": false}},
     "written": {"properties": {"value": {"type": ["string", "null"]}, "unit": false}},
