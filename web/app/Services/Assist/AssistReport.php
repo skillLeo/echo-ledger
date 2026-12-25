@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
-use Closure;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
@@ -16,6 +15,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Views\SaidNumbers;
 use App\Stt\LanguageChoice;
+use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;

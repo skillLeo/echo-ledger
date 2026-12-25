@@ -4024,7 +4024,14 @@
    "id": "R329",
    "lang": "en",
    "text": "We need it by the end of March",
-   "facts": []
+   "facts": [
+    [
+     "month",
+     "3",
+     null
+    ]
+   ],
+   "note": "behind \"of\" march is the month"
   },
   {
    "id": "R330",
@@ -13742,6 +13749,1154 @@
     ]
    ],
    "note": "one or two"
+  },
+  {
+   "id": "R1026",
+   "lang": "ar",
+   "text": "جانا تو ألف كرتون",
+   "facts": [
+    [
+     "number",
+     1000,
+     null
+    ]
+   ],
+   "note": "تو is just now"
+  },
+  {
+   "id": "R1027",
+   "lang": "ar",
+   "text": "تو مية درهم وصلت",
+   "facts": [
+    [
+     "amount",
+     100,
+     "dirham"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1028",
+   "lang": "ar",
+   "text": "فور ألف درهم توصل نبدأ",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "dirham"
+    ]
+   ],
+   "note": "as soon as"
+  },
+  {
+   "id": "R1029",
+   "lang": "ar",
+   "text": "تو مليون ريال",
+   "facts": [
+    [
+     "amount",
+     1000000,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1030",
+   "lang": "ar",
+   "text": "لاتسلم البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1031",
+   "lang": "ar",
+   "text": "ماقدرنا نوصل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1032",
+   "lang": "ar",
+   "text": "مايبون الضمان",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1033",
+   "lang": "ar",
+   "text": "مادفعناها",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1034",
+   "lang": "ar",
+   "text": "مانقدرش ندفع",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1035",
+   "lang": "ar",
+   "text": "مابندفع كاش",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1036",
+   "lang": "ar",
+   "text": "ماهندفعش",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1037",
+   "lang": "ar",
+   "text": "لاترسلون الفاتورة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1038",
+   "lang": "ar",
+   "text": "ماوصلتنا البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1039",
+   "lang": "ar",
+   "text": "ماوافقوا على السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1040",
+   "lang": "ar",
+   "text": "مانستلمها",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1041",
+   "lang": "ar",
+   "text": "مابعناها",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1042",
+   "lang": "ar",
+   "text": "ماردوا علينا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1043",
+   "lang": "ar",
+   "text": "مارضينا بالعرض",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1044",
+   "lang": "ar",
+   "text": "ماتسلمونه",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1045",
+   "lang": "ar",
+   "text": "مايقدرون يجون",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1046",
+   "lang": "ar",
+   "text": "وماقدرنا نرسل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1047",
+   "lang": "ar",
+   "text": "ولاتدفع شي",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1048",
+   "lang": "ar",
+   "text": "ماعطونا السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1049",
+   "lang": "ar",
+   "text": "لايوجد ضمان",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1050",
+   "lang": "ar",
+   "text": "ماتم الدفع",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1051",
+   "lang": "ar",
+   "text": "ماجاهم الرد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1052",
+   "lang": "ar",
+   "text": "ماكنا نعرف",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1053",
+   "lang": "ar",
+   "text": "ماشفناه",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a \"not\" written into the verb"
+  },
+  {
+   "id": "R1054",
+   "lang": "ar",
+   "text": "مانقدر نسلم وماقدرنا قبل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1055",
+   "lang": "ar",
+   "text": "المالك ماجد وافق",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1056",
+   "lang": "ar",
+   "text": "ماركتنا معروفة",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1057",
+   "lang": "ar",
+   "text": "ماليتنا قوية",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1058",
+   "lang": "ar",
+   "text": "ماكينتنا جديدة",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1059",
+   "lang": "ar",
+   "text": "مارينا مول",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1060",
+   "lang": "ar",
+   "text": "مايكل وافق",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1061",
+   "lang": "ar",
+   "text": "مدير المالية",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1062",
+   "lang": "ar",
+   "text": "لاعبين النادي",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1063",
+   "lang": "ar",
+   "text": "لاقينا مكان",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1064",
+   "lang": "ar",
+   "text": "لاحظت الفرق",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1065",
+   "lang": "ar",
+   "text": "لازم نوقع",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1066",
+   "lang": "ar",
+   "text": "مانجر المشروع",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1067",
+   "lang": "ar",
+   "text": "لايجار المكتب",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1068",
+   "lang": "ar",
+   "text": "لاتفاق جديد",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1069",
+   "lang": "ar",
+   "text": "لايام ال",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1070",
+   "lang": "ar",
+   "text": "مادتنا أصلية",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1071",
+   "lang": "ar",
+   "text": "خدمة ماقبل البيع",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1072",
+   "lang": "ar",
+   "text": "كل ماندفع يزيد السعر",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1073",
+   "lang": "ar",
+   "text": "مثل ماقلت لك",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1074",
+   "lang": "ar",
+   "text": "بعد مايدفع نسلم",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1075",
+   "lang": "ar",
+   "text": "ماترس جديد",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1076",
+   "lang": "ar",
+   "text": "ماسكرا",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1077",
+   "lang": "ar",
+   "text": "مفتش البلدية",
+   "facts": [],
+   "note": "no \"not\""
+  },
+  {
+   "id": "R1078",
+   "lang": "ar",
+   "text": "نصه الحين ونصه عند التسليم",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "half of it"
+  },
+  {
+   "id": "R1079",
+   "lang": "ar",
+   "text": "ربعه مقدم",
+   "facts": [
+    [
+     "percent",
+     25,
+     null
+    ]
+   ],
+   "note": "half of it"
+  },
+  {
+   "id": "R1080",
+   "lang": "ar",
+   "text": "ثلثها عند التوقيع",
+   "facts": [
+    [
+     "percent",
+     33.33,
+     null
+    ]
+   ],
+   "note": "half of it"
+  },
+  {
+   "id": "R1081",
+   "lang": "ur",
+   "text": "عصر کی نماز کے بعد ملتے ہیں",
+   "facts": [
+    [
+     "prayer",
+     "asr",
+     "after"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1082",
+   "lang": "ur",
+   "text": "ظہر کی نماز سے پہلے",
+   "facts": [
+    [
+     "prayer",
+     "dhuhr",
+     "before"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1083",
+   "lang": "ur-Latn",
+   "text": "asar ki namaz ke baad",
+   "facts": [
+    [
+     "prayer",
+     "asr",
+     "after"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1084",
+   "lang": "en",
+   "text": "after the Maghrib prayer",
+   "facts": [
+    [
+     "prayer",
+     "maghrib",
+     "after"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1085",
+   "lang": "en",
+   "text": "before the noon prayer",
+   "facts": [
+    [
+     "prayer",
+     "dhuhr",
+     "before"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1086",
+   "lang": "en",
+   "text": "after the afternoon prayer",
+   "facts": [
+    [
+     "prayer",
+     "asr",
+     "after"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1087",
+   "lang": "en",
+   "text": "Can we start in May?",
+   "facts": [
+    [
+     "month",
+     "5",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1088",
+   "lang": "en",
+   "text": "I will pay in March",
+   "facts": [
+    [
+     "month",
+     "3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1089",
+   "lang": "en",
+   "text": "by the end of May",
+   "facts": [
+    [
+     "month",
+     "5",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1090",
+   "lang": "en",
+   "text": "we may start soon",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R1091",
+   "lang": "en",
+   "text": "they march in the morning",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R1092",
+   "lang": "ur-Latn",
+   "text": "in may se ek",
+   "facts": [],
+   "note": "in may se is \"of these\""
+  },
+  {
+   "id": "R1093",
+   "lang": "ar",
+   "text": "نبدأ في جون",
+   "facts": [
+    [
+     "month",
+     "6",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1094",
+   "lang": "ar",
+   "text": "جون وافق",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R1095",
+   "lang": "ur",
+   "text": "تیسرے کوارٹر میں",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1096",
+   "lang": "ur-Latn",
+   "text": "teesri seh mahi",
+   "facts": [
+    [
+     "event",
+     "q3",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1097",
+   "lang": "ur-Latn",
+   "text": "doosre quarter mein",
+   "facts": [
+    [
+     "event",
+     "q2",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1098",
+   "lang": "ar",
+   "text": "الربع الأخير من السنة",
+   "facts": [
+    [
+     "event",
+     "q4",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1099",
+   "lang": "ar",
+   "text": "اليوم الخامس عشر",
+   "facts": [],
+   "note": "the fifteenth day, not today"
+  },
+  {
+   "id": "R1100",
+   "lang": "ar",
+   "text": "اليوم الأول",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R1101",
+   "lang": "ar",
+   "text": "اليوم الأحد",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1102",
+   "lang": "ur",
+   "text": "پیر کو پانچ بج اٹھ لیں",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     300,
+     null
+    ]
+   ],
+   "note": "the last letter of بجے is lost"
+  },
+  {
+   "id": "R1103",
+   "lang": "ur",
+   "text": "تیراسی کرسیاں",
+   "facts": [
+    [
+     "number",
+     83,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1104",
+   "lang": "ar",
+   "text": "سعر الويب سايت 11000 باونز",
+   "facts": [
+    [
+     "amount",
+     11000,
+     "pound"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1105",
+   "lang": "en",
+   "text": "the whole project for 32,000 reels",
+   "facts": [
+    [
+     "amount",
+     32000,
+     "riyal"
+    ]
+   ],
+   "note": "riyals written reels"
+  },
+  {
+   "id": "R1106",
+   "lang": "en",
+   "text": "30 reels for the campaign",
+   "facts": [
+    [
+     "number",
+     30,
+     null
+    ]
+   ],
+   "note": "films"
+  },
+  {
+   "id": "R1107",
+   "lang": "ar",
+   "text": "كل جمعة",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ],
+   "note": "every Friday"
+  },
+  {
+   "id": "R1108",
+   "lang": "ar",
+   "text": "ماله ضمان",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"it has no guarantee\", not \"his money\""
+  },
+  {
+   "id": "R1109",
+   "lang": "ar",
+   "text": "خسر ماله كله",
+   "facts": [],
+   "note": "his money"
+  },
+  {
+   "id": "R1110",
+   "lang": "ar",
+   "text": "مالي وقت اليوم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "today",
+     null
+    ]
+   ],
+   "note": "I have no time"
+  },
+  {
+   "id": "R1111",
+   "lang": "ar",
+   "text": "هو مدير مالي",
+   "facts": [],
+   "note": "financial"
+  },
+  {
+   "id": "R1112",
+   "lang": "ar",
+   "text": "مالك العقار موجود",
+   "facts": [],
+   "note": "the owner"
+  },
+  {
+   "id": "R1113",
+   "lang": "ar",
+   "text": "مابه خلل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1114",
+   "lang": "ar",
+   "text": "لاداعي للتوقيع",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1115",
+   "lang": "ar",
+   "text": "ماظني يوافق",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1116",
+   "lang": "ar",
+   "text": "مدري عن السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "ما أدري in one word"
+  },
+  {
+   "id": "R1117",
+   "lang": "ar",
+   "text": "ماعليه ضمان",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1118",
+   "lang": "ar",
+   "text": "ماقد دفعنا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1119",
+   "lang": "ar",
+   "text": "ماودنا ندفع",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1120",
+   "lang": "ar",
+   "text": "لاتاخر الدفعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1121",
+   "lang": "ar",
+   "text": "ماميش سعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "there is none"
+  },
+  {
+   "id": "R1122",
+   "lang": "ar",
+   "text": "مانا موافق",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1123",
+   "lang": "ar",
+   "text": "ماحد رد علينا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "nobody"
+  },
+  {
+   "id": "R1124",
+   "lang": "ar",
+   "text": "ماشي نكمل",
+   "facts": [],
+   "note": "ماشي is OK, not ما شي"
+  },
+  {
+   "id": "R1125",
+   "lang": "ar",
+   "text": "القناة على اللاقط",
+   "facts": [],
+   "note": "an aerial"
+  },
+  {
+   "id": "R1126",
+   "lang": "ar",
+   "text": "لاشك انه غالي",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1127",
+   "lang": "ar",
+   "text": "لانه غالي",
+   "facts": [],
+   "note": "because"
+  },
+  {
+   "id": "R1128",
+   "lang": "ar",
+   "text": "لاول مرة",
+   "facts": [],
+   "note": "for the first time"
   }
  ],
  "compare": [
@@ -16442,6 +17597,329 @@
    "second": "كل واحد 50 ريال",
    "second_lang": null,
    "doubts": []
+  },
+  {
+   "id": "C242",
+   "lang": "ar",
+   "first": "لاتسلم البضاعة",
+   "second": "Hand over the goods",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C243",
+   "lang": "ar",
+   "first": "ماقدرنا نوصل",
+   "second": "We managed to arrive",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C244",
+   "lang": "ar",
+   "first": "مايبون الضمان",
+   "second": "They want the warranty",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C245",
+   "lang": "ar",
+   "first": "لاتسلم البضاعة",
+   "second": "Do not hand over the goods",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C246",
+   "lang": "ar",
+   "first": "نصه الحين ونصه عند التسليم",
+   "second": "Half of it now, half on delivery",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C247",
+   "lang": "ar",
+   "first": "نتقابل بعد الظهر",
+   "second": "We meet after the noon prayer",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C248",
+   "lang": "ar",
+   "first": "بعد صلاة الظهر",
+   "second": "after the Dhuhr prayer",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C249",
+   "lang": "ar",
+   "first": "قبل المغرب",
+   "second": "before sunset",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C250",
+   "lang": "ar",
+   "first": "اتصل علي بعد الظهر",
+   "second": "call me in the afternoon",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C251",
+   "lang": "ar",
+   "first": "اتصل علي بعد الظهر",
+   "second": "call me after noon",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C252",
+   "lang": "ar",
+   "first": "اتصل علي بعد الظهر",
+   "second": "call me in the morning",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "prayer",
+     "dhuhr",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C253",
+   "lang": "ur",
+   "first": "ظہر کے بعد ملتے ہیں",
+   "second": "let's meet in the afternoon",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C254",
+   "lang": "ar",
+   "first": "بعد العصر",
+   "second": "after Maghrib",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "prayer",
+     "asr",
+     "maghrib"
+    ]
+   ]
+  },
+  {
+   "id": "C255",
+   "lang": "en",
+   "first": "Can we start in May?",
+   "second": "Can we start in March?",
+   "second_lang": null,
+   "doubts": [
+    [
+     "month",
+     "5",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "C256",
+   "lang": "en",
+   "first": "I need it before Friday",
+   "second": "I need it after Friday",
+   "second_lang": null,
+   "doubts": [],
+   "note": "settle asks for one more listen: W100"
+  },
+  {
+   "id": "C257",
+   "lang": "en",
+   "first": "I need it before Friday",
+   "second": "أحتاجه بعد الجمعة",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "before",
+     "بعد"
+    ]
+   ]
+  },
+  {
+   "id": "C258",
+   "lang": "en",
+   "first": "I need it before Friday",
+   "second": "أحتاجه قبل الجمعة",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C259",
+   "lang": "ur",
+   "first": "پہلے پیسے دیں پھر ڈیلیوری",
+   "second": "Pay first, after that we deliver",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C260",
+   "lang": "en",
+   "first": "at least 5,000 riyals",
+   "second": "على الأكثر 5000 ريال",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "at least",
+     "علي الاكثر"
+    ]
+   ]
+  },
+  {
+   "id": "C261",
+   "lang": "en",
+   "first": "at least 5,000 riyals",
+   "second": "على الأقل 5000 ريال",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C262",
+   "lang": "ur",
+   "first": "کم از کم دس کرسیاں",
+   "second": "at most ten chairs",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "word",
+     "كم از كم",
+     "at most"
+    ]
+   ]
+  },
+  {
+   "id": "C263",
+   "lang": "en",
+   "first": "not more than ten people",
+   "second": "عشرة أشخاص على الأكثر",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C264",
+   "lang": "en",
+   "first": "no less than ten people",
+   "second": "أكثر من عشرة أشخاص",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C265",
+   "lang": "ar",
+   "first": "أقل من ألف ريال",
+   "second": "more than a thousand riyals",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "word",
+     "اقل من",
+     "more than"
+    ]
+   ]
+  },
+  {
+   "id": "C266",
+   "lang": "ar",
+   "first": "اليوم الخامس عشر",
+   "second": "the fifteenth day",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C267",
+   "lang": "ar",
+   "first": "ما ادري عن السعر",
+   "second": "مدري عن السعر",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C268",
+   "lang": "ar",
+   "first": "ما عليه ضمان",
+   "second": "ماعليه ضمان",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C269",
+   "lang": "ar",
+   "first": "ما له ضمان",
+   "second": "ماله ضمان",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C270",
+   "lang": "ar",
+   "first": "لا داعي للتوقيع",
+   "second": "لاداعي للتوقيع",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C271",
+   "lang": "ar",
+   "first": "ما عليك أمر",
+   "second": "ماعليك أمر",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C272",
+   "lang": "ar",
+   "first": "ما يخالف",
+   "second": "مايخالف",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C273",
+   "lang": "ar",
+   "first": "ماله ضمان",
+   "second": "له ضمان",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
   }
  ],
  "alike": [
@@ -17074,6 +18552,30 @@
    "lang": "ur",
    "text": "جمعرات کو میٹنگ ہے",
    "day": null
+  },
+  {
+   "id": "D12",
+   "lang": "ur",
+   "text": "پیر کو بات ہوئی تھی",
+   "day": "yesterday"
+  },
+  {
+   "id": "D13",
+   "lang": "ur",
+   "text": "میں نے جمعے کو پیسے بھیجے تھے",
+   "day": "yesterday"
+  },
+  {
+   "id": "D14",
+   "lang": "ur-Latn",
+   "text": "Monday ko bhej diya tha",
+   "day": "yesterday"
+  },
+  {
+   "id": "D15",
+   "lang": "ur",
+   "text": "ہم پیر کو ملیں گے",
+   "day": "tomorrow"
   }
  ],
  "wrong_script": [

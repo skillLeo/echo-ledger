@@ -99,7 +99,7 @@ fn value_json(v: &Option<Value>) -> J {
     }
 }
 
-/// Python's `Action.data` dict, keys in Python's order.
+/// Python's `Action.data` dict. The votes are pairs, because their order counts.
 fn data_json(a: &Action) -> J {
     let list = |v: &[Option<Value>]| J::Array(v.iter().map(value_json).collect());
     match &a.data {
@@ -111,7 +111,7 @@ fn data_json(a: &Action) -> J {
         Data::Clear { line, value } => json!({ "line": line, "value": value_json(value) }),
         Data::Ask { line, readings } => json!({ "line": line, "readings": list(readings) }),
         Data::Log { lang, state, tries, ms, votes, settled_by } => {
-            let votes: serde_json::Map<String, J> = votes.iter().map(|(e, v)| (e.clone(), json!(v))).collect();
+            let votes: Vec<J> = votes.iter().map(|(e, v)| json!([e, v])).collect();
             let mut log = json!({ "lang": lang, "state": state, "tries": tries, "ms": ms, "votes": votes });
             if let Some(who) = settled_by {
                 log["settled_by"] = json!(who);
@@ -125,11 +125,17 @@ fn trace(seen: &[(i64, Action)]) -> String {
     seen.iter().map(|(ms, a)| format!("{ms} {} {}", a.what(), data_json(a))).collect::<Vec<_>>().join("\n")
 }
 
+/// The lines of a reference: what stands before the JSON, and the JSON. The order of the keys of an object says nothing.
+fn lines(text: &str) -> Vec<(&str, J)> {
+    let json = |line: &str| line.find(['{', '[']).expect("JSON in every line");
+    text.lines().map(|line| (&line[..json(line)], serde_json::from_str(&line[json(line)..]).expect("valid JSON"))).collect()
+}
+
 /// What the Python reference's `play` gives for each case: one line per action, "ms do data".
 const PYTHON: &[(&str, &str)] = &[
     ("L01", r#"0 clear {"line":"line-1","value":9000}
 0 release {"line":"line-1"}
-0 log {"lang":"ar","state":"clear","tries":0,"ms":0,"votes":{"soniox":true,"mai":true}}"#),
+0 log {"lang":"ar","state":"clear","tries":0,"ms":0,"votes":[["soniox",true],["mai",true]]}"#),
     ("L02", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
@@ -137,112 +143,112 @@ const PYTHON: &[(&str, &str)] = &[
 2600 change_word {"line":"line-1","from":7000,"to":9000}
 2600 clear {"line":"line-1","value":9000}
 2600 release {"line":"line-1"}
-2600 log {"lang":"ar","state":"clear","tries":3,"ms":2600,"votes":{"soniox":false,"mai":true,"sada":true,"judge":true}}"#),
+2600 log {"lang":"ar","state":"clear","tries":3,"ms":2600,"votes":[["soniox",false],["mai",true],["sada",true],["judge",true]]}"#),
     ("L03", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 1100 change_word {"line":"line-1","from":7000,"to":12000}
 1100 clear {"line":"line-1","value":12000}
 1100 release {"line":"line-1"}
-1100 log {"lang":"ar","state":"clear","tries":2,"ms":1100,"votes":{"soniox":false,"mai":true,"sada":true}}"#),
+1100 log {"lang":"ar","state":"clear","tries":2,"ms":1100,"votes":[["soniox",false],["mai",true],["sada",true]]}"#),
     ("L04", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 500 clear {"line":"line-1","value":60000}
 500 release {"line":"line-1"}
-500 log {"lang":"ur","state":"clear","tries":2,"ms":500,"votes":{"soniox":true,"mai":true}}"#),
+500 log {"lang":"ur","state":"clear","tries":2,"ms":500,"votes":[["soniox",true],["mai",true]]}"#),
     ("L05", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 900 start_try {"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":[15,50]}
 2400 ask {"line":"line-1","readings":[15,50]}
-2400 log {"lang":"ar","state":"ask","tries":3,"ms":2400,"votes":{"soniox":null,"mai":null,"sada":null,"judge":null}}"#),
+2400 log {"lang":"ar","state":"ask","tries":3,"ms":2400,"votes":[["soniox",null],["mai",null],["sada",null],["judge",null]]}"#),
     ("L06", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 600 start_try {"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":[7000,9000]}
 2100 ask {"line":"line-1","readings":[9000,7000]}
-2100 log {"lang":"ar","state":"ask","tries":3,"ms":2100,"votes":{"soniox":null,"mai":null,"judge":null}}"#),
+2100 log {"lang":"ar","state":"ask","tries":3,"ms":2100,"votes":[["soniox",null],["mai",null],["judge",null]]}"#),
     ("L07", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 6000 ask {"line":"line-1","readings":[13,30]}
-6000 log {"lang":"en","state":"ask","tries":2,"ms":6000,"votes":{"soniox":null,"mai":null}}"#),
+6000 log {"lang":"en","state":"ask","tries":2,"ms":6000,"votes":[["soniox",null],["mai",null]]}"#),
     ("L08", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 900 change_word {"line":"line-1","from":null,"to":"not"}
 900 clear {"line":"line-1","value":"not"}
 900 release {"line":"line-1"}
-900 log {"lang":"ar","state":"clear","tries":2,"ms":900,"votes":{"soniox":false,"mai":true,"sada":true}}"#),
+900 log {"lang":"ar","state":"clear","tries":2,"ms":900,"votes":[["soniox",false],["mai",true],["sada",true]]}"#),
     ("L09", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 800 change_word {"line":"line-1","from":"not","to":null}
 800 clear {"line":"line-1","value":null}
 800 release {"line":"line-1"}
-800 log {"lang":"en","state":"clear","tries":2,"ms":800,"votes":{"soniox":false,"mai":true,"gpt_transcribe":true}}"#),
+800 log {"lang":"en","state":"clear","tries":2,"ms":800,"votes":[["soniox",false],["mai",true],["gpt_transcribe",true]]}"#),
     ("L10", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 900 start_try {"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":[25000,50000]}
 2300 ask {"line":"line-1","readings":[25000,50000]}
-2300 log {"lang":"ur","state":"ask","tries":3,"ms":2300,"votes":{"soniox":null,"mai":null,"gpt_transcribe":null}}"#),
+2300 log {"lang":"ur","state":"ask","tries":3,"ms":2300,"votes":[["soniox",null],["mai",null],["gpt_transcribe",null]]}"#),
     ("L11", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 300 clear {"line":"line-1","value":3000}
 300 release {"line":"line-1"}
-300 log {"lang":"ar","state":"clear","tries":2,"ms":300,"votes":{"soniox":true,"mai":true}}"#),
+300 log {"lang":"ar","state":"clear","tries":2,"ms":300,"votes":[["soniox",true],["mai",true]]}"#),
     ("L12", r#"0 start_try {"line":"line-1","try":1,"engine":"sada","clip":"normal","choices":null}
 900 clear {"line":"line-1","value":9000}
 900 release {"line":"line-1"}
-900 log {"lang":"ar","state":"clear","tries":1,"ms":900,"votes":{"soniox":true,"mai":true,"sada":true}}"#),
+900 log {"lang":"ar","state":"clear","tries":1,"ms":900,"votes":[["soniox",true],["mai",true],["sada",true]]}"#),
     ("L13", r#"0 start_try {"line":"line-1","try":1,"engine":"sada","clip":"normal","choices":null}
 900 show_red {"line":"line-1"}
 900 start_try {"line":"line-1","try":2,"engine":"judge","clip":"longer","choices":[7000,9000]}
 2400 ask {"line":"line-1","readings":[7000,9000]}
-2400 log {"lang":"ar","state":"ask","tries":2,"ms":2400,"votes":{"soniox":null,"mai":null,"sada":null,"judge":null}}"#),
+2400 log {"lang":"ar","state":"ask","tries":2,"ms":2400,"votes":[["soniox",null],["mai",null],["sada",null],["judge",null]]}"#),
     ("L14", r#"0 start_try {"line":"line-1","try":1,"engine":"gpt_transcribe","clip":"normal","choices":null}
 300 start_try {"line":"line-1","try":2,"engine":"judge","clip":"longer","choices":[25000]}
 1800 clear {"line":"line-1","value":25000}
 1800 release {"line":"line-1"}
-1800 log {"lang":"ur","state":"clear","tries":2,"ms":1800,"votes":{"soniox":true,"mai":true,"judge":true}}"#),
+1800 log {"lang":"ur","state":"clear","tries":2,"ms":1800,"votes":[["soniox",true],["mai",true],["judge",true]]}"#),
     ("L15", r#"0 start_try {"line":"line-1","try":1,"engine":"gpt_transcribe","clip":"normal","choices":null}
 300 start_try {"line":"line-1","try":2,"engine":"judge","clip":"longer","choices":[25000]}
 600 clear {"line":"line-1","value":25000}
 600 release {"line":"line-1"}
-600 log {"lang":"ur","state":"clear","tries":2,"ms":600,"votes":{"soniox":true,"mai":true}}"#),
+600 log {"lang":"ur","state":"clear","tries":2,"ms":600,"votes":[["soniox",true],["mai",true]]}"#),
     ("L16", r#"0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 700 change_word {"line":"line-1","from":"desire","to":"design"}
 700 clear {"line":"line-1","value":"design"}
 700 release {"line":"line-1"}
-700 log {"lang":"en","state":"clear","tries":2,"ms":700,"votes":{"soniox":false,"mai":true,"gpt_transcribe":true}}"#),
+700 log {"lang":"en","state":"clear","tries":2,"ms":700,"votes":[["soniox",false],["mai",true],["gpt_transcribe",true]]}"#),
     ("L17", r#"0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}
 500 clear {"line":"line-1","value":"تصميم"}
 500 release {"line":"line-1"}
-500 log {"lang":"ar","state":"clear","tries":2,"ms":500,"votes":{"soniox":true,"mai":true}}"#),
+500 log {"lang":"ar","state":"clear","tries":2,"ms":500,"votes":[["soniox",true],["mai",true]]}"#),
     ("L18", r#"0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 700 start_try {"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":["مال","سال"]}
 2200 show_red {"line":"line-1"}
 2200 release {"line":"line-1"}
-2200 log {"lang":"ur","state":"unsure","tries":3,"ms":2200,"votes":{"soniox":null,"mai":null,"gpt_transcribe":null}}"#),
+2200 log {"lang":"ur","state":"unsure","tries":3,"ms":2200,"votes":[["soniox",null],["mai",null],["gpt_transcribe",null]]}"#),
     ("L19", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 700 change_word {"line":"line-1","from":"desire","to":"design"}
 700 clear {"line":"line-1","value":"design"}
 700 release {"line":"line-1"}
-700 log {"lang":"en","state":"clear","tries":2,"ms":700,"votes":{"soniox":false,"mai":true,"gpt_transcribe":true}}"#),
+700 log {"lang":"en","state":"clear","tries":2,"ms":700,"votes":[["soniox",false],["mai",true],["gpt_transcribe",true]]}"#),
     ("L20", r#"0 show_red {"line":"line-1"}
 0 start_try {"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}
 0 start_try {"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}
 700 start_try {"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":["مال","سال"]}
 2200 release {"line":"line-1"}
-2200 log {"lang":"ur","state":"unsure","tries":3,"ms":2200,"votes":{"soniox":null,"mai":null,"gpt_transcribe":null}}"#),
+2200 log {"lang":"ur","state":"unsure","tries":3,"ms":2200,"votes":[["soniox",null],["mai",null],["gpt_transcribe",null]]}"#),
 ];
 
 #[test]
@@ -252,7 +258,7 @@ fn same_actions_as_python() {
     for (c, (id, want)) in cases.iter().zip(PYTHON) {
         assert_eq!(c["id"], *id);
         let (_, seen) = run(c);
-        assert_eq!(trace(&seen), *want, "{id}");
+        assert_eq!(lines(&trace(&seen)), lines(want), "{id}");
     }
 }
 
@@ -301,27 +307,27 @@ fn script(name: &str) -> Vec<Vec<Action>> {
 /// What the Python reference answers to each event of the scripts above.
 const PYTHON_SCRIPTS: &[(&str, &str)] = &[
     ("taps while checking", r#"[["show_red",{"line":"line-1"}],["start_try",{"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}],["start_try",{"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}]]
-[["change_word",{"line":"line-1","from":7000,"to":9000}],["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"ar","state":"clear","tries":2,"ms":200,"votes":{"soniox":false,"mai":true},"settled_by":"the user"}]]
+[["change_word",{"line":"line-1","from":7000,"to":9000}],["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"ar","state":"clear","tries":2,"ms":200,"votes":[["soniox",false],["mai",true]],"settled_by":"the user"}]]
 []
 []
 []"#),
     ("a new vote keeps its place", r#"[["show_red",{"line":"line-1"}],["start_try",{"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}],["start_try",{"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}]]
 []
 [["start_try",{"line":"line-1","try":3,"engine":"judge","clip":"longer","choices":[9000,7000]}]]
-[["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"en","state":"clear","tries":3,"ms":900,"votes":{"soniox":true,"mai":true,"gpt_transcribe":false,"judge":true}}]]"#),
+[["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"en","state":"clear","tries":3,"ms":900,"votes":[["soniox",true],["mai",true],["gpt_transcribe",false],["judge",true]]}]]"#),
     ("both ears are one engine", r#"[["show_red",{"line":"line-1"}],["start_try",{"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}],["start_try",{"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}]]
-[["change_word",{"line":"line-1","from":7000,"to":9000}],["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"ar","state":"clear","tries":2,"ms":500,"votes":{"mai":true,"sada":true}}]]"#),
+[["change_word",{"line":"line-1","from":7000,"to":9000}],["clear",{"line":"line-1","value":9000}],["release",{"line":"line-1"}],["log",{"lang":"ar","state":"clear","tries":2,"ms":500,"votes":[["mai",true],["sada",true]]}]]"#),
     ("the clock asks", r#"[["show_red",{"line":"line-1"}],["start_try",{"line":"line-1","try":1,"engine":"mai","clip":"longer","choices":null}],["start_try",{"line":"line-1","try":2,"engine":"gpt_transcribe","clip":"normal","choices":null}]]
 []
-[["ask",{"line":"line-1","readings":[13,30]}],["log",{"lang":"en","state":"ask","tries":2,"ms":6000,"votes":{"soniox":null,"mai":null}}]]
+[["ask",{"line":"line-1","readings":[13,30]}],["log",{"lang":"en","state":"ask","tries":2,"ms":6000,"votes":[["soniox",null],["mai",null]]}]]
 []
-[["clear",{"line":"line-1","value":13}],["release",{"line":"line-1"}],["log",{"lang":"en","state":"clear","tries":2,"ms":6500,"votes":{"soniox":true,"mai":false},"settled_by":"their answer"}]]"#),
+[["clear",{"line":"line-1","value":13}],["release",{"line":"line-1"}],["log",{"lang":"en","state":"clear","tries":2,"ms":6500,"votes":[["soniox",true],["mai",false]],"settled_by":"their answer"}]]"#),
     ("an engine that is off", r#"[["show_red",{"line":"line-1"}],["start_try",{"line":"line-1","try":1,"engine":"munsit","clip":"longer","choices":null}],["start_try",{"line":"line-1","try":2,"engine":"sada","clip":"normal","choices":null}]]
 []
-[["change_word",{"line":"line-1","from":5,"to":6}],["clear",{"line":"line-1","value":6}],["release",{"line":"line-1"}],["log",{"lang":"ar-mixed","state":"clear","tries":2,"ms":200,"votes":{"soniox":false,"munsit":true,"sada":true}}]]"#),
+[["change_word",{"line":"line-1","from":5,"to":6}],["clear",{"line":"line-1","value":6}],["release",{"line":"line-1"}],["log",{"lang":"ar-mixed","state":"clear","tries":2,"ms":200,"votes":[["soniox",false],["munsit",true],["sada",true]]}]]"#),
     ("quiet check started twice", r#"[["start_try",{"line":"line-1","try":1,"engine":"gpt_transcribe","clip":"normal","choices":null}]]
 [["start_try",{"line":"line-1","try":2,"engine":"judge","clip":"longer","choices":[25000]}]]
-[["clear",{"line":"line-1","value":25000}],["release",{"line":"line-1"}],["log",{"lang":"ur","state":"clear","tries":2,"ms":300,"votes":{"soniox":true,"mai":true,"judge":true}}]]"#),
+[["clear",{"line":"line-1","value":25000}],["release",{"line":"line-1"}],["log",{"lang":"ur","state":"clear","tries":2,"ms":300,"votes":[["soniox",true],["mai",true],["judge",true]]}]]"#),
 ];
 
 #[test]
@@ -329,7 +335,7 @@ fn same_actions_as_python_for_other_event_orders() {
     for (name, want) in PYTHON_SCRIPTS {
         let got: Vec<String> =
             script(name).iter().map(|acts| J::Array(acts.iter().map(|a| json!([a.what(), data_json(a)])).collect()).to_string()).collect();
-        assert_eq!(got.join("\n"), *want, "{name}");
+        assert_eq!(lines(&got.join("\n")), lines(want), "{name}");
     }
 }
 

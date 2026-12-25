@@ -1189,7 +1189,8 @@
     "تھارٹی": 30,
     "سیکسٹی": 60,
     "سیکسٹین": 16,
-    "سیوینٹی": 70
+    "سیوینٹی": 70,
+    "تیراسی": 83
    },
    "hundred": [
     "سو",
@@ -2716,7 +2717,12 @@
     "ديرهامز",
     "دير هامز",
     "ديرهام",
-    "درهامز"
+    "درهامز",
+    "dorams",
+    "dirams",
+    "derhams",
+    "dihrams",
+    "dirhems"
    ],
    "dinar": [
     "dinar",
@@ -2776,7 +2782,13 @@
     "جنيهات",
     "پاؤنڈز",
     "پاؤنڈوں",
-    "باوندز"
+    "باوندز",
+    "باونز",
+    "باوندات",
+    "باوندس",
+    "پاؤنڈس",
+    "پونڈ",
+    "پونڈز"
    ],
    "JOD": [
     "JOD",
@@ -3273,7 +3285,8 @@
    "bajay",
    "bajy",
    "bje",
-   "bajey"
+   "bajey",
+   "بج"
   ],
   "clock_plain": {
    "before": [
@@ -3713,6 +3726,16 @@
     "م": "pm",
     "ص": "am"
    }
+  },
+  "late_money": {
+   "about": "other words that are money behind 1,000 or more only: 30 reels are films, 32,000 reels are riyals",
+   "from": 1000,
+   "words": {
+    "reels": "riyal",
+    "royals": "riyal",
+    "rails": "riyal",
+    "drams": "dirham"
+   }
   }
  },
  "when": {
@@ -3996,7 +4019,7 @@
    ]
   },
   "month_needs_day": {
-   "about": "months that are also other words: march, may, ماي (my); in Arabic جون is a man's name. They count with a day, or beside another reading",
+   "about": "months that are also other words: march, may, ماي (my); in Arabic جون is a man's name. They count with a day, or beside another reading. Behind a word of `sure_after` it is the month: 'in May'; not in Roman Urdu, where 'in may se' is 'of these'",
    "any": [
     "may",
     "march",
@@ -4013,7 +4036,64 @@
    ],
    "ur": [],
    "ur-Latn": [],
-   "en": []
+   "en": [],
+   "sure_after": {
+    "en": {
+     "in": [
+      "may",
+      "march",
+      "jan",
+      "sep",
+      "dec"
+     ],
+     "by": [
+      "may",
+      "march"
+     ],
+     "until": [
+      "may",
+      "march"
+     ],
+     "till": [
+      "may",
+      "march"
+     ],
+     "since": [
+      "may",
+      "march"
+     ],
+     "during": [
+      "may",
+      "march"
+     ],
+     "early": [
+      "may",
+      "march"
+     ],
+     "late": [
+      "may",
+      "march"
+     ],
+     "of": [
+      "may",
+      "march",
+      "sep",
+      "dec"
+     ]
+    },
+    "ar": {
+     "في": [
+      "جون",
+      "ماي",
+      "مارش"
+     ],
+     "شهر": [
+      "جون",
+      "ماي",
+      "مارش"
+     ]
+    }
+   }
   },
   "month_first": {
    "about": "'March 5': in Arabic and Urdu letters a number behind the month is its day at the end of a part of the line or before one of these; 'في مايو 6 أشخاص' are six people",
@@ -4140,7 +4220,30 @@
     "الفجر",
     "فجر",
     "صلاة الفجر",
-    "fajr prayer"
+    "fajr prayer",
+    "the fajr",
+    "the fajr prayer",
+    "fajr prayers",
+    "the fajr prayers",
+    "the fajar",
+    "fajar prayer",
+    "the fajar prayer",
+    "fajar prayers",
+    "the fajar prayers",
+    "فجر کی نماز",
+    "fajr ki namaz",
+    "fajr ki namaaz",
+    "fajar ki namaz",
+    "fajar ki namaaz",
+    "dawn prayer",
+    "the dawn prayer",
+    "dawn prayers",
+    "the dawn prayers",
+    "morning prayer",
+    "the morning prayer",
+    "morning prayers",
+    "the morning prayers",
+    "صبح کی نماز"
    ],
    "dhuhr": [
     "dhuhr",
@@ -4150,7 +4253,52 @@
     "الظهر",
     "ظہر",
     "صلاة الظهر",
-    "dhuhr prayer"
+    "dhuhr prayer",
+    "the dhuhr",
+    "the dhuhr prayer",
+    "dhuhr prayers",
+    "the dhuhr prayers",
+    "the zuhr",
+    "zuhr prayer",
+    "the zuhr prayer",
+    "zuhr prayers",
+    "the zuhr prayers",
+    "the duhr",
+    "duhr prayer",
+    "the duhr prayer",
+    "duhr prayers",
+    "the duhr prayers",
+    "dhuhur",
+    "the dhuhur",
+    "dhuhur prayer",
+    "the dhuhur prayer",
+    "dhuhur prayers",
+    "the dhuhur prayers",
+    "zuhur",
+    "the zuhur",
+    "zuhur prayer",
+    "the zuhur prayer",
+    "zuhur prayers",
+    "the zuhur prayers",
+    "ظہر کی نماز",
+    "zuhr ki namaz",
+    "zuhr ki namaaz",
+    "zohar ki namaz",
+    "zohar ki namaaz",
+    "zohr",
+    "zohr ki namaz",
+    "zohr ki namaaz",
+    "dhuhr ki namaz",
+    "dhuhr ki namaaz",
+    "noon prayer",
+    "the noon prayer",
+    "noon prayers",
+    "the noon prayers",
+    "midday prayer",
+    "the midday prayer",
+    "midday prayers",
+    "the midday prayers",
+    "دوپہر کی نماز"
    ],
    "asr": [
     "asr",
@@ -4158,7 +4306,25 @@
     "العصر",
     "عصر",
     "صلاة العصر",
-    "asr prayer"
+    "asr prayer",
+    "the asr",
+    "the asr prayer",
+    "asr prayers",
+    "the asr prayers",
+    "عصر کی نماز",
+    "asr ki namaz",
+    "asr ki namaaz",
+    "asar ki namaz",
+    "asar ki namaaz",
+    "afternoon prayer",
+    "the afternoon prayer",
+    "afternoon prayers",
+    "the afternoon prayers",
+    "late afternoon prayer",
+    "the late afternoon prayer",
+    "late afternoon prayers",
+    "the late afternoon prayers",
+    "سہ پہر کی نماز"
    ],
    "maghrib": [
     "maghrib",
@@ -4166,7 +4332,26 @@
     "المغرب",
     "مغرب",
     "صلاة المغرب",
-    "maghrib prayer"
+    "maghrib prayer",
+    "the maghrib",
+    "the maghrib prayer",
+    "maghrib prayers",
+    "the maghrib prayers",
+    "the magrib",
+    "magrib prayer",
+    "the magrib prayer",
+    "magrib prayers",
+    "the magrib prayers",
+    "مغرب کی نماز",
+    "maghrib ki namaz",
+    "maghrib ki namaaz",
+    "magrib ki namaz",
+    "magrib ki namaaz",
+    "sunset prayer",
+    "the sunset prayer",
+    "sunset prayers",
+    "the sunset prayers",
+    "شام کی نماز"
    ],
    "isha": [
     "isha",
@@ -4176,7 +4361,31 @@
     "عشا",
     "eesha",
     "صلاة العشاء",
-    "isha prayer"
+    "isha prayer",
+    "the isha",
+    "the isha prayer",
+    "isha prayers",
+    "the isha prayers",
+    "ishaa",
+    "the ishaa",
+    "ishaa prayer",
+    "the ishaa prayer",
+    "ishaa prayers",
+    "the ishaa prayers",
+    "عشاء کی نماز",
+    "عشا کی نماز",
+    "isha ki namaz",
+    "isha ki namaaz",
+    "eesha ki namaz",
+    "eesha ki namaaz",
+    "esha",
+    "esha ki namaz",
+    "esha ki namaaz",
+    "night prayer",
+    "the night prayer",
+    "night prayers",
+    "the night prayers",
+    "رات کی نماز"
    ]
   },
   "per": {
@@ -4374,7 +4583,10 @@
     "پہلی سہ ماہی",
     "پہلا کوارٹر",
     "pehli sehmahi",
-    "pehla quarter"
+    "pehla quarter",
+    "پہلے کوارٹر",
+    "pehli seh mahi",
+    "pehle quarter"
    ],
    "q2": [
     "Q2",
@@ -4389,7 +4601,11 @@
     "doosri sehmahi",
     "dusri sehmahi",
     "doosra quarter",
-    "dusra quarter"
+    "dusra quarter",
+    "دوسرے کوارٹر",
+    "doosri seh mahi",
+    "doosre quarter",
+    "dusre quarter"
    ],
    "q3": [
     "Q3",
@@ -4403,7 +4619,11 @@
     "teesri sehmahi",
     "tisri sehmahi",
     "teesra quarter",
-    "tisra quarter"
+    "tisra quarter",
+    "تیسرے کوارٹر",
+    "teesri seh mahi",
+    "teesre quarter",
+    "tisre quarter"
    ],
    "q4": [
     "Q4",
@@ -4417,7 +4637,14 @@
     "chothi sehmahi",
     "chauthi sehmahi",
     "chotha quarter",
-    "chautha quarter"
+    "chautha quarter",
+    "چوتھے کوارٹر",
+    "chauthi seh mahi",
+    "chauthe quarter",
+    "الربع الأخير",
+    "آخری سہ ماہی",
+    "akhri quarter",
+    "chothe quarter"
    ]
   },
   "before": [
@@ -5289,6 +5516,53 @@
     "فلور",
     "ٹائم"
    ]
+  },
+  "prayer_said": {
+   "about": "how a translation may say the time of a prayer: بعد الظهر is 'in the afternoon' as well. Then the prayer without a partner is no doubt, and neither is the 'noon' beside it",
+   "fajr": [
+    "dawn",
+    "morning",
+    "الفجر",
+    "الصبح",
+    "الصباح",
+    "صبح",
+    "subah"
+   ],
+   "dhuhr": [
+    "afternoon",
+    "noon",
+    "midday",
+    "lunch",
+    "الظهر",
+    "دوپہر",
+    "سہ پہر",
+    "dopahar"
+   ],
+   "asr": [
+    "afternoon",
+    "العصر",
+    "سہ پہر",
+    "شام"
+   ],
+   "maghrib": [
+    "sunset",
+    "evening",
+    "المغرب",
+    "المساء",
+    "شام",
+    "sham",
+    "shaam"
+   ],
+   "isha": [
+    "evening",
+    "night",
+    "tonight",
+    "العشاء",
+    "الليل",
+    "المساء",
+    "رات",
+    "raat"
+   ]
   }
  },
  "meaning": {
@@ -5356,7 +5630,13 @@
     "مابيه",
     "مانبيه",
     "مانبا",
-    "ماابا"
+    "ماابا",
+    "مدري",
+    "مانا",
+    "مانك",
+    "مانكم",
+    "مانهم",
+    "مانها"
    ],
    "ur": [
     "نہیں",
@@ -6165,7 +6445,39 @@
       "وافقوا",
       "استقبل",
       "نستقبل",
-      "يستقبل"
+      "يستقبل",
+      "يبون",
+      "تبون",
+      "يبغون",
+      "تبغون",
+      "يدرون",
+      "تدرون",
+      "يجون",
+      "تجون",
+      "يسوون",
+      "تسوون",
+      "يعطون",
+      "تعطون",
+      "يشترون",
+      "تشترون",
+      "يلغون",
+      "يمشون",
+      "ينسون",
+      "تنسون",
+      "يرضون",
+      "ترضون",
+      "نبيها",
+      "نبيهم",
+      "ابيها",
+      "ابيهم",
+      "يبيها",
+      "يبيه",
+      "كنا",
+      "كنتم",
+      "بدنا",
+      "بدي",
+      "بده",
+      "بدهم"
      ]
     },
     {
@@ -6524,6 +6836,129 @@
       "ملتزمين",
       "مستلم",
       "مستلمين"
+     ],
+     "apart": true
+    },
+    {
+     "first": [
+      "ما"
+     ],
+     "then": [
+      "قد",
+      "قط",
+      "ميش",
+      "ودي",
+      "ودنا",
+      "وده",
+      "ودها",
+      "ودهم",
+      "ودك",
+      "ودكم",
+      "به",
+      "بها",
+      "بهم",
+      "ظني",
+      "ظنيت",
+      "ظنتي",
+      "عليه",
+      "عليها",
+      "عليهم",
+      "عليك",
+      "عليكم",
+      "علينا",
+      "علي",
+      "يخالف",
+      "داعي",
+      "أنا",
+      "حد",
+      "احد",
+      "أحد",
+      "قصرت",
+      "قصرتوا",
+      "قصرتي",
+      "تقصر",
+      "تقصرون"
+     ]
+    },
+    {
+     "first": [
+      "لا"
+     ],
+     "then": [
+      "داعي",
+      "شك",
+      "بأس",
+      "مانع",
+      "مشكلة",
+      "مشاكل",
+      "شي",
+      "شيء",
+      "تاخر",
+      "تأخر",
+      "تاخرون",
+      "علاقة",
+      "فايدة",
+      "فائدة",
+      "حاجة",
+      "خلاف",
+      "هنت",
+      "هنتوا",
+      "يخالف"
+     ]
+    },
+    {
+     "first": [
+      "ماله",
+      "مالها",
+      "مالهم",
+      "مالنا",
+      "مالك",
+      "مالكم",
+      "مالي"
+     ],
+     "then": [
+      "ضمان",
+      "علاقة",
+      "داعي",
+      "حل",
+      "فايدة",
+      "فائدة",
+      "وقت",
+      "دخل",
+      "شغل",
+      "حق",
+      "عذر",
+      "معنى",
+      "لزوم",
+      "مثيل",
+      "أصل",
+      "وجود",
+      "خص",
+      "نصيب",
+      "قيمة",
+      "سعر",
+      "رصيد",
+      "حساب",
+      "صلاحية",
+      "بديل",
+      "تأمين",
+      "فرع",
+      "موعد",
+      "مكان",
+      "أحد",
+      "حد",
+      "أي",
+      "غير",
+      "إلا",
+      "خلق",
+      "نفس",
+      "حيلة",
+      "أمان",
+      "رجعة",
+      "تأثير",
+      "مصلحة",
+      "نية",
+      "رغبة"
      ],
      "apart": true
     }
@@ -7255,6 +7690,66 @@
     "دسواں حصہ": [
      "",
      10
+    ],
+    "نصه": [
+     "",
+     50
+    ],
+    "نصها": [
+     "",
+     50
+    ],
+    "نصهم": [
+     "",
+     50
+    ],
+    "نصفه": [
+     "",
+     50
+    ],
+    "نصفها": [
+     "",
+     50
+    ],
+    "نصفهم": [
+     "",
+     50
+    ],
+    "ربعه": [
+     "",
+     25
+    ],
+    "ربعها": [
+     "",
+     25
+    ],
+    "ربعهم": [
+     "",
+     25
+    ],
+    "ثلثه": [
+     "",
+     33.33
+    ],
+    "ثلثها": [
+     "",
+     33.33
+    ],
+    "ثلثهم": [
+     "",
+     33.33
+    ],
+    "تلته": [
+     "",
+     33.33
+    ],
+    "تلتها": [
+     "",
+     33.33
+    ],
+    "تلتهم": [
+     "",
+     33.33
     ]
    },
    "beside": [
@@ -7348,7 +7843,35 @@
     "کوئی شک نہیں",
     "نہ صرف",
     "koi shak nahi",
-    "na sirf"
+    "na sirf",
+    "no more than",
+    "not more than",
+    "no less than",
+    "not less than",
+    "no later than",
+    "not later than",
+    "لا يزيد عن",
+    "لا يزيد على",
+    "لا يقل عن",
+    "ما يزيد عن",
+    "ما يقل عن",
+    "لا يتجاوز",
+    "ما يتجاوز",
+    "سے زیادہ نہیں",
+    "سے کم نہیں",
+    "se zyada nahi",
+    "se ziada nahi",
+    "se kam nahi",
+    "ماعليك أمر",
+    "ماعليك زود",
+    "ماقصرت",
+    "ماقصرتوا",
+    "ماقصرتي",
+    "ماتقصر",
+    "ماتقصرون",
+    "لاهنت",
+    "لاهنتوا",
+    "لاشك"
    ],
    "alone": [
     "no problem",
@@ -7398,7 +7921,16 @@
     "koi mushkil nahi",
     "fikar na karein",
     "fikar na karo",
-    "fikr na karein"
+    "fikr na karein",
+    "ماعليك",
+    "ماعليه",
+    "لابأس",
+    "مايخالف",
+    "لامشكلة",
+    "لامانع",
+    "لاتشيل هم",
+    "لاتشيلين هم",
+    "لاتهتم"
    ]
   },
   "opposites": {
@@ -8044,6 +8576,21 @@
       "إلزامي",
       "إلزامية"
      ]
+    ],
+    [
+     [
+      "before",
+      "قبل",
+      "پہلے",
+      "pehle",
+      "pehlay"
+     ],
+     [
+      "after",
+      "بعد",
+      "baad",
+      "بعد"
+     ]
     ]
    ]
   },
@@ -8185,6 +8732,479 @@
     "والے",
     "فٹ",
     "انچ"
+   ]
+  },
+  "not_in_verb": {
+   "about": "a 'not' written into its verb, told by the beginning and the ending: ماقدرنا, لاتسلم, مايدفعون, and as Egypt says it مانقدرش. After one of `first` comes a verb of `now` with its person (and with `will` before that, where the group says so) or one of `past` or `past_with_end` (only with an ending that is not empty), then one of the endings, then for whom, then one of `last`. After a word of `not_after` it is no 'not': كل ماندفع is 'whatever we pay'. `never`: words that only look like one",
+   "ar": {
+    "groups": [
+     {
+      "first": [
+       "ما"
+      ],
+      "past": true,
+      "will": true,
+      "last": [
+       "",
+       "ش"
+      ]
+     },
+     {
+      "first": [
+       "لا"
+      ],
+      "past": false,
+      "will": false,
+      "last": [
+       ""
+      ]
+     },
+     {
+      "first": [
+       "م"
+      ],
+      "past": true,
+      "will": true,
+      "last": [
+       "ش"
+      ]
+     }
+    ],
+    "now": [
+     "دفع",
+     "قدر",
+     "وصل",
+     "سلم",
+     "ستلم",
+     "رسل",
+     "عرف",
+     "حتاج",
+     "قبل",
+     "وافق",
+     "وقع",
+     "خلص",
+     "كمل",
+     "طلب",
+     "اخذ",
+     "أخذ",
+     "شتري",
+     "بيع",
+     "لغي",
+     "غير",
+     "زيد",
+     "نزل",
+     "ضمن",
+     "تفق",
+     "ناسب",
+     "عجب",
+     "صلح",
+     "كفي",
+     "مكن",
+     "وجد",
+     "بدأ",
+     "رجع",
+     "ريد",
+     "شتغل",
+     "فهم",
+     "ذكر",
+     "تذكر",
+     "توقع",
+     "عتقد",
+     "ظن",
+     "حب",
+     "رضى",
+     "تأخر",
+     "تحمل",
+     "نسى",
+     "سمح",
+     "ضيف",
+     "حسب",
+     "وفر",
+     "عتمد",
+     "قلق",
+     "ستقبل",
+     "صير",
+     "نفع",
+     "كون",
+     "شمل",
+     "سوي",
+     "دري",
+     "بغى",
+     "بي",
+     "جي",
+     "عطي",
+     "قول",
+     "روح",
+     "شوف",
+     "سمع",
+     "رد",
+     "كلم",
+     "تكلم",
+     "حول",
+     "سدد",
+     "حجز",
+     "أجر",
+     "ركب",
+     "شحن",
+     "فتح",
+     "سكر",
+     "قفل",
+     "حضر",
+     "جهز",
+     "طلع",
+     "دخل",
+     "حط",
+     "خلي",
+     "ترك",
+     "قصد",
+     "جوز",
+     "خصم",
+     "رفض",
+     "وعد",
+     "لتزم",
+     "كتب",
+     "جدد",
+     "مدد",
+     "فسخ",
+     "ستخدم",
+     "حصل",
+     "ختلف",
+     "جيب",
+     "شيل",
+     "ساعد",
+     "تابع",
+     "راجع",
+     "كلف",
+     "رتب",
+     "نفذ",
+     "ستعجل",
+     "مشي",
+     "لزم",
+     "صرف",
+     "ستاهل",
+     "ستحق",
+     "سافر",
+     "نتظر",
+     "عدل",
+     "صدق",
+     "ضيع",
+     "قصر",
+     "نقل",
+     "نقص",
+     "وزع"
+    ],
+    "past": [
+     "دفع",
+     "قدر",
+     "وصل",
+     "سلم",
+     "استلم",
+     "رسل",
+     "أرسل",
+     "عرف",
+     "احتاج",
+     "قبل",
+     "وافق",
+     "وقع",
+     "خلص",
+     "كمل",
+     "طلب",
+     "اخذ",
+     "أخذ",
+     "اشترى",
+     "اشتري",
+     "باع",
+     "لغى",
+     "لغي",
+     "ألغى",
+     "ألغي",
+     "غير",
+     "زاد",
+     "نزل",
+     "نقص",
+     "ضمن",
+     "اتفق",
+     "ناسب",
+     "عجب",
+     "كفى",
+     "بدأ",
+     "بدي",
+     "رجع",
+     "اشتغل",
+     "فهم",
+     "ذكر",
+     "توقع",
+     "حب",
+     "رضى",
+     "رضي",
+     "تأخر",
+     "تحمل",
+     "نسى",
+     "نسي",
+     "سمح",
+     "حسب",
+     "وفر",
+     "اعتمد",
+     "صار",
+     "نفع",
+     "كان",
+     "شمل",
+     "سوى",
+     "سوي",
+     "درى",
+     "دري",
+     "بغى",
+     "بغي",
+     "جا",
+     "جاء",
+     "جي",
+     "عطى",
+     "عطي",
+     "عطا",
+     "أعطى",
+     "أعطي",
+     "أعطا",
+     "قال",
+     "راح",
+     "شاف",
+     "سمع",
+     "رد",
+     "رفض",
+     "كلم",
+     "اتصل",
+     "حول",
+     "سدد",
+     "حجز",
+     "أجر",
+     "ركب",
+     "شحن",
+     "فتح",
+     "سكر",
+     "قفل",
+     "حضر",
+     "جهز",
+     "طلع",
+     "دخل",
+     "حط",
+     "خلى",
+     "خلي",
+     "خلا",
+     "ترك",
+     "قصد",
+     "خصم",
+     "وعد",
+     "التزم",
+     "تكلم",
+     "كتب",
+     "جدد",
+     "مدد",
+     "فسخ",
+     "حصل",
+     "تغير",
+     "لقى",
+     "لقي",
+     "لقا",
+     "جاب",
+     "كلف",
+     "مشى",
+     "مشي",
+     "صرف",
+     "سافر",
+     "انتظر",
+     "عدل",
+     "صدق",
+     "ضيع",
+     "تم",
+     "خذ"
+    ],
+    "past_with_end": [
+     "كن",
+     "قل",
+     "شف",
+     "بع",
+     "جب",
+     "زد",
+     "صر",
+     "رح",
+     "احتج",
+     "عط",
+     "نس",
+     "لغ",
+     "خل",
+     "رض",
+     "مش",
+     "لق",
+     "سو",
+     "بد",
+     "در",
+     "بغ",
+     "أعط",
+     "ألغ",
+     "اشتر",
+     "وص"
+    ],
+    "person": [
+     "ا",
+     "ن",
+     "ي",
+     "ت"
+    ],
+    "will": [
+     "ب",
+     "ه",
+     "ح"
+    ],
+    "now_ends": [
+     "",
+     "ون",
+     "وا",
+     "و",
+     "ين",
+     "ي"
+    ],
+    "past_ends": [
+     "",
+     "ت",
+     "نا",
+     "وا",
+     "و",
+     "تم",
+     "توا",
+     "تو",
+     "يت",
+     "ينا",
+     "يتوا"
+    ],
+    "whom": [
+     "",
+     "ه",
+     "ها",
+     "هم",
+     "ني",
+     "نا",
+     "ك",
+     "كم",
+     "لك",
+     "لكم",
+     "لي",
+     "لنا",
+     "له",
+     "لها",
+     "لهم"
+    ],
+    "never": [
+     "ماقبل",
+     "ماقبله",
+     "ماقبلها",
+     "ماقبلهم",
+     "ماحول",
+     "ماحوله",
+     "ماحولها",
+     "ماحولهم",
+     "ماحولنا",
+     "ماحولك",
+     "ماخذ",
+     "ماخذه",
+     "ماخذين",
+     "ماخذها"
+    ],
+    "not_after": [
+     "كل",
+     "مثل",
+     "زي",
+     "بعد",
+     "قبل",
+     "حسب",
+     "وقت",
+     "أول",
+     "عند",
+     "بين",
+     "على",
+     "وين",
+     "متى",
+     "كيف",
+     "طول",
+     "بدل",
+     "لين",
+     "الين",
+     "لحد",
+     "لغاية",
+     "قد",
+     "بقدر"
+    ]
+   }
+  },
+  "turned": {
+   "about": "a translation that turns a limit or a deadline round: one text has only the first list of a pair, the other only the second. Not right behind a 'not': 'no less than'",
+   "pairs": [
+    [
+     [
+      "at least",
+      "no less than",
+      "not less than",
+      "a minimum of",
+      "minimum",
+      "على الأقل",
+      "لا يقل عن",
+      "ما يقل عن",
+      "كحد أدنى",
+      "بحد أدنى",
+      "الحد الأدنى",
+      "کم از کم",
+      "کم سے کم",
+      "kam az kam",
+      "kam se kam"
+     ],
+     [
+      "at most",
+      "at the most",
+      "no more than",
+      "not more than",
+      "a maximum of",
+      "maximum",
+      "على الأكثر",
+      "بالكثير",
+      "لا يزيد عن",
+      "ما يزيد عن",
+      "كحد أقصى",
+      "بحد أقصى",
+      "الحد الأقصى",
+      "زیادہ سے زیادہ",
+      "zyada se zyada",
+      "ziada se ziada"
+     ]
+    ],
+    [
+     [
+      "less than",
+      "fewer than",
+      "أقل من",
+      "سے کم",
+      "se kam"
+     ],
+     [
+      "more than",
+      "أكثر من",
+      "سے زیادہ",
+      "se zyada",
+      "se ziada"
+     ]
+    ],
+    [
+     [
+      "before",
+      "قبل",
+      "سے پہلے",
+      "se pehle",
+      "se pehlay"
+     ],
+     [
+      "after",
+      "بعد",
+      "کے بعد",
+      "ke baad"
+     ]
+    ]
    ]
   }
  },

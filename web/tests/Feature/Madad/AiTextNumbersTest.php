@@ -62,6 +62,8 @@ describe('a sentence against the lines it names', function (): void {
         'a sum with its parts' => [['The pages are 2,850 dollars.', 'The setup is 180 dollars.'], 'The pages are $2,850 and the setup is $180, so $3,030 in all.', false],
         'a sum alone' => [['The pages are 2,850 dollars.', 'The setup is 180 dollars.'], 'It is $3,030 in all.', true],
         'a count and a price' => [['We need 9 pages.', 'A page is 500 dollars.'], 'For 9 pages at $500 each they pay $4,500.', false],
+        'a count is no price said short' => [['Sixteen pages for 24,000 dollars.'], 'They pay 16,000 dollars.', true],
+        'a price said short' => [['It is 24,000 dollars, or sixteen without the photos.'], 'They pay 16,000 dollars.', false],
         'two prices are no count' => [['The first one is 90 dollars.', 'The second one is 50 dollars.'], 'They are $90 and $50, so $4,500 in all.', true],
     ]);
 

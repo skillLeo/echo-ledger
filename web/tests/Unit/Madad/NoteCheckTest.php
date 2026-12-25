@@ -210,3 +210,9 @@ it('reads a half of the payment as 50% in the notes and in the call', function (
         ->and($doubts('Half upfront', '50% upfront'))->toBe([])
         ->and($doubts('Half upfront and half on delivery', '40% upfront'))->toBe([['kind' => 'percent', 'shown' => '40%', 'heard' => null]]);
 });
+
+it('takes "reels" behind a big number for the riyals they are, and films for films', function () {
+    $doubts = fn (string $line, string $bullet): array => (new NoteCheck([$line], 'en'))->doubts($bullet, [0]);
+    expect($doubts('It costs 32,000 reels', 'The price is 32,000 riyals'))->toBe([])
+        ->and($doubts('It costs 32,000 for 30 reels', 'The price is 32,000 riyals'))->toHaveCount(1);
+});

@@ -322,7 +322,8 @@ final class NoteCheck
     /**
      * Whether one of the lines says [$fact] in short, with what it leaves out nearby: "down to 2.1" after "3.4 percent",
      * "the pictures by the fifteenth" after "10 February", "I could live with seventy-three" after "78,000 dollars". This
-     * only ever proves a number: what a bare number is worth nobody can tell from it alone.
+     * only ever proves a number: what a bare number is worth nobody can tell from it alone. A number that counts something is
+     * short for nothing: "16 pages" beside "24,000" is no 16,000.
      *
      * @param  list<int>  $from
      * @param  list<Fact>  $back  what was taken back at once
@@ -343,8 +344,16 @@ final class NoteCheck
             return false;
         }
 
-        return array_any($from, fn (int $i): bool => array_any(array_merge(...$this->heardIn($i)), static fn (Fact $f): bool => $f->unit === null && in_array($f->kind, ['number', 'date'], true) && Text::same($f->value, $bare) && ! in_array($f, $back, true))
+        return array_any($from, fn (int $i): bool => array_any(array_merge(...$this->heardIn($i)), fn (Fact $f): bool => $f->unit === null && in_array($f->kind, ['number', 'date'], true) && Text::same($f->value, $bare) && ! in_array($f, $back, true) && ! $this->countsIn($i, $f))
             && array_any(range(max(0, $i - self::NEAR), min(count($this->lines) - 1, $i + self::NEAR)), fn (int $n): bool => array_any($this->everythingIn($n), $nearby)));
+    }
+
+    /** [$fact] of line [$i] counts something: "16 pages". A line in Latin letters is read as Roman Urdu and as English. */
+    private function countsIn(int $i, Fact $fact): bool
+    {
+        $lang = self::languageOf($this->lines[$i], $this->call);
+
+        return array_any($lang === 'ur-Latn' ? [$lang, 'en'] : [$lang], fn (string $l): bool => (new Reader($this->lines[$i], $l))->counts($fact));
     }
 
     /** @return list<Fact> what line [$i] says, its months too */
@@ -370,7 +379,7 @@ final class NoteCheck
             return $this->currencies;
         }
         $named = [];
-        foreach ($this->lines as $line) {
+        foreach ($this->lines as $n => $line) {
             $lang = self::languageOf($line, $this->call);
             $book = Book::for($lang);
             $toks = Text::tokens($line, $lang);
@@ -379,6 +388,10 @@ final class NoteCheck
                 $dual = $hit === null ? $book->at('currency_dual', $toks, $i) : null;
                 if ($hit !== null || $dual !== null) {
                     $named[(string) ($hit[0] ?? $dual[0][0])] = true;
+                } elseif (isset($book->lateMoney['words'][$toks[$i]->word])) { // "32,000 reels" names riyals, "30 reels" does not
+                    foreach ($this->heardIn($n)[0] as $f) {
+                        $named += $f->kind === 'amount' && $f->unit !== null ? [$f->unit => true] : [];
+                    }
                 }
             }
         }
