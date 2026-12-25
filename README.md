@@ -72,8 +72,8 @@ flowchart LR
     S["EchoLedger Server<br/>Laravel · Filament"]
     P[("Speech-to-text providers<br/>AssemblyAI · ElevenLabs · Azure · whisper.cpp")]
 
-    D -- "pinned HTTPS · pairing, uploads, library" --> S
-    A -- "pinned HTTPS · pairing, uploads, library" --> S
+    D -- "HTTPS · pairing, uploads, library" --> S
+    A -- "HTTPS · pairing, uploads, library" --> S
     S -- "short-lived streaming tokens" --> D
     S -- "short-lived streaming tokens" --> A
     D -. "live audio (WSS)" .-> P
@@ -116,8 +116,8 @@ iOS does not allow third-party apps to record VoIP calls, so an iPhone client is
   receive only short-lived streaming tokens.
 - **Encryption at rest.** Recordings are encrypted with XChaCha20-Poly1305 (libsodium secretstream) under a
   dedicated key on the server, and with Tink streaming AEAD (Android Keystore–wrapped keys) on Android.
-- **Hardened transport.** Device apps pin the server's public key (current + backup pins); uploads are
-  verified chunk by chunk with SHA-256.
+- **Hardened transport.** Device apps reach the server over HTTPS and can pin its public key: they do when the
+  server lists its keys (current + backup). Uploads are verified chunk by chunk with SHA-256.
 - **Strong administration.** The console offers passkeys and optional TOTP two-factor sign-in with recovery codes
   (recommended); device tokens are scoped by ability and workspace and revocable per device. An audit log records
   sign-ins, deletes, exports, share links and credential changes.
