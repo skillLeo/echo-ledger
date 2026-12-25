@@ -39,6 +39,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use League\Flysystem\FilesystemException;
 use Throwable;
@@ -226,18 +227,38 @@ final class TranscribeFinalJob implements ShouldQueue
         }
 
         match ($result->state) {
-            'submitted' => $transcript->update([
-                'status' => TranscriptStatus::Submitted,
-                'provider_job_id' => $result->jobId,
-                'provider_transcript_id' => $result->transcriptId,
-                // A new job whose copy is not deleted yet: an earlier attempt's time would hide it from stt:reconcile.
-                'provider_deleted_at' => null,
-                'submitted_at' => now(),
-            ]),
+            'submitted' => $this->submitted($transcript, $result),
             'completed' => $this->completed($transcript, $result, $store),
             'awaiting_device' => $transcript->update(['status' => TranscriptStatus::AwaitingDevice, 'submitted_at' => now()]),
             default => throw new \LogicException("Unknown submit state {$result->state}."),
         };
+    }
+
+    /**
+     * The company took the job. Its callback can be here before its answer is: the transcript is finished by then, or
+     * another engine has it, and it stays as it is. The job's copy is queued for deletion when no transcript names it.
+     */
+    private function submitted(Transcript $transcript, SubmitResult $result): void
+    {
+        DB::transaction(function () use ($transcript, $result): void {
+            $now = Transcript::query()->whereKey($transcript->id)->lockForUpdate()->first();
+            if ($now?->status === TranscriptStatus::Processing && $now->provider === $transcript->provider) {
+                $now->update([
+                    'status' => TranscriptStatus::Submitted,
+                    'provider_job_id' => $result->jobId,
+                    'provider_transcript_id' => $result->transcriptId,
+                    // A new job whose copy is not deleted yet: an earlier attempt's time would hide it from stt:reconcile.
+                    'provider_deleted_at' => null,
+                    'submitted_at' => now(),
+                ]);
+
+                return;
+            }
+            $provider = $transcript->providerKey();
+            if ($provider !== null && ($result->jobId ?? '') !== '' && $now?->provider_job_id !== $result->jobId) {
+                app(ProviderCopyEraser::class)->schedule($provider, $result->jobId, $result->transcriptId);
+            }
+        });
     }
 
     /**
