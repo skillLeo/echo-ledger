@@ -37,12 +37,13 @@ return new class extends Migration
         ." or (source_type = 'user' and closed_by is not null)";
 
     /**
-     * A yes (in the call, or the client's on their page) stands only with the text it was said to: from then on the
-     * fingerprint of the text cannot change. No trigger, because a shared host may refuse to make one, and because the
-     * sealed text itself must stay free to be sealed again after a change of the server's key.
+     * A yes (in the call, or the client's on their page) stands only with the text it was said to: from then on neither
+     * the fingerprint of the text can change nor the yes go away and leave its fingerprint. No trigger, because a shared
+     * host may refuse to make one, and because the sealed text itself must stay free to be sealed again after a change of
+     * the server's key.
      */
-    private const YES_KEEPS_ITS_TEXT = "(yes_hash is null and agreed_at is null and (client_answer is null or client_answer <> 'yes'))"
-        .' or (yes_hash is not null and yes_hash = text_hash)';
+    private const YES_KEEPS_ITS_TEXT = "(yes_hash is null and agreed_at is null and coalesce(client_answer, '') <> 'yes')"
+        ." or (yes_hash is not null and yes_hash = text_hash and (agreed_at is not null or coalesce(client_answer, '') = 'yes'))";
 
     public function up(): void
     {
@@ -133,7 +134,7 @@ return new class extends Migration
             $table->timestamp('agreed_at')->nullable();
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('withdrawn_at')->nullable();
-            // yes | different
+            // yes | different. The first yes stays, with its time; what the client says after it shows in `status`.
             $table->string('client_answer', 10)->nullable();
             // Encrypted: what the client wrote under "Something is different".
             $table->text('client_note')->nullable();

@@ -301,8 +301,7 @@ final class ProjectFacts
             version: $agreement->version,
             shown: $agreement->shown(),
             fingerprint: $agreement->text_hash,
-            answer: $agreement->client_answer,
-            answeredAt: $agreement->client_answered_at,
+            answer: ['confirmed' => 'yes', 'different' => 'different'][$agreement->status] ?? null,
             save: fn (string $fingerprint, string $answer, ?string $words): bool => $door->saveAnswer($agreementId, $fingerprint, $answer, $words),
         );
     }
@@ -328,12 +327,10 @@ final class ProjectFacts
                 return false;
             }
 
-            return $agreement->update([
-                'status' => $answer === 'yes' ? 'confirmed' : 'different',
-                'client_answer' => $answer,
-                'client_note' => $words,
-                'client_answered_at' => now(),
-            ]);
+            // The first yes stays with its time: whoever has the link later cannot take it away, only say what is different.
+            $first = $agreement->client_answer === 'yes' ? [] : ['client_answer' => $answer, 'client_answered_at' => now()];
+
+            return $agreement->update(['status' => $answer === 'yes' ? 'confirmed' : 'different', 'client_note' => $words, ...$first]);
         });
     }
 

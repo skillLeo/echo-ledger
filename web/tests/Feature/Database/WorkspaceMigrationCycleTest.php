@@ -2526,6 +2526,7 @@ it('adds the facts with proof of a project, empty for every project, and takes t
         // A yes stands only with the text it was said to: no other text under it, and no yes that does not name its text.
         ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['text' => 'y', 'text_hash' => $other]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['yes_hash' => $other]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_agreements')->where('id', $first)->update(['agreed_at' => null]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), ...$agreement, 'yes_hash' => null, 'agreed_at' => null, 'client_answer' => 'yes']))->toThrow(QueryException::class)
         ->and($db->table('client_agreements')->where('id', $first)->update(['text' => 'sealed again', 'status' => 'different', 'client_answer' => 'different']))->toBe(1)

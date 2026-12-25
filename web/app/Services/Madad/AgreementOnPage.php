@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad;
 
 use Closure;
-use Illuminate\Support\Carbon;
 
 /**
  * All that the client's page may hold of an agreement: what its newest sent version shows in each language, the
@@ -21,7 +20,7 @@ final readonly class AgreementOnPage
      * @param  string  $id  of this version
      * @param  Shown  $shown  by language, in the order of the card
      * @param  string  $fingerprint  the button sends it back: the text this page showed
-     * @param  string|null  $answer  yes | different: the last answer to this version
+     * @param  string|null  $answer  yes | different: the last thing that was said to this version
      * @param  Closure(string, string, ?string): bool  $save
      */
     public function __construct(
@@ -30,14 +29,13 @@ final readonly class AgreementOnPage
         public array $shown,
         public string $fingerprint,
         public ?string $answer,
-        public ?Carbon $answeredAt,
         private Closure $save,
     ) {}
 
     /**
      * The client's answer: "yes", or "different" with their own words. [$fingerprint] is the one that came back with the
      * button. False, and nothing is written, when it is not the text that stands there now: nobody says yes to words they
-     * did not see.
+     * did not see. The first yes is kept with its time, whatever is said after it.
      */
     public function answer(string $fingerprint, string $answer, ?string $words = null): bool
     {

@@ -48,7 +48,7 @@ use LogicException;
  * @property Carbon|null $agreed_at
  * @property Carbon|null $sent_at
  * @property Carbon|null $withdrawn_at
- * @property string|null $client_answer yes | different
+ * @property string|null $client_answer yes | different; the first yes stays, a later "different" shows in `status` only
  * @property string|null $client_note what the client wrote under "Something is different"
  * @property Carbon|null $client_answered_at
  * @property Carbon $created_at
@@ -107,10 +107,10 @@ class ClientAgreement extends Model
             }
         });
         static::updating(function (self $agreement): void {
-            $changed = array_merge($agreement->isDirty(self::FROZEN) ? ['text'] : [],
-                array_filter(self::ONCE, fn (string $column): bool => $agreement->getRawOriginal($column) !== null && $agreement->isDirty($column)));
-            if ($changed !== []) {
-                throw new LogicException('A version of an agreement never changes; a change is a new version.');
+            $once = array_filter(self::ONCE, fn (string $column): bool => $agreement->getRawOriginal($column) !== null);
+            $yes = $agreement->getRawOriginal('client_answer') === 'yes' ? ['client_answer', 'client_answered_at'] : [];
+            if ($agreement->isDirty([...self::FROZEN, ...$once, ...$yes])) {
+                throw new LogicException('A version of an agreement never changes, and neither does a yes to it; a change is a new version.');
             }
         });
     }

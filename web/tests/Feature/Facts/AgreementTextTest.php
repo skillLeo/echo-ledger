@@ -87,12 +87,12 @@ it('refuses a version that does not say the same in each of its languages', func
 
 it('never changes a version: another text, number or order of versions is refused, and a yes is not taken back or moved', function () {
     $w = factsWorld();
-    $v1 = agreementSent($w, ['lines' => ['yes' => ['quote' => 'yes that works']]]);
+    $v1 = agreementSent($w, ['lines' => ['yes' => ['quote' => 'yes that works']], 'client_answer' => 'yes', 'client_answered_at' => now()]);
     $other = ClientAgreement::exactText(1, factsShown('6,000'));
     $before = DB::table('client_agreements')->get()->toArray();
 
     foreach (['text' => $other, 'version' => 2, 'root_id' => factsAgreement($w, ['status' => 'draft'])->id, 'lines' => ['yes' => ['quote' => 'no']], 'agreed_at' => null, 'yes_hash' => null,
-        'text_hash' => str_repeat('0', 64), 'languages' => 'en'] as $column => $value) {
+        'text_hash' => str_repeat('0', 64), 'languages' => 'en', 'client_answer' => 'different', 'client_answered_at' => now()->addDay()] as $column => $value) {
         expect(fn () => $v1->fresh()->forceFill([$column => $value])->save())->toThrow(LogicException::class, null, $column);
     }
     // A text nobody said yes to yet stays what it is as well.
@@ -120,6 +120,10 @@ it('refuses another text under a yes in the database too, and a yes without its 
             ->and(agreementRefused($version->id, ['yes_hash' => $text['text_hash']]))->toBeTrue()
             ->and($version->fresh()->shown())->toBe(factsShown());
     }
+    // The yes itself: it cannot go and leave its fingerprint behind.
+    expect(agreementRefused($agreed->id, ['agreed_at' => null]))->toBeTrue()
+        ->and(agreementRefused($confirmed->id, ['client_answer' => 'different']))->toBeTrue()
+        ->and(agreementRefused($confirmed->id, ['client_answer' => null]))->toBeTrue();
     // A yes that does not say to which text, in the call or on the page.
     expect(agreementRefused($draft->id, ['agreed_at' => now()]))->toBeTrue()
         ->and(agreementRefused($draft->id, ['client_answer' => 'yes']))->toBeTrue()
@@ -180,8 +184,7 @@ it('gives the page one version and nothing else of the file, and nothing for ids
     $sent = agreementSent($w, ['points' => [['topic' => 'TOPIC-ID', 'fact' => 'FACT-ID', 'value' => ['kind' => 'amount', 'value' => 5000]], []], 'lines' => ['yes' => ['quote' => 'MARKLINE']], 'client_note' => 'MARKNOTE']);
     $page = agreementPage($w, $sent);
 
-    expect(array_keys(get_object_vars($page)))->toBe(['id', 'version', 'shown', 'fingerprint', 'answer', 'answeredAt'])
-        ->and(json_decode((string) json_encode($page), true))->toBe(['id' => $sent->id, 'version' => 1, 'shown' => factsShown(), 'fingerprint' => $sent->text_hash, 'answer' => null, 'answeredAt' => null]);
+    expect(json_decode((string) json_encode($page), true))->toBe(['id' => $sent->id, 'version' => 1, 'shown' => factsShown(), 'fingerprint' => $sent->text_hash, 'answer' => null]);
 
     [$client, $workspace, $person] = [$w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id];
     foreach ([[(string) Str::ulid(), $client, $workspace, $person], [$sent->id, $other['client']->id, $workspace, $person], [$sent->id, $client, (int) $stranger['client']->workspace_id, $person],
@@ -215,8 +218,17 @@ it('takes one answer, only to the text that stood on the page, whoever is signed
     // The same version, later: yes. What they wrote before goes with it, and the yes carries the fingerprint.
     expect(agreementPage($w, $v1)->answer($v1->text_hash, 'yes', 'words with a yes are not kept'))->toBeTrue()
         ->and([$v1->refresh()->status, $v1->client_answer, $v1->client_note, $v1->yes_hash])->toBe(['confirmed', 'yes', null, $v1->text_hash])
-        ->and(agreementPage($w, $v1)->answer)->toBe('yes')
-        ->and(agreementPage($w, $v1)->answeredAt)->not->toBeNull();
+        ->and(agreementPage($w, $v1)->answer)->toBe('yes');
+
+    // The first yes stays with its time: pressed again it changes nothing, and who has the link later cannot take it away.
+    $at = $v1->client_answered_at;
+    $this->travel(3)->days();
+    expect(agreementPage($w, $v1)->answer($v1->text_hash, 'yes'))->toBeTrue()
+        ->and($v1->refresh()->client_answered_at->equalTo($at))->toBeTrue()
+        ->and(agreementPage($w, $v1)->answer($v1->text_hash, 'different', 'the app is missing'))->toBeTrue()
+        ->and([$v1->refresh()->status, $v1->client_answer, $v1->client_note])->toBe(['different', 'yes', 'the app is missing'])
+        ->and($v1->client_answered_at->equalTo($at))->toBeTrue()
+        ->and(agreementPage($w, $v1)->answer)->toBe('different');
 });
 
 it('keeps the text, its fingerprint and the yes when everything is sealed again with a new key', function () {
