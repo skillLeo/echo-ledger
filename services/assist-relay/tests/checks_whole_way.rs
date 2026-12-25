@@ -162,7 +162,7 @@ async fn a_card_comes_within_0_3_seconds_once_the_number_is_clear_and_known() {
     let world = World::simple().await;
     world.model.takes_ms.store(200, Ordering::SeqCst);
     let mut app = world.call(&james()).await;
-    let mut slowest = Duration::ZERO;
+    let mut times = Vec::new();
     for n in 1..=10 {
         // Another price each time. The model is asked while the second ear still listens.
         let riyals = 5_000 + n * 100;
@@ -177,10 +177,10 @@ async fn a_card_comes_within_0_3_seconds_once_the_number_is_clear_and_known() {
                 break;
             }
         }
-        slowest = slowest.max(clear.elapsed());
+        times.push(clear.elapsed());
     }
-    println!("the slowest of 10 cards came {slowest:?} after its number was clear");
-    assert!(slowest <= CARD_WITHIN, "{slowest:?}");
+    println!("10 cards came so long after their number was clear: {times:?}");
+    assert!(times.iter().all(|time| *time <= CARD_WITHIN), "{times:?}");
 }
 
 // ---- when the model is not there
@@ -236,15 +236,13 @@ async fn a_model_that_lies_gives_no_card() {
 async fn without_the_right_there_are_no_checks_and_when_it_is_taken_away_the_card_goes() {
     let world = World::simple().await;
     let rights = |names: &[&str]| Some(names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
-    for rights in [None, rights(&[]), rights(&["ear2", "again", "sentences", "web", "agreed"])] {
-        let mut app = world.call(&CallClaims { rights: rights.clone(), sid: "c-2".into(), ..james() }).await;
-        say_price(&mut app, 1, 7_000).await;
-        assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new());
-        assert_eq!((world.model.times(), world.files.times()), (0, 0), "{rights:?}");
-        // One connection a second.
-        drop(app);
-        sleep(Duration::from_millis(1_100)).await;
+    for rights in [None, rights(&[])] {
+        assert!(world.relay.open(&CallClaims { rights, sid: "c-3".into(), ..james() }).await.is_err(), "a ticket for nothing opens nothing");
     }
+    let mut app = world.call(&CallClaims { rights: rights(&["ear2", "again", "sentences", "web", "agreed"]), sid: "c-2".into(), ..james() }).await;
+    say_price(&mut app, 1, 7_000).await;
+    assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new());
+    assert_eq!((world.model.times(), world.files.times()), (0, 0));
 
     let mut app = world.call(&james()).await;
     say_price(&mut app, 1, 7_000).await;
@@ -354,7 +352,7 @@ async fn a_new_connection_is_told_the_open_card_and_never_one_of_the_old_file() 
     // The line broke. The same card comes again, once the app has named its record.
     drop(app);
     sleep(Duration::from_millis(1_100)).await;
-    let mut app = world.relay.open(&with_file(2, "p_james", james())).await.expect("its place");
+    let mut app = world.relay.open(&number(2, james())).await.expect("its place");
     assert_eq!(app.stay(A_MOMENT).await.iter().map(|message| message["type"].clone()).collect::<Vec<_>>(), ["ready"]);
     app.at_ms = 4_000;
     app.say("call.state", state(Some("p_james"))).await;
@@ -376,12 +374,13 @@ async fn a_new_connection_is_told_the_open_card_and_never_one_of_the_old_file() 
 #[tokio::test]
 async fn a_file_that_no_ticket_allows_stays_closed_and_one_the_server_gives_no_more_goes() {
     let world = World::simple().await;
-    // The app names somebody whom the ticket does not: no pack, no question.
+    // The app names somebody whom the ticket does not: no pack, and a question knows no topic of theirs.
     let mut app = world.relay.open(&ticket("31", "12", "c-1")).await.expect("a place");
     app.say("call.state", state(Some("p_james"))).await;
     say_price(&mut app, 1, 7_000).await;
     assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new());
-    assert_eq!((world.files.times(), world.model.times()), (0, 0));
+    assert_eq!(world.files.times(), 0);
+    assert!(world.model.asked.lock().unwrap().iter().all(|asked| !asked.contains("t-website")), "nothing of the file");
     // The ticket for it comes: the pack is asked for, and the next line has its card.
     app.say("ticket", json!({"token": signed(&with_file(2, "p_james", james()))})).await;
     app.stay(A_MOMENT).await;
@@ -397,11 +396,12 @@ async fn a_file_that_no_ticket_allows_stays_closed_and_one_the_server_gives_no_m
     app.say("call.state", more).await;
     let came = cards(&app.stay(Duration::from_millis(2_500)).await);
     assert_eq!(came, [json!("file_changed")]);
+    // What is said now is still looked at, but nothing of the file is left to compare it with or to tell the model.
     let asked = world.model.times();
     app.at_ms = 9_000;
     say_price(&mut app, 5, 7_300).await;
     assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new());
-    assert_eq!(world.model.times(), asked);
+    assert!(world.model.asked.lock().unwrap()[asked..].iter().all(|asked| !asked.contains("t-website")));
 }
 
 #[tokio::test]
@@ -436,7 +436,7 @@ async fn a_card_that_our_user_closed_does_not_come_again_with_the_next_connectio
     app.has_read().await;
     drop(app);
     sleep(Duration::from_millis(1_100)).await;
-    let mut app = world.relay.open(&with_file(2, "p_james", james())).await.expect("its place");
+    let mut app = world.relay.open(&number(2, james())).await.expect("its place");
     app.at_ms = 4_000;
     app.say("call.state", state(Some("p_james"))).await;
     assert_eq!(cards(&app.stay(A_MOMENT).await), Vec::<Value>::new());

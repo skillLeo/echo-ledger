@@ -366,6 +366,8 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         exp: now + 600,
         jti: "t-1".into(),
         role: None,
+        file_id: None,
+        file_v: None,
     }
 }
 

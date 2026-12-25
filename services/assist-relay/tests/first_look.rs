@@ -714,9 +714,11 @@ async fn every_fault_leaves_the_call_as_it_is_without_a_model() {
             let played = story.play_with(&claude, None).await;
             assert_eq!((&played.out, &played.checks), (by_code, without), "{mood:?}");
             assert!(played.longest < IN_TIME + Duration::from_millis(300), "{mood:?}: {:?}", played.longest);
-            assert_eq!((count(&played.looks), claude.times()), (FAULTS_IN_A_ROW, FAULTS_IN_A_ROW as usize), "{mood:?}: {:?}", played.looks);
-            assert_eq!((played.looks.sent, played.looks.answered, played.looks.paused), (FAULTS_IN_A_ROW, 0, without.looks - FAULTS_IN_A_ROW), "{mood:?}");
-            assert_eq!(played.costs.len(), FAULTS_IN_A_ROW as usize, "{mood:?}");
+            // After one "too many" every call leaves the company alone, and what did not leave says busy as well.
+            let (sent, ended_so) = if mood == Mood::Busy { (1, without.looks) } else { (FAULTS_IN_A_ROW, FAULTS_IN_A_ROW) };
+            assert_eq!((count(&played.looks), claude.times()), (ended_so, sent as usize), "{mood:?}: {:?}", played.looks);
+            assert_eq!((played.looks.sent, played.looks.answered, played.looks.paused), (sent, 0, without.looks - ended_so), "{mood:?}");
+            assert_eq!(played.costs.len(), sent as usize, "{mood:?}");
             for line in &played.costs {
                 assert_eq!((line.how, line.micro_usd > 0), (how, costs_money), "{mood:?}: {line:?}");
             }
@@ -956,9 +958,10 @@ async fn every_request_has_its_price() {
     call.ask(&price(1, 4_000)).await;
     later(Duration::from_secs(60)).await;
     call.ask(&price(2, 4_500)).await;
-    claude.mood(Mood::Busy);
-    call.ask(&price(3, 4_600)).await;
     claude.mood(Mood::Down);
+    call.ask(&price(3, 4_600)).await;
+    // The last one: after it the company is left alone.
+    claude.mood(Mood::Busy);
     call.ask(&price(4, 4_700)).await;
 
     let lines = call.purse.lines();
@@ -966,11 +969,11 @@ async fn every_request_has_its_price() {
     let numbers = |line: &CostLine| (line.input, line.cached, line.written, line.output, line.micro_usd, line.how);
     assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 369, "measured"));
     assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 93, "measured"));
-    assert_eq!(numbers(&lines[2]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
+    assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
     let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output };
     let config = RelayConfig::built_in();
-    assert_eq!((lines[3].how, lines[3].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[3]))));
-    assert!(lines[3].cached > 500 && lines[3].written == 0 && lines[3].output == 300, "the file was in the cache: {:?}", lines[3]);
+    assert_eq!((lines[2].how, lines[2].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[2]))));
+    assert!(lines[2].cached > 500 && lines[2].written == 0 && lines[2].output == 300, "the file was in the cache: {:?}", lines[2]);
     assert!(lines[0].at_ms < 30_000 && (60_000..90_000).contains(&lines[1].at_ms), "on the clock of the call");
     assert!(lines.iter().all(|line| line.call == "c_1" && line.kind == "first_look" && line.model == MODEL && line.first_ms.is_none_or(|first| first <= line.total_ms)));
 
@@ -1007,7 +1010,8 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), Arc::new(LogCosts));
     let mut call = Call::of(look.clone(), Arc::default());
     let mut debug = format!("{look:?}");
-    let moods = [Mood::Well, Mood::Down, Mood::Busy, Mood::Well, Mood::NoKey, Mood::Broken, Mood::Nonsense, Mood::NoMoney];
+    // Busy is the last one: after it the company is left alone.
+    let moods = [Mood::Well, Mood::Down, Mood::Well, Mood::NoKey, Mood::Broken, Mood::Nonsense, Mood::NoMoney, Mood::Busy];
     for (n, mood) in (1..).zip(moods) {
         claude.mood(mood);
         // A number that no clock and no setting has in it.

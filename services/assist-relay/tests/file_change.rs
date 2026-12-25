@@ -140,7 +140,12 @@ async fn a_name_that_only_the_app_says_opens_no_file() {
         assert_eq!(cards(&came), Vec::<Value>::new(), "{name}");
         assert!(!came.iter().any(|message| message.to_string().contains("MARKQUOTE")), "{name}");
     }
-    assert_eq!((world.files.times(), world.model.times()), (0, 0), "no pack and no question");
+    assert_eq!(world.files.times(), 0, "no pack");
+    // Without a file only what was said in this call is looked at, and no question knows a topic of anybody.
+    for body in world.model.asked.lock().unwrap().iter() {
+        let body: Value = serde_json::from_str(body).expect("JSON");
+        assert_eq!(block(&body, 0, "file")["topics"], json!([]));
+    }
 }
 
 /// The app is away when the card of James is made. Before it is back, our user has picked Sara, or James was deleted: the relay
@@ -174,12 +179,11 @@ async fn a_card_that_waited_for_the_next_connection_goes_with_its_person() {
         let came = app.stay(A_MOMENT * 2).await;
         assert!(cards(&came).iter().all(|card| card == "file_changed"), "deleted: {deleted}: {came:?}");
         assert!(!came.iter().any(|message| message.to_string().contains("MARKQUOTE") || message.to_string().contains("7000")), "deleted: {deleted}: {came:?}");
-        let asked = world.model.times();
         app.at_ms = 7_000;
         say_price(&mut app, 3, 5_000).await;
         let came = cards(&app.stay(A_MOMENT * 3).await);
         if deleted {
-            assert_eq!((came.len(), world.model.times()), (0, asked), "no file, no question");
+            assert_eq!(came, Vec::<Value>::new(), "no file, no deal to compare with");
         } else {
             assert_eq!(came.iter().map(said).collect::<Vec<_>>(), [Some(5_000)]);
         }
