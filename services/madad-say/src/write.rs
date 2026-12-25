@@ -188,7 +188,9 @@ fn english(name: &str) -> (String, bool) {
     if let Some(said) = go_live(name) {
         return (said.to_string(), false);
     }
-    let last = name.rsplit(' ').next().unwrap_or_default().to_lowercase();
+    // "Number of pages" is one number, "price per page" one price.
+    let head = [" of ", " per ", " for ", " on "].iter().fold(name, |head, small| head.split(small).next().unwrap_or(head));
+    let last = head.rsplit(' ').next().unwrap_or_default().to_lowercase();
     let single = last.strip_suffix('s').filter(|s| has(&t.noun.the, s));
     let the = has(&t.noun.the, &last) || single.is_some();
     if !the && !has(&t.noun.plain, &last) {
@@ -215,18 +217,19 @@ fn arabic_for(name: &str) -> String {
     }
 }
 
-/// Before کے, کی and میں a name that ends with ہ changes: پہلا مرحلہ, پہلے مرحلے.
+/// Before کے, کی and میں a name that ends with ہ changes, and so does a verb: پہلا مرحلہ, پہلے مرحلے and لائیو ہونا, لائیو ہونے.
 fn urdu_before(name: &str) -> String {
     let last = name.rsplit(' ').next().unwrap_or_default();
-    let stays = ["جگہ", "وجہ", "توجہ", "طرح", "بارہ"].contains(&last) || last.ends_with("اہ") || last.ends_with("یہ") || last.chars().count() < 4;
-    if !last.ends_with('ہ') || stays {
+    let stays = ["جگہ", "وجہ", "توجہ", "طرح", "بارہ"].contains(&last) || last.ends_with("اہ") || (last.ends_with("یہ") && last != "کرایہ") || last.chars().count() < 4;
+    let verb = last.ends_with("نا") && last.chars().count() >= 4 && !["تمنا", "چائنا"].contains(&last);
+    if !verb && (!last.ends_with('ہ') || stays) {
         return name.to_string();
     }
     let bent = |w: &str| w.strip_suffix(['ہ', 'ا']).map_or(w.to_string(), |stem| format!("{stem}ے"));
     let mut words: Vec<String> = name.split(' ').map(str::to_string).collect();
     let n = words.len();
     for (i, w) in words.iter_mut().enumerate() {
-        if i + 1 == n || ["پہلا", "دوسرا", "نیا", "پرانا", "بڑا", "چھوٹا"].contains(&w.as_str()) {
+        if i + 1 == n || ["کا", "پہلا", "دوسرا", "تیسرا", "چوتھا", "نیا", "پرانا", "بڑا", "چھوٹا"].contains(&w.as_str()) {
             *w = bent(w);
         }
     }
@@ -343,6 +346,11 @@ mod tests {
         assert_eq!(said(&[&one("Hosting", "اللوجو", "پہلا مرحلہ")], Lang::En), "for hosting");
         assert_eq!(said(&[&one("Hosting", "اللوجو", "پہلا مرحلہ")], Lang::Ar), "للوجو");
         assert_eq!(said(&[&one("Hosting", "اللوجو", "پہلا مرحلہ")], Lang::Ur), "پہلے مرحلے کے لیے");
+        assert_eq!(said(&[&one("Go live", "الإطلاق", "لائیو ہونا")], Lang::Ur), "لائیو ہونے کے لیے");
+        assert_eq!(said(&[&one("Office rent", "إيجار المكتب", "دفتر کا کرایہ")], Lang::Ur), "دفتر کے کرایے کے لیے");
+        assert_eq!(names(&[&one("Number of pages", "x", "x")], Lang::En).map(|s| (s.text, s.many)), Some(("the number of pages".into(), false)));
+        assert_eq!(said(&[&one("Arabic pages", "x", "x")], Lang::En), "for the Arabic pages");
+        assert_eq!(said(&[&one("First phase", "المرحلة الأولى", "پہلا مرحلہ")], Lang::En), "for the first phase");
         assert_eq!(said(&[&one("ZATCA integration", "Website", "Website")], Lang::En), "for the ZATCA integration");
         assert_eq!(said(&[&one("x", "Website", "x")], Lang::Ar), "لـ Website");
         // A name that could carry a number, an order or a sign is not used.
