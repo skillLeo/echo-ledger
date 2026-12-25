@@ -1,9 +1,9 @@
 # The phone app's unit tests (mobile/) on GitHub's Linux runners, so the whole suite no longer has to run on one shared
 # Mac: ktlint, the Google Play build's own tests (testPlayDebugUnitTest, which runs only the Play classes:
 # app/build.gradle.kts), and every JVM unit test of the website build (testFullDebugUnitTest, the Robolectric and
-# Compose screen tests included) in four parts side by side. Each part builds the app itself and runs only the test
+# Compose screen tests included) in six parts side by side. Each part builds the app itself and runs only the test
 # classes the init script below gives it: a class, with the classes nested in it, goes to part (CRC32 of its name
-# mod 4) + 1. The parts never overlap, together they run every class, a new class finds its part by itself, and they
+# mod 6) + 1. The parts never overlap, together they run every class, a new class finds its part by itself, and they
 # stay close in size. The JDK (17) is the release build's and the Mac's; the build's own test settings (heap,
 # forkEvery, the 30-minute test timeout) are used as they are.
 #
@@ -93,30 +93,38 @@ jobs:
   tests:
     name: Unit tests (${{ matrix.label }})
     runs-on: ubuntu-24.04
-    # Gradle stops a test task after 30 minutes (app/build.gradle.kts); the build before it takes about 10.
-    timeout-minutes: 50
+    # Gradle stops a test task after 30 minutes (app/build.gradle.kts); the build before it takes about 4.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # To change the number of parts, list each one with its <part>/<parts>; the summary names one that is missing.
         include:
           - part: full-1
-            label: website build, part 1 of 4
+            label: website build, part 1 of 6
             task: testFullDebugUnitTest
-            shard: 1/4
+            shard: 1/6
             save_cache: true
           - part: full-2
-            label: website build, part 2 of 4
+            label: website build, part 2 of 6
             task: testFullDebugUnitTest
-            shard: 2/4
+            shard: 2/6
           - part: full-3
-            label: website build, part 3 of 4
+            label: website build, part 3 of 6
             task: testFullDebugUnitTest
-            shard: 3/4
+            shard: 3/6
           - part: full-4
-            label: website build, part 4 of 4
+            label: website build, part 4 of 6
             task: testFullDebugUnitTest
-            shard: 4/4
+            shard: 4/6
+          - part: full-5
+            label: website build, part 5 of 6
+            task: testFullDebugUnitTest
+            shard: 5/6
+          - part: full-6
+            label: website build, part 6 of 6
+            task: testFullDebugUnitTest
+            shard: 6/6
           - part: play
             label: Google Play build
             task: testPlayDebugUnitTest
