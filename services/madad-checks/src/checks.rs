@@ -377,6 +377,12 @@ impl Checks {
         gone.len()
     }
 
+    /// A line that ended before this moment of the recording is of no use any more: it is forgotten, or it was said about another
+    /// file. Whoever keeps lines beside the checks can let it go too.
+    pub fn begins_ms(&self) -> u64 {
+        self.known.begins_ms()
+    }
+
     /// About the memory of the lines that are kept: all of the call but those that are forgotten.
     pub fn kept_bytes(&self) -> usize {
         self.known.bytes()

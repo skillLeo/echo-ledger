@@ -47,7 +47,7 @@ const ASKING: usize = 20;
 /// How long a line is.
 const LINE_MS: u64 = 4_000;
 /// What the checks keep of one line, for as long as its call goes on.
-const KEPT: u64 = 2_600;
+const KEPT: u64 = 3_000;
 /// What the relay's log says about the lines of an ended call that got no clip: too many waited, no memory, the call has had
 /// its seconds of clips, too many cuts at that moment, no sound there.
 const NO_CLIP: [&str; 5] = ["no_row", "no_memory", "spent", "no_turn", "no_sound"];

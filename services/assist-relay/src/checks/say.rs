@@ -44,6 +44,7 @@ use serde_json::{Map, Value, json};
 use tokio::time::{Instant, Sleep, sleep_until};
 
 use super::look::{FAULTS_IN_A_ROW, PAUSE};
+use super::missed::MOST_BYTES as LONGEST_LINE;
 use super::used::{self, Asker, Books, Costs, Door, Kind, Leave, Sent, WhyNot as NoAnswer};
 use crate::config::{Price, RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
@@ -91,6 +92,9 @@ const MOST_KEPT: usize = 8;
 const MOST_HEARD: usize = 5_000;
 const MOST_HEARD_BYTES: usize = 4 * 1024 * 1024;
 const MOST_CARDS: usize = 500;
+/// What a line takes here at least, and what the names of a topic take beside a value.
+const LEAST_OF_A_LINE: usize = 400;
+const NAMES: usize = 300;
 /// Two lines are never longer, and an answer never has more bytes.
 const MOST_TEXT: usize = 4_000;
 const MOST_BYTES: usize = 512 * 1024;
@@ -312,6 +316,8 @@ impl Counts {
 
 struct OpenCard {
     from: FromChecks<Card>,
+    /// About its memory.
+    bytes: usize,
     /// Why it left. A sentence can stay longer than its card.
     left: Option<Left>,
 }
@@ -382,6 +388,10 @@ impl Facts {
         if !matches!(line.side, Side::Me | Side::Them) || line.state == LineState::Moving {
             return;
         }
+        if line.shown.text.len() > LONGEST_LINE {
+            // As in the checks: nobody reads it, and what it was before is not what was said.
+            return self.line_gone(&line.id);
+        }
         self.known.take();
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
             Some(known) => {
@@ -399,10 +409,10 @@ impl Facts {
                 counts: Counts::of(line, is_settled),
             }),
         }
-        let mut bytes: usize = self.lines.iter().map(|line| line.text.len()).sum();
+        let mut bytes: usize = self.lines.iter().map(|line| line.id.len() + line.text.len()).sum();
         while self.lines.len() > MOST_HEARD || bytes > MOST_HEARD_BYTES {
             let Some(oldest) = self.lines.pop_front() else { break };
-            bytes -= oldest.text.len();
+            bytes -= oldest.id.len() + oldest.text.len();
             self.said.retain(|said| said.line_id != oldest.id);
             self.no_day.retain(|id| *id != oldest.id);
         }
@@ -415,6 +425,30 @@ impl Facts {
         self.no_day.retain(|line_id| line_id != id);
     }
 
+    /// About the memory of what grows with the call: its lines, the values in them, and the cards.
+    pub fn bytes(&self) -> usize {
+        let line = |line: &HeardLine| (size_of::<HeardLine>() + line.id.len() + line.text.len()).max(LEAST_OF_A_LINE);
+        let lines: usize = self.lines.iter().map(line).sum();
+        let cards: usize = self.cards.iter().map(|card| card.bytes).sum();
+        lines + self.said.len() * (size_of::<Said>() + NAMES) + cards
+    }
+
+    /// The checks have forgotten the lines that ended before this moment of the recording. Here they go too, with the cards that
+    /// left because of them.
+    pub fn forget_before(&mut self, at_ms: u64) {
+        // They stand here as they came, so the oldest one need not be the first.
+        if self.lines.iter().all(|line| line.end_ms >= at_ms) {
+            return;
+        }
+        self.known.take();
+        self.lines.retain(|line| line.end_ms >= at_ms);
+        let kept: HashSet<&str> = self.lines.iter().map(|line| line.id.as_str()).collect();
+        self.said.retain(|said| kept.contains(said.line_id.as_str()));
+        self.no_day.retain(|id| kept.contains(id.as_str()));
+        let is_known = |card: &OpenCard| card.from.item.why.as_ref().is_some_and(|why| kept.contains(why.line_id.as_str()));
+        self.cards.retain(|card| card.left.is_none() || is_known(card));
+    }
+
     /// Everything that comes out of the checks.
     pub fn take(&mut self, out: &Out) {
         if matches!(out, Out::Said(_) | Out::Unsaid(_)) {
@@ -425,7 +459,9 @@ impl Facts {
                 self.cards.retain(|card| card.from.item.id != from.item.id);
                 // A card about a rule that also names the earlier price: our user can say the price, and nothing here learns of the rule.
                 let item = madad_checks::without_the_rule(&from.item).unwrap_or_else(|| from.item.clone());
-                self.cards.push(OpenCard { from: FromChecks { made_from: from.made_from.clone(), item }, left: None });
+                // A tree of JSON takes about three times its text.
+                let bytes = size_of::<OpenCard>() + 3 * serde_json::to_vec(from).map_or(0, |json| json.len());
+                self.cards.push(OpenCard { from: FromChecks { made_from: from.made_from.clone(), item }, bytes, left: None });
                 if self.cards.len() > MOST_CARDS {
                     let left = self.cards.iter().position(|card| card.left.is_some());
                     self.cards.remove(left.unwrap_or_default());
@@ -1935,6 +1971,24 @@ mod tests {
         }
     }
 
+    /// The checks do not read it either (`madad-checks`). It would stay for the whole call.
+    #[test]
+    fn a_line_longer_than_anybody_speaks_is_not_kept_nor_what_it_was_before() {
+        let mut facts = Facts::new();
+        let line = |n: u32, letters: usize| {
+            let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 1_000, "end_ms": n * 1_000 + 900,
+                              "lang": "en", "ears": 1, "shown": {"text": "a".repeat(letters), "from": "ear1"}, "facts": []});
+            serde_json::from_value::<Line>(line).expect("a line")
+        };
+        facts.line(&line(1, 6_000), true);
+        facts.line(&line(2, 20), true);
+        assert!(facts.is_to_answer("them-2"));
+        facts.line(&line(2, 6_001), true);
+        facts.line(&line(3, 60_000), true);
+        assert_eq!((facts.end_of("them-1"), facts.end_of("them-2"), facts.end_of("them-3")), (Some(1_900), None, None));
+        assert!(facts.is_to_answer("them-1"), "nothing is said to a line that nobody read");
+    }
+
     /// A rule about everything is also about its parts, and one about a part also about everything.
     #[test]
     fn a_rule_goes_with_what_holds_its_topic_and_with_what_is_in_it() {
@@ -1984,6 +2038,41 @@ mod tests {
         assert_eq!(tells(&mut stream, thinks(json!(5_000))), Some(MOST_TOKENS), "it may not write more");
         assert_eq!(stream.so_far().map(|used| (used.input_tokens, used.cached_input_tokens, used.cache_write_tokens)), Some((100, 1_000, 0)), "what it read is no guess");
         assert_eq!(stream.used(), None, "and all of it is no bill");
+    }
+
+    /// What the checks forgot is gone here too, with its values, and the room it took is free again.
+    #[test]
+    fn what_the_checks_forget_is_forgotten_here_too() {
+        let mut facts = Facts::new();
+        let line = |n: u64, text: &str| {
+            let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 1_000, "end_ms": n * 1_000 + 900,
+                              "lang": "en", "ears": 1, "shown": {"text": text, "from": "ear1"}, "facts": []});
+            serde_json::from_value::<Line>(line).expect("a line")
+        };
+        let said = |n: u64| {
+            let topic = json!({"id": format!("t-{n}"), "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
+            let said = json!({"line_id": format!("them-{n}"), "side": "them", "topic": topic, "value": {"kind": "amount", "value": 5_000, "unit": "SAR"}});
+            Out::Said(serde_json::from_value(said).expect("a value"))
+        };
+        for n in 1..=3 {
+            facts.line(&line(n, "It is five thousand."), true);
+            facts.take(&said(n));
+        }
+        let all = facts.bytes();
+        assert_eq!((facts.lines.len(), facts.known().len()), (3, 3));
+        facts.forget_before(1_900);
+        assert_eq!(facts.bytes(), all, "the first line ended at that moment");
+        facts.forget_before(3_000);
+        assert_eq!((facts.lines.len(), facts.known().len(), facts.bytes()), (1, 1, all / 3));
+        assert!(facts.line_text("them-1").is_none() && facts.line_text("them-3").is_some());
+        // A long one counts for its words.
+        facts.line(&line(4, &"seven thousand ".repeat(100)), true);
+        assert!(facts.bytes() > all / 3 + 1_500);
+        // One that comes late stands behind newer ones, and goes all the same.
+        facts.line(&line(2, "It is five thousand."), true);
+        facts.forget_before(3_000);
+        assert!(facts.line_text("them-2").is_none());
+        assert_eq!(facts.lines.len(), 2);
     }
 
     /// Also when the server has given a new price list, or one without this model: its list never has the price of the fast way.

@@ -798,7 +798,13 @@ impl Call {
         let all = now.unwrap_or(counted);
         let mut kept = all;
         while self.lines_held.set(kept).is_err() || is_in_the_way(kept) {
-            kept = self.checks.keep_within(kept / 10 * 9);
+            let left = self.checks.keep_within(kept / 10 * 9);
+            // Only lines can go. What is left is there, so it counts.
+            if left >= kept {
+                self.lines_held.is_now(left);
+                break;
+            }
+            kept = left;
         }
         self.counts.forgot += u64::from(kept < all);
     }
