@@ -3535,7 +3535,7 @@ button.v2-pp-name:focus-visible,
 }
 
 .v2-ps-rule-form > #rule-value {
-    flex: 1 1 12rem;
+    flex: 1 1 calc(var(--el-space-64) * 3);
     inline-size: auto;
     min-inline-size: 0;
 }
