@@ -613,6 +613,7 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
       ["Tests", "env.NIGHT != 'true'"],
       ["Clippy", "env.NIGHT != 'true'"],
       ["Speed", "env.NIGHT != 'true'"],
+      ["Three hours", "env.NIGHT != 'true'"],
       ["Ten thousand random runs", "env.NIGHT == 'true'"],
     ]);
   });
