@@ -79,6 +79,24 @@ fn the_pop_ups_and_the_notifications_go_through_here() {
 }
 
 #[test]
+fn the_test_button_s_notification_shows_at_once_in_a_call_and_waits_only_for_a_whole_screen_share() {
+    use crate::notifications::{Category, waits_for_call};
+    // Settings tests the Other kind, which waits for a call's end like most: the button has its own way past that.
+    assert!(waits_for_call(Category::Other));
+    let commands = code("src/commands.rs");
+    let button = body(&commands, "pub fn notification_test(");
+    assert!(button.contains("crate::notifications::show_test(&app, &settings, category)"), "{button}");
+    assert!(!button.contains("notifications::show("), "never through the call's hold: {button}");
+    let notifications = code("src/notifications.rs");
+    let test = body(&notifications, "pub fn show_test(");
+    assert!(test.contains("show_now(app, settings, category, &title, &body)"), "the share's hold stays: {test}");
+    assert!(!test.contains("in_call") && !test.contains("waits_for_call"), "{test}");
+    // Nothing else skips the hold: only the button calls it.
+    let callers = |path: &str| code(path).matches("notifications::show_test(").count();
+    assert_eq!((callers("src/commands.rs"), callers("src/actions.rs"), callers("src/activity.rs")), (1, 0, 0));
+}
+
+#[test]
 fn call_capture_and_account_notices_never_wait_and_a_held_one_follows_the_account_and_the_lock() {
     use crate::notifications::{Category, Release, released, waits_for_call};
     for category in Category::ALL {
