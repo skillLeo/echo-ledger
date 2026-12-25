@@ -1788,6 +1788,8 @@ a sound or video extension) and nobody renamed them. `transcript.preview` (since
 said with no speaker when one person spoke, else each line starting with the speaker's name where the person named them
 (`speaker_names`), else the speaker's label ("Speaker 2", "Client"); the same in the view a recording opens in
 (`preview_view`). Who spoke is read from the start of the transcript (its first 600 characters), as the console does.
+`request_submission_id` (since 2.0.0-cc): the request message a voice note or recording came with (`GET
+/api/request-submissions/{id}`), else null; like `file_name`, null for anyone but the person whose recording it is.
 `facets` (since 2.0.0-p): the recording's value in the Library's Source, Status and Language filters, worked out by the
 server as "Library filters" says; the apps count with these instead of working them out again. Since 2.0.0-q also `kind`,
 the recording's one kind (`call`, `meeting`, `voice_note` or `other`, see "The Library's kinds"). `processing_since`
@@ -2161,7 +2163,9 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   `whatsapp`, `whatsapp_business`, `google_meet`, `zoom`, `teams`, `phone` (SIM calls), `voice_notes`, `imported`
   (files imported on a device, uploaded on the console or sent through a request link) and `shared` (recordings
   others sent you, see "Sending to a teammate"). With `client_id`, `include_subfolders=1` also lists the recordings
-  of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`.
+  of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`; since
+  2.0.0-cc also `submissions`: the person's request messages with no project (`GET /api/request-submissions?client_id=none`),
+  there only while `request_messages` is on for them.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
 
@@ -3053,10 +3057,11 @@ An item that points at no real line is dropped. Decisions, changes and points to
                            "items": [{"text": "Launch on November 15", "verify": false, "lines": [3], "at_ms": 125000}]}],
              "created_at": "…", "session": {"id": "01JB…", "title": "Kick-off", "started_at": "…", "duration_ms": 1800000}}],
   "files": [{"id": "01JE…", "name": "scope.pdf", "mime": "application/pdf", "size_bytes": 182340, "pages": 4,
-             "status": "ready", "error": null, "instructions": false, "created_at": "…"}]
+             "status": "ready", "error": null, "instructions": false, "created_at": "…", "request_submission_id": null}]
 }}
 ```
-`memory` lists pinned lines first, then the newest; `notes` the last 10; `files` newest first. `kind` is scope |
+`memory` lists pinned lines first, then the newest; `notes` the last 10; `files` newest first. A file's
+`request_submission_id` (since 2.0.0-cc) is the request message it came with (its message, a screenshot or a document). `kind` is scope |
 decision | question | change; `source.type` is call (with `at_ms`) | file | user. `404 client_not_found`.
 
 ### `PUT /api/clients/{id}/brief` — `sessions:write` (since v1.4)

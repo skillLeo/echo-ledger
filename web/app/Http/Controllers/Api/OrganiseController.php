@@ -11,6 +11,8 @@ use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\RequestSubmission;
+use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Projects\ProjectTree;
 use App\Services\Sharing\Teammates;
@@ -142,9 +144,26 @@ final class OrganiseController extends Controller
         return response()->json([
             'views' => $this->organiser->counts($workspaceId, $data['tz'] ?? null),
             'labels' => $this->organiser->labels($workspaceId),
-            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person).
-            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user)],
+            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person;
+            // since 2.0.0-cc `submissions`: the person's request messages with no project, there only while the flag is on for them).
+            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user),
+                ...$this->submissionsWithoutProject($this->device($request))],
         ]);
+    }
+
+    /**
+     * `submissions`: how many of [$device]'s person's submissions are in no project (the Library's Submissions); nothing
+     * while the flag is off for them, as `shared` is there only where the server has it.
+     *
+     * @return array{submissions?: int}
+     */
+    private function submissionsWithoutProject(Device $device): array
+    {
+        if (! app(InterfaceFlags::class)->active(InterfaceFlags::REQUEST_MESSAGES, $device->user, $device->workspace_id)) {
+            return [];
+        }
+
+        return ['submissions' => RequestSubmission::acrossPeople()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->whereNull('client_id')->count()];
     }
 
     /** POST /api/clients: a new project, at the top or inside another one (since v1.5). */

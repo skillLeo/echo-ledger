@@ -38,7 +38,7 @@ beforeEach(function () {
  *
  * @return array<string, string>
  */
-function zipEntries(object $test, RequestSubmission $submission, ?string &$name = null): array
+function submissionZipEntries(object $test, RequestSubmission $submission, ?string &$name = null): array
 {
     $response = ownerApi($test)->get("/api/request-submissions/{$submission->id}/zip")->assertOk()->assertHeader('Content-Type', 'application/zip');
     $name = $response->headers->get('Content-Disposition');
@@ -64,7 +64,7 @@ it('sends the message and the originals in one ZIP named from the sender and the
     $submission = ownerSend($this);
     $voice = RequestUpload::query()->where('request_submission_id', $submission->id)->where('part', 'voice_note')->sole();
 
-    $entries = zipEntries($this, $submission, $name);
+    $entries = submissionZipEntries($this, $submission, $name);
 
     expect(array_keys($entries))->toBe(['message.html', 'message.txt', 'voice-notes/Voice note 1.wav', 'files/scope.txt', 'screenshots/shot.png'])
         ->and($name)->toContain('Ahmed '.$submission->created_at->format('Y-m-d').'.zip')
@@ -83,7 +83,7 @@ it('leaves out parts taken out and audio in Trash', function () {
     }
     ownerApi($this)->deleteJson("/api/request-submissions/{$submission->id}/parts/message")->assertOk();
 
-    expect(array_keys(zipEntries($this, $submission)))->toBe(['screenshots/shot.png']);
+    expect(array_keys(submissionZipEntries($this, $submission)))->toBe(['screenshots/shot.png']);
 });
 
 it('reads what the submission keeps itself, with safe names kept apart', function () {
@@ -97,7 +97,7 @@ it('reads what the submission keeps itself, with safe names kept apart', functio
     ])->assertCreated()->json('data.id');
     $submission = RequestSubmission::acrossPeople()->findOrFail($id);
 
-    $entries = zipEntries($this, $submission, $name);
+    $entries = submissionZipEntries($this, $submission, $name);
 
     expect($entries)->toBe(['files/notes.txt' => 'First', 'files/notes (2).txt' => 'Second', 'files/NOTES (3).txt' => 'Third'])
         ->and($name)->toContain('Ali Khan '.$submission->created_at->format('Y-m-d').'.zip');
