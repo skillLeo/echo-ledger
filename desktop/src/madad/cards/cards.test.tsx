@@ -262,12 +262,14 @@ describe("a sentence to say", () => {
     const { container } = render(<div className="mdw">{says.map((say) => <SayCard key={say.id} say={say} lang={lang} digits="local" />)}</div>);
     for (const say of says) if (say.text) expect(container).toHaveTextContent(say.text);
     expect(container.querySelector(".mdc-say[lang='ur']")).toHaveAttribute("dir", "rtl");
-    expect(container.querySelectorAll(".mdc-proof")).toHaveLength(2);
+    const sources = says.flatMap((say) => say.sources ?? []);
+    expect(sources.length).toBeGreaterThan(1);
+    expect(container.querySelectorAll(".mdc-proof")).toHaveLength(sources.length);
     expect(container.querySelector("[title], button, a")).toBeNull();
   });
 
   it("puts what it is given at the end of its title and of each source", () => {
-    const answer = says.find((say) => say.sources)!;
+    const answer = says.find((say) => say.sources?.length === 2)!;
     render(<SayCard say={answer} lang="en" actions={{ end: <button>Copy</button>, source: (n) => <button>Open {n}</button> }} />);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy", "Open 0", "Open 1"]);
   });
