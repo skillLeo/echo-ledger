@@ -31,9 +31,11 @@ return [
             'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
             'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
         ],
-        // What a company allows our whole account on its lowest paid plan, as its own page says, with the day it was read.
-        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
-        // (CompanyRoom). What a company's page does not name is not here.
+        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' and Groq's
+        // numbers are those of the free plan; ElevenLabs' first paid plan has 12 and 9. `streams` are live connections: a call
+        // with translation takes two. Calls stay under half of each number (CompanyRoom). Not here: what a company's page does
+        // not name, and what no clip counts for: Soniox takes 100 new live streams a minute (the starts of translated calls
+        // have a limit of their own, MA-06a), EchoNova 10 live streams at the same time (calls open none there).
         'limits' => [
             'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
             'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
@@ -52,10 +54,10 @@ return [
             'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.', 'Take its paid plan and write the limits of our account into config/madad.php: the smallest one hears 10 lines a minute.'],
             'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
             'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
-            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.'],
-            'elevenlabs' => ['Decide about people under 18: its terms do not allow them.', 'Our privacy page says that it never gets live sound. That sentence has to change first.'],
+            'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
+            'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
             'openai' => ['Our privacy page has to name it, with the 30 days for which it may keep a clip it decides about.'],
-            'echonova' => ['Only made-up voices for now. Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
+            'echonova' => ['Only made-up voices for now. Take a paid plan there: only that one allows business use.', 'The owner has to say yes to sound going to Sweden.', 'Keep children\'s, health, bank and card data away from it, or agree on them in writing first.', 'Our privacy page has to name it, with the up to 65 days for which it keeps a deleted clip.'],
             'munsit' => ['It has to allow in writing that paying customers use it.', 'It has to say in writing that it does not train on what it gets.', 'It has to name in writing the call that deletes a clip.'],
         ],
     ],
@@ -91,10 +93,13 @@ return [
     // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for
     // each side.
     'MA-06a' => [
-        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 40],
-        // Open at the same time, for everybody together: three calls. Soniox gives an account 10 until it is asked for
-        // more, and Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here.
-        'open_streams' => 6,
+        // Everybody together: 50 streams, half of what Soniox opens in a minute for an account. The other half is for calls that
+        // connect again and for the captions of the launch.
+        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 25],
+        // Open at the same time, for everybody together: two calls. Under half of what Soniox gives an account (10, `limits`
+        // in MA-14a), as Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here. It
+        // goes up with that number, never alone.
+        'open_streams' => 4,
         // One person's translated calls at the same time, so that nobody takes every place.
         'calls_per_person' => 1,
         // One person's streams started in the last 15 minutes (SttGrants::MAX_SESSION_SECONDS), also those reported as
@@ -130,7 +135,7 @@ return [
         'engines' => [
             'soniox-rt-v6' => ['name' => 'Soniox v6, live', 'provider' => 'soniox'],
             'soniox-async-v6' => ['name' => 'Soniox v6', 'provider' => 'soniox'],
-            'mai-2.5' => ['name' => 'MAI-Transcribe-2.5', 'provider' => 'azure_mai'],
+            'mai-2.5' => ['name' => 'MAI-Transcribe-2', 'provider' => 'azure_mai'],
             'assemblyai-sync' => ['name' => 'AssemblyAI', 'provider' => 'assemblyai'],
             'scribe-v3' => ['name' => 'Scribe v3', 'provider' => 'elevenlabs'],
             'gpt-transcribe' => ['name' => 'GPT Transcribe', 'provider' => 'openai'],
