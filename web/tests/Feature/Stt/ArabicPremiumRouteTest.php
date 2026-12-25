@@ -20,9 +20,9 @@ use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
-| GT-01: after a call, Arabic on every paid plan and the free trial goes to the best Arabic engine (ElevenLabs, first
-| on Arabic's list), not to Whisper, also without premium engines. Only Arabic (`routing.open_premium_for`, Arabic when
-| the console sets none); Urdu, English and Free (which has the server's Whisper) route as before. The engine that runs
+| GT-01: once the console opens Arabic (`routing.open_premium_for`, nothing by default), Arabic on every paid plan and the
+| free trial goes after a call to the best Arabic engine (ElevenLabs, first on Arabic's list), not to Whisper, also
+| without premium engines. Urdu, English and Free (which has the server's Whisper) route as before. The engine that runs
 | (LanguageRouter) and what the plan allows (Entitlements::allowsEngine) read the same rule. The plans are the ones the
 | migrations ship, as a new install has them.
 */
@@ -37,6 +37,7 @@ beforeEach(function () {
     $vault->put('soniox', 'api_key', 'soniox-test-key');
     // The shipped lists: Arabic starts with ElevenLabs, Urdu and English with Whisper on Groq.
     app(SettingsRepository::class)->set('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES);
+    app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
 });
 
 afterEach(fn () => Fx::cleanupDisks());
@@ -152,7 +153,7 @@ it('never opens Gemini, the other premium engine, for Arabic', function () {
 it('follows the console: no language opened puts Pro\'s Arabic back on Whisper, Urdu opened makes ElevenLabs a choice for Urdu', function () {
     $user = Fx::user();
     gt01Put($user, 'pro');
-    expect(app(SettingsRepository::class)->get('routing.open_premium_for'))->toBe(['ar']);
+    expect(SettingsRepository::DEFAULTS['routing.open_premium_for'])->toBe([]);
 
     app(SettingsRepository::class)->set('routing.open_premium_for', []);
     expect(gt01Route($user, 'ar'))->toBe('groq');
@@ -174,6 +175,33 @@ it('routes an Arabic recording on Auto to ElevenLabs once its language is heard 
     expect(app(LanguageRouter::class)->final(null, SttUseCase::FinalTranscript, $session)->provider)->toBe(SttProviderKey::Groq)
         ->and(app(LanguageRouter::class)->final('ar', SttUseCase::FinalTranscript, $session)->provider)->toBe(SttProviderKey::ElevenLabs);
 });
+
+it('routes every plan exactly as before while nothing is opened', function (string $which, string $arabic) {
+    app(SettingsRepository::class)->set('routing.open_premium_for', []);
+    $user = Fx::user();
+    gt01Put($user, $which);
+    $start = function (?string $language, ?string $stored) use ($user): array {
+        $session = Fx::session($user, Fx::device($user), ['language' => $language, 'final_provider' => $stored]);
+        $transcript = app(FinalTranscriptCoordinator::class)->start($session, queued: true)->fresh();
+
+        return [$transcript->provider, ...array_values($transcript->meta['route'])];
+    };
+
+    // [the engine that runs, meta.route: used, wanted, language, fallback], as madad/main 7b4b392e1 answers it.
+    foreach ([null, 'groq', 'elevenlabs', 'gemini', 'assemblyai'] as $stored) {
+        expect($start('ar', $stored))->toBe([$arabic, $arabic, 'elevenlabs', 'ar', $arabic !== 'elevenlabs'])
+            ->and($start('ur', $stored))->toBe(['groq', 'groq', 'groq', 'ur', false])
+            ->and($start('en', $stored))->toBe(['groq', 'groq', 'groq', 'en', false])
+            // Auto runs the engine kept from when the recording was made, and the route names its own.
+            ->and($start(null, $stored))->toBe([$stored ?? 'assemblyai', 'groq', 'groq', null, false]);
+    }
+})->with([
+    'Personal' => ['personal', 'elevenlabs'],
+    'Free' => ['free', 'groq'],
+    'Pro' => ['pro', 'groq'],
+    'Business' => ['business', 'elevenlabs'],
+    'Pro trial' => ['trial', 'groq'],
+]);
 
 /** What a recording of [$user] on Auto starts on, when it was made with the engine [$stored]: `meta.route`, with the engine. */
 function gt01Auto(User $user, string $stored): array

@@ -207,8 +207,6 @@ describe('every paid route asks', function () {
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key');
         app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai-test-key');
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['elevenlabs', 'assemblyai']]);
-        // With no language opened by the console (GT-01 opens Arabic by default; the next tests), the plan alone decides.
-        app(SettingsRepository::class)->set('routing.open_premium_for', []);
         $person = Fx::user();
         putOnPlan($person, offerPlan('pro_test', 10, ['platform_transcription']));
         $session = Fx::session($person, Fx::device($person), ['language' => 'ar']);
@@ -223,7 +221,8 @@ describe('every paid route asks', function () {
         foreach (['elevenlabs' => 'el-test-key', 'gemini' => 'gemini-test-key', 'assemblyai' => 'aai-test-key'] as $engine => $key) {
             app(CredentialVault::class)->put($engine, 'api_key', $key);
         }
-        // The shipped setting opens ElevenLabs for Arabic only: Urdu and English, and Gemini for any language, are not.
+        // Opened for Arabic: ElevenLabs for Arabic only; Urdu and English, and Gemini for any language, are not.
+        app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
         app(SettingsRepository::class)->set('routing.final', ['ar' => ['gemini', 'assemblyai'], 'ur' => ['elevenlabs', 'gemini', 'assemblyai'],
             'en' => ['elevenlabs', 'gemini', 'assemblyai']]);
         $person = Fx::user();
@@ -249,6 +248,7 @@ describe('every paid route asks', function () {
             app(CredentialVault::class)->put($engine, 'api_key', $key);
         }
         app(SettingsRepository::class)->set('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES);
+        app(SettingsRepository::class)->set('routing.open_premium_for', ['ar']);
         // A paid plan without premium engines (a plan that costs nothing, like Free, is not opened).
         $person = Fx::user();
         $space = putOnPlan($person, offerPlan('pro_test', 10, ['platform_transcription'], ['price_usd' => 12]));
@@ -263,7 +263,7 @@ describe('every paid route asks', function () {
             ->and($route('en')['used'])->toBe('groq')
             ->and(app(Entitlements::class)->allowsEngine($space->id, $person->id, SttProviderKey::ElevenLabs, 'ar'))->toBeTrue()
             ->and(app(Entitlements::class)->allowsEngine($space->id, $person->id, SttProviderKey::ElevenLabs))->toBeFalse();
-        // Before GT-01 (no language opened) the same Arabic recording ran on Whisper.
+        // With no language opened (the default) the same Arabic recording runs on Whisper.
         app(SettingsRepository::class)->set('routing.open_premium_for', []);
         expect($route('ar'))->toMatchArray(['used' => 'groq', 'wanted' => 'elevenlabs', 'fallback' => true]);
     });

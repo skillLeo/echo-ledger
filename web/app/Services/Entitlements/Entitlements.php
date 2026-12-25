@@ -338,7 +338,7 @@ final class Entitlements
 
     /**
      * Since GT-01 (Gulf plan): ElevenLabs hears Arabic far better than Whisper, so a recording in one of the languages
-     * of `routing.open_premium_for` (Arabic when the console sets none; an empty list turns this off) may use it on
+     * of `routing.open_premium_for` (`["ar"]`; none by default, which turns this off) may use it on
      * every paid plan with transcription on the server, premium engines or not, and on the free trial (plan() is then
      * the trial's plan). A plan that costs nothing (Free, though it has the server's Whisper) stays as it is, so
      * do the other premium engines and every other language.
@@ -349,11 +349,23 @@ final class Entitlements
         if ($language === null || ! in_array($provider->value, self::OPEN_PREMIUM_ENGINES, true)) {
             return false;
         }
-        $open = app(SettingsRepository::class)->get('routing.open_premium_for');
-        $open = is_array($open) ? array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open) : [];
 
-        return in_array($language, $open, true) && ! $this->plan($workspaceId)->costsNothing()
+        return in_array($language, self::openPremiumFor(), true) && ! $this->plan($workspaceId)->costsNothing()
             && $this->allows($workspaceId, $userId, 'platform_transcription');
+    }
+
+    /** Whether the console opens a premium engine for any language now (`routing.open_premium_for`); off when it has none. */
+    public function opensPremium(): bool
+    {
+        return self::openPremiumFor() !== [];
+    }
+
+    /** @return list<string> the languages of `routing.open_premium_for` */
+    private static function openPremiumFor(): array
+    {
+        $open = app(SettingsRepository::class)->get('routing.open_premium_for');
+
+        return is_array($open) ? array_values(array_filter(array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open))) : [];
     }
 
     /**
