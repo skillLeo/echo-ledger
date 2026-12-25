@@ -1,0 +1,522 @@
+"""Tests of layer 3 with an invented call: tones instead of voices, invented words and prices, a stand-in for the ear.
+    MADAD_STARTER=... python3 -m unittest test_layer3   (from this folder)"""
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from datetime import date, timedelta
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+import layer3
+from common import STARTER, key_facts
+from degrade import save
+from layer3 import Row, Sheet, facts_of, numbers_in, read_sheet, said, speech, write_sheet
+
+TALK = [("me", "السلام عليكم، نبا كاونتر خشب وسبعة رفوف", "7"), ("them", "الكاونتر بتسعة عشر ألف درهم", "19000 درهم"), ("me", "لا، ما نقدر ندفع أكثر من سبعة عشر ألف درهم", "17000 درهم"),
+        ("them", "تمام، السعر الجديد سبعة عشر ألف درهم مب تسعة عشر ألف درهم", "17000 درهم، 19000 درهم"), ("them", "الدفعة الأولى خمسين بالمية", "50%"), ("me", "والموعد خمستعش أبريل", "15/4"),
+        ("them", "الليتات مب داخلة في السعر", ""), ("them", "متفقين؟", ""), ("me", "نعم، بس التركيب عقب الساعة عشر", "10"), ("them", "أكيد، ما في مشكلة", "")]
+SECRET = "Khalfan Quzbari"                    # stands in every place where a real name could slip in
+EAR = """import json, sys, wave
+says = json.load(open(sys.argv[1], encoding="utf-8"))
+print(json.dumps({"ready": True, "engine": "stand-in", "family": "none", "langs": ["ar", "ur", "en"], "settings": {}}), flush=True)
+for line in sys.stdin:
+    q = json.loads(line)
+    with wave.open(q["wav"]) as w:
+        x = w.readframes(w.getnframes())
+    top = max((abs(int.from_bytes(x[i:i + 2], "little", signed=True)) for i in range(0, len(x), 2)), default=0)
+    print("Khalfan Quzbari heard", q["wav"], file=sys.stderr, flush=True)
+    print(json.dumps({"id": q["id"], "text": says[str(round(top / 1000))], "ms": 400}, ensure_ascii=False), flush=True)
+"""
+
+
+def tones(talk, together=()):
+    """Two sides, one second for every line with half a second and more between them. Line n is n thousand loud, so the stand-in knows it."""
+    x, at = {"me": np.zeros(16 * 1700 * (len(talk) + 1)), "them": np.zeros(16 * 1700 * (len(talk) + 1))}, 500
+    for n, (side, *_) in enumerate(talk, 1):
+        begin = at - 1700 if n in together else at
+        x[side][begin * 16: (begin + 1000) * 16] = 1000 * n * np.sign(np.sin(np.arange(16000) * 0.3))
+        at = at if n in together else at + 1700
+    return x["me"], x["them"]
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(prefix=SECRET.replace(" ", "-"))
+        self.addCleanup(d.cleanup)
+        self.root, self.work = Path(d.name) / SECRET / "vaultqq", Path(d.name) / SECRET / "work"
+        self.work.mkdir(parents=True)
+        (self.work / "ear.py").write_text(EAR, encoding="utf-8")
+        work = mock.patch.object(layer3.ears, "WORK", self.work)
+        work.start()
+        self.addCleanup(work.stop)
+
+    def ear(self, talk, name="a"):
+        (self.work / f"{name}.json").write_text(json.dumps({str(n): t[1] for n, t in enumerate(talk, 1)}, ensure_ascii=False), encoding="utf-8")
+        have = json.loads((self.work / "ears.json").read_text()) if (self.work / "ears.json").exists() else {}
+        (self.work / "ears.json").write_text(json.dumps({**have, name: {"cmd": [sys.executable, str(self.work / "ear.py"), str(self.work / f"{name}.json")], "nominal_ms": 400}}))
+
+    def run_(self, *args, invented=True):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = layer3.main([args[0], *(["--invented", "--root", str(self.root)] if invented else []), *map(str, args[1:])])
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue()
+
+    def sound(self, talk=TALK, together=()):
+        paths = [self.work / f"{SECRET} {s}.wav" for s in "ab"]
+        for p, x in zip(paths, tones(talk, together)):
+            save(p, x)
+        return paths
+
+    def take(self, code="CALL-AE-01", part="open", people="AR-AE-03,AR-AE-04", talk=TALK, together=(), more=()):
+        got = self.run_("take", code, "--part", part, "--people", people, "--sound", *self.sound(talk, together), *more)
+        self.assertEqual(got[0], 0, got[1])
+        return self.root / part / code
+
+    def bring(self, folder, rows, role="writer", lang="ar"):
+        back = self.work / f"{SECRET} back.xlsx"
+        write_sheet(back, folder.name, lang, json.loads((folder / "lines.json").read_text()), role, rows)
+        return self.run_("sheet", folder.name, f"--{role}", back)
+
+    def whole(self, code="CALL-AE-01", part="open", talk=TALK, people="AR-AE-03,AR-AE-04", writer=(), checker=(), together=(), lang="ar"):
+        """Both sheets filled with what was said, except for these lines: {n: Row}."""
+        folder = self.take(code, part, people, talk, together)
+        right = {n: Row(layer3.SIDES[s], t, d) for n, (s, t, d) in enumerate(talk, 1)}
+        first = {**right, **dict(writer)}
+        self.bring(folder, first, lang=lang)
+        self.bring(folder, {n: Row(r.who, r.words, r.numbers, r.cannot, r.checked or "x") for n, r in {**first, **dict(checker)}.items()}, "checker", lang)
+        return folder
+
+    def table(self, *args):
+        out = self.work / "table"
+        code, text = self.run_("count", "--ear1", "a", "--out", out, *args)
+        self.assertIn(code, (0, 1), text)
+        got = json.loads((out / "table.json").read_text(encoding="utf-8"))
+        return {r["lang"]: r for r in got["by_condition"]}, {r["lang"]: r for r in got["locked"]}, text
+
+
+class TheWholeWay(Folder):
+    def test_a_call_without_a_mistake(self):
+        self.ear(TALK)
+        self.whole()
+        t = self.table()[0]["AE"]
+        self.assertEqual((t["calls"], t["people"], t["lines in the calls"], t["lines that count"], t["words wrong"]), (1, 2, 10, 10, 0))
+        numbers, nots, yes = (t[k] for k in ("prices, numbers, dates: right on the screen %", "“not”: right on the screen %", "yes, no, “yes, but”: right on the screen %"))
+        self.assertEqual((numbers["good"], numbers["of"], nots["good"], nots["of"], yes["good"], yes["of"]), (8, 8, 5, 5, 4, 4))      # 7; 19,000; 17,000; 17,000 and 19,000; 50%; 15 April; 10 o'clock
+        self.assertEqual((t["1 in 100"], t["numbers that count as the natives wrote them, the reader reads them differently"]), ("not proven (0 of 13)", 0))
+        self.assertEqual([k for k in t if k.startswith("ear ")], ["ear 1 alone: right, of all facts said %"])           # nobody was the second ear
+        self.assertEqual({k.split(": ")[0]: v["of"] for k, v in t.items() if k.startswith("of these, ")}, {"of these, price": 4, "of these, per cent": 1, "of these, number or code": 1, "of these, date or day": 1, "of these, time": 1})
+
+    def test_three_wrong_words_in_the_sheet_are_three(self):
+        self.ear(TALK)
+        self.whole(writer={1: Row("A", "السلام عليكم، نبا كرسي خشب وسبعة رفوف", "7"), 7: Row("B", "الأبواب مب داخلة في البيت", "")})
+        t = self.table()[0]["AE"]
+        self.assertEqual((t["words wrong"], t["lines that count"], t["wrong"], t["never said"]), (3, 10, 0, 0))
+
+    def test_a_disagreement_does_not_count_and_the_table_says_so(self):
+        self.ear(TALK)
+        self.whole(checker={5: Row("B", "الدفعة الأولى خمستعش بالمية", "15%")})
+        t = self.table()[0]["AE"]
+        self.assertEqual((t["lines that count"], t["does not count: the two natives do not say the same"], t["words wrong"]), (9, 1, 0))
+        self.assertEqual(t["prices, numbers, dates: right on the screen %"]["of"], 7)
+        code, text = self.run_("sheet", "CALL-AE-01")
+        self.assertEqual((code, "the two natives do not say the same: 5\n" in text), (1, True))
+
+    def test_the_ear_is_wrong_and_each_kind_shows_it(self):
+        heard = list(TALK)
+        heard[2] = ("me", "نقدر ندفع أكثر من سبعين ألف درهم")                  # no "no", no "not", another price
+        heard[8] = ("me", "نعم التركيب عقب الساعة عشر")                          # the "but" is gone
+        self.ear(heard)
+        self.whole()
+        t = self.table()[0]["AE"]
+        self.assertEqual((t["prices, numbers, dates: wrong or never said, nobody warned"], t["“not”: wrong or never said, nobody warned"], t["yes, no, “yes, but”: another answer stands there, nobody warned"]), (1, 2, 1))
+        self.assertEqual((t["yes, no, “yes, but”: right on the screen %"]["good"], t["yes, no, “yes, but”: right on the screen %"]["of"]), (2, 4))
+
+    def test_two_ears_and_a_red_line(self):
+        self.ear(TALK)
+        self.ear([*TALK[:4], ("them", "الدفعة الأولى خمستعش بالمية"), *TALK[5:]], "b")
+        self.whole()
+        t = self.table("--ear2", "b")[0]["AE"]
+        self.assertEqual((t["red lines"], t["right, still red"], t["prices, numbers, dates: right on the screen %"]["good"]), (1, 1, 8))
+        self.assertEqual(t["ear 2 alone: right, of all facts said %"]["good"], 12)
+
+    def test_open_and_locked_are_never_mixed(self):
+        self.ear(TALK)
+        self.whole()
+        wrong = [*TALK[:4], ("them", "الدفعة الأولى خمسة بالمية", "5%"), *TALK[5:]]
+        self.whole("CALL-AE-02", "locked", people="AR-AE-05,AR-AE-06", writer={5: Row("B", wrong[4][1], "5%")})
+        opened, locked, text = self.table()
+        self.assertEqual((opened["AE"]["calls"], opened["AE"]["wrong"], locked), (1, 0, {}))
+        self.assertIn("Locked calls that stay closed: 1", text)
+        self.assertFalse((self.root / "locked/CALL-AE-02/answers").exists())                 # not even heard
+        opened, locked, text = self.table("--locked")
+        self.assertEqual((opened["AE"]["wrong"], locked["AE"]["calls"], locked["AE"]["wrong"]), (0, 1, 1))
+        self.assertLess(text.index("## Open calls"), text.index("## Locked calls"))
+
+    def test_a_call_whose_file_and_folder_differ_is_locked(self):
+        self.ear(TALK)
+        meta = self.whole() / "meta.json"
+        for value in (True, None, "no"):
+            meta.write_text(json.dumps({**json.loads(meta.read_text()), "locked": value}))
+            self.assertEqual(self.table()[0], {})
+
+    def test_a_person_in_both_parts_is_said(self):
+        self.ear(TALK)
+        self.whole()
+        self.whole("CALL-AE-02", "locked", people="AR-AE-04,AR-AE-05")
+        self.assertIn("People who speak in open and in locked calls: 1.", self.table()[2])
+
+    def test_every_kind_of_talk_has_its_own_table(self):
+        urdu = [("me", "قیمت پچاس ہزار روپے ہے", "50000 روپے"), ("them", "جی ہاں، لیکن فہرست پیر تک", ""), ("them", "ٹائی شامل نہیں", "")]
+        self.ear(urdu)
+        self.whole("CALL-UR-01", talk=urdu, people="UR-01,UR-02", lang="ur")
+        self.ear(urdu)
+        self.whole("CALL-SA-01", talk=urdu[:1] * 2 + urdu[2:], people="AR-SA-01,AR-SA-02")
+        opened, _, text = self.table()
+        self.assertEqual((sorted(opened), opened["UR"]["words wrong"], opened["UR"]["yes, no, “yes, but”: right on the screen %"]["of"]), (["SA", "UR"], 0, 1))
+        self.assertIn("| | Saudi | Urdu |", text)
+
+    def test_both_at_once_and_a_side_without_sound(self):
+        self.ear(TALK)
+        folder = self.whole(together=(4, 7))
+        self.assertEqual(self.table()[0]["AE"]["lines said while the other side spoke"], 4)
+        (folder / "b.wav").unlink()
+        t = self.table()[0]["AE"]
+        self.assertEqual((t["lines that count"], t["does not count: the sound of its side is missing"]), (4, 6))
+
+    def test_one_native_is_no_result(self):
+        self.ear(TALK)
+        folder = self.take()
+        self.bring(folder, {n: Row(layer3.SIDES[s], t, d) for n, (s, t, d) in enumerate(TALK, 1)})
+        opened, _, text = self.table()
+        self.assertEqual(opened, {})
+        self.assertIn("CALL-AE-01 does not count: not checked by the second native yet", text)
+        opened, _, text = self.table("--one-native")
+        self.assertEqual(opened["AE"]["lines that count"], 10)
+        self.assertIn("Nobody has checked it", text)
+
+    def test_the_same_again_is_the_same_and_asks_nobody(self):
+        self.ear(TALK)
+        self.whole()
+        first = self.table()[0]
+        (self.work / "a.json").write_text("{}")                  # a second question to the ear would break now
+        self.assertEqual(self.table()[0], first)
+
+
+class NothingLeaksOut(Folder):
+    def words(self):
+        return {w for _, t, _ in TALK for w in t.split() if len(w) > 3} | set(SECRET.split()) | {"vaultqq", str(self.root), str(self.work), "/Users", "/var/", "/tmp", "/private"}
+
+    def assert_silent(self, text):
+        self.assertEqual({w for w in self.words() if w in text}, set())
+        self.assertIsNone(re.search("[\u0600-\u06ff]", text), "a letter of a call")
+
+    def outside(self, *args):
+        """The program as somebody starts it, so that a traceback would show."""
+        p = subprocess.run([sys.executable, str(Path(layer3.__file__)), args[0], "--invented", "--root", str(self.root), *map(str, args[1:])], capture_output=True, text=True,
+                           env={**os.environ, "MADAD_STARTER": str(STARTER), "MADAD_BENCH_WORK": str(self.work)})
+        return p.returncode, p.stdout + p.stderr
+
+    def test_no_name_no_path_and_no_word_when_all_goes_well(self):
+        self.ear(TALK)
+        code, text = self.outside("take", "CALL-AE-01", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", *self.sound())
+        self.assertEqual(code, 0, text)
+        folder = self.root / "open/CALL-AE-01"
+        right = {n: Row(layer3.SIDES[s], t, d) for n, (s, t, d) in enumerate(TALK, 1)}
+        text += self.bring(folder, {**right, 2: Row("B", SECRET, "19")})[1] + self.bring(folder, {n: Row(r.who, r.words, r.numbers, "", "x") for n, r in right.items()}, "checker")[1]
+        for args in (("sheet", "CALL-AE-01"), ("count", "--ear1", "a", "--out", self.work / "out"), ("due",)):
+            code, more = self.outside(*args)
+            self.assertIn(code, (0, 1), more)
+            text += more
+        self.assertIn("| calls | 1 |", text)
+        self.assert_silent(text + (self.work / "out/table.md").read_text(encoding="utf-8") + (self.work / "out/table.json").read_text(encoding="utf-8"))
+
+    def test_no_name_no_path_and_no_word_when_things_break(self):
+        self.ear(TALK)
+        folder, bad = self.whole(), self.work / f"{SECRET}.xlsx"
+        bad.write_bytes(b"PK\x03\x04" + TALK[1][1].encode())
+        seen = ""
+        for args in (("sheet", "CALL-AE-01", "--writer", bad), ("sheet", "CALL-AE-01", "--writer", self.work / "Khalfan"), ("sheet", SECRET), ("sheet", "CALL-AE-01", "--reader", bad), ("count", "--ear1", bad),
+                     ("take", "CALL-AE-02", "--part", "open", "--people", f"{SECRET},AR-AE-01", "--sound", bad), ("take", "CALL-AE-02", "--part", "open", "--people", "AR-AE-01,AR-AE-02", "--sound", bad, bad),
+                     ("take", "CALL-AE-02", "--part", SECRET, "--people", "AR-AE-01,AR-AE-02", "--sound", bad), ("due", "--on", SECRET), (SECRET,), ("count", SECRET, "--ear1", "a")):
+            code, text = self.outside(*args)
+            self.assertNotEqual(code, 0, args)
+            self.assertNotIn("Traceback", text)
+            seen += text
+        for name, content in (("lines.json", TALK[1][1]), ("words.xlsx", TALK[1][1]), ("a.wav", TALK[1][1]), ("meta.json", json.dumps({"code": SECRET, "delete_on": SECRET, "locked": False}))):
+            kept = (folder / name).read_bytes()
+            (folder / name).write_text(content, encoding="utf-8")
+            code, text = self.outside("count", "--ear1", "a")
+            self.assertEqual((code, "CALL-AE-01 does not count" in text, "Traceback" in text), (1, True, False), text)
+            seen += text + self.outside("due")[1]
+            (folder / name).write_bytes(kept)
+        (self.root / "open" / SECRET).mkdir()
+        seen += self.outside("due")[1]
+        (self.work / "ear.py").write_text(f"raise SystemExit('{SECRET}')")
+        shutil.rmtree(folder / "answers", ignore_errors=True)
+        seen += self.outside("count", "--ear1", "a")[1]
+        self.assertIn("(a folder without a proper code)", seen)
+        self.assert_silent(seen)
+
+    def test_everything_of_a_call_stays_in_its_folder(self):
+        """Answers, rows and logs of the engines hold words of the call. On the delete day one folder goes, and nothing may be left."""
+        self.ear(TALK)
+        outside = lambda: {p for p in self.work.rglob("*") if p.is_file()}
+        folder, before = self.whole(), outside()
+        self.table()
+        self.assertEqual({p.name for p in outside() - before}, {"table.md", "table.json"})
+        self.assertTrue(list((folder / "answers").rglob("*.json")) and (folder / "rows.jsonl").exists())
+        self.assertIn(str(folder / ".between"), next((folder / "logs").iterdir()).read_text(encoding="utf-8"))     # the ear's sound was there, too
+        self.assertFalse((folder / ".between").exists())
+
+    def test_the_name_in_a_returned_file_is_not_kept(self):
+        folder, back = self.take(), self.work / "back.xlsx"
+        write_sheet(back, folder.name, "ar", json.loads((folder / "lines.json").read_text()), "writer", {1: Row("A", "تمام")})
+        with zipfile.ZipFile(back, "a") as z:
+            z.writestr("docProps/core.xml", f"<x>{SECRET}</x>")
+        self.run_("sheet", folder.name, "--writer", back)
+        with zipfile.ZipFile(folder / "words.xlsx") as z:
+            self.assertNotIn(SECRET.encode(), b"".join(z.read(n) for n in z.namelist()))
+        self.assertNotIn(SECRET, (folder / "meta.json").read_text())
+
+    def test_people_only_on_the_encrypted_disk(self):
+        with mock.patch.object(layer3, "VOLUME", self.work / "disk"):
+            for args in (("due",), ("due", "--root", self.root), ("due", "--root", self.work / "disk")):
+                self.assertEqual(self.run_(*args, invented=False)[0], 2)
+            self.assertEqual(self.run_("due", "--invented", "--root", self.work / "disk/x", invented=False)[0], 2)
+            self.assertEqual(self.run_("due", "--invented", invented=False)[0], 2)
+        self.assertEqual(self.run_("due")[0], 0)
+
+
+class Take(Folder):
+    def test_one_file_with_two_tracks(self):
+        a, b = self.sound()
+        both = self.work / "both.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(a), "-i", str(b), "-filter_complex", "[0:a][1:a]amerge=inputs=2", str(both)], check=True)
+        code, text = self.run_("take", "CALL-AE-01", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", both)
+        self.assertEqual((code, "4 lines of A and 6 lines of B" in text), (0, True), text)
+        self.assertEqual([x["side"] for x in json.loads((self.root / "open/CALL-AE-01/lines.json").read_text())], [t[0] for t in TALK])
+        code, text = self.run_("take", "CALL-AE-02", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", a)
+        self.assertEqual((code, "both people are on one track" in text), (2, True))
+
+    def test_what_is_refused_leaves_nothing_behind(self):
+        good, day = ("AR-AE-03,AR-AE-04", str(date.today() + timedelta(days=1))), date.today()
+        for people, delete, sound in (("AR-AE-03", good[1], self.sound()), ("AR-AE-03,AR-AE-03", good[1], self.sound()), (good[0], "2028-01-01", self.sound()), (good[0], str(day), self.sound()), (good[0], "30.6.2027", self.sound()),
+                                      (good[0], "2027-02-30", self.sound()), (good[0], good[1], [self.work / "none.wav"]), (good[0], good[1], [self.work / "ear.py"] * 2)):
+            code, _ = self.run_("take", "CALL-AE-01", "--part", "open", "--people", people, "--delete-on", delete, "--sound", *sound)
+            self.assertEqual((code, list(self.root.glob("*/*"))), (2, []), (people, delete))
+        self.take(more=("--delete-on", good[1]))
+        self.assertEqual(self.run_("take", "CALL-AE-01", "--part", "locked", "--people", good[0], "--sound", *self.sound())[0], 2)
+        self.assertEqual(self.run_("take", "CALL-XX-01", "--part", "open", "--people", good[0], "--sound", *self.sound())[0], 2)
+
+    def test_a_side_that_says_nothing_is_said(self):
+        a, b = self.sound()
+        save(b, np.zeros(16000))
+        code, text = self.run_("take", "CALL-AE-01", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", a, b)
+        self.assertEqual((code, "B says nothing in the whole call" in text), (0, True))
+        save(a, np.zeros(16000))
+        self.assertEqual(self.run_("take", "CALL-AE-02", "--part", "open", "--people", "AR-AE-03,AR-AE-04", "--sound", a, b), (2, "refused: nobody speaks in this sound\n"))
+
+    def test_the_lines_are_cut_at_the_pauses_also_in_noise(self):
+        x, want, at = np.zeros(16 * 60_000), [], 1000
+        for long, pause in ((900, 700), (2500, 300), (1200, 900), (400, 1500), (6000, 800)):
+            x[at * 16: (at + long) * 16] = 4000 * np.sin(np.arange(long * 16) * 0.25)
+            want.append([at, at + long])
+            at += long + pause
+        want[1:3] = [[want[1][0], want[2][1]]]                                      # 300 ms are no end of a line
+        for noise in (0, 400, 1000):
+            got = speech(x + np.random.default_rng(7).normal(0, noise, len(x)) if noise else x)
+            self.assertEqual(len(got), len(want), got)
+            self.assertLess(max(abs(p - q) for g, w in zip(got, want) for p, q in zip(g, w)), 120)
+        long = speech(np.concatenate([np.zeros(16000), 4000 * np.sin(np.arange(16 * 40_000) * 0.25)]))
+        self.assertGreater(len(long), 2)
+        self.assertLessEqual(max(b - a for a, b in long), 15_100)
+        self.assertEqual((speech(np.zeros(160_000)), speech(np.zeros(10))), ([], []))
+        word = np.zeros(16 * 600_000)
+        word[16 * 300_000: 16 * 300_400] = 3000
+        self.assertEqual([(a // 1000, b // 1000) for a, b in speech(word)], [(299, 300)])           # one "yes" in ten minutes of silence
+
+
+class Sheets(Folder):
+    LINES = [{"n": 1, "side": "me", "start_ms": 0, "end_ms": 900}, {"n": 2, "side": "them", "start_ms": 65_000, "end_ms": 66_000}]
+
+    def one(self, words, numbers="", words2=None, numbers2=None, lang="ar", **more):
+        w = Row("A", words, numbers, more.get("cannot", ""))
+        c = Row(more.get("who", "A"), words if words2 is None else words2, numbers if numbers2 is None else numbers2, more.get("cannot2", more.get("cannot", "")), more.get("checked", "x"))
+        return said(self.LINES[0], Sheet({1: w}), Sheet({1: c}), lang)
+
+    def test_what_is_written_is_read_again_from_right_to_left(self):
+        for lang in ("ar", "ur"):
+            for role in ("writer", "checker"):
+                p, rows = self.work / "s.xlsx", {1: Row("A", 'قال: "ألف" & <خمسة>', "٥٠٠", "", "x" if role == "checker" else ""), 2: Row("A+B", "=1+1", "15/1", "x")}
+                write_sheet(p, "CALL-AE-01", lang, self.LINES, role, rows)
+                got = read_sheet(p)
+                self.assertEqual((got.rows, got.unknown, got.double), (rows, 0, set()))
+                with zipfile.ZipFile(p) as z:
+                    self.assertIn('rightToLeft="1"', z.read("xl/worksheets/sheet1.xml").decode())
+                    self.assertIn('readingOrder="2"', z.read("xl/styles.xml").decode())
+
+    def csv(self, rows, encoding="utf-8-sig", between=",", head=("رقم السطر", "من يتكلم", "الوقت", "الكلام", "الأرقام", "لا أقدر أحدد")):
+        p = self.work / "s.csv"
+        p.write_bytes("".join(between.join(f'"{c}"' for c in r) + "\r\n" for r in [("الشرح",), head, *rows]).encode(encoding))
+        return read_sheet(p)
+
+    def test_other_table_programs_save_it_in_other_ways(self):
+        want = {1: Row("A", "السعر، يعني، 15 ألف", "15,000"), 2: Row("B", "تمام")}
+        rows = [("1", "A", "00:00", "السعر، يعني، 15 ألف", "15,000", ""), ("2.0", "B", "", "\u200fتمام\u200e ", "", ""), ("", "", "", "", "", "")]
+        for encoding, between in (("utf-8-sig", ","), ("utf-8", ";"), ("utf-16", "\t"), ("cp1256", ",")):
+            self.assertEqual(self.csv(rows, encoding, between).rows, want, encoding)
+        swapped = self.csv([(r[3], r[5], r[0], r[4], r[1], r[2]) for r in rows], head=("The words", "I cannot tell", "Line", "Numbers in digits", "Who speaks", "Time"))
+        self.assertEqual(swapped.rows, want)
+        self.assertEqual(self.csv([("١", "A", "", "تمام", "", ""), ("۲", "B", "", "لا", "", "")]).rows, {1: Row("A", "تمام"), 2: Row("B", "لا")})
+
+    def test_a_sheet_that_cannot_be_right_is_refused(self):
+        with self.assertRaisesRegex(layer3.Refused, "lost a column: I cannot tell"):
+            self.csv([], head=("Line", "Who speaks", "Time", "The words", "Numbers in digits"))
+        with self.assertRaisesRegex(layer3.Refused, "no row with the names"):
+            self.csv([], head=("1", "2", "3", "4", "5"))
+        with self.assertRaisesRegex(layer3.Refused, "letters of this sheet were lost"):
+            self.csv([("1", "A", "", "????? ????", "", "")] * 3)
+        for raw in (b"", b"\xd0\xcf\x11\xe0\x00\x00", b"PK\x03\x04broken", os.urandom(300)):
+            (self.work / "s.xlsx").write_bytes(raw)
+            with self.assertRaises(layer3.Refused):
+                read_sheet(self.work / "s.xlsx")
+        write_sheet(self.work / "s.xlsx", "CALL-AE-01", "ar", self.LINES, "writer")
+        with zipfile.ZipFile(self.work / "s.xlsx") as z:
+            parts = {n: z.read(n) for n in z.namelist()}
+        with zipfile.ZipFile(self.work / "s.xlsx", "w") as z:
+            for n, x in parts.items():
+                z.writestr(n, x.replace(b"<sst ", b'<!DOCTYPE x [<!ENTITY a "aaaa">]><sst ') if "shared" in n else x)
+        with self.assertRaises(layer3.Refused):
+            read_sheet(self.work / "s.xlsx")
+
+    def test_what_excel_makes_of_numbers_is_undone(self):
+        day = (date(2027, 4, 15) - date(1899, 12, 30)).days
+        for value, form, want in (("0.3", "0%", "30%"), ("0.125", "0.0%", "12.5%"), ("0.145833333333333", "h:mm", "3:30"), (str(day), "d/m/yyyy", "15/4"), (str(day), '[$-409]d "of" mmm', "15/4"), ("15000", "#,##0", "15000"), ("7.5", "General", "7.5"),
+                                  ("157500", "", "157500"), ("0.3", '0.0 "day %"', "0.3")):
+            self.assertEqual(layer3.as_typed(value, form, date(1899, 12, 30)), want)
+        p = self.work / "s.xlsx"
+        write_sheet(p, "CALL-AE-01", "ar", self.LINES, "writer", {1: Row("A", "ثلاثين بالمية", "FILL"), 2: Row("B", "تمام")})
+        with zipfile.ZipFile(p) as z:
+            parts = {n: z.read(n).decode() for n in z.namelist()}
+        fill = re.findall("<t[^>]*>([^<]*)</t>", parts["xl/sharedStrings.xml"]).index("FILL")
+        body, styles = parts["xl/worksheets/sheet1.xml"], parts["xl/styles.xml"]
+        parts["xl/worksheets/sheet1.xml"] = re.sub(rf'(<c r="E\d+") s="\d+" t="s"><v>{fill}</v>', r'\1 s="9"><v>0.3</v>', body)
+        parts["xl/styles.xml"] = styles.replace("</cellXfs>", '<xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>')
+        with zipfile.ZipFile(p, "w") as z:
+            for n, x in parts.items():
+                z.writestr(n, x)
+        self.assertEqual(read_sheet(p).rows[1].numbers, "30%")
+
+    def test_the_numbers_column_in_all_ways_of_writing(self):
+        value = lambda cell, lang="ar": [(f.kind, f.value) for f in numbers_in(cell, lang)]
+        for cell in ("15000 درهم", "١٥٠٠٠ درهم", "۱۵۰۰۰ درهم", "15,000 درهم", "١٥٬٠٠٠ درهم", "خمستعش ألف درهم"):
+            self.assertEqual(value(cell), [("amount", 15000)], cell)
+        self.assertEqual(value("15000، 30%"), [("number", 15000), ("percent", 30)])
+        self.assertEqual(value("٪30"), [("percent", 30)])
+        self.assertEqual(value("15/4، 3:30، 7٫5 دينار"), [("date", "15-4"), ("time", 210), ("amount", 7.5)])
+        self.assertEqual(value("1,57,500 روپے", "ur"), [("amount", 157500)])
+        self.assertEqual((value("ڈیڑھ لاکھ", "ur"), value(""), value("-"), value("كلام")), ([("number", 150000)], [], [], []))
+
+    def test_words_and_digits_are_laid_together(self):
+        for words, digits_, lang in (("الاجتماع الساعة ثلاث ونص", "3:30", "ar"), ("الاجتماع الساعة ثلاث ونص", "3.5", "ar"), ("الموعد خمستعش أبريل", "15", "ar"), ("الموعد خمستعش أبريل", "15/4/2027", "ar"), ("بعد أسبوعين", "2", "ar"),
+                                     ("15 جنوری 2027", "15، 1، 2027", "ur"), ("ڈیڑھ لاکھ روپے", "150000", "ur"), ("رقمي صفر خمسة خمسة واحد اثنين", "05512", "ar")):
+            got = facts_of(words, digits_, lang)
+            self.assertEqual((got.by_hand, got.not_in_digits, got.facts), (0, 0, [[f.kind, f.value, f.unit] for f in key_facts.read(words, lang)]), words)
+
+    def test_what_a_person_wrote_wins_over_the_reader(self):
+        text = "تمام ما ندفع هالكثر ألف درهم"
+        got = facts_of(text, "18000", "ar")
+        self.assertEqual((got.by_hand, [f[:2] for f in got.facts if f[0] != "not"]), (1, [["number", 18000]] if not [f for f in key_facts.read(text, "ar") if f.kind == "amount"] else [["amount", 18000]]))
+        self.assertIsNone(got.words)                                 # "ما" also stands in "تمام"
+        got = facts_of("السعر كذا", "18000 درهم، 30%", "ar")
+        self.assertEqual((got.facts, got.words, got.by_hand), ([["amount", 18000, "dirham"], ["percent", 30, None]], ["", ""], 2))
+        self.assertEqual(facts_of("السعر تسعة آلاف درهم", "", "ar").not_in_digits, 1)
+
+    def test_when_two_natives_say_the_same(self):
+        for a, b, lang in (("الدفعة الأولى خمسين بالمية", "الدفعه الاولى 50%", "ar"), ("نرسل الـ invoice", "نرسل الـ إنفويس", "ar"), ("تمام.", "تمام", "ar"), ("۵۰ ہزار روپے", "پچاس ہزار روپے", "ur")):
+            self.assertEqual(self.one(a, "", b, lang=lang).why, "", (a, b))
+        for more in (dict(words2="السعر تسعين ألف"), dict(words2="السعر مب سبعين ألف"), dict(numbers2="90000"), dict(cannot2="x"), dict(who="A+B"), dict(words2="")):
+            self.assertEqual(self.one("السعر سبعين ألف", "70000", **more).why, "settle", more)
+        self.assertEqual(self.one("السعر سبعين ألف", "", numbers2="70000").why, "")
+
+    def test_lines_that_do_not_count(self):
+        self.assertEqual([self.one("", cannot="x").why, self.one("كلام", cannot="نعم").why, self.one("").why, self.one("كلام", checked="").why, self.one("15000", "السعر خمستعش ألف درهم").why], ["cannot", "cannot", "empty", "unchecked", "swapped"])
+        self.assertEqual([self.one("كلام", cannot=c).why for c in ("لا", "-", "0", "FALSE", "نہیں")], [""] * 5)
+        nothing = self.one("-")
+        self.assertEqual((nothing.why, nothing.text, nothing.facts), ("", "", []))
+        row = Row("B", "كلام", "", "", "x")
+        self.assertEqual(said(self.LINES[0], Sheet({1: row}), Sheet({1: row}), "ar").why, "voice")
+        self.assertEqual(said(self.LINES[0], Sheet({1: row}, {1}), Sheet({1: row}), "ar").why, "double")
+        self.assertEqual(said(self.LINES[0], Sheet({1: row}), Sheet(), "ar").why, "missing")
+        for who, side in (("أ", "me"), ("a", "me"), ("ب", "them"), ("", "them")):
+            self.assertEqual(layer3.one_opinion(Row(who, "كلام"), side), ("words", "كلام"))
+
+    def test_a_sheet_of_another_call_or_with_a_line_twice_is_not_taken(self):
+        folder = self.take()
+        p = self.work / "s.xlsx"
+        write_sheet(p, folder.name, "ar", self.LINES, "checker")
+        self.assertEqual(self.run_("sheet", folder.name, "--checker", p), (2, "refused: the first native's sheet comes first: --writer\n"))
+        write_sheet(p, "CALL-AE-09", "ar", [{**self.LINES[0], "n": 99}], "writer")
+        self.assertEqual(self.run_("sheet", folder.name, "--writer", p)[0], 2)
+        write_sheet(p, folder.name, "ar", self.LINES[:1] * 2, "writer")
+        self.assertEqual(self.run_("sheet", folder.name, "--writer", p)[0], 1)                  # twice the same is no contradiction
+        body = self.csv([("1", "A", "", "تمام", "", ""), ("1", "A", "", "لا", "", "")])
+        self.assertEqual(body.double, {1})
+        self.assertEqual(self.run_("sheet", folder.name, "--writer", self.work / "s.csv"), (2, "refused: these lines stand twice in the sheet: 1. Nothing was taken in\n"))
+
+
+class Due(Folder):
+    def test_past_today_missing_and_no_day(self):
+        today = date(2027, 5, 10)
+        for code, value in (("CALL-AE-01", "2027-05-01"), ("CALL-SA-01", "2027-05-10"), ("CALL-QA-01", None), ("CALL-KW-01", "soon"), ("CALL-OM-01", "2027-02-30"), ("CALL-UR-01", "٢٠٢٧-٠٦-٠١"), ("AR-SA-07", "2027-12-31"), ("UR-12", "2028-01-01"),
+                            ("CALL-UR-02", 20271231)):
+            folder = self.root / ("locked" if code == "UR-12" else "open") / code
+            folder.mkdir(parents=True)
+            (folder / "meta.json").write_text(json.dumps({"code": SECRET, **({} if value is None else {"delete_on": value})}), encoding="utf-8")
+        (self.root / "open/CALL-AE-05").mkdir()
+        code, text = self.run_("due", "--on", today)
+        self.assertEqual(code, 1)
+        self.assertEqual(text.splitlines(), [
+            "2027-05-10: 10 calls and voices, 8 need somebody now", "  NO DAY         CALL-AE-05: its file is gone or broken", "  NO DAY         CALL-KW-01: what stands there as its delete day is no day",
+            "  NO DAY         CALL-OM-01: what stands there as its delete day is no day", "  NO DAY         CALL-QA-01: no delete day stands in its file", "  NO DAY         CALL-UR-02: what stands there as its delete day is no day",
+            "  OVERDUE        CALL-AE-01: since 2027-05-01, 9 days", "  DELETE TODAY   CALL-SA-01", "  TOO LATE A DAY UR-12: 2028-01-01, and the permission ends on 2027-12-31", "  later: 2, the next on 2027-06-01"])
+
+    def test_nothing_is_due(self):
+        self.take()
+        self.assertEqual(self.run_("due"), (0, f"{date.today()}: 1 calls and voices, 0 need somebody now\n  later: 1, the next on 2027-12-31\n"))
+
+    def test_sound_beside_the_calls_is_named_too(self):
+        folder = self.take()
+        (folder.parent / ".DS_Store").write_text("")
+        self.assertEqual(self.run_("due")[0], 0)
+        (folder.parent / ".CALL-AE-02.part").mkdir()                                           # the computer went off in the middle of "take"
+        (folder.parent / f"{SECRET}.m4a").write_text("")
+        code, text = self.run_("due")
+        self.assertEqual((code, "  2 things lie beside the calls" in text, SECRET in text), (1, True, False))
+
+    def test_a_call_past_its_day_or_without_one_is_not_heard(self):
+        self.ear(TALK)
+        meta = self.whole() / "meta.json"
+        for value, what in ((str(date.today() - timedelta(days=1)), "its delete day is over"), (None, "it has no day on which it is deleted"), ("soon", "it has no day on which it is deleted")):
+            meta.write_text(json.dumps({**json.loads(meta.read_text()), "delete_on": value}))
+            opened, _, text = self.table()
+            self.assertEqual((opened, f"CALL-AE-01 does not count: {what}" in text), ({}, True))
+        meta.write_text(json.dumps({**json.loads(meta.read_text()), "delete_on": str(date.today())}))
+        self.assertEqual(self.table()[0]["AE"]["calls"], 1)                                     # the permission holds until the end of the day
+
+
+if __name__ == "__main__":
+    unittest.main()
