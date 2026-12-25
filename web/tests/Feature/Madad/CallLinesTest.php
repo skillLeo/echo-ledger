@@ -338,9 +338,9 @@ describe('nobody else reads them', function (): void {
             }
         }
         sort($names);
-        // Who comes next: App\Services\Madad\AfterCall, what the call leaves for the person to confirm (MA-12). A page never.
+        // Who comes next: App\Services\Madad\ComparedAfterCall, what the call leaves for the person to confirm (MA-12). A page never.
         expect($names)->toBe(['app/Models/TranscriptLineRecords.php', 'app/Services/Madad/CallLines.php'])
-            ->and(array_values(array_diff($reads, ['app/Services/Madad/AfterCall.php', 'app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
+            ->and(array_values(array_diff($reads, ['app/Services/Madad/ComparedAfterCall.php', 'app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
                 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'routes/madad/MA-12b.api.php']);
     });
 

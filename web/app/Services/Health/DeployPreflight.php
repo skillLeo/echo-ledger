@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Health;
 
 use App\Jobs\AssembleRecordingJob;
+use App\Jobs\CompareAfterCallJob;
 use App\Jobs\BuildAssistPrepJob;
 use App\Jobs\DescribeScreenJob;
 use App\Jobs\DoubleCheckJob;
@@ -77,6 +78,7 @@ final class DeployPreflight
      */
     public const JOBS = [
         AssembleRecordingJob::class => null,
+        CompareAfterCallJob::class => null,
         DescribeScreenJob::class => null,
         DoubleCheckJob::class => null,
         EngineFallbackJob::class => null,

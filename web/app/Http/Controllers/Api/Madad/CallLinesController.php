@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Madad;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\CompareAfterCallJob;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Services\Madad\CallLines;
@@ -23,6 +24,9 @@ final class CallLinesController extends Controller
         $device = $request->user();
         $recording = CaptureSession::query()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->findOrFail($session);
         $kept = $lines->keep($recording, (string) $request->getContent());
+        if ($kept['kept']) {
+            CompareAfterCallJob::start($recording->id);
+        }
 
         return response()->json(['lines' => $kept['lines'], 'contract' => $kept['contract']], $kept['kept'] ? 201 : 200)->header('Cache-Control', 'no-store, private');
     }
