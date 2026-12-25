@@ -70,6 +70,11 @@ impl Way {
         way::Way::sides(out)
     }
 
+    /// Whose file our user picked for the call, when `out` is a state of it: `Some(None)` is nobody's.
+    pub fn picked(out: &Out) -> Option<Option<String>> {
+        way::Way::picked(out)
+    }
+
     /// The last message of the call was given.
     pub fn is_over(&self) -> bool {
         self.lock().is_over()

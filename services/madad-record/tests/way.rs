@@ -300,6 +300,38 @@ fn names_and_tickets_carry_the_place_of_the_recording() {
     assert_eq!(way.taken()[0]["at_ms"], 70_000, "and stands still in a pause");
 }
 
+/// The server gave it while the relay had not heard yet what is recorded: only a state of the call may go then.
+#[test]
+fn a_ticket_that_comes_before_the_first_state_goes_right_behind_it() {
+    let mut way = rig();
+    way.ready(READY);
+    way.ticket("t2");
+    way.ticket("t3");
+    assert_eq!(way.next(), Next::Nothing, "the state is the first message of a connection");
+    way.give(60_000, &state("c_1", "live", "on"));
+    let texts = way.taken();
+    assert_eq!(texts.iter().map(|text| text["type"].as_str().unwrap()).collect::<Vec<_>>(), ["call.state", "ticket"], "the newest one, once");
+    assert_eq!((&texts[1]["data"]["token"], &texts[1]["at_ms"]), (&json!("t3"), &json!(60_000)));
+    // It was for that connection. The next one opens with the newest ticket.
+    way.lost();
+    way.ready(READY);
+    way.ticket("t4");
+    way.lost();
+    way.ready(READY);
+    way.give(70_000, &state("c_1", "live", "on"));
+    assert_eq!(way.kinds(), ["call.state"]);
+}
+
+#[test]
+fn whose_file_is_open_is_read_from_the_state_of_the_call_alone() {
+    let picked = |kind, data: Value| Way::picked(&said(kind, json!({"data": data})));
+    assert_eq!(picked("call.state", json!({"state": "live", "file_id": "p_james"})), Some(Some("p_james".into())));
+    for nobody in [json!({"state": "live"}), json!({"state": "live", "file_id": null})] {
+        assert_eq!(picked("call.state", nobody), Some(None));
+    }
+    assert_eq!(picked("check.card", json!({"file_id": "p_james"})), None);
+}
+
 #[test]
 fn the_sides_of_a_call_are_read_from_its_state_alone() {
     let sides = json!({"data": {"sides": {"me": {"name": "Me", "lang": "ar"}, "them": {"name": null, "lang": "en"}}}});
