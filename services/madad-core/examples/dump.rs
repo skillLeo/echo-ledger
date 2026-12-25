@@ -5,7 +5,7 @@
 //! - a fact is `[kind, value, unit, start, end, text, also, two_meanings, soft]`
 //! - a doubt is `[kind, first fact or null, second fact or null, reason]`
 //! - settle gives `{"shown", "came_from", "doubts", "word", "quiet", "clear", "note", "facts"}`, one of `facts` is `[state, ear 1's
-//!   fact or null, ear 2's fact or null, place in the shown line]`
+//!   fact or null, ear 2's fact or null, place in the shown line, odd]`
 //! - a found name is `[text, ids, start, end, how]`; `said_numbers` is a sorted list
 //!
 //! A whole number is printed without ".0". A panic is caught and printed as `{"panic": "<file:line>: <message>"}`; it
@@ -76,7 +76,7 @@ fn found(f: &Found) -> J {
 }
 
 fn stood(s: &Stood) -> J {
-    json!([format!("{:?}", s.state).to_lowercase(), s.ear1.as_ref().map(fact), s.ear2.as_ref().map(fact), s.in_shown])
+    json!([format!("{:?}", s.state).to_lowercase(), s.ear1.as_ref().map(fact), s.ear2.as_ref().map(fact), s.in_shown, s.odd])
 }
 
 fn settled(s: &Settled) -> J {

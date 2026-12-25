@@ -91,7 +91,7 @@ final class DocumentLines
             foreach ($rows as $row) {
                 // A line there was no time for counts as one with hidden words.
                 $isHidden = $page->hidden !== [] && (microtime(true) >= $end || $page->hides($row['raw']));
-                $lines[] = self::line("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $isHidden, $isSure, $asked, $other);
+                $lines[] = self::numbered("P{$page->number}:L{$row['at']}", $row['text'], $page->number, ! $row['cut'] && ! $isHidden, $isSure, $asked, $other);
             }
         }
 
@@ -126,7 +126,7 @@ final class DocumentLines
             $text = self::cells(array_map(static fn (int $i): array => [$named ? $head->cells[$i] : null, $line->cells[$i]], array_keys($line->cells)));
             if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
                 $isSure = $line->sure && (! $named || $head->sure);
-                $lines[] = self::line('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked);
+                $lines[] = self::numbered('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked);
             }
         }
 
@@ -148,7 +148,7 @@ final class DocumentLines
         foreach (self::rows(implode("\n", array_column($paragraphs, 'text')), false, $again) as $row) {
             $at = $first + $row['at'];
             $isSure = $paragraphs[$at - 1]->sure && ($row['head'] === null || $paragraphs[$first + $row['head'] - 1]->sure);
-            $lines[] = self::line("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked);
+            $lines[] = self::numbered("L{$at}", $row['text'], null, true, static fn (): bool => $isSure, $asked);
         }
 
         return $lines;
@@ -165,7 +165,7 @@ final class DocumentLines
     {
         $again = 0;
 
-        return array_map(static fn (array $row): Line => self::line("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'], $asked),
+        return array_map(static fn (array $row): Line => self::numbered("L{$row['at']}", $row['text'], null, true, static fn (): bool => ! $row['turns'], $asked),
             self::rows($text, false, $again));
     }
 
@@ -223,7 +223,7 @@ final class DocumentLines
                     // What a cell shows is sure, unless the sheet can show something else there.
                     $shown = array_filter(array_merge(...$parts), static fn (?SheetCell $part): bool => $part !== null && $part->exact && $part->kind !== SheetCell::OTHER);
                     $ref = mb_strlen($cell->place()) <= self::MAX_REF ? $cell->place() : "S{$number}!{$cell->at}";
-                    $lines[] = self::line($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
+                    $lines[] = self::numbered($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
                         static fn (Fact $fact, string $words): bool => array_filter($shown, static fn (SheetCell $part): bool => str_contains($part->text, $words)) !== [], $asked);
                 }
             }
@@ -333,7 +333,7 @@ final class DocumentLines
      * @param  list<string>|null  $asked
      * @param  list<int|float|string>  $other  the numbers that only the page's other reader has
      */
-    private static function line(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
+    private static function numbered(string $ref, string $text, ?int $page, bool $clear, Closure $isSure, ?array $asked, array $other = []): Line
     {
         $isShort = mb_strlen($text) <= self::LONGEST;
         $plain = new Line(ref: $ref, text: $text, page: $page, clear: $clear && $isShort, written: true);

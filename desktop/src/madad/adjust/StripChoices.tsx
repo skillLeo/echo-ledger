@@ -8,6 +8,8 @@ import type { ChangeChoices } from "./useChoices";
 
 export type Level = "captions" | "needed" | "every_line";
 
+export const levelsIn = (lang: WindowLang) => [{ value: "captions", label: word("level.captionsOnly", lang) }, { value: "needed", label: word("level.whenNeeded", lang) }, { value: "every_line", label: word("level.everyLine", lang) }] as const;
+
 export interface StripChoicesProps {
   lang: WindowLang;
   /** From the last call.state; null while nothing is known. */
@@ -19,10 +21,9 @@ export interface StripChoicesProps {
 }
 
 export function StripChoices({ lang, level, onLevel, choices, onChange }: StripChoicesProps) {
-  const levels = [{ value: "captions", label: word("level.captionsOnly", lang) }, { value: "needed", label: word("level.whenNeeded", lang) }, { value: "every_line", label: word("level.everyLine", lang) }] as const;
   return (
     <>
-      <Pick label={word("L.level", lang)} value={level} options={levels} onPick={(next) => onLevel?.(next)} reason={onLevel ? null : word("after.notYet", lang)} />
+      <Pick label={word("L.level", lang)} value={level} options={levelsIn(lang)} onPick={(next) => onLevel?.(next)} reason={onLevel ? null : word("after.notYet", lang)} />
       <span className="mdf-gap" />
       <div className="mda-strip-switches" role="group" aria-label={word("L.show", lang)}>
         {SHOWN.map(([what, name]) => <Switch key={what} small label={word(name, lang)} on={choices[what]} onChange={(on) => onChange({ [what]: on })} />)}

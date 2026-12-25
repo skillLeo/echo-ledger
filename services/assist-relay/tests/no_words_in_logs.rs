@@ -10,11 +10,15 @@ use std::time::Duration;
 
 use assist_relay::hearing::numbers::Takes;
 use assist_relay::internal::InternalError;
+use futures_util::SinkExt;
 use madad_engines::EngineError;
+use madad_sound::frame::write_piece;
+use madad_sound::{Format, Packet, Side};
 use serde_json::{Value, json};
 use tokio::time::sleep;
+use tokio_tungstenite::tungstenite::Message;
 
-use stage::{AGAIN, App, Says, fails, relay, says};
+use stage::{AGAIN, App, Says, fails, relay, says, voice};
 
 const HEARD: &str = "Vostok pays 73519 riyals to Quillon, call 0501234987.";
 const HEARD_AGAIN: &str = "Vostok pays 73591 riyals to Quillon, call 0501234987.";
@@ -94,6 +98,34 @@ fn faults() -> [EngineError; 15] {
     ]
 }
 
+/// The last line is asked for again, long after the relay forgot it, and the app hands over its sound.
+async fn an_older_line(app: &mut App) {
+    let line = app.now_shown().clone();
+    app.pass(100_000).await;
+    let (from, to) = (
+        line["start_ms"].as_u64().unwrap(),
+        line["end_ms"].as_u64().unwrap(),
+    );
+    let start_ms = from.saturating_sub(1_800);
+    let frames = (to + 1_820 - start_ms).div_ceil(100);
+    let (heard, shown) = (&line["heard"]["text"], &line["shown"]["text"]);
+    let data = json!({"line_id": line["id"], "fact_id": line["facts"][0]["id"], "round": 1, "side": "them", "lang": "en",
+        "start_ms": from, "end_ms": to, "heard": heard, "shown": shown, "ear1": "soniox-rt-v6", "sound": [from, to],
+        "fact": line["facts"][0], "piece": {"start_ms": start_ms, "frames": frames}});
+    let job = json!({"type": "job", "call": app.record, "at_ms": app.at_ms(), "do": "listen_again", "data": data});
+    app.send(&job).await;
+    let packets: Vec<Packet> = voice()
+        .iter()
+        .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
+        .collect();
+    for n in 0..frames {
+        let bytes = write_piece(Side::Them, start_ms + n * 100, &packets).unwrap();
+        let message = Message::Binary(bytes.as_ref().to_vec().into());
+        app.socket.send(message).await.unwrap();
+    }
+    app.pass(12_000).await;
+}
+
 /// The only test here: it reads the log of the whole process, at the level that says the most.
 #[tokio::test(start_paused = true)]
 async fn whatever_happens_no_word_of_a_call_is_in_a_log_or_in_its_numbers() {
@@ -129,13 +161,16 @@ async fn whatever_happens_no_word_of_a_call_is_in_a_log_or_in_its_numbers() {
         }
         let mut app = App::new(&relay, AGAIN).await;
         let names = json!([{"id": "p1", "kind": "person", "forms": [NAME]}]);
-        app.send(&json!({"type": "names", "call": app.record, "at_ms": 1, "data": {"names": names}}))
-            .await;
+        app.send(
+            &json!({"type": "names", "call": app.record, "at_ms": 1, "data": {"names": names}}),
+        )
+        .await;
         for _ in 0..3 {
             app.line(HEARD, "en", "riyals").await;
             app.pass(8_000).await;
         }
         assert!(!relay.stage.asked().is_empty(), "{fault:?}");
+        an_older_line(&mut app).await;
         let state = json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
         app.send(&state).await;
         sleep(Duration::from_secs(1)).await;
@@ -147,6 +182,7 @@ async fn whatever_happens_no_word_of_a_call_is_in_a_log_or_in_its_numbers() {
     let said = |event: &str| lines.iter().any(|line| line.contains(event));
     for event in [
         "listened_again",
+        "call_older_line",
         "ear_rests",
         "call_numbers_refused",
         "call_numbers_not_sent",

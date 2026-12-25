@@ -15,8 +15,8 @@ flowchart TB
         ST[("Encrypted recordings<br/>secretstream")]
         DB[("MySQL / MariaDB / SQLite")]
     end
-    D["Desktop app<br/>Rust core + React"] -->|pinned HTTPS| API
-    A["Android app<br/>Kotlin + Compose"] -->|pinned HTTPS| API
+    D["Desktop app<br/>Rust core + React"] -->|HTTPS| API
+    A["Android app<br/>Kotlin + Compose"] -->|HTTPS| API
     API --> DB
     API --> ST
     ADM --> DB
@@ -71,6 +71,7 @@ soft-delete rows act as sync tombstones.
 | `session_labels` | Free labels on a recording. | Unique `(session, label)`. |
 | `recordings` | 1–3 artifacts per session: `primary`, plus optional `channel_1` and `channel_2`. Holds the upload state and the encrypted file path. | Unique `(capture_session_id, role)`. |
 | `transcripts` | At most one `live`, one `final` and one `alternate` (second engine) transcript per session: provider job ids, normalized segments, status, language, `error_code`, `edited_at`. | Unique `(capture_session_id, kind)`. FULLTEXT index on the text (MySQL / MariaDB). |
+| `engine_runs` | Compare engines: runs that stand beside another version of the same engine, and versions that wait for their turn. A finished run moves here from `transcripts` with its id, so its cost stays its own in `usage_ledger`. | Unique `(capture_session_id, provider, version)`; has a `workspace_id`; cascades with the recording. Text, segments, details and error are encrypted; never searched, shared or synced. Finished runs are in the person's **Export my data**. |
 | `transcript_revisions` | Every edit with its author: `original`, `edit`, `replace`, `restore`. | Cascades with the transcript. |
 | `share_links` | A link's SHA-256 token hash, password hash, expiry, revocation, audio flag, view count. | Unique `token_hash`; the token itself is never stored. |
 | `share_link_views` | Every opening: `viewed`, `wrong_password` or `audio`, with a keyed hash of the IP. | Cascades with the link. |
@@ -129,7 +130,7 @@ person, the transcript and the recording or file of a new fact, then the project
 | `storage_deletions` | Retry queue for files a recordings bucket did not delete (`RECORDINGS_DRIVER=s3` only). | Unique `path`. |
 
 Few tables carry `workspace_id`: the root tables `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
-`usage_ledger`, and the facts of a project above, which name it in every query. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
+`usage_ledger`, `engine_runs` beside its recording, and the facts of a project above, which name it in every query. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
 `audit_events`, `notifications`) and server-wide data (`settings`, `credentials`, `webhook_events`) have none.
 
 The status enums:
@@ -463,7 +464,7 @@ row is pruned later.
 | `audio/` | Capture (WASAPI / Core Audio), timeline alignment, FLAC writer, capture health and level meters. |
 | `detect/` | Call detection: audio sessions, process trees, site rules for browsers, the decision explainer. |
 | `stt/` | Live caption streams (AssemblyAI, ElevenLabs) with the short-lived grants from the server. |
-| `net/` | Pinned HTTP client, uploader (resumable, checksummed), library cache and sync, keychain token store. |
+| `net/` | HTTP client (pins the server's key when the server lists its keys), uploader (resumable, checksummed), library cache and sync, keychain token store. |
 | `pending.rs` | Recordings waiting for a decision ("Ask me") that survive a restart; skipped calls (`skipped.json`, 24 h). |
 | `dictation/` | Push-to-talk or toggle, text rules (clean-up, replacements, snippets), insertion at the cursor with clipboard restore. |
 | `lock/` | App lock: PIN (PBKDF2-SHA256, 210 000 rounds, stored in `app_lock.json`) and Windows Hello / Touch ID. |
@@ -523,7 +524,7 @@ from the app, a notification action, the home-screen widget or the Quick Setting
 | Area | Design |
 |---|---|
 | Provider keys | Stored only on the server, encrypted at rest (`credentials`). Write-only in the console. Devices receive short-lived, scoped streaming tokens. |
-| Transport | Both device apps pin the server's SPKI hashes: the current and a backup pin, delivered at pairing. Desktop uses a custom rustls verifier (WebPKI plus pins); Android uses OkHttp `CertificatePinner`. Provider WebSockets use standard WebPKI. |
+| Transport | HTTPS everywhere. Both device apps can pin the server's SPKI hashes too: they do when the server lists them (the current and a backup pin, delivered at pairing and in `GET /api/config`). Desktop uses a custom rustls verifier (WebPKI plus pins); Android uses OkHttp `CertificatePinner`. The Call Assistant relay is always pinned, to its own list (`relay_pins`): with none, an app does not connect to it. Provider WebSockets use standard WebPKI. |
 | Encryption at rest | Server: secretstream with a dedicated key, kept separate from `APP_KEY` and backed up offline. Android: Tink streaming AEAD with the recording id as associated data, keysets wrapped by the Keystore. Desktop: local files exist only until the upload is verified. |
 | API access | Sanctum tokens with per-route abilities, and every query scoped to the token's workspace. Named rate limiters: `pairing`, `device`, `uploads`, `stt-token`, `search`, `share`, `share-password`, `passkey`, `webhooks`. The only routes without a device token are pairing, signature-checked webhooks, signed audio URLs and the share pages, whose 256-bit token is the key. |
 | Uploads | MIME allowlist, size cap (2 GiB by default), per-chunk and whole-file SHA-256. Files are stored under server-generated ULID paths. |

@@ -92,7 +92,7 @@ followed, so undoing 9 now would take out tables and columns people use.
 
 | | |
 |---|---|
-| **Pre-checks** | Step 2 healthy and its token mint worked. The release carries fix-native/soniox-key-on-connect and its two follow-ups, and it is out well before **14 January 2027, 10:00 UTC (15:00 PKT)**: from then on older apps have no Live Translate (they are told to update) and no second captions engine. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh <EchoLedger.app> --pinned`; each build was installed once on a test device and started a session against `<server>`. |
+| **Pre-checks** | Step 2 healthy and its token mint worked. The apps in the release send Soniox's key with the connection, not in the first message (docs/API.md, 2.0.0-ck), and the release is out well before **14 January 2027, 10:00 UTC (15:00 PKT)**: from then on older apps have no Live Translate (they are told to update) and no second captions engine. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh <EchoLedger.app> --pinned`; each build was installed once on a test device and started a session against `<server>`. |
 | **Run** | The desktop builds in the order of desktop/RELEASE.md "Release day: the update feed, step by step" (sign, check each signature names the version, publish, check the feed). For each desktop build: `php artisan echoledger:publish-release <installer> --platform=<windows, macos-arm or macos-intel> --app-version=<version> --signature=<file>.sig` (a Mac also takes `--updater-file`; desktop/RELEASE.md). The Android build as in mobile/RELEASE.md (`--platform=android --code=<version code>`). The GitHub release gets all three files; older releases are removed. |
 | **Check** | The post-deploy check, now with every line `ok`: the manifest lists the three platforms, signed, at the version the downloads page shows. On a test device with the previous version: the update is offered, installs, and a session starts. **On Android** the first release-signed build cannot install over 2.2.0 or older: let the old app's recordings finish uploading (uninstalling it deletes the ones that have not), uninstall it, install the new one from the downloads page (the page says so) and sign in. From the next version on, the update installs by itself. |
 | **Stop and roll back if** | The updater never installs an older version, so the way back is forward: a fixed build with a higher version. To stop a bad build spreading until then, its rows come out of the releases table (**Owner** decides: it changes what people download). Feature trouble that a flag covers: step 4's way back. |
@@ -162,7 +162,7 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
 - `projects_v2`, `sidebar_custom` and `row_menu_v2`: with the flag on for one test account, use it once on the phone, on
   the computer and in the browser. All three must show the same: the projects, the order of the sidebar's items, and
   what each row's menu offers.
-- `labels_v2`: the phone's Settings search finds Labels from fix-apps/phone-train1-followups on. Not on launch day: `php
+- `labels_v2`: check that the phone's Settings search finds Labels in the released build. Not on launch day: `php
   artisan echoledger:default-labels` adds labels to the accounts that have none, and there is no undo. Two or three days
   after the launch, after a fresh backup: `--dry-run` first, then once.
 - `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each

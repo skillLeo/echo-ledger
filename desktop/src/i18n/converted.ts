@@ -22,6 +22,10 @@ export const CONVERTED: readonly string[] = [
   "lib/sharing.ts",
   // and what the new design opens with them: the share sheet (the recording page's Share) and a project's filing rules.
   "views/main/ShareDialog.tsx",
+  // The upgrade sheet (choose a plan, pay, send the receipt, the request's status), which both designs open. Beside it:
+  // the request's card (RequestCard) sits in Upgrade.tsx with classic's Plan & usage, still English, and the sentences
+  // the core says too are English keys in lib/receipts.ts (runtimeKeys.test.ts); upgradeUrdu.test.tsx reads all of it.
+  "views/main/UpgradeFlow.tsx",
   "v2/workspace/Rules.tsx",
   // D-259: the All projects page (its cards, the tree, the name dialog) and the app's two message regions' names.
   "v2/workspace/ProjectsListV2.tsx",

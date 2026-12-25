@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
-import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 
@@ -85,6 +85,22 @@ describe("People & projects in the app", () => {
     expect(await screen.findByRole("tab", { name: /Files/ }, WAIT)).toHaveAttribute("aria-selected", "true");
     await back("Back to Omar Trading");
     await waitFor(() => expect(document.querySelector(".el-people-today")).toBeNull());
+  }, 120_000);
+
+  // One address of the new pages that fails must not take today's projects away.
+  it("keeps today's list and today's page of a project in reach when the new pages cannot be opened", async () => {
+    app({ md_people: true });
+    for (const command of ["people_list", "person_get"]) respondWith(command, () => Promise.reject({ code: "failed", message: "no" }));
+    await openPlace("People & projects");
+    expect(await screen.findByText("This could not be opened", {}, WAIT)).toBeInTheDocument();
+    await fromMenu("Archived and shared");
+    fireEvent.click(await screen.findByRole("tab", { name: /Your projects/ }, WAIT));
+    // Its other button is the project's menu.
+    fireEvent.click(await waitFor(() => { const tile = document.querySelector<HTMLElement>(".el-people-today .el-pv2-tile__main"); expect(tile?.textContent).toContain("Omar Trading"); return tile!; }, WAIT));
+    await settle();
+    expect(await screen.findByText("This could not be opened", {}, WAIT)).toBeInTheDocument();
+    await fromMenu("Everything in this project");
+    expect(await screen.findByRole("tab", { name: "Overview" }, WAIT)).toHaveAttribute("aria-selected", "true");
   }, 120_000);
 
   it("has a place to try a sentence only where the checks of a call are on", async () => {

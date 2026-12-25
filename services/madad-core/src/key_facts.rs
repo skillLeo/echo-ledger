@@ -65,6 +65,9 @@ pub struct Fact {
     /// Written as nobody says it: an end of "6-6,000 dollars" (sixty-six thousand), or a part of a word such as "3hirtwo". It
     /// is never clear, not even when both ears wrote the same.
     pub odd: bool,
+    /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Clear only when the other ear
+    /// heard the coin.
+    pub late: bool,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
     /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
@@ -100,6 +103,7 @@ impl Fact {
             range: None,
             per: None,
             odd: false,
+            late: false,
             with_one: None,
             except: false,
             uid: next_uid(),
@@ -117,8 +121,8 @@ impl Fact {
     }
 }
 
-/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`), what
-/// stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
+/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`),
+/// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
         self.kind == o.kind
@@ -414,6 +418,8 @@ pub struct Words {
     like_no_number: HashSet<String>,
     /// ان تیس is "those thirty", سن تیس "listen, thirty": words that are never the first piece of a cut number word.
     cut_not_first: HashSet<String>,
+    /// The second piece of a number, and no word: سٹھ of تری سٹھ.
+    cut_end: HashSet<String>,
     counted: Counted,
     /// English ordinals in the letters of this language: سکسٹینتھ, فيفتينث.
     loan_ordinal: HashMap<String, f64>,
@@ -484,6 +490,7 @@ impl Words {
             hundred_after: set("hundred_after"),
             like_no_number: set("like_no_number"),
             cut_not_first: set("cut_not_first"),
+            cut_end: set("cut_end"),
             counted: src.get("counted").map_or_else(Counted::default, |c| {
                 let list = |k: &str| -> HashSet<String> { strings(&c[k]).iter().map(|w| f(w)).collect() };
                 Counted { numbers: list("numbers"), words: list("words"), ends: list("ends").into_iter().collect(), min: c["min"].as_u64().unwrap_or(0) as usize, not: list("not") }
@@ -556,6 +563,7 @@ pub struct Book {
     currency_dual: Phrases,
     /// "reels" behind 1,000 or more: riyals.
     late_money: (f64, HashMap<String, String>),
+    late_money_before: HashMap<String, HashSet<String>>,
     /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
     whole_price: HashSet<String>,
     /// Paisa, fils, cents: the words, and how many of them make one of each money.
@@ -595,6 +603,8 @@ pub struct Book {
     /// A "not" written into the next word or the one before: ماندفع, نہیںہے.
     not_joined: HashSet<String>,
     not_in_verb: NotInVerb,
+    /// The names that look like a word of `not_skip` (علي and على), as they are written, and the words before which they are none.
+    name_before_not: [HashSet<String>; 2],
     /// The same in a form that people do not write: مموافق and أنامو for مو موافق. The other ear's words are better then.
     not_rough: HashSet<String>,
     /// A "not" only before these words: نا کریں is "do not", نا alone "is it not".
@@ -647,6 +657,8 @@ pub struct Book {
     /// "month" in "month 3", in a translation of شهر 3.
     pub(crate) month_said: HashSet<String>,
     month_link: HashSet<String>,
+    /// 7 ليونيو: the letter in the month's own word, and what stands before the day.
+    month_joined: (String, HashSet<String>),
     /// "of the month", من كل شهر: the number before it is a day.
     of_month: Phrases,
     /// یکم is always the first of a month, پہلی before a month or تاریخ.
@@ -714,9 +726,15 @@ pub(crate) struct LimitGroup {
 const OTHER: char = '\u{200b}';
 
 impl Book {
+    /// A verb that can have ما written into it: بيجي, نقدر.
+    pub(crate) fn takes_a_not(&self, w: &str) -> bool {
+        let joined = format!("ما{w}");
+        self.not_joined.contains(&joined) || self.not_in_verb.holds(&joined)
+    }
+
     /// Whether a word is another one than the listed word with the same letters. A vowel sign that is not in the list
     /// changes nothing: اِسے is اسے, but اسی is not اِسی.
-    fn is_other(&self, text: &str) -> bool {
+    pub(crate) fn is_other(&self, text: &str) -> bool {
         let bare = || text.chars().filter(|c| !is_mark(*c)).collect::<String>();
         !self.other_words.is_empty() && (self.other_words.contains(text) || (text.contains(is_mark) && self.other_words.contains(&bare())))
     }
@@ -762,6 +780,7 @@ impl Book {
                 u["late_money"]["from"].as_f64().unwrap_or(f64::MAX),
                 u["late_money"]["words"].as_object().into_iter().flatten().filter_map(|(x, coin)| Some((fold(x, lang), coin.as_str()?.to_string()))).collect(),
             ),
+            late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
             small_money: u["small_money"]
                 .as_object()
@@ -800,6 +819,7 @@ impl Book {
             not: negation.iter().map(|x| fold(x, lang)).collect(),
             not_joined: joined,
             not_in_verb: NotInVerb::new(&m["not_in_verb"][lang], lang),
+            name_before_not: [strings(&m["name_before_not"]["names"][lang]).into_iter().collect(), folded(&m["name_before_not"]["not_before"][lang])],
             not_rough: rough,
             not_before: Phrases::new(&Ordered::yes(&apart), lang),
             reply_no: folded(&m["reply_no"]["words"]),
@@ -839,6 +859,10 @@ impl Book {
             month_word_not_after: folded(&w["month_by_number"]["not_after"]),
             month_said: folded(&w["month_by_number"]["words"]).into_iter().chain(folded(&w["month_by_number"]["other"])).collect(),
             month_link: folded(&w["month_link"]["words"]),
+            month_joined: (
+                w["month_link"]["joined"][lang]["letter"].as_str().unwrap_or_default().to_string(),
+                strings(&w["month_link"]["joined"][lang]["behind"]).iter().map(|x| fold(x, lang)).collect(),
+            ),
             of_month: Phrases::new(&Ordered::yes(&list(&w["of_month"]["words"])), lang),
             first_day: ["always", "before_month"].map(|k| folded(&w["first_day"][k])),
             date_word: folded(&w["date_word"]["words"]),
@@ -888,6 +912,16 @@ impl Book {
         let (toks, w) = (tokens(word, "ar"), fold(word, "ar"));
         let number = [&self.words.value, &self.words.hundreds, &self.words.scale, &self.words.dual].iter().any(|t| t.contains_key(&w));
         (number && !self.words.weak.contains(&w)) || (toks.len() == 1 && [&self.weekday, &self.month, &self.day].iter().any(|p| p.at(&toks, 0, false).is_some()))
+    }
+
+    /// Whether a coin is written at this token: درہم, "US dollars".
+    pub(crate) fn is_coin_at(&self, toks: &[Token], i: usize) -> bool {
+        self.currency.at(toks, i, false).is_some()
+    }
+
+    /// Whether the word is a coin behind a thousand or more: reels.
+    pub(crate) fn is_late_money(&self, word: &str) -> bool {
+        self.late_money.1.contains_key(word)
     }
 
     /// Two words that turn the meaning round: "less" and "more", "inclusive" and "exclusive".
@@ -1057,7 +1091,7 @@ fn one_word(x: &str, y: &str) -> String {
 /// The number words that an engine cut in two, in one piece again: اکی آون ہزار is 51,000, "for ty percent" 40.
 fn join_cut(b: &Book, lang: &str, toks: &mut Vec<Token>, chars: &[char]) {
     let mut i = 0;
-    while i + 2 < toks.len() {
+    while i + 1 < toks.len() {
         if is_cut(b, lang, toks, i) {
             let next = toks.remove(i + 1);
             let t = &mut toks[i];
@@ -1068,11 +1102,12 @@ fn join_cut(b: &Book, lang: &str, toks: &mut Vec<Token>, chars: &[char]) {
     }
 }
 
-/// Only in front of a hundred, a thousand or a unit, and never when both pieces are numbers: نو اسی is nine, eighty.
+/// Only in front of a hundred, a thousand or a unit, unless the second piece is no word (تری سٹھ لوگ), and never when both
+/// pieces are numbers: نو اسی is nine, eighty.
 fn is_cut(b: &Book, lang: &str, toks: &[Token], i: usize) -> bool {
-    let [x, y, then] = &toks[i..i + 3] else { return false };
+    let (x, y) = (&toks[i], &toks[i + 1]);
     let letters = |t: &Token| t.word.chars().count();
-    if x.latin != y.latin || letters(x) < 2 || letters(y) < 2 || !strip(&y.gap).is_empty() || !strip(&then.gap).is_empty() {
+    if x.latin != y.latin || letters(x) < 2 || letters(y) < 2 || !strip(&y.gap).is_empty() {
         return false;
     }
     let word = one_word(&x.word, &y.word);
@@ -1082,6 +1117,10 @@ fn is_cut(b: &Book, lang: &str, toks: &[Token], i: usize) -> bool {
     if !(own && cut(&b.words) || en && cut(&b.en)) {
         return false;
     }
+    if b.words.cut_end.contains(&y.word) {
+        return true;
+    }
+    let Some(then) = toks.get(i + 2).filter(|then| strip(&then.gap).is_empty()) else { return false };
     let scale = |l: &Words| l.hundred.contains(&then.word) || l.scale.contains_key(&then.word);
     scale(&b.words) || (then.latin && scale(&b.en)) || [&b.currency, &b.percent, &b.duration].iter().any(|p| p.at(toks, i + 2, lang == "ar").is_some())
 }
@@ -2020,9 +2059,12 @@ impl<'a> Reader<'a> {
     fn late_money(&self, facts: &mut [Fact]) {
         let (from, words) = &self.b.late_money;
         for f in facts.iter_mut().filter(|f| f.kind == "number" && f.value.num().is_some_and(|v| v >= *from)) {
-            let next = self.token_at(f.end - 1).map(|n| n + 1).and_then(|n| self.toks.get(n)).filter(|t| strip(&t.gap).is_empty());
-            if let Some((t, coin)) = next.and_then(|t| Some((t, words.get(&t.word)?))) {
-                (f.kind, f.unit, f.end) = ("amount".into(), Some(coin.clone()), t.end as i64);
+            let Some(n) = self.token_at(f.end - 1).map(|n| n + 1) else { continue };
+            // "8,200 real a year", and not "8,200 real people"
+            let ends = |then: &HashSet<String>| self.toks.get(n + 1).is_none_or(|t| !strip(&t.gap).is_empty() || then.contains(&t.word));
+            let fits = |t: &&Token| strip(&t.gap).is_empty() && self.b.late_money_before.get(&t.word).is_none_or(ends);
+            if let Some((t, coin)) = self.toks.get(n).filter(fits).and_then(|t| Some((t, words.get(&t.word)?))) {
+                (f.kind, f.unit, f.end, f.late) = ("amount".into(), Some(coin.clone()), t.end as i64, true);
                 f.text = slice(&self.chars, f.start as usize, t.end);
             }
         }
@@ -2187,7 +2229,7 @@ impl<'a> Reader<'a> {
         if let Some(n) = nobody.or_else(|| first.at(&self.toks, i, false).filter(|_| self.begins_part(i)).map(|_| 1)) {
             return Some((Some(Fact::new("not", "not", None)), i + n));
         }
-        if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false) {
+        if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false).filter(|(_, n)| *n != 2 || !self.is_name_before_not(i, i + 2)) {
             return Some((None, i + n));
         }
         let w = &self.toks[i].word;
@@ -2235,7 +2277,14 @@ impl<'a> Reader<'a> {
     /// ماندفع, ماقدرنا, لاتسلم, نہیںہے; not in كل ماندفع, "whatever we pay".
     fn not_inside(&self, i: usize, w: &str) -> bool {
         let found = !holds_hamza(&self.toks[i]) && (self.b.not_joined.contains(w) || self.b.not_in_verb.holds(w));
-        found && !(w.starts_with("ما") && i > 0 && self.b.not_in_verb.not_after.contains(self.word(i - 1)))
+        found && !(w.starts_with("ما") && i > 0 && self.b.not_in_verb.not_after.contains(self.word(i - 1)) && !self.is_name_before_not(i - 1, i))
+    }
+
+    /// علي ما بيجي, "Ali is not coming": with a ي it is the name. على ما يبدو is "as it seems", and Egypt writes that with a ي too.
+    fn is_name_before_not(&self, i: usize, verb: usize) -> bool {
+        let [names, as_it_seems] = &self.b.name_before_not;
+        let verb = || self.toks.get(verb).map(|t| t.word.strip_prefix("ما").filter(|w| !w.is_empty()).unwrap_or(&t.word));
+        names.contains(&self.toks[i].text) && verb().is_some_and(|v| !as_it_seems.contains(v) && self.b.takes_a_not(v))
     }
 
     /// "No, we can deliver", "لا، ما نقدر", "لا ما نقدر": a no that answers, not the "not" of the sentence.
@@ -2712,7 +2761,9 @@ impl<'a> Reader<'a> {
             return Some(month);
         }
         at += usize::from(b.month_word.contains(self.word(at)));
-        b.month.at(t, at, false).map(|(month, n)| (month.name(), at + n))
+        let (letter, behind) = &b.month_joined;
+        let joined = || !letter.is_empty() && self.word(at).starts_with(letter.as_str()) && j >= 2 && behind.contains(self.word(j - 2));
+        b.month.at(t, at, false).or_else(|| b.month.at(t, at, true).filter(|_| joined())).map(|(month, n)| (month.name(), at + n))
     }
 
     /// یکم دسمبر, پہلی دسمبر, پہلی تاریخ: the first of a month.

@@ -68,6 +68,17 @@ it('says who said the yes, so the page never says that they agreed when we did',
         ->toBe([['mobile-app', 'them', 'accepted', 'me'], ['website', 'me', 'accepted', 'them']]);
 });
 
+it('says "about" where the value was said so, and nothing where it was not', function () {
+    $story = afterStory();
+    packSaid($story['after'], packTopic($story['file'], 'hosting', 'price', ['en' => 'Hosting']), 400_000, 'Hosting is about nine hundred.',
+        ['value' => ['kind' => 'amount', 'value' => 900, 'unit' => 'SAR', 'soft' => true]]);
+    $learned = afterAsk($story)->assertOk()->json('learned');
+    $of = array_combine(array_map(fn (array $entry): string => $entry['topic']['id'], $learned), $learned);
+
+    expect($of['hosting'])->toMatchArray(['value' => ['kind' => 'amount', 'value' => 900, 'unit' => 'SAR'], 'soft' => true])
+        ->and($of['website'])->not->toHaveKey('soft');
+});
+
 it('shows five things at most, one for each topic, with what waits for an answer first', function () {
     $story = afterStory();
     ['file' => $file, 'after' => $call] = $story;

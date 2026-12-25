@@ -34,6 +34,7 @@ use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
 use App\Services\AuditLog;
@@ -60,12 +61,12 @@ use ZipArchive;
 
 /**
  * "Export my data" (since v1.5, docs/API.md "Your account"): one ZIP with every recording of the account (its
- * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, its screens and
- * call notes), every project of it (notes, brief, memory and files), since v1.9 its Live Assist (settings, preps
- * with their documents, and every session with its lines, suggestions, facts, summary, report and usage, in every
- * workspace) and since 2.0.0-p its lists and saved Library views (library.json, every workspace), with a manifest.json
- * listing it all. The ZIP
- * is built in a working folder of its own, stored encrypted on the recordings disk (exports/) and its link emailed.
+ * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, the finished runs of
+ * Compare engines, its screens and call notes), every project of it (notes, brief, memory and files), since v1.9 its Live
+ * Assist (settings, preps with their documents, and every session with its lines, suggestions, facts, summary, report
+ * and usage, in every workspace) and since 2.0.0-p its lists and saved Library views (library.json, every workspace),
+ * with a manifest.json listing it all. The ZIP is built in a working folder of its own, stored encrypted on the
+ * recordings disk (exports/) and its link emailed.
  */
 final class AccountExporter
 {
@@ -109,6 +110,7 @@ final class AccountExporter
         private readonly ScreenStore $screens,
         private readonly SettingsRepository $settings,
         private readonly AuditLog $audit,
+        private readonly EngineRuns $runs,
     ) {}
 
     public static function workDirectory(string $exportId): string
@@ -234,6 +236,23 @@ final class AccountExporter
             }
             if ($lines !== []) {
                 $this->addText($files[] = $name, (string) json_encode($lines, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
+            }
+        }
+
+        // Runs of Compare engines: the words of the same recording as other engines wrote them.
+        foreach ($this->runs->of($session)->where('status', TranscriptStatus::Completed) as $run) {
+            $base = "{$folder}/comparison-".self::safe(implode('-', array_filter([(string) $run->provider, EngineRuns::version($run)])), 60).'-'.Str::lower(substr($run->id, -6));
+            try {
+                $run->setRelation('captureSession', $session);
+                $bodies = array_map(fn (string $format): string => $this->exporter->export($run, $format, ['zone' => $this->settings->timezoneFor($user)])['body'], ['txt' => 'txt', 'json' => 'json']);
+            } catch (Throwable $e) {
+                report($e); // as above: a row that cannot be opened keeps nothing else back
+                $closed[] = $base.'.txt';
+
+                continue;
+            }
+            foreach ($bodies as $format => $body) {
+                $this->addText($files[] = "{$base}.{$format}", $body);
             }
         }
 
