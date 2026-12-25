@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallYes, ReadOnlyDoes, ReadOnlyFacts } from "../../lib/ipc";
 import { callsOf, Channel, emitEvent, fail, flushAsync, resetTauriMock, respondAll, respondWith } from "../../test/tauri";
 import { CallFrame } from "../frame";
+import { NO_CALL_MS } from "../pages/live";
 import { fastCall } from "../store/testCall";
 import { word, type WordKey } from "../words";
 
@@ -57,6 +58,8 @@ async function open(now: Partial<ReadOnlyFacts> = {}) {
   core = { ...OFF, ...now };
   render(<CallFrame onClose={onClose} onEnlarge={() => {}} />);
   await act(flushAsync);
+  // The page before a call waits a moment for one that runs already, and a choice nobody waits for comes with it.
+  await act(() => new Promise((done) => setTimeout(done, NO_CALL_MS + 20)));
   line ??= Channel.instances[0];
 }
 async function choose() {
@@ -117,6 +120,15 @@ describe("the choice before a call", () => {
     expect(callsOf("start_recording")).toEqual([]);
   });
 
+  it("says over the bar why the core refused, and that a call was not started and why", async () => {
+    await open({ says: "no_connection" });
+    expect(text()).toContain(w("readOnly.why.no_connection"));
+    fail("read_only", "EchoLedger is locked.");
+    await choose();
+    expect(text()).toContain("EchoLedger is locked.");
+    expect(keep("readOnly.record").getAttribute("aria-checked")).toBe("true");
+  });
+
   it("goes back to the question of the recording that waits, and Not yet lets the window step aside", async () => {
     respondAll({ call_yes: RECORD_ASKS });
     await open();
@@ -136,15 +148,6 @@ describe("the choice before a call", () => {
     expect(asked()).toEqual(["choose", "choose", "end"]);
     expect(screen.getByRole("heading", { name: w("yes.none.recording") })).not.toBeNull();
     expect(callsOf("call_yes").filter((a) => a?.press !== null)).toEqual([]);
-  });
-
-  it("says over the bar why the core refused, and that a call was not started and why", async () => {
-    await open({ says: "no_connection" });
-    expect(text()).toContain(w("readOnly.why.no_connection"));
-    fail("read_only", "EchoLedger is locked.");
-    await choose();
-    expect(text()).toContain("EchoLedger is locked.");
-    expect(keep("readOnly.record").getAttribute("aria-checked")).toBe("true");
   });
 });
 
