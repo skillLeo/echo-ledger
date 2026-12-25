@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Madad;
 
 use App\Enums\TranscriptStatus;
+use App\Exceptions\ApiError;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Models\CaptureSession;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallLines;
+use App\Services\Madad\ComparedAfterCall;
 use App\Services\Madad\ScreenBesideBest;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Services\Workspaces\Workspaces;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Livewire\Attributes\Locked;
@@ -22,7 +26,8 @@ use Livewire\Attributes\Locked;
 /**
  * One captioned call after it ended (MA-12c): each line as it stood on the screen beside the transcript made from the whole
  * recording, and how many of them differ. Only the person whose recording it is, in its own workspace, opens it; for
- * everybody else, and while the door or the switch is off, it is the same 404 as an unknown address. It changes nothing.
+ * everybody else, and while the door or the switch is off, it is the same 404 as an unknown address. At most five places of a
+ * price, a date or a "not" stand first, to say which was right (MA-12). It changes no transcript.
  */
 class OnTheScreen extends Page
 {
@@ -47,6 +52,14 @@ class OnTheScreen extends Page
 
     #[Locked]
     public int $most = self::STEP;
+
+    /**
+     * What was answered while the page is open, so each answer can be taken back: ids and places, no word of the call.
+     *
+     * @var array<string, array{at: int, side: string, right: string}>
+     */
+    #[Locked]
+    public array $answered = [];
 
     public static function getRelativeRouteName(Panel $panel): string
     {
@@ -93,6 +106,44 @@ class OnTheScreen extends Page
         $this->most += self::STEP;
     }
 
+    /** One tap: what stood on the screen was right, or the transcript, or neither. The transcript itself stays as it is. */
+    public function answer(string $point, string $right): void
+    {
+        abort_unless(in_array($right, ComparedAfterCall::RIGHT, true), 404);
+        $recording = $this->own($this->recordingId);
+        $asked = array_find(app(ComparedAfterCall::class)->of($recording)['points'], static fn (array $one): bool => $one['id'] === $point);
+        if ($this->say($recording, $point, $right) && $asked !== null) {
+            $this->answered[$point] = ['at' => $asked['at_ms'], 'side' => $asked['side'], 'right' => $right];
+        }
+    }
+
+    /** The answer is taken back, and the place is asked about again. */
+    public function takeBack(string $point): void
+    {
+        abort_unless(isset($this->answered[$point]), 404);
+        $this->say($this->own($this->recordingId), $point, null);
+        unset($this->answered[$point]);
+    }
+
+    private function say(CaptureSession $recording, string $point, ?string $right): bool
+    {
+        try {
+            /** @var User $person own() has let nobody else in */
+            $person = auth()->user();
+            app(Workspaces::class)->assertMay($person, (int) $recording->workspace_id, 'ownContent');
+            app(ComparedAfterCall::class)->answer($recording, $point, $right);
+        } catch (ApiError $e) {
+            // Compared again meanwhile: the list is drawn anew below, so the person only has to look again.
+            Notification::make()->warning()->title($e->apiCode() === 'point_not_found' ? __('This list was made anew meanwhile. Please look again.') : $e->said())->send();
+
+            return false;
+        }
+        // The buttons that were pressed are gone: the keyboard goes on at the list.
+        $this->js("document.getElementById('el-check')?.focus({ preventScroll: true })");
+
+        return true;
+    }
+
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
@@ -107,6 +158,7 @@ class OnTheScreen extends Page
             'recording' => $recording,
             'tz' => app(SettingsRepository::class)->consoleTimezone(),
             'ready' => $ready,
+            'spoken' => $best?->language,
             'tooLong' => $rows === null,
             'total' => count($rows ?? []),
             'different' => count($different),
@@ -114,6 +166,18 @@ class OnTheScreen extends Page
             'rows' => array_slice($chosen, 0, $this->most),
             'left' => max(0, count($chosen) - $this->most),
             'who' => $this->names($recording),
+            'check' => app(ComparedAfterCall::class)->of($recording),
+            'kinds' => self::kinds(),
+        ];
+    }
+
+    /** @return array<string, string> what a place is about; a kind that is not here is shown without a name */
+    private static function kinds(): array
+    {
+        return [
+            'amount' => __('Amount'), 'per' => __('How often it is paid'), 'percent' => __('Percent'), 'date' => __('Date'), 'weekday' => __('Day'), 'month' => __('Month'),
+            'day' => __('Day'), 'event' => __('Day'), 'time' => __('Time'), 'prayer' => __('Prayer time'), 'duration' => __('How long'), 'not' => __('A “not”'),
+            'number' => __('Number'), 'code' => __('Code'),
         ];
     }
 
@@ -123,7 +187,7 @@ class OnTheScreen extends Page
         $names = app(TranscriptEditor::class)->speakerNames($recording);
 
         return static function (array $row) use ($names): string {
-            $label = $row['speaker'] ?? ($row['side'] === 'me' ? 'Me' : 'Client');
+            $label = $row['speaker'] ?? ['me' => 'Me', 'both' => ''][$row['side']] ?? 'Client';
 
             return filled($names[$label] ?? null) ? (string) $names[$label] : match ($label) {
                 'Me' => __('You'),

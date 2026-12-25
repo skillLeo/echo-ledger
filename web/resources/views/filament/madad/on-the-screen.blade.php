@@ -10,6 +10,8 @@
     use App\Filament\Support\Shell;
     use App\Services\TranscriptExporter;
     $dir = fn (string $words): string => TranscriptExporter::isRtl($words) ? 'rtl' : 'ltr';
+    // The words of a place carry no language: Urdu's own letters say it, or the transcript they are from.
+    $langOf = fn (string $words): string => $dir($words) === 'ltr' ? 'en' : (preg_match('/[ٹڈڑںےۓہھگچپژکی]/u', $words) === 1 || str_starts_with((string) $spoken, 'ur') ? 'ur' : 'ar');
     $sides = ['screen' => __('On the screen'), 'best' => __('In the transcript')];
 @endphp
 <x-filament-panels::page>
@@ -39,7 +41,24 @@
         .el-beside .el-b-note { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--space-2); font-size: .8125rem; color: var(--text-muted); }
         .el-beside .el-b-note svg { width: 1rem; height: 1rem; flex: none; }
         .el-beside .el-b-note.el-is-fact { color: var(--danger); font-weight: 500; }
+        .el-beside .el-b-check { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+        .el-beside .el-b-check:focus { outline: none; }
+        .el-beside .el-b-check h2 { margin: 0; font-size: 1.125rem; line-height: 1.5; font-weight: 600; color: var(--text); }
+        .el-beside .el-b-check ol { border: 0; border-radius: 0; display: flex; flex-direction: column; gap: var(--space-4); overflow: visible; }
+        .el-beside .el-b-point { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-2) var(--space-5); align-items: start; padding-top: var(--space-4); border-top: 1px solid var(--border); }
+        .el-beside .el-b-kind { margin-bottom: var(--space-2); font-weight: 500; color: var(--text); }
+        .el-beside .el-b-choices { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+        .el-beside .el-b-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; min-height: 2.75rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+        .el-beside .el-b-choice:hover { border-color: var(--accent); background: var(--accent-soft); }
+        .el-beside .el-b-choice.el-is-neither { flex: 0 0 auto; justify-content: center; color: var(--text-muted); }
+        .el-beside .el-b-choice b { font-size: 1.125rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; }
+        .el-beside .el-b-choice b:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
+        .el-beside .el-b-choice b:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
+        .el-beside .el-b-choice[disabled] { opacity: .6; cursor: default; }
+        .el-beside .el-b-done { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: .875rem; color: var(--text-muted); }
+        .el-beside .el-b-done button { min-height: 1.75rem; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; }
         @media (max-width: 720px) {
+            .el-beside .el-b-point { grid-template-columns: minmax(0, 1fr); }
             .el-beside .el-b-row { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); }
             .el-beside .el-b-who { flex-direction: row; align-items: center; gap: var(--space-2); }
             .el-beside .el-b-note { grid-column: 1; }
@@ -49,6 +68,56 @@
         <p class="el-b-muted">
             <bdi>{{ $recording->displayTitle() }}</bdi> · {{ ConsoleDates::dateTime($recording->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }}
         </p>
+
+        @if ($check['state'] === 'waiting')
+            <div class="el-b-sum" wire:poll.10s.visible><p role="status">{{ __('The numbers and dates are being compared. They come here by themselves.') }}</p></div>
+        @elseif ($check['points'] !== [] || $check['answered'] > 0)
+            <section class="el-b-check" id="el-check" tabindex="-1" aria-labelledby="el-check-name" data-check>
+                <div>
+                    <h2 id="el-check-name">{{ $check['points'] === [] ? __('Everything here is checked') : __('Which one is right?') }}</h2>
+                    <p class="el-b-muted" role="status">{{ $check['points'] === [] ? __('Thank you. Nothing in the transcript was changed.') : trans_choice(':count place to listen to again. Press the one that is right.|:count places to listen to again. Press the one that is right.', count($check['points']), ['count' => count($check['points'])]) }}</p>
+                </div>
+                @if ($check['points'] !== [])
+                    <ol>
+                        @foreach ($check['points'] as $point)
+                            @php $clock = TranscriptExporter::clock($point['at_ms']); @endphp
+                            <li class="el-b-point" wire:key="point-{{ $point['id'] }}">
+                                <div class="el-b-who">
+                                    <a class="el-b-time" href="{{ CaptureSessionResource::getUrl('view', ['record' => $recording, 't' => $point['at_ms']]) }}" aria-label="{{ __('Play from here') }}, {{ $clock }}">
+                                        <x-filament::icon icon="heroicon-m-play" aria-hidden="true" /><bdi>{{ $clock }}</bdi>
+                                    </a>
+                                    <span class="el-b-muted" dir="auto">{{ $who($point) }}</span>
+                                </div>
+                                <div role="group" aria-label="{{ trim(($kinds[$point['kind']] ?? '').', '.$clock, ', ') }}">
+                                    @isset($kinds[$point['kind']])
+                                        <p class="el-b-kind">{{ $kinds[$point['kind']] }}</p>
+                                    @endisset
+                                    <div class="el-b-choices">
+                                        @foreach (['screen' => __('On the screen'), 'transcript' => __('In the transcript')] as $one => $label)
+                                            <button type="button" class="el-b-choice" wire:click="answer('{{ $point['id'] }}', '{{ $one }}')" wire:loading.attr="disabled" wire:target="answer">
+                                                <span class="el-b-label">{{ $label }}</span>
+                                                @if ($point[$one] === null)
+                                                    <span class="el-b-muted">{{ __('Nothing here') }}</span>
+                                                @else
+                                                    <b dir="{{ $dir($point[$one]) }}" lang="{{ $langOf($point[$one]) }}">{{ $point[$one] }}</b>
+                                                @endif
+                                            </button>
+                                        @endforeach
+                                        <button type="button" class="el-b-choice el-is-neither" wire:click="answer('{{ $point['id'] }}', 'neither')" wire:loading.attr="disabled" wire:target="answer">{{ __('Neither') }}</button>
+                                    </div>
+                                </div>
+                            </li>
+                        @endforeach
+                    </ol>
+                @endif
+                @foreach ($answered as $id => $one)
+                    <p class="el-b-done" wire:key="done-{{ $id }}">
+                        <span><bdi>{{ TranscriptExporter::clock($one['at']) }}</bdi> · {{ ['screen' => __('The captions were right'), 'transcript' => __('The transcript was right'), 'neither' => __('Neither was right')][$one['right']] }}</span>
+                        <button type="button" wire:click="takeBack('{{ $id }}')" aria-label="{{ __('Undo') }}, {{ TranscriptExporter::clock($one['at']) }}">{{ __('Undo') }}</button>
+                    </p>
+                @endforeach
+            </section>
+        @endif
 
         @if (! $ready)
             <div class="el-b-sum"><p>{{ __('The transcript is not ready yet. Open this page again when it is.') }}</p></div>

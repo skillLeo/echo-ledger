@@ -12,12 +12,14 @@ use App\Models\Device;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Madad\CallLines;
+use App\Services\Madad\ComparedAfterCall;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -132,6 +134,83 @@ it('reads each line in its own direction and language, whatever the hidden word 
             ->toMatch('#<p class="el-b-small" dir="rtl" lang="ur">ہم نئی#u')
             ->toMatch('#<p class="el-b-small" dir="ltr" lang="en">We talk#u');
     }
+});
+
+/** The page once the two are compared: the first look may start that. */
+function besideChecked(CaptureSession $call): Testable
+{
+    app(ComparedAfterCall::class)->of($call);
+
+    return Livewire::test(OnTheScreen::class, ['recording' => $call->id])->assertOk();
+}
+
+/** @return list<array<string, mixed>> the places still asked about */
+function besideOpen(CaptureSession $call): array
+{
+    return app(ComparedAfterCall::class)->of($call->refresh())['points'];
+}
+
+it('asks first which number is right, and one tap answers it without a change to the transcript', function (string $right, string $said): void {
+    $this->actingAs($this->person, 'web');
+    $before = $this->call->finalTranscript()->firstOrFail()->segments;
+    $page = besideChecked($this->call);
+    [$point] = besideOpen($this->call);
+    $list = fn (): string => besideWords((string) str($page->html())->betweenFirst('data-check', '</section>'));
+
+    expect($list())->toContain('Which one is right? 1 place to listen to again. Press the one that is right.')
+        ->toContain('Them Amount On the screen 15,000 riyals In the transcript 50,000 riyals Neither')
+        ->and($page->html())->toContain("answer('{$point['id']}', 'neither')");
+
+    $page->call('answer', $point['id'], $right);
+    expect($list())->toContain('Everything here is checked')->toContain($said.' Undo')->not->toContain('15,000')
+        ->and(besideOpen($this->call))->toBe([])
+        ->and($this->call->finalTranscript()->firstOrFail()->segments)->toEqual($before);
+
+    $page->call('takeBack', $point['id']);
+    expect($list())->toContain('Which one is right?')->not->toContain('Undo')->and(besideOpen($this->call))->toHaveCount(1);
+})->with([['screen', 'The captions were right'], ['transcript', 'The transcript was right'], ['neither', 'Neither was right']]);
+
+it('says that a place has nothing on one side, and shows none of the list when nothing differs', function (): void {
+    $this->actingAs($this->person, 'web');
+    $lines = [besideLine(1, 'them', 'Good morning to you'), besideLine(2, 'them', 'The price is 15,000 riyals'), besideLine(3, 'me', 'My team likes it')];
+    $heard = fn (array $texts): array => array_map(fn (string $text, int $n): array => ['channel' => $n === 2 ? 1 : 2, 'speaker' => $n === 2 ? 'Me' : 'Client', 'start_ms' => 5000 * ($n + 1), 'end_ms' => 5000 * ($n + 1) + 3000,
+        'text' => $text, 'words' => []], $texts, array_keys($texts));
+
+    expect(besideWords(besideChecked(besideCall($this->device, $heard(['Good morning to you', 'The price is 15,000 riyals', 'My team likes it at 5,000 riyals']), $lines))->html()))
+        ->toContain('You Amount On the screen Nothing here In the transcript 5,000 riyals')
+        ->and(besideChecked(besideCall($this->device, $heard(['Good morning to you', 'The price is fifteen thousand riyals', 'My team likes it']), $lines))->html())->not->toContain('data-check');
+});
+
+it('takes no answer from somebody who may only view, for a place that is gone, or with another word', function (): void {
+    $this->actingAs($this->person, 'web');
+    $page = besideChecked($this->call);
+    [$point] = besideOpen($this->call);
+
+    $page->call('answer', $point['id'], 'both')->assertNotFound();
+    besideChecked($this->call)->call('takeBack', $point['id'])->assertNotFound();
+    besideChecked($this->call)->call('answer', 'gone', 'screen')->assertNotified('This list was made anew meanwhile. Please look again.')->assertSet('answered', []);
+    expect(besideOpen($this->call))->toHaveCount(1);
+
+    $workspace = $this->person->currentWorkspace()->firstOrFail();
+    app(Workspaces::class)->addMember($workspace, Fx::user(), WorkspaceRole::Owner);
+    app(Workspaces::class)->setRole($workspace, $this->person, WorkspaceRole::Viewer);
+    app()->forgetScopedInstances();
+    $page = Livewire::test(OnTheScreen::class, ['recording' => $this->call->id])->assertOk()->call('answer', $point['id'], 'screen');
+    $page->assertSet('answered', [])->assertNotified();
+    expect(besideOpen($this->call))->toHaveCount(1);
+});
+
+it('keeps an answer out of the hands of a teammate, also with the page still open', function (): void {
+    $this->actingAs($this->person, 'web');
+    $page = besideChecked($this->call);
+    [$point] = besideOpen($this->call);
+    $mate = Fx::user();
+    app(Workspaces::class)->addMember($workspace = $this->person->currentWorkspace()->firstOrFail(), $mate, WorkspaceRole::Admin);
+    app(Workspaces::class)->switchTo($mate, $workspace);
+    $this->actingAs($mate->refresh(), 'web');
+
+    $page->call('answer', $point['id'], 'screen')->assertNotFound();
+    expect(besideOpen($this->call))->toHaveCount(1);
 });
 
 it('waits for the transcript, and draws a long call in steps', function (): void {
