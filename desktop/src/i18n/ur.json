@@ -3882,6 +3882,8 @@
   "Start the call": "کال شروع کریں",
   "Ready for your call. When it starts, the card asks to help.": "آپ کی کال کے لیے تیار۔ کال شروع ہوتے ہی کارڈ مدد کا پوچھے گا۔",
   "Your name": "آپ کا نام",
+  "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
+  "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
   "How you introduce yourself.": "آپ اپنا تعارف کیسے کرواتے ہیں۔",
   "When": "کب",
   "Pick a time": "وقت چنیں",
