@@ -511,7 +511,7 @@ class Path:
                 if r.text and same_name(words, r.text, lang):
                     return k
             if not words:
-                return None
+                return self.nothing(p, words, text)
             p.readings.append(Reading(Fact("name", words, text=words, start=(at := max(0, text.find(words))), end=at + len(words)), words, text))
             return len(p.readings) - 1
         if p.kind == "word":
@@ -520,7 +520,7 @@ class Path:
                 if like(key_facts.fold(words, lang), key_facts.fold(r.text, lang)) >= 0.8:
                     return k
             if not words:
-                return None
+                return self.nothing(p, words, text)
             p.readings.append(Reading(Fact("word", words, text=words), words, text))
             return len(p.readings) - 1
         k, known = next((k, r) for k, r in enumerate(p.readings) if r.fact is not None)
@@ -536,15 +536,18 @@ class Path:
         else:
             fact = next(iter(read(words, lang)), None)
         if fact is None:
-            if not any(r.fact is None for r in p.readings):
-                p.readings.append(Reading(None, words, text))
-            return None
+            return self.nothing(p, words, text)
         for k, r in enumerate(p.readings):
             if r.fact is not None and same(r.fact, fact):
                 return k
         words = self.with_it(line.first, *change(line.first, None, text, fact, lang)) if p.missing else fact.text
         p.readings.append(Reading(fact, words, text))
         return len(p.readings) - 1
+
+    def nothing(self, p: Point, words: str, text: str) -> None:
+        """An ear that hears no such thing at this place: a reading of its own, once for the point, because a question may have to name it."""
+        if not any(r.fact is None for r in p.readings):
+            p.readings.append(Reading(None, words, text))
 
     def pick(self, p: Point, vote: int | None) -> int:
         return next(k for k, r in enumerate(p.readings) if r.fact is None) if vote is None else vote

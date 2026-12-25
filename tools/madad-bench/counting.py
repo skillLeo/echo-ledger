@@ -167,6 +167,9 @@ CLOCK_TIME = re.compile(r"(?<![\d.:])(\d{1,2})[.:](\d\d)(?![\d.:])")
 MONEY = {frozenset(p) for p in DATA["units"]["same_currency"]}
 
 
+ZERO = {"zero", "oh", "صفر", "زيرو"}
+
+
 def same(said: Fact, shown: Fact) -> str:
     """"full": the shown fact says all that was said. "part": the value is right, but its unit, month, am or pm is gone. "": no."""
     if said.kind == "day" and shown.kind == "day":
@@ -435,6 +438,8 @@ def count(truth: str, heard: str, said: list[Fact], marked: list, lang: str, nam
                 full = next((g for g in exact if same(f, g) == "full"), None)
                 if full:
                     go(end, e, c - RIGHT, (i, j, "fact", ("right", full)))
+                elif k and f.kind == "code" and "".join("0" if w.word in ZERO else w.word for w in H[j:e]) == str(f.value):          # "zero 4772"
+                    go(end, e, c - RIGHT, (i, j, "fact", ("right", None)))
                 elif k and glue(T, i, end) == glue(H, j, e) and (f.kind not in COUNT or content(on_truth, i, end) == content(on_heard, j, e)):
                     go(end, e, c - RIGHT, (i, j, "fact", ("right", None)))
                 elif english and 0 < k <= size + 1 and (g := next((g for g in back(english, shown[j:e], lang) if same(f, g) == "full" and g.start == 0), None)):

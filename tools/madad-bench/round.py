@@ -4,6 +4,7 @@ talk, the five mistakes that cost most, and one line for the book of rounds.
     python3 round.py 7 --rules <commit> --ear2 B [--ear1 A] [--each 230] [--changed "what changed since the last round"] [--book ROUNDS.md]
     python3 round.py 7 --rules <commit> --count runs/<folder>      counts a finished run again, after the counting itself was mended
 
+--fresh hears everything again, without the kept answers: the same command twice has to give the same table within 1 point.
 The same number again with another commit gives the same sentences: that shows whether something got worse, it proves nothing new (a rule may have
 been made for exactly these mistakes). Answers of the engines are kept, so it takes seconds. Only the first hearing of a round counts.
 With MADAD_LOCKED (a folder of frames that no builder has seen) each kind of talk has a second table, "locked". Its sentences stand in locked.json
@@ -139,6 +140,7 @@ def main() -> int:
     ap.add_argument("--changed", default="")
     ap.add_argument("--note", default="computer voices, local engines, times assumed: no claim")
     ap.add_argument("--book", help="add the round's line to this file")
+    ap.add_argument("--fresh", action="store_true", help="hear every sentence again, nothing from the kept answers: the same command twice has to give the same table")
     ap.add_argument("--count", type=Path, help="the folder of a finished run: only count it again, nobody hears anything")
     a = ap.parse_args()
     if not a.ear2 and not a.count:
@@ -173,6 +175,7 @@ def main() -> int:
     else:
         round_sound.make(a.number)
     cmd = [sys.executable, str(HERE / "one_model.py"), sys.executable, str(HERE / "bench.py"), "--path", "full", "--set", f"round-{a.number:03}", "--ear1", a.ear1, "--ear2", a.ear2, "--others", a.others, "--sound", a.sound, "--out", str(out)]
+    cmd += ["--fresh"] * a.fresh
     if not ran and (code := subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode):
         return code
     rows, reds = ([json.loads(x) for x in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()] for name in ("rows", "reds"))

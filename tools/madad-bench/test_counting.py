@@ -178,6 +178,13 @@ class Lines(unittest.TestCase):
         self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.30.")[0], [("time", "right")])
         self.assertEqual(line("en", "Call me at half past nine.", [("time", 570, None, "half past nine")], "Call me at 9.13.")[0], [("time", "wrong")])
 
+    def test_a_code_may_have_its_zero_as_a_word(self):
+        """Whoever reads "zero 4772" writes down 04772. Without the zero, or with two digits in the other order, it is another number."""
+        for lang, truth, words, ways in (("ur", "عدنان کا نمبر صفر چار سات سات دو ہے۔", "صفر چار سات سات دو", {"صفر 4772": "right", "0 4772": "right", "04772": "right", "صفر 4727": "wrong", "4772": "wrong"}),
+                                         ("en", "The code is zero four seven seven two today.", "zero four seven seven two", {"zero 4772": "right", "oh 47 72": "right", "zero 4 772 2": "wrong", "4772": "wrong"})):
+            for shown, verdict in ways.items():
+                self.assertEqual(line(lang, truth, [("code", "04772", None, words)], truth.replace(words, shown))[0], [("code", verdict)], shown)
+
     def test_the_reader_is_not_the_captions_fault(self):
         """The reader does not know "ستر لوگ" as 70 people. It stands there as it was said, so the caption is right."""
         got, wrong, c = line("ur", "ستر لوگ ہیں", [("number", 70, None, "ستر")], "ستر لوگ ہیں")

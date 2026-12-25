@@ -75,6 +75,7 @@ A round, with sentences nobody has heard before:
 
 ```
 python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the last round" --book ROUNDS.md
+python3 round.py 7 --rules <commit> --ear2 B --fresh                      # hears everything again: twice the same command, twice the same table
 python3 round.py 7 --rules <commit> --count runs/<folder>                 # counts a finished run again, after the count itself was mended
 python3 one_model.py python3 early.py 7 A                                 # hears the clips of round 7 that are spoken already
 ```
