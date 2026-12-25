@@ -65,6 +65,12 @@ data class UiFlags(
         /** Request messages (2.0.0-cc, plans/REQUEST_MESSAGES.md): a link's message settings and its Submissions. */
         const val REQUEST_MESSAGES = "request_messages"
 
+        /**
+         * The rows' one menu (owner, 24 Dec 2026; plans/ROW_MENU.md): a long press opens it where the finger is, the
+         * rows show their state (pin, unread, star, label dots) and Select starts choosing several. Off by default.
+         */
+        const val ROW_MENU_V2 = "row_menu_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

@@ -330,9 +330,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
-                // The last account's language and colour go: this one's are read below (no flash of the old one).
+                // The last account's language, colour and private-calls switch go: this one's are read below (no flash of
+                // the old one), and a switch the last account didn't send yet is never sent for this one.
                 accountLanguage = null,
                 avatarColor = null,
+                accountPrivateCalls = null,
+                privateCallsPending = null,
+                privateCallsMigrated = false,
+                privateCallsNotice = false,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,
@@ -847,7 +852,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
                         graph.api()?.let { api ->
-                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
+                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config, readFor.second) }
                         }
                     }
                 } catch (e: ApiException) {

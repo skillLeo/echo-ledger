@@ -79,10 +79,13 @@ import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.RecordingRowMenu
+import com.echoledger.mobile.ui.v2.library.RowMenuAt
 import com.echoledger.mobile.ui.v2.library.ScreenMoment
 import com.echoledger.mobile.ui.v2.library.ScreenPicture
 import com.echoledger.mobile.ui.v2.library.V2ScreenViewer
 import com.echoledger.mobile.ui.v2.library.actionIcon
+import com.echoledger.mobile.ui.v2.library.rememberRowPress
 import com.echoledger.mobile.ui.v2.library.screenLabel
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -299,7 +302,8 @@ fun V2WorkspaceScreen(
                         { nested = it },
                         onOpenProject,
                         onOpenRecording,
-                        canKeep = !settings.plan.viewer
+                        canKeep = !settings.plan.viewer,
+                        rowMenu = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
                     )
 
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
@@ -428,7 +432,9 @@ private fun RecordingsTab(
     onOpenProject: (String?) -> Unit,
     onOpenRecording: (LibraryItem) -> Unit,
     /** Keep this project's recordings forever can be changed (not by a viewer). */
-    canKeep: Boolean = true
+    canKeep: Boolean = true,
+    /** The row menu (plans/ROW_MENU.md, flag row_menu_v2): a long press on a recording opens the Library's menu for it. */
+    rowMenu: Boolean = false
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -437,7 +443,9 @@ private fun RecordingsTab(
     // Shown at once; the server's answer (or its refusal) settles it.
     var keepForever by remember(project.id, project.keepForever) { mutableStateOf(project.keepForever) }
     val now = remember(recordings) { AppClock.zonedNow() }
-    Column {
+    val press = rememberRowPress()
+    var menuAt by remember { mutableStateOf<RowMenuAt?>(null) }
+    Column(if (rowMenu) press.modifier else Modifier) {
         if (folders.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ws_folders))
             folders.forEach { folder ->
@@ -466,6 +474,8 @@ private fun RecordingsTab(
                 metaEnd = { Text(row.duration, style = EchoV2.type.mono, color = c.textSecondary) },
                 leading = { com.echoledger.mobile.ui.v2.library.RowSourceLogo(row) },
                 tall = true,
+                onLongClickLabel = if (rowMenu) stringResource(R.string.v2_row_menu, row.title) else null,
+                onLongClick = if (rowMenu) ({ menuAt = RowMenuAt(item, row.title, press.at()) }) else null,
                 onClick = { onOpenRecording(item) }
             )
         }
@@ -482,6 +492,7 @@ private fun RecordingsTab(
         }
         Rules(vm, project)
     }
+    RecordingRowMenu(vm, menuAt, onClose = { menuAt = null }, onOpen = onOpenRecording)
 }
 
 /** The filing rules, ready to add to: each with Remove, then the kind, the value and Add rule. */

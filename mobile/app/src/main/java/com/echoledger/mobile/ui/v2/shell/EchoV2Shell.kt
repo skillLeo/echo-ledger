@@ -93,8 +93,11 @@ sealed interface V2Route {
     data object Tabs : V2Route
     data object Settings : V2Route
 
-    /** Settings opened at one page (a recording's "Check your key"). */
-    data class SettingsPage(val page: String) : V2Route
+    /**
+     * Settings opened at one page (a recording's "Check your key"); with [upgrade], the upgrade opens over it at that
+     * plan (See plans beside a refusal for the plan).
+     */
+    data class SettingsPage(val page: String, val upgrade: String? = null) : V2Route
     data object ClassicSettings : V2Route
     data object Trash : V2Route
     data object Setup : V2Route
@@ -528,11 +531,20 @@ private fun ShellBody(
                 searchAsked++
             }
 
-            // A settings page, or a setting on its page ("settings:privacy.share": a floating window's Change).
-            else ->
-                openShortcut.target
-                    ?.takeIf { openShortcut.serial > 0 && it.startsWith(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX) }
-                    ?.let { route = V2Route.SettingsPage(it.removePrefix(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX)) }
+            // A settings page, or a setting on its page ("settings:privacy.share": a floating window's Change); or Plan with
+            // the upgrade at a plan ("upgrade:pro": See plans beside captions or a dictation the plan refused).
+            else -> {
+                val target = openShortcut.target?.takeIf { openShortcut.serial > 0 }
+                val upgrade = com.echoledger.mobile.MainActivity.OPEN_UPGRADE_PREFIX
+                when {
+                    target == null -> Unit
+
+                    target.startsWith(upgrade) -> route = V2Route.SettingsPage("plan", upgrade = target.removePrefix(upgrade))
+
+                    target.startsWith(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX) ->
+                        route = V2Route.SettingsPage(target.removePrefix(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX))
+                }
+            }
         }
     }
     val guard = remember { RecordTapGuard(clock) }
@@ -610,7 +622,8 @@ private fun ShellBody(
                                     setupPage = { highlight, back -> SetupPage(vm, flags, classic, highlight, back) },
                                     onBack = { route = V2Route.Tabs },
                                     help = help,
-                                    initialPage = page
+                                    initialPage = page,
+                                    initialUpgrade = (r as? V2Route.SettingsPage)?.upgrade
                                 )
                             } else if (page != null) {
                                 classic.settingsPage(page) { route = V2Route.Tabs }

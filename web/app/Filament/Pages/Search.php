@@ -7,9 +7,11 @@ namespace App\Filament\Pages;
 use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\SourceDevice;
+use App\Filament\Concerns\FollowsLiveList;
 use App\Filament\Concerns\FullConsoleOnly;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\ConsoleDates;
+use App\Filament\Support\LiveList;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Services\LibrarySearch;
@@ -38,7 +40,7 @@ use UnitEnum;
  */
 class Search extends Page
 {
-    use FullConsoleOnly;
+    use FollowsLiveList, FullConsoleOnly;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMagnifyingGlass;
 
@@ -103,7 +105,16 @@ class Search extends Page
         return $schema->components([
             EmbeddedSchema::make('form'),
             View::make('filament.pages.search-results')->viewData(fn (): array => $this->results()),
+            // The live lists' one source (LiveList): the results follow the Library (a title, a status, a recording that
+            // came or went) without searching again.
+            View::make('filament.v2.live-watch'),
         ]);
+    }
+
+    /** The Library the results come from, as it stands (LiveList), while something is searched. */
+    protected function liveStampNow(): string
+    {
+        return trim($this->query) === '' ? '' : LiveList::stamp(LiveList::recordings(CaptureSession::query()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson()));
     }
 
     public function nextPage(): void

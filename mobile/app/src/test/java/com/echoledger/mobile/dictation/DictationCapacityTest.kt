@@ -104,6 +104,34 @@ class DictationCapacityTest : AppTest() {
     }
 
     @Test
+    fun `a dictation the plan refuses says the plan that has it and opens Plan at that plan at once`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(403, """{"message":"x","code":"feature_not_in_plan","feature":"dictation","lowest_plan":"pro"}""")
+        )
+        val session = DictationSession(app, scope, {})
+
+        session.start()
+        pumpUntil("the refusal") { session.ui.value.message != null }
+        assertEquals("Dictation is in the Pro plan.", session.ui.value.message)
+        assertEquals(DictationPhase.Idle, session.ui.value.phase)
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(com.echoledger.mobile.MainActivity::class.java.name, opened?.component?.className)
+        assertEquals(
+            com.echoledger.mobile.MainActivity.OPEN_UPGRADE_PREFIX + "pro",
+            opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN)
+        )
+        // Any other refusal opens nothing.
+        server.on("POST", "/api/stt/token", FakeServer.json(403, """{"message":"x","code":"budget_exceeded"}"""))
+        val next = DictationSession(app, scope, {})
+        next.start()
+        pumpUntil("the second refusal") { next.ui.value.message != null }
+        assertEquals(null, shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
     fun `a dictation whose stream never opened reports 0 ms, so the server closes its token's grant at nothing`() {
         tone()
         // The provider never takes the stream.
