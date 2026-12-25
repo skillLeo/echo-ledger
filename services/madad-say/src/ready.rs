@@ -165,11 +165,11 @@ fn fill(form: &str, slots: &Slots, lang: Lang) -> Option<String> {
     whole(form, slots, lang, MAX_WORDS)
 }
 
-/// A whole sentence. None when it is too long, or when an Arabic or Urdu line would start with a number or a Latin word: a screen that
-/// takes the direction from the first letter would turn it around.
+/// A whole sentence. None when it is too long, or when the first letter of an Arabic or Urdu line would be a Latin one: a screen takes the
+/// direction from it and would turn the line around. A number is no letter: "14 جنوری" stays from right to left.
 pub(crate) fn whole(form: &str, slots: &Slots, lang: Lang, most: usize) -> Option<String> {
     let text = put_in(form, slots)?;
-    let turned = lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
+    let turned = lang != Lang::En && text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| c.is_ascii_alphabetic());
     if turned || text.split(' ').count() > most {
         return None;
     }

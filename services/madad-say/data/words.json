@@ -1,6 +1,43 @@
 {
   "version": 1,
   "about": "The words the check looks for. One line is one phrase; a|b is a or b, a word that ends with * may have any ending, _ stands for up to three words and __ for up to twelve, a word that ends with ? may be missing. calm, calm_ask (in a question) and calm_not are for the guard that wants every word explained. Arabic words are also found when و ف ب ل ك or ال has grown onto them. English short forms are opened first: can't is 'can not', I'll is 'i will'. Arabic and Urdu words still need a check by a native speaker.",
+  "you_gave": {
+    "en": ["you have|had|did|already|just|also|both|all? already|just|also|kindly? confirmed|accepted|approved|agreed|chose|chosen|picked|signed|okayed|booked|promised",
+      "you said yes|okay|ok|sure", "you gave us|me? your|a|the? yes|okay|ok|word|approval|confirmation|promise"],
+    "ar": ["أكدت|أكدتم|أكدتوا|أكدتها|أكدته|وافقت|وافقتم|وافقتوا|قبلت|قبلتم|قبلتوا|اعتمدت|اعتمدتم|اخترت|اخترتم|وعدت|وعدتم|وعدتنا|وعدتني|التزمت|التزمتم",
+      "قلت|قلتم نعم|تمام|موافق|أوكي"],
+    "ur": ["آپ نے __ تصدیق|تائید|منظور|منظوری|قبول|وعدہ|کنفرم|ہاں|منتخب|چنا|چنی|پکا|پکی", "آپ __ راضی|متفق|مان"]
+  },
+  "takes": {
+    "en": ["write|writing|note|noting|put|jot|mark|get|take _ down",
+      "note|record|save|book|enter|register|confirm|fix|set|log it|that|this|them|your",
+      "keep|leave|do|use|take it|that|this|them|to|at|with|the|your",
+      "stay|stick|remain|continue|go|work|proceed|start with|at|on|by|to it|that|this|your|the",
+      "send|share|prepare|draft|make|print|arrange|begin|start it|that|this|you|the|a|an|today|now", "wrote|noted|recorded|saved it|that|this", "noted", "got it|that"],
+    "ar": ["أكتب|أكتبها|أكتبه|نكتب|نكتبها|نكتبه|سأكتب|سأكتبها|سأكتبه|بكتب|بكتبها|بكتبه",
+      "أسجل|أسجلها|أسجله|نسجل|نسجلها|نسجله|سأسجل|سأسجلها|سأسجله|بسجل|بسجلها|بسجله|أدون|أدونها|أدونه|ندون|ندونها|ندونه|سأدون|سأدونها|سأدونه",
+      "أثبت|أثبتها|أثبته|نثبت|نثبتها|نثبته|أعتمد|أعتمدها|أعتمده|نعتمد|نعتمدها|نعتمده|أحفظها|أحفظه|نحفظها|نحفظه",
+      "نبقى|نبقيها|نبقيه|نستمر|نكمل|نلتزم|نخليها|نخليه|نمشي|نظل|نبدأ",
+      "أرسل|أرسلها|أرسله|نرسل|نرسلها|نرسله|أجهز|أجهزها|أجهزه|نجهز|نجهزها|نجهزه|أبدأ|بدأ", "سجلتها|سجلته|كتبتها|كتبته|دونتها|دونته|سجلناها|كتبناها"],
+    "ur": ["لکھ|نوٹ|درج|محفوظ کر? لوں|لیں|لیتا|لیتی|لیتے|دوں|دیتا|دیتی|دیتے|رہا|رہی|رہے|کروں|کریں",
+      "یہی|وہی|یہ|اسے|ایسے|ایسا|اسی|اس _ رکھیں|رکھ|رکھوں|رکھتے|رہنے|رہیں|چلیں|چلتے",
+      "بھیج|تیار|شروع|بنا کر? دوں|لوں|دیں|لیں|دیتا|دیتی|لیتا|لیتی", "لکھ|نوٹ کر? لیا|لی|لیے"]
+  },
+  "which": {
+    "en": ["which|what", "how much|many"],
+    "ar": ["أي|أيهما|أيها|كم|ماذا|وش"],
+    "ur": ["کون|کتنا|کتنی|کتنے", "کیا لکھوں"]
+  },
+  "same": {
+    "en": ["too|also|likewise|neither|either", "as well", "the? same", "so is", "on|for|the|is|with|of", "now|today"],
+    "ar": ["كذلك|أيضا|برضو|برضه", "نفس الشيء", "مثله|مثلها|نفسه|نفسها", "هو|هي|في|يوم", "الآن|اليوم|الحين"],
+    "ur": ["بھی|کو|کا|کی|پر|دن", "اسی طرح", "اب|ابھی|آج", "یہی|وہی حال"]
+  },
+  "holds": {
+    "en": ["price|cost|amount|figure|total|deal|offer|quote|package|agreement _ has|have|holds|contains|got"],
+    "ar": ["سعر|السعر|المبلغ|التكلفة|العرض|الاتفاق|الباقة _ فيه|فيها|معه|معها|يضم|تضم"],
+    "ur": ["قیمت|رقم|پیسوں|پیکج|معاہدے|ڈیل|آفر|پیشکش میں"]
+  },
   "calm": {
     "en": [
       "the|this|that|it|these|those|our", "for|on|in|at|of|to|by|as|with|from", "and|but|so|or|while|because", "is|was|are|were",
@@ -310,15 +347,14 @@
     "en": [
       "# less|more|lower|higher than #", "# less|more|lower|higher than what? we|you? agreed|said|before on?",
       "# less|more|lower|higher than on|at|in? #", "this|that|it is|was less|more|lower|higher than what? we|you agreed|said",
-      "the|our? agreed? price|number|amount|figure|total we? agreed|said? on|for|of? the? @? is|was|stays #", "the|this? @ price is|was #",
-      "the price|number|amount|figure|total is|was still? the same #?", "the? difference is|was #",
+      "the|our? agreed? price|number|amount|figure|total we? agreed|said? on|for|of? the? @? is|was|stays #ours", "the|this? @ price is|was #",
+      "the price|number|amount|figure|total is|was still? the same #ours?", "the? difference is|was #",
       "the? difference between these|the|two? numbers|amounts|prices? is|was #", "between # and #", "this|the price is|was only? for the @",
-      "# is|was the|our agreed? price|number|amount|figure|total", "has|have its|their own price", "the? @ price does|do not include",
+      "#ours is|was the|our agreed? price|number|amount|figure|total", "has|have its|their own price", "the? @ price does|do not include",
       "in|of this|that|the price", "i|we can|could|will|shall send|make|give|share|show you a|an|the price|offer for the? @|it",
-      "# is|are|was also? better|good|possible|free for us|me", "our? team|office|we is|are free|open on #", "free|open on|or #",
+      "#day is|are|was also? better|good|possible|free for us|me", "our? team|office|we is|are free|open on #day", "free|open on|or #day",
       "is|are expected on|at? #", "payment is|was? still? open", "a? good question|morning|afternoon|evening|day|weekend",
-      "good to talk|meet|speak|hear to|with|from? you", "let me|us? just? read|say|repeat it|this|that? back to? you|me?",
-      "let us look at the price again", "there is one open point|question", "this|the price is|was without the? @",
+      "good to talk|meet|speak|hear to|with|from? you", "let me|us? just? read|say|repeat it|this|that? back to? you|me?", "there is one open point|question", "this|the price is|was without the? @",
       "you|we|i? both|already? agreed a|on? the? price for|of the? @",
       "you|we|i? both|already? agreed|confirmed|set|fixed|noted|wrote|said this|that|the|a price|number|amount|figure|total",
       "@ is|was still? the same", "why the price|number|amount|figure|total is|was different|less|lower|higher today|now?",
@@ -332,11 +368,11 @@
       "one more question|time|thing", "tell me more about"
     ],
     "ar": [
-      "سعر|مبلغ|رقم|قيمة|تكلفة @ هو|كان|يبقى? #", "سعر|مبلغ|رقم|قيمة|تكلفة متفق|اتفقنا عليه? @? هو|كان|ب? #",
-      "سعر|مبلغ|رقم|قيمة|تكلفة هو|كان|يبقى? #", "سعر|مبلغ|رقم|قيمة|تكلفة هو|ما|لا? زال|يزال? نفسه #?", "هذا سعر|مبلغ|رقم|قيمة|تكلفة @ فقط?",
+      "سعر|مبلغ|رقم|قيمة|تكلفة @ هو|كان|يبقى? #ours", "سعر|مبلغ|رقم|قيمة|تكلفة متفق|اتفقنا عليه? @? هو|كان|ب? #ours",
+      "سعر|مبلغ|رقم|قيمة|تكلفة هو|كان|يبقى? #ours", "سعر|مبلغ|رقم|قيمة|تكلفة هو|ما|لا? زال|يزال? نفسه #ours?", "هذا سعر|مبلغ|رقم|قيمة|تكلفة @ فقط?",
       "سعر|مبلغ|رقم|قيمة|تكلفة متفق|اتفقنا? عليه? لا|ما يشمل @", "غير|ليس|ليست|مو|لا? مشمول|مشمولة|ضمن|جزءا|جزء في|من? هذا? سعر|مبلغ|رقم|قيمة|تكلفة",
       "له|لها سعر|سعره منفصل|خاص|الخاص", "أقل|أكثر|أعلى ب? # من|عن|مما ما? اتفاقنا|اتفقنا|المتفق|قبل|كلامنا عليه?",
-      "هذا|وهذا أقل|أكثر|أعلى من|عن|مما ما? اتفاقنا|اتفقنا|المتفق عليه?", "فرق بينهما|بينهم|هو? #", "# أيضا? أنسب|مناسب|أفضل لنا|لي",
+      "هذا|وهذا أقل|أكثر|أعلى من|عن|مما ما? اتفاقنا|اتفقنا|المتفق عليه?", "فرق بينهما|بينهم|هو? #", "#day أيضا? أنسب|مناسب|أفضل لنا|لي",
       "ضريبة القيمة المضافة", "@ سعر منفصل|خاص", "هذا سعر|مبلغ|رقم|قيمة|تكلفة بدون @",
       "سعر|مبلغ|رقم|قيمة|تكلفة الذي|اللي? اتفقنا|متفق عليه? هو|كان? @", "ممكن سعر|مبلغ|رقم|قيمة|تكلفة مرة ثانية|أخرى",
       "دفعة @? ما|لا زالت|زال|تزال مفتوحة", "سأرجع|برجع|أرجع|راجع|نرجع إلى|ل? ما? كتبناه|كتبته|كلامنا|ملاحظاتي|ملاحظاتنا|أوراقي|الاتفاق|اتفاقنا",
@@ -346,26 +382,26 @@
       "ما|لم سمعت|أسمع|أفهم|فهمت|وصلني سعر|مبلغ|رقم|قيمة|تكلفة جيدا|زين?"
     ],
     "ur": [
-      "@ کی|کے|کا لیے? طے? شدہ? قیمت|رقم|نمبر|عدد|ہندسہ|فگر # ہے|تھی?", "طے شدہ|کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر # ہے|تھی|طے?",
-      "@ کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر بھی? وہی|یہی|الگ ہے|تھی", "قیمت|رقم|نمبر|عدد|ہندسہ|فگر بھی? وہی|یہی ہے|تھی #?",
-      "طے شدہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر سے # کم|زیادہ ہے?", "پہلے|معاہدے سے # کم|زیادہ ہے|کہہ|بتا? رہے|رہی? ہیں?", "فرق # کا? ہے",
+      "@ کی|کے|کا لیے? طے? شدہ? قیمت|رقم|نمبر|عدد|ہندسہ|فگر #ours ہے|تھی?", "طے شدہ|کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر #ours ہے|تھی|طے?",
+      "@ کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر بھی? وہی|یہی|الگ ہے|تھی", "قیمت|رقم|نمبر|عدد|ہندسہ|فگر بھی? وہی|یہی ہے|تھی #ours?",
+      "طے شدہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر سے #ours کم|زیادہ ہے?", "پہلے|معاہدے سے # کم|زیادہ ہے|کہہ|بتا? رہے|رہی? ہیں?", "فرق # کا? ہے",
       "# کا فرق ہے|آ رہا? ہے?", "یہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر صرف? @ کی ہے", "اس|طے|یہ? شدہ? قیمت|رقم|نمبر|عدد|ہندسہ|فگر میں @? شامل نہیں ہے|تھی?",
       "اس حصے کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر", "یہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر @ کے بغیر ہے",
-      "جو قیمت|رقم|نمبر|عدد|ہندسہ|فگر طے ہوئی تھی وہ? صرف? @ کی ہے|تھی", "# بھی? بہتر|مناسب ہے",
+      "جو قیمت|رقم|نمبر|عدد|ہندسہ|فگر طے ہوئی تھی وہ? صرف? @ کی ہے|تھی", "#day بھی? بہتر|مناسب ہے",
       "قیمت|رقم|نمبر|عدد|ہندسہ|فگر ایک? بار? پھر|دوبارہ? سے? بتا|کہہ|دہرا دیں|دیجیے|دیجئے گے?", "یہ|وہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر نہیں تھی|تھا|ہے",
-      "یہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر آپ|ہم نے", "# کے حساب سے چل? رہا|رہی|رہے? ہوں|ہیں?", "قیمت|رقم|نمبر|عدد|ہندسہ|فگر الگ|مختلف|کم کیوں ہے",
-      "ایک بات ابھی? باقی ہے", "ادائیگی ابھی? باقی ہے", "# ہو سکتا ہے", "معاہدے کے حساب سے", "# کا|کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر",
+      "یہ قیمت|رقم|نمبر|عدد|ہندسہ|فگر آپ|ہم نے", "#ours کے حساب سے چل? رہا|رہی|رہے? ہوں|ہیں?", "قیمت|رقم|نمبر|عدد|ہندسہ|فگر الگ|مختلف|کم کیوں ہے",
+      "ایک بات ابھی? باقی ہے", "ادائیگی ابھی? باقی ہے", "#ours ہو سکتا ہے", "معاہدے کے حساب سے", "# کا|کی قیمت|رقم|نمبر|عدد|ہندسہ|فگر",
       "قیمت|رقم|نمبر|عدد|ہندسہ|فگر # کیسے ہوئی|ہوا", "مجھے|میں قیمت|رقم|نمبر|عدد|ہندسہ|فگر ٹھیک|صحیح|صاف سے? نہیں سنائی? دی|سنی|سنا|آئی"
     ]
   },
   "strict_ask": {
     "en": [
-      "is|was that|this|it still|also? good|right for? you?", "is|would|will # be? still? good|better|possible|free for? you?",
+      "is|was that|this|it still|also? good|right for? you?", "is|would|will #day be? still? good|better|possible|free for? you?",
       "which|what new|other? day|date|time|hour|one is|are|would? be? good|better for? you? now?",
       "which price|number|amount|figure|total is|was right|correct",
       "can|could|shall|should|may|will|would? we|i|you? both? still|just? keep|stay|stick|remain|hold|continue with|to|on|at? that|this|the same? price|number|amount|figure|total",
       "shall|can|may|should i send|make|give|show you a|an|the price|offer for|of? the? @|it?", "send you a|an|the price|offer",
-      "would you like an|a|the offer|price for the? @|it", "is|was the|this price|number|amount|figure|total #",
+      "would you like an|a|the offer|price for the? @|it", "is|was the|this price|number|amount|figure|total #ours",
       "what was the price|number|amount|figure|total we|you? agreed|said|wrote|heard?",
       "what is|was the price|number|amount|figure|total in|you your|have|wrote notes|down",
       "why is|was the|this|that|your price|number|amount|figure|total different|lower|less|higher|changed today|now?",
@@ -378,10 +414,10 @@
       "can|could|would|will you? please? tell|show me|us why|what|how the price|number|amount|figure|total is|was? different|less|lower|higher|changed today|now?",
       "the? reason for|of the|this difference", "between # and|or #|today|now",
       "do|did you have|write|note another|a|the price|number|amount|figure|total down|in|on your? notes?",
-      "are|is you|your|team? team? free on|at? #", "any|one more question|questions"
+      "are|is you|your|team? team? free on|at? #day", "any|one more question|questions"
     ],
     "ar": [
-      "مناسب|مناسبا|مناسبة لك|لكم", "# أنسب|أفضل|مناسب لك|لكم|عندك?", "هو|ما|لا? زال|زالت|يزال? مناسب|مناسبا|مناسبة",
+      "مناسب|مناسبا|مناسبة لك|لكم", "#day أنسب|أفضل|مناسب لك|لكم|عندك?", "هو|ما|لا? زال|زالت|يزال? مناسب|مناسبا|مناسبة",
       "نثبت|نبقى|نستمر|نكمل|نلتزم|نحافظ|نبقي|نخلي على? نفس|هذا? سعر|مبلغ|رقم|قيمة|تكلفة",
       "تحب? أن? أرسل|أكتب|أعمل لك|لكم? عرض? سعر|عرض|عرضا|سعره|سعرها @? اليوم?", "أي|أيهما سعر|مبلغ|رقم|قيمة|تكلفة هو? صحيح",
       "ممكن|تقدر|تستطيع|يمكنك? أن? تعيد|تكرر|توضح|تقول|تذكر|تكتب|تؤكد لي? سعر|مبلغ|رقم|قيمة|تكلفة الأخير? مرة? ثانية|أخرى?",
@@ -393,8 +429,8 @@
       "قیمت|رقم|نمبر|عدد|ہندسہ|فگر یہی|وہی رہے|رکھیں|ہے گی?", "کون سا|سی قیمت|رقم|نمبر|عدد|ہندسہ|فگر صحیح|ٹھیک|درست ہے|تھی|تھا?",
       "آپ? نے? کتنی|کتنا|کیا قیمت|رقم|نمبر|عدد|ہندسہ|فگر کہی|کہا|بتائی|لکھی|سنی", "آج? قیمت|رقم|نمبر|عدد|ہندسہ|فگر الگ|مختلف|کم|زیادہ کیوں ہے|ہوئی",
       "قیمت|رقم|نمبر|عدد|ہندسہ|فگر کب|کیسے|کیوں|کیا بدلی|بدل|بدلا گئی|گیا?", "قیمت|رقم|نمبر|عدد|ہندسہ|فگر بھیج|لکھ دوں",
-      "سے|سا دن|تاریخ|وقت بہتر|مناسب رہے|ہے گا|گی?", "آپ? کے|کو? لیے? # بہتر|مناسب رہے|لگے|ہے گا|گی?",
-      "# آپ? کے|کو? لیے? بہتر|مناسب رہے|لگے|ہے گا|گی?", "یہ|وہ|بھی مناسب رہے|ہے گا|گی?", "فرق کیوں ہے|آیا|آ رہا? ہے?", "فرق کی وجہ",
+      "سے|سا دن|تاریخ|وقت بہتر|مناسب رہے|ہے گا|گی?", "آپ? کے|کو? لیے? #day بہتر|مناسب رہے|لگے|ہے گا|گی?",
+      "#day آپ? کے|کو? لیے? بہتر|مناسب رہے|لگے|ہے گا|گی?", "یہ|وہ|بھی مناسب رہے|ہے گا|گی?", "فرق کیوں ہے|آیا|آ رہا? ہے?", "فرق کی وجہ",
       "میں|ہم آپ? کو? بھیج|لکھ|بتا|دکھا|پوچھ|دہرا|پڑھ سکتا ہوں"
     ]
   },
@@ -489,7 +525,7 @@
     "ur": ["ٹھیک", "صحیح"]
   },
   "yes_any": {
-    "en": ["i|we agree", "i|we accept", "accept|accepted", "i|we confirm", "i|we approve", "that|this|it works", "works for me|us", "sounds good|fine|great", "looks good|fine", "is|are fine|okay|ok|good|acceptable with|for|by us|me", "is|are fine|okay|ok|acceptable", "fine|okay|ok with me|us|that|it", "have a deal", "is a deal", "go ahead", "let us do|go with", "let us do it|this|that|so", "let us take|make it|that|this|your", "let us settle|agree|close on|it|this|that|at", "as you like|wish|want|say|prefer",
+    "en": ["i|we agree", "i|we accept", "accept|accepted", "i|we confirm", "i|we approve", "that|this|it works", "works for me|us", "sounds good|fine|great", "looks good|fine", "is|are also|still|just? fine|okay|ok|good|acceptable with|for|by us|me", "is|are also|still|just? fine|okay|ok|acceptable", "fine|okay|ok with me|us|that|it", "have a deal", "is a deal", "go ahead", "let us do|go with", "let us do it|this|that|so", "let us take|make it|that|this|your", "let us settle|agree|close on|it|this|that|at", "as you like|wish|want|say|prefer",
       "you are right|correct", "that is right|correct|true", "no problem|issue|objection|worries", "happy with", "happy|glad|ready to accept|do|take", "i|we take it", "shake on",
       "good|great|nice|fair|reasonable idea|offer|price|plan|solution|point|deal|number|amount", "is|are|sounds|seems|looks reasonable|fair|acceptable|possible", "that|this|it could|can|would work", "work|live with that|this|it", "makes sense", "i|we like that|this|it|your",
       "all settled|set", "done deal", "we are good|set|in", "count us|me in"],
@@ -497,7 +533,7 @@
     "ur": ["اچھا|اچھی|بہترین|مناسب|معقول خیال|آفر|قیمت|پیشکش|مشورہ|حل|تجویز|رقم", "مناسب|معقول ہے|ہیں|لگتا|لگتی|لگ", "پسند ہے|آیا|آئی", "بات بن", "منظور", "قبول", "مان لیا|لیتے|لیتا|لیتی|لیں|لیے|گئے|گیا|گئی", "راضی", "متفق", "کر دیتے|دیتا|دیتی|لیتے|لیتا|لیتی ہیں|ہوں", "جیسا|جیسے آپ", "آپ کی مرضی", "آپ ٹھیک|صحیح|درست کہہ|فرما", "کوئی مسئلہ|اعتراض|حرج نہیں", "کنفرم", "پکا|پکی", "ڈن", "ٹھیک ہے|ہیں|رہے|رہیں", "چلے گا|گی", "صحیح|درست ہے|ہیں"]
   },
   "yes_day": {
-    "en": ["works for me|us", "is|are fine|okay|ok|good for|with us|me", "is|are fine|okay|ok|good"],
+    "en": ["works for me|us", "is|are also|still|just? fine|okay|ok|good for|with us|me", "is|are also|still|just? fine|okay|ok|good"],
     "ar": ["يناسبنا|يناسبني", "مناسب|مناسبة لنا|لي"],
     "ur": ["ٹھیک ہے|ہیں|رہے|رہیں"]
   },

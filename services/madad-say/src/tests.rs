@@ -74,6 +74,8 @@ fn allowed(context: &str) -> Allowed {
         "nothing" => new.name(&names("James", "جيمس", "جیمز")),
         "not_sure" => new,
         "not_included" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).apart(&app()),
+        // A day of ours that they did not say yes to.
+        "yes_missing" => new.value_for(Part::Ours, &from(json!({"kind": "date", "value": {"day": 20, "month": 1, "year": 2027}})), &[topic("t-launch", "Launch", "الإطلاق", "لانچ")]),
         "agreed_on" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).value(Part::AgreedOn, &december_3()),
         "answer" => new.value(Part::Page, &percent(15)).value(Part::Page, &percent(0)).country("SA"),
         "read_back" => new
@@ -717,7 +719,7 @@ fn every_ready_sentence_passes_its_own_check() {
     let mut wrong = Vec::new();
     let mut used: HashSet<(&str, Lang)> = HashSet::new();
     let mut count = 0;
-    let turned = |lang: Lang, text: &str| lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
+    let turned = |lang: Lang, text: &str| lang != Lang::En && text.chars().find(|c| c.is_alphabetic()).is_none_or(|c| c.is_ascii_alphabetic());
     // Short enough for one breath, every place filled, and one question at the end.
     let whole = |text: &str| text.split_whitespace().count() <= MAX_WORDS && !text.contains(['{', '}']) && !text.contains("  ") && text.find(['?', '؟']) == text.char_indices().last().map(|(i, _)| i);
     let form = |lang: Lang, text: &str| !whole(text) || turned(lang, text);
@@ -753,6 +755,38 @@ fn every_ready_sentence_passes_its_own_check() {
         wrong.extend(Lang::ALL.iter().filter(|l| !used.contains(&(row.key.as_str(), **l))).map(|l| format!("{} is never used in {}", row.key, l.code())));
     }
     none_of(wrong, "ready sentences are wrong");
+}
+
+/// Whatever day they agreed on: the first sentence names the price and the day, in what is said and in what is read. An Urdu sentence that
+/// begins with "2 اکتوبر" was thrown away once, and with it the price and the day on thirty days of a month.
+#[test]
+fn a_ready_sentence_names_the_price_and_the_day_on_every_day_of_a_month() {
+    let today = &world().today;
+    let file: J = serde_json::from_str(include_str!("../tests/cards.json")).unwrap();
+    let on = |day: u32| -> Card {
+        let mut one = file["cards"]["price"].clone();
+        one["proof"][0]["at"] = json!(format!("2026-10-{day:02}T15:12:00+03:00"));
+        from(one)
+    };
+    let keys = |list: &[crate::Ready]| list.iter().map(|r| r.key).collect::<Vec<_>>();
+    let mut wrong = Vec::new();
+    for (speak, read) in pairs() {
+        let first = keys(&ready(&on(1), speak, read, today));
+        for day in 1..=31 {
+            let card = on(day);
+            let list = ready(&card, speak, read, today);
+            let named = |lang: Lang, text: &str| {
+                let the_day = |w: &str| w == day.to_string() || (day == 1 && lang == Lang::Ur && w == "یکم");
+                text.contains("5,000") && text.split_whitespace().any(the_day)
+            };
+            let best = &list[0].say;
+            if !named(speak, best.text()) || !best.meaning().is_none_or(|(lang, text)| named(lang, text)) || keys(&list) != first {
+                wrong.push(format!("{day} October, {} {}: {}", speak.code(), read.code(), best.text()));
+            }
+            wrong.extend(list.iter().filter_map(|r| run(&r.say, &Allowed::new(today).card(&card), &[], None).map(|(guard, _)| format!("{day} October, refused ({guard}): {}", r.say.text()))));
+        }
+    }
+    none_of(wrong, "ready sentences lose the price or the day");
 }
 
 #[test]

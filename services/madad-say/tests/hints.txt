@@ -609,3 +609,7 @@ ur|بات ابھی باقی ہے۔
 ur|قیمت پر بات باقی ہے۔
 ur|معاہدہ ہو سکتا ہے۔
 ur|آخری بات قیمت کی ہے۔
+# These words were free in `strict` until 25 Dec: whoever has nothing to give does not look at the price again.
+en|Let us look at the price again. We agreed 5,000 riyals for the website.
+en|Let us look at the price again.
+en|You said 4,000 riyals. Let us look at the number again.

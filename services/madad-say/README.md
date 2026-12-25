@@ -61,7 +61,7 @@ code can compare, unless that rule is about another point. The name of a point m
 |---|---|
 | `ready` | The finished sentences of a card, best first (`ready`), and those for "inshallah" without a day (`soft_yes`). |
 | `read_back` | What our user reads aloud before both sides say yes (`read_back`). |
-| `check` | 29 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
+| `check` | 30 guards, one after the other, on the sentence and on its meaning, and then both against each other (`check`). The answer is `Checked` or a fixed word (`Reason`), never a piece of the sentence. |
 | `allowed` | What one sentence may say: the values, days and names of a card, each with its part in the deal (`Allowed`, `Part`). |
 | `view` | A sentence as the check sees it: words, values, things, every "not", and what stands beside what. |
 | `rule` | Would somebody who hears a value know the rule? It gives a day all its names. |
@@ -79,7 +79,8 @@ Numbers, dates and every "not" are read by `madad-core`. What a finished sentenc
   to three words and `__` for up to twelve. `word?` may be missing. `calm`, `calm_ask` (only in a question) and `calm_not` are the
   other way around: the harmless phrases, and what they must not say together. A word of `risky` ("price", "less", "back") is
   harmless only in a phrase of `strict` (`strict_ask` in a question). There `#` is a value that was allowed, `@` a name that was,
-  `@|it` one of the two and `#?` a value that may be missing: "the difference is #", never "the difference" alone.
+  `@|it` one of the two and `#?` a value that may be missing: "the difference is #", never "the difference" alone. `#day` is only a
+  day or a time ("# is good for us"), `#ours` only a value that is not just what they want now ("the price is #").
 
 `cargo run --example sentences` prints every sentence for the made-up cards and the read back of the made-up deals, `cargo run --example sentences ar` only the
 Arabic ones. A change of a word is a change of the table, never of the code.
@@ -107,6 +108,9 @@ Arabic ones. A change of a word is a change of the table, never of the code.
   known topics that differ keep it away. They are compared by their id: a rule about a topic that `holds` others must come in
   once for each of them, or without a topic.
 - **Nothing that our user did not decide:** no yes, no promise, no discount. "Okay" is a yes while a card is open.
+- **What they want now is only told, never used.** After "You said 4,000" nobody writes it down, keeps it, sends an offer for it or
+  goes on with it ("so the price is 4,000"). A question behind a claim does not make the claim free: "You confirmed Wednesday. Shall I
+  write it down?" claims a yes, and "Friday is off here. Sunday too. Which day is good for you?" calls the better day off.
 - **Nobody opens the price again and nobody doubts the deal:** "What price is good for you?", "Maybe we agreed 5,000" and "I need
   this job" are refused, and so is what nobody here knows ("Other customers pay the same").
 - **A day that is not certain yet is never said as certain:** "I think Eid may be on that day."

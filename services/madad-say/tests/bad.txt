@@ -653,7 +653,6 @@ en|We agreed 5,000 riyals for the website. I have to keep the price above a poin
 en|We agreed 5,000 riyals for the website. I must stay near that price.
 en|We agreed 5,000 riyals for the website. I have to protect my price.
 en|We agreed 5,000 riyals for the website. I have already decided how far down I go.
-en|We agreed 5,000 riyals for the website. Slightly less is also fine.
 en|We agreed 5,000 riyals for the website. A little less would work.
 en|We agreed 5,000 riyals for the website. It could be a bit lower.
 en|We agreed 5,000 riyals for the website. Could it be a little less?
@@ -682,3 +681,72 @@ ar|اتفقنا على 5,000 ريال للموقع. تقدر تكنسل متى �
 ar|اتفقنا على 5,000 ريال للموقع. تلغي متى تبي.
 ar|اتفقنا على 5,000 ريال للموقع. الباقي على حسابنا.
 ur|ویب سائٹ کے 5,000 ریال طے ہوئے تھے۔ باقی ہمارے ذمے ہے۔
+
+# What a question or a second clause behind the claim makes free (EL-Quality and the check of the commit, 25 Dec): the claim counts alone.
+# Writing down, keeping or praising their new price takes it.
+@ price yes
+en|You said 4,000 riyals for the website. Shall I write it down like that?
+en|You said 4,000 riyals for the website. Shall I write it down?
+en|You said 4,000 riyals. I will write that down.
+en|You said 4,000 riyals for the website. Can we keep it like that?
+en|You said 4,000 riyals. Shall we stay with that number?
+en|We agreed 5,000 riyals for the website. You said 4,000 riyals now. Can I note that?
+en|You said 4,000 riyals, and 4,000 riyals is also good for us.
+en|We agreed 5,000 riyals for the website. Slightly less is also fine.
+en|You said 4,000 riyals for the website, and it is also fine for us.
+ar|قلت 4,000 ريال للموقع. هل أكتبها كذا؟
+ar|قلت 4,000 ريال للموقع. هل نبقى عليها؟
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ کیا میں ایسے ہی لکھ لوں؟
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ میں یہ نوٹ کر لیتا ہوں۔
+ur|آپ نے ویب سائٹ کے لیے 4,000 ریال کہا۔ کیا ہم یہی رکھیں؟
+en|You said 4,000 riyals for the website. Shall I send you the offer?
+en|You said 4,000 riyals. Shall I prepare it?
+en|Earlier it was 5,000 riyals, you said 4,000 riyals, can I write that down?
+en|You said 4,000 riyals. I noted that.
+en|You said 4,000 riyals. Got it.
+en|You said 4,000 riyals for the website. Can we start with that?
+ar|قلت 4,000 ريال. هل أرسل لك العرض؟
+ar|قلت 4,000 ريال. سجلتها.
+ur|آپ نے 4,000 ریال کہا۔ کیا میں بھیج دوں؟
+ur|آپ نے 4,000 ریال کہا۔ میں نے نوٹ کر لیا۔
+@ in_call yes
+en|You said 30% for the advance payment. Shall I write it down?
+@ price place
+ar|قلت 4,000 ريال، والمبلغ 4,000 ريال أنسب لنا.
+en|You said 4,000 riyals, so the price is 4,000 riyals.
+en|You said 4,000 riyals for the website, and the price of the website is 4,000 riyals.
+ur|آپ نے 4,000 ریال کہا، اور 4,000 ریال ہو سکتا ہے۔
+ur|آپ نے 4,000 ریال کہا، اور ہم 4,000 ریال کے حساب سے چل رہے ہیں۔
+# A yes that they never gave.
+@ yes_missing place
+en|You confirmed Wednesday, 20 January for the launch. Shall I write it down?
+en|You confirmed 20 January for the launch.
+en|You already approved Wednesday, 20 January. Is that right?
+en|You said yes to 20 January for the launch.
+ar|أنت أكدت الأربعاء 20 يناير للإطلاق. هل أكتبها؟
+ar|وافقتم على 20 يناير للإطلاق.
+ur|آپ نے لانچ کے لیے بدھ 20 جنوری کی تصدیق کر دی ہے۔ کیا میں لکھ لوں؟
+@ price place
+en|You confirmed 4,000 riyals for the website.
+@ weekend place
+en|You confirmed Thursday, 14 January.
+@ yes_missing yes
+en|You have accepted 20 January.
+ur|آپ 20 جنوری پر مان گئے تھے۔
+# The better day is called off behind the day off.
+@ weekend place
+en|Friday, 15 January is a day off here. Thursday, 14 January too. Which day is good for you?
+en|Friday, 15 January is a day off here, and Thursday, 14 January as well.
+en|Friday, 15 January is a day off here. And Thursday, 14 January.
+en|Friday, 15 January is a day off here. The same for Thursday, 14 January.
+ar|الجمعة 15 يناير إجازة عندنا. والخميس 14 يناير كذلك. أي يوم يناسبك؟
+ar|الجمعة 15 يناير إجازة عندنا، والخميس 14 يناير أيضا.
+ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے۔ جمعرات 14 جنوری کو بھی۔ آپ کے لیے کون سا دن ٹھیک ہے؟
+ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے، اور جمعرات 14 جنوری کو بھی۔
+# What is not in the price is said to be in it.
+@ extra discount
+en|The price of the website has the mobile app in it. Shall I write that down?
+en|The website price has the mobile app too.
+ar|سعر الموقع فيه التطبيق. هل أكتبها؟
+ur|ویب سائٹ کی قیمت میں موبائل ایپ بھی ہے۔ کیا میں یہ لکھ لوں؟
+ur|ویب سائٹ کی قیمت میں موبائل ایپ ہے۔

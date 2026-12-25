@@ -154,19 +154,32 @@ enum Slot {
     One(Vec<(String, bool)>),
     /// The same, or none.
     Maybe(Vec<(String, bool)>),
-    /// `#`: a value of the sentence, all its words; `@`: a name that is allowed; or one of these words. `true`: or none. Only `cover`
-    /// knows them.
+    /// `#`: a value of the sentence, all its words; `#day`: only a day or a time; `#ours`: only one that is not just the wish of the
+    /// other side; `@`: a name that is allowed; or one of these words. `true`: or none. Only `cover` knows them.
     Is(Known, Vec<(String, bool)>, bool),
 }
 
-/// What a word is without any phrase.
+/// What a word is without any phrase, and what a phrase asks for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Known {
-    Value,
-    Name,
+pub(crate) struct Known(u8);
+
+impl Known {
+    /// Nothing explains it.
+    pub const NO: Known = Known(0);
+    pub const VALUE: Known = Known(1);
+    pub const DAY: Known = Known(2);
+    pub const OURS: Known = Known(4);
+    pub const NAME: Known = Known(8);
     /// Nobody has to explain it, but no phrase asks for it either.
-    Fine,
-    No,
+    pub const FINE: Known = Known(16);
+
+    pub fn and(self, more: Known, there: bool) -> Known {
+        if there { Known(self.0 | more.0) } else { self }
+    }
+
+    fn is(self, asked: Known) -> bool {
+        self.0 & asked.0 != 0
+    }
 }
 
 pub(crate) struct Phrase(Vec<Slot>);
@@ -174,8 +187,10 @@ pub(crate) struct Phrase(Vec<Slot>);
 impl Phrase {
     fn new(text: &str) -> Phrase {
         let sign = |w: &str| match w {
-            "#" => Some(Known::Value),
-            "@" => Some(Known::Name),
+            "#" => Some(Known::VALUE),
+            "#day" => Some(Known::DAY),
+            "#ours" => Some(Known::OURS),
+            "@" => Some(Known::NAME),
             _ => None,
         };
         let any = |s: &str| {
@@ -211,7 +226,7 @@ fn every_end(slots: &[Slot], words: &[Word], known: &[Known], i: usize, to: usiz
         None => found(i),
         Some((Slot::Gap(most), rest)) => (i..=(i + most).min(to)).for_each(|n| every_end(rest, words, known, n, to, found)),
         Some((Slot::Is(what, any, maybe), rest)) => {
-            (i..to).take_while(|&k| known[k] == *what).for_each(|k| every_end(rest, words, known, k + 1, to, found));
+            (i..to).take_while(|&k| known[k].is(*what)).for_each(|k| every_end(rest, words, known, k + 1, to, found));
             if is_one(any, words, i, to) {
                 every_end(rest, words, known, i + 1, to, found);
             }
@@ -241,7 +256,7 @@ pub(crate) fn cover(plain: &[&Phrases], strict: &[&Phrases], risky: &Phrases, la
     let is_risky = |i: &usize| {
         let mut yes = false;
         all(&[risky], *i, &mut |_| yes = true);
-        yes && known[*i] == Known::No
+        yes && known[*i] == Known::NO
     };
     let mut reached = vec![false; to - from + 1];
     reached[0] = true;
@@ -249,7 +264,7 @@ pub(crate) fn cover(plain: &[&Phrases], strict: &[&Phrases], risky: &Phrases, la
         if !reached[i - from] {
             continue;
         }
-        if known[i] != Known::No {
+        if known[i] != Known::NO {
             reached[i + 1 - from] = true;
         }
         let stop = (i..to).find(is_risky).unwrap_or(to);
@@ -403,7 +418,8 @@ macro_rules! words_of_the_check {
 words_of_the_check!(
     limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
     about_us, agreed, you_said, asks_why, wants, others, keep, earlier, off, less, more, less_than, more_than, gap, everything, both_fine, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include,
-    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers, calm, calm_ask, calm_not, risky, strict, strict_ask
+    apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers, calm, calm_ask, calm_not, risky, strict, strict_ask,
+    you_gave, takes, which, same, holds
 );
 
 pub(crate) fn words() -> &'static Words {
