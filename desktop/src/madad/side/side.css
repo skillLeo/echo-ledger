@@ -89,6 +89,9 @@
 .mdx .mdx-sources { block-size: auto; padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
 .mdx .mdx-sources .mdc-proof:nth-child(n + 3) { display: flex; }
 .mdx .mdx-sources .mdc-more { display: none; }
+/* The day of the call is what one looks for: here a source takes a second line before a word of it goes. */
+.mdx .mdx-sources .mdc-source { display: block; white-space: normal; }
+.mdx .mdx-sources .mdc-source-place { display: inline-block; }
 .mdx form { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }
 .mdx input { appearance: none; inline-size: 100%; min-block-size: calc(var(--el-space-40) + var(--el-space-4)); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mdx input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
