@@ -13,7 +13,7 @@ use assist_relay::checks::look::{FAULTS_IN_A_ROW, PAUSE};
 use assist_relay::checks::say::{
     AT_ONCE, Answer, Facts, GIVES_UP, IN_TIME, MODEL, MOST_TOKENS, Reason, SHORT_MODEL, SayCounts, SayId, SayModel, SayPack, Sayings, Source, WhyNot,
 };
-use assist_relay::checks::used::{Asks, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
+use assist_relay::checks::used::{Asks, Books, COMPANY, CostLine, Costs, Door, Kinds, LogCosts, WhyNot as NoAnswer};
 use assist_relay::config::{Price, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
@@ -378,7 +378,7 @@ fn door(money: &Money, asks: &Value) -> Door {
     let asks: Asks = serde_json::from_value(asks.clone()).expect("the rows of the server");
     let rooms = Arc::new(Rooms::default());
     rooms.told(COMPANY, Share::default());
-    Door::new(Arc::new(Shared::new(asks)), rooms, money.clone(), Kinds::default())
+    Door::new(Arc::new(Shared::new(asks)), rooms, &Books::new(prices(), Arc::new(LogCosts)), money.clone(), Kinds::default())
 }
 
 /// Both kinds are on, and may take more than a test asks.
@@ -1077,7 +1077,7 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         assert_eq!((call.sayings.open(), call.counts().stopped), (0, 1), "{what}");
         claude.is_left_alone().await;
         call.is_quiet().await;
-        // Nobody knows what the company takes for it: it is paid like a whole answer, and its line is there.
+        // Nobody knows what the company takes for it: it is paid at its highest price, and its line is there.
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].how, costs[0].micro_usd), (1, "estimated", call.money.used()), "{what}");
         assert!(costs[0].micro_usd > 40_000, "a whole answer alone is 4 cents");
@@ -1421,7 +1421,7 @@ async fn a_busy_company_is_left_alone() {
     assert_eq!(call.next().await.source(), Some(Source::Model));
 }
 
-/// What the company did not take costs nothing. What nobody knows is paid like a whole answer whose file was new, and says so.
+/// What the company did not take costs nothing. What nobody knows is paid at its highest price, and says so.
 #[tokio::test]
 async fn every_question_has_its_line_about_the_money() {
     for (mood, how, cost) in [
@@ -1446,6 +1446,14 @@ async fn every_question_has_its_line_about_the_money() {
         assert_eq!(costs[0].micro_usd, call.money.used(), "{mood:?}: the line and the money of the call say the same");
         assert!(cost.map_or(costs[0].micro_usd > 40_000, |cost| cost == costs[0].micro_usd), "{mood:?}: {}", costs[0].micro_usd);
     }
+    // Nobody listens there any more: nothing left this computer.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();
+    let mut call = Call::new(&Claude { base: format!("http://127.0.0.1:{port}"), inside: Claude::says(KEEP).await.inside });
+    call.price(4_000);
+    call.ask_card("card-1");
+    assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Down)));
+    let costs = call.purse.lines();
+    assert_eq!((costs.len(), costs[0].how, costs[0].micro_usd, call.money.used()), (1, "measured", 0, 0));
 }
 
 // ---- no word of the call anywhere
@@ -1521,6 +1529,45 @@ async fn a_line_that_gives_orders_is_only_a_line() {
         }
     }
     assert_eq!(claude.last_call()["line"], order);
+}
+
+/// However long a call is, and however much is said in it: it keeps the newest, and goes on.
+#[tokio::test]
+async fn a_long_call_keeps_only_its_newest() {
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::new(&claude);
+    let kept = |call: &Call, what: &str| {
+        let debug = format!("{:?}", call.facts);
+        let (_, rest) = debug.split_once(&format!("{what}: ")).expect("it is counted");
+        rest.split(|c: char| !c.is_ascii_digit()).next().and_then(|count| count.parse::<usize>().ok()).expect("a number")
+    };
+    for n in 1..=5_100 {
+        call.line(&format!("them-{n}"), "The hosting is three hundred riyals.");
+        if n % 10 == 0 {
+            call.said(&format!("them-{n}"), "t-hosting", &riyals(n));
+            call.card(&price_card(&format!("card-{n}"), &format!("them-{n}"), 4_000));
+            if n % 20 == 0 {
+                call.card_leaves(&format!("card-{n}"), "expired");
+            }
+        }
+    }
+    assert_eq!((kept(&call, "lines"), kept(&call, "said"), kept(&call, "cards")), (5_000, 500, 500));
+    // The ones that left went first, and the oldest card that is open is there.
+    call.ask_card("card-110");
+    call.ask_card("card-5090");
+    assert_eq!((call.next().await.source(), call.next().await.source()), (Some(Source::Model), Some(Source::Model)));
+
+    // Five lines of a megabyte each: that is too much. The question holds only the beginning of such a line.
+    let much = "Is that right? ".repeat(70_000);
+    for n in 6_001..=6_005 {
+        call.line(&format!("them-{n}"), &much);
+    }
+    assert!(kept(&call, "lines") < 5, "{:?}", call.facts);
+    assert_eq!(kept(&call, "said"), 0);
+    claude.now_says("One moment, please.\nلحظة من فضلك.");
+    call.ask_help();
+    call.next().await;
+    assert!(claude.asked().last().unwrap().len() < 40_000);
 }
 
 // ---- 500 sentences
@@ -1691,7 +1738,8 @@ async fn of_250_sentences_with_a_planted_fault_none_is_shown() {
         if answer.source() == Some(Source::Model) || (text(&answer), meaning) == (faulty.sentence.as_str(), faulty.meaning.clone()) {
             shown.push(format!("{fault} in {}: {} {:?}", faulty.context, faulty.sentence, faulty.meaning));
         }
-        *why.entry(format!("{fault} {:?}", answer.why_not())).or_default() += 1;
+        let reason = answer.why_not().map(|why| if let WhyNot::NotShown(reason) = why { format!("{reason:?}") } else { format!("not checked: {why:?}") });
+        *why.entry(format!("{fault}: {reason:?}")).or_default() += 1;
     }
     println!("{} of 250 faulty ones shown\n{why:#?}", shown.len());
     assert!(shown.is_empty(), "{shown:#?}");

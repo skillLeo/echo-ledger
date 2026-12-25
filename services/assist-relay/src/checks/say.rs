@@ -49,9 +49,9 @@ use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::hearing::numbers::row_of;
 use crate::provider::anthropic::API_VERSION;
-use crate::provider::http::{self, Retry, SseParser};
+use crate::provider::http::{self, SseParser};
 use crate::provider::{ProviderError, Usage};
-use crate::text::{estimate_tokens, upper_tokens};
+use crate::text::upper_tokens;
 
 /// For a card and for what somebody asks.
 pub const MODEL: &str = "claude-opus-5-5";
@@ -68,7 +68,6 @@ pub const MOST_TOKENS: u32 = 1_000;
 /// The fast way of [`MODEL`] costs twice its usual price in every part of it, says the company's page (read on 2026-12-25).
 /// The price list has the usual one.
 const FAST_COSTS: f64 = 2.0;
-const NO_RETRY: Retry = Retry { retries: 0, base: Duration::ZERO, max_wait: Duration::ZERO };
 
 /// What the model gets of the call and of the file.
 const MOST_LINES: usize = 40;
@@ -81,6 +80,11 @@ const RULES_OF_A_PACK: usize = 50;
 /// Sentences of a call that can still be taken back, and right ones that wait for "Another".
 const MOST_GIVEN: usize = 50;
 const MOST_KEPT: usize = 8;
+/// What a call keeps to work with, however long it is and whatever is said in it: the newest lines and values, and the cards that
+/// left last.
+const MOST_HEARD: usize = 5_000;
+const MOST_HEARD_BYTES: usize = 4 * 1024 * 1024;
+const MOST_CARDS: usize = 500;
 /// Two lines are never longer, and an answer never has more bytes.
 const MOST_TEXT: usize = 4_000;
 const MOST_BYTES: usize = 512 * 1024;
@@ -290,16 +294,19 @@ pub struct Facts {
     speak: Option<Lang>,
     read: Option<Lang>,
     them: Option<String>,
-    lines: Vec<HeardLine>,
+    lines: VecDeque<HeardLine>,
     cards: Vec<OpenCard>,
-    said: Vec<Said>,
+    said: VecDeque<Said>,
     deals: Vec<Known>,
 }
 
 impl fmt::Debug for Facts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (lines, cards) = (self.lines.len(), self.cards.len());
-        f.debug_struct("Facts").field("pick", &self.pick).field("lines", &lines).field("cards", &cards).finish_non_exhaustive()
+        let mut out = f.debug_struct("Facts");
+        for (name, count) in [("lines", self.lines.len()), ("cards", self.cards.len()), ("said", self.said.len())] {
+            out.field(name, &count);
+        }
+        out.finish_non_exhaustive()
     }
 }
 
@@ -336,7 +343,13 @@ impl Facts {
         }
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
             Some(known) => known.text.clone_from(&line.shown.text),
-            None => self.lines.push(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone() }),
+            None => self.lines.push_back(HeardLine { id: line.id.clone(), side: line.side, text: line.shown.text.clone() }),
+        }
+        let mut bytes: usize = self.lines.iter().map(|line| line.text.len()).sum();
+        while self.lines.len() > MOST_HEARD || bytes > MOST_HEARD_BYTES {
+            let Some(oldest) = self.lines.pop_front() else { break };
+            bytes -= oldest.text.len();
+            self.said.retain(|said| said.line_id != oldest.id);
         }
     }
 
@@ -351,6 +364,10 @@ impl Facts {
             Out::Card(from) => {
                 self.cards.retain(|card| card.from.item.id != from.item.id);
                 self.cards.push(OpenCard { from: from.clone(), left: None });
+                if self.cards.len() > MOST_CARDS {
+                    let left = self.cards.iter().position(|card| card.left.is_some());
+                    self.cards.remove(left.unwrap_or_default());
+                }
             }
             Out::Gone(away) => {
                 if let Some(card) = self.cards.iter_mut().find(|card| card.from.item.id == away.id) {
@@ -360,7 +377,10 @@ impl Facts {
             Out::Said(said) => {
                 let is_same = |other: &Said| other.line_id == said.line_id && other.fact_id == said.fact_id && other.topic.id == said.topic.id;
                 self.said.retain(|other| !is_same(other));
-                self.said.push(said.clone());
+                self.said.push_back(said.clone());
+                if self.said.len() > MOST_HEARD {
+                    self.said.pop_front();
+                }
             }
             Out::Unsaid(line_id) => self.said.retain(|said| said.line_id != *line_id),
         }
@@ -729,7 +749,7 @@ fn call_block(about: &About, facts: &Facts, not_again: &[&str]) -> String {
         (_, Some(5)) => "open_promise",
         _ => "time_or_number",
     };
-    let line = facts.line_text(&about.why.line_id);
+    let line = facts.line_text(&about.why.line_id).map(|line| line.char_indices().nth(MOST_LETTERS).map_or(line, |(end, _)| &line[..end]));
     let call = json!({
         "today": about.today, "speak": about.speak.code(), "read": about.read.code(), "lines": facts.last_lines(), "about": what, "line": line, "facts": said,
         "not_again": not_again,
@@ -843,7 +863,7 @@ impl Words {
 // ---- what comes back
 
 /// Why no sentence of the model is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WhyNot {
     /// It was not asked, or has given nothing that can be used.
     Model(NoAnswer),
@@ -855,6 +875,19 @@ pub enum WhyNot {
     Same,
     /// There is nothing to say a sentence about.
     Nothing,
+}
+
+/// Without the reason of the check: it can tell that our user has a rule.
+impl fmt::Debug for WhyNot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WhyNot::Model(why) => fmt::Debug::fmt(why, f),
+            WhyNot::TooMany => f.write_str("TooMany"),
+            WhyNot::NotShown(_) => f.write_str("NotShown"),
+            WhyNot::Same => f.write_str("Same"),
+            WhyNot::Nothing => f.write_str("Nothing"),
+        }
+    }
 }
 
 impl From<NoAnswer> for WhyNot {
@@ -1005,14 +1038,16 @@ impl SayModel {
 
     /// An error says whether the company has done nothing at all.
     async fn read(&self, key: &HeaderValue, body: &Bytes, stream: &mut Stream, sent: &mut Sent) -> Result<(), (NoAnswer, bool)> {
-        let build = || {
-            let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
-            post.header(CONTENT_TYPE, "application/json").body(body.clone())
-        };
-        let mut response = http::send(ProviderKind::Anthropic, NO_RETRY, build).await.map_err(|error| {
-            // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
-            (NoAnswer::from(error), !matches!(error, ProviderError::Unavailable | ProviderError::Timeout))
+        let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
+        let mut response = post.header(CONTENT_TYPE, "application/json").body(body.clone()).send().await.map_err(|error| {
+            // Without a connection nothing left. When the line broke later, nobody knows how far the company came.
+            (NoAnswer::Down, error.is_connect())
         })?;
+        if !response.status().is_success() {
+            let error = http::status_error(ProviderKind::Anthropic, response.status());
+            // It did not take the request, so it did nothing. One that is down does not say how far it came.
+            return Err((NoAnswer::from(error), error != ProviderError::Unavailable));
+        }
         let (mut parser, mut bytes) = (SseParser::default(), 0);
         while !stream.is_over {
             let part = response.chunk().await.ok().flatten().ok_or((NoAnswer::Down, false))?;
@@ -1369,11 +1404,8 @@ impl Sayings {
         // The most it can cost: nothing of it is in the cache, and it writes as much as it may.
         let everything = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
         let most = Usage { cache_write_tokens: everything, output_tokens: MOST_TOKENS, ..Usage::default() };
-        // And when nobody sees how it ends: never too little.
-        let kept = estimate_tokens(INSTRUCTION) + estimate_tokens(&file);
-        let guess = Usage { input_tokens: estimate_tokens(&call), cache_write_tokens: kept, output_tokens: MOST_TOKENS, ..Usage::default() };
         let asker = Asker::new(self.door.clone(), self.model.books(), &self.call, self.clock);
-        let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, guess, until })?;
+        let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, until })?;
         self.counts.sent += 1;
         Ok(Box::pin(self.model.clone().send(key, body, leave)))
     }
