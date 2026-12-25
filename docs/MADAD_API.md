@@ -224,7 +224,8 @@ The live streams of a translated call: one engine hears each side and translates
 
 ### `POST /api/madad/calls/{session}/ear1`
 
-`{session}` is the recording's id. Needs the right `stt:token`, and the flag `gt_captions` or `md_window`.
+`{session}` is the recording's id, or that of a call read without saving (`keep: "nothing"`): its captions keep nothing. Needs the
+right `stt:token`, and the flag `gt_captions` or `md_window`.
 
 ```json
 {
@@ -266,6 +267,7 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `422` | A field is not as above |
 | `404 session_not_found` | Not a recording this device made in this workspace |
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
