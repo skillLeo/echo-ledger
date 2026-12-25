@@ -23,7 +23,7 @@ function cmap() {
 }
 
 function name() {
-  const texts = [[1, "Madad Signs"], [2, "Regular"], [3, "Madad Signs 1.0"], [4, "Madad Signs"], [5, "Version 1.0"], [6, "MadadSigns-Regular"]];
+  const texts = [[1, "Caption Signs"], [2, "Regular"], [3, "Caption Signs 1.0"], [4, "Caption Signs"], [5, "Version 1.0"], [6, "CaptionSigns-Regular"]];
   const rows = [], words = [];
   let at = 0;
   for (const [id, text] of texts) {
