@@ -254,9 +254,13 @@ impl Check<'_> {
 
     /// The fact is the only thing its part of the sentence says.
     fn stands_alone(&self, k: usize) -> bool {
+        let at = self.line.span(self.facts[k].in_shown).map(|at| self.line.words_at(at));
+        at.is_some_and(|(from, to)| self.is_a_part(from, to))
+    }
+
+    /// Before and behind these words of the line is a pause, or nothing.
+    fn is_a_part(&self, from: usize, to: usize) -> bool {
         let line = &self.line;
-        let Some(at) = line.span(self.facts[k].in_shown) else { return false };
-        let (from, to) = line.words_at(at);
         (from == 0 || Text::pauses(line.behind(from - 1))) && to > 0 && (to == line.words.len() || Text::pauses(line.behind(to - 1)))
     }
 
@@ -341,6 +345,14 @@ impl Check<'_> {
         })
     }
 
+    /// The "not" of a polite phrase that is a part of the line for itself: ما عليك أمر is "please", and nobody misses its "not".
+    /// "Not more than 5,000" and "there is no problem with the contract" need theirs.
+    fn is_polite(&self, k: usize) -> bool {
+        let (words, polite) = (&self.line.words, &lists().of(self.line.lang).polite_not);
+        let Some((at, _)) = self.line.span(self.facts[k].in_shown).map(|span| self.line.words_at(span)) else { return false };
+        (0..=at).any(|from| polite.at(words, from).is_some_and(|(_, n)| at < from + n && self.is_a_part(from, from + n)))
+    }
+
     /// Languages put a "not" at other places and in other numbers, so only having one or none is compared.
     fn nots(&mut self) {
         let mine: Vec<usize> = (0..self.facts.len())
@@ -352,6 +364,7 @@ impl Check<'_> {
                 Some(n) => self.found(*k, self.said[*n].at),
                 None => match self.said.iter().position(|p| p.kind == "yesno" && p.value.as_ref().and_then(Value::as_str) != Some("yes")) {
                     Some(n) => self.found(*k, self.said[n].at),
+                    None if self.is_polite(*k) => {}
                     None => self.left_out(*k),
                 },
             }

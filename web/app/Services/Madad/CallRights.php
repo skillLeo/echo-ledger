@@ -12,14 +12,14 @@ use App\Support\FlagScope;
 
 /**
  * What a person may use in a captioned call. Each right needs its own flag on for them, its feature in their plan, and
- * one engine that may get customers' sound or words (config madad.MA-04d). What is not named is a no, on both sides.
+ * one engine that may get customers' sound or words (Engines). What is not named is a no, on both sides.
  */
 final class CallRights
 {
     /** The rights by the names the relay reads (services/assist-relay), in the order a ticket lists them. */
     public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'];
 
-    public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements) {}
+    public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements, private readonly Engines $engines) {}
 
     /**
      * Reads the plans of many people at once, before a question about each of them (Entitlements::prime()).
@@ -59,13 +59,11 @@ final class CallRights
 
     /**
      * @param  list<string>  $rights
-     * @return list<string> those of [$rights] with an engine that may be used
+     * @return list<string> those of [$rights] with an engine, a judge or a model that is open
      */
     public function withEngine(array $rights): array
     {
-        $closed = (array) config('madad.MA-04d.engines_not_allowed');
-
-        return self::keep($rights, static fn (array $needs): bool => array_diff((array) ($needs['engines'] ?? []), $closed) !== []);
+        return self::keep($rights, fn (array $needs): bool => $this->engines->anyOpen((array) ($needs['engines'] ?? []), (array) ($needs['kinds'] ?? [])));
     }
 
     /**

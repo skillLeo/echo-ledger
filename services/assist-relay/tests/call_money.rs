@@ -13,6 +13,7 @@ use assist_relay::hearing::ticket::CallClaims;
 use futures_util::future::join_all;
 use madad_engines::price::Rate;
 use madad_engines::{Ask, Clip, EngineError, Info, registry};
+use serde_json::json;
 use tokio::time::timeout;
 
 use stage::{AGAIN, App, CALL, EAR2, Pretends, Relay, Says, Stage, claims, fails, relay, says};
@@ -246,6 +247,37 @@ async fn a_newer_ticket_brings_the_checks_back_only_with_more_money() {
     assert_eq!(codes(&app), ["no_money", "resumed"]);
     assert!(spent(&relay) > before);
     assert!(spent(&relay) <= 3 * CENT);
+}
+
+/// Our user picks another person in the middle of a call, again and again: every choice comes with a ticket of its own, and
+/// all of them together pay for one call.
+#[tokio::test(start_paused = true)]
+async fn another_persons_file_brings_no_second_amount() {
+    let relay = relay();
+    never_agrees(&relay);
+    let mut app = App::with(&relay, CALL, with_cents(Some(1), CALL)).await;
+    let mut newest = with_cents(Some(1), CALL);
+    for n in 0..30_u64 {
+        if n % 3 == 2 {
+            let (choice, file) = (1 + n.div_ceil(3), ["p_1", "p_2"][usize::from(n % 2 == 0)]);
+            newest = CallClaims {
+                file_id: Some(file.into()),
+                file_v: Some(choice),
+                ..number(choice, with_cents(Some(1), CALL))
+            };
+            app.renew(&newest).await;
+            let state = json!({"state": "live", "checks": "on", "file_id": file});
+            let state = json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": state});
+            app.send(&state).await;
+        }
+        app.line(FOUR, "en", "").await;
+        app.pass(7_000).await;
+        assert!(spent(&relay) <= CENT, "line {n}: {}", spent(&relay));
+    }
+    assert!(relay.calls.may_have_file(&newest));
+    assert!(spent(&relay) >= CENT / 2, "{}", spent(&relay));
+    assert_eq!(codes(&app), ["no_money"], "once, not for each file");
+    assert_eq!(captions(&app), 30, "every line is there");
 }
 
 /// A judge costs up to 3.4 cents, and most of that comes back. Without the money for it the clips are still heard.

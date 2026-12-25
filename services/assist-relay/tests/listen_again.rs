@@ -14,11 +14,11 @@ use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_wit
 /// The live engine heard this in every test, unless it says something else.
 const FOUR: &str = "We can deliver 4000 pieces in March.";
 /// Neither of them sounds like another number, so one vote more is enough.
-const EIGHT: &str = "We can deliver 8000 pieces in March.";
+const SIX: &str = "We can deliver 6000 pieces in March.";
 /// A number that is put in place of another one has its comma.
-const NOW_EIGHT: &str = "We can deliver 8,000 pieces in March.";
+const NOW_SIX: &str = "We can deliver 6,000 pieces in March.";
 /// As long as a question is open, both readings stand in the line.
-const FOUR_OR_EIGHT: &str = "We can deliver 4,000 or 8,000? pieces in March.";
+const FOUR_OR_SIX: &str = "We can deliver 4,000 or 6,000? pieces in March.";
 const FIFTEEN: &str = "I can pay fifteen percent first.";
 const FIFTY: &str = "I can pay fifty percent first.";
 const FIFTEEN_OR_FIFTY: &str = "I can pay 15% or 50%? first.";
@@ -50,11 +50,11 @@ fn changes(app: &App) -> usize {
     texts.windows(2).filter(|two| two[0] != two[1]).count()
 }
 
-/// Ear 1 heard 4,000 and ear 2 heard 8,000. What the listens after that hear: ear 2 again, and another company.
+/// Ear 1 heard 4,000 and ear 2 heard 6,000. What the listens after that hear: ear 2 again, and another company.
 fn two_heard(relay: &Relay, again: &'static str, other: &'static str) {
     relay
         .stage
-        .does_first("mai-2.5", &[says(600, EIGHT), says(700, again)]);
+        .does_first("mai-2.5", &[says(600, SIX), says(700, again)]);
     relay.stage.does("gpt-transcribe", says(900, other));
 }
 
@@ -91,13 +91,13 @@ async fn when_the_others_hear_what_ear_1_wrote_the_red_line_goes_and_the_words_s
 #[tokio::test(start_paused = true)]
 async fn when_ear_1_was_wrong_its_word_changes_once() {
     let relay = relay();
-    two_heard(&relay, EIGHT, EIGHT);
+    two_heard(&relay, SIX, SIX);
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(10_000).await;
     assert_eq!(names(&app).last().unwrap(), "clear");
-    assert_eq!((shown(&app).as_str(), changes(&app)), (NOW_EIGHT, 1));
-    assert_eq!(app.now_shown()["facts"][0]["value"], 8_000);
+    assert_eq!((shown(&app).as_str(), changes(&app)), (NOW_SIX, 1));
+    assert_eq!(app.now_shown()["facts"][0]["value"], 6_000);
     assert_eq!(
         app.now_shown()["heard"]["text"],
         FOUR,
@@ -110,14 +110,12 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
     let third = "We can deliver 80 pieces in March.";
     let (fault, silence) = (fails(300, EngineError::Network), says(600_000, FOUR));
     for (what, again, others) in [
-        ("another number each", says(600, third), says(600, EIGHT)),
+        ("another number each", says(600, third), says(600, SIX)),
         ("a fault", fault, fault),
         ("silence for ever", silence, silence),
     ] {
         let relay = relay();
-        relay
-            .stage
-            .does_first("mai-2.5", &[says(600, EIGHT), again]);
+        relay.stage.does_first("mai-2.5", &[says(600, SIX), again]);
         for engine in ["gpt-transcribe", "scribe-v3", "groq-whisper"] {
             relay.stage.does(engine, others);
         }
@@ -139,8 +137,8 @@ async fn when_nobody_agrees_or_answers_both_readings_are_there_within_six_second
             .map(|reading| &reading["value"])
             .take(2)
             .collect();
-        assert_eq!(values, [&json!(4000), &json!(8_000)], "{what}");
-        assert_eq!(shown(&app), FOUR_OR_EIGHT, "{what}: nobody guesses");
+        assert_eq!(values, [&json!(4000), &json!(6_000)], "{what}");
+        assert_eq!(shown(&app), FOUR_OR_SIX, "{what}: nobody guesses");
     }
 }
 
@@ -167,8 +165,39 @@ async fn two_readings_that_sound_alike_need_a_lead_of_two() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_number_that_sounds_like_some_other_one_needs_a_lead_of_two_too() {
+    // Eight thousand does not sound like four thousand, but an eight sounds like eighty: two against one are a question.
+    let eight = "We can deliver 8000 pieces in March.";
+    for (judge, wanted, text) in [
+        (
+            Says::CannotTell,
+            "ask",
+            "We can deliver 4,000 or 8,000? pieces in March.",
+        ),
+        (
+            Says::Reading("8000"),
+            "clear",
+            "We can deliver 8,000 pieces in March.",
+        ),
+    ] {
+        let relay = relay();
+        relay
+            .stage
+            .does_first("mai-2.5", &[says(600, eight), says(700, eight)]);
+        relay.stage.does("gpt-transcribe", says(900, eight));
+        relay.stage.judge_says(500, judge);
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(FOUR, "en", "").await;
+        app.pass(10_000).await;
+        assert_eq!(names(&app), ["held", "checking", wanted]);
+        assert_eq!(relay.stage.judged().len(), 1);
+        assert_eq!(shown(&app), text);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_check_that_nobody_sees_ends_clear_or_brings_the_red_line() {
-    for (third, wanted, seen) in [(FOUR, "clear", false), (EIGHT, "ask", true)] {
+    for (third, wanted, seen) in [(FOUR, "clear", false), (SIX, "ask", true)] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(600, FOUR));
         relay.stage.does("gpt-transcribe", says(700, third));
@@ -206,7 +235,10 @@ async fn an_ordinary_word_gets_no_red_line_while_it_is_heard_again() {
         let states = names(&app);
         assert_eq!(states.last().unwrap(), wanted, "{states:?}");
         assert!(!states.contains(&"ask".to_owned()), "{states:?}");
-        assert!(!states.contains(&"checking".to_owned()), "{states:?}");
+        // What a third engine heard comes into the record together with the end, and not before.
+        let end = last_after(&app);
+        let seen = |(after, state): &(u64, String)| state == "checking" && *after < end;
+        assert!(!app.states().iter().any(seen), "{:?}", app.states());
     }
 }
 
@@ -267,7 +299,7 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
         ),
         (
             "month",
-            "We can open in March if you like.",
+            "We can open in April if you like.",
             "We can open in October if you like.",
             "October",
         ),
@@ -320,17 +352,17 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
 
 #[tokio::test(start_paused = true)]
 async fn our_user_can_have_it_heard_again() {
-    // Nobody could hear the line a second time, so its number was never checked.
+    // Ear 1 was not sure and nobody could hear the line a second time, so its number was never checked.
     let relay = relay();
     let mut app = App::new(&relay, AGAIN).await;
-    app.line(FOUR, "en", "").await;
+    app.line(FOUR, "en", "4000").await;
     app.pass(8_000).await;
     assert_eq!(names(&app).last().unwrap(), "not_checked");
     assert_eq!(app.jobs, Vec::<&str>::new());
     relay.stage.who();
 
-    relay.stage.does("mai-2.5", says(700, EIGHT));
-    relay.stage.does("gpt-transcribe", says(700, EIGHT));
+    relay.stage.does("mai-2.5", says(700, SIX));
+    relay.stage.does("gpt-transcribe", says(700, SIX));
     let (line, at) = (
         app.now_shown()["id"].clone(),
         app.now_shown()["facts"][0]["in_shown"].clone(),
@@ -340,7 +372,7 @@ async fn our_user_can_have_it_heard_again() {
     app.pass(5_000).await;
     assert_eq!(app.jobs, ["listen_again"]);
     assert_eq!(names(&app).last().unwrap(), "clear", "{:?}", app.states());
-    assert_eq!(shown(&app), NOW_EIGHT);
+    assert_eq!(shown(&app), NOW_SIX);
     assert_eq!(relay.stage.who(), ["mai-2.5", "gpt-transcribe"]);
 }
 
@@ -349,9 +381,9 @@ async fn what_our_user_chose_stops_the_listens_and_no_late_answer_changes_it() {
     let relay = relay();
     relay
         .stage
-        .does_first("mai-2.5", &[says(600, EIGHT), says(2_000, EIGHT)]);
-    relay.stage.does("gpt-transcribe", says(2_000, EIGHT));
-    relay.stage.judge_says(100, Says::Reading("8000"));
+        .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
+    relay.stage.does("gpt-transcribe", says(2_000, SIX));
+    relay.stage.judge_says(100, Says::Reading("6000"));
     let mut app = App::new(&relay, AGAIN).await;
     app.line(FOUR, "en", "").await;
     app.pass(1_000).await;
@@ -398,7 +430,7 @@ async fn a_right_that_goes_and_a_line_that_is_taken_back_end_the_listens() {
         let relay = relay();
         relay
             .stage
-            .does_first("mai-2.5", &[says(600, EIGHT), says(2_000, EIGHT)]);
+            .does_first("mai-2.5", &[says(600, SIX), says(2_000, SIX)]);
         relay
             .stage
             .does("gpt-transcribe", fails(2_500, EngineError::Network));
@@ -437,7 +469,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     let relay = relay();
     relay.stage.does_first(
         "mai-2.5",
-        &[says(500, "Vostok pays ninety for it."), says(600, EIGHT)],
+        &[says(500, "Vostok pays ninety for it."), says(600, SIX)],
     );
     relay.stage.does(
         "gpt-transcribe",
@@ -462,7 +494,13 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     assert_eq!(asked.len(), 3, "{asked:?}");
     assert_eq!(judged.len(), 1, "{judged:?}");
     for asked in &asked {
-        assert!(asked.names.len() <= 100, "{}", asked.names.len());
+        // Of all it is told, an engine takes what its company allows. The one or two more that listen get the likeliest.
+        let most = if asked.clip_ms > 2_600 || asked.engine != "mai-2.5" {
+            100
+        } else {
+            300
+        };
+        assert!(asked.names.len() <= most, "{}", asked.names.len());
         assert!(asked.names.iter().all(|name| name.starts_with("Name")));
         assert_eq!(asked.language, "en");
         assert!(asked.clip_ms <= 2_000 + 2 * 1_800, "{}", asked.clip_ms);
@@ -473,7 +511,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
     }
     let mut readings = [judged[0].a.as_str(), judged[0].b.as_str()];
     readings.sort_unstable();
-    assert_eq!(readings, ["4000", "8000"]);
+    assert_eq!(readings, ["4000", "6000"]);
     assert!(judged[0].sentence.contains("___"));
     assert!(
         !judged[0].sentence.contains("4000"),
@@ -547,7 +585,7 @@ fn spent(relay: &Relay) -> u64 {
 
 /// Ear 2 hears another number each time, and nobody ever agrees: the dearest call there is.
 fn never_agrees(relay: &Relay) {
-    relay.stage.does("mai-2.5", says(300, EIGHT));
+    relay.stage.does("mai-2.5", says(300, SIX));
     relay.stage.does(
         "gpt-transcribe",
         says(300, "We can deliver 80 pieces in March."),
@@ -561,20 +599,22 @@ async fn a_call_full_of_doubts_never_costs_more_than_its_limit_and_its_captions_
     never_agrees(&relay);
     let mut app = App::new(&relay, AGAIN).await;
     let mut after = Vec::new();
-    for _ in 0..40 {
+    // The judge is the first one there is no money for. The engines go on for the rest of it, down to the last small clip:
+    // that is the 65th line. All of them fit into one ticket.
+    for _ in 0..75 {
         app.line(FOUR, "en", "").await;
-        app.pass(7_000).await;
+        app.pass(4_000).await;
         assert_eq!(app.states().last().unwrap().1, "ask");
         after.push(app.states().last().unwrap().0);
         app.seen.clear();
     }
     assert!((1..=50_000).contains(&spent(&relay)), "{}", spent(&relay));
-    assert!(after[39] <= 500, "no money, no waiting: {after:?}");
+    assert!(after[74] <= 500, "no money, no waiting: {after:?}");
     let codes: Vec<&str> = app.told.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["no_more_tries"], "said once in a call");
     assert!(!app.told[0].1.is_empty());
     let clips = relay.stage.asked().len();
-    assert!(clips >= 40, "ear 2 went on hearing every line: {clips}");
+    assert!(clips >= 75, "ear 2 went on hearing every line: {clips}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -588,7 +628,7 @@ async fn three_calls_at_once_never_cost_more_than_the_limit_of_a_day() {
         let relay = &relay;
         async move {
             let mut app = App::in_call(relay, AGAIN, call).await;
-            for _ in 0..15 {
+            for _ in 0..30 {
                 app.line(FOUR, "en", "").await;
                 app.pass(3_000).await;
             }
@@ -625,6 +665,18 @@ async fn one_person_with_many_calls_leaves_the_money_of_all_others_alone() {
     assert!(other.told.is_empty(), "{:?}", other.told);
 }
 
+/// The fact as it was when its two readings were found: what a third engine heard later is no doubt between two.
+fn in_doubt(fact: &Value) -> Value {
+    let mut fact = fact.clone();
+    fact["readings"]
+        .as_array_mut()
+        .expect("its readings")
+        .truncate(2);
+    fact["state"] = json!("checking");
+    fact["tries"] = json!(1);
+    fact
+}
+
 /// One line with hundreds of facts in it, as only a broken or hostile app sends it.
 #[tokio::test(start_paused = true)]
 async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_clip() {
@@ -635,12 +687,11 @@ async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_cli
     app.pass(7_000).await;
     let before = relay.stage.asked().len();
     let mut line = app.now_shown().clone();
-    let fact = line["facts"][0].clone();
+    let fact = in_doubt(&line["facts"][0]);
     let many: Vec<Value> = (0..60)
         .map(|n| {
             let mut fact = fact.clone();
             fact["id"] = json!(format!("{}/x{n}", line["id"].as_str().unwrap()));
-            fact["state"] = json!("checking");
             fact
         })
         .collect();
@@ -663,7 +714,7 @@ async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_we
     let before = relay.stage.asked().len();
     let mut line = app.now_shown().clone();
     (line["start_ms"], line["end_ms"]) = (json!(500), json!(2_500));
-    line["facts"][0]["state"] = json!("checking");
+    line["facts"][0] = in_doubt(&line["facts"][0]);
 
     let mut settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": RECORD, "at_ms": app.at_ms(), "data": {"line": line}});
     app.send(&settled).await;
@@ -676,7 +727,14 @@ async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_we
         app.piece(Side::Them, n * 100, voice()).await;
         app.quiet(100).await;
     }
-    (settled["call"], settled["at_ms"]) = (json!("c_2"), json!(4_500));
+    // A second ear hears its line first, as in every call.
+    let job = json!({"line_id": settled["data"]["line"]["id"], "side": "them", "start_ms": 500, "end_ms": 2_500, "lang": "en", "heard": FOUR});
+    let job =
+        json!({"type": "job", "call": "c_2", "at_ms": 4_500, "do": "second_ear", "data": job});
+    app.send(&job).await;
+    app.quiet(1_000).await;
+    let before = relay.stage.asked().len();
+    (settled["call"], settled["at_ms"]) = (json!("c_2"), json!(5_500));
     app.send(&settled).await;
     app.quiet(5_000).await;
     assert!(

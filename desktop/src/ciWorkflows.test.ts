@@ -329,6 +329,32 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
   });
 
+  it("only a build of a branch ci/madad-… has test switches on, never one of main, v1.1, a tag or a pull request", () => {
+    const only = "ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}";
+    for (const name of workflows) {
+      const workflow = read(`workflows/${name}`);
+      const named = workflow.split("\n").filter((line) => line.includes("ECHOLEDGER_TEST_FLAGS"));
+      const builds = name === "desktop-mac.yml" || name === "desktop-windows.yml";
+      expect(named.map((line) => line.trim()), name).toEqual(builds ? [only] : []);
+      if (!builds) continue;
+      const step = steps(workflow).find((s) => s.text.includes(only))!;
+      expect(step.text, name).toContain("tauri-apps/tauri-action@");
+      // The step that signs with the Developer ID never names it, and no such branch is one that signs.
+      expect(step.text, name).not.toContain("secrets.APPLE_CERTIFICATE");
+    }
+    // Every name given is one of Madad's that the app knows: the core passes over any other without a word.
+    const given = only.match(/&& '([^']+)' \|\|/)![1].split(",");
+    const known = readFileSync(join(root, "desktop/src-tauri/src/ui_flags.rs"), "utf8");
+    for (const flag of given) {
+      expect(flag).toMatch(/^(md|gt)_/);
+      expect(known).toContain(`"${flag}",`);
+    }
+    // No build script or config names it either.
+    for (const path of ["desktop/package.json", "desktop/src-tauri/build.rs", "desktop/src-tauri/tauri.conf.json", "desktop/src-tauri/tauri.release.conf.json", "desktop/vite.config.ts"]) {
+      expect(readFileSync(join(root, path), "utf8"), path).not.toContain("ECHOLEDGER_TEST_FLAGS");
+    }
+  });
+
   it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {
     const doc = readFileSync(join(root, "docs/SIGNING.md"), "utf8").replace(/\s+/g, " ");
     expect(doc).toContain("Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows)");
@@ -508,6 +534,20 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
   });
 });
 
+describe("the long random runs go once a night, never on a push (CI-NIGHT)", () => {
+  it("madad-crates.yml: a push runs the crates' own tests, a night only the long one", () => {
+    const crates = read("workflows/madad-crates.yml");
+    expect(crates).toContain("\nenv:\n  NIGHT: ${{ github.event_name == 'schedule' || inputs.night || false }}\n");
+    const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text));
+    expect(cargo.map((step) => [step.name, step.guard.match(/env\.NIGHT [!=]= 'true'/)?.[0]])).toEqual([
+      ["Tests", "env.NIGHT != 'true'"],
+      ["Clippy", "env.NIGHT != 'true'"],
+      ["Speed", "env.NIGHT != 'true'"],
+      ["Ten thousand random runs", "env.NIGHT == 'true'"],
+    ]);
+  });
+});
+
 describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
   // A push to every working branch queued for GitHub's scarce macOS runners and mailed the owner each failed run.
   const on = (workflow: string) => workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
@@ -554,6 +594,27 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     const trigger = on(read("workflows/web.yml"));
     expect(trigger).toMatch(/\n {2}push:\n(?: {4}#[^\n]*\n)* {4}branches: \[v1\.1, main, '\*\/main', 'ci\/\*\*', '!ci\/desk-\*\*'\]\n {4}paths:\n/);
     expect(trigger).toContain("\n  workflow_dispatch:");
+  });
+
+  it("the phone's call screens: a run by hand takes names of test classes and nothing else", () => {
+    const step = steps(read("workflows/madad-phone.yml")).find((one) => one.name.startsWith("Compile the app"))!;
+    // The names reach the script through the environment, never as text put into it.
+    expect(step.text).toContain("CLASSES: ${{ inputs.classes }}");
+    const script = step.text.slice(step.text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
+    expect(script).not.toContain("${{");
+    const dir = scratch("madad-phone-");
+    writeFileSync(join(dir, "gradlew"), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+    chmodSync(join(dir, "gradlew"), 0o755);
+    // Without names it takes the packages that the branch has tests of: here the call screens, and no caption rules yet.
+    mkdirSync(join(dir, "app/src/test/java/com/echoledger/mobile/madad"), { recursive: true });
+    const ask = (classes: string) => {
+      const run = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, CLASSES: classes, RUNNER_TEMP: dir, JAVA_HOME_17_X64: dir } });
+      return { status: run.status, tests: run.stdout.split("\n").filter((_, at, all) => all[at - 1] === "--tests") };
+    };
+    expect(ask("")).toEqual({ status: 0, tests: ["com.echoledger.mobile.madad.*"] });
+    expect(ask("CallShotsTest com.echoledger.mobile.ui.*")).toEqual({ status: 0, tests: ["*.CallShotsTest", "com.echoledger.mobile.ui.*"] });
+    for (const bad of ["--init-script=/tmp/x", "$(touch made)", "A;touch made", "../A"]) expect(ask(bad), bad).toEqual({ status: 1, tests: [] });
+    expect(existsSync(join(dir, "made"))).toBe(false);
   });
 
   it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {

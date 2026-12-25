@@ -294,11 +294,15 @@ export function* everythingGoesWrong(app) {
   app.pause(45_000);
   yield app.time + 46_500;
 
+  // This month's money for sentences is used up, so for a while our user cannot ask anything. The captions and the checks go on.
+  app.change({ sentences: 'off' });
+
   // One microphone hears everybody. These lines are captions only: no card from the price, and the yes is no yes.
   line = says('both', the('amount'), { heard: { amount: turned('amount') } });
   yield line.finalAt + 300;
   line = says('both', the('yes'));
   yield line.settledAt + 1800;
+  app.change({ sentences: 'on' });
 
   // The deal is read back. Our user stops it, so nothing is agreed, and starts once more.
   const price = pair('amount', 2).slice(0, 1);

@@ -2,7 +2,7 @@
   "country": "PK",
   "name": {"en": "Pakistan", "ar": "باكستان", "ur": "پاکستان"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["pk-hours"]}],
+  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["cldr-weekend", "pk-hours"]}],
   "moved": {"given_back": "maybe", "says": "the Cabinet Division names the days of each Eid and of Ashura shortly before", "sources": ["pk-2026"]},
   "days": {
     "bank_day": {"en": "Bank holiday", "ar": "عطلة مصرفية", "ur": "بینکوں کی چھٹی"},

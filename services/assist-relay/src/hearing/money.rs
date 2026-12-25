@@ -159,7 +159,13 @@ impl Money {
             since: Instant::now(),
             end: End::None("other"),
             sound_ms: 0,
+            is_unused: false,
         }
+    }
+
+    /// Whether `price` could still fit when everything that is set aside comes back.
+    pub fn could_pay(&self, price: u64) -> bool {
+        price > 0 && price <= self.purse().with_aside()
     }
 
     /// An engine hears a clip, when there is money for it. Without, nothing is sent, and the answer is that of an engine that
@@ -298,9 +304,22 @@ pub struct Held {
     since: Instant,
     end: End,
     sound_ms: u64,
+    is_unused: bool,
 }
 
 impl Held {
+    /// The question leaves now, some time after its money was set aside.
+    pub fn sent(mut self) -> Self {
+        self.since = Instant::now();
+        self
+    }
+
+    /// It never left: all of it comes back, and it counts nowhere.
+    pub fn unused(mut self) {
+        self.is_unused = true;
+        self.cost = 0;
+    }
+
     /// So much sound goes with it.
     pub fn with_sound(mut self, sound_ms: u64) -> Self {
         self.sound_ms = sound_ms;
@@ -329,9 +348,11 @@ impl Drop for Held {
             .used
             .saturating_sub(self.price)
             .saturating_add(self.cost);
-        purse
-            .numbers
-            .tried(self.row, self.end, self.sound_ms, self.cost);
+        if !self.is_unused {
+            purse
+                .numbers
+                .tried(self.row, self.end, self.sound_ms, self.cost);
+        }
     }
 }
 
@@ -438,9 +459,20 @@ impl Judge for Paid<Arc<dyn Judge>> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use madad_engines::registry;
+    use serde_json::{Value, json};
+    use tokio::time::advance;
 
     use super::*;
+    use crate::checks::used::{
+        Asker, Asks, Books, COMPANY, CostLine, Costs, Door, Kind, Kinds, Question, Row as AskRow,
+        WhyNot,
+    };
+    use crate::config::{RelayConfig, Shared};
+    use crate::hearing::room::{Rooms, Share};
+    use crate::provider::Usage;
 
     /// 3 seconds with an engine at 0.54 US dollars an hour.
     const CLIP: u64 = 450;
@@ -486,6 +518,45 @@ mod tests {
         assert!(money.hold(ROW, 34_000).is_none());
         assert!(!money.is_used_up());
         assert!(money.hold_for_a_clip(ROW, CLIP).is_some());
+    }
+
+    #[test]
+    fn a_question_to_a_model_is_in_the_numbers_for_the_server_under_its_job() {
+        let money = Money::of(5);
+        for job in [Job::Checks, Job::Answers, Job::Missed] {
+            let row = Row {
+                engine: "claude-haiku-5-5",
+                job,
+                ..ROW
+            };
+            let hold = || money.hold(row, 900).expect("it fits").sent();
+            hold().answered(400);
+            hold().failed("timeout", 500);
+        }
+        let part = money.purse().numbers.part("c-1", 1_000, true);
+        let body: serde_json::Value = serde_json::from_slice(&part.expect("rows").1).unwrap();
+        let rows = body["rows"].as_array().unwrap();
+        let told = rows.iter().map(|row| {
+            assert_eq!(row["engine"], "claude-haiku-5-5");
+            assert_eq!((&row["tries"], &row["no_timeout"]), (&2.into(), &1.into()));
+            assert_eq!(row["cost_micro_usd"], 900);
+            row["job"].as_str().unwrap()
+        });
+        assert_eq!(told.collect::<Vec<_>>(), ["checks", "answers", "missed"]);
+        assert_eq!(money.used(), 2_700);
+    }
+
+    #[test]
+    fn a_question_that_never_left_costs_nothing_and_counts_nowhere() {
+        let money = Money::of(1);
+        money.hold(ROW, 9_000).expect("it fits").unused();
+        assert_eq!(money.used(), 0);
+        assert!(money.purse().numbers.part("c-1", 1_000, true).is_none());
+        assert!(money.could_pay(10_000) && !money.could_pay(10_001) && !money.could_pay(0));
+        let first = money.hold(ROW, 9_000).expect("it fits");
+        assert!(money.could_pay(10_000), "it may all come back");
+        first.sent().answered(9_000);
+        assert!(!money.could_pay(1_001));
     }
 
     #[test]
@@ -595,5 +666,156 @@ mod tests {
         );
         let engine = registry::info("mai-2.5").expect("an engine");
         assert_eq!(judge_price(engine, &clip, &ask), 0, "no judge");
+    }
+
+    /// The questions to a model of one call: every kind is on, with this much money for each.
+    fn asker(money: &Money, kinds: &[Kind], cents: u64) -> (Asker, Arc<Lines>) {
+        let row =
+            json!({"models": MODELS, "timeout_ms": 1_200, "most_asks": 5_000, "most_cents": cents});
+        let row: AskRow = serde_json::from_value(row).expect("a row");
+        let asks = Asks::from_iter(
+            kinds
+                .iter()
+                .map(|kind| (kind.name().to_owned(), row.clone())),
+        );
+        let rooms = Arc::new(Rooms::default());
+        rooms.told(COMPANY, Share::default());
+        let lines = Arc::new(Lines::default());
+        let config = Arc::new(Shared::new(RelayConfig::built_in()));
+        let books = Books::new(config, lines.clone());
+        let asks = Arc::new(Shared::new(asks));
+        let door = Door::new(asks, rooms, &books, money.clone(), Kinds::default());
+        (Asker::new(door, books, "c_1", Instant::now()), lines)
+    }
+
+    const MODELS: [&str; 2] = ["claude-haiku-5-5", "claude-opus-5-5"];
+
+    #[derive(Debug, Default)]
+    struct Lines(Mutex<Vec<CostLine>>);
+
+    impl Costs for Lines {
+        fn wrote(&self, line: &CostLine) {
+            self.0.lock().expect("no panic").push(line.clone());
+        }
+    }
+
+    fn question(kind: Kind, model: &'static str, language: &'static str) -> Question {
+        let most = Usage {
+            cache_write_tokens: 12_000,
+            output_tokens: 300,
+            ..Usage::default()
+        };
+        let until = Instant::now() + Duration::from_millis(1_200);
+        Question {
+            kind,
+            model,
+            language,
+            most,
+            until,
+        }
+    }
+
+    /// The month of our user is counted from these numbers, and the relay's own log from the lines: they are the same.
+    #[tokio::test(start_paused = true)]
+    async fn what_goes_to_the_server_is_what_the_lines_say() {
+        const KINDS: [(Kind, &str); 6] = [
+            (Kind::FirstLook, "checks"),
+            (Kind::KeepWarm, "checks"),
+            (Kind::Sentence, "answers"),
+            (Kind::ShortReply, "answers"),
+            (Kind::Answer, "answers"),
+            (Kind::Missed, "missed"),
+        ];
+        let money = Money::of(100_000);
+        let (asker, lines) = asker(&money, &KINDS.map(|(kind, _)| kind), 100_000);
+        // Tries, money, time limits.
+        let mut wants = BTreeMap::<(String, String, String), (u64, u64, u64)>::new();
+        for n in 0..360_u32 {
+            let (kind, job) = KINDS[n as usize % 6];
+            let model = MODELS[n as usize / 6 % 2];
+            let language = ["ur", "ar", "en"][n as usize / 12 % 3];
+            let leave = asker
+                .open(question(kind, model, language))
+                .expect("there is money");
+            if n % 11 == 0 {
+                drop(leave);
+                continue;
+            }
+            let sent = leave.sent();
+            advance(Duration::from_millis(100)).await;
+            let used = Usage {
+                input_tokens: 10 * n,
+                cached_input_tokens: 7 * n,
+                cache_write_tokens: n,
+                output_tokens: n / 2,
+            };
+            match n % 5 {
+                0 => {
+                    advance(Duration::from_millis(1_200)).await;
+                    drop(sent);
+                }
+                1 => sent.failed(WhyNot::Unreadable, None),
+                2 => drop(sent),
+                _ => sent.answered(Some(used)),
+            }
+            let paid = lines
+                .0
+                .lock()
+                .expect("no panic")
+                .last()
+                .expect("its line")
+                .micro_usd;
+            let place = (language.to_owned(), model.to_owned(), job.to_owned());
+            let row = wants.entry(place).or_default();
+            *row = (row.0 + 1, row.1 + paid, row.2 + u64::from(n % 5 == 0));
+        }
+        let (_, body) = money.part("c_1", 1_000, true).expect("numbers");
+        let body: Value = serde_json::from_slice(&body).expect("JSON");
+        let text = |value: &Value| value.as_str().expect("a word").to_owned();
+        let number = |value: &Value| value.as_u64().unwrap_or_default();
+        let rows = body["rows"].as_array().expect("rows").iter();
+        let got: BTreeMap<_, _> = rows
+            .map(|row| {
+                let place = (
+                    text(&row["language"]),
+                    text(&row["engine"]),
+                    text(&row["job"]),
+                );
+                let failed = number(&row["no_timeout"]);
+                (
+                    place,
+                    (
+                        number(&row["tries"]),
+                        number(&row["cost_micro_usd"]),
+                        failed,
+                    ),
+                )
+            })
+            .collect();
+        assert_eq!(got, wants);
+        assert_eq!(got.values().map(|row| row.1).sum::<u64>(), money.used());
+    }
+
+    /// Nothing about suggestions was said at the beginning, so it is said when the money of the next ticket is gone.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_began_without_money_hears_it_when_its_money_is_gone() {
+        let money = Money::of(0);
+        let (asker, _) = asker(&money, &[Kind::Sentence], 50);
+        let sentence = || asker.open(question(Kind::Sentence, MODELS[0], "ur"));
+        assert_eq!(sentence().err(), Some(WhyNot::NoMoney));
+        assert!(
+            !asker.door().tells_no_money(),
+            "the call says more than that"
+        );
+        money.ticket(Some(1), 1_000);
+        let mut asked = 0;
+        while let Ok(leave) = sentence() {
+            assert!(!asker.door().tells_no_money(), "there is some");
+            leave.sent().answered(None);
+            asked += 1;
+        }
+        assert!(asked > 0);
+        let told = [(); 2].map(|()| asker.door().tells_no_money());
+        assert_eq!(told, [true, false], "once in a call");
     }
 }
