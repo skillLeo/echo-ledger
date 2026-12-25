@@ -239,6 +239,28 @@ fn what_a_line_put_inside_the_price_is_not_called_apart() {
     assert!(is_from_the_paper(&talk.answer()));
 }
 
+/// What an app sends is held only as far as it is counted.
+#[test]
+fn an_id_that_is_too_long_is_held_nowhere() {
+    let mut talk = Talk::new();
+    let before = talk.answers.held.held();
+    let id = "x".repeat(MAX_ID_BYTES + 1);
+    talk.hears_a_line(&id, Side::Them, "The website is 5,000 riyals.");
+    let data =
+        json!({"command": "say.ask", "command_id": id, "call": "c_1", "data": {"text": PRICE}});
+    let command =
+        json!({"type": "job", "do": "command", "call": "c_1", "at_ms": talk.ms, "data": data});
+    talk.answers
+        .message(command.to_string().as_bytes(), talk.ms);
+    assert_eq!((talk.answers.held.held(), talk.hears().len()), (before, 0));
+
+    talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
+    let after = talk.answers.held.held();
+    assert!(after > before + 2 * LINE_COST, "the line and what it says");
+    talk.answers.begin();
+    assert_eq!(talk.answers.held.held(), 0, "all of it is given back");
+}
+
 /// The app takes no answer without a line that it has settled, and none that names a line with an open yes or "not".
 #[test]
 fn an_answer_names_a_line_that_the_app_takes() {
@@ -264,7 +286,7 @@ fn an_answer_names_a_line_that_the_app_takes() {
 /// The call goes on without memory for it. An answer then says that it does not know, never half of it.
 #[test]
 fn without_memory_an_answer_knows_nothing_of_the_call() {
-    for (most, knows) in [(0, false), (LINE_COST, false), (4 * LINE_COST, true)] {
+    for (most, knows) in [(0, false), (LINE_COST, false), (20 * LINE_COST, true)] {
         let mut talk = Talk::holding(most);
         talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
         talk.asks(PRICE);

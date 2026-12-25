@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 
 use super::agreed::words;
 use super::limits::{Hold, Meter};
+use super::lines::MAX_ID_BYTES;
 use crate::checks::run::News;
 use crate::checks::used::WhyNot;
 use crate::checks::web::Looks;
@@ -51,6 +52,8 @@ const MOST_LINES: usize = 500;
 /// What a line costs in memory for each byte of its words, and what it costs without any.
 const BYTE_COST: usize = 3;
 const LINE_COST: usize = 400;
+/// `ar-SA`, and a longer one is no language.
+const MOST_LANG: usize = 35;
 /// A command may come twice.
 const MOST_COMMANDS: usize = 64;
 /// Answers that can still be taken back.
@@ -258,11 +261,11 @@ impl CallAnswers {
                         quote: heard.text.clone(),
                         quote_lang: heard.lang.clone(),
                     };
+                    let one = json!({"side": by_word(by), "topic": said.topic, "value": said.value, "asked": said.asked, "proof": [proof]});
                     // Without room for it the call goes on, and an answer does not know it.
-                    let Ok(held) = Hold::of(&self.held, cost(&heard.text)) else {
+                    let Ok(held) = Hold::of(&self.held, cost(one.to_string().len())) else {
                         continue;
                     };
-                    let one = json!({"side": by_word(by), "topic": said.topic, "value": said.value, "asked": said.asked, "proof": [proof]});
                     let Ok(one) = serde_json::from_value(one) else {
                         continue;
                     };
@@ -418,7 +421,8 @@ impl CallAnswers {
 
     fn command(&mut self, command: Command) {
         let is_question = command.command == "say.ask";
-        if !is_question || self.commands.contains(&command.command_id) {
+        let is_new = !self.commands.contains(&command.command_id);
+        if !is_question || !is_new || command.command_id.len() > MAX_ID_BYTES {
             return;
         }
         let text = command.data.get("text").and_then(Value::as_str);
@@ -508,6 +512,9 @@ impl CallAnswers {
 
     fn line(&mut self, line: Line, is_settled: bool) {
         let Some(end_ms) = line.end_ms else { return };
+        if line.id.len() > MAX_ID_BYTES {
+            return;
+        }
         if self.lines.len() >= MOST_LINES {
             let ms = self.ms;
             self.lines
@@ -516,7 +523,10 @@ impl CallAnswers {
                 self.lines.clear();
             }
         }
-        let held = Hold::of(&self.held, cost(&line.shown.text));
+        let lang = line.lang.filter(|lang| lang.len() <= MOST_LANG);
+        let lang = lang.unwrap_or_default();
+        let bytes = line.id.len() + lang.len() + line.shown.text.len();
+        let held = Hold::of(&self.held, cost(bytes));
         let is_other = self
             .lines
             .get(&line.id)
@@ -543,7 +553,7 @@ impl CallAnswers {
             start_ms: line.start_ms,
             end_ms,
             text: line.shown.text,
-            lang: line.lang.unwrap_or_default(),
+            lang,
             at_ms: self.ms,
             _held: held,
         };
@@ -689,8 +699,9 @@ impl CallAnswers {
     }
 }
 
-fn cost(words: &str) -> usize {
-    LINE_COST + BYTE_COST * words.len()
+/// What so many bytes of words, ids and names cost in memory.
+fn cost(bytes: usize) -> usize {
+    LINE_COST.saturating_add(bytes.saturating_mul(BYTE_COST))
 }
 
 fn by_word(by: By) -> &'static str {
