@@ -27,7 +27,8 @@ class PhoneRelayTest {
         var told = 0
         val watch = PhoneNetworks(app).watch { told++ }
         val callback = manager.networkCallbacks.single()
-        val (wifi, mobile) = listOf<Network>(ShadowNetwork.newInstance(1), ShadowNetwork.newInstance(2))
+        val wifi = app.getSystemService(ConnectivityManager::class.java).activeNetwork!!
+        val mobile: Network = ShadowNetwork.newInstance(77)
         callback.onAvailable(wifi)
         callback.onAvailable(wifi)
         assertEquals("the network of now", 0, told)
