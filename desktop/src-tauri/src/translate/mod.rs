@@ -428,7 +428,8 @@ fn spawn_capture(
     std::thread::Builder::new()
         .name("el-translate-capture".into())
         .spawn(move || {
-            let result = capture_frames(&stop, tx, hear);
+            let mut was_off = false;
+            let result = capture_frames(&stop, tx, || voice_off(&app, &feed, &stop, &mut was_off), hear);
             // Stopped by the person (Stop, the window going): they already ended the session. Otherwise the capture
             // ended on its own: the session ends too, the window keeps the reason and the tray stops saying "listening".
             let Some(reason) = ended_reason(stop.load(Ordering::SeqCst), result) else { return };
@@ -461,20 +462,50 @@ fn spawn_capture(
         .map_err(|e| e.to_string())
 }
 
-/// Hears the app until `stop` (`hear` checks it), cut into the speech gate's frames for the session. A frame the
+/// What Live Translate says while "Their voice" is off in the call that runs: nothing they say leaves the computer.
+const THEIR_VOICE_OFF: &str = "Their voice is off in the call. Turn it on to translate.";
+
+/// Whether "Their voice" is off now. As it changes, the window is told.
+fn voice_off(app: &AppHandle, feed: &Mutex<Feed>, stop: &AtomicBool, was_off: &mut bool) -> bool {
+    let off = crate::madad::their_voice_off(app);
+    if std::mem::replace(was_off, off) != off {
+        tell_voice(feed, stop, off, |feed| {
+            let _ = app.emit(FEED_EVENT, feed);
+        });
+    }
+    off
+}
+
+/// The window says why it writes nothing, or takes that back, and only that. A session that is over says nothing.
+fn tell_voice(feed: &Mutex<Feed>, stop: &AtomicBool, off: bool, emit: impl FnOnce(&Feed)) {
+    let Some(mut feed) = feed_while_live(feed, stop) else { return };
+    if off {
+        feed.notice = Some(THEIR_VOICE_OFF.into());
+    } else {
+        feed.notice = feed.notice.take().filter(|notice| notice != THEIR_VOICE_OFF);
+    }
+    emit(&feed);
+}
+
+/// Hears the app until `stop` (`hear` checks it), cut into the speech gate's frames for the session. While `off` the
+/// session gets silence in place of each frame, so a sentence that had begun closes as at any pause. A frame the
 /// session has no room for is dropped, never waited for: while it connects or backs off nobody reads, and a capture
 /// blocked on a full queue would never see `stop`, keeping the app's sound (and the Mac's recording light) on after
 /// Stop. The queue goes when the capture does, which ends the session's wait for frames.
 fn capture_frames(
     stop: &AtomicBool,
     tx: mpsc::Sender<Vec<i16>>,
+    mut off: impl FnMut() -> bool,
     hear: impl FnOnce(&AtomicBool, &mut dyn FnMut(Vec<f32>)) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut pending: Vec<i16> = Vec::with_capacity(FRAME_SAMPLES * 2);
     let mut send = |samples: Vec<f32>| {
         pending.extend(gate::to_pcm16(&samples, 16_000));
         while pending.len() >= FRAME_SAMPLES {
-            let frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
+            let mut frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
+            if off() {
+                frame.fill(0);
+            }
             let _ = tx.try_send(frame);
         }
     };
@@ -575,6 +606,7 @@ where
         // Every key gets its one usage report (API 2.0.0-bx), one that comes after Stop too.
         let usage = crate::actions::usage_sink(&app);
         let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());
+        let asks = app.clone();
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
@@ -584,6 +616,7 @@ where
             stop_flag,
             wake,
             feed,
+            move || crate::madad::their_voice_off(&asks),
             mode,
             speed,
             fetch_token,
@@ -596,7 +629,8 @@ where
 
 /// The session: frames to Soniox while someone speaks, its replies to the window (`emit`). Ends at once on `stop`, even
 /// mid-connect or in a back-off, and drops the capture's queue as it goes. Each key fetched gets one report to `usage`
-/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in).
+/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in). While
+/// `voice_off`, silence leaves in place of what is heard.
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
@@ -604,6 +638,7 @@ async fn run_session<F, Fut>(
     stop: Arc<AtomicBool>,
     wake: Arc<Notify>,
     feed: Arc<Mutex<Feed>>,
+    voice_off: impl Fn() -> bool + Send + Sync,
     mode: Mode,
     speed: Speed,
     fetch_token: F,
@@ -716,7 +751,7 @@ async fn run_session<F, Fut>(
                 break 'key;
             }
             if let Some(mut f) = feed_while_live(&feed, &stop) {
-                f.notice = None;
+                f.notice = f.notice.take().filter(|notice| notice == THEIR_VOICE_OFF);
                 f.status = "live".into();
                 emit(&f);
             }
@@ -724,7 +759,7 @@ async fn run_session<F, Fut>(
                 if stop.load(Ordering::SeqCst) {
                     break 'outer;
                 }
-                let _ = sink.send(Message::Binary(pcm_bytes(frame).into())).await;
+                let _ = sink.send(Message::Binary(to_send(frame, voice_off()).into())).await;
             }
             // Soniox has answered this key's stream (its first reply that is no error).
             let mut answered = false;
@@ -745,7 +780,7 @@ async fn run_session<F, Fut>(
                         for f in out.frames {
                             if stop.load(Ordering::SeqCst) { break 'outer; }
                             last_audio = Instant::now();
-                            if sink.send(Message::Binary(pcm_bytes(&f).into())).await.is_err() { break; }
+                            if sink.send(Message::Binary(to_send(&f, voice_off()).into())).await.is_err() { break; }
                         }
                         if gate.quiet_frames >= REST_AFTER_FRAMES {
                             let _ = sink.send(Message::Text(protocol::END_OF_AUDIO.into())).await;
@@ -836,6 +871,12 @@ fn refusal_wait(attempt: u32) -> Duration {
 /// 30 s, so that a network that is back is found soon.
 fn back_off(attempt: u32) -> Duration {
     Duration::from_millis((1_000u64 << attempt.min(5)).min(30_000))
+}
+
+/// What leaves for `frame`: its sound, or silence of the same length while their voice is off. Asked as it is sent: what was
+/// heard before the press may still have waited for its connection.
+fn to_send(frame: &[i16], voice_off: bool) -> Vec<u8> {
+    if voice_off { vec![0; frame.len() * 2] } else { pcm_bytes(frame) }
 }
 
 fn pcm_bytes(frame: &[i16]) -> Vec<u8> {
@@ -1128,6 +1169,38 @@ mod tests {
     }
 
     #[test]
+    fn with_their_voice_off_in_the_call_the_app_is_translated_no_more() {
+        let (tx, mut rx) = mpsc::channel::<Vec<i16>>(8);
+        let mut offs = [false, true, true, false].into_iter();
+        capture_frames(&AtomicBool::new(false), tx, || offs.next().unwrap(), |_, send| {
+            send(vec![0.5; FRAME_SAMPLES * 4]);
+            Ok(())
+        })
+        .unwrap();
+        let spoken: Vec<bool> = std::iter::from_fn(|| rx.try_recv().ok()).map(|frame| frame.len() == FRAME_SAMPLES && frame.iter().any(|s| *s != 0)).collect();
+        assert_eq!(spoken, [true, false, false, true], "from the press to the press, silence");
+        // What was heard before the press and still waited leaves as silence too, as long as it was.
+        let frame = [1i16, -2, 300];
+        assert_eq!(to_send(&frame, true), [0; 6]);
+        assert_eq!(to_send(&frame, false), pcm_bytes(&frame));
+        let source = include_str!("mod.rs");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert_eq!(session.matches("Message::Binary(").count(), session.matches("Message::Binary(to_send(").count(), "no sound leaves without the question");
+        // The window says why, and takes back only its own words.
+        let feed = Mutex::new(Feed::default());
+        let told = |over: bool, off: bool| {
+            let mut told = None;
+            tell_voice(&feed, &AtomicBool::new(over), off, |feed| told = Some(feed.notice.clone()));
+            told
+        };
+        assert_eq!(told(false, true), Some(Some(THEIR_VOICE_OFF.to_string())));
+        assert_eq!(told(false, false), Some(None));
+        feed.lock().unwrap().notice = Some("Reconnecting…".into());
+        assert_eq!(told(false, false), Some(Some("Reconnecting…".to_string())));
+        assert_eq!(told(true, true), None, "a session that is over says nothing");
+    }
+
+    #[test]
     fn stop_ends_the_capture_at_once_while_the_session_backs_off() {
         let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
         let stop = Arc::new(AtomicBool::new(false));
@@ -1140,7 +1213,7 @@ mod tests {
         let capture_stop = stop.clone();
         let capture = std::thread::spawn(move || {
             let tone: Vec<f32> = (0..FRAME_SAMPLES).map(|i| 0.5 * (i as f32 * 200.0 * std::f32::consts::TAU / 16_000.0).sin()).collect();
-            capture_frames(&capture_stop, tx, |stop, send| {
+            capture_frames(&capture_stop, tx, || false, |stop, send| {
                 while !stop.load(Ordering::SeqCst) {
                     send(tone.clone());
                     std::thread::sleep(Duration::from_millis(1));
@@ -1150,7 +1223,7 @@ mod tests {
         });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), || false, Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
         }, usage, crate::owner::SignIn::default()));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
@@ -1286,7 +1359,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
         tx.try_send(speech()).unwrap();
         let (usage, _kept) = kept_usage(Duration::from_secs(60));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
         }, usage, crate::owner::SignIn::default()));
@@ -1353,7 +1426,7 @@ mod tests {
         let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = asked.clone();
         let (usage, _kept) = kept_usage(Duration::from_secs(60));
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             count.fetch_add(1, Ordering::SeqCst);
             let token = token.clone();
             async move { Ok(token) }
@@ -1421,7 +1494,7 @@ mod tests {
         // One frame of speech: the session's first; the live loop then has nothing to read.
         tx.try_send(speech()).unwrap();
         let (usage, kept) = kept_usage(every);
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
         }, usage, crate::owner::SignIn::default()));
@@ -1489,7 +1562,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
         tx.try_send(speech()).unwrap();
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let session = runtime.spawn(run_session(move |f: &Feed| seen.lock().unwrap().push(f.status.clone()), rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), fetch, usage, crate::owner::SignIn::default()));
+        let session = runtime.spawn(run_session(move |f: &Feed| seen.lock().unwrap().push(f.status.clone()), rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), fetch, usage, crate::owner::SignIn::default()));
         if ran_out && !next_ran_out {
             // The new key's stream: its config, then the first words, sent again.
             for what in ["the config", "the speech"] {
@@ -1589,7 +1662,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let asked = fetched.clone();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
@@ -1637,7 +1710,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let asked = fetched.clone();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, || false, Mode::Game, Speed::default(), move || {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
