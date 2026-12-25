@@ -152,6 +152,42 @@ class PrivateCallsSyncTest : AppTest() {
     }
 
     @Test
+    fun `signing out forgets the switch, so a change not sent yet never goes for the next account`() = runBlocking {
+        serve(knowsMarker = false, fail = true)
+        val store = app.graph.settings
+        store.update { it.copy(privateCallsMigrated = true, accountPrivateCalls = true, privateCallsNotice = true) }
+        PrivateCallsSync.turn(store, api(), on = false)
+        assertEquals(false, store.current().privateCallsPending)
+        val readBefore = store.current().signIns
+        store.clearPairing()
+        val out = store.current()
+        assertNull(out.accountPrivateCalls)
+        assertNull(out.privateCallsPending)
+        assertFalse(out.privateCallsMigrated)
+        assertFalse(out.privateCallsNotice)
+        assertTrue("every window starts Private again", PrivateCalls.default(out))
+        // A config read before the sign-out lands after it: nothing of the last account comes back.
+        serve(knowsMarker = false)
+        PrivateCallsSync.follow(store, api(), config(true), readBefore)
+        assertNull(store.current().accountPrivateCalls)
+        PrivateCallsSync.follow(store, api(), config(true), store.current().signIns)
+        assertEquals("only the first account's failed send", 1, sent().size)
+        assertEquals("the next account's own switch", true, store.current().accountPrivateCalls)
+    }
+
+    @Test
+    fun `a config read for another sign-in is left alone`() = runBlocking {
+        serve(knowsMarker = true)
+        val store = app.graph.settings
+        val readFor = store.current().signIns
+        store.update { it.copy(signIns = it.signIns + 1) }
+        PrivateCallsSync.follow(store, api(), config(true), readFor)
+        assertEquals("no one-time turn-on for the last account's config", emptyList<String>(), sent())
+        assertNull(store.current().accountPrivateCalls)
+        assertFalse(store.current().privateCallsMigrated)
+    }
+
+    @Test
     fun `settings reach the windows - the account's switch for each new call, Private where none is kept`() {
         PrivateCalls.follow(AppSettings(accountPrivateCalls = false))
         assertEquals(setOf(LiveWindow.TRANSLATE), ShareGuard.captureHidden.value)
