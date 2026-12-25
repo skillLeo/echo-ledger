@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::{AbortHandle, FuturesUnordered, abortable};
+use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
+use madad_translate::LINES_BEFORE;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -30,6 +32,7 @@ use super::lines::{
 use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
+use super::translate::{Done, TRANSLATION, Translations};
 use super::viewers::{Asked, Viewer, Viewers};
 use super::wire::{Frame, Lost, Wire};
 use crate::auth::LEEWAY_SECS;
@@ -199,6 +202,9 @@ struct Counts {
     saving: u64,
     no_turn: u64,
     no_sound: u64,
+    /// Lines that a model translated, and those that got no translation.
+    translated: u64,
+    not_translated: u64,
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
@@ -278,6 +284,8 @@ pub(super) struct Call {
     checks: CallChecks,
     /// What both sides agreed.
     agreed: CallAgreed,
+    /// Lines that a model translates.
+    translating: Translations,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// The line of each of these, and the way to end it.
@@ -325,9 +333,11 @@ impl Call {
             workspace: claims.ws.clone(),
         };
         let (kit, money) = (place.calls.checks.clone(), place.money.clone());
+        let (translator, used) = (place.calls.translator.clone(), place.translated.clone());
         let saved_at = place.calls.agreements.get().cloned();
         Call {
             agreed: CallAgreed::new(place.id.clone(), saved_at, held.clone()),
+            translating: Translations::new(translator, &place.id, now, money.clone(), used),
             checks: CallChecks::new(kit, whose, money, place.kinds.clone()),
             again: Again::new(place.tries.clone(), &config.again),
             older: OlderLines::default(),
@@ -383,6 +393,7 @@ impl Call {
         self.forget();
         self.viewers.close(reason);
         self.checks.over();
+        self.translating.forget();
         let saving = self.agreed.over();
         // This process ends, and with it whoever still sends the agreement.
         if let Some(saving) = saving.filter(|_| reason == RESTART) {
@@ -406,6 +417,8 @@ impl Call {
             saving = self.counts.saving,
             no_turn = self.counts.no_turn,
             no_sound = self.counts.no_sound,
+            translated = self.counts.translated,
+            not_translated = self.counts.not_translated,
             older = self.counts.older,
             unasked = self.counts.unasked,
             viewers = self.viewers.opened,
@@ -475,6 +488,7 @@ impl Call {
                 }
             }
             answered = self.checks.next() => self.checks.answered(answered),
+            done = self.translating.next() => self.on_translated(done).await,
             () = sleep_until(wake_at) => return self.on_time(Instant::now()).await,
         }
         ControlFlow::Continue(())
@@ -563,6 +577,9 @@ impl Call {
         self.agreed.allow(self.claims.allows(Right::Agreed));
         self.checks
             .allow_sentences(self.claims.allows(Right::Sentences));
+        if !self.claims.allows(Right::Translate) {
+            self.translating.stop();
+        }
         let left = self
             .claims
             .exp
@@ -592,6 +609,7 @@ impl Call {
         self.names = Arc::new(Names::none(&self.held));
         self.pausing = Pausing::default();
         self.again.begin();
+        self.translating.forget();
         // Before its file closes: what was agreed in the record before is for that file.
         self.agreed.begin();
         if self.file.begin() {
@@ -628,6 +646,7 @@ impl Call {
         }
         self.pausing.forget();
         self.again.stop_all();
+        self.translating.stop();
         self.forget_older();
         if self.file.gone() {
             self.file_changed();
@@ -941,6 +960,7 @@ impl Call {
                 self.waiting
                     .retain(|waiting| waiting.asked.line.id != line_id);
                 self.again.gone(&line_id);
+                self.translating.gone(&line_id);
                 if self.older.of(&line_id).is_some() {
                     self.forget_older();
                 }
@@ -954,6 +974,7 @@ impl Call {
                 self.second_ear(asked, message.as_ref().len(), now).await;
                 self.hear(now).await;
             }
+            Heard::Translate(job) => self.translate(*job).await,
             Heard::NotHere(job) => self.not_here(&job).await,
             Heard::Ticket(ticket) => self.on_ticket(&ticket, now).await,
             Heard::Other => {}
@@ -1338,7 +1359,50 @@ impl Call {
         .await;
     }
 
-    /// The place for the part that translates. Until it is here, the app is told at once.
+    /// A line has no translation, or one that is not right. A model needs only its words: so nothing that pauses the checks
+    /// stops it, and no line that is heard again waits for it.
+    async fn translate(&mut self, job: Translate) {
+        if !self.claims.allows(Right::Translate) {
+            return self.not_translated(&job.line_id).await;
+        }
+        let Some(before) = self.lines.before(&job.line_id, LINES_BEFORE) else {
+            return;
+        };
+        let texts: Vec<&str> = before.iter().copied().chain([job.text.as_str()]).collect();
+        let names = self.names.said_in(&texts);
+        self.translating.ask(job, &before, &names);
+    }
+
+    /// `text` is what it was made from: when the line says something else by now, the app drops it.
+    async fn on_translated(&mut self, done: Done) {
+        let Done { job, answer } = done;
+        let Ok(text) = answer else {
+            return self.not_translated(&job.line_id).await;
+        };
+        self.counts.translated += 1;
+        let result = Reply::Result {
+            call: self.record.as_deref(),
+            line_id: &job.line_id,
+            text: &job.text,
+            of: TRANSLATION,
+            data: &json!({ "text": text }),
+        };
+        self.send(result.text()).await;
+    }
+
+    /// The live translation stays, and nobody waits for another one.
+    async fn not_translated(&mut self, line_id: &str) {
+        self.counts.not_translated += 1;
+        let job = NotHere {
+            job: "translate",
+            line_id: line_id.to_owned(),
+            fact_id: None,
+            round: None,
+        };
+        self.not_here(&job).await;
+    }
+
+    /// Nobody here does this job, or nothing comes of it: the app is told at once.
     async fn not_here(&mut self, job: &NotHere) {
         self.send(
             Reply::NotHere {
@@ -1648,6 +1712,7 @@ impl Call {
             self.ticket_until = None;
             self.forget();
             self.checks.stop_asking();
+            self.translating.stop();
             if let Some(wire) = self.wire.take() {
                 wire.close(close::TOKEN_EXPIRED, "ticket_refused");
                 self.waits(now);
