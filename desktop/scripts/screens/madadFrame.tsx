@@ -70,7 +70,7 @@ const hand: Window & { madadTo?: (ms: number) => void; madadAsked?: unknown[]; m
 /** window.madadDid: what was pressed, in its order, for the way through a call with the keyboard alone. */
 const did = (what: string) => (...given: unknown[]) => void (hand.madadDid ??= []).push([what, ...given]);
 const MOMENTS = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" } as const;
-const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
+const ACTIONS: StripActions = params.get("actions") === "0" ? NO_ACTIONS : { onNotImportant: did("onNotImportant"), onWrong: did("onWrong"), onPick: did("onPick"), onDay: did("onDay"), onHearAgain: did("onHearAgain"), onHear: did("onHear"), onOpen: did("onOpen"), onAnother: did("onAnother"), onCopy: did("onCopy"), onAsk: did("onAsk"), onMissed: did("onMissed") };
 /** The other side as the call names it. */
 const other = firstStory?.state.sides.them.name ?? FILE[lang].them;
 

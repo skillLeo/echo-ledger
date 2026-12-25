@@ -52,6 +52,18 @@ describe("the server's answer before a call", () => {
     expect(asks([{ ...yes, by: "them", yes_by: "me" }, { ...yes, by: "them", yes_by: undefined }, { ...yes, value: undefined }, offer, promise])).toEqual([]);
   });
 
+  it("asks which of two values is right, each with where it was said, and never with one of them alone", () => {
+    const price = (id: string, value: number) => ({ id, topic: website, value: { kind: "amount", value, unit: "SAR" }, tax: "plus", proof: [call] }) as const;
+    const asks = (kind: string, facts: NonNullable<BeforeAnswer["which"]>["facts"], lang: WindowLang = "en") => beforeFrom({ ...answer, which: { topic_id: "t1", topic: { ...website, kind }, facts } }, lang).which;
+    const two = [price("f2", 4500), price("f1", 5000)];
+    const from = expect.stringContaining("minute 14:32");
+    expect(asks("price", two)).toEqual([{ id: "t1", topic: "Website", about: "price", options: [{ id: "f2", text: "4,500 SAR plus VAT", from }, { id: "f1", text: "5,000 SAR plus VAT", from }] }]);
+    expect([asks("date", two), asks("payment", two)].map((one) => one![0].about)).toEqual(["date", "other"]);
+    expect(asks("price", two, "ur")![0].topic).toBe("ویب سائٹ");
+    expect(asks("price", [two[0], { ...two[1], value: undefined }])).toEqual([]);
+    expect([beforeFrom(answer, "en").which, beforeFrom({ ...answer, which: null }, "en").which]).toEqual([[], []]);
+  });
+
   it("calls a person by the part before the company, a project by its whole name", () => {
     const name = (name: string, kind: string | null) => beforeFrom({ ...answer, file: { id: "1", name, kind } }, "en").them;
     expect([name("Ahmed", null), name("Website · Phase 2", "project"), name("أحمد · Falcon", "supplier")]).toEqual([{ id: "1", name: "Ahmed", initial: "A" }, { id: "1", name: "Website · Phase 2", initial: "W" }, { id: "1", name: "أحمد", initial: "أ" }]);

@@ -3591,6 +3591,8 @@ export const api = {
   madadWhereSet: (file: string, country: string | null, city: string | null) => invoke<unknown>("madad_where_set", { file, country, city }),
   /** Who may be on the call that runs: at most two files, a question and never an answer. */
   madadWho: () => invoke<unknown>("madad_who"),
+  /** Which of two values for one topic is right; null: later. */
+  madadWhich: (topic: string, fact: string | null) => invoke<unknown>("madad_which", { topic, fact }),
   /** The question of the page after a call: other people can see the file that was picked, so the call is not in it yet. Null: nothing to
    *  ask. `was`: where it is now. `people` null: the server cannot say how many. */
   madadFiling: (call: string) => invoke<{ id: number; file: string; was: string | null; people: number | null; link: boolean } | null>("madad_filing", { call }),

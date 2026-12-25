@@ -24,6 +24,8 @@ export interface BeforeAnswer extends WhereAnswer {
   file: { id: string; name: string; kind: string | null };
   read: { done: number; of: number };
   last_agreed: Entry | null;
+  /** Two values for one topic that both claim to be settled, the newer one first. */
+  which?: { topic_id: string; topic: { kind: string; names: Names }; facts: Entry[] } | null;
   open: OpenEntry[];
 }
 /** Everything for "Another place". */
@@ -65,12 +67,14 @@ export function findPlaces({ cities, countries }: Choices, lang: WindowLang) {
   };
 }
 
-export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "confirm" | "sentences"> {
+export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "confirm" | "which" | "sentences"> {
   const { file, read } = answer;
   const name = calledName(file);
   const { valueOf, known, open, learned } = entriesIn(lang, name);
   const last = answer.last_agreed;
   const agreed = last ? valueOf(last) : undefined;
+  const { which } = answer;
+  const options = which?.facts.flatMap((one) => known(one, valueOf(one))) ?? [];
   return {
     them: { id: file.id, name, initial: initial(name) },
     file: { state: read.done < read.of ? "reading" : "ready", read: read.done, of: read.of },
@@ -78,6 +82,8 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
     lastAgreed: (last && known(last, agreed && `${last.topic.names[lang]}: ${agreed}`)[0]) ?? null,
     open: answer.open.flatMap(open),
     confirm: answer.open.filter((entry) => entry.what === "yes_waits" && entry.yes_by === "them" && valueOf(entry)).flatMap((entry) => learned(entry, true)),
+    // With one of them alone there is nothing to choose.
+    which: which && options.length > 1 ? [{ id: which.topic_id, topic: which.topic.names[lang], about: which.topic.kind === "price" || which.topic.kind === "date" ? which.topic.kind : "other", options }] : [],
     // The sentences come with the reading voice; until then the page says so.
     sentences: [],
   };

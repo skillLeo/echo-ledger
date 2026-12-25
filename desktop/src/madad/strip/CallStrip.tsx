@@ -14,7 +14,7 @@ import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
+import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
 import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
 
@@ -98,7 +98,7 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
       <Coming key={card.id}>
         <CheckCardView card={card} lang={lang} digits={digits} {...around} deal={covered.length > 0 && tiles(covered)} actions={{
           // The deal both said yes to, and help with a word, are not something to wave away.
-          end: card.level === "amber" || card.level === "red" ? <NotImportant card={card} lang={lang} onPress={actions.onNotImportant} /> : undefined,
+          end: card.level === "amber" || card.level === "red" ? <Away card={card} lang={lang} {...actions} /> : undefined,
           choices: card.check === 7 ? <Answers card={card} fact={fact} lang={lang} digits={digits} {...actions} /> : undefined,
           day: actions.onDay ? (date) => actions.onDay?.(card, date) : undefined,
           proof: proof && ((n) => <ProofButton proof={proof[n]} lang={lang} {...actions} />),
