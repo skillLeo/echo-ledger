@@ -20,6 +20,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SonioxFallback;
+use App\Stt\Support\PaidAudio;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -160,7 +161,8 @@ final class UsageLedger
 
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
-     * job was recorded before (a webhook and the reconciler may both complete it).
+     * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
      */
     public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
     {
@@ -216,7 +218,50 @@ final class UsageLedger
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
+                ...(self::minutesTaken($transcript) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
+                'occurred_at' => now(),
+            ],
+        );
+    }
+
+    /**
+     * Whether a run of [$transcript] took the person's minutes already. The server runs a transcript again by itself (the
+     * language forced, the heard language's own engine) and somebody presses Retry when such a run failed: each costs the
+     * server, and the person pays minutes for one transcript. "Improve" makes a transcript of its own, and says what it uses.
+     */
+    public static function minutesTaken(Transcript $transcript): bool
+    {
+        return $transcript->earlierRunCount() > 0 && UsageLedgerEntry::query()->withoutGlobalScopes()
+            ->where('transcript_id', $transcript->id)->where('report_id', 'like', 'final/%')->where('billed_ms', '>', 0)->exists();
+    }
+
+    /**
+     * A run that failed after the engine had answered a part of it (BW-117): one side of a stereo recording, or some of
+     * the pieces of a long one. The engine charges for those, so their cost is in the server's month and its US$ limit;
+     * they are no minutes of the person's plan, who got no transcript for them. The run has its own row, as a finished
+     * one has (finalReportId), and the run after it another.
+     */
+    public function recordUnfinished(Transcript $transcript, PaidAudio $paid): ?UsageLedgerEntry
+    {
+        $provider = $transcript->providerKey();
+        $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
+        if ($paid->isEmpty() || $provider === null || $session === null || (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            return null;
+        }
+        [$duration, $channels] = $paid->sides() > 0 ? [PlanLimits::recordingMs($session), $paid->sides()] : [$paid->ms(), 1];
+
+        return UsageLedgerEntry::query()->firstOrCreate(
+            ['user_id' => $session->user_id, 'report_id' => self::finalReportId($transcript)],
+            [
+                'workspace_id' => $session->workspace_id,
+                'device_id' => $session->device_id,
+                'capture_session_id' => $session->id,
+                'transcript_id' => $transcript->id,
+                'source' => UsageLedgerEntry::SOURCE_SERVER,
+                ...$this->pricing($provider, FinalTranscriptCoordinator::useCaseFor($session), $duration, $channels),
+                'billed_ms' => 0,
+                'model' => $paid->model() !== null ? mb_substr($paid->model(), 0, 64) : null,
                 'occurred_at' => now(),
             ],
         );
@@ -287,14 +332,15 @@ final class UsageLedger
     }
 
     /**
-     * `final/{transcript id}/{provider job}` (or `a{attempt}` for providers without job ids). The `/` keeps server rows
+     * `final/{transcript id}/{provider job}` (or `a{run}` for providers without job ids, counted over every start of the
+     * transcript: Transcript::runNumber). The `/` keeps server rows
      * out of the device report-id alphabet, so a device can never claim one; long job ids are hashed to fit 64 chars.
      */
     public static function finalReportId(Transcript $transcript): string
     {
         $job = $transcript->provider_job_id;
         $suffix = match (true) {
-            $job === null || $job === '' => 'a'.$transcript->attempts,
+            $job === null || $job === '' => 'a'.$transcript->runNumber(),
             strlen($job) <= 30 && preg_match('/^[A-Za-z0-9._:-]+$/', $job) === 1 => $job,
             default => 'h'.substr(hash('sha256', $job), 0, 29),
         };

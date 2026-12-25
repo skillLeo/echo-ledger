@@ -4031,8 +4031,11 @@ the usage ledger:
 - **Streaming** (`live_captions`, `dictation`): one row per `POST /api/usage` report, as above. Since 2.0.0-ax a
   practice's speech (`practice`) too, with its cost but no billed minutes: Practice's budget counts it, and so does
   the monthly limit's US dollars (never its minutes).
-- **Final transcripts** (`final_transcript`, `voice_note`): one row written by the server when a provider job
-  completes (failed jobs are free and write nothing). Audio duration = the provider's reported duration
+- **Final transcripts** (`final_transcript`, `voice_note`): one row written by the server for each run a provider
+  completes, so a run with the language forced, on another engine or after Retry has its own. A failed run is free and
+  writes nothing, unless the provider had answered a part of it (one side of a stereo recording on Azure
+  MAI-Transcribe-2, some pieces of a long one on Gemini): that part is written with its cost and no billed minutes,
+  so the monthly limit's US dollars count it and nobody's minutes do. Audio duration = the provider's reported duration
   (AssemblyAI `audio_duration`), otherwise the primary recording's `duration_ms`. Billed channels: AssemblyAI the
   reported `audio_channels` (else the recording's channels); ElevenLabs the recording's channels (each channel is
   billed at full duration); Azure MAI-Transcribe-2 two when per-channel files were sent, else one; Azure standard

@@ -180,6 +180,29 @@ class Transcript extends Model
         return static::query()->whereIn('capture_session_id', CaptureSession::erasedPastRetentionIds());
     }
 
+    /**
+     * The runs an engine took of this transcript, over every start of it: `attempts` begins at 0 again when the language
+     * is forced, the heard language has another engine or somebody presses Retry, so the runs before that are kept in
+     * `meta.earlier_runs` (BW-114). The usage ledger names a run by it where the engine gives no job id.
+     */
+    public function runNumber(): int
+    {
+        return $this->earlierRunCount() + (int) $this->attempts;
+    }
+
+    public function earlierRunCount(): int
+    {
+        return (int) (($this->meta ?? [])['earlier_runs'] ?? 0);
+    }
+
+    /** @return array{earlier_runs?: int} for `meta` when `attempts` begins at 0 again; nothing before the first run */
+    public function earlierRuns(): array
+    {
+        $runs = $this->runNumber();
+
+        return $runs > 0 ? ['earlier_runs' => $runs] : [];
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {

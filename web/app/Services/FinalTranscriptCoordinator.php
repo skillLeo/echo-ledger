@@ -143,6 +143,7 @@ final class FinalTranscriptCoordinator
         ];
 
         $transcript = $existing ?? $session->transcripts()->firstOrNew(['kind' => TranscriptKind::Final]);
+        $attributes['meta'] += $transcript->earlierRuns();
         $transcript->fill($attributes)->save();
 
         $session->update(['status' => SessionStatus::Processing, 'final_provider' => $provider->value]);
