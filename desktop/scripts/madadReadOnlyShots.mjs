@@ -51,6 +51,8 @@ function measure() {
   if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight) problems.push("the page scrolls");
   const box = document.querySelector(".mdk") ?? document.querySelector(".mdk-strip");
   if (!box) problems.push("the choice or the strip is not there");
+  // A closed hint is seen by nobody, so it makes nothing too wide; open it is measured below.
+  for (const tip of document.querySelectorAll(".mdk-line > .mdf-tip:not([data-whole])")) tip.style.display = "none";
   // One line in a low window ends in "…"; everything else has its whole words.
   const cut = (el) => getComputedStyle(el).textOverflow === "ellipsis";
   for (const el of [box, ...(box?.querySelectorAll("*") ?? [])]) if (!el.closest("svg") && !cut(el) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") problems.push(`wider than its place: ${el.textContent.trim().slice(0, 40)}`);
