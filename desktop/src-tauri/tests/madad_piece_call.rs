@@ -138,7 +138,7 @@ fn said(kind: &'static str, data: Value) -> Out {
 }
 
 fn state(moment: &str) -> Out {
-    said("call.state", json!({"state": moment, "captions": "on", "checks": "on", "sides": {}}))
+    said("call.state", json!({"state": moment, "captions": "on", "checks": "on", "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}}))
 }
 
 fn line(id: &str) -> Out {

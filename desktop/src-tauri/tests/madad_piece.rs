@@ -2,8 +2,7 @@
 //! does. The recording is a file of the test's own, and each of its samples says at which millisecond it stands, so every
 //! sample that goes can be asked where it comes from.
 
-use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use desktop_lib::hearing::sender::{Next, Sound, Talk};
@@ -33,14 +32,28 @@ fn mark(side: Side, ms: u64) -> i16 {
 
 /// A file as the recorder leaves it in the middle of a call: its head still says the length it had at the last flush.
 fn recording(dir: &TempDir, side: Side, ms: u64) {
-    let sound: Vec<u8> = (0..ms).flat_map(|ms| [mark(side, ms).to_le_bytes(); 16]).flatten().collect();
-    let mut head = Vec::new();
-    head.extend(b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    head.extend([16_000u32.to_le_bytes(), 32_000u32.to_le_bytes()].concat());
-    head.extend(b"\x02\0\x10\0data\0\0\0\0");
-    let name = if side == Side::Me { "mic.wav" } else { "system.wav" };
-    let mut file = std::fs::File::create(dir.path().join(name)).unwrap();
-    file.write_all(&head).and_then(|()| file.write_all(&sound)).unwrap();
+    static LONG_ONES: OnceLock<[Vec<u8>; 2]> = OnceLock::new();
+    let file = dir.path().join(file_of(side));
+    if ms == LONG {
+        // Made once: 40 MB for each case would take most of the time of these tests.
+        let both = LONG_ONES.get_or_init(|| [Side::Me, Side::Them].map(|side| recorded(side, LONG)));
+        std::fs::write(file, &both[usize::from(side == Side::Them)]).unwrap();
+    } else {
+        std::fs::write(file, recorded(side, ms)).unwrap();
+    }
+}
+
+fn file_of(side: Side) -> &'static str {
+    if side == Side::Me { "mic.wav" } else { "system.wav" }
+}
+
+fn recorded(side: Side, ms: u64) -> Vec<u8> {
+    let mut file = Vec::new();
+    file.extend(b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    file.extend([16_000u32.to_le_bytes(), 32_000u32.to_le_bytes()].concat());
+    file.extend(b"\x02\0\x10\0data\0\0\0\0");
+    file.extend((0..ms).flat_map(|ms| [mark(side, ms).to_le_bytes(); 16]).flatten());
+    file
 }
 
 /// A call with its recording, and a relay that has been there from the start.
@@ -225,6 +238,18 @@ fn our_users_own_line_comes_from_the_microphone() {
 }
 
 #[test]
+fn one_microphone_that_hears_everybody_gives_nothing() {
+    // Whose words these are nobody knows, so there is no side to send them for.
+    let stage = Stage::asked_for();
+    for id in ["both-1", "crowd-1"] {
+        stage.give(NOW, line(id, 100_000, 101_000));
+        stage.texts();
+        stage.give(NOW, again(id, 1, 1));
+        assert_as_it_is(&stage, id);
+    }
+}
+
+#[test]
 fn it_is_packed_like_the_sound_of_the_call_and_cannot_be_taken_for_it() {
     let stage = Stage::new(Format::Opus);
     stage.way.ready(READY);
@@ -267,6 +292,39 @@ fn a_relay_that_came_back_without_its_memory_gets_the_sound_of_a_young_line_too(
     stage.texts();
     stage.give(NOW, again("them-2", 1, 1));
     assert_is(&samples(&stage.goes(), Side::Them, NOW - 20_000 - AROUND_MS), Side::Them, NOW - 20_000 - AROUND_MS, NOW - 19_000 + AROUND_MS);
+}
+
+#[test]
+fn a_relay_that_let_go_in_a_break_gets_the_sound_of_a_young_line_too() {
+    // It keeps its sound for 8 seconds of a pause, and not at all when the checks go off.
+    for (what, still, rests, with_sound) in [
+        ("a short pause", state("paused", "on", "paused"), Duration::ZERO, false),
+        ("a long pause", state("paused", "on", "paused"), Duration::from_millis(5_100), true),
+        ("the checks were off", state("live", "on", "off"), Duration::ZERO, true),
+    ] {
+        let stage = Stage::asked_for();
+        let young = (NOW - 20_000, NOW - 19_000);
+        stage.give(NOW, line("them-2", young.0, young.1));
+        stage.give(NOW, still);
+        std::thread::sleep(rests);
+        stage.give(NOW, state("live", "on", "on"));
+        stage.texts();
+        stage.give(NOW, again("them-2", 1, 1));
+        if with_sound {
+            let gone = stage.goes();
+            assert_eq!(jobs(&gone).len(), 1, "{what}");
+            assert!(!frames(&gone).is_empty(), "{what}");
+            let from = young.0 - AROUND_MS;
+            assert_is(&samples(&gone, Side::Them, from), Side::Them, from, young.1 + AROUND_MS);
+        } else {
+            assert_as_it_is(&stage, what);
+        }
+        // What is said from then on is there.
+        stage.give(NOW + 5_000, line("them-3", NOW + 1_000, NOW + 2_000));
+        stage.texts();
+        stage.give(NOW + 5_000, again("them-3", 1, 1));
+        assert_as_it_is(&stage, what);
+    }
 }
 
 // ---- a relay that cannot, a call that may not

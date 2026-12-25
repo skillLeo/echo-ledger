@@ -38,6 +38,8 @@ pub const AROUND_MS: u64 = 1_800;
 pub const MOST_MS: u64 = 20_000;
 /// A line that began this long ago is still in the relay, which keeps 90 seconds. The window counts the same (`again/rule.ts`).
 pub const STILL_THERE_MS: u64 = 80_000;
+/// When the recording stands still this long, the relay lets go of what it holds: it waits 8 seconds, and its clock is not ours.
+const RESTS_MS: u64 = 5_000;
 /// One message holds this much, always.
 const FRAME_MS: u64 = PACKETS as u64 * PACKET_MS;
 /// Silence behind the sound: Opus keeps the end of a packet for the next one.
@@ -265,6 +267,8 @@ struct State {
     said: bool,
     /// The relay has nothing of this call from before this time.
     since_ms: u64,
+    /// Since when the recording stands still, by the clock that never does.
+    rests: Option<u64>,
     run: Option<Run>,
     /// Counts them: what was read for one that was stopped is for nobody.
     nr: u64,
@@ -351,6 +355,20 @@ impl Older {
             "call.state" => {
                 let Ok(Whole { data: call }) = serde_json::from_str::<Whole<Call>>(&message.json) else { return };
                 state.at.2 = matches!(call.state, Moment::Before | Moment::Live);
+                let rested = match (state.at.2, state.rests) {
+                    (true, then) => {
+                        state.rests = None;
+                        then.is_some_and(|then| now.steady_ms.saturating_sub(then) >= RESTS_MS)
+                    }
+                    (false, then) => {
+                        state.rests = then.or(Some(now.steady_ms));
+                        false
+                    }
+                };
+                // With the checks off it lets go of everything at once.
+                if rested || call.checks == Checks::Off {
+                    state.since_ms = now.rec_ms;
+                }
                 state.times.are(now.rec_ms, call.captions, call.checks);
                 if call.state == Moment::Ended || call.captions == Captions::Off || call.checks != Checks::On {
                     // The record waits for nothing of it any more.
