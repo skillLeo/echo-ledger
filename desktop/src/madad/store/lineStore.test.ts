@@ -34,11 +34,11 @@ function play(events: CallEvent[], store: LineStore, push: (event: CallEvent) =>
   vi.advanceTimersByTime(3000);
 }
 
-/** Everything the store holds. */
+/** Everything the store holds but the number of its last whole call: only a reader who came late took one. */
 const all = (store: LineStore) => ({
   ids: [store.lists.all.ids(), store.lists.me.ids(), store.lists.them.ids()],
   lines: store.lists.all.ids().map(store.line),
-  call: store.call(),
+  call: { ...store.call(), whole: undefined },
   last: store.last(),
   skipped: store.skipped(),
 });
@@ -126,14 +126,15 @@ describe("the contract's own examples", () => {
     expect(store.call()).toEqual({ say: next, sayGone: { id: example.say.id, reason: "wrong" } });
   });
 
-  it("section 8: a snapshot replaces everything", () => {
+  it("section 8: a snapshot replaces everything, also what was said of an earlier answer", () => {
     const { store, say, part, paint, ids } = open();
     say("line.final", { line: line("me-1") });
     say("say.text", example.say);
+    say("say.gone", { id: example.say.id, reason: "wrong" });
     part(example.snapshot, 70);
     paint();
     expect([ids(), store.line("me-1"), store.last()]).toEqual([[], undefined, 70]);
-    expect(store.call()).toEqual({ state: example.snapshot.call, agreed: example.snapshot.agreed });
+    expect(store.call()).toEqual({ state: example.snapshot.call, agreed: example.snapshot.agreed, whole: 70 });
   });
 
   it("section 3: a message without its content is skipped, and counts as received", () => {

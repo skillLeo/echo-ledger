@@ -251,6 +251,8 @@ export interface CallState {
   state: "before" | "live" | "paused" | "after" | "ended";
   captions: "on" | "reconnecting" | "off";
   checks: "on" | "paused" | "off";
+  /** `off`: nobody can write a sentence in this call. Missing means on. */
+  sentences?: "on" | "off";
   /** The time of day at this message. */
   wall: string;
   level: Level;

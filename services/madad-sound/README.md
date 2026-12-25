@@ -32,6 +32,7 @@ Example, "them" from 61.9 s, two (much too small) Opus packets:
 ```
 Encoder::encode   20 ms of samples      -> one packet          one encoder for each side
 frame::write      up to 5 packets       -> one message
+Line              what an app records   -> its messages        does the two above, one for each side
 frame::read       one message           -> the same, checked
 Ring::push        keeps the last 90 seconds of both sides
 Ring::cut         a line and its margins -> a clip, or the reason why there is none
