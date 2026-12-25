@@ -156,6 +156,19 @@ it('starts at most three a day for one recording, however they end, and says so 
     $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202);
 });
 
+it('counts a run whose version was removed while it ran: it was stopped, it did not fail', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    foreach (range(1, 3) as $_) {
+        $run = Transcript::query()->findOrFail($this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job.transcript_id'));
+        app(Retranscriber::class)->discard($run);
+        expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('cancelled');
+    }
+
+    $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(409)->assertJsonPath('code', 'improved_often');
+});
+
 it('does not count a run that failed, nor stands in the way of a first transcript', function () {
     Queue::fake();
     $this->asToken($this->token);
