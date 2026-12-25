@@ -2584,6 +2584,8 @@ export interface CallFacts {
   /** The one line for both windows: of the one of which more must be said. */
   line: ShareLineKind;
   lineWords: string;
+  /** Private now, and nothing but a press in the window itself can change that. Missing is no. */
+  staysPrivate?: boolean;
 }
 
 /** The small bar's words: the recording goes on or is paused, and why the window is not there. */

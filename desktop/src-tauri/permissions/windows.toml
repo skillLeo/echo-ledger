@@ -206,16 +206,16 @@ commands.allow = [
 identifier = "window-call"
 description = "The call window (views/call/CallApp)."
 commands.allow = [
-  "call_window", "error_report", "live_translate_status", "privacy_concealed", "privacy_status", "set_window_theme",
-  "title_double_click", "translate_apps", "translate_start", "translate_status", "translate_stop",
-  "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "privacy_concealed",
+  "privacy_status", "set_window_theme", "title_double_click", "translate_apps", "translate_start", "translate_status",
+  "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]
 
 [[permission]]
 identifier = "window-call-bar"
 description = "The call window's small bar (views/call/CallBar)."
 commands.allow = [
-  "call_window", "error_report", "live_translate_status", "privacy_concealed", "privacy_status", "set_window_theme",
-  "title_double_click", "translate_apps", "translate_start", "translate_status", "translate_stop",
-  "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "privacy_concealed",
+  "privacy_status", "set_window_theme", "title_double_click", "translate_apps", "translate_start", "translate_status",
+  "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]
