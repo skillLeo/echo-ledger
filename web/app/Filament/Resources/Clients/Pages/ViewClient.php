@@ -23,12 +23,12 @@ use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\ProjectLookField;
 use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\ProjectPageV2;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
@@ -418,9 +418,9 @@ class ViewClient extends ViewRecord
             });
         } catch (ApiError $e) {
             if ($field !== null) {
-                $this->addError($field, $e->getMessage());
+                $this->addError($field, $e->said());
             } else {
-                Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                Refusal::notice($e)->send();
             }
 
             return false;
@@ -555,7 +555,7 @@ class ViewClient extends ViewRecord
         try {
             app(ClientWorkspace::class)->assertCanWriteNotes($client->workspace_id);
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+            Refusal::notice($e)->warning()->send();
 
             return;
         }
@@ -622,7 +622,7 @@ class ViewClient extends ViewRecord
             $file = app(ClientWorkspace::class)->addFile($this->client(), $upload, (int) auth()->id());
             Notification::make()->title(__('Added :name', ['name' => $file->name]))->body(__('Its text is being read for the brief and Ask.'))->success()->send();
         } catch (ApiError $e) {
-            $this->addError('upload', $e->getMessage());
+            $this->addError('upload', $e->said());
         } finally {
             $upload->delete();
             $this->upload = null;
@@ -677,7 +677,7 @@ class ViewClient extends ViewRecord
                 fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
-            $this->askError = $e->getMessage();
+            $this->askError = $e->said();
         }
     }
 
@@ -692,7 +692,7 @@ class ViewClient extends ViewRecord
         try {
             ['created' => $created] = app(FilingRules::class)->add($this->client(), $this->ruleKind, $this->ruleValue);
         } catch (ApiError $e) {
-            $this->addError('ruleValue', $e->getMessage());
+            $this->addError('ruleValue', $e->said());
 
             return;
         }
