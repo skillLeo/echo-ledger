@@ -194,6 +194,9 @@ After a break the keeper gives the jobs for every line that is still open again.
 - Nothing is `agreed` without at least one point that both said yes to.
 - Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
   taken back. Everything of another `file_id` is dropped.
+- While a "not" or a yes of a line is open, nothing stands on that line, and what stood on it goes. A line has at most 50 facts, and at most 20 of
+  them wait for an ear, the ones that may be a "not" or a yes first. One that comes after the 6 s, or that has no place in the line, is not in the
+  record, but it counts: nothing stands on its line any more, and the line answers no question.
 - The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
   not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
 - A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.

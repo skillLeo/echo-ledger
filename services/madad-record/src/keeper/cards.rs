@@ -191,6 +191,8 @@ fn is_taken_back(reason: Reason) -> bool {
 struct Step<'a> {
     before: &'a Line,
     next: Option<&'a Line>,
+    /// It may say the opposite from now on, so nothing is used of it (section 2, rule 5). Only what asks about an open fact stays.
+    is_unsure: bool,
     /// The facts that will have another state or value, as they were.
     changed: Vec<&'a Fact>,
 }
@@ -201,12 +203,14 @@ impl<'a> Step<'a> {
             let now = next.and_then(|next| next.facts.iter().find(|fact| fact.id == old.id));
             now.is_none_or(|now| (now.state, &now.value, &now.unit, &now.per) != (old.state, &old.value, &old.unit, &old.per))
         };
-        Step { before, next, changed: before.facts.iter().filter(is_changed).collect() }
+        let is_unsure = next.is_some_and(|next| next.facts.iter().any(is_line_open));
+        Step { before, next, is_unsure, changed: before.facts.iter().filter(is_changed).collect() }
     }
 
     /// "What did I miss?" tells of whole lines: a clear fact of one of them that is doubted now is enough.
     fn takes_points(&self, say: &Say) -> bool {
-        say.points.iter().any(|point| point.line_id == self.before.id) && self.next.is_none_or(|next| next.shown.text != self.before.shown.text || self.changed.iter().any(|fact| fact.state == State::Clear))
+        let is_other = |next: &Line| self.is_unsure || next.shown.text != self.before.shown.text || self.changed.iter().any(|fact| fact.state == State::Clear);
+        say.points.iter().any(|point| point.line_id == self.before.id) && self.next.is_none_or(is_other)
     }
 
     /// Whether something that stands on this ground has to go first.
@@ -215,6 +219,10 @@ impl<'a> Step<'a> {
             return false;
         }
         let Some(next) = self.next else { return true };
+        let asks = || next.facts.iter().any(|fact| fact.state == State::Ask && Some(fact.id.as_str()) == ground.fact_id);
+        if self.is_unsure && !asks() {
+            return true;
+        }
         if let Some(id) = ground.fact_id {
             return self.changed.iter().any(|fact| fact.id == id);
         }
@@ -267,7 +275,8 @@ impl Keeper {
     /// The line, when this ground may be used: settled, clear and said, and nothing is open that may be a "not" or a yes. `asks`:
     /// a question may name a fact that is open.
     fn used(&self, ground: Ground, asks: bool) -> Option<&Line> {
-        let entry = &self.lines[*self.by_id.get(ground.line_id)?];
+        let i = *self.by_id.get(ground.line_id)?;
+        let entry = &self.lines[i];
         let line = &entry.line;
         if entry.phase != Phase::Settled || !is_used(line) {
             return None;
@@ -281,7 +290,13 @@ impl Keeper {
                 return None;
             }
         }
-        (!line.facts.iter().any(is_line_open)).then_some(line)
+        (!self.may_be_turned(i)).then_some(line)
+    }
+
+    /// Whether the line may say the opposite: a "not" or a yes in it is open, or somebody heard one that has no place in its record.
+    pub(super) fn may_be_turned(&self, i: usize) -> bool {
+        let entry = &self.lines[i];
+        entry.is_unsure || entry.line.facts.iter().any(is_line_open)
     }
 
     /// Whether a proof from this call says what its line says, and a page of the web has a safe address.
@@ -676,7 +691,7 @@ impl Keeper {
     pub(super) fn take_back(&mut self, i: usize, next: &Line, by: Option<By>) {
         let before = self.lines[i].line.clone();
         let step = Step::new(&before, Some(next));
-        if !step.changed.is_empty() || next.shown.text != before.shown.text {
+        if step.is_unsure || !step.changed.is_empty() || next.shown.text != before.shown.text {
             let is_answer = matches!(by, Some(By::Answer | By::Tap));
             self.take_back_for(&step, if is_answer { Reason::Answered } else { Reason::FactChanged });
         }
@@ -686,6 +701,16 @@ impl Keeper {
     pub(super) fn take_back_line(&mut self, i: usize) {
         let before = self.lines[i].line.clone();
         self.take_back_for(&Step::new(&before, None), Reason::LineGone);
+    }
+
+    /// Somebody heard a "not" or a yes in this line, or that nobody said one, and it cannot come into the record. The line looks as
+    /// before, but nothing stands on it any more.
+    pub(super) fn doubt_line(&mut self, i: usize) {
+        let entry = &mut self.lines[i];
+        if !std::mem::replace(&mut entry.is_unsure, true) && entry.phase == Phase::Settled {
+            let before = entry.line.clone();
+            self.take_back_for(&Step { is_unsure: true, ..Step::new(&before, Some(&before)) }, Reason::FactChanged);
+        }
     }
 
     fn take_back_for(&mut self, step: &Step, reason: Reason) {

@@ -40,6 +40,20 @@ pub fn is_line_open(fact: &Fact) -> bool {
     fact.state != State::Clear && kinds.into_iter().any(turns_the_line)
 }
 
+/// Whether news about a fact brings a "not" or a yes that its record, `old`, does not have, or says that nobody said the one it has: a new
+/// reading, or more ears for another one than the value of a clear fact. A line for which such news cannot be kept is not as sure as it
+/// looks. An open question that holds the reading already is as open as before.
+pub fn may_turn(news: &Fact, old: Option<&Fact>) -> bool {
+    let before = old.map(|old| kind_of_readings(old, &news.kind)).unwrap_or_default();
+    let clear = old.filter(|old| old.state == State::Clear).and_then(reading_of);
+    let is_turning = |fact: &Fact| turns_the_line(&fact.kind);
+    let of_fact = is_turning(news) || old.is_some_and(is_turning);
+    add_readings(news, &before, &news.readings).iter().enumerate().any(|(k, reading)| {
+        let is_news = before.get(k).is_none_or(|known| clear.is_some_and(|clear| clear != k) && known.ears < reading.ears);
+        is_news && (of_fact || reading.kind.as_deref().is_some_and(turns_the_line))
+    })
+}
+
 /// Whether the fact has a value somebody said.
 pub fn is_said(fact: &Fact) -> bool {
     fact.value.as_ref().is_some_and(|value| !value.is_null())

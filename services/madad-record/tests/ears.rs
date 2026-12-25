@@ -497,3 +497,172 @@ fn a_line_full_of_values_stays_small() {
         assert!(!call.now()["facts"].as_array().unwrap().is_empty() && units(shown(&call)) <= 2_000, "{one}");
     }
 }
+
+/// Puts a sentence, a hint and a point of the deal on this clear fact of the line. How many of them the record takes.
+fn rests(call: &mut Call, at: u64, kind: &str) -> u64 {
+    let (line, fact) = (call.now().clone(), fact(call, kind).clone());
+    let place: Vec<usize> = fact["in_shown"].as_array().unwrap().iter().map(|at| at.as_u64().unwrap() as usize).collect();
+    let text: Vec<u16> = line["shown"]["text"].as_str().unwrap().encode_utf16().collect();
+    let words = String::from_utf16(&text[place[0]..place[1]]).unwrap();
+    let why = json!({"line_id": "them-1", "fact_id": fact["id"]});
+    let made_from = json!([{"line_id": "them-1", "text": line["shown"]["text"]}]);
+    let proof = json!([{"kind": "this_call", "line_id": "them-1", "start_ms": 1_000, "end_ms": 1_900, "said_by": "them", "quote": words, "quote_lang": line["lang"]}]);
+    let say = json!({"id": format!("say-{at}"), "purpose": "reply", "lang": "en", "text": "Is that good for you?", "why": why});
+    let card = json!({"id": format!("card-{at}"), "check": 8, "level": "amber", "title_key": "check.hint", "why": why});
+    let offer = json!({"value": {"kind": fact["kind"], "value": fact["value"]}, "by": "them", "state": "proposed", "proof": proof});
+    let deal = json!({"state": "draft", "items": [{"id": format!("item-{at}"), "version": 1, "topic": {"id": "t-1", "names": {"en": "Start", "ar": "البداية", "ur": "آغاز"}}, "offer": offer}]});
+    let before = call.keeper.counts().old_text;
+    for (kind, item) in [("say", say), ("card", card), ("agreed", deal)] {
+        call.put(at, kind, json!({"made_from": made_from, "item": item}));
+    }
+    3 - (call.keeper.counts().old_text - before)
+}
+
+/// What the readers have of it now: the sentence, the hint (a question may stand in its place) and the point.
+fn stands(call: &Call, at: u64) -> [bool; 3] {
+    let newest = |kinds: [&str; 2]| call.sent.iter().rev().find(|message| kinds.contains(&message["type"].as_str().unwrap()));
+    let is_open = |kinds: [&str; 2], id: &str| newest(kinds).is_some_and(|message| message["type"] == kinds[0] && message["data"].to_string().contains(id));
+    let deal = newest(["agreed.changed", ""]).is_some_and(|message| message["data"]["items"][0]["offer"].is_object());
+    [is_open(["say.text", "say.gone"], &format!("say-{at}")), is_open(["check.card", "check.gone"], &format!("card-{at}")), deal]
+}
+
+/// "40%" or "not 40%": who listened again says so.
+fn not_it(call: &Call, words: &str) -> Value {
+    let mut now = call.now()["facts"].as_array().unwrap().iter().rfind(|fact| fact["kind"] == "percent").unwrap().clone();
+    now["readings"].as_array_mut().unwrap().push(json!({"kind": "not", "value": "not", "text": words, "ears": 1}));
+    now["state"] = json!("checking");
+    now
+}
+
+/// A "not" at the place of these words, which nobody had heard so far.
+fn new_not(call: &Call, words: &str, more: usize) -> Value {
+    let from = shown(call).rfind(words).unwrap() + more;
+    let place = json!([from, from + words.len()]);
+    let readings = json!([{"value": null, "text": words, "ears": 1}, {"value": "not", "text": format!("not {words}"), "ears": 1}]);
+    json!({"id": "", "kind": "not", "value": "not", "state": "checking", "ears": 1, "tries": 1, "in_heard": place, "in_shown": place, "readings": readings})
+}
+
+fn news(call: &mut Call, at: u64, fact: Value) {
+    let made_from = shown(call).to_string();
+    call.put(at, "fact", json!({"line_id": "them-1", "made_from": made_from, "round": 1, "by": "ears", "fact": fact}));
+}
+
+/// Ears look at 20 doubts of a line and no more. The one behind them that may be a "not" is never lost, and nothing stands on its line.
+#[test]
+fn a_not_behind_many_doubts_is_not_lost() {
+    for (before, between) in [(0, ""), (19, " okay"), (20, " okay"), (40, " okay"), (19, ""), (20, ""), (22, ""), (40, "")] {
+        let line = |percent: &str, last: &str| format!("{}{last} Friday", format!("{percent}{between} ").repeat(before));
+        let mut call = heard("en", &line("15%", "40%"), &line("50%", "not 40%"));
+        for at in [3_000, 9_000, 60_000] {
+            assert_eq!(seen(&call, "weekday").1, "clear");
+            assert_eq!(rests(&mut call, at, "weekday"), 0, "{before}{between}, at {at}: {}", call.now()["facts"]);
+        }
+        // Our user sees it, and the ears look at it before all others.
+        let facts = call.now()["facts"].as_array().unwrap();
+        let may_be_not = |fact: &&Value| fact["kind"] == "not" || fact["readings"].as_array().unwrap().iter().any(|reading| reading["kind"] == "not");
+        let last = facts.iter().find(may_be_not).unwrap_or_else(|| panic!("{before}{between}: the not is lost"));
+        assert_eq!((last["state"].as_str(), last["readings"].as_array().unwrap().len()), (Some("ask"), 2), "{before}{between}: {last}");
+        assert!(story(&call, last["id"].as_str().unwrap()).iter().any(|(state, _)| state == "checking"), "{before}{between}");
+        assert_eq!(facts.len(), if between.is_empty() { before + 2 } else { before + 3 }, "{before}{between}");
+    }
+}
+
+/// Somebody hears a "not" late, or in a line that has no room for it. When it cannot come into the record, the line is less sure all the
+/// same: what stands on it goes, and nothing stands on it any more. The same with a yes that was none.
+#[test]
+fn a_not_that_cannot_be_kept_makes_the_line_less_sure() {
+    type Late = fn(&mut Call, u64);
+    let doubts = |count: usize| format!("{}40% Friday", "15% okay ".repeat(count));
+    let rows: [(&str, String, u64, Late); 12] = [
+        ("a full line, a known fact", doubts(20), 3_500, |call, at| news(call, at, not_it(call, "not 40%"))),
+        ("a full line, a new fact", doubts(20), 3_500, |call, at| news(call, at, new_not(call, "okay", 0))),
+        ("as many facts as a line may have", doubts(48), 3_500, |call, at| news(call, at, new_not(call, "okay", 0))),
+        ("after 6 s, a known fact", "fine 40% Friday".into(), 8_500, |call, at| news(call, at, not_it(call, "not 40%"))),
+        ("after 6 s, a new fact", "fine 40% Friday".into(), 8_500, |call, at| news(call, at, new_not(call, "fine", 0))),
+        ("after 6 s, a fact that is clear all at once", "fine 40% Friday".into(), 8_500, |call, at| {
+            let mut now = not_it(call, "not 40%");
+            (now["state"], now["kind"], now["value"], now["ears"]) = (json!("clear"), json!("not"), json!("not"), json!(3));
+            now["readings"][0]["kind"] = json!("percent");
+            now["readings"][1] = json!({"value": "not", "text": "not 40%", "ears": 3});
+            news(call, at, now);
+        }),
+        ("on top of another fact", "fine 40% Friday".into(), 3_500, |call, at| news(call, at, new_not(call, "40%", 0))),
+        ("where nothing stands", "fine 40% Friday".into(), 3_500, |call, at| news(call, at, new_not(call, "Friday", 40))),
+        ("made from other words", "fine 40% Friday".into(), 3_500, |call, at| {
+            let now = not_it(call, "not 40%");
+            call.put(at, "fact", json!({"line_id": "them-1", "made_from": "fine 14% Friday", "round": 1, "by": "ears", "fact": now}));
+        }),
+        ("ear 2 answers after 6 s", "fine 40% Friday".into(), 8_500, |call, at| {
+            let mut now = call.now()["facts"].clone();
+            now[0] = not_it(call, "not 40%");
+            late_ear2(call, at, now);
+        }),
+        ("ear 2 answers after 6 s, with a new one", "fine 40% Friday".into(), 8_500, |call, at| {
+            let mut now = call.now()["facts"].clone();
+            now.as_array_mut().unwrap().insert(0, new_not(call, "fine", 0));
+            late_ear2(call, at, now);
+        }),
+        ("a yes that was a no", "Yes, 40% Friday".into(), 8_500, |call, at| {
+            let mut now = fact(call, "yesno").clone();
+            now["readings"].as_array_mut().unwrap().push(json!({"value": "no", "text": "No", "ears": 1}));
+            now["state"] = json!("checking");
+            news(call, at, now);
+        }),
+    ];
+    for (what, line, at, late) in rows {
+        let mut call = heard("en", &line, &line.replace("15%", "50%"));
+        assert_eq!((rests(&mut call, 3_000, "weekday"), stands(&call, 3_000)), (3, [true; 3]), "{what}: {}", call.now());
+        late(&mut call, at);
+        assert_eq!(stands(&call, 3_000), [false; 3], "{what}: {}", call.now());
+        for at in [at + 100, at + 7_000, 60_000] {
+            assert_eq!(rests(&mut call, at, "weekday"), 0, "{what}, at {at}");
+        }
+    }
+}
+
+/// The question holds the "not" already, so more ears that heard it too late change nothing: our user answers, and the line is as good as any.
+#[test]
+fn a_question_that_holds_the_not_can_still_be_answered() {
+    for (reading, ears) in [(0, 2), (0, 3), (1, 2)] {
+        let mut call = heard("en", "40% Friday", "not 40% Friday");
+        call.until(9_000);
+        let mut now = fact(&call, "percent").clone();
+        assert_eq!((&now["state"], now["readings"].as_array().unwrap().len()), (&json!("ask"), 2));
+        (now["readings"][1]["ears"], now["state"]) = (json!(ears), json!("checking"));
+        news(&mut call, 9_500, now);
+        let pick = json!({"line_id": "them-1", "fact_id": id(&call, "percent"), "reading": reading});
+        call.put(10_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": pick}));
+        assert_eq!(shown(&call), ["40% Friday", "not 40% Friday"][reading]);
+        assert_eq!(rests(&mut call, 11_000, "weekday"), 3, "{reading}, {ears}");
+    }
+}
+
+/// Ear 2's answer for the line as it stands, with these facts.
+fn late_ear2(call: &mut Call, at: u64, facts: Value) {
+    let shown = json!({"text": shown(call), "from": "ear1"});
+    let data = json!({"line_id": "them-1", "made_from": call.now()["heard"]["text"], "shown": shown, "ears": 2, "ear2": {"ms": at - 2_000, "agrees": false}, "facts": facts});
+    call.put(at, "settled", data);
+}
+
+/// Nobody has to look at a grey ordinary word before its end, and whatever was found about it comes with the end and not before.
+#[test]
+fn a_grey_word_is_never_red_before_it_ends() {
+    let line = "We need a partner for the shop";
+    for third in [None, Some("pardon")] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.end(line, "en");
+        let reading = |text: &str| json!({"value": text, "text": text, "ears": 1});
+        let place = [10, 17];
+        let word = json!({"id": "", "kind": "word", "value": "partner", "state": "held", "ears": 1, "tries": 0, "in_heard": place, "in_shown": place, "readings": [reading("partner"), reading("part")]});
+        late_ear2(&mut call, 2_900, json!([word]));
+        assert_eq!(seen(&call, "word"), (json!("partner"), "held".into(), vec![1, 1]));
+        let (mut now, sent) = (fact(&call, "word").clone(), call.sent.len());
+        now["readings"].as_array_mut().unwrap().extend(third.map(reading));
+        now["state"] = json!("unsure");
+        call.put(4_000, "fact", json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "listen_again", "fact": now}));
+        call.until(20_000);
+        let kinds: Vec<&Value> = call.sent[sent..].iter().map(|message| &message["type"]).filter(|kind| kind.as_str().unwrap().starts_with("fact.")).collect();
+        assert_eq!(kinds, ["fact.unsure"], "{third:?}");
+        assert_eq!(seen(&call, "word"), (json!("partner"), "unsure".into(), vec![1; if third.is_some() { 3 } else { 2 }]));
+    }
+}
