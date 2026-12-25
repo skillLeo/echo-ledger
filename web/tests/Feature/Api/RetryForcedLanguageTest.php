@@ -30,8 +30,8 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * BW-101: a recording on Auto heard in a language it may not use (or written in Hindi letters) runs once more with its
- * language forced. When that second run stops (the month's minutes, the admin's switch), Retry makes the second run only:
- * the first one finished and was counted. BW-102: Automatic keeps the engine of when the recording was made only while
+ * language forced. When that second run stops (the server's monthly limit, the admin's switch), Retry makes the second run
+ * only: the first one finished and was counted. The plan's minutes do not stop it, for it takes none (BW-114). BW-102: Automatic keeps the engine of when the recording was made only while
  * the plan allows it, and `meta.route` names the engine that runs.
  */
 
@@ -67,6 +67,12 @@ function forcedAnswer(string $text, string $detected): NormalizedTranscript
     return new NormalizedTranscript('Client: '.$text, [new Segment(2, 'Client', 0, 4000, $text)], $detected, ['billed_audio_ms' => 1_200_000, 'audio_channels' => 2]);
 }
 
+/** The server's own limit for the month in US dollars; null takes it away. */
+function forcedServerLimit(?float $usd): void
+{
+    app(SettingsRepository::class)->set('budget.monthly_usd', $usd);
+}
+
 /** Runs the queued second run, which a limit stops. */
 function forcedRunStops(Transcript $transcript): Transcript
 {
@@ -87,15 +93,12 @@ it('makes only the second run again on Retry, and counts the first one once', fu
     $transcript = forcedCall($this, 'assemblyai', 'aai-1');
     app(TranscriptStore::class)->complete($transcript, forcedAnswer('Bonjour, la réunion est demain matin à dix heures.', 'fr'));
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Pending)->and($transcript->language)->toBe('ur');
-    if ($why === 'switch') {
-        forcedPlan($this, 'pro');
-        app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::TRANSCRIPTION]);
-    }
+    $why === 'switch' ? app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::TRANSCRIPTION]) : forcedServerLimit(0.01);
     forcedRunStops($transcript);
     expect($transcript->status)->toBe(TranscriptStatus::Failed)->and($transcript->error_code)->toBe($code->value);
 
-    // More minutes, or the switch is off again: Retry.
-    forcedPlan($this, 'pro', 60);
+    // The limit is up, or the switch is off again: Retry. The plan's 25 minutes stay, 20 of them used.
+    forcedServerLimit(null);
     app(SettingsRepository::class)->set(AiOff::SETTING, []);
     retried($transcript);
     expect($transcript->status)->toBe(TranscriptStatus::Pending)
@@ -112,9 +115,10 @@ it('makes only the second run again on Retry, and counts the first one once', fu
     expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)
         ->and($transcript->language)->toBe('ur')
         ->and(Queue::pushed(TranscribeFinalJob::class)->count())->toBe($pushed)
-        ->and(UsageLedgerEntry::query()->pluck('report_id')->all())->toBe(["final/{$transcript->id}/aai-1", "final/{$transcript->id}/aai-2"]);
+        ->and(UsageLedgerEntry::query()->pluck('report_id')->all())->toBe(["final/{$transcript->id}/aai-1", "final/{$transcript->id}/aai-2"])
+        ->and(UsageLedgerEntry::query()->pluck('billed_ms')->all())->toBe([1_200_000, 0]);
 })->with([
-    'the minutes' => ['minutes', TranscriptErrorCode::BudgetExceeded],
+    'the server\'s limit' => ['limit', TranscriptErrorCode::BudgetExceeded],
     'the admin\'s switch' => ['switch', TranscriptErrorCode::TurnedOff],
 ]);
 
@@ -122,6 +126,7 @@ it('keeps Urdu for a call written in Hindi letters', function () {
     forcedPlan($this, 'pro', 25);
     $transcript = forcedCall($this, 'assemblyai', 'aai-1');
     app(TranscriptStore::class)->complete($transcript, forcedAnswer(str_repeat('नमस्ते आप कैसे हैं ', 5), 'hi'));
+    forcedServerLimit(0.01);
     forcedRunStops($transcript->refresh());
     expect($transcript->error_code)->toBe('budget_exceeded');
 
@@ -132,7 +137,8 @@ it('starts from the beginning when the person chose another language, or the fir
     forcedPlan($this, 'pro', 25);
     $transcript = forcedCall($this, 'assemblyai', 'aai-1');
     app(TranscriptStore::class)->complete($transcript, forcedAnswer('Bonjour, la réunion est demain matin à dix heures.', 'fr'));
-    forcedRunStops($transcript->refresh());
+    forcedServerLimit(0.01);
+    expect(forcedRunStops($transcript->refresh())->status)->toBe(TranscriptStatus::Failed);
 
     $change === 'language' ? $transcript->captureSession()->first()->update(['language' => 'en']) : app(SettingsRepository::class)->set('languages.auto_more', ['fr']);
 
@@ -145,7 +151,7 @@ it('retries any other failed recording as before', function () {
     $transcript = forcedCall($this, 'assemblyai', 'aai-1');
     app(TranscriptStore::class)->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
 
-    expect(retried($transcript)->language)->toBeNull()->and(array_keys($transcript->meta))->toBe(['route']);
+    expect(retried($transcript)->language)->toBeNull()->and(array_keys($transcript->meta))->toBe(['route', 'earlier_runs']);
 });
 
 it('keeps an engine for Automatic only while the plan allows it, and names the engine that runs', function (string $plan, string $stored, string $runs) {
