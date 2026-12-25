@@ -86,6 +86,14 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["side-before", "moment=before&file=none", 418, 860],
   ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   ["side-at-200", "moment=live", 512, 1000, 2],
+  // What a press in the bottom bar says, and what the person switched off.
+  ...[["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].flatMap(([size, ...rest]) => [
+    [`off-me${size}`, "moment=live&off=me", ...rest], [`off-both${size}`, "moment=live&off=me,them", ...rest], [`off-captions${size}`, "moment=live&off=captions,me", ...rest],
+    [`said-marked${size}`, "moment=live&said=marked", ...rest], [`said-refused${size}`, "moment=before&said=refused", ...rest],
+  ]),
+  ["off-paused", "moment=paused&off=me", 1440, 900],
+  ["off-more-1024-at-200", "moment=live&off=me", 1024, 700, 2, ".mdf-more-place button"],
+  ["off-side-adjust", "moment=live&core=1&off=them", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
   // Every size on a 1024 x 700 display with letters at 100%, 150% and 200%: the side view takes half of it at most.
   ...[1, 1.5, 2].flatMap((zoom) => [
     ...["split", "column", "focus"].map((layout) => [`size-${layout}-at-${zoom * 100}`, `moment=live&layout=${layout}`, 1024, 700, zoom]),
@@ -299,6 +307,8 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
   await page.goto(`${base}scripts/screens/madadFrame.html?${query}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
   await page.waitForSelector(".mdf, .mdf-small", { timeout: 60000 }).catch((e) => { throw new Error([`${engine} never drew ${query}`, ...errors, e.message].join("\n")); });
   await page.evaluate(() => document.fonts.ready);
+  // It says that the captions are off only when they stay off.
+  if (query.includes("off=captions")) await page.waitForSelector(".mdf-off", { timeout: 5000 });
   await page.waitForTimeout(120);
   return { page, errors };
 }

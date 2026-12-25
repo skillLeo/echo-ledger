@@ -724,6 +724,13 @@ export default function MainApp() {
           if (reach === "coach" && nav.section === "practice") setCoachPractice((n) => n + 1);
           return;
         }
+        // "Open the full file" of the call window: the page of that person or project.
+        if (nav?.view === "project") {
+          if (!nav.section) return;
+          setTab("projects");
+          setProjectId(nav.section);
+          return;
+        }
         if (!nav || !TABS.includes(nav.view)) return;
         setTab(nav.view);
         // The waiting recordings and a clicked notification's recording are in the whole Library, not a smart folder.

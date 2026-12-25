@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -150,7 +150,7 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
           {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
           <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
             <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-            <Act look="tint" submit reason={actions.onAsk ? null : word("after.notYet", lang)}>{word("L.helpMe", lang)}</Act>
+            <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>
           </AskRow>
         </>
       )}

@@ -10,11 +10,11 @@ const HOSTING = topic("hosting", "price", "Hosting for a year", "الاستضا�
 const SUPPORT = topic("support", "price", "Support for a month", "الدعم لشهر", "ایک ماہ کی سپورٹ");
 const DELIVERY = topic("delivery", "date", "Delivery", "التسليم", "ڈیلیوری");
 const CONTRACT = topic("contract", "other", "Contract", "العقد", "معاہدہ");
-const SAID: Record<"yes" | "logo" | "send" | "site" | "days", Record<Lang, string>> = {
+const SAID: Record<"yes" | "logo" | "send" | "support" | "days", Record<Lang, string>> = {
   yes: names("Yes, that works for us.", "نعم، هذا يناسبنا.", "جی ہاں، یہ ہمارے لیے ٹھیک ہے۔"),
   logo: names("The logo is done for 900 then.", "إذن الشعار بـ 900.", "تو لوگو 900 میں طے ہے۔"),
   send: names("I will send the contract on Sunday.", "سأرسل العقد يوم الأحد.", "میں اتوار کو معاہدہ بھیج دوں گا۔"),
-  site: names("Fine, 5,000 for the website.", "حسنًا، 5,000 للموقع.", "ٹھیک ہے، ویب سائٹ کے 5,000۔"),
+  support: names("Fine, 300 a month for the support.", "حسنًا، 300 في الشهر للدعم.", "ٹھیک ہے، سپورٹ کے ماہانہ 300۔"),
   days: names("We can live with the tenth of January.", "يناسبنا العاشر من يناير.", "دس جنوری ہمارے لیے ٹھیک ہے۔"),
 };
 const KARACHI = { country: "PK", city: "karachi", country_names: names("Pakistan", "باكستان", "پاکستان"), city_names: names("Karachi", "كراتشي", "کراچی") };

@@ -95,6 +95,9 @@ pub trait Here: Send + Sync {
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
     /// Where a side of `recording` goes beside its file; `None`: nowhere. Of no effect once another one is recorded.
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>);
+    /// The live captions of `recording` get silence in place of this side, or its sound again. Of no effect once another one is
+    /// recorded.
+    fn quiet(&self, _recording: &str, _side: Channel, _quiet: bool) {}
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
     /// The folder `recording` is written into. Without one no older line can be heard again.
@@ -182,16 +185,24 @@ impl Calls {
         let _ = self.door.set(door);
     }
 
-    /// From now on nothing of this side leaves the computer, until it is unmuted. It holds for the whole recording that runs
-    /// now, whatever link it has or gets; the next recording starts with both sides.
-    pub fn mute(&self, side: Channel, muted: bool) {
+    /// The sides the person muted in the call that runs, by `Channel::index`.
+    pub fn muted(&self) -> [bool; 2] {
         let mut now = self.lock();
-        let Some(recording) = self.here.recording() else { return };
+        self.here.recording().map_or([false; 2], |recording| *now.muted(&recording))
+    }
+
+    /// From now on nothing of this side leaves the computer while the call runs, until it is unmuted. It holds for the whole
+    /// recording that runs now, whatever link it has or gets; the next recording starts with both sides. False when none runs.
+    pub fn mute(&self, side: Channel, muted: bool) -> bool {
+        let mut now = self.lock();
+        let Some(recording) = self.here.recording() else { return false };
         now.muted(&recording)[side.index()] = muted;
+        self.here.quiet(&recording, side, muted);
         if let Some(run) = now.run.as_ref().filter(|run| run.recording == recording) {
             self.here.listen(&recording, side, (!muted).then(|| run.sender.sink()));
             run.way.mute(of(side), muted);
         }
+        true
     }
 
     /// The names of the call that runs, the likeliest first.

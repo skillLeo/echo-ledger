@@ -102,6 +102,13 @@ describe("app links", () => {
     expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
   });
 
+  it("opens the person or project of a call, from the call window's side panel, and asks the server for no link", async () => {
+    await renderApp();
+    await emitEvent("main:navigate", { view: "project", pendingId: null, rename: false, section: "c1" });
+    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
+    expect(callsOf("links_resolve")).toEqual([]);
+  });
+
   it("opens an item of Shared with me", async () => {
     respond("links_resolve", { kind: "shared", shared_id: "01JDSHARE1" });
     respond("shared_with_me", { data: [{ id: "01JDSHARE1", kind: "session", from: { name: "Imran" }, note: null, title: "Call with Omar", sent_at: null, saved_at: null, client: null,
