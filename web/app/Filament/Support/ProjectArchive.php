@@ -8,6 +8,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\Client;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\ConsoleAccess;
+use App\Support\PlaceNames;
 use Filament\Actions\Action;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Component;
@@ -29,7 +30,7 @@ final class ProjectArchive
         if ($project->archived_at === null) {
             $tree->archive($project);
             Notification::make()->title(__('Project archived'))
-                ->body(__('“:name” and its subfolders are under Archived, at the end of Projects.', ['name' => $project->name]))->success()->send();
+                ->body(PlaceNames::t('archived', ['name' => $project->name]))->success()->send();
 
             return;
         }

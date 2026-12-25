@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Cards } from './cards.mjs';
 import { checkRecord, checkStep } from './line.mjs';
 import { checker } from './schema.mjs';
-import { LINE_TYPES } from './state.mjs';
+import { later, LINE_TYPES } from './state.mjs';
 
 const SCHEMA = JSON.parse(readFileSync(new URL('../../docs/madad-contract.schema.json', import.meta.url), 'utf8'));
 const [asHeader, asEnvelope, asRow] = ['header', 'envelope', 'row'].map((name) => checker(SCHEMA, `#/$defs/${name}`));
@@ -57,6 +57,8 @@ export const RULES = {
   tries: 'tries counts up one by one, and starts again only when our user asks (4.3)',
   partners: 'the two ends of a range become clear together, an amount not before its per (4.3)',
   'fact-state': 'a fact goes only the ways of section 5, and only with the message about it',
+  doubt: 'when two ears hear two values, fact.checking comes first: such a fact is never clear in silence (5, 6)',
+  question: 'an open question holds both readings, in shown.text and in the translation (5)',
   'late-doubt': 'later than 6.0 s after the line an ear opens no doubt any more (5)',
   answer: 'a question is answered by the side that said it, with one of the readings, and both ears hear it (5)',
   // cards, sentences and the deal
@@ -64,6 +66,7 @@ export const RULES = {
   say: 'a sentence never changes; another one has another id (6.2)',
   used: 'only a settled line and a clear fact is used, and nothing of a line with an open not or yes (2)',
   proof: 'a proof from this call says what the line says (6.1)',
+  card: 'what a card says fits the fact it comes from, the deal of its topic and the day that was said (6.1)',
   withdrawn: 'a card, a sentence and an agreed point go before the fact or line they stand on changes (6)',
   private: 'nothing from a rule of our user stands in a sentence; a saved call has the whole private card (6.1)',
   file: 'cards, sentences and the deal belong to the file of the last call.state (6.1, 6.4)',
@@ -177,7 +180,7 @@ class Check {
     this.call ??= call;
     if (call !== this.call) this.refuse('call-id', `call ${call} in a file of ${this.call}`);
     this.tick(message.at_ms, wait_ms);
-    if (errors.length > 0) this.unread = seq;
+    if (errors.length > 0) this.lose(message);
     else this.take(message);
     return undefined;
   }
@@ -192,6 +195,16 @@ class Check {
   skip() {
     this.seq += 1;
     this.unread = this.seq;
+  }
+
+  /** A message that breaks the schema: the same, and nothing is expected any more of the line or the card in it. */
+  lose({ seq, type, data }) {
+    this.unread = seq;
+    this.cards.lose(type, data);
+    const id = data?.line?.id;
+    if (!this.lines.has(id)) return;
+    this.lines.set(id, { ...this.lines.get(id), lost: true });
+    for (const name of [...this.limits.keys()]) if (name.startsWith(`${id} `) || name.startsWith(`${id}/`)) this.limits.delete(name);
   }
 
   /** The two clocks: at_ms is the recording, `now` the steady clock that runs on in a pause. The limits are for `now`. */
@@ -242,6 +255,7 @@ class Check {
       if (Math.abs(off) > LIMIT.wall) this.refuse('wall', `wall is ${Math.abs(off)} ms too ${off > 0 ? 'late' : 'early'} for this at_ms`);
     }
     [this.wall, this.wallAt] = [Date.parse(data.wall), this.now];
+    this.cards.sides = data.sides;
     this.cards.changeFile(data.file_id);
     this.state = data;
     if (data.captions !== 'on' || ['paused', 'after'].includes(data.state)) {
@@ -362,7 +376,7 @@ class Check {
       if (card.check === 9) this.took.green.push(late);
       else if (card.check !== 7) this.took.card.push(late);
     }
-    this.cards.open(card);
+    this.cards.open(card, later(this.state.wall, this.now - this.wallAt));
   }
 
   takeSentence(sentence) {
@@ -373,8 +387,8 @@ class Check {
 
   /** call.state ended: nothing is open any more. */
   close() {
-    for (const { line, phase } of this.lines.values()) {
-      if (phase === 'gone') continue;
+    for (const { line, phase, lost } of this.lines.values()) {
+      if (phase === 'gone' || lost) continue;
       if (phase !== 'settled') this.refuse('ends', `${line.id} is not settled when the call ends`);
       for (const { id, state } of phase === 'settled' ? line.facts : []) if (['held', 'checking'].includes(state)) this.refuse('ends', `${id} is ${state} when the call ends`);
       if (phase === 'settled' && line.translation?.state === 'moving') this.refuse('ends', `${line.id}: the translation is still moving when the call ends`);

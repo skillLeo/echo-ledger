@@ -153,6 +153,8 @@ final class AuditLog
         'list_created' => 'List made',
         'list_renamed' => 'List renamed',
         'list_deleted' => 'List deleted',
+        // Since 2.0.0-ce: a deleted list brought back within its minute (Undo).
+        'list_restored' => 'List brought back',
         // Since 2.0.0-ad (ADM-01): an admin hid the alert of live sessions the speech engine refused.
         'stt_refusals_cleared' => 'Refused live sessions alert hidden',
         // Since STO-D: storage add-ons, their packs and what people bought.
@@ -169,7 +171,7 @@ final class AuditLog
     ];
 
     /** Events whose summary names a recording or a project (its title): staff read the event's name instead. */
-    public const NAMES_CONTENT = ['session_deleted', 'share_created', 'share_revoked', 'sent_to_teammate', 'support_content_viewed', 'list_created', 'list_renamed', 'list_deleted'];
+    public const NAMES_CONTENT = ['session_deleted', 'share_created', 'share_revoked', 'sent_to_teammate', 'support_content_viewed', 'list_created', 'list_renamed', 'list_deleted', 'list_restored'];
 
     /**
      * How the admin panel shows an event (since v1.6, P2.2): metadata only, so an event that names a recording or a
