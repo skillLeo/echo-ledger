@@ -38,7 +38,7 @@ fn it_asks_and_answers_with_a_card() {
     assert_eq!(told[0]["question"]["call"]["line"]["facts"][0]["f"], "f1");
     let card = told.iter().find_map(|told| told.get("card")).expect("a card");
     assert_eq!((&card["item"]["check"], &card["item"]["vars"]["now"]["value"]), (&json!(1), &json!(4000)));
-    assert_eq!(told.last().expect("the counts")["counts"]["cards"], 1);
+    assert_eq!(told.last().expect("the counts")["counts"]["answers"], 1);
 }
 
 /// Without the model the plain words are enough here.
