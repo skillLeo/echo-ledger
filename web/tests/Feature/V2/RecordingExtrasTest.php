@@ -71,8 +71,8 @@ function extrasScreens(CaptureSession $rec): array
         'bytes' => 1, 'image_path' => "screens/{$at}.png", 'thumb_path' => "screens/{$at}-thumb.png"]), [1000, 2000]);
 }
 
-it('picks the new names and numbers an edit brought in, as the apps do, at most 3', function () {
-    expect(TranscriptEditor::newTerms('the proforma is ready', 'the proforma for Faisalabad Mills PO-4471 is ready'))->toBe(['Faisalabad', 'Mills', 'PO-4471'])
+it('picks the new names an edit brought in, as the apps do, at most 3, and never a number', function () {
+    expect(TranscriptEditor::newTerms('the proforma is ready', 'the proforma for Faisalabad Mills PO-4471 is ready'))->toBe(['Faisalabad', 'Mills'])
         ->and(TranscriptEditor::newTerms('see you', 'see you, Ali, Sana, Omar and 12 more'))->toBe(['Ali', 'Sana', 'Omar'])
         // Words already there (in any case), short ones and plain lower-case words are not offered.
         ->and(TranscriptEditor::newTerms('Bilal sent it', 'bilal sent it to me'))->toBe([])
@@ -85,7 +85,7 @@ it('offers the words an edit brought in for the project\'s vocabulary, and one c
     $page = extrasPage($this);
     $state = $page->call('saveSegment', 0, str_replace('proforma is', 'proforma for Faisalabad Mills PO-4471 is', $this->line))->effects['returns'][0] ?? [];
     expect($state['learn'] ?? null)->toBe([])
-        ->and($state['vocab'] ?? null)->toBe(['Faisalabad', 'Mills', 'PO-4471'])
+        ->and($state['vocab'] ?? null)->toBe(['Faisalabad', 'Mills'])
         ->and($state['vocab_project'] ?? null)->toBe('Qureshi Textiles');
 
     $page->call('addToVocabulary', 'Faisalabad')->assertReturned(['ok' => true])->assertNotified('Added “Faisalabad” to the vocabulary');
