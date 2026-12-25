@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::known::Known;
 use crate::line::Seen;
-use crate::pack::{TopicKind, topic_kind};
+use crate::pack::{Topic, TopicKind, topic_kind};
 use crate::words::{self, List, Phrases};
 
 /// Which question an answer belongs to: these words of this line, asked while this file was open.
@@ -57,9 +57,38 @@ pub(crate) enum Looked {
 // ---- the question
 
 /// The data part of the question. Never anything private, never the name of the file.
-#[derive(Serialize)]
+///
+/// It is written in two parts. The first one is long and stays word for word the same as long as the file is open, so a model
+/// can keep it (its prompt cache). What the call has changed stands in the second one.
 pub struct LookQuestion {
+    file: FilePart,
+    call: CallPart,
+}
+
+impl LookQuestion {
+    /// Everything that may be kept: the topics of the file, each with its value from before the call. As JSON.
+    pub fn file(&self) -> String {
+        written(&self.file)
+    }
+
+    /// What comes behind it: what is new in this call, the lines before, and the line that is asked about. As JSON.
+    pub fn call(&self) -> String {
+        written(&self.call)
+    }
+}
+
+fn written(part: &impl Serialize) -> String {
+    serde_json::to_string(part).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct FilePart {
     topics: Vec<AskedTopic>,
+}
+
+#[derive(Serialize)]
+struct CallPart {
+    in_this_call: Vec<NewInCall>,
     /// The lines before it, the oldest first.
     lines: Vec<AskedLine>,
     line: NewLine,
@@ -71,7 +100,19 @@ struct AskedTopic {
     kind: TopicKind,
     names: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    now: Option<Worth>,
+    value: Option<Worth>,
+}
+
+/// Another value for a topic of the file, or a topic that came up in this call: then with its kind and its name.
+#[derive(Serialize)]
+struct NewInCall {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<TopicKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    names: Option<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<Worth>,
 }
 
 #[derive(Serialize)]
@@ -99,16 +140,30 @@ const LINES_BEFORE: usize = 40;
 
 pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
     let seen = known.lines.get(at)?;
-    let topics = known.topics().map(|topic| AskedTopic { id: topic.id.clone(), kind: topic.kind, names: topic.names_as_written.clone(), now: known.value_now(topic, at).cloned() });
+    let of_file = |topic: &Topic| AskedTopic { id: topic.id.clone(), kind: topic.kind, names: topic.names_as_written.clone(), value: topic.value_before().cloned() };
+    let topics = known.topics_of_file().iter().map(of_file).collect();
+    let changed = known.topics_of_file().iter().filter_map(|topic| {
+        let value = known.value_now(topic, at).filter(|now| Some(*now) != topic.value_before())?;
+        Some(NewInCall { id: topic.id.clone(), kind: None, names: None, value: Some(value.clone()) })
+    });
+    let new = known.topics_of_call().iter().map(|topic| NewInCall {
+        id: topic.id.clone(),
+        kind: Some(topic.kind),
+        names: Some(topic.names_as_written.clone()),
+        value: known.value_now(topic, at).cloned(),
+    });
     let words_of = |place: &std::ops::Range<usize>| seen.words[place.clone()].iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ");
     let facts = seen.pointable().map(|(i, fact)| AskedFact { f: Seen::short_id(fact).into(), kind: fact.kind.clone(), text: words_of(&seen.places[i]) });
-    let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE).map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() });
-    let mut lines: Vec<AskedLine> = before.collect();
+    let before = known.lines[..at].iter().rev().filter(|line| line.may_be_asked()).take(LINES_BEFORE);
+    let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
     lines.reverse();
     Some(LookQuestion {
-        topics: topics.collect(),
-        lines,
-        line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
+        file: FilePart { topics },
+        call: CallPart {
+            in_this_call: changed.chain(new).collect(),
+            lines,
+            line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
+        },
     })
 }
 

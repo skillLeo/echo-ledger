@@ -111,9 +111,17 @@ impl Known {
 
     // ---- the topics
 
-    /// Those of the pack first, then those of this call.
+    pub fn topics_of_file(&self) -> &[Topic] {
+        self.pack.as_ref().map(|pack| pack.topics.as_slice()).unwrap_or_default()
+    }
+
+    /// Those that came up in this call.
+    pub fn topics_of_call(&self) -> &[Topic] {
+        &self.new_topics
+    }
+
     pub fn topics(&self) -> impl Iterator<Item = &Topic> {
-        self.pack.iter().flat_map(|pack| &pack.topics).chain(&self.new_topics)
+        self.topics_of_file().iter().chain(self.topics_of_call())
     }
 
     pub fn topic(&self, id: &str) -> Option<&Topic> {

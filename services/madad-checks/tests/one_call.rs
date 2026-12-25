@@ -2,7 +2,7 @@
 
 mod talk;
 
-use madad_checks::{Checks, Look, NoPack, Out, Pack, Step};
+use madad_checks::{Checks, Look, LookId, NoPack, Out, Pack, Step};
 use madad_record::record::{Agreed, State};
 use serde_json::{Value, json};
 use talk::{answer, asked, call, give_pack, json as json_of, later, line, open_call, pack, say, state};
@@ -25,6 +25,13 @@ fn percent(value: u32) -> Value {
     json!({"kind": "percent", "value": value})
 }
 
+/// Both parts of what a model is asked.
+fn question(checks: &Checks, id: &LookId) -> (Value, Value) {
+    let question = checks.question(id).expect("it waits for its answer");
+    let read = |part: String| serde_json::from_str(&part).expect("JSON");
+    (read(question.file()), read(question.call()))
+}
+
 #[test]
 fn small_talk_asks_nothing() {
     let mut checks = open_call();
@@ -41,10 +48,10 @@ fn what_matters_is_asked_once() {
     checks.line(&line("me-1", 0, "Good morning."));
     let price = line("them-1", 2_000, "So the website is 4,000 riyals?");
     let id = asked(checks.line(&later(&price, 1, State::Held)).0);
-    let question = serde_json::to_value(checks.question(&id).expect("it still waits")).expect("a question");
-    assert_eq!(question["line"], json!({"side": "them", "lang": "en", "text": "So the website is 4,000 riyals?", "facts": [{"f": "f1", "kind": "amount", "text": "4,000 riyals"}]}));
-    assert_eq!(question["lines"], json!([{"side": "me", "text": "Good morning."}]));
-    assert_eq!(question["topics"][0], json!({"id": "t-website", "kind": "price", "names": {"ar": "الموقع", "en": "Website", "ur": "ویب سائٹ"}, "now": riyals(5000)}));
+    let (file, rest) = question(&checks, &id);
+    assert_eq!(file["topics"][0], json!({"id": "t-website", "kind": "price", "names": {"ar": "الموقع", "en": "Website", "ur": "ویب سائٹ"}, "value": riyals(5000)}));
+    let new = json!({"side": "them", "lang": "en", "text": "So the website is 4,000 riyals?", "facts": [{"f": "f1", "kind": "amount", "text": "4,000 riyals"}]});
+    assert_eq!(rest, json!({"in_this_call": [], "lines": [{"side": "me", "text": "Good morning."}], "line": new}));
     assert!(checks.line(&later(&price, 2, State::Clear)).0 == Step::Quiet, "the second ear agrees: the same words, no second question");
     checks.look(&id, Look::new(answer("question", &[("f1", "t-website")])));
     assert!(checks.question(&id).is_none(), "the question is over");
@@ -53,6 +60,29 @@ fn what_matters_is_asked_once() {
     assert!(checks.line(&line("me-2", 5_000, "The website is included.")).0 != Step::Quiet);
     assert!(checks.line(&line("them-2", 7_000, "And you do the app too, right?")).0 != Step::Quiet);
     assert!(checks.line(&line("me-3", 9_000, "And we do the app too.")).0 == Step::Quiet);
+}
+
+/// A model keeps the long part, so not a letter of it may change while the file is open.
+#[test]
+fn what_is_new_in_the_call_stands_behind_the_file() {
+    let mut checks = open_call();
+    let first = asked(checks.line(&line("me-1", 0, "The first payment is 30 percent.")).0);
+    let file = checks.question(&first).expect("it waits").file();
+    checks.look(&first, Look::new(answer("offer", &[("f1", "t-first-payment")])));
+    let mut look = answer("offer", &[("f1", "n1")]);
+    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": "logo"}}]);
+    say(&mut checks, &line("them-1", 2_000, "The logo is 800 riyals."), look);
+    let agreed = json!({"state": "agreed", "file_id": "p_test", "items": [{"id": "ag-1", "version": 2, "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+        "deal": {"value": riyals(4800), "proof": [{"kind": "user", "text": "Yes", "at": "2026-12-22T11:03:00+03:00"}]}}]});
+    checks.deal(&serde_json::from_value::<Agreed>(agreed).expect("a deal"));
+    let next = asked(checks.line(&line("them-2", 4_000, "And 200 riyals?")).0);
+    assert_eq!(checks.question(&next).expect("it waits").file(), file);
+    let new = json!([
+        {"id": "t-website", "value": riyals(4800)},
+        {"id": "t-first-payment", "value": percent(30)},
+        {"id": "c-1", "kind": "price", "names": {"en": "logo"}, "value": riyals(800)},
+    ]);
+    assert_eq!(question(&checks, &next).1["in_this_call"], new);
 }
 
 #[test]
@@ -144,13 +174,13 @@ fn an_answer_for_other_words_or_another_file_is_dropped() {
     checks.pack(0, old_pack());
     checks.pack(1, old_pack());
     let id = asked(checks.line(&line("them-2", 1_500, "The website for 4,000 riyals.")).0);
-    let question = serde_json::to_value(checks.question(&id).expect("it waits")).expect("a question");
-    assert_eq!((&question["topics"], &question["lines"]), (&json!([]), &json!([])), "nothing of the old file, not even a name");
+    let (file, rest) = question(&checks, &id);
+    assert_eq!((&file["topics"], &rest["in_this_call"], &rest["lines"]), (&json!([]), &json!([]), &json!([])), "nothing of the old file, not even a name");
     state(&mut checks, &call(Some("p_test")), 3_000);
     assert!(checks.pick() == 2 && checks.look(&id, look()).is_empty());
     checks.pack(0, old_pack());
     let id = asked(checks.line(&line("them-3", 3_000, "The website for 4,000 riyals.")).0);
-    assert_eq!(serde_json::to_value(checks.question(&id).expect("it waits")).expect("a question")["topics"], json!([]), "the pack of the first choice is not the one of the third");
+    assert_eq!(question(&checks, &id).0["topics"], json!([]), "the pack of the first choice is not the one of the third");
     assert!(checks.line(&line("them-1", 0, "The website for 4,000 riyals.")).0 == Step::Quiet, "said before this file was open");
 }
 
