@@ -2416,6 +2416,7 @@ fn forget_avatars(app: &AppHandle) {
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    crate::share_sheet::clear_all(&crate::madad::share_card::card_root(app.path().app_cache_dir().ok(), &state.data_dir));
     if let Ok(cache) = app.path().app_cache_dir() {
         crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
     }

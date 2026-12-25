@@ -1985,7 +1985,7 @@
       "en": "The card is sent. No answer yet.",
       "ar": "أُرسلت البطاقة. لا رد بعد.",
       "ur": "کارڈ بھیج دیا گیا۔ ابھی جواب نہیں آیا۔",
-      "note": "New text, not in the design"
+      "note": "New text, not in the design. Only when the system said that it was shared"
     },
     "agreed.pageYes": {
       "en": "Confirmed on the page by someone with the link",
@@ -2712,6 +2712,12 @@
       "ar": "الترجمة والتنبيهات مستمرة.",
       "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
       "note": "New text, not in the design: behind strip.usedUp, while it is true"
+    },
+    "agreed.pageReady": {
+      "en": "The link is ready. No answer yet.",
+      "ar": "الرابط جاهز. لا رد بعد.",
+      "ur": "لنک تیار ہے۔ ابھی جواب نہیں آیا۔",
+      "note": "New text, not in the design. Nobody knows whether the message with it was sent"
     }
   }
 }
