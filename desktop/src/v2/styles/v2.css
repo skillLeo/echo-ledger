@@ -449,11 +449,12 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-source__device > .el-icon > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
 .el-source--sm .el-source__device { display: none; }
 /* SourceMark (D12): the voice note in the app's calm accent, any other source on bg-subtle in secondary, and the device
-   chip 2 px outside the mark with a 2 px ring in the row's background (--row-bg, set by the row as it changes). */
+   chip 2 px outside the mark with a 2 px ring in the row's background: --row-bg, what the row lies on, and over it
+   --row-tint, the row's own colour while it is hovered (see-through) or selected. */
 .el-source--mark.el-source--voice { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-source--mark.el-source--neutral { background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
 .el-source--mark > .el-source__device {
-  box-shadow: inset 0 0 0 var(--el-border-hairline) var(--el-role-border-default), 0 0 0 var(--el-space-2) var(--row-bg, var(--el-role-bg-canvas));
+  box-shadow: inset 0 0 0 var(--el-border-hairline) var(--el-role-border-default), 0 0 0 var(--el-space-2) var(--row-tint, transparent), 0 0 0 var(--el-space-2) var(--row-bg, var(--el-role-bg-canvas));
 }
 .el-card { --row-bg: var(--el-role-bg-surface); }
 .el-row__main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
@@ -580,8 +581,8 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-row--library.el-row--pick + .el-row--library.el-row--pick::before { inset-inline-start: calc(var(--row-pad) + var(--el-space-16) + var(--el-space-8) + var(--el-space-40) + var(--el-space-16)); }
 .el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible))::before,
 .el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible)) + .el-row--library::before { border-color: transparent; }
-.el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-state-hover); --row-bg: var(--el-role-bg-subtle); }
-.el-row--library.el-row--selected { background: var(--el-role-accent-soft); --row-bg: var(--el-role-accent-soft); }
+.el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-state-hover); --row-tint: var(--el-role-state-hover); }
+.el-row--library.el-row--selected { background: var(--el-role-accent-soft); --row-tint: var(--el-role-accent-soft); }
 
 /* ---- Chip and FilterBar ------------------------------------------------------------------------------------- */
 .el-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
@@ -3726,6 +3727,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* The panel's top cell of the title row (UX-20): as tall as the row, the place's name and ⊟. */
 .el-panel__head { flex: none; display: flex; align-items: center; gap: var(--el-space-4); block-size: var(--el-desktop-titlerow-height); box-sizing: border-box; padding: 0 var(--el-space-8) 0 var(--el-space-16); }
 .el-panel__title { flex: 1; margin: 0; font-size: var(--el-text-title-m-size); font-weight: var(--el-text-body-strong-weight); }
+/* "People & projects": one line beside the panel's buttons in every language, however narrow the panel is dragged. */
+.el-panel__title--long { min-inline-size: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+:lang(ur) .el-panel__title--long { font-size: var(--el-text-urdu-body-size); }
 .el-panel__body { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; padding: 0 var(--el-space-8) var(--el-space-8); display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-panel__foot { flex: none; display: flex; flex-direction: column; gap: var(--el-space-2); padding: var(--el-space-4) var(--el-space-8) var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-panel__search { margin-inline: var(--el-space-4); }
@@ -4085,6 +4089,13 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-pv2-summary h3 { margin: 0 0 var(--el-space-4); }
 .el-pv2-overview__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-pv2-overview__item { display: flex; align-items: baseline; gap: var(--el-space-8); flex-wrap: wrap; }
+/* Open at a line's call: a caption-size link in the accent, never heavier than the line (Urdu's too). */
+.el-pv2-overview__open {
+  border: 0; padding: 0; background: transparent; cursor: pointer;
+  font-family: inherit; font-weight: var(--el-text-caption-weight); color: var(--el-role-accent-text);
+}
+.el-pv2-overview__open:hover { text-decoration: underline; }
+.el-pv2-overview__open:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); border-radius: var(--el-radius-sm); }
 .el-pv2-ask { display: flex; align-items: flex-end; gap: var(--el-space-8); }
 .el-pv2-ask > .el-field { flex: 1; min-inline-size: 0; }
 .el-pv2-settings__looks { display: flex; align-items: center; gap: var(--el-space-16); flex-wrap: wrap; }
@@ -4144,10 +4155,5 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 /* An Urdu window's text is a step bigger, so small and large keep a step either side of it. */
 :lang(ur) .msg-size-small { font-size: var(--el-text-urdu-caption-size); }
 :lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
-.msg-colour-gray { color: var(--el-role-label-grey-text); }
-.msg-colour-red { color: var(--el-role-label-red-text); }
-.msg-colour-amber { color: var(--el-role-label-amber-text); }
-.msg-colour-green { color: var(--el-role-label-green-text); }
-.msg-colour-blue { color: var(--el-role-label-blue-text); }
-/* The sixth colour a sender may pick is drawn in the pink label's words (lib/messageHtml.tsx says why). */
-.msg-colour-pink { color: var(--el-role-label-pink-text); }
+/* A sender's colour: the label preset of that name (.el-label--<name>, a data colour of lib/dataColours) sets the shade. */
+.msg-colour { color: var(--label-text); }

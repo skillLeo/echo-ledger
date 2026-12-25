@@ -23,3 +23,9 @@
     .account + form, .account form + form { text-align: center; }
     @media (max-width: 359.98px) { .account .actions { flex-direction: column; align-items: stretch; } }
 </style>
+@if (app()->isLocale('ur'))
+<style>
+    /* The card's own line heights are for Latin letters: Nastaliq needs the page's. */
+    .account, .account .hint { line-height: 1.95; }
+</style>
+@endif

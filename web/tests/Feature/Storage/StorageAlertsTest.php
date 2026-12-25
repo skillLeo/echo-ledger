@@ -171,6 +171,8 @@ it('renders each level\'s email with the bar, what happens next and both buttons
         $user->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
         $html = app(StorageAlerts::class)->mail($user, $level, $usedMb * St::MB, 100 * St::MB)->render();
 
+        // Where to turn these emails off, by the names on the Urdu menu.
+        expect($html)->not->toContain('سیٹنگز ›')->not->toContain('› نوٹیفیکیشنز');
         expect($html)->toContain('data-storage-bar')
             ->and($html)->toContain('/app/settings/storage')
             ->and($html)->toContain('/app/settings/plan')
