@@ -407,6 +407,9 @@ impl Engines {
                     timeout_ms: Some(open.timeout_ms),
                     opted_out: open.opted_out,
                     relays: Some(open.relays),
+                    // An engine is only open with a word on the room at its company, and the relay keeps to that for
+                    // all calls together.
+                    counted: true,
                     ..Settings::default()
                 }
             }
@@ -545,6 +548,34 @@ mod tests {
                 assert!(anybody(&engines, "ar"));
             }
         }
+    }
+
+    /// The server knows the plan of our account. What an engine has built in is the smallest one.
+    #[test]
+    fn with_the_servers_word_on_the_room_the_built_in_limits_do_not_count() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let engines = Engines::made_by(
+            ears(),
+            engines(EarsConfig::default()).again,
+            Box::new({
+                let seen = seen.clone();
+                move |id, key, settings| {
+                    seen.lock().unwrap().push((id.to_owned(), settings.counted));
+                    registry::engine(id, key, settings)
+                }
+            }),
+            Box::new(registry::judge),
+        );
+        engines.take(given(r#"{"groq": {"key": "marker-1"}}"#));
+        assert_eq!(*seen.lock().unwrap(), [("groq-whisper".to_owned(), false)]);
+        let row = r#"{"engines": {"groq-whisper": {"enabled": true, "model": "whisper-large-v3", "timeout_ms": 4000, "relays": 1}},
+                      "companies": {"groq": {"at_once": null, "a_minute": 199, "a_day": null}}}"#;
+        engines.take_rows(serde_json::from_str(row).unwrap());
+        assert_eq!(
+            seen.lock().unwrap().last(),
+            Some(&("groq-whisper".to_owned(), true))
+        );
+        assert!(anybody(&engines, "ur"));
     }
 
     #[test]

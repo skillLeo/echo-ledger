@@ -284,7 +284,7 @@ impl Bench {
         settings: &Settings,
     ) -> Self {
         let (enabled, time_limit) = (AtomicBool::new(settings.enabled), settings.time_limit(info.kind));
-        Bench { info, model, driver, has_key, enabled, time_limit, gate: Gate::new(&info.quota, settings.relays, 2) }
+        Bench { info, model, driver, has_key, enabled, time_limit, gate: Gate::new(&settings.quota(info), settings.relays, 2) }
     }
 
     /// Every check that comes before the first request.
