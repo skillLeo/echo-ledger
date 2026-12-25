@@ -111,12 +111,16 @@ class CallAiSteps extends Page
         ConfirmItsYou::confirm($state, $this->form);
 
         $rows = [];
+        app(SettingsRepository::class)->flush();
         foreach ($this->shown as $id => $before) {
             $before = self::typed($before); // the browser gives 2.0 back as 2
             // A field that cannot be used is not sent: it stays as it was.
             $now = self::typed(array_replace($before, array_intersect_key((array) ($state['asks'][$id] ?? []), array_flip(self::FIELDS))));
-            if ($now !== $before) {
-                $rows[$id] = $now;
+            // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
+            $saved = self::saved($id, $steps);
+            $row = array_replace($saved, array_diff_assoc($now, $before));
+            if ($row !== $saved) {
+                $rows[$id] = $row;
             }
         }
         $shut = array_keys(array_filter($rows, fn (array $row, string $id): bool => $row['on'] && self::needs($id, $steps) !== null, ARRAY_FILTER_USE_BOTH));
@@ -199,17 +203,27 @@ class CallAiSteps extends Page
         return 'Changed by '.(User::query()->whereKey($row['by'] ?? 0)->value('name') ?? 'somebody who is gone').' on '.$at->format('j M Y, g:i A');
     }
 
+    /**
+     * The row [$id] as it is saved now, with the usual numbers where it has none.
+     *
+     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
+     */
+    private static function saved(string $id, AiSteps $steps): array
+    {
+        $row = (array) $steps->row($id);
+        $usual = $steps->usual($id);
+        $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
+
+        return self::typed(['on' => $row['on'], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
+    }
+
     private function fillForm(AiSteps $steps): void
     {
         $this->shown = [];
         foreach ($steps->ids() as $id) {
-            $row = (array) $steps->row($id);
-            if ($row['models'] === []) {
-                continue;
+            if (($steps->row($id)['models'] ?? []) !== []) {
+                $this->shown[$id] = self::saved($id, $steps);
             }
-            $usual = $steps->usual($id);
-            $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
-            $this->shown[$id] = self::typed(['on' => $row['on'], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
         }
         $this->form->fill(['asks' => $this->shown]);
     }

@@ -141,6 +141,7 @@ return [
             'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
             'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
             'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
+            'claude-opus-5-5' => ['name' => 'Claude Opus 5.5', 'provider' => 'anthropic'],
         ],
         // How long after its last ticket a call's numbers are still taken: the relay tries again while the server was away.
         'hours_late' => 24,
