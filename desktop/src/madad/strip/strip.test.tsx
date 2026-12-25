@@ -3,9 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ShareLineKind } from "../../lib/ipc";
 import { FrameView } from "../frame";
-import { PRIVACY } from "../frame/privacy";
+import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
@@ -18,7 +17,7 @@ const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.
 const cards: CheckCard[] = [...readdirSync(join(SAMPLES, "cards")).map((file) => sample(`cards/${file.replace(".json", "")}`).card), sample("check.card").card];
 const cardOf = (check: number, title?: string) => cards.find((card) => card.check === check && (!title || card.title_key === title))!;
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
-const KINDS = Object.keys(PRIVACY) as ShareLineKind[];
+const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
 
 const state: CallState = { ...(sample("call.state") as CallState), state: "live", checks: "on", level: "needed", pack: { state: "ready", read: 7, of: 7 }, sides: { me: { lang: "ar" }, them: { lang: "en", name: "James" } } };
 const say: Say = { id: "say-1", purpose: "reply", lang: "en", text: "Shall we keep fifty percent?", meaning: { lang: "ar", text: "هل نبقيها خمسين بالمئة؟" }, why: { line_id: "them-1" } };

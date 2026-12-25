@@ -2,12 +2,12 @@
 // line that opens. Its places keep their size whatever stands in them. It decides nothing: the card, the sentence and the level are
 // the core's; the two switches and the digits are the user's.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { ShareLineKind } from "../../lib/ipc";
 import type { CallChoices } from "../adjust/choices";
 import { CheckCardView, SayCard, sentenceOf, titleOf } from "../cards";
 import { FrameIcon } from "../frame/icons";
 import { Hold } from "../frame/FrameView";
 import { PopUp } from "../frame/PopUp";
+import type { PrivacyKind } from "../frame/privacy";
 import { languageName } from "../frame/SideHead";
 import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
@@ -32,7 +32,7 @@ export interface CallStripProps {
   fact: Fact | undefined;
   choices: Pick<CallChoices, "check" | "say" | "digits">;
   /** What the system said about this window in screen shares. */
-  privacy: ShareLineKind;
+  privacy: PrivacyKind;
   actions: StripActions;
 }
 

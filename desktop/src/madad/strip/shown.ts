@@ -1,8 +1,8 @@
 // What of a call stands in the strip: which places there are, how much of a private card this window may show, and what the user can answer.
-import type { ShareLineKind } from "../../lib/ipc";
 import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { valueText } from "../cards";
+import type { PrivacyKind } from "../frame/privacy";
 import type { CardValue, CheckCard, Fact, HiddenCard, Level, Say } from "../store/events";
 import type { WindowLang } from "../words";
 
@@ -11,7 +11,7 @@ export type Digits = CallChoices["digits"];
 
 /** A card about a rule of the user keeps its values only where the system said that the window is left out of screen shares; everywhere
  *  else, also while nobody knows, no more of it is handed on than that it is there. */
-export function cardFor(card: Card | undefined, privacy: ShareLineKind): Card | undefined {
+export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | undefined {
   if (!card || privacy === "private") return card;
   // The message says `private` itself; a rule in it is enough as well.
   if (!card.private && card.check !== 6 && !card.proof?.some((proof) => proof.kind === "rule")) return card;
