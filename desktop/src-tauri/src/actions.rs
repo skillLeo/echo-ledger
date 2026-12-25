@@ -1187,13 +1187,13 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
     Ok(())
 }
 
-/// A recording to be discarded whose files could not be finished: what was written goes all the same, and the server
-/// session opened while it stopped is queued for deletion.
+/// A recording to be discarded whose files could not be finished: what was written goes all the same, and its server
+/// sessions with the text of its captions (also one opened while it stopped) are queued for deletion.
 fn discard_unfinished(app: &AppHandle, client_ref: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
+    let sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(client_ref);
     pending::discard_recording_files(&state.data_dir, &paths::recordings(&state.data_dir).join(client_ref), client_ref);
-    delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())
+    delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)
 
 }
 
@@ -4507,10 +4507,11 @@ mod pill_tests {
         // Asked to be deleted, it must never come back as "Recovered after a problem" at the next start.
         let delete = body(code(), "pub async fn stop_and_delete(");
         assert!(!delete.contains("end_capture(app).await?"), "never returns before its files go");
-        assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its late session too");
+        assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its sessions too");
         assert!(body(code(), "pub async fn cancel_recording(").contains("discard_unfinished(app, client_ref)"), "the same as Discard");
         let gone = body(code(), "fn discard_unfinished(");
-        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"));
+        assert!(gone.contains(".end_failed_stop(client_ref);"), "the session its captions wrote into too, which only the failed stop had");
+        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)"));
     }
 
     #[test]
@@ -4984,7 +4985,7 @@ mod upload_round_tests {
             ("fn decide_finished(", "drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());"),
             ("fn skip_finished(", "delete_sessions(&state, started, &sessions)?;"),
             ("pub async fn cancel_recording(", "delete_sessions(&state, state.recording_sign_ins.of(&finished.info.client_ref).as_ref(), &sessions)?;"),
-            ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"),
+            ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), &sessions)"),
             ("fn keep_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());"),
             ("pub(crate) async fn ensure_server_session(", "delete_sessions(&state, Some(&now), &[id])?;"),
             ("async fn stop_for_contact_rule(", "|| delete_for_locked(&state, started.as_ref())"),
