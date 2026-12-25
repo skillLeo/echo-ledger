@@ -177,6 +177,8 @@ function measure() {
 
 const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
 
+const lines = () => [...document.querySelectorAll(".mdf-middle, .mdf-strip, .mdf-bottom, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map((n) => Math.round(n * 10) / 10); });
+
 /** Everything the Tab key has to stop at: of a group of choices only the chosen one. Each gets a number. */
 const stops = () => {
   const group = (el) => (el.type === "radio" ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)] : [el]);
@@ -247,11 +249,15 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
 async function shoot(browser, engine, theme, lang, [name, query, width, height, zoom, press]) {
   const { page, errors } = await open(browser, engine, theme, `${query}&lang=${lang}`, width, height, zoom);
   try {
+    const before = JSON.stringify(await page.evaluate(lines));
     for (const what of [press ?? []].flat()) await page.locator(what).first().click();
     if (press) await page.mouse.move(2, height / (zoom ?? 1) / 2);
+    // Whatever opens, nobody loses the line that is being read.
+    const after = press ? JSON.stringify(await page.evaluate(lines)) : before;
     const picture = `${name}-${lang}-${theme}-${engine}.png`;
     await page.screenshot({ path: join(out, picture) });
     const row = { picture, errors, ...(await page.evaluate(measure)) };
+    if (after !== before) row.moves = "the captions moved";
     if (query.includes("moment=") && !/full=1|page=|story=/.test(query) && !press) {
       const empty = JSON.stringify(await page.evaluate(places));
       const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
