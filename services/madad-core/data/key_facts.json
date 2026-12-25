@@ -5615,6 +5615,46 @@
      null
     ]
    ]
+  },
+  {
+   "id": "R449",
+   "lang": "ur",
+   "text": "ایک سو ننانوے روپے",
+   "facts": [
+    [
+     "amount",
+     199,
+     "rupee"
+    ]
+   ],
+   "note": "99 is one word in Urdu"
+  },
+  {
+   "id": "R450",
+   "lang": "ar",
+   "text": "السعر ء خمسة آلاف",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "a lone hamza folds to nothing: skip it, never crash"
+  },
+  {
+   "id": "R451",
+   "lang": "en",
+   "text": "the date is 1/2:3/4 ok",
+   "facts": [],
+   "note": "slashes with a clock inside are no date: skip, never crash"
+  },
+  {
+   "id": "R452",
+   "lang": "en",
+   "text": "price 15.5/2/3",
+   "facts": [],
+   "note": "a point inside the slashes is no date: skip, never crash"
   }
  ],
  "compare": [

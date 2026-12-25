@@ -1,0 +1,42 @@
+{
+  "wrong": "data.card.vars.days: seven days",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 377200,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 4,
+      "level": "amber",
+      "title_key": "check.day_off",
+      "vars": {
+        "date": "2027-02-22",
+        "country": "SA",
+        "reason": "holiday",
+        "holiday": {"en": "Founding Day", "ar": "يوم التأسيس", "ur": "یومِ تاسیس"},
+        "better": "2027-02-23",
+        "days": [
+          {"date": "2027-02-21", "off": false},
+          {"date": "2027-02-22", "off": true},
+          {"date": "2027-02-23", "off": false},
+          {"date": "2027-02-24", "off": false},
+          {"date": "2027-02-25", "off": false},
+          {"date": "2027-02-26", "off": true}
+        ]
+      },
+      "proof": [
+        {
+          "kind": "calendar",
+          "country": "SA",
+          "date": "2027-02-22",
+          "names": {"en": "Founding Day", "ar": "يوم التأسيس", "ur": "یومِ تاسیس"},
+          "source": "Public holidays 2027"
+        }
+      ],
+      "why": {"line_id": "them-196", "fact_id": "them-196/f2"},
+      "since_ms": 377200
+    }
+  }
+}
