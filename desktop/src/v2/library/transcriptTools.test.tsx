@@ -180,6 +180,33 @@ describe("transcript tools", () => {
     expect(screen.getByRole("textbox", { name: "Edit line" })).toHaveValue("Hello, this is Sam.");
   });
 
+  it("after an edit a view read before it is asked for again: the old words never stay under Roman Urdu", async () => {
+    const views = (status: string, first: string | null) => ({ status, available: ["roman"], roman: first ? [first, null, null, null] : null, english: null, model: null, made_at: null, error: null });
+    respond("transcript_detail", makeTranscript({ id: "tr-1", views: { available: ["roman"], status: "ready" } }));
+    respond("transcript_views", views("ready", "Paanch hazaar."));
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    expect(lines()[0]).toBe("Paanch hazaar.");
+    // Find and replace changes the words while the view is on screen; the server writes the view anew.
+    const changed = makeTranscript({ id: "tr-1", edited_at: "2026-11-18T10:00:00Z", views: { available: ["roman"], status: "making" } });
+    changed.segments = changed.segments.map((s, i) => (i === 0 ? { ...s, text: "Four thousand." } : s));
+    respond("transcript_replace", { replaced: 1, transcript: changed });
+    respond("transcript_views", views("making", null));
+    fireEvent.click(within(tools()).getByRole("button", { name: "Find and replace" }));
+    const dialog = screen.getByRole("dialog", { name: "Find and replace" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Find" }), { target: { value: "five" } });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Replace with" }), { target: { value: "four" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Replace/ }));
+    await act(flushAsync);
+    expect(lines()[0], "the new words, in their own script, until the view is written").toBe("Four thousand.");
+    respond("transcript_views", views("ready", "Chaar hazaar."));
+    fireEvent.click(screen.getByRole("radio", { name: "Original" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    expect(lines()[0]).toBe("Chaar hazaar.");
+  });
+
   it("a Speakers save that fails says why in the dialog", async () => {
     respondWith("speakers_rename", () => { throw new Error("The server is out of reach"); });
     await open();

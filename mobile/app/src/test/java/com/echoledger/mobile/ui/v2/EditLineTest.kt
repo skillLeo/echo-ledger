@@ -22,6 +22,7 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
@@ -29,6 +30,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,9 +66,16 @@ class EditLineTest : ScreenTest() {
         return ServerFixtures.transcript(segments = segments).trimEnd().removeSuffix("}") + ""","learn":$learn}"""
     }
 
-    private fun page(answer: String, own: Boolean = true) {
+    private fun page(
+        answer: String,
+        own: Boolean = true,
+        opened: String = ServerFixtures.transcript(),
+        views: MockResponse? = null,
+        first: String = "Hi, thanks for calling."
+    ) {
         runBlocking { app.pairLocally(server) }
-        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, opened))
+        if (views != null) server.on("GET", "/api/transcripts/.+/views", views)
         val detail = ServerFixtures.sessionDetail(playbackUrl = null)
         server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, detail))
         val mine = if (own) listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)) else emptyList()
@@ -87,7 +96,7 @@ class EditLineTest : ScreenTest() {
                 }
             }
         }
-        awaitText("Hi, thanks for calling.")
+        awaitText(first)
     }
 
     private fun awaitText(words: String) = pumpUntil("\"$words\"", 20_000) {
@@ -144,6 +153,31 @@ class EditLineTest : ScreenTest() {
         val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
         assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
         awaitText("Added “Farooq” to your custom words")
+    }
+
+    /** An Urdu recording opens in Roman Urdu: without this an edited line would look as if nothing had been saved. */
+    @Test
+    fun anEditedLineShowsAtOnceAndTheViewIsWrittenAnew() {
+        fun withViews(transcript: String, status: String) =
+            transcript.trimEnd().removeSuffix("}") + ""","views":{"available":["roman"],"status":"$status","default":"roman"}}"""
+        fun roman(line: String?): MockResponse {
+            val lines = line?.let { """["Hello ji.","$it"]""" }
+            val status = if (line == null) "making" else "ready"
+            return FakeServer.json(200, """{"status":"$status","available":["roman"],"roman":$lines,"english":null}""")
+        }
+        page(
+            withViews(edited("Hi, it is four thousand."), "making"),
+            opened = withViews(ServerFixtures.transcript(), "ready"),
+            views = roman("Paanch hazaar."),
+            first = "Paanch hazaar."
+        )
+        server.on("GET", "/api/transcripts/.+/views", roman(null))
+        editClientLine("Hi, it is four thousand.")
+        awaitText("Hi, it is four thousand.")
+        assertTrue("the old view is gone", compose.onAllNodesWithText("Paanch hazaar.", substring = true).fetchSemanticsNodes().isEmpty())
+        server.on("GET", "/api/transcripts/.+/views", roman("Chaar hazaar."))
+        compose.mainClock.advanceTimeBy(ShowAs.POLL_MS + 100)
+        awaitText("Chaar hazaar.")
     }
 
     @Test
