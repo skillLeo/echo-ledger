@@ -1,6 +1,6 @@
 package com.echoledger.mobile.madad
 
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,7 +11,6 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
 
 /**
@@ -37,25 +36,31 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     /** Whether [words] stand on the screen. */
     fun reads(words: String): Boolean = texts().any { words.bare() in it.words() }
 
-    /** Where the words of each line stand, by the line and what they say. */
-    fun places(call: CallNow): Map<String, Map<String, Rect>> {
+    /** A line on the screen: how high it is with everything that belongs to it, and where its words stand. */
+    class Place(val height: Int, val words: Map<String, Offset>)
+
+    /** The lines in sight, the oldest first. */
+    fun places(call: CallNow): Map<String, Place> {
         val texts = texts()
-        return call.lines.filter { !it.gone }.associate { (line) ->
+        return call.lines.filter { !it.gone }.mapNotNull { (line) ->
             val both = listOfNotNull(line.shown.text, line.translation?.text).map { it.bare() }.filter { it.isNotEmpty() }
-            val nodes = both.associateWith { words -> texts.lastOrNull { it.words() == words } }
-            line.id to nodes.mapNotNull { (words, node) -> node?.let { words to Rect(it.positionInRoot, it.size.toSize()) } }.toMap()
-        }
+            val nodes = both.mapNotNull { words -> texts.lastOrNull { it.words() == words } }
+            val whole = nodes.firstOrNull()?.parent ?: return@mapNotNull null
+            line.id to Place(whole.size.height, nodes.associate { it.words() to it.positionInRoot })
+        }.toMap()
     }
 
-    /** What another line did when [changed] did: it may give way by the rows that line has got more, and by nothing else. */
-    fun moved(before: Map<String, Map<String, Rect>>, after: Map<String, Map<String, Rect>>, changed: String): List<String> {
-        fun rows(at: Map<String, Map<String, Rect>>) = at[changed].orEmpty().values.sumOf { it.height.toDouble() }.toFloat()
-        val more = rows(after) - rows(before)
-        return before.filterKeys { it != changed }.flatMap { (line, places) ->
-            places.mapNotNull { (words, was) ->
-                val now = after[line]?.get(words) ?: return@mapNotNull null
-                val moved = now.topLeft - was.topLeft
-                "MOVED by $moved, not by ${-more}: $words".takeIf { abs(moved.y + more) > 1 || abs(moved.x) > 1 }
+    /** What the other lines did when [changed] did: those above give way by what it has grown, those below stay. */
+    fun moved(before: Map<String, Place>, after: Map<String, Place>, changed: String): List<String> {
+        val was = before[changed] ?: return emptyList()
+        val grown = (after[changed] ?: return listOf("NOT THERE ANY MORE: the line that changed")).height - was.height
+        val at = before.keys.indexOf(changed)
+        return before.entries.flatMapIndexed { index, (line, place) ->
+            val right = if (index < at) -grown else 0
+            place.words.mapNotNull { (words, old) ->
+                val moved = (after[line]?.words?.get(words) ?: return@mapNotNull null) - old
+                val wrong = index != at && (abs(moved.y - right) > 1 || abs(moved.x) > 1)
+                if (wrong) "MOVED by $moved, not by $right: $words" else null
             }
         }
     }
@@ -65,14 +70,18 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     private fun SemanticsNode.words() = laid()?.layoutInput?.text?.text.orEmpty().bare()
 
     private fun nodes(what: SemanticsMatcher, unmerged: Boolean = false) =
-        compose.onAllNodes(what, useUnmergedTree = unmerged).fetchSemanticsNodes()
+        compose.onAllNodes(what, useUnmergedTree = unmerged).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced }
 
     private fun text(node: SemanticsNode): List<String> {
         val laid = node.laid() ?: return emptyList()
         val words = laid.layoutInput.text.text
-        if (laid.hasVisualOverflow || (0 until laid.lineCount).any(laid::isLineEllipsized)) return listOf("CUT: $words")
+        if (laid.cut()) return listOf("CUT: $words")
         return NUMBER.findAll(words).filterNot { whole(laid, it.range) }.map { "NUMBER ${it.value} in: $words" }.toList()
     }
+
+    /** More than its place holds. A last pixel is only how a size was rounded: Arabic letters have one more now and then. */
+    private fun TextLayoutResult.cut() = multiParagraph.didExceedMaxLines || (0 until lineCount).any(::isLineEllipsized) ||
+        multiParagraph.height > size.height + 1 || multiParagraph.width > size.width + 1
 
     /** All on one line, and each sign to the right of the one before it: so is a number read in Arabic and Urdu too. */
     private fun whole(laid: TextLayoutResult, range: IntRange): Boolean {
@@ -87,7 +96,7 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
         val aside = around.none { SemanticsProperties.HorizontalScrollAxisRange in it.config }
         val below = around.none { SemanticsProperties.VerticalScrollAxisRange in it.config }
         return when {
-            aside && (at.x < -1 || at.x + node.size.width > root.width + 1) -> "BESIDE THE SCREEN: ${node.reads()}"
+            aside && (at.x < -1 || at.x + node.size.width > root.width + 1) -> "BESIDE THE SCREEN, at ${at.x}, ${node.size.width} wide: ${node.reads()}"
             below && (at.y < -1 || at.y + node.size.height > root.height + 1) -> "UNDER THE EDGE: ${node.reads()}"
             else -> null
         }

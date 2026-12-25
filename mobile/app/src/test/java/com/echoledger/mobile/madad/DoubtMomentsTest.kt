@@ -30,7 +30,10 @@ class DoubtMomentsTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     /** What one message changed: the call right before it and right after it. [end] is null in between. */
-    private class Step(val doubt: Int, val end: FactState?, val name: String, val line: String, val was: CallNow, val call: CallNow)
+    private class Step(val doubt: Int, val end: FactState?, val name: String, val line: String, val was: CallNow, val call: CallNow) {
+        /** Where the call has been since the step before: a screen that never saw that would show another page. */
+        var since = emptyList<CallNow>()
+    }
 
     private fun CallNow.states(): Map<String, Pair<String, FactState>> =
         lines.filter { !it.gone }.flatMap { it.line.facts.map { fact -> fact.id to (it.line.id to fact.look) } }.toMap()
@@ -41,16 +44,23 @@ class DoubtMomentsTest {
         val doubts = LinkedHashMap<String, Int>()
         val out = mutableListOf<Step>()
         var later: Pair<Long, Step>? = null
+        val since = mutableListOf<CallNow>()
+        fun add(step: Step) {
+            step.since = since.toList()
+            since.clear()
+            out += step
+        }
         for (message in messages) {
             val at = CallJson.decodeFromString<CallMessage>(message).atMs
             later?.takeIf { at > it.first }?.let { (ms, of) ->
                 clock = ms
                 val now = reader.now()
-                out += Step(of.doubt, null, "${of.name}-later", of.line, now, now)
+                add(Step(of.doubt, null, "${of.name}-later", of.line, now, now))
                 later = null
             }
             clock = at
             val was = reader.now()
+            since += was
             reader.take(message)
             val now = reader.now()
             for ((fact, place) in now.states()) {
@@ -60,8 +70,8 @@ class DoubtMomentsTest {
                 val doubt = doubts.getOrPut(line) { doubts.size + 1 }
                 val name = if (state == FactState.CHECKING) "listening" else state.wire.replace('_', '-')
                 val moment = Step(doubt, state, name, line, was, now)
-                if (state == FactState.CHECKING) out += Step(doubt, null, "before", line, was, was) else later = at + 2_000 to moment
-                out += moment
+                if (state == FactState.CHECKING) add(Step(doubt, null, "before", line, was, was)) else later = at + 2_000 to moment
+                add(moment)
             }
         }
         return out
@@ -85,6 +95,7 @@ class DoubtMomentsTest {
         val measure = LookMeasure(compose)
         val all = moments(messages)
         val wrong = all.flatMap { moment ->
+            moment.since.forEach { draw(moment, it, language, 1f) }
             listOf(1f, 2f).flatMap { scale ->
                 draw(moment, moment.was, language, scale)
                 val before = measure.places(moment.was)
