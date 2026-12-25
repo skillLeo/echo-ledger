@@ -213,6 +213,8 @@ private fun CallBar(now: CallNow, actions: CallActions) {
     val app = CallLook.colors.app
     val ink = app.textPrimary
     val isPaused = now.state?.state == "paused"
+    // Nothing can be paused or ended before a call and after it.
+    val runs = isPaused || now.state?.state == "live"
     // There is something to read back only once a value was said, and only while the call runs.
     val isDraft = now.state?.state == "live" && now.agreed.state == "draft"
     val canReadBack = isDraft && now.agreed.items.any { it.deal != null || it.offer != null }
@@ -223,12 +225,14 @@ private fun CallBar(now: CallNow, actions: CallActions) {
         } else {
             BarItem(BothYes, "bar.7", app.bgSubtle, app.textSecondary, null)
         },
-        if (isPaused) {
+        if (!runs) {
+            null
+        } else if (isPaused) {
             actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", null, ink, it) }
         } else {
             actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", null, ink, it) }
         },
-        actions.stop?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
+        actions.stop?.takeIf { runs }?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
     )
     Edge()
     Column(
