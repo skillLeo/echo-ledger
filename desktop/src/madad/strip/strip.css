@@ -42,7 +42,7 @@
 .mds-tile[data-tone="care"] > .mds-tile-state { color: var(--el-role-warning-default); }
 
 .mds-ask-row { display: flex; gap: var(--el-space-8); margin-block-start: auto; }
-.mds-ask-row > input { appearance: none; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
+.mds-ask-row > input { appearance: none; text-overflow: ellipsis; flex: 1; min-inline-size: 0; min-block-size: var(--mdf-press); margin: 0; padding-inline: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); color: inherit; font: inherit; }
 .mds-ask-row > input::placeholder { color: var(--el-role-text-secondary); opacity: 1; }
 .mds-ask-row > input:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
 .mds-ask-row .mdp-act { white-space: nowrap; }
