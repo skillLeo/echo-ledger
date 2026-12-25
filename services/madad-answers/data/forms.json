@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "about": "Every form of a question that gets an answer. A question is answered only when all of its words fit one form, with the words of head, tail and fine around it; one word more, and the answer is: I am not sure. So never add a word here only because it is harmless in one question. a|b is one of these words, x? may be missing, <x> is a group of the same language, {x} is read by code: {t} the thing that is asked for, {and} a second one with the Arabic و grown onto it, {u} the thing whose price it may be part of, {v} a value, {who} whose words, {just} a moment ago. asks: any (what was agreed or said), price, day, length, agreed (on which day it was agreed), included. past: it asks for what was said, so a day may have passed. per: it asks for a month or a year, and one has to be named. who: whose words, when the form itself says it: i, you, they. asker: only this side asks it so: me is our user. times, per and fine may stand anywhere in a question. Urdu in Arabic and in Latin letters stands in one list.",
+  "fine": {
+    "en": ["um|uh|er|erm|hmm", "again|please|sorry", "already|also|too", "now|currently", "right now", "these days", "at the moment"],
+    "ar": ["لو سمحت|سمحتوا|سمحتي", "من فضلك", "الله يعافيك|يخليك|يسلمك", "والله|بس|بالضبط|طيب|تمام|اوكي|يعني|معليش|عفوا|اسف", "مرة ثانية|اخرى", "الحين|الان|حاليا", "يا اخي|اخوي|استاذ|خوي"],
+    "ur": ["ذرا|zara|پلیز|please|plz|سوری|sorry", "دوبارہ|dobara|dubara", "پھر|phir سے|se", "اب|ab|جی|ji|بھائی|bhai|اچھا|acha|achha", "بھی|bhi|تو|to|toh|یعنی|yani|ویسے|waise", "ٹھیک|theek|thik ہے|hai", "آج|aaj کل|kal"]
+  },
+  "times": {
+    "call": {
+      "en": ["just now", "a moment|minute|second ago", "in this call", "earlier in this call"],
+      "ar": ["قبل قليل|شوي|شوية|لحظات", "توك|توكم|تونا|توني", "في هالمكالمة", "في هذه المكالمة"],
+      "ur": ["ابھی|abhi", "اسی|اس|isi|is کال|call میں|mein|main", "تھوڑی|thori|thodi دیر|der پہلے|pehle"]
+    },
+    "last": {
+      "en": ["last time", "in|on our|the last call|meeting|conversation", "last time we spoke|talked|met", "the last time we spoke|talked|met", "when we last spoke|talked|met"],
+      "ar": ["المرة|المره الماضية|السابقة", "المرة اللي فاتت|راحت", "ذيك|هذيك المرة", "اخر مرة", "في? المكالمة الماضية|الاخيرة|السابقة", "في? المكالمة اللي فاتت|راحت"],
+      "ur": ["پچھلی|گزشتہ|pichli|last بار|دفعہ|مرتبہ|bar|baar|dafa|time", "پچھلی|گزشتہ|pichli|last کال|ملاقات|میٹنگ|call|meeting میں|mein|main"]
+    }
+  },
+  "per": {
+    "hour": {
+      "en": ["an|per|each|every hour", "hourly"],
+      "ar": ["بالساعة", "كل|في ساعة|الساعة"],
+      "ur": ["فی|ہر|fi|har|per گھنٹہ|گھنٹے|ghanta|ghante|hour"]
+    },
+    "day": {
+      "en": ["a|per|each|every day", "daily"],
+      "ar": ["يومي|يوميا|اليومي|اليومية|باليوم", "كل يوم"],
+      "ur": ["روزانہ|rozana|daily", "فی|ہر|fi|har|per دن|روز|din|roz|day"]
+    },
+    "week": {
+      "en": ["a|per|each|every week", "weekly"],
+      "ar": ["اسبوعي|اسبوعيا|الاسبوعي|الاسبوعية|بالاسبوع", "كل|في اسبوع|الاسبوع"],
+      "ur": ["ہفتہ|hafta وار|war", "فی|ہر|fi|har|per ہفتہ|ہفتے|hafta|hafte|week", "ہفتے|hafte کا|کی|کے|میں|ka|ki|ke|mein"]
+    },
+    "month": {
+      "en": ["a|per|each|every month", "monthly"],
+      "ar": ["شهري|شهريا|شهرية|الشهري|الشهرية|بالشهر", "كل|في شهر|الشهر"],
+      "ur": ["ماہانہ|mahana|mahaana|monthly", "فی|ہر|fi|har|per مہینہ|مہینے|ماہ|mahina|mahine|month", "مہینے|mahine کا|کی|کے|میں|ka|ki|ke|mein"]
+    },
+    "year": {
+      "en": ["a|per|each|every year", "yearly|annually"],
+      "ar": ["سنوي|سنويا|سنوية|السنوي|السنوية|بالسنة", "كل|في سنة|السنة"],
+      "ur": ["سالانہ|salana|saalana|yearly", "فی|ہر|fi|har|per سال|saal|year", "سال|saal کا|کی|کے|میں|ka|ki|ke|mein"]
+    }
+  },
+  "just": {"en": ["just"], "ar": [], "ur": []},
+  "who": {
+    "en": {"i": ["i"], "you": ["you", "you guys"], "they": ["he|she|they", "the|our|my? client|customer"]},
+    "ar": {"i": ["انا"], "you": ["انت|انتم|انتوا|انتو"], "they": ["هو|هي|هم|العميل|الزبون|عميلنا"]},
+    "ur": {
+      "i": ["میں|main|mein|mai نے|ne", "maine|meine|mene|میںنے"],
+      "you": ["آپ|تم|aap|ap|tum نے|ne", "aapne|apne|tumne", "آپ|aap|ap لوگوں|logon نے|ne"],
+      "they": ["انہوں|انھوں|اس|ان|unhon|unho|us|un نے|ne", "unhone|unhonne|usne", "کلائنٹ|گاہک|client|customer نے|ne"]
+    }
+  },
+  "head": {
+    "en": [
+      "so|and|but|okay|ok|right|well|alright|actually|wait|hey|hi|hello|yes|yeah|no|listen|look|anyway", "hang|hold on", "one|a second|moment|minute|sec", "before we go|move on", "by the way", "quick question", "thanks",
+      "just so i have it right", "just to be clear|sure", "just to check|confirm|recap", "to be clear|sure", "let me check|see", "let me write|note this|that|it down?", "just? remind|tell me|us", "can|could|would you just? remind|tell me|us",
+      "do you remember|recall|know", "i forgot|forget", "i can't|cant|cannot|don't|dont remember|recall", "i just? want|wanted|need to know|check|confirm"
+    ],
+    "ar": [
+      "و|هلا|اهلا|مرحبا", "السلام عليكم", "ذكرني|ذكروني|فكرني|قلي|اخبرني|خبرني|علمني", "قل لي", "ممكن|تقدر تذكرني|تعلمني|تخبرني|تقولي|تذكرونا", "ممكن|تقدر تقول لي", "لحظة|ثانية|دقيقة", "نسيت",
+      "ابغى|ابي|اريد|نبي|نبغى|ودي|حاب اعرف|اتاكد|نعرف|نتاكد", "عشان|علشان اتاكد|نتاكد", "تذكر|تتذكر|تذكرون", "سؤال", "ما سمعت|سمعتك زين?", "ما اذكر"
+    ],
+    "ur": [
+      "اور|aur|لیکن|مگر|lekin|magar|سنیں|sunein|suno|hello|hi|salam|سلام", "ایک|ek منٹ|سیکنڈ|minute|second|sec", "یاد|yaad دلا|کرا|dila|kara دیں|دو|dein|den|do", "<bata>", "مجھے|mujhe <bata>",
+      "مجھے|mujhe یاد|yaad نہیں|nahi|nahin", "مجھے|mujhe یاد|yaad نہیں|nahi|nahin ہے|hai", "مجھے|mujhe یاد|yaad نہیں|nahi|nahin آ|aa رہا|raha", "آپ|aap|ap کو|ko یاد|yaad ہے|hai", "میں|main بھول|bhool گیا|گئی|gaya|gayi"
+    ]
+  },
+  "tail": {
+    "en": ["though|exactly|precisely|thanks", "right|correct|yes|no|yeah|ok|okay", "thank you", "remind|tell me", "i forgot|forget", "is that right|correct", "or not", "do you remember|recall", "i can't|cant|cannot|don't|dont remember|recall"],
+    "ar": ["صح|صحيح|شكرا|نسيت|ذكرني", "ولا|او لا", "مو كذا|صحيح", "مع العميل|الزبون|عميلنا", "حسب اتفاقنا|كلامنا", "ما اذكر"],
+    "ur": ["نا|na|naa|نہ", "صحیح|sahi|درست", "صحیح|sahi|درست ہے|hai", "یاد|yaad دلا|dila دیں|دو|dein|den|do", "<bata>", "یا|ya نہیں|nahi|nahin", "میں|main نوٹ|note کر|kar رہا|رہی|raha|rahi ہوں|hoon|hun", "مجھے|mujhe یاد|yaad نہیں|nahi|nahin", "مجھے|mujhe یاد|yaad نہیں|nahi|nahin آ|aa رہا|raha"]
+  },
+  "groups": {
+    "en": {
+      "t": ["the|our|my? {t}"],
+      "ts": ["<t>", "<t> and <t>"],
+      "u": ["the|our|my? {u}"],
+      "for": ["for|on|about|of|regarding"],
+      "is": ["is|was|are|were"],
+      "willbe": ["is|was|are|were|happens", "will|would be|happen"],
+      "did": ["did|have|had we {just}?", "did|have|had you and i {just}?"],
+      "agree": ["agree|agreed|decide|decided|settle|settled|say|said|fix|fixed|set on|upon?", "land|landed|shake|shook hands? on"],
+      "agreed": ["agreed|decided|settled|said|fixed|set on|upon?", "landed|shook hands? on"],
+      "say": ["say|said|mention|mentioned|offer|offered|propose|proposed|quote|quoted|tell|told"],
+      "want": ["ask|asked|want|wanted"],
+      "me": ["me|us|you"],
+      "other": ["them|him|her"],
+      "money": ["price|cost|total|amount|rate|fee|sum"],
+      "sum": ["price|cost|total|amount|rate|fee|sum|figure|number"],
+      "day": ["day|date|weekday"],
+      "units": ["hours|days|weeks|months|years"],
+      "price": ["the|our|my|your|this|that|same? price|deal|offer|quote|quotation|package|contract|total|cost", "the|our|my|your|this|that? price|cost|total of|for <u>", "the|our|my|your? {u} price|cost|deal|offer|package|quote"],
+      "inside": ["in|with|by <price>", "in|with <u>"],
+      "in": ["included|covered|bundled <inside>?", "part of <price>", "in|inside|within <price>", "extra|separate|free", "an extra", "for free", "free of charge", "charged separately|extra"]
+    },
+    "ar": {
+      "on": ["على|في|عن|حق|حقت|تبع|بخصوص"],
+      "t": ["<on>? {t}"],
+      "ts": ["<on>? {t}", "<on>? {t} {and}"],
+      "of": ["عن|حق|حقت|تبع|بخصوص"],
+      "tt": ["<of>? {t}", "<of>? {t} {and}"],
+      "what": ["وش|ايش|شو|ماذا|ما", "ما|وش الذي|اللي"],
+      "km": ["كم|بكم", "على كم"],
+      "sum": ["<km>", "على? اي|باي سعر|مبلغ|رقم"],
+      "agreed": ["اتفقنا|وافقنا|قلنا|تفاهمنا|رسينا|استقرينا|حددنا|وقفنا|ثبتنا", "كنا? متفقين", "تم|صار الاتفاق"],
+      "it": ["عليه|عليها|عنه|عنها|فيه|فيها"],
+      "was": ["كان|كانت|صار|صارت|يكون|تكون|بيكون|بتكون|يصير|يطلع"],
+      "money": ["سعر|السعر|تكلفة|التكلفة|مبلغ|المبلغ|قيمة|القيمة"],
+      "costs": ["يكلف|تكلف|بيكلف|بتكلف|يكلفنا|تكلفنا|يكلفني|تكلفني|بيكلفني|بتكلفني|بيكلفنا|بتكلفنا"],
+      "its": ["سعره|سعرها|تكلفته|تكلفتها|قيمته|قيمتها"],
+      "i_say": ["قلت|ذكرت|عرضت"],
+      "i_want": ["<i_say>", "طلبت"],
+      "to_you": ["لك|لكم|عليك|عليكم|منك|منكم"],
+      "i_told_you": ["قلتلك|قلتلكم|عطيتك|عطيتكم|عرضتلك|عرضتلكم"],
+      "to_me": ["لي|لنا|علينا|مني|منا"],
+      "you_say": ["قلتوا|قلتم|ذكرتوا|ذكرتم|عرضتوا|عرضتم"],
+      "you_want": ["<you_say>", "طلبتوا|طلبتم|تطلبون|تبون|تبغون"],
+      "they_say": ["قال|قالوا|ذكر|ذكروا|عرض|عرضوا"],
+      "they_want": ["<they_say>", "طلب|طلبوا"],
+      "day": ["موعد|تاريخ|يوم"],
+      "which": ["اي|باي"],
+      "takes": ["ياخذ|تاخذ|بياخذ|بتاخذ|يستغرق|تستغرق|يحتاج|تحتاج"],
+      "price": ["السعر|العرض|المبلغ|الاتفاق|العقد|بالسعر|بالعرض|بالمبلغ", "نفس السعر|العرض|المبلغ", "سعر|بسعر|قيمة|عرض {u}"],
+      "inside": ["في|ضمن|مع|داخل? <price>", "مع|في|ضمن|داخل {u}"],
+      "in": ["شامل|شاملة|مشمول|مشمولة|محسوب|محسوبة|داخل|داخلة|ضمن|يدخل|تدخل <inside>?", "موجود|موجودة <inside>", "مع|في <price>", "مع {u}", "مجاني|مجانا|ببلاش|منفصل|منفصلة|لحاله|لحالها|اضافي"],
+      "or_apart": ["ولا|او حسابه|حسابها|سعره|سعرها لحاله|لحالها|منفصل|ثاني", "ولا|او لحاله|لحالها|منفصل"]
+    },
+    "ur": {
+      "bata": ["بتا|bata دیں|دو|dein|den|do|dijiye", "بتائیں|بتائیے|بتاؤ|bataein|batain|batayen|bataiye|batao"],
+      "ka": ["کا|کی|کے|ka|ki|ke"],
+      "kl": ["<ka>", "<ka> لیے|لئے|liye|lie|liay"],
+      "for": ["<kl>", "<ka> بارے|متعلق|bare|baare|mutaliq میں|mein|main?", "پر|par|pe"],
+      "t": ["{t}"],
+      "ts": ["{t}", "{t} اور|aur {t}"],
+      "kya": ["کیا|kya"],
+      "kitna": ["کتنا|کتنی|کتنے|kitna|kitni|kitne|kitney"],
+      "wh": ["کیا|کتنا|کتنی|کتنے|kya|kitna|kitni|kitne"],
+      "kk": ["<ka>", "میں|پر|mein|main|me|par|pe"],
+      "tha": ["ہے|ہیں|تھا|تھی|تھے|hai|hain|tha|thi|the|thay"],
+      "hai": ["<tha>", "ہوگا|ہوگی|ہوگے|ہونگے|hoga|hogi|hoge|honge", "ہو|ہوں|ho|hon گا|گی|گے|ga|gi|ge", "بنتا|بنتی|بنتے|banta|banti|bante <tha>?", "ہوتا|ہوتی|ہوتے|hota|hoti|hote <tha>?"],
+      "tay": ["طے|فائنل|فکس|tay|tai|tey|final|fix"],
+      "hua": ["ہوا|ہوئی|ہوئے|پایا|پائی|hua|hui|hue|huwa|huye <tha>?", "کیا|کی|کیے|کئے|kiya|ki|kiye <tha>?", "<tha>"],
+      "we": ["ہم|hum|ham نے|ne", "humne|hamne"],
+      "our": ["ہمارا|ہماری|ہمارے|hamara|hamari|hamare"],
+      "raqam": ["رقم|پیسے|raqam|paise|paisay"],
+      "money": ["قیمت|ریٹ|رقم|ٹوٹل|qeemat|qimat|keemat|price|rate|raqam|total|cost"],
+      "asked": ["مانگا|مانگے|مانگی|manga|mange|mangi"],
+      "asked_or": ["<bola>", "<asked>"],
+      "bola": ["کہا|کہے|کہی|بولا|بولے|بولی|بتایا|بتائے|بتائی|kaha|kahe|kahi|bola|bole|boli|bataya|bataye|batayi", "آفر|offer کیا|کی|کیے|kiya|ki|kiye"],
+      "to": ["آپ|ap|aap کو|سے|ko|se", "مجھے|ہمیں|mujhe|hamein"],
+      "date": ["تاریخ|دن|date|tareekh|tarikh|din"],
+      "which": ["کیا|کونسی|کونسا|kya|konsi|konsa|kaunsi|kaunsa", "کون|kaun|kon سی|سا|si|sa"],
+      "kab": ["کب|kab"],
+      "no": ["نہیں|nahi|nahin"],
+      "price": ["اس|اسی|is|isi? قیمت|رقم|پیکج|آفر|ریٹ|qeemat|qimat|price|package|offer|rate", "{u} <ka> قیمت|رقم|پیکج|آفر|ریٹ|qeemat|qimat|price|package|offer|rate"],
+      "in": ["میں|mein|main|me"],
+      "incl": ["شامل|shamil|included"]
+    }
+  },
+  "forms": [
+    {"asks": "any",
+      "en": [
+        "what <did> <agree> <for> <ts>", "what <is> <agreed> <for> <ts>", "what <is>? the|our deal|agreement|arrangement <for> <ts>", "what we <agreed> <for> <ts>", "<for>? <ts> what <did> <agree>", "<for>? <ts> what <did> <agree> <for> it|that",
+        "<did> not? <agree> the? {v} <for> <ts>", "didn't|didnt|haven't|havent we {just}? <agree> the? {v} <for> <ts>", "we <agreed> the? {v} <for> <ts>"
+      ],
+      "ar": ["<what> <agreed> <it>? <ts>", "<what> <was>? اتفاقنا|الاتفاق <ts>", "<ts> <what> <agreed> <it>?", "ما|مو|مش|هل|اما? <agreed> على|ب? {v} <ts>"],
+      "ur": [
+        "<ts> <for> <our>? <kya> <tay> <hua>", "<ts> <for> <kya> بات|baat ہوئی|hui <tha>?", "<we> <ts> <for> <kya> <tay> <hua>", "<we> <ts> <for> <kya> <bola> <tha>?", "<ts> <for> <we> <kya> <tay> <hua>", "<ts> <for> <we> <kya> <bola> <tha>?",
+        "<kya>? <we> <ts> <for> {v} <no>? <bola> <tha>?", "<kya>? <we> <ts> <for> {v} <no>? <tay> <hua>", "<kya>? <ts> <for> {v} <no>? <tay> <hua>"
+      ]},
+    {"asks": "price",
+      "en": [
+        "how much <is> <ts>", "how much <ts> <is>", "how much <is>? it|that? for <ts>", "how much does|did|will|do <ts> cost", "how much <ts> cost|costs", "what does|did|will|do <ts> cost", "what <ts> cost|costs",
+        "what <is>? the|our? agreed? <money> <for> <ts>", "what <is>? the|our? agreed figure|number <for> <ts>", "what the|our? agreed? <money> <for> <ts> <is>", "what <is>? <t> <money>", "how much <did> <agree> <for> <ts>", "how much we <agreed> <for> <ts>", "how much <is> <agreed> <for> <ts>",
+        "what|which <sum> <did> <agree> <for> <ts>", "what <is>? the|our? <sum> we <agreed> <for> <ts>", "the|our? <sum> we <agreed> <for> <ts>", "<for>? <ts> how much <is>? it|that?", "<for>? <ts> how much <did> <agree>", "<for>? <ts> we <agreed> how much",
+        "<for>? <ts> what <is>? the|our? <money>", "<for>? <ts> what|which <sum> <did> <agree>", "<did> <agree> a|the? <sum> <for> <ts>", "is|was|isn't|isnt|wasn't|wasnt it|that {v} <for> <ts>", "is|was|isn't|isnt|wasn't|wasnt <t> {v}"
+      ],
+      "ar": [
+        "<sum> <agreed> <it>? <ts>", "<agreed> <ts> <sum>", "<ts> <sum> <agreed> <it>?", "<km> <tt>", "<km> <was> <tt>", "<km> <was>? <money> <tt>", "<what> <was>? <money> <tt>", "<money> <tt> <km> <was>?", "<money> <tt> <what>", "<tt> <km> <was>? <its>?",
+        "<km> <was>? <money> المتفق|متفق عليه|عليها <ts>", "<what> <was>? <money> المتفق|متفق عليه|عليها <ts>", "<km> <costs> <tt>", "<tt> <km> <costs>"
+      ],
+      "ur": [
+        "<ts> وہ|یہ|wo|woh|ye|yeh? <kitna> <kk> <hai>", "<ts> <kitna> <kk> <tay> <hua>", "<ts> <kl> <our>? <kitna> <kk>? <tay> <hua> <our>?", "<ts> <kl> <our>? <tay> <kitna> <hua>", "<ts> <kl> <our>? <kitna> <raqam>? <hai>", "<ts> <kl> <our>? <kitna> <raqam> <tay> <hua>", "<ts> <kl> <our>? <money> <wh> <hai>",
+        "<ts> <kl> <our>? <money> <wh> <tay> <hua> <we>?", "<ts> <kl> <our>? <kya> <money> <hai>", "<ts> <kl> <our>? <kya> <money> <tay> <hua>", "<ts> <kl> <money> <bata>", "<kitna> <kk> <hai> <ts>",
+        "<we> <ts> <kl> <kitna> <tay> <hua>", "<ts> <kl> <we> <kitna> <tay> <hua>"
+      ]},
+    {"asks": "price", "per": true, "asker": "them",
+      "en": ["what|how much? am|are i|we paying <for> <ts>", "what|how much? i|we am|are? paying <for> <ts>", "what|how much? do i|we pay <for> <ts>", "what|how much? are you charging me|us? <for> <ts>", "what|how much? do you charge me|us? <for> <ts>"],
+      "ar": ["<km> علي|علينا|ادفع|ندفع <ts>", "<ts> <km> علي|علينا|ادفع|ندفع"]},
+    {"asks": "price", "per": true, "asker": "me",
+      "en": ["what|how much? are we charging them|him|her? <for> <ts>", "what|how much? do we charge them|him|her? <for> <ts>"]},
+    {"asks": "price", "per": true,
+      "en": ["what <is> <ts>"]},
+    {"asks": "any",
+      "en": ["what did {who} {just}? <say> <me>? <for> <ts>", "what {who} {just}? <say> <me>? <for> <ts>", "<for>? <ts> what did {who} {just}? <say> <me>?"],
+      "ur": ["{who} <to>? <ts> <for> <to>? <kya> <bola> <tha>?", "<ts> <for> {who} <to>? <kya> <bola> <tha>?"]},
+    {"asks": "price",
+      "en": ["how much did {who} {just}? <say> <me>? <for> <ts>", "how much did {who} {just}? <want> <me>? for <ts>", "how much {who} {just}? <say> <me>? <for> <ts>", "how much did {who} say <ts> <willbe>", "what|which price|amount|figure did {who} {just}? <say> <me>? <for> <ts>",
+        "what <is>? the price|amount|figure {who} {just}? <say> <me>? <for> <ts>", "what <is>? the price|figure {who} {just}? gave <me>? <for> <ts>", "<for>? <ts> how much did {who} {just}? <say> <me>?", "what|how much? was|were|are {who} asking <for> <ts>"],
+      "ur": ["{who} <to>? <ts> <for> <to>? <kitna> <raqam>? <asked_or> <to>? <tha>?", "{who} <to>? <ts> <for> <kitna> <money> <asked_or> <tha>?", "{who} <to>? <ts> <for> <to>? <kya> <raqam> <asked_or> <tha>?",
+        "<ts> <for> {who} <to>? <kitna> <raqam>? <asked_or> <to>? <tha>?", "<ts> <for> {who} <to>? <kya> <raqam> <asked_or> <tha>?"]},
+    {"asks": "any", "who": "i", "asker": "me",
+      "en": ["what did i|we {just}? <say> <other> <for> <ts>"]},
+    {"asks": "price", "who": "i", "asker": "me",
+      "en": ["how much did i|we {just}? <say> <other> <for> <ts>", "how much did i|we {just}? <want> <other> for <ts>"]},
+    {"asks": "price", "who": "i",
+      "en": ["what <is>? my offer|proposal|quote <for> <ts>", "what <is>? our offer|proposal|quote <for> <ts>"],
+      "ar": ["<km> <i_want> <to_you> انا? <ts>", "<km> انا? <i_want> <to_you> <ts>", "انا <km> <i_want> <to_you> <ts>", "<ts> <km> <i_want> <to_you>", "<km> <i_told_you> <ts>", "<km> <was>? عرضي|طلبي <ts>", "<what> <was>? عرضي|طلبي <ts>"],
+      "ur": ["<we> <ts> <for> <kitna> <asked> <tha>?", "<ts> <for> <we> <kitna> <asked> <tha>?", "<ts> <for> میرا|میری|mera|meri آفر|offer <wh> <hai>"]},
+    {"asks": "any", "who": "i",
+      "ar": ["<what> <i_say> <to_you> انا? <ts>", "<what> انا? <i_say> <to_you> <ts>", "انا <what> <i_say> <to_you> <ts>", "<ts> <what> <i_say> <to_you>"]},
+    {"asks": "price", "who": "you",
+      "en": ["what <is>? your offer|price|proposal|quote <for> <ts>"],
+      "ar": ["<km> <i_want> <to_me> <ts>", "انت|انتم|انتوا|انتو <km> <i_want> <to_me>? <ts>", "<km> انت|انتم|انتوا|انتو? <you_want> <to_me>? <ts>", "انت|انتم|انتوا|انتو <km> <you_want> <to_me>? <ts>", "<ts> <km> <you_want> <to_me>?",
+        "انت|انتم|انتوا|انتو? <km> <was>? عرضك|عرضكم|سعرك|سعركم|طلبك|طلبكم <ts>", "انت|انتم|انتوا|انتو? <what> <was>? عرضك|عرضكم|سعرك|سعركم|طلبك|طلبكم <ts>"],
+      "ur": ["آپ|تم|aap|ap|tum <ts> <for> <kitna> مانگ|maang|mang رہے|rahe <tha>", "<ts> <for> آپ|aap|ap کا|کی|ka|ki آفر|ریٹ|قیمت|offer|rate|price|qeemat <wh> <hai>"]},
+    {"asks": "any", "who": "you",
+      "ar": ["<what> <i_say> <to_me> <ts>", "<what> انت|انتم|انتوا|انتو? <you_say> <to_me>? <ts>", "<ts> <what> <you_say> <to_me>?"]},
+    {"asks": "price", "who": "they",
+      "en": ["what <is>? his|her|their offer|proposal|quote <for> <ts>", "his|her|their offer|proposal|quote <for> <ts>"],
+      "ar": ["<km> <they_want> هو|هي|هم|العميل|الزبون? لنا|علينا? <ts>", "هو|هي|هم|العميل|الزبون <km> <they_want> لنا|علينا? <ts>", "<km> <was>? عرضه|عرضهم <ts>"],
+      "ur": ["<ts> <for> ان|اس|un|us کا|کی|ka|ki آفر|offer <wh> <hai>"]},
+    {"asks": "any", "who": "they",
+      "ar": ["<what> <they_say> هو|هي|هم|العميل|الزبون? لنا|علينا? <ts>", "هو|هي|هم|العميل|الزبون <what> <they_say> لنا|علينا? <ts>"]},
+    {"asks": "day",
+      "en": ["when <is>? <t> on|due|planned|scheduled|happening?", "when <t> <is>", "when will|does <t> be|happen", "what|which <day> <is> <t> on?", "what|which <day> <t> <is> on?", "what <is>? the <day> <for> <t>", "what <is>? <t> <day>", "<for>? <t> when <is>? it|that?", "<for>? <t> what|which <day> <is>? it|that? on?", "<for>? <t> it|that? <is> on? what|which <day>"],
+      "ar": ["متى <was>? <day>? <t>", "وش|ايش|شو|ما|اي <was>? <day> <t>", "<t> متى <was>?", "<day>? <t> في? <which> يوم|تاريخ|شهر", "<day> <t> متى|وش|ايش"],
+      "ur": ["<t> <kl>? <kab> <hai>", "<kab> <hai> <t>", "<t> <kl> <date> <which> <hai>", "<t> <kl> <which> <date> <hai>", "<t> کس|kis <date> کو|ko? <hai>"]},
+    {"asks": "day", "past": true,
+      "en": ["when <did> <agree> <t> <willbe>", "what|which <day> <did> <agree> <for> <t>", "what|which <day> we <agreed> <for> <t>", "<for>? <t> what|which <day> <did> <agree>", "what|which <day> <is> <agreed> <for> <t>", "what <is>? the <day> we <agreed> <for> <t>",
+        "when did {who} {just}? promise|say <for>? <t>", "when did {who} {just}? say <t> <willbe>", "what|which <day> did {who} {just}? promise|say|offer <me>? <for> <t>"],
+      "ar": ["متى قلنا|حددنا <day>? <t> <was>?", "على|في? <which> يوم|تاريخ|شهر <agreed> <t>", "<agreed> <t> <which> يوم|تاريخ|شهر"],
+      "ur": ["<t> <kl> <date> <which> <tay> <hua>", "<t> <kl> <which> <date> <tay> <hua>", "<t> <kl> <which> <date> رکھی|rakhi <tha> <we>?", "<t> کس|kis <date> کو|ko? <tay> <hua>",
+        "{who} <t> <kl> <kab> کا|ka? وعدہ|wada|waada کیا|kiya <tha>?", "{who} <t> <kl> <kab> کا|ka <bola> <tha>?", "<t> <kl> {who} <kab> کا|ka? وعدہ|wada|waada کیا|kiya <tha>?", "<t> <kl> {who} <kab> کا|ka <bola> <tha>?"]},
+    {"asks": "day", "past": true, "who": "i",
+      "ar": ["متى وعدت لك|لكم <t>", "متى وعدتك|وعدتكم <t>", "<t> متى وعدتك|وعدتكم"]},
+    {"asks": "day", "past": true, "who": "you",
+      "ar": ["متى وعدتوا|وعدتم|وعدتونا|وعدتوني|وعدتني <t>"]},
+    {"asks": "day", "past": true, "who": "they",
+      "ar": ["متى وعد|وعدوا|وعدونا هو|هي|هم|العميل|الزبون? <t>"]},
+    {"asks": "agreed",
+      "en": ["when <did> agree|agreed|decide|decided|settle|settled on|upon|to|about|for <t> price|cost|date|deal?", "when was|were <t> price|cost|date|deal? agreed|decided|settled"],
+      "ar": ["متى اتفقنا|تفاهمنا|استقرينا على? <day>? <money>? {t}"],
+      "ur": ["<t> <kl>? <kab> <tay> <hua>", "<we> <t> <kl>? <kab> <tay> <hua>", "<t> <ka> <money> <kab> <tay> <hua>", "<t> <ka> <date> <kab> <tay> <hua>"]},
+    {"asks": "length",
+      "en": ["how long <is> <t>", "how long does|did|will|would <t> take|last|be", "how long <did> <agree> <for> <t>", "how many <units> <did> <agree> <for> <t>", "how many <units> <is> <t>", "how many <units> does|will|would <t> take|last"],
+      "ar": ["كم مدة <t>", "مدة <t> كم", "كم <takes> <t>", "كم يوم|اسبوع|شهر <takes> <t>"],
+      "ur": ["<t> <in> <kitna> وقت|دن|ہفتے|مہینے|waqt|time|din|hafte|mahine لگے|لگیں|lage|lagen|lagein گا|گے|ga|ge", "<t> <in> <kitna> وقت|دن|ہفتے|مہینے|waqt|time|din|hafte|mahine لگتا|لگتے|lagta|lagte|lagega|lagenge <tha>?", "<t> <ka> مدت|muddat|duration <wh> <hai>"]},
+    {"asks": "included",
+      "en": ["is|are|was|isn't|isnt|aren't|arent|wasn't|wasnt <t> not? <in>", "<t> is|are|isn't|isnt? not? <in>", "does|did|doesn't|doesnt <price> include|cover <t>", "does|did|doesn't|doesnt <u> include|cover <t>", "does|did|doesn't|doesnt <u> come with <t>"],
+      "ar": ["هل? {t} <in> <or_apart>?", "هل? <price> يشمل|تشمل|شامل|فيه|معه {t}", "هل? {u} يشمل|شامل|فيه|معه {t}"],
+      "ur": ["<kya>? {t} وہ|یہ|wo|woh|ye|yeh? <price> <in> <incl>? <hai>", "<kya>? <price> <in> {t} <incl> <hai>", "<kya>? {t} {u} <in> <incl> <hai>", "<kya>? {t} <incl> <hai>", "<kya>? {t} الگ|علیحدہ|alag|extra <hai>", "<kya>? {t} مفت|فری|muft|free <in>? <hai>",
+        "<kya>? {t} {u} کے|ke ساتھ|sath|saath <hai>", "{t} ساتھ|sath|saath ہی|hi? <hai>", "{t} <ka> قیمت|پیسے|qeemat|price|paise الگ|alag <hai>"]}
+  ]
+}

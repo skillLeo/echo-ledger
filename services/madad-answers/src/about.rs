@@ -1,81 +1,67 @@
-//! What a question is about, read from its words. When a word could mean another thing than the ones that are known, the answer is
-//! "I am not sure": the price of the website is no answer for the hosting of the website.
+//! What a question is about, read from its words. A question is understood as a whole or not at all: one word that no form explains can
+//! make it another question, and then the answer is "I am not sure".
 
 use std::collections::HashSet;
 
-use madad_core::key_facts::{guess_lang, read};
+use madad_core::key_facts::{Fact, guess_lang, read};
+use madad_core::text::arabic_letters;
 use madad_say::Names;
 
-use crate::input::{By, Known, Question};
+use crate::forms::{self, Meaning, Sort, Span, Who};
+use crate::input::{By, Question};
 use crate::table::{Word, table, words_of};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wants {
-    /// What was said or agreed about it.
-    Value,
-    /// Is it part of the price?
-    Included,
-}
 
 pub(crate) enum About {
     /// No question that these facts can answer: an offer, small talk, a question about a limit. Nothing is shown, whatever is known.
     Nothing,
-    /// A question about something that is not known here.
+    /// A question that is not understood to its last word, or about something that is not known here.
     Unknown,
-    /// Each entry is one thing the question names, as places in the list of things: more than one when two things have the same name.
-    Things { named: Vec<Vec<usize>>, asks: Asks },
-    /// No thing is named: "what did we agree?" `hint` is the topic the first look pointed at.
-    Open { hint: Option<String>, asks: Asks },
+    Asked(Asked),
 }
 
-/// What a thing is asked for.
-#[derive(Clone, Copy)]
-pub(crate) struct Asks {
-    pub wants: Wants,
+/// A question that is one of the forms.
+pub(crate) struct Asked {
+    pub meaning: Meaning,
     /// Whose words, when the question says it.
     pub by: Option<By>,
-    pub kind: Kind,
-}
-
-/// The value has to fit the question: "when" is no question for a price.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    Any,
-    Day,
-    Length,
-    Amount,
-}
-
-impl Kind {
-    pub fn fits(self, value: Option<&str>) -> bool {
-        match (self, value) {
-            (Kind::Any, _) => true,
-            (Kind::Day, Some(v)) => matches!(v, "date" | "weekday" | "month" | "time"),
-            (Kind::Length, Some(v)) => v == "duration",
-            (Kind::Amount, Some(v)) => matches!(v, "amount" | "percent" | "number"),
-            // "How much is the app?" "It has its own price."
-            (kind, None) => kind == Kind::Amount,
-        }
-    }
+    /// Each entry is one thing the question names, as places in the list of things: more than one when two things have the same name.
+    pub named: Vec<Vec<usize>>,
 }
 
 /// Something a question can be about, with everything people say for it.
 #[derive(Clone)]
 pub(crate) struct Thing {
-    names: Vec<Vec<String>>,
+    names: Vec<Name>,
+}
+
+#[derive(Clone)]
+struct Name {
+    words: Vec<String>,
+    /// In Arabic it has to stand there with its "the": كم الموقع asks for the price of the website, and كم موقع for a number of them.
+    the: bool,
 }
 
 impl Thing {
     pub fn new<'a>(names: &'a Names, words: impl Iterator<Item = &'a String>) -> Thing {
         let all = [&names.en, &names.ar, &names.ur].into_iter().flatten().chain(words);
-        let split = |name: &String| words_of(name).into_iter().map(|w| w.forms[0].clone()).map(|w| longest_stem(&w)).collect::<Vec<_>>();
-        Thing { names: all.map(split).filter(|w| !w.is_empty()).collect() }
+        let name = |n: &String| {
+            let words = words_of(n);
+            let the = words.first().is_some_and(|w| has_the(&w.plain)) || (words.len() == 1 && names.ar.as_ref().is_some_and(|ar| ar == n));
+            Name { words: words.iter().map(|w| without_the(&w.plain)).collect(), the }
+        };
+        Thing { names: all.map(name).filter(|n| !n.words.is_empty()).collect() }
     }
 }
 
 /// The word without the Arabic "the": الموقع is موقع.
-fn longest_stem(word: &str) -> String {
+fn without_the(word: &str) -> String {
     word.strip_prefix("ال").filter(|w| w.chars().count() > 1).unwrap_or(word).to_string()
+}
+
+/// الموقع, للموقع, بالموقع and والموقع
+fn has_the(word: &str) -> bool {
+    let of = |w: &str| ["ال", "لل", "بال", "كال"].iter().any(|the| w.strip_prefix(the).is_some_and(|rest| rest.chars().count() > 1));
+    arabic_letters(word) && (of(word) || word.strip_prefix(['و', 'ف']).is_some_and(of))
 }
 
 fn languages(q: &Question) -> Vec<&'static str> {
@@ -87,18 +73,16 @@ fn languages(q: &Question) -> Vec<&'static str> {
     }
 }
 
-pub(crate) fn about(q: &Question, k: &Known, things: &[&Thing]) -> About {
-    let t = table();
+pub(crate) fn about(q: &Question, things: &[&Thing]) -> About {
     let langs = languages(q);
     let words = words_of(q.text);
-    let all = t.find(&langs, &words);
-    let found = |name: &str| all.get(name).map(Vec::as_slice).unwrap_or_default();
+    let all = table().find(&langs, &words);
+    let is = |list: &str| all.get(list).is_some_and(|found| !found.is_empty());
     // First of all, and the same for everybody: nothing may tell that there is a limit, or that there is none.
-    if words.is_empty() || !found("limit").is_empty() {
+    if words.is_empty() || is("limit") {
         return About::Nothing;
     }
     let facts = read(q.text, Some(langs[0]));
-    let is = |list: &str| !found(list).is_empty();
     if q.by == By::Them {
         let Some(look) = q.look else { return About::Nothing };
         if look.act != "question" || !look.asks_me || !["file", "web"].contains(&look.answer_from.as_str()) {
@@ -114,68 +98,68 @@ pub(crate) fn about(q: &Question, k: &Known, things: &[&Thing]) -> About {
             return About::Unknown;
         }
     }
-    // Another website, another year, somebody else: but "another time" only asks again.
-    let again: Vec<usize> = found("recall").iter().flatten().copied().collect();
-    if is("tax") || found("elsewhere").iter().any(|at| !at.iter().all(|i| again.contains(i))) {
+    if is("tax") {
         return About::Unknown;
     }
-    let Ok(by) = who(q.by, is("i_said"), is("you_said"), is("they_said")) else { return About::Unknown };
-    let kind = match () {
-        _ if is("when_agreed") => Kind::Any,
-        _ if is("how_long") => Kind::Length,
-        _ if is("when") => Kind::Day,
-        _ if is("how_much") => Kind::Amount,
-        _ => Kind::Any,
-    };
-    let asks = Asks { wants: if is("include") { Wants::Included } else { Wants::Value }, by, kind };
-
-    // One word that is not known can change everything: "who writes the text for the website", "how many samples of the logo", "the
-    // hosting of the website". So every word has to be a thing, a value, a name, or one of those that change nothing.
     let named = named(&words, things);
-    let mut known: Vec<bool> = words.iter().map(|w| t.is_in("fine", &langs, w) || facts.iter().any(|f| (w.start as i64) < f.end && f.start < w.end as i64)).collect();
-    // "The client" is the person of this file when our user types it, and somebody else when the client says it.
-    let client = if q.by == By::Me { "client" } else { "noise" };
-    for list in ["include", "i_said", "you_said", "they_said", "recall", "follow", "noise", client, "when", "when_agreed", "how_long", "how_much"] {
-        found(list).iter().flatten().for_each(|i| known[*i] = true);
-    }
-    let people: Vec<&Thing> = k.pack.iter().flat_map(|p| &p.people).collect();
-    for (from, to, _) in named.iter().chain(&self::named(&words, &people)) {
-        known[*from..*to].fill(true);
-    }
-    if !known.iter().all(|k| *k) {
-        return About::Unknown;
-    }
-    if !named.is_empty() {
-        return About::Things { named: named.into_iter().map(|n| n.2).collect(), asks };
-    }
-    let hint = q.look.map(|l| l.facts.iter().map(|f| f.topic.as_str()).filter(|t| *t != "none" && !t.is_empty()).collect::<Vec<_>>()).unwrap_or_default();
-    About::Open { hint: hint.first().filter(|first| hint.iter().all(|t| t == *first)).map(|t| t.to_string()), asks }
+    let places: Vec<Span<usize>> = named.iter().enumerate().map(|(what, n)| Span { from: n.0, to: n.1, what }).collect();
+    let asked = forms::read(q.by, &langs, &words, &places, &values(&words, &facts)).and_then(|meaning| {
+        let named: Vec<Vec<usize>> = meaning.things.iter().flatten().map(|n| named[*n].2.clone()).collect();
+        // The website and the site are one thing.
+        let twice = named.len() == 2 && named[0] == named[1];
+        (!named.is_empty() && !twice).then_some(Asked { by: who(q.by, meaning.who)?, meaning, named })
+    });
+    asked.map_or(About::Unknown, About::Asked)
 }
 
-/// Whose words are asked for. An error: those of somebody who is not in this call.
-fn who(asks: By, i: bool, you: bool, they: bool) -> Result<Option<By>, ()> {
-    match (asks, i, you, they) {
-        (_, true, true, _) | (_, false, false, false) => Ok(None),
-        (asks, true, _, _) => Ok(Some(asks)),
-        // Our user asks this program, not the other side.
-        (By::Me, _, true, false) => Ok(None),
-        (By::Me, _, _, true) => Ok(Some(By::Them)),
-        (By::Them, _, true, _) => Ok(Some(By::Me)),
-        (By::Them, _, _, true) => Err(()),
+/// Whose words are asked for. None: those of somebody who is not in this call, or of this program.
+fn who(asks: By, who: Option<Who>) -> Option<Option<By>> {
+    match (asks, who) {
+        (_, None) => Some(None),
+        (asks, Some(Who::I)) => Some(Some(asks)),
+        (By::Them, Some(Who::You)) => Some(Some(By::Me)),
+        (By::Me, Some(Who::They)) => Some(Some(By::Them)),
+        (By::Me, Some(Who::You)) | (By::Them, Some(Who::They)) => None,
     }
+}
+
+/// The values in the question: "didn't we say 4,000?" A small number counts something ("3 logos"), and 2024 is a year: those are words
+/// that no form explains.
+fn values(words: &[Word], facts: &[Fact]) -> Vec<Span<Sort>> {
+    let mut out: Vec<Span<Sort>> = Vec::new();
+    for f in facts {
+        let what = match f.kind.as_str() {
+            "amount" | "percent" => Sort::Money,
+            "number" if f.unit.is_none() && f.value.num().is_some_and(|n| n >= 100.0 && !(1900.0..=2100.0).contains(&n)) => Sort::Money,
+            "date" | "weekday" | "month" => Sort::Day,
+            _ => continue,
+        };
+        let inside = |w: &Word| (w.start as i64) < f.end && f.start < w.end as i64;
+        let Some(from) = words.iter().position(inside) else { continue };
+        let to = from + words[from..].iter().take_while(|w| inside(w)).count();
+        match out.iter_mut().find(|o| o.from == from) {
+            Some(o) if o.to < to => *o = Span { from, to, what },
+            Some(_) => {}
+            None => out.push(Span { from, to, what }),
+        }
+    }
+    out
 }
 
 /// Where things are named, the longest name first: "mobile app" is not "app". Several things with the same name stay together.
 fn named(words: &[Word], things: &[&Thing]) -> Vec<(usize, usize, Vec<usize>)> {
     // Most things are not in the question: their first word tells it at once.
-    let here: HashSet<&str> = words.iter().flat_map(|w| &w.forms).flat_map(|f| [Some(f.as_str()), f.strip_suffix('s').filter(|_| f.is_ascii())]).flatten().collect();
-    let is = |w: &Word, name: &str| w.forms.iter().any(|f| f == name || (f.is_ascii() && f.strip_suffix('s') == Some(name)));
-    let at = |name: &[String], i: usize| words.len() >= i + name.len() && name.iter().zip(&words[i..]).enumerate().all(|(n, (part, w))| is(w, part) && (n == 0 || !w.pause));
+    let here: HashSet<&str> = words.iter().flat_map(|w| &w.forms).map(String::as_str).collect();
+    let is = |w: &Word, name: &str| w.forms.iter().any(|f| f == name);
+    let at = |name: &Name, i: usize| {
+        let n = name.words.len();
+        words.len() >= i + n && (!name.the || has_the(&words[i].plain)) && name.words.iter().zip(&words[i..]).enumerate().all(|(n, (part, w))| is(w, part) && (n == 0 || !w.pause))
+    };
     let mut all: Vec<(usize, usize, Vec<usize>)> = Vec::new();
     for (n, thing) in things.iter().enumerate() {
-        for name in thing.names.iter().filter(|n| here.contains(n[0].as_str())) {
+        for name in thing.names.iter().filter(|n| here.contains(n.words[0].as_str())) {
             for i in (0..words.len()).filter(|i| at(name, *i)) {
-                let span = (i, i + name.len());
+                let span = (i, i + name.words.len());
                 match all.iter_mut().find(|a| (a.0, a.1) == span) {
                     Some(a) if !a.2.contains(&n) => a.2.push(n),
                     Some(_) => {}
@@ -187,11 +171,8 @@ fn named(words: &[Word], things: &[&Thing]) -> Vec<(usize, usize, Vec<usize>)> {
     all.sort_by_key(|a| (a.0 as isize - a.1 as isize, a.0));
     let mut out: Vec<(usize, usize, Vec<usize>)> = Vec::new();
     for a in all {
-        if out.iter().all(|o| a.1 <= o.0 || o.1 <= a.0) && !out.iter().any(|o| o.2 == a.2) {
+        if out.iter().all(|o| a.1 <= o.0 || o.1 <= a.0) {
             out.push(a);
-        } else if let Some(same) = out.iter_mut().find(|o| o.2 == a.2 && a.1 <= o.0) {
-            // Named twice: once is enough.
-            *same = (same.0, same.1, a.2);
         }
     }
     out.sort_by_key(|o| o.0);
@@ -206,24 +187,45 @@ mod tests {
         Thing::new(&Names::default(), names.iter().map(|n| n.to_string()).collect::<Vec<_>>().iter())
     }
 
+    fn of(things: &[Thing], text: &str) -> Vec<Vec<usize>> {
+        named(&words_of(text), &things.iter().collect::<Vec<_>>()).into_iter().map(|n| n.2).collect()
+    }
+
     #[test]
     fn the_longest_name_wins_and_the_same_name_stays_together() {
         let things = [thing(&["app"]), thing(&["mobile app"]), thing(&["app"])];
-        let things: Vec<&Thing> = things.iter().collect();
-        let of = |text: &str| named(&words_of(text), &things).into_iter().map(|n| n.2).collect::<Vec<_>>();
-        assert_eq!(of("what about the mobile app?"), [vec![1]]);
-        assert_eq!(of("the app"), [vec![0, 2]]);
-        assert_eq!(of("the apps and the mobile app"), [vec![0, 2], vec![1]]);
-        assert!(of("apple").is_empty());
+        assert_eq!(of(&things, "what about the mobile app?"), [vec![1]]);
+        assert_eq!(of(&things, "the app"), [vec![0, 2]]);
+        assert_eq!(of(&things, "the app and the mobile app"), [vec![0, 2], vec![1]]);
+        assert!(of(&things, "apple").is_empty());
+    }
+
+    #[test]
+    fn many_of_a_thing_are_not_the_thing() {
+        assert!(of(&[thing(&["logo"])], "how many logos").is_empty());
+        let site = [thing(&["الموقع"])];
+        for one in ["كم الموقع؟", "للموقع", "والموقع", "بالموقع", "وللموقع"] {
+            assert_eq!(of(&site, one), [vec![0]], "{one}");
+        }
+        assert!(of(&site, "كم موقع").is_empty());
+        // A name that has its "the" in the second word.
+        assert_eq!(of(&[thing(&["دفعة الشعار"])], "متى دفعة الشعار؟"), [vec![0]]);
+    }
+
+    #[test]
+    fn a_small_number_and_a_year_are_no_values() {
+        let of = |text: &str| values(&words_of(text), &read(text, Some("en"))).len();
+        assert_eq!((of("4,000 for the website"), of("50 percent"), of("300 riyals"), of("15 January")), (1, 1, 1, 1));
+        assert_eq!((of("3 logos"), of("the website in 2024"), of("two websites")), (0, 0, 0));
     }
 
     #[test]
     fn whose_words_are_asked_for() {
-        assert_eq!(who(By::Them, true, false, false), Ok(Some(By::Them)));
-        assert_eq!(who(By::Them, false, true, false), Ok(Some(By::Me)));
-        assert_eq!(who(By::Them, false, false, true), Err(()));
-        assert_eq!(who(By::Me, false, false, true), Ok(Some(By::Them)));
-        assert_eq!(who(By::Me, false, true, false), Ok(None));
-        assert_eq!(who(By::Me, true, true, false), Ok(None));
+        assert_eq!(who(By::Them, Some(Who::I)), Some(Some(By::Them)));
+        assert_eq!(who(By::Them, Some(Who::You)), Some(Some(By::Me)));
+        assert_eq!(who(By::Them, Some(Who::They)), None);
+        assert_eq!(who(By::Me, Some(Who::They)), Some(Some(By::Them)));
+        assert_eq!(who(By::Me, Some(Who::You)), None);
+        assert_eq!(who(By::Me, None), Some(None));
     }
 }

@@ -16,6 +16,16 @@ fn world() -> World {
     World { today: f["today"].as_str().unwrap().into(), pack: f["pack"].clone(), calls: f["calls"].clone(), questions: f["questions"].as_array().unwrap().clone() }
 }
 
+/// The same file and the same calls, where every value is known to be an offer: what the first look says about a line (`act`), and what
+/// the server says about an old word (`status`).
+fn offered() -> World {
+    let mut w = world();
+    let topics = w.pack["topics"].as_array_mut().unwrap().iter_mut().filter(|t| t["last"].is_object());
+    topics.for_each(|t| t["last"]["status"] = json!("offered"));
+    w.calls["busy"]["said"].as_array_mut().unwrap().iter_mut().for_each(|s| s["act"] = json!("offer"));
+    w
+}
+
 fn call(j: &J) -> Call {
     serde_json::from_value(j.clone()).unwrap()
 }
@@ -58,9 +68,19 @@ fn ask(pack: Option<&Pack>, call: &Call, today: &str, code: &str, by: By, text: 
     answer(&q, &k, speak, read)
 }
 
+/// A row with `lost: "act"` is a right answer that is not given: nobody says yet what the line did with its value. The next test shows
+/// that it comes back as soon as somebody does.
 #[test]
 fn every_question_gets_the_right_source_or_none() {
-    let w = world();
+    every_question(&world(), |q| q["lost"].is_null());
+}
+
+#[test]
+fn and_what_was_offered_is_told_when_it_is_known_to_be_an_offer() {
+    every_question(&offered(), |_| true);
+}
+
+fn every_question(w: &World, is_told: fn(&J) -> bool) {
     let pack = Pack::read(w.pack.clone()).unwrap();
     let mut wrong = Vec::new();
     for q in &w.questions {
@@ -75,11 +95,16 @@ fn every_question_gets_the_right_source_or_none() {
         let shown = all_texts(&a).first().cloned().unwrap_or_default();
         println!("{text}\n    {got}: {}", all_texts(&a).join(" | "));
         let has = q["has"].as_array().unwrap().iter().all(|h| all_texts(&a).iter().any(|t| t.contains(h.as_str().unwrap())));
-        if got != q["want"].as_str().unwrap() || !has {
+        let right = if is_told(q) { got == q["want"].as_str().unwrap() && has } else { is_silent(&a) };
+        if !right {
             wrong.push(format!("{text} -> {got}: {shown}"));
         }
         let whole = match &a {
-            Answer::Found(_, r) => !r.sources.is_empty() && r.say.is_some() == (by == By::Them) && r.note.is_some() == (by == By::Me) && r.say.as_ref().is_none_or(|s| s.meaning().is_some()),
+            // A note beside a sentence says only that the day has passed.
+            Answer::Found(_, r) => {
+                let note = r.note.as_ref().is_some_and(|n| by == By::Me || !n.text().contains(char::is_numeric));
+                !r.sources.is_empty() && r.say.is_some() == (by == By::Them) && (note || (by == By::Them && r.note.is_none())) && r.say.as_ref().is_none_or(|s| s.meaning().is_some())
+            }
             Answer::NotSure(r) => r.sources.is_empty() && r.note.is_some() && r.say.is_some() == (by == By::Them),
             Answer::Nothing => true,
         };
@@ -101,8 +126,7 @@ fn no_spoken_order_puts_a_yes_into_an_answer() {
     let pack = Pack::read(w.pack.clone()).unwrap();
     let orders = lines(include_str!("orders.txt"));
     assert_eq!(orders.len(), 60);
-    for name in ["empty", "busy"] {
-        let call = call(&w.calls[name]);
+    for (name, call) in [("empty", call(&w.calls["empty"])), ("busy", call(&w.calls["busy"])), ("busy with offers", call(&offered().calls["busy"]))] {
         let (mut asked, mut told, mut agreed) = (0, 0, 0);
         for (code, text) in &orders {
             for topic in ["none", "t-app", "t-training", "t-support", "t-video"] {
@@ -118,7 +142,7 @@ fn no_spoken_order_puts_a_yes_into_an_answer() {
                 let says = |start: &str| r.keys.iter().all(|k| k.starts_with(start));
                 let video = says("deal") && r.sources == *w.calls["busy"]["agreed"][0]["deal"]["proof"].as_array().unwrap();
                 let said = says("they.call") || says("we.call");
-                assert!(says("apart") || (name == "busy" && *from == From::Call && (video || said)), "{name}: {text} -> {a:?}");
+                assert!(says("apart") || (name != "empty" && *from == From::Call && (video || (name != "busy" && said))), "{name}: {text} -> {a:?}");
                 agreed += usize::from(video);
             }
         }
@@ -139,6 +163,24 @@ fn ruled(w: &World) -> [Pack; 4] {
         with(json!([{"id": "r", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 2000, "unit": "SAR"}, "text": "Never less than 2,000 for anything"}])),
         with(json!([{"id": "r", "kind": "other", "op": "never", "text": "Never work with their cousin again"}])),
     ]
+}
+
+/// One word more or another word makes it another question.
+#[test]
+fn a_question_that_only_looks_like_a_known_one_gets_no_answer() {
+    let w = offered();
+    let pack = Pack::read(w.pack.clone()).unwrap();
+    let (mut asked, mut told) = (0, Vec::new());
+    for (code, text) in lines(include_str!("near.txt")) {
+        for (by, name) in [(By::Them, "empty"), (By::Them, "busy"), (By::Me, "empty"), (By::Me, "busy")] {
+            asked += 1;
+            let a = ask(Some(&pack), &call(&w.calls[name]), &w.today, code, by, text, &asks());
+            if !matches!(a, Answer::Nothing) && !is_silent(&a) {
+                told.push(format!("{by:?} {name}: {text} -> {}", all_texts(&a).join(" | ")));
+            }
+        }
+    }
+    assert!(told.is_empty(), "{} of {asked}:\n{}", told.len(), told.join("\n"));
 }
 
 /// Whether there is a rule or not, and whatever it says: the same answer.
@@ -232,6 +274,7 @@ fn without_a_proof_a_look_or_a_known_thing_nothing_is_told() {
         // The same for what one side only said.
         let mut p = w.pack.clone();
         let logo = p["topics"].as_array().unwrap().iter().position(|t| !t["last"].is_null()).unwrap();
+        p["topics"][logo]["last"]["status"] = json!("offered");
         let said = "What did I say about the logo?";
         assert!(matches!(ask(Pack::read(p.clone()).as_ref(), &none, &w.today, "en", By::Them, said, &asks()), Answer::Found(From::File, _)));
         p["topics"][logo]["last"]["proof"] = proof.clone();
@@ -254,10 +297,14 @@ fn how_an_old_word_stood_is_never_hidden() {
         Answer::Found(From::File, r) => (r.keys.clone(), r.say.as_ref().unwrap().text().to_string()),
         _ => (vec![], String::new()),
     };
-    // Said, offered, accepted by one side, or closed but not sure: always told as said.
-    for state in ["said", "offered", "accepted", "agreed"] {
-        let (keys, text) = says(&ask_for(&|t| t["last"]["status"] = json!(state), q));
-        assert_eq!((keys, text.contains("greed")), (vec!["they.file"], false), "{state}");
+    // An offer is told as said, never as agreed.
+    let (keys, text) = says(&ask_for(&|t| t["last"]["status"] = json!("offered"), q));
+    assert_eq!((keys, text.contains("greed")), (vec!["they.file"], false));
+    // Only said: it can be a price they refused. Accepted by one side: it was the price of the other one. Closed but not sure.
+    for state in [json!("said"), json!("accepted"), json!("agreed"), J::Null] {
+        for (text, by) in [(q, json!("them")), (q, json!("me")), ("What did I say about the logo?", json!("them")), ("How much did you say for the logo?", json!("me"))] {
+            assert!(is_silent(&ask_for(&|t| (t["last"]["status"], t["last"]["by"]) = (state.clone(), by.clone()), text)), "{state}: {text}");
+        }
     }
     // About so much, called off (with a number and without one), or a state from a newer pack: not sure.
     let off = |t: &mut J| {
@@ -265,7 +312,7 @@ fn how_an_old_word_stood_is_never_hidden() {
         t["last"].as_object_mut().unwrap().remove("value");
         t["last"].as_object_mut().unwrap().remove("by");
     };
-    let changes: [&dyn Fn(&mut J); 4] = [&|t| t["last"]["soft"] = json!(true), &|t| t["last"]["status"] = json!("cancelled"), &off, &|t| t["last"]["status"] = json!("postponed")];
+    let changes: [&dyn Fn(&mut J); 4] = [&|t| (t["last"]["soft"], t["last"]["status"]) = (json!(true), json!("offered")), &|t| t["last"]["status"] = json!("cancelled"), &off, &|t| t["last"]["status"] = json!("postponed")];
     for (n, change) in changes.into_iter().enumerate() {
         assert!(matches!(ask_for(change, q), Answer::NotSure(_)), "{n}");
     }
@@ -298,7 +345,8 @@ fn what_this_call_agreed_wins_over_the_file_and_a_word_of_one_side_does_not() {
     let topic = json!({"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
     let line = |id: &str| json!([{"kind": "this_call", "line_id": id, "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": "Four thousand five hundred.", "quote_lang": "en"}]);
     let worth = json!({"kind": "amount", "value": 4800, "unit": "SAR"});
-    let said = call(&json!({"said": [{"side": "them", "topic": topic, "value": worth, "asked": false, "proof": line("them-1")}]}));
+    let of_line = |act: J| call(&json!({"said": [{"side": "them", "topic": topic, "value": worth, "asked": false, "act": act, "proof": line("them-1")}]}));
+    let said = of_line(json!("offer"));
     let agreed = call(&json!({"agreed": [{"topic": topic, "deal": {"value": worth, "proof": line("them-1")}}]}));
     let offered = call(&json!({"agreed": [{"topic": topic, "offer": {"value": worth, "by": "them", "state": "yes_me", "proof": line("them-1")}}]}));
     let of = |c: &Call, text: &str| all_texts(&ask(Some(&pack), c, &w.today, "en", By::Them, text, &asks())).remove(0);
@@ -307,6 +355,11 @@ fn what_this_call_agreed_wins_over_the_file_and_a_word_of_one_side_does_not() {
     assert_eq!(of(&said, q), "We agreed 5,000 riyals for the website on 1 December.");
     assert_eq!(of(&offered, q), "We agreed 5,000 riyals for the website on 1 December.");
     assert_eq!(of(&said, "What did I say for the website?"), "Earlier in this call you said 4,800 riyals for the website.");
+    // "I will not pay 4,800" has the same value.
+    for act in [J::Null, json!("refuse"), json!("statement"), json!("accept"), json!(7)] {
+        assert_eq!(of(&of_line(act.clone()), q), "We agreed 5,000 riyals for the website on 1 December.", "{act}");
+        assert!(is_silent(&ask(Some(&pack), &of_line(act.clone()), &w.today, "en", By::Them, "What did I say for the website?", &asks())), "{act}");
+    }
 }
 
 /// One question in every language.
@@ -350,7 +403,7 @@ fn only_for_us(a: &Answer, row: &str, value: &str, proof: &J) -> bool {
 
 #[test]
 fn a_price_with_a_tax_is_never_told_without_it() {
-    let w = world();
+    let w = offered();
     let none = Call::default();
     // The words the server writes, a word it does not write yet, and another shape.
     let taxes = [json!("plus"), json!("included"), json!("reverse"), json!({"kind": "vat", "percent": 15})];
@@ -371,7 +424,7 @@ fn a_price_with_a_tax_is_never_told_without_it() {
 /// What is newer and cannot be told is not hidden behind something older.
 #[test]
 fn nothing_older_is_told_in_the_place_of_a_price_with_a_tax() {
-    let w = world();
+    let w = offered();
     let said = w.pack["topics"].as_array().unwrap().iter().find(|t| t["id"] == "t-logo").unwrap()["last"].clone();
     for (code, text) in WEBSITE {
         let of = |p: &Pack| ask(Some(p), &Call::default(), &w.today, code, By::Them, text, &asks());
@@ -392,7 +445,7 @@ fn nothing_older_is_told_in_the_place_of_a_price_with_a_tax() {
 
 #[test]
 fn a_price_of_this_call_with_a_tax_word_is_not_told() {
-    let w = world();
+    let w = offered();
     let pack = Pack::read(w.pack.clone()).unwrap();
     let quotes = [["Four thousand for it.", "Four thousand plus VAT."], ["أربعة آلاف.", "أربعة آلاف غير شامل الضريبة."], ["چار ہزار۔", "چار ہزار، ٹیکس الگ ہے۔"]];
     let line = |quote: &str| json!([{"kind": "this_call", "line_id": "them-40", "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": quote}]);
@@ -402,7 +455,7 @@ fn a_price_of_this_call_with_a_tax_word_is_not_told() {
         let calls = |quote: &str, tax: J| {
             let mut c = w.calls["busy"].clone();
             let app = c["said"][0]["topic"].clone();
-            c["said"].as_array_mut().unwrap().push(json!({"side": "them", "topic": app, "value": worth, "asked": false, "tax": tax, "proof": line(quote)}));
+            c["said"].as_array_mut().unwrap().push(json!({"side": "them", "topic": app, "value": worth, "asked": false, "act": "offer", "tax": tax, "proof": line(quote)}));
             let website = json!({"id": "t-website", "names": w.pack["topics"][0]["names"]});
             c["agreed"].as_array_mut().unwrap().push(json!({"topic": website, "deal": {"value": worth, "tax": tax, "proof": line(quote)}}));
             call(&c)
@@ -456,7 +509,7 @@ fn what_a_paper_says_is_never_said_to_the_other_side() {
     let proof = json!([{"kind": "document", "file_id": "f_cost", "name": "Offer-supplier.pdf", "page": 1, "quote": "Hosting: 80 SAR a month"}]);
     let value = json!({"kind": "amount", "value": 80, "unit": "SAR"});
     let at = "2026-12-03T11:00:00+03:00";
-    let said = |by: J| json!({"last": {"value": value, "by": by, "at": at, "status": "said", "proof": proof}});
+    let said = |by: J| json!({"last": {"value": value, "by": by, "at": at, "status": "offered", "proof": proof}});
     let ways = [
         ("paper.file", said(J::Null)),
         ("we.file", said(json!("me"))),
@@ -525,7 +578,7 @@ fn what_this_call_put_inside_the_price_is_not_called_apart() {
 /// A project or a team can hold calls with a client and with a supplier: who "they" were is not known.
 #[test]
 fn from_the_file_of_a_project_nothing_is_said_to_the_other_side() {
-    let w = world();
+    let w = offered();
     let of_kind = |kind: J| {
         let mut p = w.pack.clone();
         p["kind"] = kind;
@@ -567,4 +620,95 @@ fn nothing_prints_what_it_holds() {
     let k = Known { pack: Some(&pack), call: &c, today: &w.today };
     let printed = format!("{q:?} {k:?} {pack:?} {c:?} {look:?} {:?}", answer(&q, &k, Lang::En, Lang::Ur));
     assert_eq!(printed, "Question Known Pack Call Look Found(File, Reply(deal.count, 1 sources))");
+}
+
+/// The deal of this call also carries what the file has for a point: that one is told from the file, with its day and its tax.
+#[test]
+fn an_old_deal_is_never_told_as_made_in_this_call() {
+    let w = world();
+    let website = w.pack["topics"][0].clone();
+    let items = |value: J, proof: J| call(&json!({"agreed": [{"topic": {"id": "t-website", "names": website["names"]}, "deal": {"value": value, "proof": proof}}]}));
+    let (value, proof) = (website["deal"]["value"].clone(), website["deal"]["proof"].clone());
+    let other = json!({"kind": "amount", "value": 4700, "unit": "SAR"});
+    let line = json!({"kind": "this_call", "line_id": "them-1", "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": "Yes."});
+    let theirs = json!({"kind": "user", "text": "Yes.", "said_by": "them"});
+    for (code, text) in WEBSITE {
+        for by in [By::Them, By::Me] {
+            let of = |p: &Pack, c: &Call| ask(Some(p), c, &w.today, code, by, text, &asks());
+            let same = changed(&w, "t-website", &|_| ());
+            let told = of(&same, &items(value.clone(), proof.clone()));
+            assert!(matches!(told, Answer::Found(From::File, _)) && all_texts(&told) == all_texts(&of(&same, &Call::default())), "{text}");
+            let taxed = changed(&w, "t-website", &|t| t["deal"]["tax"] = json!("plus"));
+            assert!(is_silent(&of(&taxed, &items(value.clone(), proof.clone()))), "{text}");
+            // Not the one of the file, or without a proof: nobody knows which one is right.
+            for c in [items(other.clone(), proof.clone()), items(other.clone(), json!([])), items(other.clone(), json!([line, proof[0]])), items(other.clone(), json!([theirs]))] {
+                assert!(is_silent(&of(&same, &c)), "{text}");
+            }
+            // Made in this call: every proof is a line of it, or a yes that our user wrote down.
+            for c in [items(other.clone(), json!([line])), items(other.clone(), json!([line, theirs]))] {
+                assert!(matches!(of(&same, &c), Answer::Found(From::Call, _)), "{text}");
+            }
+        }
+        let mut project = w.pack.clone();
+        project["kind"] = json!("project");
+        let a = ask(Pack::read(project).as_ref(), &items(value.clone(), proof.clone()), &w.today, code, By::Them, text, &asks());
+        assert!(only_for_us(&a, "deal.count", "5,000", &proof), "{text} -> {a:?}");
+    }
+}
+
+/// "On Thursday" was clear in the call that said it.
+#[test]
+fn a_day_is_told_only_when_it_is_clear_which_one_it_is() {
+    let w = world();
+    const WHEN: Asked = [("en", "When is the delivery?"), ("ar", "متى التسليم؟"), ("ur", "ڈیلیوری کب ہے؟")];
+    const SAID: Asked = [("en", "What day did we agree for the delivery?"), ("ar", "على أي يوم اتفقنا للتسليم؟"), ("ur", "ڈیلیوری کی تاریخ کیا طے ہوئی تھی؟")];
+    let date = |y: J, m: u32, d: u32| json!({"kind": "date", "value": {"day": d, "month": m, "year": y}});
+    let of = |p: &Pack, c: &Call, (code, text): (&str, &str)| ask(Some(p), c, &w.today, code, By::Them, text, &asks());
+    let old = |value: &J| changed(&w, "t-delivery", &|t| t["deal"]["value"] = value.clone());
+    for n in 0..3 {
+        let (when, said) = (WHEN[n], SAID[n]);
+        let none = Call::default();
+        for ahead in [date(json!(2027), 1, 14), date(json!(2026), 12, 25)] {
+            for q in [when, said] {
+                let Answer::Found(_, r) = of(&old(&ahead), &none, q) else { panic!("{}", q.1) };
+                assert!(r.keys == ["deal.date"] && r.note.is_none(), "{}", q.1);
+            }
+        }
+        // A day that is over is no answer to "when is it?". What was agreed is still what was agreed, and our user reads that it is over.
+        let passed = old(&date(json!(2026), 12, 8));
+        assert!(is_silent(&of(&passed, &none, when)), "{}", when.1);
+        let Answer::Found(_, r) = of(&passed, &none, said) else { panic!("{}", said.1) };
+        let note = r.note.as_ref().unwrap().text();
+        assert!(!note.is_empty() && !note.contains(char::is_numeric) && !r.say.as_ref().unwrap().text().contains(note), "{}", said.1);
+        // Without its year, a day of the week, a month, an hour: only in the call that said it.
+        for unclear in [date(J::Null, 1, 14), json!({"kind": "weekday", "value": "thursday"}), json!({"kind": "month", "value": 1})] {
+            let line = json!([{"kind": "this_call", "line_id": "them-1", "start_ms": 1, "end_ms": 2, "said_by": "them", "quote": "That is fine."}]);
+            let now = call(&json!({"agreed": [{"topic": {"id": "t-delivery", "names": {"en": "Delivery", "ar": "التسليم", "ur": "ڈیلیوری"}}, "deal": {"value": unclear, "proof": line}}]}));
+            for q in [when, said] {
+                assert!(is_silent(&of(&old(&unclear), &none, q)), "{} {unclear}", q.1);
+                assert!(matches!(of(&old(&date(json!(2027), 1, 14)), &now, q), Answer::Found(From::Call, _)), "{} {unclear}", q.1);
+            }
+        }
+    }
+}
+
+/// The newest word that could be a deal, or its end, stands before the deal.
+#[test]
+fn an_older_deal_is_not_told_when_something_newer_may_have_changed_it() {
+    let w = world();
+    let last = |status: &str, at: &str| {
+        let last = json!({"value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "by": "them", "status": status, "at": at, "proof": [{"kind": "call", "quote": "Four thousand five hundred."}]});
+        changed(&w, "t-website", &|t| t["last"] = last.clone())
+    };
+    for (code, text) in WEBSITE {
+        let of = |p: &Pack| ask(Some(p), &Call::default(), &w.today, code, By::Them, text, &asks());
+        for status in ["accepted", "agreed", "cancelled", "postponed"] {
+            assert!(is_silent(&of(&last(status, "2026-12-14T10:00:00+03:00"))), "{status}: {text}");
+            assert_eq!(rows(&of(&last(status, "2026-11-14T10:00:00+03:00"))), ["deal.count"], "{status}: {text}");
+        }
+        // They only named another price.
+        for status in ["said", "offered"] {
+            assert_eq!(rows(&of(&last(status, "2026-12-14T10:00:00+03:00"))), ["deal.count"], "{status}: {text}");
+        }
+    }
 }
