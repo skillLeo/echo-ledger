@@ -1142,19 +1142,28 @@ mod tests {
     /// Our user wants a word heard again, and the line keeps its words: what was found out about the translation stays true.
     #[test]
     fn what_two_engines_wrote_stays_without_a_mark_and_what_one_wrote_keeps_it() {
-        for is_second in [true, false] {
+        for engines in ["a model", "two models", "ear 1"] {
             let mut call = settled(no, yes);
-            answer_of_try(&mut call, 3_000, FIRST, false);
-            if is_second {
+            if engines == "ear 1" {
+                // Nobody can be asked while it comes, and later the line is finished.
+                call.put(2_950, "relay", json!("away"));
+                own(&mut call, 3_000);
+                call.until(9_000);
+                call.put(9_000, "relay", json!("on"));
+            } else {
+                answer_of_try(&mut call, 3_000, FIRST, false);
+            }
+            if engines == "two models" {
                 answer_of_try(&mut call, 3_100, FIRST, true);
             }
             call.until(9_500);
-            assert_eq!(shown(&call), (FIRST.to_string(), !is_second));
+            let (text, is_marked) = (if engines == "ear 1" { SECOND } else { FIRST }, engines != "two models");
+            assert_eq!(shown(&call), (text.to_string(), is_marked), "{engines}");
             let data = json!({"line_id": "them-1", "at": [0, 4]});
             call.put(10_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": data}));
             let translation = &call.newest("fact.checking")["line"]["translation"];
-            let mark = json!([{"at": all_of(FIRST)}]);
-            assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(FIRST), &json!("settled"), (!is_second).then_some(&mark)));
+            let mark = json!([{"at": all_of(text)}]);
+            assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(text), &json!("settled"), is_marked.then_some(&mark)), "{engines}");
         }
     }
 
