@@ -12,6 +12,19 @@ use std::sync::atomic::AtomicBool;
 
 use tauri::{AppHandle, Runtime};
 
+/// Whether this is EchoLedger Test, a test build that is an app of its own beside EchoLedger (docs/DESKTOP_TEST_BUILDS.md):
+/// as it was built (build.rs), always false in EchoLedger. tauri.test.conf.json gives it its name, its identifier and
+/// its program's file, and most things follow from those: the data folder, the keychain items, the one running copy,
+/// start at login, the installer's folder and entry. What does not follow asks here:
+/// - its links have a scheme of their own (deep_link.rs), so signing in in the browser, which the server ends with
+///   EchoLedger's link, is not offered (account.rs);
+/// - it never updates itself, or it would become EchoLedger (updates.rs);
+/// - Open with and "Transcribe with EchoLedger" on Windows stay EchoLedger's (taskbar.rs).
+pub const TEST_APP: bool = match option_env!("ECHOLEDGER_TEST_APP") {
+    Some(built) => matches!(built.as_bytes(), [b'1']),
+    None => false,
+};
+
 /// Each Windows call of the StartupTask said on the error stream before it is made, in the package check only
 /// (package_check.rs), so a call that ends the process is the last one said.
 pub static TRACE: AtomicBool = AtomicBool::new(false);

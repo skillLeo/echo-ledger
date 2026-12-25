@@ -68,6 +68,33 @@ describe("entry point", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
   });
 
+  /** All that was printed while `label`'s view broke with words of a call in its error, by drawing and by a button. */
+  async function printed(label: string): Promise<string> {
+    const lines: unknown[] = [];
+    const spies = (["error", "warn", "info", "log", "debug"] as const).map((kind) => vi.spyOn(console, kind).mockImplementation((...args) => void lines.push(...args)));
+    const Broken = (): never => { throw new Error("not below 4,500 for Sara"); };
+    for (const view of ["call/CallApp", "call/CallBar", "overlay/OverlayApp"]) vi.doMock(`./views/${view}`, () => ({ default: Broken }));
+    try {
+      await boot(label);
+      await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+      const uncaught = new ErrorEvent("error", { error: new Error("not below 4,500 for Sara"), message: "not below 4,500 for Sara", cancelable: true });
+      window.dispatchEvent(uncaught);
+      // The browser prints an error event's text unless somebody says no to it.
+      if (!uncaught.defaultPrevented) lines.push(uncaught.message);
+      return lines.map((line) => (line instanceof Error ? `${line.message} ${line.stack}` : String(line))).join("\n");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  }
+
+  it.each(["call", "call-bar"])("prints no word of a call when the %s window breaks", async (label) => {
+    const lines = await printed(label);
+    expect(lines).not.toMatch(/4,500|Sara/);
+    expect(lines).toContain("The call window stopped drawing.");
+    expect(lines).toContain("Something in the call window did not work.");
+    expect(document.getElementById("root")).toBeEmptyDOMElement();
+  });
+
   it("treats an unknown window label as the main window", async () => {
     await boot("settings-popup");
     expect(await screen.findByText("main view")).toBeInTheDocument();
