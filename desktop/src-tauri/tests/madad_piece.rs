@@ -467,7 +467,16 @@ fn the_margin_stops_where_nobody_was_to_hear() {
         muted.mute(to, Side::Them, false);
         let stays = from < line.end_ms && to > line.start_ms;
         assert_eq!(muted.around(Side::Them, line), (!stays).then_some(goes), "muted {from} to {to}");
-        assert_eq!(muted.around(Side::Me, line), Some(full), "the other side is not");
+        // The microphone may have heard them, and the room keeps it for half a second.
+        let mut longer = open();
+        longer.mute(from, Side::Them, true);
+        longer.mute(to + 500, Side::Them, false);
+        assert_eq!(muted.around(Side::Me, line), longer.around(Side::Them, line), "ours, theirs off {from} to {to}");
+        let mut mine = open();
+        mine.mute(from, Side::Me, true);
+        mine.mute(to, Side::Me, false);
+        assert_eq!(mine.around(Side::Me, line), (!stays).then_some(goes), "mine off {from} to {to}");
+        assert_eq!(mine.around(Side::Them, line), Some(full), "their sound has nothing of ours");
     }
     // Two of them, and captions that only came back.
     let mut times = open();
@@ -522,6 +531,35 @@ fn a_line_near_a_muted_moment_goes_without_that_moment() {
     // What was said while it was muted stays here for good.
     stage.give(NOW, again("them-2", 1, 1));
     assert_as_it_is(&stage, "a muted moment");
+}
+
+/// The microphone's file has them in it, out of the loudspeakers: while their voice is off no line of ours goes from there.
+/// What was said before that goes as ever.
+#[test]
+fn a_line_of_ours_from_a_time_when_their_voice_was_off_stays_here() {
+    // Theirs is on again at 20 s: what they said last is in our file until 20.5 s, also when ours was off too until then.
+    for ours_too in [false, true] {
+        let mut soon = open();
+        soon.mute(10_000, Side::Them, true);
+        soon.mute(10_000, Side::Me, ours_too);
+        soon.mute(20_000, Side::Them, false);
+        soon.mute(20_100, Side::Me, false);
+        assert_eq!(soon.around(Side::Me, span(20_300, 21_000)), None, "{ours_too}");
+        assert_eq!(soon.around(Side::Me, span(20_600, 21_000)), Some(span(20_600, 22_800)), "{ours_too}");
+    }
+    let stage = Stage::new(Format::Plain);
+    stage.way.ready(READY);
+    stage.give(0, state("live", "on", "on"));
+    stage.give(34_000, line("me-1", 30_000, 33_000));
+    stage.give(45_000, state("live", "on", "on"));
+    stage.way.mute(Side::Them, true);
+    stage.give(61_000, line("me-2", 50_000, 52_000));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("me-1", 1, 1));
+    assert!(!frames(&stage.goes()).is_empty(), "said while both were on");
+    stage.give(NOW, again("me-2", 1, 1));
+    assert_as_it_is(&stage, "their voice was off");
 }
 
 // ---- what ends it

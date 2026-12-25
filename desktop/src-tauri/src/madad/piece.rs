@@ -31,6 +31,7 @@ use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
 use super::hear::sound_begins;
+use crate::audio::recorder::IN_THE_ROOM;
 
 /// The sound that goes with a line, before it and behind it: what the relay itself takes for every listen.
 pub const AROUND_MS: u64 = 1_800;
@@ -47,6 +48,8 @@ const BEHIND_MS: u64 = PACKET_MS;
 /// The margin keeps this far away from a time in which nobody was to hear: a press and the record's word of it are not the
 /// same moment.
 const AWAY_MS: u64 = 100;
+/// So long after the other side spoke their voice may still be in the microphone's file.
+const ROOM_MS: u64 = IN_THE_ROOM / SAMPLES_PER_MS as u64;
 /// So many messages go at once, and then a pause: 48 KB a second beside the 12 of the call. A connection may carry 75.
 const AT_ONCE: usize = 8;
 const PAUSE: Duration = Duration::from_millis(100);
@@ -75,7 +78,8 @@ enum May {
     Yes,
     /// The checks stood still, or nobody knows: a line of this time can be asked for, what was said around it cannot.
     NotAround,
-    /// Our user had switched it off: nothing of this time leaves.
+    /// Our user had switched it off, or the other side, whom the microphone hears through loudspeakers: nothing of this time
+    /// leaves.
     No,
 }
 
@@ -86,12 +90,14 @@ pub struct Times {
     sides: [Vec<(u64, May)>; 2],
     call: May,
     muted: [bool; 2],
+    /// Until when the microphone may still hear what was said while their voice was off.
+    room_until_ms: u64,
 }
 
 impl Default for Times {
     fn default() -> Self {
         // What was before this record began, nobody can say.
-        Self { sides: [vec![(0, May::NotAround)], vec![(0, May::NotAround)]], call: May::NotAround, muted: [false; 2] }
+        Self { sides: [vec![(0, May::NotAround)], vec![(0, May::NotAround)]], call: May::NotAround, muted: [false; 2], room_until_ms: 0 }
     }
 }
 
@@ -108,13 +114,19 @@ impl Times {
 
     /// From `at_ms` on this side is muted, or not any more.
     pub fn mute(&mut self, at_ms: u64, side: Side, muted: bool) {
-        self.muted[side as usize] = muted;
+        let was = std::mem::replace(&mut self.muted[side as usize], muted);
+        if side == Side::Them && was && !muted {
+            self.room_until_ms = at_ms.saturating_add(ROOM_MS);
+        }
         self.note(at_ms);
     }
 
     fn note(&mut self, at_ms: u64) {
-        for (times, muted) in self.sides.iter_mut().zip(self.muted) {
-            let may = if muted { May::No } else { self.call };
+        // The file has what the microphone heard, their voice too, and nobody can take it out again.
+        let [me, them] = self.muted;
+        let from = [(at_ms.max(self.room_until_ms), me || them), (at_ms, them)];
+        for (times, (at_ms, stays)) in self.sides.iter_mut().zip(from) {
+            let may = if stays { May::No } else { self.call };
             // The clock of the recording never goes back; what was said about a time stays.
             let last = times.last().map_or((0, May::NotAround), |last| *last);
             if last.1 != may {
@@ -123,8 +135,10 @@ impl Times {
         }
     }
 
+    /// Whether a line of this side may be asked for now. What was said while both voices were on may go also while the other
+    /// one is off.
     fn may_now(&self, side: Side) -> bool {
-        self.sides[side as usize].last().is_some_and(|(_, may)| *may == May::Yes)
+        self.call == May::Yes && !self.muted[side as usize]
     }
 
     /// The stretches of `side` that are not open, with what they are.

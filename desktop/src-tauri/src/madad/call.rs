@@ -95,9 +95,9 @@ pub trait Here: Send + Sync {
     fn ticket(&self, session: String, person: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
     /// Where a side of `recording` goes beside its file; `None`: nowhere. Of no effect once another one is recorded.
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>);
-    /// The live captions of `recording` get silence in place of this side, or its sound again. Of no effect once another one is
-    /// recorded.
-    fn quiet(&self, _recording: &str, _side: Channel, _quiet: bool) {}
+    /// Whoever gets the sound of `recording` beside its file gets silence in place of this side, or its sound again. Of no
+    /// effect once another one is recorded. Nothing is done here by itself: a voice that is off must not depend on that.
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool);
     /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
     fn translate(&self, recording: Option<&str>);
     /// The folder `recording` is written into. Without one no older line can be heard again.
@@ -191,8 +191,10 @@ impl Calls {
         self.here.recording().map_or([false; 2], |recording| *now.muted(&recording))
     }
 
-    /// From now on nothing of this side leaves the computer while the call runs, until it is unmuted. It holds for the whole
-    /// recording that runs now, whatever link it has or gets; the next recording starts with both sides. False when none runs.
+    /// From now on nothing of this side leaves the computer while the call runs, until it is unmuted: not to the live captions,
+    /// not to the relay, and no older line of this time. The recording has it, and it goes with the recording after the call.
+    /// It holds for the whole recording that runs now, whatever link it has or gets; the next recording starts with both sides.
+    /// False when none runs.
     pub fn mute(&self, side: Channel, muted: bool) -> bool {
         let mut now = self.lock();
         let Some(recording) = self.here.recording() else { return false };

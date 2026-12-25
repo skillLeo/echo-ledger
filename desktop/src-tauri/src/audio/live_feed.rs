@@ -43,8 +43,6 @@ struct Stream {
 #[derive(Default)]
 pub struct LiveFeed {
     streams: [Option<Stream>; 2],
-    /// The sides whose sound goes to nobody: their streams are given silence in its place, so a word's time stays its time.
-    quiet: [bool; 2],
     /// Where the recording stood (the side that is furthest), and when that was (time awake); no time while it is
     /// paused or has not begun, for then no time passes in it.
     front: u64,
@@ -98,11 +96,6 @@ impl LiveFeed {
         }
     }
 
-    /// From now on this side's sound stays here (`quiet`), or goes to its stream again.
-    pub fn keep_quiet(&mut self, channel: Channel, quiet: bool) {
-        self.quiet[channel.index()] = quiet;
-    }
-
     /// The recorder wrote `sound` at frame `start` of this side. Sound is never cut: one that comes later than
     /// [`BEHIND`] goes behind the silence already given. The next moment in which this side sends nothing is shorter by
     /// as much; until then its words stand that much later. A packet of quiet sound is sound here too. One that came
@@ -111,11 +104,7 @@ impl LiveFeed {
     pub fn sound(&mut self, channel: Channel, start: u64, sound: &[f32]) {
         let side = channel.index();
         let missing = self.streams[side].as_ref().map_or(0, |s| start.saturating_sub(s.given));
-        if self.quiet[side] {
-            self.send(side, missing + sound.len() as u64, &[]);
-        } else {
-            self.send(side, missing, sound);
-        }
+        self.send(side, missing, sound);
     }
 
     /// The recording stands at frame `front` now: a side that sent nothing for a while is given its silence.
