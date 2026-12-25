@@ -679,6 +679,11 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
   model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there ·
   `DELETE /api/assist/sessions/{id}`.
+  **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
+  with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
+  `action_items`, `facts` and `running_summary`. The email goes to somebody else, so there it is left out:
+  - `follow_up_email.left_out`: the sentences left out, as the model wrote them; missing when there are none.
+  - `email_left_out`: the same list when nothing of the email was left and `follow_up_email` is `null`; missing otherwise.
   **After the call (since V23-30, additive; the apps show these in their report views):**
   - `follow_up`: a client or boss call's (`meeting_type` `boss`, `existing_client` or `new_client`; never Practice)
     follow-up message draft, `{"message", "shown": [], "agreed": [], "next_date", "needed": []}`, or `null`. `message`
