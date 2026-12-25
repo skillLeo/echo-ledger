@@ -45,7 +45,7 @@ impl Screen {
             if *end <= place[0] {
                 from = grown(from);
             } else if *start < place[0] {
-                from = from - (place[0] - start); // it begins inside the new name
+                from -= place[0] - start; // it begins inside the new name
             }
             if *end <= place[1] {
                 to = grown(to);

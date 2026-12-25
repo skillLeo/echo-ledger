@@ -523,10 +523,10 @@ pub fn name_facts(facts: &mut [Fact], ids: &[String]) {
     let before: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
     for (fact, id) in facts.iter_mut().zip(ids) {
         fact.id.clone_from(id);
-        if let Some(range) = &mut fact.range {
-            if let Some(k) = before.iter().position(|name| *name == range.with) {
-                range.with.clone_from(&ids[k]);
-            }
+        if let Some(range) = &mut fact.range
+            && let Some(k) = before.iter().position(|name| *name == range.with)
+        {
+            range.with.clone_from(&ids[k]);
         }
     }
     close_ranges(facts);
