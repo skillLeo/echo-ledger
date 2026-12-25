@@ -14,7 +14,7 @@ use desktop_lib::assist::client::{EndReason, RelayGrant};
 use desktop_lib::audio::recorder::{Piece, Recorder};
 use desktop_lib::audio::types::{AudioChunk, Channel};
 use desktop_lib::audio::writer::read_mono_i16;
-use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop};
+use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop, resume_marker};
 use desktop_lib::hearing::line::{KEEP_PACKETS, Line};
 use desktop_lib::hearing::sender::{self, Next, NoTicket, Policy, Sender, Sound, SoundEvent, Talk, Tickets};
 use futures_util::{SinkExt, StreamExt};
@@ -611,7 +611,7 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
     give(300, 400, SECRET);
     // In the app no device runs while the call is paused, so nothing of the pause is still in work when it ends.
     recording.is_done();
-    recording.link.resume_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    recording.chunks.send(resume_marker()).unwrap();
     give(400, 500, 0.2);
     let (files, _) = recording.end();
     until("the last sound of both sides", || ends_at(&relay, 3_980) == 2).await;
