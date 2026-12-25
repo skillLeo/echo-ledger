@@ -152,15 +152,16 @@ window.madadMeasures = (() => {
   const DIGIT = "0-9\\u0660-\\u0669\\u06F0-\\u06F9";
   const NUMBER = new RegExp(`[+\\-−]?[$€£₨]?[${DIGIT}](?:[${DIGIT}.,:/٫٬]*[${DIGIT}])?[%٪]?`, "gu");
   const UNITS = "SAR|USD|EUR|GBP|PKR|AED|AM|PM|am|pm|ريال|روپے|درهم|دولار|جنيه|یورو|ص|م";
-  const WITH_UNIT = new RegExp(`([+\\-−]?[${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)[ \\u00A0${EDGE}]+(${UNITS})(?![A-Za-z\\u0620-\\u06D3])`, "gu");
+  const WITH_UNIT = new RegExp(`([+\\-−]?[${DIGIT}](?:[${DIGIT}.,:٫٬]*[${DIGIT}])?)[ \\u00A0${EDGE}]+(${UNITS})(?![A-Za-z\\u0620-\\u06D3])`, "gu");
   /** We write a price as "5,000 SAR", never the other way round. */
-  const UNIT_FIRST = new RegExp(`(?<![${DIGIT}][ \\u00A0${EDGE}]*)\\b(SAR|USD|EUR|GBP|PKR|AED)[ \\u00A0${EDGE}]+([${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)`, "gu");
+  const UNIT_FIRST = new RegExp(`(?<![${DIGIT}][ \\u00A0${EDGE}]*)\\b(SAR|USD|EUR|GBP|PKR|AED)[ \\u00A0${EDGE}]+([${DIGIT}](?:[${DIGIT}.,:٫٬]*[${DIGIT}])?)`, "gu");
   /** A number whose parts stand in pieces of their own: "5," and "000", "5:" and "20". */
   const IN_PIECES = new RegExp(`[${DIGIT}]+[.,:٫٬]?[${EDGE}]+[.,:٫٬]?[${DIGIT}]+`, "gu");
-  const WITH_SIGN = new RegExp(`([$€£₨])[ \\u00A0${EDGE}]*([${DIGIT}](?:[${DIGIT}.,:]*[${DIGIT}])?)`, "gu");
+  const WITH_SIGN = new RegExp(`([$€£₨])[ \\u00A0${EDGE}]*([${DIGIT}](?:[${DIGIT}.,:٫٬]*[${DIGIT}])?)`, "gu");
   /** From one time or number to another: the first stands on the left, in every language (in Arabic letters the page itself decides). */
   const RANGE = new RegExp(`([0-9](?:[0-9.,:]*[0-9])?)[ \\u00A0${EDGE}]*[–—-][ \\u00A0${EDGE}]*([0-9](?:[0-9.,:]*[0-9])?)`, "gu");
-  const NAME_IN_PIECES = new RegExp(`(\\p{Lu}[\\w\u00C0-\u024F'’-]*)(?:${EDGE}+ ${EDGE}*| ${EDGE}+)(\\p{Lu}[\\w\u00C0-\u024F'’-]*)`, "gu");
+  /** One word of a name in each piece: a piece that holds two is a whole name, and beside it stands another one. */
+  const NAME_IN_PIECES = new RegExp(`(?<![\\w\u00C0-\u024F'’-] ?)(\\p{Lu}[\\w\u00C0-\u024F'’-]*)(?:${EDGE}+ ${EDGE}*| ${EDGE}+)(\\p{Lu}[\\w\u00C0-\u024F'’-]*)(?![\\w\u00C0-\u024F'’-]| \\p{L})`, "gu");
   const NAMES = /[A-Za-z\u00C0-\u024F][\w\u00C0-\u024F'’&.@/:+-]*(?:[ \u00A0][\w\u00C0-\u024F&][\w\u00C0-\u024F'’&.@/:+-]*)*/gu;
 
   /** A number, a price, a time or an English name stays in one piece and in its order. */
