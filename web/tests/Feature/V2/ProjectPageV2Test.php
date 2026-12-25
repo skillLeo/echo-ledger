@@ -283,6 +283,21 @@ it('chooses the project on the Record page that Record here opens, only the pers
     expect(($this->page)('/app/upload?record=1&project='.$stranger->id))->toContain('\\u0022project\\u0022:\\u0022\\u0022');
 });
 
+it('keeps Settings\' filing rules in its own cards\' look: one row to add, Add as Save is, none yet one quiet line', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rule-form')->toMatch('~<button type="submit" class="v2-ps-btn v2-ps-btn--primary" data-rule-add>Add</button>~')
+        ->toContain('data-rules-none')->not->toContain('No rules yet')->not->toContain('el-pill-primary');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->set('ruleKind', 'title')->set('ruleValue', 'Weekly sync')->call('addRule')->assertHasNoErrors();
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rules-list')->toContain('Weekly sync')->not->toContain('data-rules-none');
+
+    // The classic Rules tab, with the flag off, is as it was.
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    expect(($this->page)('/app/clients/'.$this->acme->id.'?tab=rules'))->toContain('el-pill el-pill-primary')->not->toContain('data-rule-form');
+});
+
 it('keeps the page as it was with the flag off', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
     $html = ($this->page)('/app/clients/'.$this->acme->id);

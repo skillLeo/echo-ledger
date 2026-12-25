@@ -3511,7 +3511,7 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-16);
-    /* As wide as the filing rules it holds (tab-rules), so their card lines up with the others. */
+    /* The classic filing rules' width (tab-rules), kept for the page's measure. */
     max-inline-size: calc(var(--el-space-16) * 55);
 }
 
@@ -3519,6 +3519,31 @@ button.v2-pp-name:focus-visible,
     display: flex;
     flex-direction: column;
     gap: var(--el-space-8);
+}
+
+/* Settings' filing rules (tab-rules-v2): kind, words or app and Add on one row, Add as Save is; the rules as rows. */
+.v2-ps-rule-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--el-space-8);
+}
+
+.v2-ps-rule-form > #rule-kind {
+    flex: none;
+    inline-size: auto;
+}
+
+.v2-ps-rule-form > #rule-value {
+    flex: 1 1 12rem;
+    inline-size: auto;
+    min-inline-size: 0;
+}
+
+.v2-ps-rule-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
 .v2-po-card {
