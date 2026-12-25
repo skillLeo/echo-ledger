@@ -21,10 +21,22 @@ export async function computer() {
   return { name: `${os.type()} ${os.release()}`, short: os.type(), note: "none of the four computers: it only shows that the tests work" };
 }
 
-/** MB of the browser's page processes. Only this test's browser may run then. */
-export function processMb() {
-  if (process.platform === "win32") return NaN;
-  // Playwright's own WebKit, never another program's: a Mac's Safari and the apps on it have the same process names.
-  const rows = ask("ps", "-axo", "rss=,command=").split("\n").filter((row) => /ms-playwright.*webkit/i.test(row) && /WebContent|WebProcess/.test(row));
-  return rows.reduce((sum, row) => sum + Number(row.trim().split(/\s+/)[0]), 0) / 1024;
+/** The page processes of Playwright's own WebKit, never another program's: a Mac's Safari and the apps on it have the same process names. */
+export function webkitPages() {
+  if (process.platform === "win32") return [];
+  return ask("ps", "-axo", "pid=,command=").split("\n").filter((row) => /ms-playwright.*webkit/i.test(row) && /WebContent|WebProcess/.test(row)).map((row) => row.trim().split(/\s+/)[0]);
+}
+
+const MB = { K: 1 / 1024, M: 1, G: 1024 };
+/**
+ * MB these processes need. On a Mac it is the number of the Activity Monitor: what WebKit has given back stays in `rss` until
+ * another program wants it, so `rss` says how much the page needed once and not what it needs.
+ */
+export function processMb(pids) {
+  if (!pids.length) return NaN;
+  if (process.platform !== "darwin") return ask("ps", "-o", "rss=", "-p", pids.join(",")).split("\n").reduce((sum, row) => sum + Number(row), 0) / 1024;
+  return pids.reduce((sum, pid) => {
+    const [, size, unit] = ask("top", "-l", "1", "-pid", pid, "-stats", "pid,mem").match(new RegExp(`^${pid}\\s+(\\d+)([KMG])`, "m")) ?? [];
+    return sum + Number(size) * MB[unit];
+  }, 0);
 }

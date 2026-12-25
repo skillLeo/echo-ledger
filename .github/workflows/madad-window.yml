@@ -130,6 +130,13 @@ jobs:
         working-directory: desktop
         run: node scripts/madad-window-tests/run.mjs --mistakes --fast --speed=30 --out="$RUNNER_TEMP/window-tests"
 
+      - name: The types of the test page, and the rules for workflows
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          npx tsc -p scripts/madad-window-tests
+          npx vitest run src/ciWorkflows.test.ts
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

@@ -297,9 +297,12 @@ export const TESTS = [
         await page.evaluate(() => window.madad.look());
         await call.play(card, 20);
         await caughtUp(page, call);
-        pictures.push(await picture(page, name.replace(/[ ,%]+/g, "-")));
+        const file = name.replace(/[ ,%]+/g, "-");
+        pictures.push(await picture(page, file));
         await call.play(call.end, 20);
         await caughtUp(page, call);
+        // The end stays on the screen: whatever is cut there stays cut.
+        pictures.push(await picture(page, `${file}-end`));
         const found = await page.evaluate(() => { window.madad.stop(); return [...window.madad.problems]; });
         looks += call.end / 20 / 200;
         for (const [problem, { times, at }] of found) problems.push(`${name}: ${problem} (${times} times, first at ${at})`);
@@ -350,15 +353,12 @@ export const TESTS = [
       const samples = [];
       for (let minute = 10; ; minute += 10) {
         const to = Math.min(end, minute * MINUTE);
-        const from = await page.evaluate(() => ({ busy: window.madad.busy.length, long: window.madad.longTasks.length }));
         await call.play(to, speed);
         await caughtUp(page, call);
-        const { freezes, elements } = await page.evaluate(({ from }) => ({
-          // Chromium says every task of 50 ms and more. Elsewhere the page measures its own work, which is all but the drawing itself.
-          freezes: PerformanceObserver.supportedEntryTypes.includes("longtask") ? window.madad.longTasks.slice(from.long) : window.madad.busy.slice(from.busy).filter((ms) => ms > 50),
-          elements: document.querySelectorAll("*").length,
-        }), { from });
-        samples.push({ minute, elements, freezes: freezes.filter((ms) => ms > 50), mb: await memoryOf(page) });
+        const { freezes, elements } = await page.evaluate(() => ({ freezes: window.madad.freezes.splice(0), elements: document.querySelectorAll("*").length }));
+        samples.push({ minute, elements, freezes, ...(await memoryOf(page)) });
+        // The clean-up itself stops the page, and nobody asks for one in a call.
+        await page.evaluate(() => window.madad.freezes.splice(0));
         if (to === end) break;
       }
       const problems = [];
@@ -368,13 +368,14 @@ export const TESTS = [
       const perHour = (last.mb - start.mb) / hours;
       const most = LIMITS[engine];
       if (perHour > most.mbAnHour && (engine === "chromium" || process.platform === "darwin")) problems.push(`the memory grows by ${perHour.toFixed(1)} MB an hour, ${most.mbAnHour} are allowed`);
+      for (const [held, what] of [["nodes", "pieces of a page"], ["listeners", "listeners"]]) if (last[held] > start[held] * 1.1) problems.push(`the page still holds ${last[held]} ${what} after a clean-up, ${start[held]} after 10 minutes`);
       if (last.elements > start.elements * 1.1) problems.push(`the page has ${last.elements} elements, ${start.elements} after 10 minutes`);
-      if (freezes.length) problems.push(`${freezes.length} freezes over 50 ms, the longest ${Math.max(...freezes).toFixed(0)} ms (minutes ${samples.filter(({ freezes }) => freezes.length).map(({ minute }) => minute).join(", ")})`);
+      if (freezes.length) problems.push(`${freezes.length} freezes over 50 ms, the longest ${Math.max(...freezes.map(({ ms }) => ms)).toFixed(0)} ms: ${freezes.slice(0, 6).map(({ ms, at }) => `${ms.toFixed(0)} ms at ${at}`).join(", ")}`);
       const { lines } = await page.evaluate(() => window.madad.knows());
       if (lines.length !== call.reader.lines.size) problems.push(`${lines.length} lines at the end, the call has ${call.reader.lines.size}`);
       const pictures = [await picture(page, "end")];
       await call.close();
-      return { problems, pictures, samples, number: `${speed} times as fast; ${most.what} ${start.mb.toFixed(1)} MB after 10 minutes, ${last.mb.toFixed(1)} MB at the end (${perHour.toFixed(1)} an hour); ${start.elements} and ${last.elements} elements; ${freezes.length} freezes` };
+      return { problems, pictures, samples, number: `${speed} times as fast; ${most.what} ${start.mb.toFixed(1)} MB after 10 minutes, ${last.mb.toFixed(1)} MB at the end (${perHour.toFixed(1)} an hour); ${start.before ? `without a clean-up up to ${Math.max(...samples.map(({ before }) => before)).toFixed(0)} MB; ` : `${start.nodes} and ${last.nodes} pieces and ${start.listeners} and ${last.listeners} listeners held; `}${start.elements} and ${last.elements} elements; ${freezes.length} freezes` };
     },
   },
 ];

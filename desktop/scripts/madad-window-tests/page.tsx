@@ -31,13 +31,20 @@ document.documentElement.style.colorScheme = theme;
 
 /** How long the page is busy with each paint: from its frame until React and the scrolling are done with it. */
 const busy: number[] = [];
+/** Everything over 50 ms, with the recording's time. Chromium tells every such task; elsewhere it is the page's own work, all but the drawing itself. */
+const freezes: { ms: number; at: string }[] = [];
+const tellsLongTasks = typeof PerformanceObserver !== "undefined" && !!PerformanceObserver.supportedEntryTypes?.includes("longtask");
+const isBusy = (ms: number) => {
+  busy.push(ms);
+  if (!tellsLongTasks && ms > 50) freezes.push({ ms, at: madad.when() });
+};
 const follower = reader.open(params.get("source")!, {
   ...browserClock,
   frame: (run) => browserClock.frame((now) => {
     const from = performance.now();
     run(now);
     // React draws in the microtask it asked for, and the lines are put in their places in the next one.
-    const done = (more: number) => queueMicrotask(() => (more ? done(more - 1) : void busy.push(performance.now() - from)));
+    const done = (more: number) => queueMicrotask(() => (more ? done(more - 1) : isBusy(performance.now() - from)));
     done(3);
   }),
 });
@@ -82,11 +89,8 @@ function Page() {
   return <LineStoreProvider value={follower.store()}><CallWindow /></LineStoreProvider>;
 }
 
-/** Tasks of 50 ms and more, with everything in them: messages, React, layout. Only Chromium tells them. */
-const longTasks: number[] = [];
-if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
-  new PerformanceObserver((list) => list.getEntries().forEach(({ duration }) => longTasks.push(duration))).observe({ entryTypes: ["longtask"] });
-}
+// With everything in them: messages, React, layout.
+if (tellsLongTasks) new PerformanceObserver((list) => list.getEntries().forEach(({ duration }) => duration > 50 && freezes.push({ ms: duration, at: madad.when() }))).observe({ entryTypes: ["longtask"] });
 
 let stopWatching = nothing;
 /** How often each one was seen, and the recording's time at the first. */
@@ -94,7 +98,7 @@ const problems = new Map<string, { times: number; at: string }>();
 const madad = {
   reader: reader.name,
   busy,
-  longTasks,
+  freezes,
   problems,
   /** What the page knows: compared with a reader who was there all the time. */
   knows() {
@@ -112,6 +116,8 @@ const madad = {
   /** Every word of the strip, as somebody reads it. */
   strip: () => (document.querySelector(".mdf-strip") as HTMLElement | null)?.innerText.replace(/\s+/g, " ").trim() ?? "",
   clock: () => document.querySelector(".mdf-time")?.textContent ?? "",
+  /** The recording's time; before and after the call the window shows none. */
+  when: (): string => madad.clock() || (follower.store().call().state?.state ?? "before"),
   seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
   /** What is wrong with the page at this moment. */
   wrong: () => problemsNow(lang),
@@ -120,7 +126,7 @@ const madad = {
   /** Looks five times a second whether something is cut off, hidden or lies on something else. */
   look() {
     const timer = setInterval(() => problemsNow(lang).forEach((problem) => {
-      const { times, at } = problems.get(problem) ?? { times: 0, at: madad.clock() };
+      const { times, at } = problems.get(problem) ?? { times: 0, at: madad.when() };
       problems.set(problem, { times: times + 1, at });
     }), 200);
     stopWatching = () => clearInterval(timer);

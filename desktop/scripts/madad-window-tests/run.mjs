@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { makeCall, MADE } from "../../../tools/madad-pretend-call/make.mjs";
 import { startCall } from "./callServer.mjs";
-import { computer, processMb } from "./computer.mjs";
+import { computer, processMb, webkitPages } from "./computer.mjs";
 import { CRATES, runCrate } from "./crates.mjs";
 import { build as buildMistake, MISTAKES } from "./mistakes.mjs";
 import { Finding, TESTS } from "./tests.mjs";
@@ -80,6 +80,7 @@ function movableClock() {
 }
 
 async function runTest(test, engine, address, named = "") {
+  const others = webkitPages();
   const browser = await { chromium, webkit }[engine].launch(engine === "chromium" ? { args: ["--enable-precise-memory-info"] } : {});
   const errors = [];
   const looks = [];
@@ -114,12 +115,27 @@ async function runTest(test, engine, address, named = "") {
       await page.screenshot({ path: file });
       return relative(out, file);
     };
-    /** MB: in Chromium what the page still needs after a clean-up, elsewhere its process as the system sees it. */
+    /**
+     * MB a page still needs after a clean-up. An engine cleans up when it likes: without asking for it, one measures how long ago
+     * it last did. In Chromium it is the page's own memory, with every element and listener that is still held anywhere;
+     * WebKit only has its process, so there the lowest of a few looks counts, and `before` says what it was without the clean-up.
+     */
     const memoryOf = async (page) => {
       const client = clients.get(page);
-      if (!client) return processMb();
-      await client.send("HeapProfiler.collectGarbage");
-      return (await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1_048_576;
+      if (client) {
+        await client.send("HeapProfiler.collectGarbage");
+        const { nodes, jsEventListeners: listeners } = await client.send("Memory.getDOMCounters");
+        return { mb: (await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1_048_576, nodes, listeners };
+      }
+      const own = webkitPages().filter((pid) => !others.includes(pid));
+      const before = processMb(own);
+      let mb = before;
+      for (let i = 0; i < 4; i++) {
+        await page.requestGC();
+        await page.waitForTimeout(1_000);
+        mb = Math.min(mb, processMb(own));
+      }
+      return { mb, before };
     };
     const { problems, number, pictures = [], samples } = await test.run({ open, picture, make, engine, speed, fast: options.fast, memoryOf });
     problems.push(...looks);
@@ -145,21 +161,26 @@ const say = (row) => {
 const broken = (error) => ({ engine: "the test page", result: "BROKEN", number: "", problems: [String(error?.message ?? error).split("\n").slice(0, 3).join(" ")] });
 const chosen = (tests, part) => (options.part && options.part !== part ? [] : tests.filter(({ number }) => !only || only.includes(number)));
 const wanted = chosen(TESTS, "page");
+/** What is wrong, without which window, line or number it was. */
+const kind = (problem) => problem.replace(/^(in the picture )?(ar|ur)\b[^:]*: /, "").replace(/"[^"]*"|\([^)]*\)|\S*\d\S*/g, "").replace(/\s+/g, " ").trim();
 /**
- * With a mistake inside a test has to fail, and without it, on the same computer and as fast, it has to pass: one that is red
- * anyway finds nothing. Nor does one that broke down.
+ * With a mistake inside a test has to fail, and without it, on the same computer and as fast, it has to pass. One that is red
+ * anyway has found the mistake only if something else is wrong now. One that broke down finds nothing.
  */
 const verdict = (sound, { result, problems }) => {
   if (sound.result === "not tested") return { result: "not tested", number: sound.number };
-  if (sound.result !== "passed") return { result: "MISSED IT", number: `without the mistake it is ${sound.result} too: ${sound.problems[0]}` };
-  return result === "FAILED" ? { result: "found it", number: problems[0] } : { result: "MISSED IT", number: problems[0] ?? "nothing was wrong" };
+  if (!["passed", "FAILED"].includes(sound.result)) return { result: "MISSED IT", number: `without the mistake it is ${sound.result} too: ${sound.problems[0]}` };
+  const known = new Set(sound.problems.map(kind));
+  const found = problems.find((problem) => !known.has(kind(problem)));
+  const also = sound.result === "FAILED" ? `; red without the mistake too: ${sound.problems[0]}` : "";
+  return result === "FAILED" && found ? { result: "found it", number: `${found}${also}` } : { result: "MISSED IT", number: `${problems[0] ?? "nothing was wrong"}${also}` };
 };
 for (const test of chosen(CRATES, "core")) {
   const about = { test: `${test.number}`, name: test.name, engine: "the core's rule", problems: [], pictures: [] };
   const run = (mistake) => runCrate(test, mistake).catch((error) => ({ ...broken(error), engine: about.engine }));
   const sound = await run();
   if (!options.mistakes) say({ ...about, ...sound });
-  else for (const mistake of test.mistakes) say({ ...about, name: `${test.name}. Mistake: ${mistake.what}`, ...verdict(sound, sound.result === "passed" ? await run(mistake) : sound) });
+  else for (const mistake of test.mistakes) say({ ...about, name: `${test.name}. Mistake: ${mistake.what}`, ...verdict(sound, await run(mistake)) });
 }
 if (options.mistakes) {
   const sound = new Map();
@@ -174,7 +195,7 @@ if (options.mistakes) {
       for (const engine of engines) {
         if (test.not?.[engine]) continue;
         const good = sound.get(`${test.number} ${engine}`) ?? { result: "BROKEN", problems: ["it did not run"] };
-        const found = good.result === "passed" ? await runTest(test, engine, address, `-mistake-${i + 1}`) : good;
+        const found = await runTest(test, engine, address, `-mistake-${i + 1}`);
         say({ ...about, engine, ...verdict(good, found), pictures: found.pictures });
       }
     }).catch((error) => say({ ...about, ...broken(error) }));

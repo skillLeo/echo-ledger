@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": [], "allowJs": true, "checkJs": false },
+  "include": ["*.ts", "*.tsx", "../../src/vite-env.d.ts"],
+  "exclude": [],
+  "references": []
+}
