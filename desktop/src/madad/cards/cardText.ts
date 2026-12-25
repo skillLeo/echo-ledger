@@ -54,6 +54,19 @@ const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
 const own = (text: string) => `\u2068${text.replace(TURNS, "")}\u2069`;
 const named = (names: Names | undefined, lang: WindowLang) => (names?.[lang] ? own(names[lang]) : undefined);
 
+/** One of the two clocks of check 8. The city in the window's language comes only from newer cores, its English name always. The day is
+ *  said only when it is not the same day in both places: "12:30 AM" and "9:30 PM" alone would hide it. */
+interface Place {
+  city: string;
+  names?: Names;
+  date?: string;
+  time: string;
+}
+export function clockOf(here: Place, other: Place, lang: WindowLang) {
+  const day = here.date && other.date && here.date !== other.date ? dayText(here.date, lang, { short: true, weekday: false }) : undefined;
+  return { city: here.names?.[lang] || here.city, inLang: Boolean(here.names?.[lang]), time: timeText(here.time, lang), day };
+}
+
 export function topicsText(topics: readonly Topic[] | undefined, lang: WindowLang): string | undefined {
   const names = (topics ?? []).flatMap((topic) => named(topic.names, lang) ?? []);
   return names.length ? new Intl.ListFormat(lang, { type: "conjunction" }).format(names) : undefined;
@@ -119,7 +132,12 @@ export function sentenceOf(card: AnyCard, lang: WindowLang, { name, readings = [
       return readings.length === 2 ? word("card.wasIt", lang, { a: readings[0], b: readings[1] }) : word("card.unclear", lang);
     case 8: {
       const { said, clock, number } = card.vars;
-      if (clock) return filled("card.clock", lang, { said: said && own(said), mine: timeText(clock.me.time, lang), here: clock.me.city && own(clock.me.city), theirs: timeText(clock.them.time, lang), there: clock.them.city && own(clock.them.city) });
+      if (clock) {
+        const [me, them] = [clockOf(clock.me, clock.them, lang), clockOf(clock.them, clock.me, lang)];
+        // A day is never cut in two at the end of a row.
+        const at = ({ time, day }: typeof me) => time && (day ? `${time} (${day.replace(/ /g, "\u00A0")})` : time);
+        return filled("card.clock", lang, { said: said && own(said), mine: at(me), here: me.city && own(me.city), theirs: at(them), there: them.city && own(them.city) });
+      }
       return number === undefined ? undefined : filled("card.number", lang, { said: said && own(said), value: valueText({ kind: "number", value: number }, lang) });
     }
     default:

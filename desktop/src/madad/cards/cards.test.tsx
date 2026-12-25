@@ -163,7 +163,7 @@ describe("a card on the screen", () => {
   it("shows the seven days, which are off and which one is better", () => {
     render(<CheckCardView card={card("4-day-off")} lang="en" />);
     const days = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
-    expect(days.map((d) => d.textContent?.trim())).toEqual(["Mon22day off", "Tue23good", "Wed24", "Thu25", "Fri26day off", "Sat27day off", "Sun28day off"]);
+    expect(days.map((d) => d.textContent?.trim())).toEqual(["Mon 22 day off", "Tue 23 good", "Wed 24", "Thu 25", "Fri 26 day off", "Sat 27 day off", "Sun 28 day off"]);
     expect(days.filter((d) => d.querySelector("[data-asked]"))).toEqual([days[0]]);
   });
 
@@ -211,6 +211,30 @@ describe("words of another language inside a sentence", () => {
     const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
     expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
     expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
+  });
+});
+
+describe("the two clocks", () => {
+  const clocks = (change: object = {}) => {
+    const sample = card("8-other-words-clock") as Extract<CheckCard, { check: 8 }>;
+    const { me, them } = sample.vars.clock!;
+    return { ...sample, vars: { ...sample.vars, clock: { me: { ...me, ...change }, them: { ...them, date: "2026-12-25" } } } } as CheckCard;
+  };
+  const tiles = (of: CheckCard, lang: WindowLang) => [...render(<CheckCardView card={of} lang={lang} />).container.querySelectorAll(".mdc-tile")].slice(1).map((tile) => tile.textContent);
+
+  it("name both places in the window's language, and in English when the message has no other name", () => {
+    expect(tiles(clocks(), "ur")).toEqual(["ریاض5:10 PM", "لندن2:10 PM"]);
+    expect(tiles(clocks(), "ar").map((text) => text?.replace(/[\d:].*$/, ""))).toEqual(["الرياض", "لندن"]);
+    expect(sentenceOf(clocks(), "ur")).toContain("ریاض");
+    expect(tiles(clocks({ names: undefined }), "ur")).toEqual(["Riyadh5:10 PM", "لندن2:10 PM"]);
+  });
+
+  it("say the day when it is not the same in both places, and only then", () => {
+    const late = clocks({ date: "2026-12-26", time: "00:30" });
+    expect(tiles(late, "en")).toEqual(["Riyadh12:30 AM26 Dec", "London2:10 PM25 Dec"]);
+    // The day stays in one piece at the end of a row.
+    expect(sentenceOf(late, "en")?.replace(/[\u2068\u2069]/g, "")).toContain("12:30 AM (26\u00A0Dec) in Riyadh and 2:10 PM (25\u00A0Dec) in London");
+    expect(sentenceOf(clocks(), "en")).not.toContain("Dec");
   });
 });
 

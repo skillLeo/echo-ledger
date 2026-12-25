@@ -7,14 +7,19 @@
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
+import { AgreedPanel } from "../agreed";
 import { answersOf, CheckCardView, SayCard, type AnyCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
 import { FrameIcon } from "../frame/icons";
 import { menuProps } from "../frame/menuText";
+import type { FrameSize } from "../frame/size";
 import { LineStoreProvider, useCall, useLine, useLineStore } from "../store/hooks";
-import type { CallState, Fact } from "../store/events";
+import type { Agreed, CallState, Fact } from "../store/events";
+import { DealTiles, tileOf, TILES } from "../strip/DealTiles";
+import { inDigits, isOver, placesFor } from "../strip/shown";
 import { word, type WindowLang, type WordKey } from "../words";
 import "../styles";
+import "../strip/strip.css";
 import { follow, type FollowStatus, type Follower } from "./follow";
 import { Lines } from "./Lines";
 import type { CallSource } from "./source";
@@ -33,8 +38,6 @@ export interface CallPageProps {
   links: { home: string; file?: string; recording?: (id: string) => string };
   /** What the file says: the page's own, or nothing yet. */
   filePanel?: ReactNode;
-  /** What both said yes to. Without it there is no page for it: an empty one would say that nothing was agreed. */
-  agreedPanel?: ReactNode;
 }
 
 const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "live", paused: "paused", after: "after", ended: "after" };
@@ -76,31 +79,37 @@ function Page(props: CallPageProps) {
   );
 }
 
-function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, time }: CallPageProps & { status: FollowStatus; time: { ms: number; running: boolean } }) {
-  const { state, card, say } = useCall();
+function Call({ lang, assistant, file, links, filePanel, status, time }: CallPageProps & { status: FollowStatus; time: { ms: number; running: boolean } }) {
+  const { state, card, say, agreed } = useCall();
   const store = useLineStore();
   const [choices, change] = useChoices();
   useCallTheme(choices.theme);
   const moment = state ? MOMENTS[state.state] : "before";
   const them = state?.sides.them.name || word("before.they", lang);
   const captionLang = state?.sides.me.lang ?? lang;
+  const places = placesFor({ state, card, say, agreed }, choices);
+  const name = state?.sides.them.name || undefined;
+  // Without a point there is no page for the deal: an empty one would say that nothing was agreed.
+  const deal = agreed?.items.length ? agreed : undefined;
   const recording = moment === "after" && state?.recording_id && links.recording?.(state.recording_id);
   return (
     <FrameView
       lang={lang} moment={moment} time={time} assistant={assistant} file={file} fileFixed them={them} app={state?.app}
       privacy="web" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
-      tabs={agreedPanel ? ["file", "agreed"] : ["file"]} panelShown={choices.panel}
+      tabs={deal ? ["file", "agreed"] : ["file"]} panelShown={choices.panel} stripOpen={places.check || places.say}
       signs={moment !== "after" && <span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [
-          choices.check && card && <CardGuard key="check" of={card}><div className="mdww-card mdww-card--check"><Check card={card} lang={lang} name={state?.sides.them.name} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
-          choices.say && say && <CardGuard key="say" of={say}><div className="mdww-card"><SayCard say={say} lang={lang} name={state?.sides.them.name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
+          places.check && card && <CardGuard key="check" of={card}><div className="mds-place mdww-card mdww-card--check"><Check card={card} lang={lang} name={name} digits={choices.digits} row={as === "row"} deal={deal} /></div></CardGuard>,
+          // After the call nothing comes any more, so what both sides said stands where the checks were.
+          places.check && !card && isOver(state) && deal && <CardGuard key="deal" of={deal}><DealSoFar agreed={deal} lang={lang} name={them} digits={choices.digits} as={as} /></CardGuard>,
+          places.say && say && <CardGuard key="say" of={say}><div className="mdww-card"><SayCard say={say} lang={lang} name={name} lineStart={(id) => store.line(id)?.record.start_ms} digits={choices.digits} row={as === "row"} /></div></CardGuard>,
         ].filter(Boolean);
         if (!cards.length) return <EmptyStrip lang={lang} as={as} />;
         return as === "row" ? cards[0] : cards;
       }}
-      panel={(tab) => (tab === "agreed" ? agreedPanel : tab === "file" ? <FilePanel lang={lang} href={links.file}>{filePanel}</FilePanel> : null)}
+      panel={(tab) => (tab === "agreed" ? deal && <CardGuard of={deal}><AgreedPanel agreed={deal} say={say} lang={lang} name={name} file={file?.name} assistant={assistant} digits={choices.digits} /></CardGuard> : tab === "file" ? <FilePanel lang={lang} href={links.file}>{filePanel}</FilePanel> : null)}
       adjust={({ onClose, side }) => <AdjustPanel lang={lang} captionLang={captionLang} choices={choices} onChange={change} side={side} onClose={onClose} />}
       foot={
         <div className="mdww-foot">
@@ -119,12 +128,42 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
 }
 
 /** What a check found. A question names the two things it is between, and they stand in the line the card is about. */
-function Check({ card, lang, ...rest }: { card: AnyCard; lang: WindowLang; name?: string; digits: CallChoices["digits"]; row: boolean }) {
+function Check({ card, lang, deal, ...rest }: { card: AnyCard; lang: WindowLang; name?: string; digits: CallChoices["digits"]; row: boolean; deal?: Agreed }) {
   const line = useLine(card.why?.line_id ?? "");
   // While a line still moves nothing in it is asked yet.
   const record = card.check === 7 && line?.record.state !== "moving" ? line?.record : undefined;
   const fact = record?.facts.find(({ id }) => id === card.why?.fact_id) as Fact | undefined;
-  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} spoken={record?.lang} {...rest} />;
+  // The yes of both sides names the points it stands for.
+  const covered = card.check === 9 ? deal?.items.filter(({ id }) => card.vars?.item_ids.includes(id)) : undefined;
+  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} spoken={record?.lang} deal={covered?.length ? <DealTiles items={covered} lang={lang} digits={rest.digits} name={rest.name || word("before.they", lang)} /> : undefined} {...rest} />;
+}
+
+/** The deal when the call is over, as in the call window, but with every point: this page has no side panel then. In a low window it is
+ *  one line with the values. */
+function DealSoFar({ agreed: { items, state }, lang, name, digits, as }: { agreed: Agreed; lang: WindowLang; name: string; digits: CallChoices["digits"]; as: FrameSize["strip"] }) {
+  if (as === "row") {
+    const good = state === "agreed";
+    const values = items.flatMap((item) => tileOf(item, lang, name).value ?? []);
+    return (
+      <p className="mds-line mdww-deal-line" data-good={good || undefined}>
+        <FrameIcon name={good ? "check" : "clock"} />
+        <span>{word("L.deal", lang)}{values.map((value, n) => <span key={n}> · <bdi>{inDigits(value, lang, digits)}</bdi></span>)}</span>
+      </p>
+    );
+  }
+  // The strip draws at most four points at once.
+  const rows = Array.from({ length: Math.ceil(items.length / TILES) }, (_, n) => items.slice(n * TILES, (n + 1) * TILES));
+  return (
+    <div className="mds-place mdww-card mdww-card--check">
+      <section className="mdww-deal">
+        <p className="mds-quiet">{word("L.deal", lang)}</p>
+        {/* A second row has to be scrolled to, so the keyboard has to reach it. Under each other the whole strip scrolls. */}
+        <div className="mdww-tiles" {...(items.length > TILES && as !== "stack" ? { tabIndex: 0, role: "group", "aria-label": word("L.deal", lang) } : {})}>
+          {rows.map((some) => <DealTiles key={some[0].id} items={some} lang={lang} digits={digits} name={name} />)}
+        </div>
+      </section>
+    </div>
+  );
 }
 
 const LEVELS: Record<CallState["level"], WordKey> = { captions: "level.captionsOnly", needed: "level.whenNeeded", every_line: "level.everyLine" };

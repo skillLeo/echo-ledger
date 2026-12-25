@@ -117,6 +117,9 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   .mdc-pair { flex-direction: row; justify-content: flex-start; gap: var(--el-space-24); max-inline-size: none; padding-inline-end: 0 !important; border-inline-end: 0; }
   .mdc-side { min-inline-size: 0; }
   .mdc-week { gap: var(--el-space-2); }
+  /* "12:30 AM" is wider than "9:30 PM". */
+  .mdc-tile { padding-inline: var(--el-space-8); }
+  .mdc-tile-value { font-size: var(--el-desktop-text-page-title-size); }
   .mdc-proof:nth-child(n + 3) { display: flex; }
   .mdc-more { display: none; }
 }

@@ -6,10 +6,10 @@ import type { CheckCard } from "../store/events";
 import { menuProps } from "../frame/menuText";
 import { word, type WindowLang } from "../words";
 import { CardIcon, type CardIconName } from "./CardIcon";
-import { isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
+import { clockOf, isHidden, noteOf, pairOf, saidBy, sentenceOf, titleOf, type AnyCard, type Around, type Side } from "./cardText";
 import { Proofs } from "./Proofs";
 import { Said, type Digits } from "./Said";
-import { dayText, timeText } from "./valueText";
+import { dayText } from "./valueText";
 import "../styles";
 import "./cards.css";
 
@@ -104,13 +104,13 @@ function Week({ days, asked, better, lang, digits, onDay }: { days: DayOff["days
         const good = !off && date === better;
         const says = (
           <>
-            <Said own className="mdc-small" text={name} lang={lang} />
-            <Said own className="mdc-day-number" text={number} lang={lang} digits={digits} />
+            <Said own className="mdc-small" text={name} lang={lang} />{" "}
+            <Said own className="mdc-day-number" text={number} lang={lang} digits={digits} />{" "}
             {/* Its row stays when there is nothing to say, so the numbers stand on one line. */}
             <Said own className="mdc-small" text={off ? word("card.isOff", lang) : good ? word("card.isGood", lang) : "\u00A0"} lang={lang} />
           </>
         );
-        // Its name begins with what stands on it, so "click Tue 23" finds it.
+        // Its name begins with what stands on it, with the same spaces, so "click Tue 23" finds it.
         const pick = [[name, digits === "local" ? localDigits(number, langProps(lang)["data-face"]) : number, good && word("card.isGood", lang)].filter(Boolean).join(" "), word("card.pickDay", lang, { day: dayText(date, lang) ?? "" })].join(lang === "en" ? ", " : "، ");
         const look = { className: "mdc-day", "data-off": off ? "" : undefined, "data-good": good ? "" : undefined, "data-asked": date === asked ? "" : undefined };
         return (
@@ -128,16 +128,16 @@ type Clock = NonNullable<Extract<CheckCard, { check: 8 }>["vars"]["clock"]>;
 /** What was said, and the same moment on both clocks. */
 function Clocks({ label, said, clock, lang, digits }: { label: string; said: string; clock: Clock; lang: WindowLang; digits?: Digits }) {
   const tiles = (["me", "them"] as const).flatMap((side) => {
-    const time = timeText(clock[side].time, lang);
-    return time ? [{ side, city: clock[side].city, time }] : [];
+    const { time, ...place } = clockOf(clock[side], clock[side === "me" ? "them" : "me"], lang);
+    return time ? [{ side, time, ...place }] : [];
   });
   return (
     <dl className="mdc-tiles">
       <div className="mdc-tile"><dt><Said own className="mdc-small" text={label} lang={lang} /></dt><dd><Said className="mdc-tile-value" text={said} lang="" /></dd></div>
-      {tiles.map(({ side, city, time }) => (
+      {tiles.map(({ side, city, inLang, time, day }) => (
         <div key={side} className="mdc-tile" data-them={side === "them" ? "" : undefined}>
-          <dt><Said own className="mdc-small" text={city} lang="" /></dt>
-          <dd><Said own className="mdc-tile-value" text={time} lang={lang} digits={digits} /></dd>
+          <dt><Said own className="mdc-small" text={city} lang={inLang ? lang : ""} /></dt>
+          <dd><Said own className="mdc-tile-value" text={time} lang={lang} digits={digits} />{day && <Said own className="mdc-small" text={day} lang={lang} digits={digits} />}</dd>
         </div>
       ))}
     </dl>
