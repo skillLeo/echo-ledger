@@ -260,6 +260,26 @@ describe("the level and the switches", () => {
     expect([stripOpen(call("captions"), base.choices), stripOpen(call("needed"), { check: false, say: false }), stripOpen(call("needed"), { check: false, say: true }), stripOpen({}, base.choices)]).toEqual([false, false, true, true]);
   });
 
+  it("after the call leave only what still holds something, and never say that the captions go on", () => {
+    const deal = { state: "agreed", items: [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, deal: { value: { kind: "percent", value: 50 }, proof: [] } }] } as CallView["agreed"];
+    for (const over of ["after", "ended"] as const) {
+      for (const checks of ["on", "off"] as const) {
+        const call = (more: Partial<CallView> = {}): CallView => ({ state: { ...state, state: over, checks, pack: undefined }, ...more });
+        const kept: [CallView, string[]][] = [[call(), []], [call({ agreed: deal }), ["check"]], [call({ card: cardOf(1) }), ["check"]], [call({ say }), ["say"]], [call({ agreed: deal, say }), ["check", "say"]]];
+        for (const [view, names] of kept) expect([places({ call: view }), stripOpen(view, base.choices)]).toEqual([names, names.length > 0]);
+        for (const as of ["cards", "row", "stack"] as const) {
+          draw({ as, call: call({ agreed: deal }) });
+          expect(text()).toContain("The deal so far");
+          if (as === "row") fireEvent.click(screen.getByRole("button"));
+          expect(text()).toContain("Website");
+          expect(text()).not.toMatch(/captions go on|Nothing to fix|during the call/);
+          expect(screen.queryByRole("textbox")).toBeNull();
+          cleanup();
+        }
+      }
+    }
+  });
+
   it("closed, the captions get the room and the level can still be changed", () => {
     const frame = (stripOpen: boolean | undefined, sideView: boolean) => {
       const { container, unmount } = render(<FrameView lang="en" moment="live" time={{ ms: 0, running: false }} assistant="Madad" file={null} them="James" privacy="private" layout="split" onLayout={() => {}} onAction={() => {}} captionsOn ownButtons={false}

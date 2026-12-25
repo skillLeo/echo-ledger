@@ -3,7 +3,8 @@ import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
-import type { CheckCard, HiddenCard, Level, Say } from "../store/events";
+import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
+import type { CallView } from "../store/lineStore";
 import type { WindowLang } from "../words";
 
 export { answersOf } from "../cards";
@@ -33,8 +34,16 @@ export function sayFor(say: Say | undefined, privacy: PrivacyKind): Say | undefi
   return privacy === "private" ? { ...say, sources } : undefined;
 }
 
-/** The places the user wants. With "Captions only" there is none. */
-export const placesFor = (level: Level | undefined, { check, say }: Pick<CallChoices, "check" | "say">) => (level === "captions" ? { check: false, say: false } : { check, say });
+/** The core says "after" or "ended". */
+export const isOver = (state: CallState | undefined) => state?.state === "after" || state?.state === "ended";
+
+/** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
+ *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */
+export function placesFor({ state, card, say, agreed }: CallView, choices: Pick<CallChoices, "check" | "say">) {
+  if (state?.level === "captions") return { check: false, say: false };
+  const over = isOver(state);
+  return { check: choices.check && (!over || !!card || !!agreed?.items.length), say: choices.say && (!over || !!say) };
+}
 
 /** ٠-٩ or ۰-۹ where the user wants them. */
 export const inDigits = (text: string, lang: WindowLang, digits: Digits) => (digits === "local" ? localDigits(text, langProps(lang)["data-face"]) : text);

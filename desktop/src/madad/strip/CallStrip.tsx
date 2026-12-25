@@ -16,7 +16,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, placesFor, sayFor, toldOf, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, isOver, placesFor, sayFor, toldOf, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -42,8 +42,8 @@ export interface CallStripProps {
   missed?: boolean;
 }
 
-/** False: the user wants no help at all, so the captions get the room. */
-export const stripOpen = (call: CallView, choices: Pick<CallChoices, "check" | "say">) => Object.values(placesFor(call.state?.level, choices)).some(Boolean);
+/** False: the user wants no help at all, or the call is over and left nothing here, so the captions get the room. */
+export const stripOpen = (call: CallView, choices: Pick<CallChoices, "check" | "say">) => Object.values(placesFor(call, choices)).some(Boolean);
 
 /** What a card needs beside its own message: the other side's name, and what was heard where the question is open. */
 interface Around {
@@ -100,12 +100,14 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
       </Coming>
     );
   }
-  if (state && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
+  const over = isOver(state);
+  if (state && !over && state.checks !== "on") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.noChecks", lang)} />;
   // Before the file is read nobody can say that nothing is wrong.
-  if (state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
+  if (!over && state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
   return (
     <section className="mds-good">
-      <h2><FrameIcon name="check" />{word("L.okQuiet", lang)}</h2>
+      {/* After the call only the deal stands here: "nothing to fix" would say more than anybody checked. */}
+      {!over && <h2><FrameIcon name="check" />{word("L.okQuiet", lang)}</h2>}
       {items.length > 0 && (
         <>
           <p className="mds-quiet">{word("L.deal", lang)}{items.length > TILES && <bdi className="mds-count">{inDigits(`${TILES}/${items.length}`, lang, digits)}</bdi>}</p>
@@ -150,7 +152,9 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
   const [open, setOpen] = useState<"check" | "say" | null>(null);
   const from = { check: useRef<HTMLSpanElement>(null), say: useRef<HTMLSpanElement>(null) };
   const id = useId();
-  const good = state?.checks === "on" && state.pack?.state === "ready";
+  const over = isOver(state);
+  const good = over || (state?.checks === "on" && state.pack?.state === "ready");
+  const calm = over ? "L.deal" : good ? "L.okQuiet" : "switch.check";
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.
   const has = open === "check" ? !!card : open === "say" && !!say;
@@ -162,7 +166,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
     return () => clearTimeout(end);
   }, [open, has]);
   const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
-    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : "warn"} /><span>{word(good ? "L.okQuiet" : "switch.check", lang)}</span></span> },
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : "warn"} /><span>{word(calm, lang)}</span></span> },
     say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
   };
   return (
@@ -184,7 +188,7 @@ export function CallStrip(props: CallStripProps) {
   // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
   const [text, setText] = useState("");
   const { card } = call;
-  const places = placesFor(call.state?.level, props.choices);
+  const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
   const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : ""];
