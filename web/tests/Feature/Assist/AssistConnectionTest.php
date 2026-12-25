@@ -6,6 +6,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\AuditEvent;
 use App\Models\Setting;
+use App\Services\Accounts\WebProof;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\RelayHealth;
 use App\Services\SettingsRepository;
@@ -146,6 +147,7 @@ describe('Admin › Settings › Live Assist connection', function () {
     beforeEach(function () {
         Filament::setCurrentPanel('admin');
         $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
     });
 
     it('defaults to Dedicated relay, warns under Shared hosting, and saves the choice with an activity entry', function () {

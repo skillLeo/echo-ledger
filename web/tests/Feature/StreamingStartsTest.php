@@ -6,6 +6,7 @@ use App\Filament\Admin\Pages\Settings;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
@@ -245,6 +246,7 @@ it('reads the account limit from the admin setting, within bounds', function () 
 it('is set in Admin › Settings › AssemblyAI and imported only as a whole number in range', function () {
     $admin = User::factory()->create(['is_super_admin' => true]);
     $this->actingAs($admin);
+    WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
     Filament\Facades\Filament::setCurrentPanel('admin');
 
     Livewire\Livewire::test(Settings::class)

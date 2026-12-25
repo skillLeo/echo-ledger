@@ -9,6 +9,7 @@ use App\Filament\Admin\Pages\Settings;
 use App\Filament\Admin\Pages\SignUpSettings;
 use App\Models\AuditEvent;
 use App\Models\Plan;
+use App\Services\Accounts\EmailGate;
 use App\Services\Accounts\Turnstile;
 use App\Services\AuditLog;
 use App\Services\CredentialVault;
@@ -65,6 +66,22 @@ it('saves who can sign up, the allowed domains, the network limit, the default p
         ->and(AuditEvent::query()->where('summary', 'Sign-up settings changed')->exists())->toBeTrue();
     $this->get('/admin/sign-up')->assertOk()->assertSee('anti-bot check');
 });
+
+it('refuses an allowed domain that is no domain: left out, it would let any address sign up', function (array $domains, string $wrong) {
+    onAdminAsStaff();
+    $settings = app(SettingsRepository::class);
+    $settings->setMany(['signup.mode' => 'invited', 'signup.allowed_domains' => ['company.test']]);
+
+    Livewire::test(SignUpSettings::class)->fillForm(['mode' => 'anyone', 'allowed_domains' => $domains])->call('save')
+        ->assertHasErrors(['data.allowed_domains.'.(count($domains) - 1)])->assertNotNotified('Saved')
+        ->assertSee("\"{$wrong}\" is not a domain. Write it like company.com."); // under the field
+
+    expect($settings->get('signup.allowed_domains'))->toBe(['company.test'])->and($settings->get('signup.mode'))->toBe('invited')
+        ->and(app(EmailGate::class)->allows('person@elsewhere.test'))->toBeFalse();
+})->with([
+    'the only one, without its ending' => [['company'], 'company'],
+    'one after a right one' => [['other.test', 'https://company.test/'], 'https://company.test/'],
+]);
 
 it('switches the anti-bot check off and on, which works only once its keys are saved (since v1.6)', function () {
     onAdminAsStaff();

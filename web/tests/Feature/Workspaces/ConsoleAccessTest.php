@@ -26,6 +26,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\CommandPalette;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -239,6 +240,7 @@ it('points members and viewers to the apps when Settings closes the console to t
 it('has the switch on Settings, on by default', function () {
     expect(app(ConsoleAccess::class)->membersMayUse())->toBeTrue();
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
 
     Livewire::test(Settings::class)->set('activeTab', 'privacy')->assertSee('Members can use the console')
         ->set('data.console_members', false)->call('save');

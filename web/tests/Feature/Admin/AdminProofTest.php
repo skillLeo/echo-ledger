@@ -37,7 +37,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 | sign-in on) before it saves API keys or makes a new secret, gives, changes or takes away a staff role or a
 | permission, or changes a customer's plan, suspends, restores or deletes their account or turns off their two-step
 | sign-in, or changes what is sold: a plan, a promo code or a storage add-on. Once given, this browser is not asked again
-| for 10 minutes (WebProof).
+| for 10 minutes (WebProof). The rest of what it asks for is in AdminChangesProofTest.
 */
 
 beforeEach(function () {
@@ -276,7 +276,7 @@ it('refuses a storage add-on change sent straight to the page, without its windo
     }
 })->with('storage add-on changes');
 
-it('asks for it before a spend limit changes, and saves after the code; other settings need none', function () {
+it('asks for it before a spend limit changes, and saves after the code; the wording needs none', function () {
     app(SettingsRepository::class)->set('budget.monthly_usd', 50.0);
     $page = Livewire::test(Settings::class)->set('data.monthly_usd', null)->call('save')->assertActionMounted('confirmItsYou');
     expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toEqual(50.0);
@@ -284,8 +284,8 @@ it('asks for it before a spend limit changes, and saves after the code; other se
     expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toBeNull();
 
     session()->forget(WebProof::SESSION);
-    Livewire::test(Settings::class)->set('data.retention_days', 45)->call('save')->assertActionNotMounted('confirmItsYou')->assertHasNoErrors();
-    expect(app(SettingsRepository::class)->get('retention_days'))->toBe(45);
+    Livewire::test(Settings::class)->set('data.unsure_style', 'suffix')->call('save')->assertActionNotMounted('confirmItsYou')->assertHasNoErrors();
+    expect(app(SettingsRepository::class)->get('unsure.style'))->toBe('suffix');
 });
 
 it('changes no price the US$ limit counts with, no live sessions open or started an hour and no charging switch without it', function () {

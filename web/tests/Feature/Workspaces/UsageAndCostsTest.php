@@ -10,6 +10,7 @@ use App\Models\Screen;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Usage\UsageBreakdown;
 use App\Services\Workspaces\Workspaces;
@@ -245,6 +246,7 @@ describe('who sees what', function () {
         $admin = Fx::superAdmin();
         ledger($admin, ['provider' => 'groq', 'billed_ms' => 60 * 60000]);
         $this->actingAs($admin, 'web');
+        WebProof::remember(); // the window asks Confirm it's you (Admin/AdminChangesProofTest)
         $state = [];
         foreach (UsageBreakdown::PROVIDERS as $provider => $_) {
             foreach (UsageBreakdown::UNITS as $unit => $__) {
