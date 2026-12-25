@@ -54,8 +54,9 @@ const files = since === '' ? null : new Set(git('diff', '--name-only', '-z', sin
 const changed = files?.has('tools/repo-policy.test.mjs') ? null : files;
 /** Whether a check that looks at one file at a time has to read this one. */
 const toRead = (p) => changed === null || changed.has(p);
-/** The commits whose author and words are looked at. */
-const commits = changed === null ? ['--all'] : ['HEAD', '--not', '--remotes'];
+/** The commits whose author and words are looked at: all, or what a push brings (CHECK_COMMITS, else this branch). */
+const pushed = (process.env.CHECK_COMMITS || 'HEAD').split(' ').filter(Boolean);
+const commits = changed === null ? ['--all'] : [...pushed, '--not', '--remotes'];
 const markdownFiles = tracked.filter((p) => p.endsWith('.md'));
 
 const inParts = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
