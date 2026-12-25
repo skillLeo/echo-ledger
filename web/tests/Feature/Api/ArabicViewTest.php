@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Infolists\TranscriptPlayerEntry;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\User;
@@ -17,6 +18,7 @@ use App\Services\Views\SoundCheck;
 use App\Services\Views\TranscriptConverter;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -74,6 +76,17 @@ function arabicViewsFor(int $userId): void
 function personOfCall(Transcript $transcript): User
 {
     return User::query()->findOrFail(CaptureSession::query()->findOrFail($transcript->capture_session_id)->user_id);
+}
+
+/** The player of [$session] as its owner's console page has it. */
+function arabicPlayer(object $test, CaptureSession $session): string
+{
+    $test->actingAs(User::query()->findOrFail($session->user_id), 'web');
+    $html = Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->html();
+    $from = strpos($html, 'el-player');
+    expect($from)->toBeInt();
+
+    return substr($html, (int) $from);
 }
 
 beforeEach(function () {
@@ -283,8 +296,39 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
 
     $player = TranscriptPlayerEntry::payload($session);
     expect($player['views']['available'])->toBe(['urdu', 'arabic'])->and($player['views']['arabic'][0])->toStartWith('سأرسل الفاتورة غدا');
-    $blade = (string) file_get_contents(resource_path('views/filament/infolists/transcript-player.blade.php'));
-    expect($blade)->toContain('<button type="button" lang="ar" x-show="viewOffered(\'arabic\')"')
-        ->toContain(":lang=\"view === 'original' ? d.language_code : ({urdu: 'ur', arabic: 'ar'}[view] || null)\"")
+    $html = arabicPlayer($this, $session);
+    expect($html)->toContain('<button type="button" lang="ar" x-show="viewOffered(\'arabic\')"')
+        ->toContain(":lang=\"view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : view === 'arabic' ? 'ar' : null)\"")
+        ->toContain("urdu: 'اردو', arabic: 'العربية'}[view]")
         ->not->toContain('", inherit;');
+
+    // Off again, nothing of it is on the page.
+    app(InterfaceFlags::class)->set(TranscriptViews::ARABIC_FLAG, false, 0, [], [], 'off');
+    expect(arabicPlayer($this, $session))->not->toContain("'arabic'")->not->toContain('arabic\u0022')->not->toContain('العربية')->not->toContain('<button type="button" lang="ar"')
+        ->toContain(":lang=\"view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)\"");
+});
+
+it('asks the database nothing more for a page of the Library, and shows how far an Arabic view is while it is made', function () {
+    $transcript = callForArabic($this);
+    $questions = function (): array {
+        app()->forgetInstance(InterfaceFlags::class);
+        $this->asToken($this->token);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson('/api/library?limit=30')->assertOk();
+        DB::disableQueryLog();
+
+        return array_column(DB::getQueryLog(), 'query');
+    };
+    $questions(); // the first page of a process asks more
+    $off = $questions();
+    arabicViewsFor(personOfCall($transcript)->id);
+    $questions(); // the first page after a flag was changed reads the flags again
+    expect($questions())->toBe($off);
+
+    $transcript->forceFill(['meta' => ['views' => ['status' => 'making', 'started_at' => now()->toAtomString(), 'touched_at' => now()->toAtomString(), 'lines_done' => 1, 'lines_total' => 2]]])->save();
+    $progress = ['done' => 1, 'total' => 2];
+    expect(TranscriptViews::rowSummary($transcript->fresh())['progress'])->toBe(['urdu' => $progress, 'arabic' => $progress]);
+    app(InterfaceFlags::class)->set(TranscriptViews::ARABIC_FLAG, false, 0, [], [], 'off');
+    expect(TranscriptViews::rowSummary($transcript->fresh())['progress'])->toBe(['urdu' => $progress]);
 });

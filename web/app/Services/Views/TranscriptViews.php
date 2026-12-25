@@ -161,14 +161,33 @@ final class TranscriptViews
     public static function available(Transcript $transcript): array
     {
         $language = self::sourceLanguage($transcript);
-        $views = match ($language) {
+        $views = self::ofLanguage($language);
+
+        return in_array($language, self::ARABIC_FROM, true) && self::arabicOn($transcript) ? [...$views, 'arabic'] : $views;
+    }
+
+    /**
+     * The views of a call in [$language] whatever its owner's flags are: all a Library row needs, so a page of rows asks
+     * the database nothing about the Arabic view, which no recording opens in.
+     *
+     * @return list<string>
+     */
+    private static function ofLanguage(string $language): array
+    {
+        return match ($language) {
             'ur' => ['roman', 'urdu', 'english'],
             'en' => ['urdu'],
             'ar' => ['english', 'urdu'],
             default => ['english'],
         };
+    }
 
-        return in_array($language, self::ARABIC_FROM, true) && self::arabicOn($transcript) ? [...$views, 'arabic'] : $views;
+    /** Whether the Arabic view is on for anybody. While it is not, the console's pages are byte for byte as before. */
+    public static function arabicForAnyone(): bool
+    {
+        $rule = app(InterfaceFlags::class)->rules()[self::ARABIC_FLAG] ?? null;
+
+        return $rule !== null && (InterfaceFlags::availabilityOf($rule) !== 'off' || $rule->percent > 0 || ($rule->workspace_ids ?? []) !== [] || ($rule->user_ids ?? []) !== []);
     }
 
     /**
@@ -531,10 +550,7 @@ final class TranscriptViews
         if ($transcript === null || $transcript->status !== TranscriptStatus::Completed) {
             return null;
         }
-        $available = self::available($transcript);
-        if ($available === []) {
-            return null;
-        }
+        $available = self::ofLanguage(self::sourceLanguage($transcript));
         $views = $transcript->meta['views'] ?? null;
         // Only this transcript's own views: ones made (or that failed) before the last edit are stale, as in state().
         $status = is_array($views) && self::storedFresh($transcript, $views) ? (string) ($views['status'] ?? 'none') : 'none';
@@ -545,7 +561,10 @@ final class TranscriptViews
             $status = self::expected($transcript, $available) ?? 'none';
         }
 
-        return ['status' => $status, 'default' => self::defaultView($available, self::sourceLanguage($transcript)), 'progress' => self::progressOf($status, $views, $available)];
+        // Only a row that shows how far its views are says so for the Arabic one too.
+        $making = $status === 'making' && is_array($views) ? self::available($transcript) : $available;
+
+        return ['status' => $status, 'default' => self::defaultView($available, self::sourceLanguage($transcript)), 'progress' => self::progressOf($status, $views, $making)];
     }
 
     /**
@@ -567,8 +586,8 @@ final class TranscriptViews
             return null;
         }
         $views = $transcript->meta['views'] ?? null;
-        $available = self::available($transcript);
-        $default = self::defaultView($available, self::sourceLanguage($transcript));
+        $language = self::sourceLanguage($transcript);
+        $default = self::defaultView(self::ofLanguage($language), $language);
         // The console's Library loads no meta, only the start of each view (CaptureSessionsTable::rowTranscriptColumns).
         if (! is_array($views) && $default !== 'original' && $transcript->getAttribute('views_status_head') !== null) {
             $views = self::fromHeads($transcript, $default);
