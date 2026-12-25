@@ -91,7 +91,7 @@ fn nothing_is_read_or_changed_while_the_app_is_locked() {
     let lock = ask.find("ensure_unlocked(state)?").expect("ask looks at the lock");
     assert!(lock < ask.find("state.api()").expect("ask asks the server"), "first the lock, then the server");
     let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
-    assert_eq!(commands.len(), 11);
+    assert_eq!(commands.len(), 16);
     for command in commands {
         assert!(command.contains("ask(&state, ") && !command.contains(".api()"), "goes past the lock: {command}");
     }
