@@ -38,6 +38,8 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - **Every card carries the open `file_id`,** also a card of check 2. Without a file it carries none.
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
+- **Before the pack is there** nobody knows the topics, so nothing that was said until then is compared, and it is not looked at later either: the first price that counts is the first one after it. The relay asks
+  for the pack as soon as the file is open, and says `reading` until it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
 ## 2. Which line matters (step A)
 
