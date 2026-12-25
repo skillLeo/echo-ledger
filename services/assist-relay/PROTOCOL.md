@@ -1234,7 +1234,10 @@ The relay believes its own ears and not the app:
   at once when the call ends; the same message again until it is answered, up to ten minutes after the call. When it does not
   stand any more, that is told at once, with `items: []`. `keeps` (left out when empty) names the topics, each with its `id`
   and `names`, that were agreed in this call before this relay was there: the server leaves them as it has them, and takes away
-  what stands in neither. A deal with more than 12 points, or with a value that has no words, is
+  what stands in neither. When our user picks another person for the call, or nobody, a saved deal is taken back too, with
+  neither of the two: it was never agreed with the one before, also when another relay saved it. A file that the server takes
+  away, and a last `call.state` without a file, change nothing of what is saved. A deal with more than 12 points, or with a
+  value that has no words, is
   shown and not saved. What is lost: a deal that is not saved yet when the process dies, and one that was agreed less than ten
   seconds before our user picks another person for the call: the card with the deal was shown, and it is not saved, because
   what was agreed with one person is never saved at another.
