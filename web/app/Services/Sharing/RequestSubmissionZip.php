@@ -13,6 +13,8 @@ use App\Models\RequestUpload;
 use App\Services\Storage\RecordingFiles;
 use App\Support\ZipWriter;
 use Closure;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * A submission as one ZIP (docs/API.md "Request messages", since 2.0.0-cc): `message.html` (the cleaned message in a
@@ -25,15 +27,27 @@ final class RequestSubmissionZip
     /** The most the parts may add up to; more is `413 too_large`. */
     public const MAX_BYTES = 2 * 1024 * 1024 * 1024;
 
+    /** How long one person's ZIP holds their turn at most, should its run end without letting go (lock()). */
+    public const LOCK_SECONDS = 15 * 60;
+
+    /** The `Retry-After` of a ZIP asked for while another of the same person's is being made. */
+    public const BUSY_RETRY_SECONDS = 30;
+
     private const FOLDERS = ['voice_note' => 'voice-notes', 'recording' => 'recordings', 'screenshot' => 'screenshots'];
 
     /** Names Windows keeps for devices, with any extension: a file cannot be written under them. */
     private const DEVICE_NAMES = '/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i';
 
-    /** The decrypted copy being written now, erased at shutdown if the run is cut short while it is there. */
-    private ?string $current = null;
-
     public function __construct(private readonly RecordingFiles $files) {}
+
+    /**
+     * [$userId]'s turn: one ZIP at a time for each person, as each holds a worker for as long as it is sent (the
+     * controller answers `429 rate_limited` meanwhile).
+     */
+    public static function lock(int $userId): Lock
+    {
+        return Cache::lock('request-submission-zip:'.$userId, self::LOCK_SECONDS);
+    }
 
     /**
      * The download's name and its entries: each a name in the ZIP and its words, or where its original is.
@@ -71,9 +85,10 @@ final class RequestSubmissionZip
     }
 
     /**
-     * Writes [$plan]'s ZIP to [$out] as it is made: each original decrypted on its own, and gone once it is in, also when
-     * the download stops part way (the caller keeps running when the client leaves, so this cleans up) or the run is cut
-     * short. [$gone]: whether the other end went away (ZipWriter's default: the client's connection).
+     * Writes [$plan]'s ZIP to [$out] as it is made: each original decrypted one frame at a time straight into it, read
+     * twice from one copy (once for the size and check sum its header needs, once into the ZIP), so no decrypted copy
+     * of a stranger's file is ever on the disk. Stops once the download does (the caller keeps running when the client
+     * leaves). [$gone]: whether the other end went away (ZipWriter's default: the client's connection).
      *
      * @param  array{name: string, entries: list<array{name: string, text?: string, recording?: Recording, path?: string, key?: string}>}  $plan
      * @param  resource  $out
@@ -81,11 +96,6 @@ final class RequestSubmissionZip
     public function write(RequestSubmission $submission, array $plan, $out, ?Closure $gone = null): void
     {
         $zip = new ZipWriter($out, $submission->created_at, $gone);
-        register_shutdown_function(function (): void {
-            if ($this->current !== null) {
-                @unlink($this->current);
-            }
-        });
         foreach ($plan['entries'] as $entry) {
             if ($zip->stopped()) {
                 return;
@@ -95,17 +105,19 @@ final class RequestSubmissionZip
 
                 continue;
             }
-            $plain = $this->current = RecordingFiles::tempPath('request-zip');
-            try {
-                $recording = $entry['recording'] ?? null;
-                $recording instanceof Recording
-                    ? $this->files->decryptToFile((string) $recording->stored_path, $plain, $recording->fileRecordingId())
-                    : $this->files->decryptToFile((string) ($entry['path'] ?? ''), $plain, (string) ($entry['key'] ?? ''));
-                $zip->addFile($entry['name'], $plain);
-            } finally {
-                @unlink($plain);
-                $this->current = null;
-            }
+            $recording = $entry['recording'] ?? null;
+            [$stored, $aad] = $recording instanceof Recording
+                ? [(string) $recording->stored_path, $recording->fileRecordingId()]
+                : [(string) ($entry['path'] ?? ''), (string) ($entry['key'] ?? '')];
+            $this->files->readDecrypted($stored, $aad, static function (callable $decrypt) use ($zip, $entry): void {
+                $sum = hash_init('crc32b');
+                $size = $decrypt(static function (string $piece) use ($sum): void {
+                    hash_update($sum, $piece);
+                });
+                $zip->addPieces($entry['name'], (int) hexdec(hash_final($sum)), $size, static function (Closure $send) use ($decrypt): void {
+                    $decrypt($send);
+                });
+            });
         }
         if (! $zip->stopped()) {
             $zip->finish();

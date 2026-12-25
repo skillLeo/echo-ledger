@@ -75,21 +75,34 @@ final class RequestSubmissionController extends Controller
         return response()->noContent();
     }
 
-    /** GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, sent as it is made. */
+    /**
+     * GET /api/request-submissions/{id}/zip: the message and the originals in one ZIP, sent as it is made. One at a time
+     * for each person (each holds a worker while it is sent): another meanwhile is `429 rate_limited`.
+     */
     public function zip(Request $request, string $id, RequestSubmissionZip $zip): StreamedResponse
     {
         $submission = $this->find($request, $id);
         // Planned first: a submission too large is refused before anything is sent.
         $plan = $zip->plan($submission);
+        // Kept running when the client leaves, so the writer notices, stops and lets the next one go.
+        ignore_user_abort(true);
+        // A HEAD request sends no ZIP (its callback never runs), so it takes no turn either.
+        $turn = $request->isMethod('HEAD') ? null : RequestSubmissionZip::lock($submission->user_id);
+        if ($turn !== null && ! $turn->get()) {
+            throw new ApiError(429, 'rate_limited', 'A ZIP of yours is being made already. Try again once it is done.', [],
+                ['Retry-After' => (string) RequestSubmissionZip::BUSY_RETRY_SECONDS]);
+        }
 
-        return response()->streamDownload(function () use ($zip, $submission, $plan): void {
-            // Kept running when the client leaves, so the writer notices, stops and its decrypted copies go.
-            ignore_user_abort(true);
-            @set_time_limit(600);
-            $out = fopen('php://output', 'wb');
-            if ($out !== false) {
-                $zip->write($submission, $plan, $out);
-                fclose($out);
+        return response()->streamDownload(function () use ($zip, $submission, $plan, $turn): void {
+            try {
+                @set_time_limit(600);
+                $out = fopen('php://output', 'wb');
+                if ($out !== false) {
+                    $zip->write($submission, $plan, $out);
+                    fclose($out);
+                }
+            } finally {
+                $turn?->release();
             }
         }, $plan['name'], ['Content-Type' => 'application/zip']);
     }

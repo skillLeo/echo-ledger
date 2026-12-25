@@ -114,6 +114,21 @@ final class RecordingFiles
         return $this->withLocalCopy($relative, fn (string $path): int => $this->cipher()->decryptToStream($path, $out, $aad));
     }
 
+    /**
+     * Runs [$read] with a function that decrypts the stored file one frame at a time, each to the sink it is given, as
+     * often as [$read] calls it, all from one local copy (one download from a bucket): a file read once for its check
+     * sum and once more into a ZIP is never whole on the disk or in memory.
+     *
+     * @template T
+     *
+     * @param  callable(callable(callable(string): void): int): T  $read
+     * @return T
+     */
+    public function readDecrypted(string $relative, string $aad, callable $read): mixed
+    {
+        return $this->withLocalCopy($relative, fn (string $path): mixed => $read(fn (callable $sink): int => $this->cipher()->decryptEach($path, $aad, $sink)));
+    }
+
     public function decryptToMemory(string $relative, string $aad): SplTempFileObject
     {
         return $this->withLocalCopy($relative, fn (string $path): SplTempFileObject => $this->cipher()->decryptToMemory($path, $aad));

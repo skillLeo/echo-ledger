@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
@@ -31,6 +32,11 @@ beforeEach(function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->device->user_id]);
     app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
     $this->project = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Acme']);
+});
+
+afterEach(function () {
+    // A download sets its own time limit; the tests after it in this process run without one again, as the CLI does.
+    set_time_limit(0);
 });
 
 /**
@@ -150,4 +156,78 @@ it('stops when the download stops, leaving no decrypted copy behind', function (
     expect($left())->toBe($before)
         ->and($bytes)->toContain('voice-notes/Voice note 1.wav')->not->toContain('files/scope.txt')
         ->and(substr($bytes, -22, 4))->not->toBe("PK\x05\x06");
+});
+
+it('writes each original into the ZIP as it is decrypted, never as a decrypted copy on the disk', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $zip = app(RequestSubmissionZip::class);
+    $temp = fn (): array => glob(config('echoledger.tmp_dir').'/*') ?: [];
+    $before = $temp();
+    $seen = [];
+    $out = fopen('php://memory', 'w+b');
+    // Looked at with every piece written.
+    $zip->write($submission, $zip->plan($submission), $out, function () use ($temp, &$seen): bool {
+        $seen = array_unique([...$seen, ...$temp()]);
+
+        return false;
+    });
+    rewind($out);
+    $path = RecordingFiles::tempPath('test-zip');
+    file_put_contents($path, (string) stream_get_contents($out));
+    $read = new ZipArchive;
+    expect($read->open($path, ZipArchive::CHECKCONS))->toBeTrue()
+        ->and($read->numFiles)->toBe(5)
+        ->and($read->getFromName('files/scope.txt'))->toBe('Scope of work')
+        ->and($read->statName('voice-notes/Voice note 1.wav')['crc'])->toBe(crc32((string) $read->getFromName('voice-notes/Voice note 1.wav')));
+    $read->close();
+    @unlink($path);
+
+    expect(array_values(array_diff($seen, $before)))->toBe([]);
+});
+
+it('makes one ZIP at a time for each person: another meanwhile is 429 rate_limited, and the next goes once it is done', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $running = RequestSubmissionZip::lock($this->device->user_id);
+    expect($running->get())->toBeTrue();
+
+    ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(429)
+        ->assertJsonPath('code', 'rate_limited')->assertHeader('Retry-After', (string) RequestSubmissionZip::BUSY_RETRY_SECONDS);
+    // Someone else's ZIP is theirs.
+    expect(RequestSubmissionZip::lock($this->device->user_id + 1)->get())->toBeTrue();
+
+    $running->release();
+    expect(submissionZipEntries($this, $submission))->toHaveKey('files/scope.txt')
+        ->and(submissionZipEntries($this, $submission))->toHaveKey('files/scope.txt');
+    // A HEAD request sends no ZIP, so it takes no turn either.
+    app('auth')->forgetGuards();
+    $this->call('HEAD', "/api/request-submissions/{$submission->id}/zip", [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$this->token])->assertOk();
+    // Done: free for the next.
+    expect(RequestSubmissionZip::lock($this->device->user_id)->get())->toBeTrue();
+});
+
+it('lets the next ZIP go when one fails part way', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $file = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $stored = (string) ClientFile::query()->withoutGlobalScopes()->findOrFail($file->client_file_id)->path;
+    app(RecordingFiles::class)->disk()->put($stored, 'not an encrypted file');
+
+    $response = ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertOk();
+    $level = ob_get_level();
+    $failed = null;
+    try {
+        $response->streamedContent();
+    } catch (RuntimeException $e) {
+        $failed = $e;
+    } finally {
+        // The test response's own buffer, left open by the failure.
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+    }
+
+    expect($failed)->toBeInstanceOf(RuntimeException::class)
+        ->and(RequestSubmissionZip::lock($this->device->user_id)->get())->toBeTrue();
 });
