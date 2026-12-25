@@ -1,5 +1,5 @@
 /* What the web page has beside the call window's own parts. Every colour and size is a token's. */
-.mdww-follows { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-desktop-control-height); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); background: var(--el-role-accent-soft); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 500; white-space: nowrap; }
+.mdww-follows { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-desktop-control-height); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 500; white-space: nowrap; }
 .mdww-follows .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 /* No room for its words beside the others: the picture stays, and a screen reader still says them. */
 .mdf:is([data-stacked], [data-side], [data-panel="over"]) .mdww-follows > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
@@ -18,7 +18,7 @@
 .mdww-foot-words { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-body-size); text-align: center; }
 .mdww-foot-words[data-lost] { color: var(--el-role-warning-default); font-weight: 600; }
 .mdww-away { display: grid; place-items: center; min-block-size: var(--el-space-40); padding-inline: var(--el-space-20); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: none; color: var(--el-role-text-primary); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
-.mdww-away:hover { background: var(--el-role-accent-soft); }
+.mdww-away:hover { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
 .mdww-away:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 .mdww-away[data-wide] { inline-size: 100%; margin-block-start: auto; }
 .mdww-file { display: flex; flex-direction: column; gap: var(--el-space-12); min-block-size: 100%; }

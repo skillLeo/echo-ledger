@@ -4,6 +4,7 @@ import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
 import { countryText, proofText } from "./cardText";
+import { Proofs } from "./Proofs";
 import { Said } from "./Said";
 
 afterEach(cleanup);
@@ -189,6 +190,23 @@ describe("words of another language inside a sentence", () => {
   });
 });
 
+describe("an Urdu window", () => {
+  const SPOKEN = ["mdc-say", "mdc-meaning", "mdc-quote", "mdc-tile-value", "mdc-point-says"];
+  const faces = (within: Element) => new Set([...within.querySelectorAll<HTMLElement>("[data-face='ur']")].map((words) => words.className));
+
+  it("writes its own words in the letters of its menus, and only what somebody says in Nastaliq", () => {
+    const { container } = render(<>{Object.entries(samples).map(([name, card]) => <CheckCardView key={name} card={card} lang="ur" name="James" />)}{says.map((say) => <SayCard key={say.id} say={say} lang="ur" />)}</>);
+    expect([...faces(container)].filter((name) => !SPOKEN.includes(name))).toEqual([]);
+    expect([...faces(container)]).toContain("mdc-say");
+    for (const box of container.querySelectorAll<HTMLElement>(".mdc, .mdc-title, .mdc-sentence")) expect([box.lang, box.dir, box.dataset.face]).toEqual(["ur", "rtl", "ar"]);
+  });
+
+  it("keeps its own digits in them", () => {
+    const { container } = render(<Said own text="50%" lang="ur" digits="local" />);
+    expect(container).toHaveTextContent("۵۰٪");
+  });
+});
+
 describe("where it is from", () => {
   it("writes the day and the time as they stand in the date", () => {
     const call = { kind: "call", recording_id: "r", start_ms: 872000, end_ms: 875400, said_by: "them", quote: "Five thousand.", quote_lang: "en", at: "2026-12-01T15:12:00+03:00", playable: true } as const;
@@ -208,8 +226,15 @@ describe("where it is from", () => {
   it("says whose yes was given by hand, in its own words and not in quotes", () => {
     const yes = (said_by: "me" | "them" | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by }, lang);
     expect([yes("me")?.quote?.text, yes("them")?.quote?.text, yes(undefined)?.quote?.text]).toEqual(["You read it aloud", "You heard the yes", "“I said it”"]);
-    expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur" });
+    expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur", own: true });
     expect(yes("them")?.source).toBe("Fri 25 Dec 2026, 11:11 AM");
+  });
+
+  it("keeps the minute and the page in a piece of their own, which is never cut off", () => {
+    const quote = { quote: "Five thousand.", quote_lang: "en" } as const;
+    const proof: Proof[] = [{ kind: "this_call", line_id: "them-4", start_ms: 320_000, end_ms: 322_000, said_by: "them", ...quote }, { kind: "document", file_id: "f", name: "Quotation-v2.pdf", page: 2, ...quote }, { kind: "document", file_id: "g", name: "Notes.docx", ...quote }];
+    const { container } = render(<Proofs proofs={proof} lang="en" />);
+    expect([...container.querySelectorAll(".mdc-proof-text > .mdc-small")].map((source) => [plain(source.textContent), source.querySelector(".mdc-source-place")?.textContent])).toEqual([["This call · minute 5:20", " · minute 5:20"], ["Quotation-v2.pdf · page 2", " · page 2"], ["Notes.docx", undefined]]);
   });
 
   it("names a document with its page", () => {

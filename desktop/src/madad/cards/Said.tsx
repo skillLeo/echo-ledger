@@ -1,6 +1,8 @@
 // Words of a card: with their language, their direction, and each number or Latin name in its own place.
 import type { ReactNode } from "react";
 import { bidiRuns, langProps, localDigits } from "../bidi";
+import { menuProps } from "../frame/menuText";
+import type { WindowLang } from "../words";
 
 export type Digits = "latin" | "local";
 
@@ -9,6 +11,9 @@ export interface SaidProps {
   /** "" when nobody knows it: then the letters decide. */
   lang: string;
   digits?: Digits;
+  /** The window's own words (a title, a label, a source): in the letters of its menus. What somebody said, or is to say,
+   *  keeps the letters of its language: Urdu in Nastaliq. */
+  own?: boolean;
   as?: "p" | "span" | "strong";
   className?: string;
   /** In front of and behind the words, without a language of their own. */
@@ -38,23 +43,24 @@ function together(text: string, from = 0): ReactNode[] {
 }
 
 /** A row in Latin letters: words in others get their own face, or the system takes any font that has them. */
-function latinRow(text: string): ReactNode[] {
+function latinRow(text: string, own: boolean): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   for (const { 0: words, index } of text.matchAll(RTL_WORDS)) {
-    out.push(...together(text.slice(at, index), at), <bdi key={index} data-face={guess(words)}>{words}</bdi>);
+    out.push(...together(text.slice(at, index), at), <bdi key={index} data-face={own ? "ar" : guess(words)}>{words}</bdi>);
     at = index + words.length;
   }
   return [...out, ...together(text.slice(at), at)];
 }
 
-export function Said({ text, lang, digits = "latin", as: Tag = "span", className, before, after }: SaidProps) {
+export function Said({ text, lang, digits = "latin", own = false, as: Tag = "span", className, before, after }: SaidProps) {
   const props = langProps(lang || guess(text));
   const shown = digits === "local" ? localDigits(text, props["data-face"]) : text;
+  const face = own ? menuProps(props.lang as WindowLang)["data-face"] : props["data-face"];
   return (
-    <Tag className={className} {...props} lang={lang || undefined}>
+    <Tag className={className} {...props} data-face={face} lang={lang || undefined}>
       {before}
-      {props.dir === "ltr" ? latinRow(shown) : bidiRuns(shown, true).map((run, i) => (run.isolate ? <bdi key={i}>{together(run.text)}</bdi> : run.text))}
+      {props.dir === "ltr" ? latinRow(shown, own) : bidiRuns(shown, true).map((run, i) => (run.isolate ? <bdi key={i}>{together(run.text)}</bdi> : run.text))}
       {after}
     </Tag>
   );

@@ -181,42 +181,48 @@ function siteOf(url: string): string | undefined {
 
 export interface ProofText {
   icon: "phone" | "clock" | "doc" | "calendar" | "globe" | "person" | "lock";
-  /** What was said or written, in its own language and in quotes; a calendar's day stands without them. */
-  quote?: { text: string; lang: string };
+  /** What was said or written, in its own language and in quotes; a calendar's day stands without them. `own`: the words
+   *  are the window's, nobody said them. */
+  quote?: { text: string; lang: string; own?: boolean };
   /** Where it is from, in the window's language. */
   source?: string;
+  /** The end of the source, with the point before it: the minute or the page. It is never cut off. */
+  place?: string;
 }
 
 const quoted = (text: string) => `“${text}”`;
+/** What stands before the place, and the place. */
+const from = (before: (string | undefined)[], place: string | undefined) => {
+  const source = before.filter(Boolean).join(" · ");
+  return place === undefined ? { source } : { source: `${source} · ${place}`, place: ` · ${place}` };
+};
 
 /** `undefined`: a proof of a kind this version does not know. */
 export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined {
   switch (proof.kind) {
     case "this_call":
-      return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: [places.this_call[lang], minuteIn(proof.start_ms, lang)].join(" · ") };
+      return { icon: "clock", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places.this_call[lang]], minuteIn(proof.start_ms, lang)) };
     case "call":
-    case "voice_note": {
-      const source = [places[proof.kind][lang], whenText(proof.at, lang, true), minuteIn(proof.start_ms, lang)];
-      return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: source.filter(Boolean).join(" · ") };
-    }
+    case "voice_note":
+      return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)) };
     case "document":
-      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, source: proof.page === undefined ? own(proof.name) : `${own(proof.name)} · ${places.page[lang].replace("{n}", String(proof.page))}` };
+      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
-      return { icon: "calendar", quote: about ? { text: about, lang } : undefined, source: own(proof.source) };
+      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source: own(proof.source) };
     }
     case "web": {
       // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.
       const site = siteOf(proof.url);
       const source = [proof.title && own(proof.title), filled("proof.checked", lang, { when: whenText(proof.checked_at, lang) })].filter(Boolean).join(" · ");
-      return { icon: "globe", quote: site ? { text: site, lang: "" } : undefined, source: source || undefined };
+      return { icon: "globe", quote: site ? { text: site, lang: "", own: true } : undefined, source: source || undefined };
     }
     case "user": {
       // A yes that the person gave by hand (contract 1.3.0): whose yes it is, in our words. Its own text is for other readers.
       const yes = proof.said_by === "me" ? word("phone.youReadIt", lang) : proof.said_by === "them" ? word("agreed.heardByYou", lang) : undefined;
-      if (yes) return { icon: "person", quote: { text: yes, lang }, source: whenText(proof.at, lang, true) };
+      if (yes) return { icon: "person", quote: { text: yes, lang, own: true }, source: whenText(proof.at, lang, true) };
       return { icon: "person", quote: { text: quoted(proof.text), lang: "" }, source: [word("proof.you", lang), whenText(proof.at, lang)].filter(Boolean).join(" · ") };
     }
     default:
