@@ -14,14 +14,15 @@ use LogicException;
  * without a signed-in person (a queue job, the relay) can therefore trust `client_id` and `user_id` alone.
  *
  * Listed before BelongsToWorkspace, so the workspace comes from the project, not from whoever is signed in. Writes go
- * through the model: a query-builder update skips these checks.
+ * through the model: a query-builder update skips these checks. They read with a lock, the one the foreign keys take
+ * anyway: a plain read in a transaction that began earlier does not see a row somebody else made since.
  */
 trait BelongsToClient
 {
     public static function bootBelongsToClient(): void
     {
         static::creating(function (Model $model): void {
-            $project = $model->getConnection()->table('clients')->where('id', $model->getAttribute('client_id'))->first(['workspace_id', 'user_id']);
+            $project = $model->getConnection()->table('clients')->where('id', $model->getAttribute('client_id'))->sharedLock()->first(['workspace_id', 'user_id']);
             if ($project === null) {
                 throw new LogicException(class_basename($model).' needs its project.');
             }
@@ -64,7 +65,7 @@ trait BelongsToClient
             foreach ($match as $theirs => $ours) {
                 $query->where($theirs, $model->getAttribute($ours));
             }
-            if (! $query->exists()) {
+            if ($query->sharedLock()->value('id') === null) {
                 throw new LogicException(class_basename($model)." {$key} must be of the same project.");
             }
         }
