@@ -34,6 +34,12 @@ export const FAULTS = {
     ends_as: { 5: ['not_checked'], 7: ['not_checked'] },
     one_ear: EVERY_LINE,
   },
+  'ear2-full': {
+    says: 'the second ear says 429 and to wait 20 s, all through the call',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'busy', { ms: 20_000 })]],
+    ends_as: { 5: ['not_checked'], 7: ['not_checked'] },
+    one_ear: EVERY_LINE,
+  },
   'soniox-away': {
     says: 'the live engine is away for 5 s, while line 3 is said',
     happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_200, ({ toSoniox }) => toSoniox.mend()]],
