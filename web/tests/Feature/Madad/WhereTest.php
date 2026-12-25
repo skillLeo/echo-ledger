@@ -155,6 +155,12 @@ it('asks nothing of what a teammate or another workspace knows', function () {
     CaptureSession::factory()->create(['user_id' => $mate->id, 'workspace_id' => $file->workspace_id, 'client_id' => null, 'caller_number' => '+966 50 000 0001']);
     DB::table('capture_sessions')->update(['client_id' => $file->id]);
     expect(whereQuestion($file))->toBe('ask');
+
+    // An answer about this very file that is not its maker's, because it changed hands, is not read.
+    Where::say($file, ['country' => 'PK', 'city' => 'sialkot']);
+    expect(Where::of($file))->toMatchArray(['country' => 'PK']);
+    DB::table('client_places')->where('client_id', $file->id)->update(['user_id' => $mate->id]);
+    expect(Where::of($file))->toBeNull();
 });
 
 it('asks nobody where a product or a team is, and still takes it when our user says it', function (string $kind) {
