@@ -23,6 +23,7 @@ pub mod dictation;
 pub mod error;
 pub mod error_reports;
 pub mod files;
+pub mod hearing;
 pub mod help;
 pub mod identity;
 pub mod lifecycle;
@@ -1380,6 +1381,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            madad::app_ends();
             error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {
