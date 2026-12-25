@@ -22,11 +22,11 @@ const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
 const MORE_OF_THE_CALL_MS = 2_000;
 /** Where the number of a line begins. */
-const NUMBER = / (?:two|three|four|five|six|seven|eight|nine) thousand/;
+const NUMBER = / (?:(?:two|three|four|five|six|seven|eight|nine) thousand|بثلاثة آلاف|تین ہزار)/;
 
 const HERE = new URL('./calls/', import.meta.url);
 /** Every call there is, the one with the faults first. */
-export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
 /** The call, each line with its number, its loudness and its place. */
 export function readCall(name) {
