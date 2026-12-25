@@ -1280,7 +1280,6 @@ final class Reader
             $f->maybe = $f->maybe && $f->kind === 'per'; // "two" got its thousand or its days from the number behind it
             $facts[] = $f;
         }
-        $facts = $this->twoPieces($facts);
         $this->lateMoney($facts);
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
@@ -1295,89 +1294,14 @@ final class Reader
     }
 
     /**
-     * "200 and 50 dirhams", "100 and 20,000 riyals", "7,000, 200 rupees": an engine wrote one number in two pieces, as it
-     * sounds.
-     *
-     * @param  list<Fact>  $facts
-     * @return list<Fact>
-     */
-    private function twoPieces(array $facts): array
-    {
-        $out = [];
-        foreach ($facts as $f) {
-            $one = $out === [] ? null : $this->asOne($out[count($out) - 1], $f);
-            if ($one !== null) {
-                array_pop($out);
-            }
-            $out[] = $one ?? $f;
-        }
-
-        return $out;
-    }
-
-    /**
-     * The two as one number, before money, or before something counted. With an "and" nobody means two of them, except between
-     * two ends. With a comma, a full stop or nothing the amount ends its part of the line.
-     */
-    private function asOne(Fact $a, Fact $b): ?Fact
-    {
-        [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
-        if ($last === null || $first === null || $end === null || $a->kind !== 'number' || $a->start !== $this->toks[$last]->start) {
-            return null;
-        }
-        [$x, $y, $all] = [$this->wholeDigits($last), $this->wholeDigits($first), Text::number($b->value)];
-        if ($x === null || $y === null || $all === null || $y == 0 || Text::number($a->value) != $x) {
-            return null;
-        }
-        $times = $all / $y; // 200 and 50 thousand
-        $hundreds = Text::mod($x, 100) == 0;
-        if ((Text::mod($x, 1000) == 0 && $y < 1000 && $times == 1) || ($hundreds && $y < 100 && ($times == 1 || ($x < 1000 && $times >= 1000)))) {
-            $whole = $x + $y;
-        } elseif ($hundreds && $x < 1000 && Text::mod($y, 1000) == 0 && $y < 100_000 && $times == 1) {
-            $whole = $x * 1000 + $y;
-        } else {
-            return null;
-        }
-        $gap = fn (int $n): string => isset($this->toks[$n]) ? Text::strip($this->toks[$n]->gap) : '';
-        $coin = $b->kind === 'number' && $gap($end + 1) === '' && isset($this->b->lateMoney['words'][$this->word($end + 1)]);
-        $behind = $end + ($coin ? 2 : 1);
-        $and = $first === $last + 2 && ($this->look($last + 1)[0] ?? '') === 'and' && $gap($last + 1) === '' && $gap($first) === '';
-        $money = $b->kind === 'amount' || $coin;
-        $things = $b->kind === 'number' && $and && $x < 1000 && $this->thingAfter($end);
-        $ends = fn (): bool => $this->endsPart($behind) || ($gap($first) !== '.' && ($this->at('per', $behind) !== null || $this->b->has('whole_price', $this->word($behind))));
-        $listed = $last > 0 && $this->wholeDigits($last - 1) !== null && $gap($last) !== '';
-        $apart = $first === $last + 1 && ($gap($first) === '' || ($x >= 1000 && in_array($gap($first), [',', '،', '.'], true))) && ! $listed && $ends();
-        $between = fn (int $n): bool => isset(Lists::all()->between[$this->word($n)]);
-        if (! (($and && ($money || $things)) || ($apart && $money)) || ($last > 0 && $between($last - 1)) || $between($behind) || $between($behind + 1)) {
-            return null;
-        }
-        $one = clone $b;
-        [$one->value, $one->start, $one->withOne, $one->also] = [Text::tidy($whole * $times), $a->start, null, []];
-        $one->text = $this->slice($a->start, $b->end);
-
-        return $one;
-    }
-
-    /** The whole number that word [$i] writes in digits, not 05. */
-    private function wholeDigits(int $i): int|float|null
-    {
-        $word = $this->word($i);
-        $v = Text::startsWithDigit($word) && ! str_starts_with($word, '0') ? (self::readDigits($word)[0] ?? null) : null;
-
-        return $v !== null && Text::isWhole($v) ? $v : null;
-    }
-
-    /**
      * "32,000 reels" are riyals, "30 reels" are films.
      *
      * @param  list<Fact>  $facts
      */
     private function lateMoney(array $facts): void
     {
-        [$from, $by] = $this->b->lateMoney['round'];
         foreach ($facts as $f) {
-            $v = Text::number($f->value) ?? 0;
-            if ($f->kind !== 'number' || ($v < $this->b->lateMoney['from'] && ($v < $from || Text::mod($v, $by) != 0))) {
+            if ($f->kind !== 'number' || (Text::number($f->value) ?? 0) < $this->b->lateMoney['from']) {
                 continue;
             }
             $next = ($this->tokenAt($f->end - 1) ?? $this->n) + 1;

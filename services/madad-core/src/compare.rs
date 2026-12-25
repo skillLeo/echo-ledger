@@ -465,7 +465,7 @@ impl Side<'_> {
 /// Lines up what two ears heard.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let lang = language(lang);
-    let (la, lb) = (line(first, lang), line(second, lang));
+    let (mut la, mut lb) = (line(first, lang), line(second, lang));
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
@@ -476,6 +476,10 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let near = share(&la, &lb);
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
+    in_one(&mut la, &lb, &|own, other| beside.touch(own, other));
+    in_one(&mut lb, &la, &|own, other| beside.touch(other, own));
+    with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
+    with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
@@ -500,6 +504,48 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// One number that an engine wrote in two pieces, "200 and 50 dirhams": the other ear heard 250 there, or two pieces as well.
+fn in_one(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, chars, .. } = own;
+    let mut n = 1;
+    while n < every.len() {
+        let there = every[n].pieces.clone().filter(|p| every[n - 1].start == p.at.0).and_then(|p| {
+            let r = span(toks, &every[n - 1]).start..span(toks, &every[n]).end;
+            let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
+            let late = other.every.iter().filter(near).find_map(|g| match &g.pieces {
+                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(p.late || q.late),
+                _ => (g.value.num() == Some(p.value)).then_some(false),
+            })?;
+            Some((p, late))
+        });
+        let Some((p, late)) = there else {
+            n += 1;
+            continue;
+        };
+        let f = &mut every[n];
+        (f.value, f.start, f.with_one, f.late) = (Value::Num(p.value), p.at.0, None, f.late || late);
+        f.also.clear();
+        f.text = slice(chars, f.start as usize, f.end as usize);
+        every.remove(n - 1);
+    }
+}
+
+/// "500 reels" are riyals when the other ear heard the coin. Beside a price, or from 1,000 on, they may be.
+fn with_coin(own: &mut Line, other: &Line, lang: &str, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, chars, .. } = own;
+    for f in every.iter_mut().filter(|f| f.kind == "number") {
+        let Some(coin) = f.coin.clone() else { continue };
+        let r = span(toks, f);
+        let mut money = Fact { kind: "amount".into(), unit: Some(coin.unit), end: coin.end, ..f.clone() };
+        let heard = other.every.iter().any(|g| g.kind == "amount" && g.coin.is_none() && same(&money, g) && touch(&r, &span(&other.toks, g)));
+        if heard || coin.beside_a_price || f.value.num() >= Some(book(lang).late_money_from()) {
+            money.late |= !heard;
+            money.text = slice(chars, f.start as usize, coin.end as usize);
+            *f = money;
+        }
+    }
 }
 
 /// "this one fifty riyals" with the "one" as a part of its number: 150 riyals.

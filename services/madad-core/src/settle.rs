@@ -230,8 +230,9 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
     }
     for f in facts {
         let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
-        if let Some((end, one)) = f.pieces.as_ref().filter(|_| sure()) {
-            shown.put((f.start as usize, *end as usize), one);
+        let one = f.pieces.as_ref().filter(|p| p.at.0 == f.start && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
+        if let Some(((start, end), one)) = one {
+            shown.put((start as usize, end as usize), one);
         }
     }
     shown
