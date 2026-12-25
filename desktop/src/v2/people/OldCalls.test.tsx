@@ -4,14 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { People } from "./People";
 import { PeopleError, type PeopleSource } from "./data";
-import { LOOK_LATER_MS, LOOK_MS, usd, type OldCalls, type OldCallsWay } from "./oldCalls";
+import { LOOK_LATER_MS, LOOK_MS, usd, type OldCalls, type OldCallsWay } from "./useOldCalls";
 import { SAMPLE_NOW, sampleSource } from "./sample";
-import type { PeopleLang } from "./words";
+import { ALL_LINES, type PeopleLang } from "./words";
 
 const ZERO = { calls: 0, minutes: 0, usd: 0 };
-const NONE: OldCalls = { price: ZERO, offer: null, creditsLeft: 4.1, leftOut: 0, done: 0, waiting: 0, failed: [], waitsFor: null, ask: [], off: null };
+const NONE: OldCalls = { price: ZERO, offer: null, creditsLeft: 4.1, leftOut: 0, done: 0, waiting: 0, asked: false, failed: [], waitsFor: null, ask: [], off: null };
 const offered = (calls: number, minutes: number, usd: number): OldCalls => ({ ...NONE, price: { calls, minutes, usd }, offer: { calls, minutes, usd } });
-const going = (done: number, waiting = 12 - done): OldCalls => ({ ...NONE, done, waiting });
+const going = (done: number, waiting = 12 - done): OldCalls => ({ ...NONE, done, waiting, asked: true });
 const TWELVE = offered(12, 381, 2.54);
 const VOICES: OldCalls["ask"][number] = {
   callId: "c-1", name: "Visit in March", at: "2026-03-14T12:00:00Z", usd: 0,
@@ -72,7 +72,7 @@ describe("the price first", () => {
     expect(read).toHaveBeenCalledTimes(1);
     await press("Read 13 calls for $2.80");
     expect(read.mock.calls.map(([offer]) => offer.usd)).toEqual([2.54, 2.8]);
-    expect(screen.queryByText(/price changed/)).toBeNull();
+    expect(screen.queryByText(/^The price changed/)).toBeNull();
   });
 
   it("the button names only what the credits still pay, and says that the others follow", async () => {
@@ -95,7 +95,7 @@ describe("the price first", () => {
     const look = vi.fn<OldCallsWay["look"]>().mockResolvedValueOnce(TWELVE).mockResolvedValue(going(1));
     await teach({ look, read: async () => { throw new PeopleError("offline"); } });
     await press(READ);
-    expect(screen.getByRole("alert").textContent).toBeTruthy();
+    expect(screen.getByText(ALL_LINES.offlineNotSaved[0])).toBeTruthy();
     expect(plain(box().textContent)).toContain("1 read, 11 waiting");
   });
 
@@ -151,9 +151,19 @@ describe("while they are read", () => {
     expect(look).toHaveBeenCalledTimes(2);
     cleanup();
     // Too few credits for an offer: still nobody said yes, so nothing is "being read" that Stop could stop.
-    await teach({ look: async () => ({ ...TWELVE, offer: null, waiting: 1, asked: false, creditsLeft: 0.01 }) });
+    await teach({ look: async () => ({ ...TWELVE, offer: null, waiting: 1, creditsLeft: 0.01 }) });
     expect(plain(box().textContent)).toContain("You have $0.01 of AI credits left");
     expect(within(box()).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("follows the last one to its end without a Stop, and never calls a new call an earlier one", async () => {
+    await teach({ look: vi.fn<OldCallsWay["look"]>().mockResolvedValueOnce(going(11, 1)).mockResolvedValue({ ...NONE, done: 11, waiting: 1 }) });
+    await pass(LOOK_MS);
+    expect(within(box()).getByRole("progressbar").getAttribute("aria-valuetext")).toBe("11 read, 1 waiting");
+    expect(within(box()).queryByRole("button", { name: "Stop" })).toBeNull();
+    cleanup();
+    await teach({ look: async () => ({ ...NONE, done: 11, waiting: 1 }) });
+    expect(screen.queryByRole("region", { name: "Earlier calls" })).toBeNull();
   });
 
   it("stops when the person says so: what was read stays, and the rest is offered for its own sum", async () => {
@@ -238,7 +248,7 @@ describe("which one is you?", () => {
     await teach({ look: async () => ({ ...NONE, ask: [VOICES] }), iAm: async () => { throw new PeopleError("offline"); } });
     await press("Not sure");
     expect(screen.getByRole("group", { name: "Which one is you?" })).toBeTruthy();
-    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText(ALL_LINES.offlineNotSaved[0])).toBeTruthy();
   });
 });
 

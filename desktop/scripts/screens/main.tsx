@@ -25,6 +25,7 @@ import { assistantName } from "../../src/lib/assistantName";
 import { applyChange, type SidebarChange, type SidebarLayout } from "../../src/lib/sidebar";
 import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
+import { peopleCommands } from "./peopleServer";
 
 const params = new URLSearchParams(location.search);
 // The person's own sidebar (contract 2.0.0-cg; with sidebar_custom in uiflags): "&sidebar=default" as it comes;
@@ -1156,6 +1157,9 @@ if (coldStart !== null) {
   address.searchParams.delete("uiflags");
   history.replaceState(null, "", address);
 }
+
+// People & projects where Projects was (md_people), answered as the server does. "&people=failed|none".
+if (flagOn("md_people")) Object.assign(commands, peopleCommands(params.get("people")));
 
 mockWindows(recordingWindow ? `recording-${opened}` : "main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });

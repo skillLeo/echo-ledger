@@ -17,7 +17,7 @@ import { People, type PeopleView } from "../../src/v2/people/People";
 import type { PersonTab } from "../../src/v2/people/PersonPage";
 import { SAMPLE_NOW, sampleSource } from "../../src/v2/people/sample";
 import { PeopleError } from "../../src/v2/people/data";
-import type { OldCalls } from "../../src/v2/people/oldCalls";
+import type { OldCalls } from "../../src/v2/people/useOldCalls";
 import { triedFrom, type Tried } from "../../src/v2/people/tried";
 import { wordsOf, type PeopleLang } from "../../src/v2/people/words";
 
@@ -32,7 +32,7 @@ const state = one("state", ["ready", "loading", "failed", "offline"], "ready");
 const old = one("old", ["none", "price", "part", "little", "dearer", "going", "held", "failed"], "none");
 const NONE = { calls: 0, minutes: 0, usd: 0 };
 const OLD = {
-  none: null, price: {}, dearer: {}, going: { price: NONE, offer: null, done: 5, waiting: 7 }, held: { price: NONE, offer: null, done: 5, waiting: 7, waitsFor: "credits" },
+  none: null, price: {}, dearer: {}, going: { price: NONE, offer: null, done: 5, waiting: 7, asked: true }, held: { price: NONE, offer: null, done: 5, waiting: 7, asked: true, waitsFor: "credits" },
   part: { offer: { calls: 8, minutes: 250, usd: 1.67 }, creditsLeft: 1.7, leftOut: 2 }, little: { offer: null, creditsLeft: 0.04 },
   failed: { price: { calls: 1, minutes: 31, usd: 0.21 }, offer: { calls: 1, minutes: 31, usd: 0.21 }, done: 9, ask: [], failed: [{ why: "refused", calls: 2 }, { why: "try_again", calls: 1 }] },
 } satisfies Record<string, Partial<OldCalls> | null>;

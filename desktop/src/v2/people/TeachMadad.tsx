@@ -7,7 +7,7 @@ import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
 import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
 import { OldCallsOffer, WhichOneIsYou } from "./OldCalls";
-import { useOldCalls, type OldCallsNow, type OldCallsWay } from "./oldCalls";
+import { useOldCalls, type OldCallsNow, type OldCallsWay } from "./useOldCalls";
 import { DropField, isHeard, type FileActions } from "./PersonPage";
 import { TryCard, useTrial } from "./TryIt";
 import { dayFull } from "./when";

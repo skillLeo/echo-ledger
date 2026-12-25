@@ -1,5 +1,5 @@
 // The server's answer about earlier calls (docs/MADAD_API.md, MM-15c) as the page draws it. Every answer is the whole state.
-import { OLD_OFFS, type OldCalls, type OldPrice } from "./oldCalls";
+import { OLD_OFFS, type OldCalls, type OldPrice } from "./useOldCalls";
 
 export interface OldAnswer {
   price: OldPrice;
@@ -8,7 +8,7 @@ export interface OldAnswer {
   left_out: number;
   done: number;
   waiting: number;
-  asked?: boolean;
+  asked: boolean;
   failed: { why: string; calls: number }[];
   waits_for: string | null;
   questions: { recording_id: string; name: string; at: string | null; usd: number; voices: { voice: string; lines: { text: string; language: string | null; at_ms: number }[] }[] }[];
@@ -24,7 +24,7 @@ export function oldFrom(answer: OldAnswer): OldCalls {
     leftOut: answer.left_out,
     done: answer.done,
     waiting: answer.waiting,
-    ...(answer.asked !== undefined && { asked: answer.asked }),
+    asked: answer.asked,
     failed: answer.failed.filter((f) => f.calls > 0).map(({ why, calls }) => ({ why: why === "refused" ? "refused" : "try_again", calls })),
     waitsFor: answer.waits_for === null ? null : answer.waits_for === "credits" ? "credits" : "ai",
     // A voice without a line has nothing to know it by, so there is nothing to ask.

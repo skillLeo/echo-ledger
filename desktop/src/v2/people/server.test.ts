@@ -173,7 +173,7 @@ describe("what a press sends", () => {
 
   it("draws earlier calls from every answer, and sends the offer that was seen", async () => {
     const answer = {
-      price: { calls: 14, minutes: 420, usd: 2.8 }, offer: { calls: 12, minutes: 360, usd: 2.4 }, credits_left_usd: 2.41, left_out: 1, done: 3, waiting: 0, failed: [{ why: "try_again", calls: 1 }, { why: "new_one", calls: 0 }], waits_for: null,
+      price: { calls: 14, minutes: 420, usd: 2.8 }, offer: { calls: 12, minutes: 360, usd: 2.4 }, credits_left_usd: 2.41, left_out: 1, done: 3, waiting: 0, asked: false, failed: [{ why: "try_again", calls: 1 }, { why: "new_one", calls: 0 }], waits_for: null,
       questions: [
         { recording_id: "rec_9", name: "Budget call", at: "2026-11-25T10:00:00+00:00", usd: 0.2, voices: [{ voice: "Speaker 1", lines: [{ text: "I can send the offer tomorrow.", language: "en", at_ms: 4200 }] }, { voice: "Speaker 2", lines: [{ text: "ٹھیک ہے، بھیج دیں۔", language: null, at_ms: 9100 }] }] },
         { recording_id: "rec_8", name: "No words of the second voice", at: null, usd: 0, voices: [{ voice: "Speaker 1", lines: [{ text: "Hello there, how are you?", language: "en", at_ms: 0 }] }, { voice: "Speaker 2", lines: [] }] },
@@ -203,9 +203,9 @@ describe("what a press sends", () => {
   it("says nothing about earlier calls where the server has none to speak of, and why nothing can be read", async () => {
     respondWith("old_calls", code("not_found"));
     expect(await source().oldCalls!("p1").look()).toBeNull();
-    const off = (given: string) => ({ data: { price: { calls: 1, minutes: 3, usd: 0.02 }, offer: null, credits_left_usd: 1, left_out: 0, done: 0, waiting: 2, failed: [], waits_for: "a_new_word", questions: [], off: { code: given, message: "x" } } });
+    const off = (given: string) => ({ data: { price: { calls: 1, minutes: 3, usd: 0.02 }, offer: null, credits_left_usd: 1, left_out: 0, done: 0, waiting: 2, asked: true, failed: [], waits_for: "a_new_word", questions: [], off: { code: given, message: "x" } } });
     respondWith("old_calls", () => off("ai_notes_off"));
-    expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_notes_off", waitsFor: "ai" });
+    expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_notes_off", waitsFor: "ai", asked: true });
     respondWith("old_calls", () => off("a_new_code"));
     expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_unavailable" });
   });

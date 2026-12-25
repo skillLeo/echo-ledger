@@ -2,7 +2,7 @@
 // recording where both voices came from one microphone (plan 30, points 3 and 7; docs/MADAD_API.md, MM-15c).
 import { Button, Icon, Icons, Progress } from "../components";
 import { useWords } from "./context";
-import { isGoing, usd, type OldCalls, type OldCallsNow, type WhichVoice } from "./oldCalls";
+import { usd, type OldCalls, type OldCallsNow, type WhichVoice } from "./useOldCalls";
 import { Said, useOnce } from "./parts";
 import { dayFull } from "./when";
 
@@ -10,10 +10,13 @@ import { dayFull } from "./when";
 export function OldCallsOffer({ now, failed }: { now: OldCallsNow; failed: (e: unknown) => void }) {
   const { w } = useWords();
   const { calls, followed } = now;
-  if (!calls || (calls.price.calls === 0 && !isGoing(calls) && calls.failed.length === 0 && !followed)) return null;
+  if (!calls) return null;
+  // The last one of a yes is read and no longer waits: it can be followed to its end, but not stopped.
+  const going = calls.asked || (followed && calls.waiting > 0 && calls.price.calls === 0);
+  if (!going && calls.price.calls === 0 && calls.failed.length === 0 && !followed) return null;
   return (
     <section className="el-people-old" aria-label={w("old.title")}>
-      {isGoing(calls) ? <Going now={now} calls={calls} failed={failed} /> : calls.price.calls > 0 ? <Offer now={now} calls={calls} failed={failed} /> : <Done calls={calls} />}
+      {going ? <Going now={now} calls={calls} failed={failed} /> : calls.price.calls > 0 ? <Offer now={now} calls={calls} failed={failed} /> : <Done calls={calls} />}
       <Rest calls={calls} />
     </section>
   );
@@ -32,7 +35,7 @@ function Going({ now, calls, failed }: Part) {
       <Progress value={calls.done} max={calls.done + calls.waiting} label={w("old.going")} valueText={far} />
       <div className="el-people-old__foot">
         <span className="el-caption" role="status">{far}</span>
-        <Button aria-busy={busy || undefined} onClick={() => once(() => now.stop().catch(failed))}>{w("old.stop")}</Button>
+        {calls.asked && <Button aria-busy={busy || undefined} onClick={() => once(() => now.stop().catch(failed))}>{w("old.stop")}</Button>}
       </div>
       <p className="el-caption" data-tone={held ? "warn" : undefined}>{held ?? w("old.leave")}</p>
     </>

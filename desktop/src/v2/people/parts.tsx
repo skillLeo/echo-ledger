@@ -1,6 +1,6 @@
 // The small parts every screen of People & projects draws: the square with a letter, the state of a fact, the words of a
 // proof, words in their own language, and the page's answers when something is loading, empty or failed.
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
 import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
 import { timestamp } from "../../lib/format";

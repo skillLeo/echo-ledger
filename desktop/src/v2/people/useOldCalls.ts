@@ -32,8 +32,8 @@ export interface OldCalls {
   leftOut: number;
   done: number;
   waiting: number;
-  /** Whether somebody said yes to those that wait; left out: the server does not say. */
-  asked?: boolean;
+  /** Calls wait that the person said yes to. A call that ended just now waits too, and nobody was asked about that one. */
+  asked: boolean;
   failed: { why: OldWhy; calls: number }[];
   /** What those that wait are waiting for, when it is not simply their turn. */
   waitsFor: "credits" | "ai" | null;
@@ -55,9 +55,6 @@ export interface OldCallsWay {
 
 /** "$2.54": the same in every language. */
 export const usd = (sum: number): string => `$${sum.toFixed(2)}`;
-
-/** They are read now, for a yes that was given. A call that ended just now waits too, and nobody was asked about that one. */
-export const isGoing = ({ waiting, offer, asked, price }: OldCalls): boolean => waiting > 0 && offer === null && !(asked === false && price.calls > 0);
 
 /** While they are read the page looks again: often at first, later once a minute, and only as long as it is open. */
 export const LOOK_MS = 10_000;
@@ -94,7 +91,7 @@ export function useOldCalls(way: OldCallsWay | undefined, onRead: () => void): O
     const before = done.current;
     done.current = next.done;
     setCalls(next);
-    if (isGoing(next)) setFollowed(true);
+    if (next.asked) setFollowed(true);
     // One more is read, or one is read again.
     if (before !== null && done.current !== before) latest.current.onRead();
   }, []);

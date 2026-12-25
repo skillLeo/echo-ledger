@@ -7,7 +7,7 @@ import {
 } from "./data";
 import type { Choices } from "../../madad/pages/beforeAnswer";
 import type { PeopleLang } from "./words";
-import type { OldCalls } from "./oldCalls";
+import type { OldCalls } from "./useOldCalls";
 
 /** The sample's "now": Thursday 7 January 2027, 9:00, in the time zone of the computer. */
 export const SAMPLE_NOW = new Date(2027, 0, 7, 9, 0);
@@ -157,7 +157,7 @@ function answer(words: string, l: 0 | 1 | 2): TryAnswer {
       say: say("We agreed 5,000 riyals for the website on 1 December.", ["", "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر.", "ویب سائٹ کے لیے 1 دسمبر کو 5,000 ریال طے ہوئے تھے۔"]) };
   }
   if (/before (the first payment|i pay)/.test(said)) {
-    return { kind: "rule", title: (["This is against your rule", "هذا يخالف تعليمتك", "یہ آپ کی ہدایت کے خلاف ہے"] as const)[l],
+    return { kind: "rule", title: (["This is against your rule", "هذا يخالف تعليماتك", "یہ آپ کی ہدایت کے خلاف ہے"] as const)[l],
       text: (["You start only after 50% is paid.", "تبدأ العمل فقط بعد دفع 50%.", "آپ 50% ادائیگی کے بعد ہی کام شروع کرتے ہیں۔"] as const)[l], proof: null, ruleNumber: 2,
       say: say("We can start as soon as the first 50 percent arrives.", ["", "نبدأ فور وصول الدفعة الأولى 50%.", "پہلے 50% آتے ہی ہم کام شروع کر دیں گے۔"]) };
   }
@@ -206,7 +206,7 @@ const teachingOf = (l: 0 | 1 | 2): Teaching => {
 const oldOf = (l: 0 | 1 | 2): OldCalls => ({
   price: { calls: 12, minutes: 381, usd: 2.54 },
   offer: { calls: 12, minutes: 381, usd: 2.54 },
-  creditsLeft: 4.1, leftOut: 0, done: 0, waiting: 0, failed: [], waitsFor: null, off: null,
+  creditsLeft: 4.1, leftOut: 0, done: 0, waiting: 0, asked: false, failed: [], waitsFor: null, off: null,
   ask: [{
     callId: "old-1", usd: 0, name: (["Voice note after the visit", "رسالة صوتية بعد الزيارة", "ملاقات کے بعد وائس نوٹ"] as const)[l], at: at(2026, 10, 14, 17, 5),
     voices: [
@@ -279,13 +279,13 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
       oldCalls: () => ({
         look: () => answerAfter(() => structuredClone(oldNow)),
         read: () => answerAfter(() => {
-          oldNow = { ...oldNow, price: { calls: 0, minutes: 0, usd: 0 }, offer: null, waiting: oldNow.offer?.calls ?? 0 };
+          oldNow = { ...oldNow, price: { calls: 0, minutes: 0, usd: 0 }, offer: null, waiting: oldNow.offer?.calls ?? 0, asked: true };
           return { dearer: false, calls: structuredClone(oldNow) };
         }),
         stop: () => answerAfter(() => {
           const calls = oldNow.waiting;
           const price = { calls, minutes: 32 * calls, usd: Math.ceil((32 * calls * 40) / 60) / 100 };
-          oldNow = { ...oldNow, waiting: 0, price, offer: price };
+          oldNow = { ...oldNow, waiting: 0, asked: false, price, offer: price };
           return structuredClone(oldNow);
         }),
         iAm: ({ callId }) => answerAfter(() => {

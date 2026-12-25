@@ -4,7 +4,7 @@
 // Names, quotes and values are private: they never go into a log or into the text of an error.
 
 import type { Choices } from "../../madad/pages/beforeAnswer";
-import type { OldCallsWay } from "./oldCalls";
+import type { OldCallsWay } from "./useOldCalls";
 
 export const LABELS = ["client", "supplier", "developer", "team", "project", "interview"] as const;
 export type PersonLabel = (typeof LABELS)[number];
