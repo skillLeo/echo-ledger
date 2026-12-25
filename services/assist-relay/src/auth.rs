@@ -123,6 +123,8 @@ pub enum AuthError {
     Malformed,
     #[error("the assist token uses an algorithm this relay does not accept")]
     Algorithm,
+    #[error("the assist token is signed with a key this relay does not know")]
+    UnknownKey,
     #[error("the assist token's signature does not match")]
     Signature,
     #[error("the assist token has expired")]
@@ -161,6 +163,7 @@ impl AuthError {
             AuthError::Missing => "missing",
             AuthError::Malformed => "malformed",
             AuthError::Algorithm => "algorithm",
+            AuthError::UnknownKey => "unknown_key",
             AuthError::Signature => "signature",
             AuthError::Expired => "expired",
             AuthError::NotYetValid => "not_yet_valid",
@@ -175,12 +178,46 @@ impl AuthError {
 }
 
 #[derive(Deserialize)]
-struct Header {
-    alg: String,
+pub(crate) struct Header {
+    pub alg: String,
     #[serde(default)]
-    typ: Option<String>,
+    pub typ: Option<String>,
     #[serde(default)]
-    crit: Option<serde_json::Value>,
+    pub crit: Option<serde_json::Value>,
+    /// The name of the key it is signed with; only a ticket for a captioned call needs one.
+    #[serde(default)]
+    pub kid: Option<String>,
+}
+
+/// A signed token, taken apart and not checked yet.
+pub(crate) struct Split<'t> {
+    pub header: Header,
+    pub payload: &'t str,
+    pub signature: &'t str,
+    /// What the signature is over.
+    pub signed: &'t str,
+}
+
+pub(crate) fn split(token: &str) -> Result<Split<'_>, AuthError> {
+    if token.is_empty() {
+        return Err(AuthError::Missing);
+    }
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(AuthError::Malformed);
+    }
+    let mut parts = token.split('.');
+    let (Some(header), Some(payload), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(AuthError::Malformed);
+    };
+    let signed = &token[..header.len() + 1 + payload.len()];
+    Ok(Split {
+        header: decode_json(header)?,
+        payload,
+        signature,
+        signed,
+    })
 }
 
 /// Checks assist tokens against the current secret and, during a rotation, the previous one.
@@ -208,19 +245,12 @@ impl TokenVerifier {
 
     /// Verifies `token` at unix time `now` and returns its claims.
     pub fn verify(&self, token: &str, now: i64) -> Result<Claims, AuthError> {
-        if token.is_empty() {
-            return Err(AuthError::Missing);
-        }
-        if token.len() > MAX_TOKEN_BYTES {
-            return Err(AuthError::Malformed);
-        }
-        let mut parts = token.split('.');
-        let (Some(header_b64), Some(payload_b64), Some(signature_b64), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(AuthError::Malformed);
-        };
-        let header: Header = decode_json(header_b64)?;
+        let Split {
+            header,
+            payload,
+            signature,
+            signed,
+        } = split(token)?;
         if header.alg != "HS256"
             || header.crit.is_some()
             || header.typ.as_deref().is_some_and(|t| t != "JWT")
@@ -228,9 +258,8 @@ impl TokenVerifier {
             return Err(AuthError::Algorithm);
         }
         let signature = URL_SAFE_NO_PAD
-            .decode(signature_b64)
+            .decode(signature)
             .map_err(|_| AuthError::Malformed)?;
-        let signed = &token[..header_b64.len() + 1 + payload_b64.len()];
         if !self
             .keys
             .iter()
@@ -238,22 +267,12 @@ impl TokenVerifier {
         {
             return Err(AuthError::Signature);
         }
-        let claims: Claims = decode_json(payload_b64).map_err(|_| AuthError::Claims)?;
+        let claims: Claims = decode_json(payload).map_err(|_| AuthError::Claims)?;
         let phone = claims.aud == COMPANION_AUDIENCE;
         if claims.iss != self.issuer || !(phone || claims.aud == AUDIENCE) {
             return Err(AuthError::Audience);
         }
-        if now >= claims.exp.saturating_add(LEEWAY_SECS) {
-            return Err(AuthError::Expired);
-        }
-        if claims.iat > now.saturating_add(LEEWAY_SECS) {
-            return Err(AuthError::NotYetValid);
-        }
-        if claims.exp.saturating_sub(claims.iat) > MAX_TTL_SECS
-            || claims.exp.saturating_sub(now) > MAX_TTL_SECS + LEEWAY_SECS
-        {
-            return Err(AuthError::TooLong);
-        }
+        check_times(claims.iat, claims.exp, now)?;
         if !valid_id(&claims.sub)
             || !valid_id(&claims.sid)
             || claims.ws.as_deref().is_some_and(|w| !valid_id(w))
@@ -284,7 +303,23 @@ impl TokenVerifier {
     }
 }
 
-fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Result<T, AuthError> {
+/// Whether a token issued at `iat` that ends at `exp` counts at unix time `now`.
+pub(crate) fn check_times(iat: i64, exp: i64, now: i64) -> Result<(), AuthError> {
+    if now >= exp.saturating_add(LEEWAY_SECS) {
+        return Err(AuthError::Expired);
+    }
+    if iat > now.saturating_add(LEEWAY_SECS) {
+        return Err(AuthError::NotYetValid);
+    }
+    if exp.saturating_sub(iat) > MAX_TTL_SECS
+        || exp.saturating_sub(now) > MAX_TTL_SECS + LEEWAY_SECS
+    {
+        return Err(AuthError::TooLong);
+    }
+    Ok(())
+}
+
+pub(crate) fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Result<T, AuthError> {
     let bytes = URL_SAFE_NO_PAD
         .decode(part)
         .map_err(|_| AuthError::Malformed)?;
@@ -300,7 +335,7 @@ fn signature_matches(key: &Secret, signed: &[u8], signature: &[u8]) -> bool {
 }
 
 /// Ids are opaque: ULIDs, numbers or model names such as `openai/gpt-oss-120b`.
-fn valid_id(value: &str) -> bool {
+pub(crate) fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_ID_CHARS
         && value

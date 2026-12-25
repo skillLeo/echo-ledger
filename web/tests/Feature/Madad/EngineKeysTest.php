@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
+require_once __DIR__.'/../Assist/Support/assist_helpers.php';
+
 /*
  * The keys calls are heard with (App\Services\Madad\EngineKeys) and the small request that tests one (EngineKeyCheck).
  * Every company here is a pretend one: no request leaves the test and no key is real.
