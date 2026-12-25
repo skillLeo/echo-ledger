@@ -33,6 +33,8 @@ mkdirSync(out, { recursive: true });
 const wrong = [];
 const settle = (page, ms = 400) => page.waitForTimeout(ms);
 const want = (name) => only.length === 0 || only.includes(name);
+/** PASSES=ur-dark,…: only those language-theme passes (the zoom pass follows ONLY). */
+const passes = (process.env.PASSES ?? '').split(',').filter(Boolean);
 const words = {
     en: { newLabel: 'New label', save: 'Save', create: 'Create', undo: 'Undo', edit: 'Edit label…', del: 'Delete label…' },
     ur: { newLabel: 'نیا لیبل', save: 'محفوظ کریں', create: 'بنائیں', undo: 'واپس کریں', edit: 'لیبل میں ترمیم کریں…', del: 'لیبل حذف کریں…' },
@@ -40,7 +42,7 @@ const words = {
 
 async function shot(page, name, clip = null) {
     const file = resolve(out, `${name}.png`);
-    await page.screenshot({ path: file, ...(clip ? { clip } : {}) });
+    await page.screenshot({ path: file, timeout: 90_000, ...(clip ? { clip } : {}) });
     if (sharp !== null) {
         const input = readFileSync(file);
         const output = await sharp(input).png({ palette: true, quality: 95, effort: 10, compressionLevel: 9 }).toBuffer();
@@ -85,6 +87,27 @@ const labelsBox = async (page) => {
     const pad = 12;
     return { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: box.width + pad * 2, height: Math.min(page.viewportSize().height, box.height + pad * 2 + 160) };
 };
+/** The labels box widened to hold the open menu, which opens past the panel's edge. */
+const menuBox = async (page) => {
+    const a = await labelsBox(page);
+    const m = await page.locator('[role=menu]:visible').first().boundingBox();
+    const pad = 12;
+    const x = Math.max(0, Math.min(a.x, m.x - pad));
+    const y = Math.max(0, Math.min(a.y, m.y - pad));
+    return { x, y, width: Math.max(a.x + a.width, m.x + m.width + pad) - x, height: Math.max(a.y + a.height, m.y + m.height + pad) - y };
+};
+/** Rows whose name is not beside its dot, on the side the page reads from (more than 24 px away, or past it). */
+const apart = (page, rows, name) => page.$$eval(rows, (els, name) => els.filter((el) => el.offsetParent !== null).map((el) => {
+    const dot = el.querySelector('.v2-lbl-dot');
+    const text = el.querySelector(name);
+    if (! dot || ! text) return `${el.textContent.trim()}: no dot or name`;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const d = dot.getBoundingClientRect();
+    const n = range.getBoundingClientRect();
+    const gap = getComputedStyle(document.documentElement).direction === 'rtl' ? d.left - n.right : n.left - d.right;
+    return gap >= 0 && gap <= 24 ? null : `${text.textContent.trim()} ${Math.round(gap)} px from its dot`;
+}).filter(Boolean), name);
 const modal = (page) => page.locator('.fi-modal-window:visible').last();
 const modalBox = async (page) => {
     const box = await modal(page).boundingBox();
@@ -107,8 +130,10 @@ const unreadable = (page) => page.$$eval('.v2-lbl-chip', (chips) => {
 async function deleteAll(page) {
     await settings(page);
     for (let i = 0; i < 120; i++) {
-        const remove = page.locator('[data-label-remove]').first();
-        if (await remove.count() === 0) return;
+        if (await page.locator('[data-label-remove]').count() === 0) return;
+        // Filament greys an icon button while any request of its page runs; on a busy machine that can last a while.
+        const remove = page.locator('[data-label-remove]:not(.fi-disabled)').first();
+        await remove.waitFor({ timeout: 90_000 });
         await remove.click();
         await page.locator('[data-label-delete-confirm]:visible').click();
         await page.locator('[data-label-delete-confirm]:visible').waitFor({ state: 'hidden', timeout: 10_000 });
@@ -134,7 +159,13 @@ async function make(page, name, colour, picture = null) {
     }
     // Enter in the name saves.
     await modal(page).locator('[data-label-name]').press('Enter');
-    await page.locator('[data-label-name]:visible').waitFor({ state: 'hidden', timeout: 10_000 });
+    const closed = await page.locator('[data-label-name]:visible').waitFor({ state: 'hidden', timeout: 20_000 }).then(() => true, () => false);
+    if (! closed) {
+        // Still open: keep what it says and how it looks, then stop with that.
+        const said = (await modal(page).innerText()).replace(/\s+/g, ' ').trim();
+        await page.screenshot({ path: resolve(process.env.FAIL_DIR ?? out, `failed-${page.tag}.png`) });
+        throw new Error(`${page.tag}: the editor stayed open after Enter for "${name}": ${said}`);
+    }
     await settle(page, 900);
 }
 
@@ -145,7 +176,7 @@ async function openMenu(page, key) {
     const more = row.locator('[data-label-menu]');
     check(await more.evaluate((b) => getComputedStyle(b).opacity === '1'), `${page.tag}: the chevron does not show on hover`);
     await more.click();
-    await page.locator('[role=menu]').first().waitFor({ timeout: 5_000 });
+    await page.locator('[role=menu]:visible').first().waitFor({ timeout: 5_000 });
     await settle(page, 300);
 }
 
@@ -155,6 +186,7 @@ try {
         const say = words[person.lang];
         for (const theme of ['light', 'dark']) {
             const tag = `${person.lang}-${theme}`;
+            if (passes.length > 0 && ! passes.includes(tag)) continue;
             const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme, deviceScaleFactor: 1 });
             await context.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch {} }, theme);
             const page = await signIn(context, person);
@@ -178,16 +210,17 @@ try {
             const keys = await page.$$eval('[data-labels-v2] [data-label-key]', (els) => els.map((el) => el.dataset.labelKey));
             check(keys.length === 4, `${tag}: ${keys.length} labels in the sidebar, not 4`);
             check(await page.locator('[data-labels-v2] .v2-lbl--own').count() === 1, `${tag}: the custom colour is not drawn as its own`);
+            check((await apart(page, '[data-labels-v2] [data-label-key]', '.v2-sb-label')).length === 0, `${tag}: a name in the sidebar is not beside its dot (${(await apart(page, '[data-labels-v2] [data-label-key]', '.v2-sb-label')).join(', ')})`);
             if (want('sidebar')) await shot(page, `sidebar-${tag}`, await labelsBox(page));
 
             // 3. The menu: Show recordings, Edit label…, Move up, Move down, Delete label….
             await openMenu(page, keys[1]);
-            const items = await page.$$eval('[role=menu] [role^=menuitem]', (els) => els.map((el) => el.textContent.trim()));
+            const items = (await page.locator('[role=menu]:visible [role^=menuitem]').allTextContents()).map((t) => t.trim());
             check(items.some((t) => t.includes(say.edit)) && items.some((t) => t.includes(say.del)), `${tag}: the menu lacks Edit label… or Delete label… (${items.join(' | ')})`);
-            if (want('menu')) await shot(page, `sidebar-menu-${tag}`, await labelsBox(page));
+            if (want('menu')) await shot(page, `sidebar-menu-${tag}`, await menuBox(page));
 
             // 4. Edit label…: the editor with the label's name and colour; Custom colour shows the code and the hint.
-            await page.locator('[role=menu] [role^=menuitem]', { hasText: say.edit }).first().click();
+            await page.locator('[role=menu]:visible [role^=menuitem]', { hasText: say.edit }).first().click();
             await modal(page).locator('[data-label-name]').waitFor({ state: 'visible', timeout: 10_000 });
             await settle(page, 400);
             check((await unreadable(page)).length === 0, `${tag}: the editor's chip reads under 4.5:1 (${(await unreadable(page)).join(', ')})`);
@@ -206,7 +239,7 @@ try {
 
             // 5. Delete label…: the question, then the toast with Undo, which brings the label back.
             await openMenu(page, keys[0]);
-            await page.locator('[role=menu] [role^=menuitem]', { hasText: say.del }).first().click();
+            await page.locator('[role=menu]:visible [role^=menuitem]', { hasText: say.del }).first().click();
             await page.locator('[data-label-delete-confirm]:visible').waitFor({ timeout: 10_000 });
             await settle(page, 400);
             if (want('delete')) await shot(page, `delete-${tag}`, await modalBox(page));
@@ -234,6 +267,7 @@ try {
             await settings(page);
             check(await page.locator('[data-label-row]').count() === 4, `${tag}: Settings › Labels lists ${await page.locator('[data-label-row]').count()} labels`);
             check(await page.locator('[data-labels-section="list"]').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${tag}: Settings › Labels runs wider than its box`);
+            check((await apart(page, '[data-label-row]', '.el-set-title')).length === 0, `${tag}: a name in Settings › Labels is not beside its dot (${(await apart(page, '[data-label-row]', '.el-set-title')).join(', ')})`);
             if (want('settings')) await shot(page, `settings-${tag}`);
             await context.close();
         }
