@@ -383,6 +383,7 @@ pub fn claims(rights: &[&str], call: &str, user: &str) -> CallClaims {
         // The file that the app names in the state of the call (App::with), as the first choice of our user.
         file_id: Some(FILE.into()),
         file_v: Some(1),
+        pack_v: None,
     }
 }
 

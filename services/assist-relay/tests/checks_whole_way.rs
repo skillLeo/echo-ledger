@@ -439,6 +439,39 @@ async fn a_pack_of_somebody_else_is_not_used_and_a_server_that_fails_is_asked_ag
     assert_eq!(cards(&app.stay(A_MOMENT).await).len(), 1);
 }
 
+/// Our user drops a contract into the app during the call, and the server reads it. The next ticket says when: the relay asks for
+/// the file once more, and the new price counts. A ticket that says nothing new asks for nothing.
+#[tokio::test]
+async fn what_the_server_reads_during_the_call_counts_from_the_next_ticket_on() {
+    let world = World::simple().await;
+    let mut app = world.call(&james()).await;
+    let ticket = |n: u64, at: Option<u64>| json!({"token": signed(&CallClaims { pack_v: at, ..number(n, james()) })});
+    let mut newer = pack("p_james", 7_000);
+    newer["version"] = json!(5);
+    world.files.has(&newer);
+    for (n, at) in [(2, None), (3, Some(1))] {
+        app.say("ticket", ticket(n, at)).await;
+    }
+    app.stay(A_MOMENT * 2).await;
+    assert_eq!(world.files.times(), 1, "nothing newer than what is here");
+    app.say("ticket", ticket(4, Some(5))).await;
+    let end = Instant::now() + Duration::from_secs(20);
+    while world.files.times() < 2 && Instant::now() < end {
+        app.stay(Duration::from_millis(10)).await;
+    }
+    app.stay(A_MOMENT * 2).await;
+    app.say("ticket", ticket(5, Some(5))).await;
+    say_price(&mut app, 1, 7_600).await;
+    let mut came = Vec::new();
+    while cards(&came).is_empty() && Instant::now() < end {
+        came.extend(app.stay(Duration::from_millis(10)).await);
+    }
+    let cards = cards(&came);
+    assert_eq!((said(&cards[0]), &cards[0]["vars"]["agreed"]["value"]), (Some(7_600), &json!(7_000)), "{cards:?}");
+    app.stay(A_MOMENT * 2).await;
+    assert_eq!(world.files.times(), 2, "once for what is new");
+}
+
 /// The server fails once, so the file comes a second later than the first prices. They are compared with it then, all together:
 /// the one that was put right has no card, the last one has.
 #[tokio::test]

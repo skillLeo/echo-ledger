@@ -379,6 +379,15 @@ impl CallChecks {
         self.tell_state(Reason::FileChanged);
     }
 
+    /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
+    /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
+    /// on its way anyway.
+    pub fn file_has_changed(&mut self, at: Option<u64>) {
+        if self.pack.version.is_some_and(|version| at.is_some_and(|at| version < at)) {
+            self.pack.wanted = true;
+        }
+    }
+
     fn know_nothing(&mut self) {
         self.checks = Checks::new();
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk) = (None, None, None, None, None);

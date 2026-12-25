@@ -1112,6 +1112,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
 | `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. A missing list, a missing name and an unknown name are each a no |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
+| `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 
 All of them are needed; a ticket with a `role` is of another kind and is refused here. Claims this relay does not know are
 ignored. Without `ear2` and `again` the relay takes no sound.
