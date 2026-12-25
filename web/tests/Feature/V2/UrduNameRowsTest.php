@@ -35,6 +35,19 @@ it('keeps a name at the right edge in right to left, so it sits beside its icon 
         .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value)[dir='auto'] { text-align: right; }");
 });
 
+it('keeps a name at the left edge on an English page, so an Urdu name sits beside its icon or mark too (BW-93)', function () {
+    // dir="auto" gives an Urdu name or description its own right to left, whose start is the right: on an English page it sat at
+    // the far end of its box (a project card's name 10-35 px in, All projects' list row, a project's Recent), away from its icon.
+    expect(rtlConsoleCss())->toContain("html:not([dir='rtl']) :is(.v2-sb-label, .v2-lib-opt-label, .v2-project-card-name, .v2-ap-tile-name, "
+        .".v2-ap-tile-description, .v2-po-rec-title, .v2-ps-value)[dir='auto'] { text-align: left; }");
+});
+
+it('keeps an Urdu row title or Library line at the list\'s left edge on an English page (BW-93)', function () {
+    // The right to left twins (a row's title, a Library row's lines) had no left to right one: on the English Home, an Urdu
+    // recording's title sat 1048 px from its icon, at the far end of the row.
+    expect(rtlConsoleCss())->toContain("html:not([dir='rtl']) .v2-row-title[dir='auto'], html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] { text-align: left; }");
+});
+
 it('gives a sidebar label its own direction in Urdu, the name as the span\'s text', function () {
     Carbon::setTestNow(Carbon::parse('2026-12-25 10:00:00', 'UTC'));
     Fx::fakeRecordingsDisk();
