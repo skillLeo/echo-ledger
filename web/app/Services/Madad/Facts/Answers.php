@@ -126,13 +126,14 @@ final class Answers
         return mb_substr($text, $from, $to - $from, 'UTF-8');
     }
 
-    /** "Agreed?", "okay, with tax?"; but "agreed, when do we sign?" leaves nothing open. */
+    /** "Agreed?", "okay, with tax?"; but "agreed, when do we sign?" and "agreed, where do I send the logo?" leave nothing open. */
     private static function isAsked(string $text, string $lang): bool
     {
         $line = new Line(ref: '', text: $text, language: $lang);
         foreach (Sentences::parts($text) as [$from, $to]) {
-            $hasMark = preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1;
-            if ($hasMark && ! Nearby::startsAt('seals', $line, Nearby::firstWord(new Span($line, $from, $to)))) {
+            $part = new Span($line, $from, $to);
+            $isNextStep = $from > 0 && Nearby::stands('asks_next', $part, 'clause');
+            if (preg_match('/^\s*[?؟]/u', mb_substr($text, $to, null, 'UTF-8')) === 1 && ! $isNextStep && ! Nearby::startsAt('seals', $line, Nearby::firstWord($part))) {
                 return true;
             }
         }

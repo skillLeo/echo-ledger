@@ -134,12 +134,13 @@ final class Gates
         if ($isWords && in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $next)) {
             return true;
         }
+        $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
+        $canFall = ! $isWords || $fact->kind === 'promise' || $fact->value?->value === 'included';
+        if ($canFall && $next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
+            return true;
+        }
         if ($fact->value === null) {
             return false;
-        }
-        $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
-        if (! $isWords && $next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
-            return true;
         }
         foreach (array_slice(array_filter(array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $isSame), 0, self::CORRECTS) as $other) {
             if (! $isWords && self::isOtherValue($other, $fact->value)) {

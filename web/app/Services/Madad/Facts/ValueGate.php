@@ -178,6 +178,9 @@ final class ValueGate
         if ($fact->maybe) {
             return Refusal::Range;
         }
+        if ($fact->kind === 'date' && self::isWeekday($fact, $line->lang())) {
+            return Refusal::Doubt;
+        }
         if ($fact->twoMeanings !== []) {
             $day = $fact->kind === 'day' ? self::DAY_BY_VERB[$fact->value][KeyFacts::whichDay($line->text, $line->lang()) ?? ''] ?? null : null;
 
@@ -191,6 +194,15 @@ final class ValueGate
         }
 
         return Refusal::Doubt;
+    }
+
+    /** "يوم الاثنين" is Monday, but "the second" has the same word. */
+    private static function isWeekday(Fact $date, string $lang): bool
+    {
+        $words = Text::tokens($date->text, $lang);
+        $last = $words === [] ? '' : mb_substr($date->text, end($words)->start, null, 'UTF-8');
+
+        return array_filter(KeyFacts::read($last, $lang), static fn (Fact $fact): bool => $fact->kind === 'weekday') !== [];
     }
 
     /** What stands around the fact: does it hold, and for what? */
@@ -353,7 +365,7 @@ final class ValueGate
         if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
-        if (Nearby::isDenied($quote)) {
+        if (Nearby::isDenied($quote) || Nearby::isTurnedDown($quote)) {
             return Refusal::Not;
         }
         foreach (self::NO_PROMISE as [$list, $where, $why]) {

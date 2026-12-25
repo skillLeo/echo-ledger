@@ -53,7 +53,8 @@ final class ScopeGate
         if (count($says) !== 1) {
             return $says === [] ? Refusal::NoValue : Refusal::Doubt;
         }
-        if ($says[0] === null || self::isRejected($quote, $mine)) {
+        // "Not included, no way" only says it again.
+        if ($says[0] === null || ($says[0] === 'included' && Nearby::isTurnedDown($quote))) {
             return Refusal::Not;
         }
         if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {
@@ -93,19 +94,6 @@ final class ScopeGate
         }
 
         return Nearby::isOnlyAtFirst($quote) ? Refusal::Condition : null;
-    }
-
-    /**
-     * Turned down in the same part of the sentence, by other words than the ones that say it: "we can't" of "we can't
-     * include it" is no second "no".
-     *
-     * @param  list<array{0: string|null, 1: int, 2: int, 3: string}>  $mine
-     */
-    private static function isRejected(Span $quote, array $mine): bool
-    {
-        $clause = $quote->clause();
-
-        return array_filter(Nearby::free('rejected', $quote->line), static fn (array $span): bool => $clause->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], self::places($mine))) !== [];
     }
 
     /**
@@ -192,7 +180,7 @@ final class ScopeGate
         $lang = $line->lang();
         $clause = (new Span($line, $from, $to))->clause();
         $names = [...Words::places($topicWords, $line->text, $lang), ...Nearby::nots($clause)];
-        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless', 'behind'] as $small) {
+        foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless', $lang === 'ar' ? 'in_front' : 'behind'] as $small) {
             array_push($names, ...Words::spans($small, $line->text, $lang));
         }
         // Arabic says the thing first and then what it is like.

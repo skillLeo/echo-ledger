@@ -17,7 +17,7 @@ final class PlainWords
 {
     private const SMALL = ['in_front', 'filler', 'links', 'fee', 'any', 'thanks', 'not_words', 'tags', 'calls', 'called'];
 
-    private const QUESTION = ['asks', 'asks_first', 'asks_agreement'];
+    private const QUESTION = ['asks', 'asks_first', 'asks_agreement', 'wished'];
 
     /**
      * @param  bool  $asked  it may be a question: "shall we cancel"
@@ -29,17 +29,12 @@ final class PlainWords
         $clause = $here->clause();
         $isThing = static fn (int $start, int $end, string $word): bool => self::hasArticle($word)
             || self::isBeside('before_thing', Nearby::wordBefore($clause, $start), $line)
-            || self::isBeside('beside_thing', Nearby::wordBefore($clause, $start), $line)
             || (Nearby::wordAfter($clause, $end)[1] ?? PHP_INT_MAX) <= $here->from && self::isBeside('behind_thing', Nearby::wordAfter($clause, $end), $line);
 
         return self::isPlain(new Span($line, $clause->from, $here->from), [...self::SMALL, ...($asked ? self::QUESTION : [])], $free, $isThing);
     }
 
-    /**
-     * "In theory" and "for students" name a thing too, so "in" and "for" are no sign of a plain one here.
-     *
-     * @param  list<array{0: int, 1: int}>  $free
-     */
+    /** @param  list<array{0: int, 1: int}>  $free */
     public static function areBehind(Span $here, bool $asked, array $free = []): bool
     {
         $line = $here->line;
