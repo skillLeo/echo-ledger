@@ -159,7 +159,7 @@ Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportControll
     ->middleware($console)
     ->name('admin.sessions.ai-export');
 
-// Download ZIP on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
+// Download all on a request link's submission (since 2.0.0-cc): its message and originals, for the link's maker while
 // request_messages is on; one ZIP at a time for each person (AdminSubmissionZipController).
 Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipController::class)
     ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])

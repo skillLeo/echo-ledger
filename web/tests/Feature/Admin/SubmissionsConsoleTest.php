@@ -156,8 +156,8 @@ it('reads in Urdu when the console is in Urdu (the new frame), the sender\'s wor
 
     expect($words)->toContain('موصول پیغامات')->toContain('کا موصول پیغام')->toContain('کے ذریعے')->toContain('اسکرین شاٹ')
         ->toContain('Here are the invoices.')->toContain('Send me the March order')
-        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')->toContain('ZIP ڈاؤن لوڈ کریں')
-        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message')->not->toContain('Download ZIP');
+        ->toContain('پیغام کاپی کریں')->toContain('منتقل کریں')->toContain('سب ڈاؤن لوڈ کریں')
+        ->not->toContain('Submission from')->not->toContain('Through ')->not->toContain('No project')->not->toContain('Copy message')->not->toContain('Download all');
 });
 
 it('moves a submission, or only one of its parts, to another project or to none', function () {
@@ -182,8 +182,10 @@ it('offers only the maker\'s own projects that take what is moved, and tells a r
     Client::factory()->create(['user_id' => $this->admin->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Old', 'archived_at' => now()]);
     Client::factory()->create(['user_id' => User::factory()->create()->id, 'workspace_id' => $this->admin->current_workspace_id, 'name' => 'Theirs']);
 
-    $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->mountAction('move', ['submission' => $submission->id])
-        ->assertFormFieldExists('project', 'mountedActionSchema0', fn (Select $field): bool => $field->getOptions() === [Submissions::NO_PROJECT => 'No project', (string) $this->project->id => 'Acme']);
+    $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->mountAction('move', ['submission' => $submission->id])
+        ->assertFormFieldExists('project', 'mountedActionSchema0', fn (Select $field): bool => $field->getOptions() === [Submissions::NO_PROJECT => 'No project', (string) $this->project->id => 'Acme']
+            && $field->getPlaceholder() === 'Choose a project');
+    expect($page->instance()->getMountedAction()?->getModalWidth())->toBe('md');
 
     $theirs = Client::query()->withoutGlobalScopes()->where('name', 'Theirs')->sole();
     $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])
@@ -197,19 +199,46 @@ it('takes a part out to Trash and puts it back, and tells when it can no longer 
     $submission = consoleSubmission($this, null);
     $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
 
+    // At once, as the desktop: it can be restored, so nothing is asked first.
     $page = $this->panelComponent(Submissions::class, ['clientId' => null])
-        ->callAction('removePart', [], ['submission' => $submission->id, 'part' => $shot->id])->assertNotified('Removed &lt;b&gt;shot&lt;/b&gt;.png');
+        ->call('removePart', $submission->id, $shot->id)->assertNotified('Moved to Trash. You can restore it for 7 days.');
     expect($shot->refresh()->removed_at)->not->toBeNull()
-        ->and($page->html())->toContain('In Trash')->toContain('Restore &lt;b&gt;shot&lt;/b&gt;.png');
+        ->and($html = $page->html())->toContain('In Trash')->toContain('is-removed')
+        ->and(substr_count($html, 'wire:click="restorePart('))->toBe(1);
 
     // Its file was never kept, so it cannot come back: said, not thrown.
     $page->call('restorePart', $submission->id, $shot->id)->assertNotified('This part can no longer be restored.');
     expect($shot->refresh()->removed_at)->not->toBeNull();
 
-    $page->callAction('removePart', [], ['submission' => $submission->id, 'part' => RequestSubmissionView::MESSAGE_PART])->assertNotified('Removed Message from Ahmed.txt');
+    // A notice's title is read as HTML: the sender's words in it are escaped.
+    $submission->forceFill(['sender_name' => '<i>Ahmed'])->save();
+    $page->call('removePart', $submission->id, RequestSubmissionView::MESSAGE_PART);
     expect($submission->refresh()->message_removed_at)->not->toBeNull();
-    $page->call('restorePart', $submission->id, RequestSubmissionView::MESSAGE_PART)->assertNotified('Restored Message from Ahmed.txt');
+    $page->call('restorePart', $submission->id, RequestSubmissionView::MESSAGE_PART)->assertNotified('Restored Message from &lt;i&gt;Ahmed.txt');
     expect($submission->refresh()->message_removed_at)->toBeNull();
+});
+
+it('puts a card\'s and each part\'s actions in a ⋮ menu, as the desktop does, with Delete and Remove marked danger', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $shot = RequestUpload::query()->where('request_submission_id', $submission->id)->sole();
+
+    $html = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    preg_match_all('/<button[^>]*fi-color-danger[^>]*>.*?<\/button>/s', $html, $danger);
+    expect(substr_count($html, 'data-submission-menu'))->toBe(1)
+        ->and(substr_count($html, 'data-part-menu'))->toBe(2)
+        ->and(substr_count($html, 'Move to project…'))->toBe(3)
+        ->and($html)->toContain('Copy message')->toContain('Delete…')->not->toContain('style="display')
+        ->and(collect($danger[0])->map(fn (string $b): string => trim(strip_tags($b)))->unique()->values()->all())->toBe(['Delete…', 'Remove']);
+
+    // What each click asks for, as the browser reads it: the submission's and the part's own ids, nothing left uncompiled.
+    preg_match_all('/<button[^>]*?wire:click="([^"]*)"/', $html, $clicks);
+    $menu = collect($clicks[1])->map(fn (string $c): string => html_entity_decode($c, ENT_QUOTES))->sort()->values()->all();
+    expect($menu)->toBe(collect([
+        "mountAction('move', { submission: '{$submission->id}' })", "mountAction('deleteSubmission', { submission: '{$submission->id}' })",
+        "mountAction('move', { submission: '{$submission->id}', part: 'message' })", "removePart('{$submission->id}', 'message')",
+        "mountAction('move', { submission: '{$submission->id}', part: '{$shot->id}' })", "removePart('{$submission->id}', '{$shot->id}')",
+    ])->sort()->values()->all())
+        ->and(html_entity_decode($html, ENT_QUOTES))->toContain("copyMessage('{$submission->id}')")->not->toContain('@js(');
 });
 
 it('deletes a submission, and copies its message as plain text', function () {
@@ -241,9 +270,10 @@ it('changes only the person\'s own submissions in this list, and only in the who
     $this->actingAs($member->fresh(), 'web');
     expect(ConsoleAccess::readOnly())->toBeTrue();
     $page = $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id]);
-    expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->not->toContain("mountAction('")->not->toContain('restorePart')
-        ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
-    $page->assertActionHidden('move')->assertActionHidden('removePart')->assertActionHidden('deleteSubmission');
+    expect($page->html())->toContain('Submission from Ahmed')->toContain('data-copy-message')->toContain('data-submission-zip')->not->toContain('mountAction(')->not->toContain('removePart')->not->toContain('restorePart')
+        ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
+        ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
+    $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
 });
 
 it('downloads a submission as one ZIP from the console, and lets the next one go once it is sent', function () {

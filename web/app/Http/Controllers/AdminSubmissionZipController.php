@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * Download ZIP on a console submission (request messages, since 2.0.0-cc; flag request_messages): its message and
+ * Download all on a console submission (request messages, since 2.0.0-cc; flag request_messages): its message and
  * originals in one ZIP, as GET /api/request-submissions/{id}/zip sends it, for the link's maker only. The person's ZIP
  * turn is taken before the plan and let go when the plan refuses; a refusal comes back to where the submission is
  * shown, with a notice.
