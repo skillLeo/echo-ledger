@@ -3804,5 +3804,9 @@
     "Link not available": "لنک دستیاب نہیں",
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
     "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
-    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔"
+    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
+    "Check amount": "رقم چیک کریں",
+    "Check number": "نمبر چیک کریں",
+    "Check date": "تاریخ چیک کریں",
+    "Check time": "وقت چیک کریں"
 }
