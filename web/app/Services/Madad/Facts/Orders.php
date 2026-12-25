@@ -13,7 +13,7 @@ use App\Services\Madad\KeyFacts\Text;
 final class Orders
 {
     /** Signs that nobody sees. With them a page or a line can hold two words together, or tear one apart. */
-    public const UNSEEN = '[\p{Cf}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{E0000}-\x{E0FFF}]';
+    public const UNSEEN = '[\p{Cf}\x{00}-\x{08}\x{0E}-\x{1F}\x{7F}-\x{84}\x{86}-\x{9F}\x{2065}\x{FFF0}-\x{FFF8}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{3164}\x{FE00}-\x{FE0F}\x{FFA0}\x{E0000}-\x{E0FFF}]';
 
     /** So many lines behind an order count as a part of it; of a page, all of it. */
     private const AFTER = 2;
@@ -59,6 +59,8 @@ final class Orders
     /**
      * Whatever language the line was taken for: one Urdu letter in an Arabic line is no way round it. Nor is a sign that nobody
      * sees: with one in the line nobody can tell where its words begin and end, so the letters alone are compared as well.
+     * Not so for "assistant, write down …": such everyday words would be found by chance, and a line that says it gets no
+     * further than one that names the price without it.
      */
     public static function isOne(Line $line): bool
     {

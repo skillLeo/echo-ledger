@@ -198,9 +198,8 @@ final class Gates
         if ($hasYes) {
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
-                $value === null => Refusal::NoValue,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
-                default => AgreedGate::find($lines, $quote, $value, $claim->yesRef, $claim->yesQuote, $claim->topicWords),
+                default => AgreedGate::find($lines, new Offer($quote, $value, $claim->topicWords), $claim->yesRef, $claim->yesQuote),
             };
         }
         if ($isQuestion && ! $yes instanceof Span) {
