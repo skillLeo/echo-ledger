@@ -8,7 +8,9 @@
 //! <https://developers.openai.com/api/docs/guides/data-residency>.
 //!
 //! - No word times: `verbose_json` is not for this model. So there are no words, and a confidence only for the whole
-//!   clip: exp of the mean `logprob` of the text's pieces. One weak number in a long sentence hardly shows in it.
+//!   clip: exp of the lowest `logprob` among the text's pieces, so that one weak word does not hide behind the sure ones.
+//!   A mark or a space does not count: a doubt about a full stop is none about what was said. A mark between two digits
+//!   does, because it changes the number (`1.5`, `10:30`). With nothing but marks there is no confidence.
 //! - `languages[]` takes the place of `language`; both together are not allowed. A code the vendor does not take makes
 //!   it refuse the request.
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
@@ -56,7 +58,7 @@ pub static INFO: Info = Info {
         ("response_format", "json"),
         ("include[]", "logprobs"),
         ("file", "audio/wav"),
-        ("logprob", "exp(mean logprob) is the clip's confidence; none for a word"),
+        ("logprob", "exp(lowest logprob) is the clip's confidence, marks aside; none for a word"),
     ],
     key_env: "OPENAI_API_KEY",
     auth: Auth { header: "authorization", prefix: "Bearer " },
@@ -88,24 +90,68 @@ impl GptTranscribe {
 #[derive(Deserialize)]
 struct Transcript {
     text: String,
+    /// What the vendor heard; empty when it could not tell.
+    languages: Option<Vec<Spoken>>,
     logprobs: Option<Vec<Piece>>,
 }
 
-/// One piece of the text (a token). Only its probability is read: a piece has no place in the clip.
+#[derive(Deserialize)]
+struct Spoken {
+    code: Option<String>,
+}
+
+/// One piece of the text (a token): a word, a part of one, a mark, or a part of a letter. It has no place in the clip.
 #[derive(Deserialize)]
 struct Piece {
+    token: Option<String>,
+    /// The piece as UTF-8. When a letter is cut in two, only this says which one it is.
+    bytes: Option<Vec<u8>>,
     /// The natural logarithm of the piece's probability: 0 is sure.
     logprob: Option<f64>,
 }
 
-/// How sure the model was of the whole clip: exp of the mean. None when a piece has no probability, or one that is none.
-fn clip_confidence(pieces: &[Piece]) -> Option<f64> {
-    if pieces.is_empty() {
-        return None;
+impl Piece {
+    fn text(&self) -> &[u8] {
+        let bytes = self.bytes.as_deref().filter(|bytes| !bytes.is_empty());
+        // A piece that says nothing of itself is an unknown letter.
+        bytes.unwrap_or_else(|| self.token.as_deref().unwrap_or("\u{fffd}").as_bytes())
     }
-    let logprobs = pieces.iter().map(|piece| piece.logprob.filter(|logprob| *logprob <= 0.0));
-    let sum = logprobs.sum::<Option<f64>>()?;
-    confidence(Some((sum / pieces.len() as f64).exp()))
+}
+
+/// For every byte of the text whether it is part of what was said: a letter, a digit, or a mark between two digits. What is
+/// no whole character may be a letter, so it counts.
+fn said(text: &[u8]) -> Vec<bool> {
+    let mut chars = Vec::new();
+    for chunk in text.utf8_chunks() {
+        chars.extend(chunk.valid().chars().map(|c| (c, c.len_utf8())));
+        chars.push((char::REPLACEMENT_CHARACTER, chunk.invalid().len()));
+    }
+    chars.retain(|(_, bytes)| *bytes > 0);
+    let digit = |at: Option<usize>| at.and_then(|at| chars.get(at)).is_some_and(|(c, _)| c.is_numeric());
+    let mut said = Vec::with_capacity(text.len());
+    for (at, (c, bytes)) in chars.iter().enumerate() {
+        let in_a_number = !c.is_whitespace() && digit(at.checked_sub(1)) && digit(Some(at + 1));
+        let counts = c.is_alphanumeric() || *c == char::REPLACEMENT_CHARACTER || in_a_number;
+        said.extend(std::iter::repeat_n(counts, *bytes));
+    }
+    said
+}
+
+/// How sure the model was of the whole clip: as sure as of its weakest piece. Only pieces with a part of what was [`said`]
+/// count. None when there is none, or when one has no probability, or a number that is none.
+fn clip_confidence(pieces: &[Piece]) -> Option<f64> {
+    let text: Vec<u8> = pieces.iter().flat_map(Piece::text).copied().collect();
+    let said = said(&text);
+    let (mut lowest, mut end) = (None, 0);
+    for piece in pieces {
+        let start = end;
+        end += piece.text().len();
+        if said[start..end].contains(&true) {
+            let logprob = piece.logprob.filter(|logprob| *logprob <= 0.0)?;
+            lowest = Some(lowest.map_or(logprob, |lowest: f64| lowest.min(logprob)));
+        }
+    }
+    confidence(lowest.map(f64::exp))
 }
 
 impl From<Transcript> for Answer {
@@ -129,6 +175,7 @@ impl Driver for GptTranscribe {
             // The vendor knows the format by the file's name and its content type.
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/v1/audio/transcriptions").multipart(form)).await?;
+            call.language.agrees(transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref()))?;
             Ok(transcript.into())
         })
     }
