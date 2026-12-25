@@ -10,14 +10,18 @@ import { networkInterfaces } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { App } from './madad-pretend-call/app.mjs';
 import { Cards } from './madad-pretend-call/cards.mjs';
 import { checkCall, RULES } from './madad-pretend-call/check.mjs';
 import { main } from './madad-pretend-call/cli.mjs';
 import { isTheDay } from './madad-pretend-call/dates.mjs';
 import { checkRecord, checkStep } from './madad-pretend-call/line.mjs';
+import { MADE, makeCall } from './madad-pretend-call/make.mjs';
 import { countSaid, saysAnother, saysTheSame } from './madad-pretend-call/numbers.mjs';
 import { acceptKey, frame, inTime, serve, toStream } from './madad-pretend-call/play.mjs';
 import { checker } from './madad-pretend-call/schema.mjs';
+import { SENTENCES, the } from './madad-pretend-call/sentences.mjs';
+import { answer, readCall, Reader } from './madad-pretend-call/state.mjs';
 
 const DOCS = new URL('../docs/', import.meta.url);
 const CONTRACT = readFileSync(new URL('MADAD_CONTRACT.md', DOCS), 'utf8');
@@ -198,10 +202,17 @@ describe('samples', () => {
   });
 });
 
-/** A saved call as bytes: its rows, one on each line. */
+/** A saved call as bytes: its rows, one on each line. And back. */
 const saved = (rows) => Buffer.from(rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join(''));
+const rowsOf = (call) => call.toString().trimEnd().split('\n').map((row) => JSON.parse(row));
+/** The rules that a call has broken alone, without breaking another one. */
+const provenAlone = new Set();
 /** The rules a call breaks, each once. */
-const broken = (rows, options) => [...new Set(checkCall(Buffer.isBuffer(rows) ? rows : saved(rows), options).errors.map(({ rule }) => rule))];
+function broken(rows, options) {
+  const rules = [...new Set(checkCall(Buffer.isBuffer(rows) ? rows : saved(rows), options).errors.map(({ rule }) => rule))];
+  if (rules.length === 1) provenAlone.add(rules[0]);
+  return rules;
+}
 
 /** The smallest calls: nobody speaks. Each state is [state, at_ms] and what is special about it. */
 const SIDES = { me: { lang: 'ar' }, them: { lang: 'en' } };
@@ -265,6 +276,7 @@ describe('check of a whole call', () => {
     const rows = quietCall([['live', 0, { data: { mood: 'calm' } }], ['ended', 9000]]);
     assert.deepEqual(checkCall(saved(rows)).notes.map(({ text }) => text), ['1 fields are not in the contract; --strict names them']);
     assert.deepEqual(checkCall(saved(rows), { strict: true }).errors, [{ line: 2, rule: 'unknown-field', text: 'data.mood' }]);
+    assert.deepEqual(broken(rows, { strict: true }), ['unknown-field']);
   });
 
   test('a mistake says the row and the place, and never what somebody said', () => {
@@ -456,6 +468,246 @@ describe('check of cards and the deal', () => {
   });
 });
 
+describe('made calls', () => {
+  /** A few minutes of each, so the breaks of the long one are in it. */
+  const short = { 'three-hours': 4, 'fast-speaker': 0.5 };
+
+  test('each is a good call, and names no field the contract does not know', () => {
+    for (const name of Object.keys(MADE)) {
+      const { errors, messages } = checkCall(makeCall(name, { minutes: short[name] }), { strict: true });
+      assert.deepEqual(errors, [], name);
+      assert.ok(messages > 300, `${name} has ${messages} messages`);
+    }
+  });
+
+  test('the same seed gives the same bytes, and another seed another call', () => {
+    for (const name of Object.keys(MADE)) {
+      const make = (seed) => makeCall(name, { seed, minutes: short[name] });
+      assert.ok(make(7).equals(make(7)), name);
+      assert.notDeepEqual(rowsOf(make(7)).slice(1).map(({ at_ms }) => at_ms), rowsOf(make(8)).slice(1).map(({ at_ms }) => at_ms), name);
+    }
+  });
+
+  test('when everything goes wrong, every message, state and reason comes', () => {
+    const rows = rowsOf(makeCall('all-wrong')).slice(1);
+    const all = (values) => [...new Set(values)].sort();
+    const reasons = (...types) => all(rows.filter(({ type }) => types.includes(type)).map(({ data }) => data.reason));
+    assert.deepEqual(all(rows.map(({ type }) => type)), firstColumn('| Type | When |').filter((type) => type !== 'call.snapshot').sort());
+    assert.deepEqual(all(rows.map(({ data }) => data.line?.state)).filter(Boolean), firstColumn('| State | Meaning |').sort());
+    assert.deepEqual(reasons('check.gone'), [...SCHEMA.$defs.goneReason.enum].sort());
+    assert.deepEqual(reasons('line.gone'), ['echo', 'empty']);
+    assert.deepEqual(all(rows.map(({ data }) => data.by)).filter(Boolean), ['answer', 'ear2', 'ears', 'listen_again', 'tap', 'user']);
+    assert.ok(rows.some(({ data }) => data.line?.side === 'both') && rows.some(({ wait_ms }) => wait_ms > 40_000));
+  });
+});
+
+/** What a reader knows after these messages, none of which may be missing. */
+function reads(messages, reader = new Reader()) {
+  for (const { text } of messages) assert.notEqual(reader.take(JSON.parse(text)), 'missing');
+  return reader;
+}
+
+describe('saved calls', () => {
+  const CALLS = new URL('madad-pretend-call/calls/', import.meta.url);
+  const names = readdirSync(CALLS).filter((file) => file.endsWith('.jsonl')).map((file) => file.replace('.jsonl', ''));
+
+  test('each is a good call, and a reader knows at its end what stands beside it', () => {
+    assert.deepEqual(names.sort(), ['story-ar', 'story-en', 'story-ur']);
+    for (const name of names) {
+      const call = readFileSync(new URL(`${name}.jsonl`, CALLS));
+      const { name: called, errors } = checkCall(call, { strict: true });
+      assert.deepEqual([called, errors], [name, []]);
+      assert.equal(String(reads(readCall(call))), readFileSync(new URL(`${name}.end.json`, CALLS), 'utf8'), name);
+    }
+  });
+});
+
+describe('a reader that comes late', () => {
+  const messages = readCall(makeCall('all-wrong'));
+  const whole = String(reads(messages));
+
+  test('ends with exactly the same as one that was there from the start, wherever it comes in', () => {
+    for (let now = 1; now <= messages.length; now += 8) {
+      assert.equal(String(reads(answer(messages, { now }))), whole, `with a snapshot at ${now}`);
+    }
+  });
+
+  test('gets what it missed after a lost connection: the messages, or after two minutes a snapshot', () => {
+    const kinds = new Set();
+    for (const [had, now] of [[1, 9], [60, 61], [100, 180], [150, 400], [200, 200], [250, 421], [420, 421]]) {
+      const got = answer(messages, { from: had + 1, now });
+      kinds.add(JSON.parse(got[0]?.text ?? '{}').type === 'call.snapshot');
+      assert.equal(String(reads(got, reads(messages.slice(0, had)))), whole, `it had ${had} and came back at ${now}`);
+    }
+    assert.equal(kinds.size, 2, 'both ways');
+  });
+
+  test('gets a long call in parts that are not too large, the newest lines first, or only as many lines as it wants', () => {
+    const long = readCall(makeCall('three-hours', { minutes: 25 }));
+    const now = long.length - 40;
+    const parts = answer(long, { now }).map(({ text }) => text).filter((text) => text.includes('"call.snapshot"'));
+    assert.ok(parts.length > 2, `${parts.length} parts`);
+    assert.ok(parts.every((part) => Buffer.byteLength(part) <= 64 * 1024));
+    const starts = parts.slice(1).map((part) => JSON.parse(part).data.lines.map(({ start_ms }) => start_ms));
+    assert.deepEqual(starts.flat(), starts.flat().toSorted((a, b) => b - a));
+
+    const all = reads(long);
+    assert.equal(String(reads(answer(long, { now }))), String(all));
+    const some = reads(answer(long, { now, lines: 10 }));
+    assert.ok(some.lines.size >= 10 && some.lines.size < 30, `${some.lines.size} lines`);
+    for (const [id, line] of some.lines) assert.deepEqual(line, all.lines.get(id));
+    assert.deepEqual([some.last, some.state, some.agreed], [all.last, all.state, all.agreed]);
+  });
+
+  test('keeps one record of each line, however many messages come', () => {
+    const lines = new Set(messages.map(({ text }) => JSON.parse(text).data.line?.id).filter(Boolean));
+    const gone = messages.filter(({ text }) => JSON.parse(text).type === 'line.gone').length;
+    assert.equal(reads(messages).lines.size, lines.size - gone);
+  });
+});
+
+describe('every rule', () => {
+  const wrong = rowsOf(makeCall('all-wrong'));
+  /** The rules the call breaks after `change`, which may give other rows. Then the messages are numbered again. */
+  function after(change) {
+    const rows = structuredClone(wrong);
+    const other = change(rows);
+    return broken((Array.isArray(other) ? other : rows).map((row, i) => (i === 0 ? row : { ...row, seq: i })));
+  }
+  /** What a message of this type says; the first one that fits, or the last one. */
+  const all = (rows, type, fits = () => true) => rows.filter((row) => row.type === type && fits(row.data)).map(({ data }) => data);
+  const first = (...asked) => all(...asked)[0] ?? assert.fail(`no ${asked[1]} fits`);
+  const last = (...asked) => all(...asked).at(-1) ?? assert.fail(`no ${asked[1]} fits`);
+  /** All messages about one line, and the line in the newest of them. */
+  const about = (rows, id) => rows.filter(({ data }) => data?.line?.id === id).map(({ data }) => data);
+  const newest = (rows, id) => about(rows, id).at(-1).line;
+  const remove = (rows, data) => rows.splice(rows.findIndex((row) => row.data === data), 1)[0];
+
+  // A line of our user without a fact, whose translation came late enough to be a message of its own.
+  const plain = last(wrong, 'line.translation', ({ line }) => line.side === 'me' && line.facts.length === 0).line.id;
+  // A line whose price was heard again: "The full price is 50,000 riyals with delivery."
+  const price = first(wrong, 'fact.clear', ({ by, line }) => by === 'listen_again' && line.facts[0].kind === 'amount').line.id;
+  const range = first(wrong, 'line.settled', ({ line }) => line.facts[0]?.range).line.id;
+  // The question nobody answers: what stands in the text is changed from both readings to one.
+  const onlyOne = ({ line: { shown, facts: [fact] } }) => {
+    const { in_shown: [from, to], readings: [{ text }] } = fact;
+    shown.text = shown.text.slice(0, from) + text + shown.text.slice(to);
+    fact.in_shown = [from, from + text.length];
+  };
+
+  const CASES = {
+    'line-id': (rows) => about(rows, plain).forEach(({ line }) => (line.n -= 1)),
+    rev: (rows) => about(rows, plain).slice(1).forEach(({ line }) => (line.rev += 1)),
+    order: (rows) => {
+      const again = rows.find(({ data }) => data === about(rows, plain).at(-1));
+      again.type = 'line.settled';
+      again.data.changed = false;
+    },
+    ends: (rows) => void remove(rows, about(rows, plain).at(-1)),
+    times: (rows) => (newest(rows, plain).end_ms -= 10),
+    length: (rows) => about(rows, plain).forEach(({ line }) => (line.start_ms -= 20_000)),
+    echo: (rows) => about(rows, plain).filter(({ line }) => line.heard).forEach(({ line }) => (line.echo = true)),
+    heard: (rows) => (newest(rows, plain).heard.text += ' x'),
+    words: (rows) => (newest(rows, plain).shown.text += ' x'),
+    changed: (rows) => (first(rows, 'line.settled').changed = true),
+    stable: (rows) => {
+      const words = all(rows, 'line.words', ({ line }) => line.id === plain);
+      words[words.findIndex(({ line }) => line.shown.stable > 0) + 1].line.shown.stable = 0;
+    },
+    translation: (rows) => all(rows, 'line.translation').forEach(({ line }) => delete line.translation.doubt),
+    'line-state': (rows) => (newest(rows, price).state = 'held'),
+    place: (rows) => (newest(rows, price).facts[0].in_shown[1] -= 1),
+    covers: (rows) => {
+      const { shown, facts: [{ in_shown }] } = newest(rows, price);
+      in_shown[1] = shown.text.indexOf(' ', in_shown[1] + 1);
+    },
+    'fact-list': (rows) => JSON.parse(JSON.stringify(rows).replaceAll(`"${price}/f1"`, `"${price}/f2"`)),
+    readings: (rows) => {
+      const messages = about(rows, price);
+      const clear = messages.findIndex(({ line }) => line.state === 'clear');
+      for (const { line: { facts: [{ readings }] } } of messages.slice(clear)) readings.push({ ...readings[1], ears: 1 });
+    },
+    ears: (rows) => (newest(rows, price).facts[0].ears += 1),
+    tries: (rows) => {
+      const [fact] = newest(rows, price).facts;
+      fact.tries = (fact.tries + 1) % 3;
+    },
+    partners: (rows) => about(rows, range).filter(({ line }) => line.end_ms).forEach(({ line }) => (line.facts[1].range.end = 'low')),
+    'fact-state': (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'answer').by = 'listen_again'),
+    doubt: (rows) => {
+      const messages = about(rows, range);
+      const clear = messages.findIndex(({ by }) => by === 'ear2');
+      for (const { line } of messages.slice(clear)) line.facts[0].readings.push({ ...line.facts[0].readings[0], value: 99, text: '99', ears: 1 });
+    },
+    question: (rows) => {
+      const { id } = last(rows, 'fact.ask', ({ line }) => about(rows, line.id).at(-1).line.state === 'ask').line;
+      about(rows, id).filter(({ line }) => line.state === 'ask').forEach(onlyOne);
+    },
+    'late-doubt': (rows) => all(rows, 'fact.checking').forEach((data) => (data.by = 'ears')),
+    answer: (rows) => (first(rows, 'fact.clear', ({ by }) => by === 'tap').by = 'answer'),
+    'one-card': (rows) => void remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'replaced')),
+    say: (rows) => JSON.parse(JSON.stringify(rows).replaceAll('"say-2"', '"say-1"')),
+    used: (rows) => {
+      const { line, fact_id } = first(rows, 'fact.not_checked');
+      first(rows, 'check.card', ({ card }) => card.check === 4).card.why = { line_id: line.id, fact_id };
+    },
+    proof: (rows) => (first(rows, 'check.card', ({ card }) => card.check === 9).card.proof[0].quote = 'Nobody said this.'),
+    card: (rows) => (first(rows, 'check.card').card.vars.now.value += 1),
+    withdrawn: (rows) => {
+      const gone = remove(rows, first(rows, 'check.gone', ({ reason }) => reason === 'fact_changed'));
+      rows.splice(rows.findIndex(({ type, at_ms }) => type === 'fact.checking' && at_ms === gone.at_ms) + 1, 0, gone);
+    },
+    private: (rows) => (all(rows, 'say.text')[1].text += ' I can pay 40,000 riyals.'),
+    file: (rows) => (first(rows, 'check.card').card.file_id = 'p_somebody_else'),
+    agreed: (rows) => (first(rows, 'agreed.changed', ({ state }) => state === 'agreed').items[0].version -= 1),
+  };
+  for (const [rule, change] of Object.entries(CASES)) test(rule, () => assert.deepEqual(after(change), [rule]));
+
+  /** The rules a small call breaks: a script in the recording app of the made calls. */
+  function small(script, change = () => {}) {
+    const app = new App('small', 'A small call', 1, { sides: SIDES });
+    const rows = rowsOf(app.run((function* () {
+      app.change({ state: 'live' });
+      yield 500;
+      yield* script(app);
+      app.finish();
+    })()));
+    change(rows);
+    return broken(rows);
+  }
+
+  test('one-moving', () => {
+    const together = (wait) => small(function* (app) {
+      const line = app.line({ side: 'them', sentence: SENTENCES[0] }).speak().settle();
+      yield wait ? line.finalAt : app.time + 300;
+      app.line({ side: 'them', sentence: SENTENCES[1] }).speak().settle();
+      yield app.time + 6000;
+    });
+    assert.deepEqual(together(true), []);
+    assert.deepEqual(together(false), ['one-moving']);
+  });
+
+  test('pace', () => {
+    const quick = (change) => small(function* (app) {
+      yield app.line({ side: 'them', sentence: SENTENCES[8] }).speak({ fast: true }).settle().settledAt + 3000;
+    }, change);
+    assert.deepEqual(quick(), []);
+    assert.deepEqual(quick((rows) => (rows.filter(({ type }) => type === 'line.words')[10].at_ms -= 1)), ['pace'], 'eleven in 999 ms');
+  });
+
+  test('limit', () => {
+    const settle = (after) => small(function* (app) {
+      yield app.line({ side: 'me', sentence: the('code'), heard: { code: [{ value: '4471', said: { en: '4471', ar: '4471' } }] } }).speak().settle({ after }).settledAt + 3000;
+    });
+    assert.deepEqual(settle(600), []);
+    assert.deepEqual(settle(1500), ['limit']);
+  });
+
+  test('no rule is without a case that breaks it alone', () => {
+    assert.deepEqual(Object.keys(RULES).filter((rule) => !provenAlone.has(rule)), []);
+  });
+});
+
 describe('numbers and days in words', () => {
   test('the same number in digits and in words, in three languages', () => {
     for (const [fact, same, another] of [
@@ -529,18 +781,26 @@ describe('command line', () => {
     assert.equal(JSON.parse(stdout).seq, 4);
   });
 
+  test('make writes the same bytes as the generator, and every command knows the calls by their names', async (t) => {
+    assert.equal(run(['make', 'all-wrong', '--seed', '3']).stdout, makeCall('all-wrong', { seed: 3 }).toString());
+    const said = t.mock.method(console, 'log', () => {});
+    for (const name of ['all-wrong', 'story-en']) assert.equal(await main(['check', name]), 0, name);
+    assert.match(said.mock.calls.map(({ arguments: [text] }) => text).join(), /^good: \d+ messages,good: 297 messages$/);
+  });
+
   test('a wrong command is one text on standard error, and the exit code is 2', async (t) => {
     const said = t.mock.method(console, 'error', () => {});
     const file = fileURLToPath(import.meta.url); // a file, and no call
     for (const [args, text] of [
-      [[], /^usage: /], [['sing', file], /^usage: /], [['check'], /^usage: /], [['check', 'nobody'], /^there is no file and no call named nobody$/],
+      [[], /^usage: [^]*story-ar, story-en, story-ur\n {2}three-hours, fast-speaker, all-wrong /], [['sing', file], /^usage: /], [['check'], /^usage: /],
+      [['check', 'nobody'], /^there is no file and no call named nobody$/], [['check', 'all-wrong', '--seed', 'x'], /^--seed is a whole number from 0, not x$/],
       [['play', file, '--speed', '0'], /^--speed is a number above 0, or max, not 0$/], [['play', file, '--from', 'x'], /^--from is a whole number from 1, not x$/],
       [['play', file, '--loud'], /--loud/], [['state', file], /^row 1 is not JSON: this is not a saved call$/],
     ]) {
       assert.equal(await main(args), 2, args.join(' '));
       assert.match(said.mock.calls.at(-1).arguments.join(), text);
     }
-    assert.equal(said.mock.callCount(), 8, 'one text each');
+    assert.equal(said.mock.callCount(), 9, 'one text each');
   });
 });
 
@@ -606,6 +866,22 @@ describe('player', () => {
     const response = await fetch(`http://${address}/`);
     assert.equal(response.headers.get('content-type'), 'text/event-stream; charset=utf-8');
     assert.deepEqual(events(await response.text()), messages.map((m) => [m.id, m.text]));
+  });
+
+  test('a whole call comes in all three ways, every message once and in order', async () => {
+    const call = readCall(makeCall('all-wrong'));
+    const texts = call.map(({ text }) => text);
+    const all = await serve({ messagesFor: (asked) => answer(call, asked), speed: Infinity });
+    const { port } = all.address();
+    assert.deepEqual((await readWebSocket(`ws://127.0.0.1:${port}/`)).texts, texts);
+    assert.deepEqual(events(await (await fetch(`http://127.0.0.1:${port}/`)).text()), texts.map((text, i) => [i + 1, text]));
+    assert.deepEqual((await readWebSocket(`ws://127.0.0.1:${port}/?from=400`)).texts, texts.slice(399));
+    all.close();
+    const out = new PassThrough();
+    const read = out.toArray();
+    await toStream(answer(call), Infinity, out);
+    out.end();
+    assert.equal(Buffer.concat(await read).toString(), `${texts.join('\n')}\n`);
   });
 
   test('standard output gets the same, one message on each line, also when its reader is slow', async () => {

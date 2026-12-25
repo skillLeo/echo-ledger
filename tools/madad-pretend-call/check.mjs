@@ -180,7 +180,7 @@ class Check {
     this.call ??= call;
     if (call !== this.call) this.refuse('call-id', `call ${call} in a file of ${this.call}`);
     this.tick(message.at_ms, wait_ms);
-    if (errors.length > 0) this.unread = seq;
+    if (errors.length > 0) this.lose(message);
     else this.take(message);
     return undefined;
   }
@@ -195,6 +195,16 @@ class Check {
   skip() {
     this.seq += 1;
     this.unread = this.seq;
+  }
+
+  /** A message that breaks the schema: the same, and nothing is expected any more of the line or the card in it. */
+  lose({ seq, type, data }) {
+    this.unread = seq;
+    this.cards.lose(type, data);
+    const id = data?.line?.id;
+    if (!this.lines.has(id)) return;
+    this.lines.set(id, { ...this.lines.get(id), lost: true });
+    for (const name of [...this.limits.keys()]) if (name.startsWith(`${id} `) || name.startsWith(`${id}/`)) this.limits.delete(name);
   }
 
   /** The two clocks: at_ms is the recording, `now` the steady clock that runs on in a pause. The limits are for `now`. */
@@ -377,8 +387,8 @@ class Check {
 
   /** call.state ended: nothing is open any more. */
   close() {
-    for (const { line, phase } of this.lines.values()) {
-      if (phase === 'gone') continue;
+    for (const { line, phase, lost } of this.lines.values()) {
+      if (phase === 'gone' || lost) continue;
       if (phase !== 'settled') this.refuse('ends', `${line.id} is not settled when the call ends`);
       for (const { id, state } of phase === 'settled' ? line.facts : []) if (['held', 'checking'].includes(state)) this.refuse('ends', `${id} is ${state} when the call ends`);
       if (phase === 'settled' && line.translation?.state === 'moving') this.refuse('ends', `${line.id}: the translation is still moving when the call ends`);

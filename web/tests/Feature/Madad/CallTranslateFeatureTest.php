@@ -209,7 +209,7 @@ describe('the public website while gt_captions is off', function () {
             // Less what every answer makes anew: the form token and the nonces.
             return (string) preg_replace(['/(name="_token" value|name="csrf-token" content|nonce)="[^"]*"/'], '$1=""', (string) $this->get($page)->assertOk()->getContent());
         };
-        $migration = require database_path('migrations/2027_02_09_000001_plans_name_translated_captions.php');
+        $migration = require database_path('migrations/2027_02_11_000001_plans_name_translated_captions.php');
 
         // Livewire adds its own styles to one page after a component was drawn, also one an earlier test drew: not to these.
         $html();
