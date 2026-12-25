@@ -7,8 +7,10 @@ use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\Shell;
+use App\Livewire\Shell\Sidebar;
 use App\Livewire\Submissions;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
@@ -20,12 +22,14 @@ use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Sharing\RequestSubmissionZip;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
@@ -345,6 +349,29 @@ it('changes only the person\'s own submissions in this list, and only in the who
         ->and(fn () => $page->instance()->restorePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class)
         ->and(fn () => $page->instance()->removePart($mine->id, RequestSubmissionView::MESSAGE_PART))->toThrow(NotFoundHttpException::class);
     $page->assertActionHidden('move')->assertActionHidden('deleteSubmission');
+});
+
+it('says in each delete dialog that what a message brought stays in Submissions, and only where such a file is', function () {
+    $file = fn (string $name, ?string $submission): ClientFile => ClientFile::query()->create(['workspace_id' => $this->project->workspace_id, 'user_id' => $this->admin->id,
+        'client_id' => $this->project->id, 'name' => $name, 'mime' => 'text/plain', 'size_bytes' => 5, 'status' => 'ready', 'request_submission_id' => $submission]);
+    $stays = 'What came with request messages stays in Submissions.';
+    $said = function (string $action, array $arguments = []): string {
+        $page = Livewire::test(ViewClient::class, ['record' => $this->project->getRouteKey()])->mountAction(TestAction::make($action)->arguments($arguments));
+
+        return (string) $page->instance()->getMountedAction()?->getModalDescription();
+    };
+    $sidebar = fn (): string => (string) Livewire::test(Sidebar::class)->mountAction('deleteProject', ['id' => $this->project->id])->instance()->getMountedAction()?->getModalDescription();
+    $own = $file('Notes.txt', null);
+
+    expect($said('removeFile', ['file' => $own->id]))->toContain('the text read from it are deleted')
+        ->and($said('deleteProject'))->toContain('Its files, brief, notes')->not->toContain('Submissions')
+        ->and($sidebar())->toContain('Its files, brief, notes')->not->toContain('Submissions');
+
+    $sent = $file('scope.txt', consoleSubmission($this, $this->project)->id);
+    expect($said('removeFile', ['file' => $sent->id]))->toBe('It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.')
+        ->and($said('removeFile', ['file' => $own->id]))->toContain('the text read from it are deleted')
+        ->and($said('deleteProject'))->toEndWith($stays)
+        ->and($sidebar())->toEndWith($stays);
 });
 
 it('downloads a submission as one ZIP from the console, and lets the next one go once it is sent', function () {

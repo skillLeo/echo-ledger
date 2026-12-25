@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Sharing;
 
 use App\Exceptions\ApiError;
+use App\Exceptions\RecordingUndecryptable;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -293,7 +294,8 @@ final class RequestSubmissionChanges
     /**
      * A project's [$file] that is a screenshot or document of a submission, deleted from the project: it goes back to its
      * submission, which alone deletes it. False for any other file (the message's text file too: the submission has the
-     * words).
+     * words), and when its stored original is gone or cannot be read: nothing is left to give back, so it is deleted as
+     * any other. A storage that does not answer throws, and nothing changes.
      */
     public function backToMessage(ClientFile $file): bool
     {
@@ -308,8 +310,18 @@ final class RequestSubmissionChanges
             $upload = $held === null ? null : RequestUpload::query()->lockForUpdate()->find($sent->id);
             $now = ClientFile::query()->withoutGlobalScopes()->find($file->id);
 
-            return $upload?->client_file_id === $file->id && $now instanceof ClientFile
-                ? [true, $this->rehold($upload, $now, removed: false)] : [$now === null, null];
+            if (! $now instanceof ClientFile || $upload?->client_file_id !== $file->id) {
+                return [$now === null, null];
+            }
+            if (! $this->files->exists((string) $now->path)) {
+                return [false, null];
+            }
+            try {
+                return [true, $this->rehold($upload, $now, removed: false)];
+            } catch (RecordingUndecryptable) {
+                // Read whole before anything is written: nothing has changed yet.
+                return [false, null];
+            }
         });
         $this->files->erase($erase);
 

@@ -22,8 +22,13 @@ use App\Services\Storage\StorageMeter;
 use App\Services\TempFileSweeper;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Support\WavFile;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use League\Flysystem\Filesystem;
+use League\Flysystem\Local\LocalFilesystemAdapter;
+use League\Flysystem\UnableToCheckFileExistence;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
@@ -189,6 +194,51 @@ it('gives a message its files back when its project is deleted, and leaves none 
     foreach ($kept as $path) {
         expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
     }
+});
+
+it('deletes a sent file, and a project with one, when its original is gone or cannot be read', function (string $harm, string $delete) {
+    filingLink($this, withProject: true);
+    $submission = filingSend($this);
+    filingRun($submission);
+    $upload = RequestUpload::query()->where('name', 'scope.txt')->sole();
+    $copy = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id);
+    $disk = app(RecordingFiles::class)->disk();
+    match ($harm) {
+        'gone' => $disk->delete((string) $copy->path),
+        'broken' => $disk->put((string) $copy->path, substr((string) $disk->get((string) $copy->path), 0, -4)),
+        'another file' => $disk->put((string) $copy->path, 'not one of ours'),
+    };
+    $project = '/api/clients/'.$this->project->id;
+
+    $delete === 'the file'
+        ? $this->asToken($this->token)->deleteJson($project.'/files/'.$copy->id)->assertNoContent()
+        : $this->asToken($this->token)->deleteJson($project)->assertOk();
+
+    // It could not go back to its message, so it is deleted; what can be read still goes back, and the message stays.
+    expect(ClientFile::query()->withoutGlobalScopes()->whereKey($copy->id)->exists())->toBeFalse()->and($disk->exists((string) $copy->path))->toBeFalse()
+        ->and($upload->fresh())->client_file_id->toBeNull()->path->toBeNull()
+        ->and($submission->fresh()->message_text)->toBe('Here are the files.')
+        ->and(RequestUpload::query()->where('name', 'shot.png')->sole()->path !== null)->toBe($delete === 'the project')
+        ->and(Client::query()->withoutGlobalScopes()->whereKey($this->project->id)->exists())->toBe($delete === 'the file');
+    $this->asToken($this->token)->getJson('/api/request-submissions/'.$submission->id)->assertOk();
+})->with(['gone', 'broken', 'another file'])->with(['the file', 'the project']);
+
+it('deletes nothing while the storage does not answer', function () {
+    filingLink($this, withProject: true);
+    filingRun(filingSend($this));
+    $upload = RequestUpload::query()->where('name', 'scope.txt')->sole();
+    $silent = new class(app(RecordingFiles::class)->disk()->path('')) extends LocalFilesystemAdapter
+    {
+        public function fileExists(string $path): bool
+        {
+            throw UnableToCheckFileExistence::forLocation($path);
+        }
+    };
+    Storage::set('recordings', new FilesystemAdapter(new Filesystem($silent), $silent, ['throw' => true]));
+
+    $this->asToken($this->token)->deleteJson('/api/clients/'.$this->project->id.'/files/'.$upload->client_file_id)->assertServerError();
+
+    expect(ClientFile::query()->withoutGlobalScopes()->whereKey($upload->client_file_id)->exists())->toBeTrue()->and($upload->fresh()->client_file_id)->toBe($upload->client_file_id);
 });
 
 it('erases a project\'s sent files with the account, giving none back first', function () {
