@@ -486,6 +486,22 @@ def only_part(number, of):
     print(f"Part {number} of {of}: {len(mine)} of {len(every)} test files", flush=True)
 
 
+def only_asked():
+    """The test files that the commit's own message asks for, a line `test: tests/…Test.php` for each. The others are taken out
+    of this copy of the repository, so that every workflow runs these alone in its own way."""
+    web = os.path.join(ROOT, "web")
+    said = subprocess.run(["git", "log", "-1", "--format=%B"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    asked = {os.path.normpath(one) for one in re.findall(r"^test: (\S+)$", said, flags=re.M)}
+    every = {os.path.relpath(one, web) for one in glob.glob(os.path.join(web, "tests", "**", "*Test.php"), recursive=True)}
+    if not asked or asked - every:
+        raise Wrong("the commit's message names no test file" if not asked else f"no such test file: {', '.join(sorted(asked - every))}")
+    for one in every - asked:
+        os.remove(os.path.join(web, one))
+    for kind in ("Unit", "Feature"):
+        os.makedirs(os.path.join(web, "tests", kind), exist_ok=True)
+    print(f"Only {', '.join(sorted(asked))}", flush=True)
+
+
 # ---------------------------------------------------------------- what is told at the end
 
 FAULT = re.compile(r"^(?:FAILED |TYPES |RUST |::error::)|^\s*(?:FAILED|⨯) |^test .+ \.\.\. FAILED$|^error(?:\[|:)")
@@ -516,6 +532,8 @@ def main():
     ask.add_argument("--matrix", default="")
     ask.add_argument("--each", default="")
     ask.add_argument("--part", default="")
+    ask.add_argument("--asked", action="store_true")
+    ask.add_argument("--env", action="append", default=[])
     ask.add_argument("--may-lack", action="store_true")
     given = ask.parse_args()
     shutil.rmtree(OUT, ignore_errors=True)
@@ -535,9 +553,12 @@ def main():
             raise Wrong(f"no folder fits {pattern}")
     if given.part:
         only_part(*map(int, given.part.split("/")))
+    if given.asked:
+        only_asked()
     jobs = []
     for matrix in matrices:
         jobs.append(Job(given.workflow, given.job, matrix))
+        jobs[-1].flow_env.update(one.split("=", 1) for one in given.env)
         if len(matrices) > 1:
             print(f"\n######## {matrix}", flush=True)
         jobs[-1].run()
