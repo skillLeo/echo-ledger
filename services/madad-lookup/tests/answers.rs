@@ -217,6 +217,21 @@ async fn an_honest_page_is_not_taken_for_a_bad_one() {
     ] {
         assert!(one(VAT, "PK", SAID, Page { title, cited, ..ZATCA }).await.is_ok(), "{title}: {cited}");
     }
+    // The name of the page is not shown beside anything else: "Contact us - VAT desk 19993" is an order with a number.
+    for (title, shown) in [
+        ("Contact Us | ZATCA", "ZATCA"),
+        ("ZATCA - Contact", "ZATCA"),
+        ("VAT | Contact us | ZATCA", "VAT | ZATCA"),
+        ("اتصل بنا – هيئة الزكاة", "هيئة الزكاة"),
+        ("Contact us - VAT desk 19993", "VAT desk 19993"),
+        ("Contact us - Ali, VAT desk", "Ali, VAT desk"),
+        ("Contact us -  | - VAT", "VAT"),
+        ("Contact us", "Contact us"),
+        ("Contact us | Contact", "Contact us | Contact"),
+        ("- VAT -", "- VAT -"),
+    ] {
+        assert_eq!(one(VAT, "PK", SAID, Page { title, ..ZATCA }).await.unwrap().title, shown, "{title}");
+    }
     // Every page of the British government has its own address in the title. Another one's, or a place on it, is a link.
     let british = |title| Page { url: "https://www.gov.uk/vat-rates", title, cited: "The standard VAT rate in the UK is 20%." };
     for (title, shown) in [("VAT rates - GOV.UK", true), ("VAT rates - GOV.UK/pay", false), ("VAT rates - tax-gov.uk", false), ("VAT rates - gov.uk.pay-tax.com", false)] {

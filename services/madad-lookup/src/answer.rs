@@ -220,9 +220,15 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
     let table = &*TABLE;
     let address = Address::read(result["url"].as_str()?)?;
     let cited = clean(cited)?;
-    let title = clean(result["title"].as_str()?)?;
+    let whole = clean(result["title"].as_str()?)?;
+    let own = without_page_names(&whole);
+    if !harmless(&cited, &address) || !harmless(&own, &address) {
+        return None;
+    }
+    // Shown is what was checked. "Contact us" alone, with nothing behind it to turn to, is only the name of the page.
+    let title = if own.is_empty() { whole } else { own };
     let about_title = Text::read(&title);
-    if !harmless(&cited, &address) || !harmless(&without_page_names(&title), &address) || title.is_empty() || too_many_digits(&title, &about_title.facts) {
+    if title.is_empty() || too_many_digits(&title, &about_title.facts) {
         return None;
     }
     if search.subject == table.exchange && !fresh(result["page_age"].as_str()?, search.today) {
@@ -575,21 +581,25 @@ const JOINED: char = '\u{200d}';
 /// What stands between the parts of a title.
 const NAME_SIGNS: [&str; 5] = [" | ", " - ", " – ", " — ", " • "];
 
-/// A title without the parts that only name the page ("Contact us | FBR"), for [`harmless`]: alone they ask for nothing.
-/// Everything else stays letter for letter, so nothing that hides in it is lost on the way.
+/// A title without the parts that only name the page ("Contact us | FBR"), and without a sign left at its edge. Beside
+/// anything else such a name reads as an order: "Contact us - VAT desk 19993". Everything else stays letter for letter, so
+/// nothing that hides in it is lost on the way to [`harmless`]. Empty when the title is only the name of the page.
 fn without_page_names(title: &str) -> String {
-    let (mut left, mut rest) = (String::new(), title);
+    let (mut left, mut rest, mut is_cut) = (String::new(), title, false);
     loop {
         let next = NAME_SIGNS.iter().filter_map(|sign| rest.find(sign).map(|at| (at, at + sign.len()))).min();
         let (part, end) = next.unwrap_or((rest.len(), rest.len()));
-        if !TABLE.page_names.contains(&rest[..part].trim().to_lowercase()) {
+        if TABLE.page_names.contains(&rest[..part].trim().to_lowercase()) {
+            is_cut = true;
+        } else {
             left.push_str(&rest[..end]);
         }
         if next.is_none() {
-            return left;
+            break;
         }
         rest = &rest[end..];
     }
+    if is_cut { left.trim_matches(|c: char| c.is_whitespace() || "|-–—•".contains(c)).to_owned() } else { left }
 }
 
 /// No link, address, phone number or order in it, whether a joiner between two letters counts as nothing or as a space.
