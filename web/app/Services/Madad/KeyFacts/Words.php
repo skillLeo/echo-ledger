@@ -120,6 +120,9 @@ final class Words
     /** @var array<string, true> ان تیس is "those thirty", سن تیس "listen, thirty": never the first piece of a cut number word */
     public readonly array $cutNotFirst;
 
+    /** @var array<string, true> the second piece of a number, and no word: سٹھ of تری سٹھ */
+    public readonly array $cutEnd;
+
     /** @var array<string, true> */
     public readonly array $half;
 
@@ -187,6 +190,7 @@ final class Words
         $this->hundredAfter = $set('hundred_after');
         $this->likeNoNumber = $set('like_no_number');
         $this->cutNotFirst = $set('cut_not_first');
+        $this->cutEnd = $set('cut_end');
         $this->half = $set('half');
         $this->quarter = $set('quarter');
         $this->skip = new Phrases(array_fill_keys(array_map('strval', $src['skip_phrases']), true), $lang, $data['not_in']);

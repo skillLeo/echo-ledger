@@ -17040,6 +17040,735 @@
    "text": "ماجي",
    "facts": [],
    "note": "Maggi, or 'I am not coming'"
+  },
+  {
+   "id": "R1315",
+   "lang": "ar",
+   "text": "مشهينفع كذا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1316",
+   "lang": "ar",
+   "text": "مشهندفع اليوم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1317",
+   "lang": "ar",
+   "text": "مشحنستلم البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1318",
+   "lang": "ar",
+   "text": "ماتفقنا على السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "ما اتفقنا, with one ا"
+  },
+  {
+   "id": "R1319",
+   "lang": "ar",
+   "text": "ماستلمنا البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1320",
+   "lang": "ar",
+   "text": "ماشترينا شي",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1321",
+   "lang": "ar",
+   "text": "ماتصلوا فينا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1322",
+   "lang": "ar",
+   "text": "عندنا مشهيات للحفلة",
+   "facts": [],
+   "note": "appetizers"
+  },
+  {
+   "id": "R1323",
+   "lang": "ar",
+   "text": "المشتري وصل",
+   "facts": []
+  },
+  {
+   "id": "R1324",
+   "lang": "ar",
+   "text": "مشاركة الشاشة",
+   "facts": []
+  },
+  {
+   "id": "R1325",
+   "lang": "en",
+   "text": "The bill is 8,200 real a year.",
+   "facts": [
+    [
+     "amount",
+     8200,
+     "riyal"
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ]
+  },
+  {
+   "id": "R1326",
+   "lang": "en",
+   "text": "It costs eighteen thousand real.",
+   "facts": [
+    [
+     "amount",
+     18000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1327",
+   "lang": "en",
+   "text": "we need 5,000 real reviews",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "no riyals"
+  },
+  {
+   "id": "R1328",
+   "lang": "en",
+   "text": "It costs 500 riles",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1329",
+   "lang": "ur",
+   "text": "فائنل پرائس 28,000 ریلز ہے",
+   "facts": [
+    [
+     "amount",
+     28000,
+     "riyal"
+    ]
+   ],
+   "note": "reels: riyals behind a thousand"
+  },
+  {
+   "id": "R1330",
+   "lang": "ur",
+   "text": "30 ریلز بنانی ہیں",
+   "facts": [
+    [
+     "number",
+     30,
+     null
+    ]
+   ],
+   "note": "films"
+  },
+  {
+   "id": "R1331",
+   "lang": "ur",
+   "text": "پیمنٹ 76,000 دیرہمز تھی",
+   "facts": [
+    [
+     "amount",
+     76000,
+     "dirham"
+    ]
+   ],
+   "note": "English words as an engine writes them in Urdu letters: `as_heard`"
+  },
+  {
+   "id": "R1332",
+   "lang": "ur",
+   "text": "پیمنٹ 76,000 درام تھی",
+   "facts": [
+    [
+     "amount",
+     76000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1333",
+   "lang": "ur",
+   "text": "ڈیلیوری 28 فیبرویری تک چاہیے",
+   "facts": [
+    [
+     "date",
+     "28-2",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1334",
+   "lang": "ur",
+   "text": "اوپننگ نویمبر میں ہے",
+   "facts": [
+    [
+     "month",
+     "11",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1335",
+   "lang": "ur",
+   "text": "ڈیلیوری 28 مے تک چاہیے",
+   "facts": [
+    [
+     "date",
+     "28-5",
+     null
+    ]
+   ],
+   "note": "May; without a day مے is wine"
+  },
+  {
+   "id": "R1336",
+   "lang": "ur",
+   "text": "مے اور جام",
+   "facts": []
+  },
+  {
+   "id": "R1337",
+   "lang": "ur",
+   "text": "شپمنٹ ٹومورو آئے گی",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1338",
+   "lang": "ur",
+   "text": "شپمنٹ ٹوڈے آئے گی",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1339",
+   "lang": "ur",
+   "text": "اپوائنٹمنٹ مونڈے کو ہے",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1340",
+   "lang": "ur",
+   "text": "فلائٹ دی سیکنڈ آف مارچ کو ہے",
+   "facts": [
+    [
+     "date",
+     "2-3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1341",
+   "lang": "ur",
+   "text": "ایک سیکنڈ رکیں",
+   "facts": [],
+   "note": "a second is no second of a month"
+  },
+  {
+   "id": "R1342",
+   "lang": "ur",
+   "text": "کیش میں ٹویل پرسنٹ ڈسکاؤنٹ ملے گا",
+   "facts": [
+    [
+     "percent",
+     12,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1343",
+   "lang": "ur",
+   "text": "وارنٹی 13 مونٹس ہے",
+   "facts": [
+    [
+     "duration",
+     13,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1344",
+   "lang": "ur",
+   "text": "کم از کم ایک سٹھ مزدور چاہییں",
+   "facts": [
+    [
+     "number",
+     61,
+     null
+    ]
+   ],
+   "note": "a number in two pieces: سٹھ is no word"
+  },
+  {
+   "id": "R1345",
+   "lang": "ur",
+   "text": "تری سٹھ لوگ آ رہے ہیں",
+   "facts": [
+    [
+     "number",
+     63,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1346",
+   "lang": "ur",
+   "text": "ڈبے انتیز سے کم نہیں",
+   "facts": [
+    [
+     "number",
+     29,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1347",
+   "lang": "ar",
+   "text": "يبون التسليم يوم 7 ليونيو",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1348",
+   "lang": "ar",
+   "text": "نحتاج 5 لمارس",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "five for March: no date without يوم"
+  },
+  {
+   "id": "R1349",
+   "lang": "ar",
+   "text": "السعر 5000 ديرهمس",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1350",
+   "lang": "ar",
+   "text": "الضمان 16 مونتز",
+   "facts": [
+    [
+     "duration",
+     16,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1351",
+   "lang": "ar",
+   "text": "نتقابل الثرسدي",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1352",
+   "lang": "ar",
+   "text": "علي ما بيجي بكرة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1353",
+   "lang": "ar",
+   "text": "علي مابيدفع اليوم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1354",
+   "lang": "ar",
+   "text": "على ما يبدو بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1355",
+   "lang": "ar",
+   "text": "علي ما يبدو بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1356",
+   "lang": "ar",
+   "text": "على ما بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1357",
+   "lang": "ur",
+   "text": "باتھ روم کی ٹونٹی خراب ہے",
+   "facts": [],
+   "note": "ٹونٹی is a water tap: 20 only beside what it counts"
+  },
+  {
+   "id": "R1358",
+   "lang": "ur",
+   "text": "ٹونٹی کی قیمت آٹھ سو ریال ہے",
+   "facts": [
+    [
+     "amount",
+     800,
+     "riyal"
+    ]
+   ],
+   "note": "the tap costs 800"
+  },
+  {
+   "id": "R1359",
+   "lang": "ur",
+   "text": "ٹونٹی پرسنٹ ایڈوانس",
+   "facts": [
+    [
+     "percent",
+     20,
+     null
+    ]
+   ],
+   "note": "and here it is twenty"
+  },
+  {
+   "id": "R1360",
+   "lang": "ur",
+   "text": "ٹونٹی ہزار درہم لگیں گے",
+   "facts": [
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1361",
+   "lang": "ur",
+   "text": "کیش میں ٹویل پرسنٹ ڈسکاؤنٹ ملے گا",
+   "facts": [
+    [
+     "percent",
+     12,
+     null
+    ]
+   ],
+   "note": "ٹویل is also twill: 12 only beside what it counts"
+  },
+  {
+   "id": "R1362",
+   "lang": "ur",
+   "text": "ٹویل کے پانچ سو میٹر چاہییں",
+   "facts": [
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "twill by the metre"
+  },
+  {
+   "id": "R1363",
+   "lang": "ur",
+   "text": "ٹوئل ہنڈرڈ درہم دیں گے",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1364",
+   "lang": "ur",
+   "text": "فریڈی کل پیسے دے گا",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "Freddy, not Friday"
+  },
+  {
+   "id": "R1365",
+   "lang": "ur",
+   "text": "فریڈے کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1366",
+   "lang": "ur",
+   "text": "جولاہے نے کپڑا بنایا",
+   "facts": [],
+   "note": "a weaver, not July"
+  },
+  {
+   "id": "R1367",
+   "lang": "ur",
+   "text": "وہ ہوٹل میں ٹھیرتی ہے",
+   "facts": [],
+   "note": "she stays, not thirty"
+  },
+  {
+   "id": "R1368",
+   "lang": "ur",
+   "text": "بارش میں ٹھرتی ہے",
+   "facts": []
+  },
+  {
+   "id": "R1369",
+   "lang": "ur",
+   "text": "کپاس پر سونڈی کا حملہ ہے",
+   "facts": [],
+   "note": "the worm in the cotton, not Sunday"
+  },
+  {
+   "id": "R1370",
+   "lang": "ur",
+   "text": "سونٹی سے مارا",
+   "facts": [],
+   "note": "a stick, not seventy"
+  },
+  {
+   "id": "R1371",
+   "lang": "ur",
+   "text": "وہ سکستے سکستے چپ ہوئے",
+   "facts": [],
+   "note": "sobbing, not sixty"
+  },
+  {
+   "id": "R1372",
+   "lang": "ur",
+   "text": "مانڈی سے بات کریں",
+   "facts": [],
+   "note": "a name, not Monday"
+  },
+  {
+   "id": "R1373",
+   "lang": "ur",
+   "text": "مونڈے کو ساڑھے چار بجے ہے",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     270,
+     null
+    ]
+   ],
+   "note": "Monday, as an engine writes it"
+  },
+  {
+   "id": "R1374",
+   "lang": "ur",
+   "text": "بکرے کی مونڈی لے آئیں",
+   "facts": [],
+   "note": "a goat's head, not Monday"
+  },
+  {
+   "id": "R1375",
+   "lang": "ur",
+   "text": "وہ ٹوڈی ہے",
+   "facts": [],
+   "note": "a toady, not today"
+  },
+  {
+   "id": "R1376",
+   "lang": "ar",
+   "text": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ]
+   ],
+   "note": "a cheque that bounced, no pounds"
+  },
+  {
+   "id": "R1377",
+   "lang": "ar",
+   "text": "تولف لنا أغنية",
+   "facts": [],
+   "note": "you write, not twelve"
+  },
+  {
+   "id": "R1378",
+   "lang": "ar",
+   "text": "تولف هندرد ريال",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "riyal"
+    ]
+   ]
   }
  ],
  "compare": [
@@ -20961,6 +21690,34 @@
    "second": "I only have a thousand today",
    "second_lang": "en",
    "doubts": []
+  },
+  {
+   "id": "C357",
+   "lang": "ar",
+   "first": "ماتفقنا على السعر",
+   "second": "We agreed on the price",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C358",
+   "lang": "ar",
+   "first": "علي ما بيوافق على السعر",
+   "second": "Ali agrees to the price",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
   }
  ],
  "alike": [
