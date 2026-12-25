@@ -126,6 +126,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
     let takes = Duration::from_millis(inside.takes_ms.load(Ordering::SeqCst));
     let (text, stop_reason): (String, &str) = match mood {
         Mood::Never => std::future::pending().await,
+        Mood::NoKey => return error(401),
         Mood::NoMoney => return error(402),
         Mood::Busy => return ([("retry-after", "1")], error(429)).into_response(),
         Mood::Down => return error(529),
