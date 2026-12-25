@@ -69,6 +69,27 @@ it('shows what came through a project\'s request links on its Submissions tab', 
         ->toContain('Screenshot')->toContain('2.4 MB')->toContain('Being filed');
 });
 
+it('says a part is being filed only while it is, and shows no words of a message in Trash', function () {
+    $submission = consoleSubmission($this, $this->project);
+    $upload = $submission->uploads()->sole();
+    $upload->update(['path' => 'request-held/a.elr']);
+    $card = fn (): string => $this->panelComponent(Submissions::class, ['clientId' => (string) $this->project->id])->html();
+    expect(substr_count($card(), 'Being filed'))->toBe(2);
+
+    // Moved back to the message, or its copy deleted from the project: it stays with the message.
+    $this->travel(1)->minutes();
+    $upload->touch();
+    expect(substr_count($card(), 'Being filed'))->toBe(1)->and($card())->toContain('No project');
+    // What the queue could not file by then (no room) stays too; a recording put back waits for the queue.
+    $this->travel(1)->hours();
+    expect($card())->not->toContain('Being filed');
+    $upload->update(['kind' => 'recording', 'part' => null]);
+    expect(substr_count($card(), 'Being filed'))->toBe(1);
+
+    $submission->update(['message_removed_at' => now()]);
+    expect($card())->toContain('The message is in Trash.')->toContain('In Trash')->not->toContain('<strong>invoices</strong>')->not->toContain('data-copy-message');
+});
+
 it('shows the Submissions tab on the new project page too, before Members and Settings', function () {
     consoleSubmission($this, $this->project);
     foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {

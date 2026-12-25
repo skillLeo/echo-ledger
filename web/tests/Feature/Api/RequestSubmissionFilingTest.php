@@ -11,6 +11,7 @@ use App\Models\ClientFile;
 use App\Models\Plan;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Services\Accounts\AccountEraser;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
@@ -18,6 +19,7 @@ use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
+use App\Services\TempFileSweeper;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Support\WavFile;
 use Illuminate\Support\Facades\DB;
@@ -121,7 +123,75 @@ it('never files a message again once its maker deleted its file from the project
     filingRun($submission->fresh());
 
     expect(ClientFile::query()->withoutGlobalScopes()->where('name', 'Message from Ahmed.txt')->count())->toBe(0)
-        ->and($submission->fresh())->message_file_id->toBeNull()->message_removed_at->not->toBeNull();
+        // Only the project's copy went: the message stays, not taken out.
+        ->and($submission->fresh())->message_file_id->toBeNull()->message_removed_at->toBeNull()->message_text->toBe('Here are the files.');
+});
+
+it('keeps a message and its files when the project\'s copies are deleted, past Trash\'s time too', function () {
+    filingLink($this, withProject: true);
+    $submission = filingSend($this);
+    filingRun($submission);
+    $queued = now();
+    $this->travel(1)->minutes();
+    $mine = fn () => $this->asToken($this->token);
+    $files = '/api/clients/'.$this->project->id.'/files/';
+    $upload = RequestUpload::query()->where('name', 'scope.txt')->sole();
+    $copy = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id);
+
+    $mine()->deleteJson($files.$submission->fresh()->message_file_id)->assertNoContent();
+    $mine()->deleteJson($files.$copy->id)->assertNoContent();
+    // Neither comes back into the project by itself, when the queue runs the filing again.
+    app(RequestSubmissionFiling::class)->file($submission->fresh(), since: $queued);
+    $this->travel(8)->days();
+    app(TempFileSweeper::class)->sweep();
+
+    $now = $mine()->getJson('/api/request-submissions/'.$submission->id)->assertOk()->json('data');
+    $parts = collect($now['parts'])->keyBy('name');
+    expect($now['message_html'])->toBe('<p>Here are the <strong>files</strong>.</p>')->and($now['counts']['files'])->toBe(1)
+        ->and($parts['Message from Ahmed.txt'])->toMatchArray(['client_id' => null, 'file_id' => null, 'removed_at' => null])
+        ->and($parts['scope.txt'])->toMatchArray(['client_id' => null, 'file_id' => null, 'removed_at' => null])
+        ->and($parts['shot.png']['client_id'])->toBe($this->project->id)
+        ->and(ClientFile::query()->withoutGlobalScopes()->pluck('name')->all())->toBe(['shot.png']);
+    // The document is whole with its message, the project's copy is erased, and the storage counts it once.
+    $upload->refresh();
+    app(RecordingFiles::class)->decryptToFile((string) $upload->path, $plain = RecordingFiles::tempPath('test'), $upload->id);
+    expect(file_get_contents($plain))->toBe('Scope of work')->and(app(RecordingFiles::class)->exists((string) $copy->path))->toBeFalse()
+        ->and(app(StorageMeter::class)->count($this->device->user_id)['files'])->toBeGreaterThanOrEqual((int) RequestUpload::query()->where('kind', 'file')->sum('size_bytes'));
+    unlink($plain);
+    // Its maker can still put it into the project again.
+    $mine()->postJson('/api/request-submissions/'.$submission->id.'/move', ['client_id' => $this->project->id, 'part_ids' => [$upload->id]])->assertOk();
+    expect(ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->fresh()->client_file_id))->client_id->toBe($this->project->id)->name->toBe('scope.txt');
+});
+
+it('gives a message its files back when its project is deleted, and leaves none when the account goes', function () {
+    filingLink($this, withProject: true);
+    $submission = filingSend($this);
+    filingRun($submission);
+    $copies = ClientFile::query()->withoutGlobalScopes()->whereNotNull('path')->pluck('path')->all();
+
+    $this->asToken($this->token)->deleteJson('/api/clients/'.$this->project->id)->assertOk();
+
+    $kept = RequestUpload::query()->where('kind', 'file')->pluck('path')->all();
+    expect($kept)->toHaveCount(2)->each->toStartWith('request-held/')
+        ->and(ClientFile::query()->withoutGlobalScopes()->count())->toBe(0)
+        ->and($submission->fresh())->client_id->toBeNull()->message_text->toBe('Here are the files.')->message_removed_at->toBeNull();
+    foreach ($copies as $path) {
+        expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
+    }
+
+    app(AccountEraser::class)->erase($this->device->user);
+    foreach ($kept as $path) {
+        expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
+    }
+});
+
+it('erases a project\'s sent files with the account, giving none back first', function () {
+    filingLink($this, withProject: true);
+    filingRun(filingSend($this));
+
+    app(AccountEraser::class)->erase($this->device->user);
+
+    expect(app(RecordingFiles::class)->disk()->allFiles('request-held'))->toBe([])->and(app(RecordingFiles::class)->disk()->allFiles('client-files'))->toBe([]);
 });
 
 it('sends recordings to the Inbox and keeps the rest with the submission when the link has no project', function () {

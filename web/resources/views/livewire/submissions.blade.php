@@ -45,6 +45,7 @@
                     $sender = $submission['sender'];
                     $name = trim((string) $sender['name']) !== '' ? trim((string) $sender['name']) : (trim((string) $sender['email']) !== '' ? trim((string) $sender['email']) : __('Someone'));
                     $at = \Illuminate\Support\Carbon::parse($submission['created_at'])->setTimezone($zone);
+                    $inTrash = collect($submission['parts'])->contains(fn (array $part): bool => $part['kind'] === 'message' && $part['removed_at'] !== null);
                 @endphp
                 <li class="el-card el-submission" id="submission-{{ $submission['id'] }}" wire:key="submission-{{ $submission['id'] }}">
                     <header class="el-submission-head has-menu">
@@ -65,7 +66,7 @@
                                 @if ($changes)
                                     <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: '{{ $submission['id'] }}' })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
                                 @endif
-                                @if ($submission['message_text'] !== null)
+                                @if ($submission['message_text'] !== null && ! $inTrash)
                                     <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage('{{ $submission['id'] }}')" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
                                 @endif
                                 {{-- A download, not a page: a refusal (one being made, too large) comes back here with a notice. --}}
@@ -76,7 +77,9 @@
                             </x-filament::dropdown.list>
                         </x-filament::dropdown>
                     </header>
-                    @if ($submission['message_html'] !== null)
+                    @if ($inTrash)
+                        <p class="el-muted">{{ __('The message is in Trash.') }}</p>
+                    @elseif ($submission['message_html'] !== null)
                         <div class="el-message" dir="auto">{!! $message($submission['message_html'], $submission['message_text']) !!}</div>
                     @elseif ($submission['message_cut'])
                         {{-- Longer than a list carries (MessageBudget): its first words, and the whole of it on a click. --}}
@@ -93,8 +96,8 @@
                                     $part['removed_at'] !== null => __('In Trash'),
                                     $part['client_id'] !== null => __('In :project', ['project' => $projects[$part['client_id']] ?? __('A project')]),
                                     $part['session_id'] !== null => __('Inbox'),
-                                    // A part of a project's submission is on its way into the project (a job files it).
-                                    $submission['client_id'] !== null => __('Being filed'),
+                                    // On its way into the project or the Inbox (a job files it).
+                                    isset($waiting[$submission['id'].'/'.$part['id']]) => __('Being filed'),
                                     default => __('No project'),
                                 };
                                 $open = $part['session_id'] !== null && $part['removed_at'] === null

@@ -291,6 +291,32 @@ final class RequestSubmissionChanges
     }
 
     /**
+     * A project's [$file] that is a screenshot or document of a submission, deleted from the project: it goes back to its
+     * submission, which alone deletes it. False for any other file (the message's text file too: the submission has the
+     * words).
+     */
+    public function backToMessage(ClientFile $file): bool
+    {
+        $sent = RequestUpload::query()->where('client_file_id', $file->id)->whereNotNull('request_submission_id')->first(['id', 'request_submission_id']);
+        $submission = $sent === null ? null : RequestSubmission::acrossPeople()->find($sent->request_submission_id);
+        if ($sent === null || ! $submission instanceof RequestSubmission) {
+            return false;
+        }
+        [$back, $erase] = DB::transaction(function () use ($submission, $sent, $file): array {
+            // Read again under the lock: moved, taken out or deleted a moment ago, it is no longer this file's to give back.
+            $held = RequestSubmissionFiling::held($submission);
+            $upload = $held === null ? null : RequestUpload::query()->lockForUpdate()->find($sent->id);
+            $now = ClientFile::query()->withoutGlobalScopes()->find($file->id);
+
+            return $upload?->client_file_id === $file->id && $now instanceof ClientFile
+                ? [true, $this->rehold($upload, $now, removed: false)] : [$now === null, null];
+        });
+        $this->files->erase($erase);
+
+        return $back;
+    }
+
+    /**
      * A file in a project back with its submission (taken out when [$removed]): its original kept again on the upload,
      * the project's copy gone. Gives that copy's stored file, to erase once the hold ends.
      */

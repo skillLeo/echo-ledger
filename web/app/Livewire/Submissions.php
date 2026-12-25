@@ -16,6 +16,7 @@ use App\Services\SettingsRepository;
 use App\Services\Sharing\MessageBudget;
 use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionChanges;
+use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Sharing\RequestSubmissionView;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -263,13 +264,14 @@ class Submissions extends Component implements HasActions, HasSchemas
         while ($this->start > 0 && $this->start >= $total) {
             $this->previous();
         }
-        $submissions = app(RequestSubmissionView::class)->many($query->orderByDesc('created_at')->orderByDesc('id')->offset($this->start)->limit($this->shown)->get(),
-            new MessageBudget, $this->opened);
+        $found = $query->orderByDesc('created_at')->orderByDesc('id')->offset($this->start)->limit($this->shown)->get();
+        $submissions = app(RequestSubmissionView::class)->many($found, new MessageBudget, $this->opened);
         $places = collect($submissions)->flatMap(fn (array $s): array => array_column($s['parts'], 'client_id'))->filter()->unique()->values()->all();
         $cleaner = app(RequestMessage::class);
 
         return view('livewire.submissions', [
             'submissions' => $submissions,
+            'waiting' => RequestSubmissionFiling::onTheWay($found),
             'more' => $total > $this->start + count($submissions),
             'projects' => Client::query()->withoutGlobalScopes()->whereIn('id', $places)->where('user_id', (int) auth()->id())->pluck('name', 'id')->all(),
             'zone' => app(SettingsRepository::class)->consoleTimezone(),
