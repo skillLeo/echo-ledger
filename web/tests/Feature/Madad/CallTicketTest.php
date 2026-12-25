@@ -253,7 +253,8 @@ describe('who gets one', function (): void {
             checksCost(Fx::user(), 950);
             expect(AiPause::on())->toBeTrue();
         }, 402, 'budget_exhausted', ['reason' => 'ai_paused', 'fallback' => 'captions_only']],
-        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['fallback' => 'captions_only']],
+        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['reason' => 'month', 'fallback' => 'captions_only']],
+        'the call used up' => [fn (Device $d, CaptureSession $c) => checksCost($d->user, 50, ['capture_session_id' => $c->id]), 402, 'budget_exhausted', ['reason' => 'call', 'fallback' => 'captions_only']],
         'no engine open' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic', 'azure_mai', 'groq', 'munsit', 'echonova', 'openai', 'elevenlabs', 'gemini']]), 503, 'provider_not_configured'],
         'no relay' => [fn () => app(SettingsRepository::class)->set('relay.url', null), 503, 'provider_not_configured'],
     ]);
@@ -346,7 +347,7 @@ describe('the money held back', function (): void {
         }
     });
 
-    it('gives it back 30 seconds after the last ticket of a call that is over, and not before', function (): void {
+    it('gives it back a minute after the call is over, and never while it goes on', function (): void {
         $call = runningCall($this->device);
         askTicket($this->device, $call)->assertOk();
         $left = fn (): int => app(CallTicket::class)->left($this->device->user);
@@ -356,10 +357,45 @@ describe('the money held back', function (): void {
         expect($left())->toBe(250);
         askTicket($this->device, $call)->assertOk();
         $call->forceFill(['status' => SessionStatus::Completed])->save();
-        $this->travel(900 + 29)->seconds();
+        // The relay hears it with its next question, and may spend until then.
+        $this->travel(59)->seconds();
         expect($left())->toBe(250);
         $this->travel(2)->seconds();
         expect($left())->toBe(300);
+        // Its recording gets a title much later: nothing is held for that.
+        $this->travel(900)->seconds();
+        $call->forceFill(['title' => 'x'])->save();
+        expect($left())->toBe(300);
+    });
+
+    it('has money for many short calls, one after another', function (): void {
+        foreach (range(1, 10) as $n) {
+            $call = runningCall($this->device);
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe(50);
+            $call->forceFill(['status' => SessionStatus::Completed])->save();
+            $this->travel(61)->seconds();
+        }
+    });
+
+    it('says when only the other calls hold what is left', function (): void {
+        foreach (range(1, 6) as $n) {
+            askTicket($this->device, runningCall($this->device))->assertOk();
+        }
+        askTicket($this->device, runningCall($this->device))->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('reason', 'held');
+        expect(app(CallTicket::class)->left($this->device->user))->toBe(0);
+    });
+
+    it('lets one call spend 50 cents in all, however many tickets it gets', function (): void {
+        $call = runningCall($this->device);
+        foreach ([[0, 50], [20, 30], [28.5, 1]] as [$reported, $left]) {
+            checksCost($this->device->user, 0, ['capture_session_id' => $call->id, 'cost_usd' => $reported / 100]);
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe($left);
+        }
+        // Part of a cent counts as a whole one: 49.5 cents leave nothing.
+        checksCost($this->device->user, 1, ['capture_session_id' => $call->id]);
+        askTicket($this->device, $call)->assertStatus(402)->assertJsonPath('reason', 'call');
+        // The person's next call has its own.
+        expect(callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'])->toBe(50);
     });
 
     it('gives it back for a call that was never closed, and for one in the trash', function (): void {
@@ -377,16 +413,16 @@ describe('the money held back', function (): void {
     });
 
     it('counts what the checks cost this month, also for a recording that is gone', function (): void {
-        $call = runningCall($this->device);
-        checksCost($this->device->user, 270, ['capture_session_id' => $call->id]);
+        $gone = runningCall($this->device);
+        checksCost($this->device->user, 270, ['capture_session_id' => $gone->id]);
         checksCost($this->device->user, 90, ['occurred_at' => now()->subMonthsNoOverflow(1)->startOfMonth()]);
         checksCost($this->device->user, 90, ['use_case' => 'live_captions']);
         checksCost(Fx::user(), 200);
         $left = fn (): int => app(CallTicket::class)->left($this->device->user);
 
-        expect($left())->toBe(30)->and(callClaims(askTicket($this->device, $call)->json('token'))['cents'])->toBe(30);
-        $call->forceDelete();
         expect($left())->toBe(30);
+        $gone->forceDelete();
+        expect($left())->toBe(30)->and(callClaims(askTicket($this->device, runningCall($this->device))->json('token'))['cents'])->toBe(30);
     });
 
     it('goes with its recording and its person', function (Closure $delete): void {
@@ -524,7 +560,7 @@ describe('the key', function (): void {
         expect($second)->toBe($old)->and($new)->not->toBe($lost);
 
         $this->travel(61)->seconds();
-        expect(fn () => app(CallKeys::class)->rotate())->toThrow(ApiError::class, 'The last change of this key is still under way. Try again in 16 minutes.');
+        expect(fn () => app(CallKeys::class)->rotate())->toThrow(ApiError::class, 'The last change of this key is still under way. Try again in 16 minutes. For a stolen key: end the old key now');
         expect($given())->toBe([$new, $old]);
         $this->travel(960)->seconds();
         app(CallKeys::class)->rotate();
