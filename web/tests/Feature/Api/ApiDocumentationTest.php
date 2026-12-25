@@ -96,12 +96,9 @@ const SERVED_BEFORE_DOCUMENTED = [
 // 2.0.0-r. 2.0.0-cc (request messages) came with its message cleaner, ahead of these routes: each leaves the list when
 // it is served.
 const NOT_SERVED_YET = [
-    'GET /api/request-submissions',
-    'GET /api/request-submissions/{}',
     'POST /api/request-submissions/{}/move',
     'DELETE /api/request-submissions/{}/parts/{}',
     'POST /api/request-submissions/{}/parts/{}/restore',
-    'DELETE /api/request-submissions/{}',
     'GET /api/request-submissions/{}/zip',
 ];
 

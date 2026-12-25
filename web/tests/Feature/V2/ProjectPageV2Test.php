@@ -104,7 +104,7 @@ it('has the apps\' seven tabs, Overview, Recordings, Files, Ask, Memory & instru
 it('lists the five newest recordings, its folder\'s included, with View all, and the Ask box', function () {
     $html = ($this->page)('/app/clients/'.$this->acme->id);
 
-    preg_match_all('~data-recent="[^"]+">.*?<bdi>(.*?)</bdi>~s', $html, $m);
+    preg_match_all('~data-recent="[^"]+">.*?<span class="v2-po-rec-title" dir="auto">(.*?)</span>~s', $html, $m);
     expect($m[1])->toBe(['Invoice call', 'Acme call 1', 'Acme call 2', 'Acme call 3', 'Acme call 4'])
         ->and($html)->toContain('View all 7')->toContain('data-project-ask')->toContain('placeholder="Ask anything about this project"')
         ->not->toContain('data-project-steps')
@@ -281,6 +281,21 @@ it('chooses the project on the Record page that Record here opens, only the pers
 
     $stranger = Fx::client(Fx::user(), 'Not mine');
     expect(($this->page)('/app/upload?record=1&project='.$stranger->id))->toContain('\\u0022project\\u0022:\\u0022\\u0022');
+});
+
+it('keeps Settings\' filing rules in its own cards\' look: one row to add, Add as Save is, none yet one quiet line', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rule-form')->toMatch('~<button type="submit" class="v2-ps-btn v2-ps-btn--primary" data-rule-add>Add</button>~')
+        ->toContain('data-rules-none')->not->toContain('No rules yet')->not->toContain('el-pill-primary');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->set('ruleKind', 'title')->set('ruleValue', 'Weekly sync')->call('addRule')->assertHasNoErrors();
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-rules-list')->toContain('Weekly sync')->not->toContain('data-rules-none');
+
+    // The classic Rules tab, with the flag off, is as it was.
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    expect(($this->page)('/app/clients/'.$this->acme->id.'?tab=rules'))->toContain('el-pill el-pill-primary')->not->toContain('data-rule-form');
 });
 
 it('keeps the page as it was with the flag off', function () {

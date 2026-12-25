@@ -2475,7 +2475,8 @@ addresses not made into links.
             "client_id": "01JB…" | null, "session_id": "01JH…" | null, "file_id": null, "removed_at": null}],
  "created_at": "…"}
 ```
-A part's `kind` is `message` | `voice_note` | `recording` | `screenshot` | `file`. `session_id` is the recording (voice
+A part's `kind` is `message` | `voice_note` | `recording` | `screenshot` | `file`; the message is the part with the
+id `message` (first, when there is one), the others carry their upload's id, in the order they were sent. `session_id` is the recording (voice
 notes and recordings), `file_id` the project file (the message, screenshots and documents while they are in a
 project), `client_id` where the part is now (`null`: the Inbox for a recording, the submission for the rest), and
 `removed_at` when it was taken out to Trash. `counts` leaves out removed parts. Only the link's maker sees and
@@ -3827,7 +3828,8 @@ saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Sin
 (since 2.0.0-an)"); they open the app's storage settings. `storage_addon_ending` (3 days before an add-on ends) and
 `storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Since 2.0.0-aq,
 `plan_trial`: the free trial started or ended (see "Free trial and student offer (since 2.0.0-aq)"); it opens Plan &
-billing. Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+billing. Since 2.0.0-cc, `request_received`: a message sent with one of the person's request links, with
+`request_submission_id` (`null` on every other kind; see "Request messages (since 2.0.0-cc)"). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)

@@ -15,7 +15,7 @@
             <div class="v2-ps-row">
                 <x-el.v2.project-icon :project="$client" size="lg" />
                 <div class="v2-ps-text">
-                    <span class="v2-ps-value" dir="auto"><bdi>{{ $client->name }}</bdi></span>
+                    <span class="v2-ps-value" dir="auto">{{ $client->name }}</span>
                     @if (filled($client->description))
                         <span class="v2-po-muted" dir="auto">{{ $client->description }}</span>
                     @endif
@@ -73,7 +73,7 @@
     <section class="v2-ps-rules" aria-labelledby="ps-rules" data-settings-rules>
         <h3 id="ps-rules" class="v2-po-title">{{ __('Filing rules') }}</h3>
         <p class="v2-po-muted">{{ __('Calls that match a rule go into this project by themselves.') }}</p>
-        @include('filament.clients.tab-rules')
+        @include('filament.clients.tab-rules-v2')
     </section>
 
     @unless ($readOnly)
