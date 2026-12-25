@@ -61,7 +61,8 @@
 :is(.mdw-small, .mdw-top) + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
 
 .mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
-.mdw-small[data-face="ur"] { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
+/* Urdu needs its own height also behind "{name} hears:", which is written in the window's language. */
+.mdw-small:is([data-face="ur"], [data-words="ur"]) { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
 /* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
    room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
 .mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
