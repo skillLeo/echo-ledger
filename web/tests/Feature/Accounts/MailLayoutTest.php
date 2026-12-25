@@ -152,8 +152,8 @@ it('frames every email in its language, with the company and the support address
 
     if ($rtl) {
         // The legal pages' names in Urdu in both parts, and nothing pinned to the left.
-        expect($html)->toContain('رازداری')->toContain('شرائط')->not->toMatch('~<(p|h1|h2|h3)\b[^>]*text-align: left~')
-            ->and($text)->toContain('رازداری: ')->toContain('شرائط: ');
+        expect($html)->toContain('پرائیویسی')->toContain('شرائط')->not->toMatch('~<(p|h1|h2|h3)\b[^>]*text-align: left~')
+            ->and($text)->toContain('پرائیویسی: ')->toContain('شرائط: ');
     } else {
         expect($text)->toContain('Privacy: ')->toContain('Terms: ');
     }

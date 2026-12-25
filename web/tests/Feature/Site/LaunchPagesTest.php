@@ -23,7 +23,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 it('serves Security to anyone, throttled with the site, with what protects a recording and how to report a problem', function () {
     $html = (string) $this->get('/security')->assertOk()->getContent();
 
-    expect($html)->toContain('<h1>Security</h1>')->toContain('Encryption')->toContain('TLS')->toContain('certificate pinning')
+    expect($html)->toContain('<h1>Security</h1>')->toContain('Encryption')->toContain('TLS')
         ->toContain('Two-step sign-in and passkeys')->toContain('Export my data')->toContain('href="'.route('account.delete').'"')
         ->toContain('We never use your recordings to train AI models.')->toContain('href="'.route('legal.privacy').'"')
         ->toContain('Hostinger')->toContain('mailto:contact@skillleo.com')->toContain('href="'.route('site.security-txt').'"')
@@ -32,6 +32,18 @@ it('serves Security to anyone, throttled with the site, with what protects a rec
     $route = app('router')->getRoutes()->match(request()->create('/security'));
     expect($route->gatherMiddleware())->toContain('throttle:site');
 });
+
+it('says on Security that the apps and the website use encrypted connections, and claims no certificate pinning', function (string $url, string $line) {
+    $html = (string) $this->get($url)->assertOk()->getContent();
+
+    // The sentence ends its point: nothing about how the apps check the server follows it.
+    expect($html)->toContain('<li>'.$line.'</li>')
+        ->not->toMatch('/certificate|pinning|really is our server/i')
+        ->not->toContain('سرٹیفکیٹ')->not->toContain('پننگ')->not->toContain('سرور واقعی ہمارا ہے');
+})->with([
+    'English' => ['/security', 'The apps and the website talk to our server only over encrypted connections (TLS).'],
+    'Urdu' => ['/security?lang=ur', 'ایپس اور ویب سائٹ ہمارے سرور سے صرف انکرپٹڈ کنکشن (TLS) پر بات کرتی ہیں۔'],
+]);
 
 it('publishes security.txt with the support address, a near expiry and the policy page (RFC 9116)', function () {
     Carbon::setTestNow(Carbon::parse('2026-12-17 10:00:00', 'UTC'));
@@ -170,6 +182,19 @@ it('tells Mac users the Open Anyway steps that work on macOS 15 and later, not C
 
     expect((string) $this->get('/downloads')->assertOk()->getContent())->toContain('Privacy &amp; Security')->toContain('Open Anyway')
         ->not->toContain('Control-click');
+})->with(['classic site' => false, 'new design' => true]);
+
+it('calls the Privacy Policy and Settings by one Urdu name on every page, the one on the menu and in the full name', function (bool $v2) {
+    if ($v2) {
+        app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+    }
+    foreach (['/', '/downloads', '/pricing', '/interview-coach', '/refund', '/contact', '/about', '/security'] as $url) {
+        $html = (string) $this->get($url.'?lang=ur')->assertOk()->getContent();
+        expect($html)->toMatch('#<a href="'.preg_quote(route('legal.privacy'), '#').'"[^>]*>پرائیویسی</a>#u', "{$url}: the footer's link to the Privacy Policy")
+            ->not->toContain('رازداری کی پالیسی')->not->toContain('سیٹنگز');
+    }
+    expect(__('Privacy Policy', [], 'ur'))->toBe('پرائیویسی پالیسی')->and(__('Settings', [], 'ur'))->toBe('ترتیبات')
+        ->and((string) $this->get('/pricing?lang=ur')->getContent())->toContain('ترتیبات › ')->toContain('پرائیویسی پالیسی پڑھیں');
 })->with(['classic site' => false, 'new design' => true]);
 
 it('has an Urdu line for every word of the site pages', function () {

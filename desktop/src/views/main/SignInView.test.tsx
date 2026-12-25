@@ -66,11 +66,11 @@ describe("SignInView in an Urdu window (signed out, the window keeps the languag
       fireEvent.change(screen.getByLabelText(/ای میل والا کوڈ/), { target: { value: "123456" } });
       fireEvent.click(button("جاری رکھیں"));
       expect(await screen.findByRole("heading", { name: "اپنا اکاؤنٹ بنائیں" })).toBeInTheDocument();
-      // "مجھے شرائط اور رازداری منظور ہیں": Terms and Privacy where Urdu puts them, the words toggling the box.
+      // "مجھے شرائط اور پرائیویسی منظور ہیں": Terms and Privacy where Urdu puts them, the words toggling the box.
       const accept = document.querySelector(".sign-in-accept") as HTMLElement;
-      expect([...accept.children].filter((el) => el.tagName !== "INPUT").map((el) => el.textContent)).toEqual(["مجھے", "شرائط", "اور", "رازداری", "منظور ہیں"]);
+      expect([...accept.children].filter((el) => el.tagName !== "INPUT").map((el) => el.textContent)).toEqual(["مجھے", "شرائط", "اور", "پرائیویسی", "منظور ہیں"]);
       fireEvent.click(within(accept).getByText("مجھے"));
-      expect(screen.getByRole("checkbox", { name: "مجھے شرائط اور رازداری منظور ہیں" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "مجھے شرائط اور پرائیویسی منظور ہیں" })).toBeChecked();
       expect(document.querySelector(".sign-in-email")).toHaveTextContent("new@example.test کے لیے نیا اکاؤنٹ");
       noEnglish();
     } finally {

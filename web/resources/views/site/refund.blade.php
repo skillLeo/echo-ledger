@@ -14,6 +14,8 @@
     @include('site.partials.page-style')
     <div class="page">
         <h1>{{ __('Refund policy') }}</h1>
+        {{-- The day the policy's own text last changed: set it with every change of the text, as on the Terms. --}}
+        <p class="muted">{{ __('Last changed :date', ['date' => \Illuminate\Support\Carbon::parse('2026-12-18')->locale(app()->getLocale())->isoFormat('LL')]) }}</p>
         <p class="lead">{{ __('If a paid plan is not right for you, ask within :days days of your first payment and we refund it in full.', ['days' => $days]) }}</p>
 
         <p class="callout"><strong>{{ __(':days days on your first payment.', ['days' => $days]) }}</strong> {{ __('A short message is enough.') }}</p>
