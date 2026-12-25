@@ -945,7 +945,8 @@ impl Call {
         }
         if state.checks == Checks::Off {
             self.forget();
-        } else if state.checks == Checks::Paused && self.older.is_coming() {
+        } else if state.checks == Checks::Paused {
+            // Also when an engine has it already: nobody listens to an older line in a pause.
             self.forget_older();
         }
         ControlFlow::Continue(())

@@ -166,6 +166,13 @@ impl App {
         }
     }
 
+    async fn pauses_its_checks(&mut self) {
+        let data =
+            json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "paused"});
+        let state = json!({"type": "call.state", "call": RECORD, "at_ms": 100_000, "data": data});
+        self.send(&state).await;
+    }
+
     async fn state_of(&mut self, line: &Old) -> Value {
         let lines = self.seen.iter().rev();
         let mut lines = lines.filter_map(|(_, message)| message.pointer("/data/line"));
@@ -467,6 +474,7 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
         "no first message",
         "no last message",
         "the line is taken back",
+        "the checks pause",
         "the checks are off",
         "the right is gone",
         "the connection breaks",
@@ -521,6 +529,10 @@ async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
             "the line is taken back" => {
                 let data = json!({"line_id": line.id, "reason": "echo"});
                 app.send(&message("line.gone", data)).await;
+                before
+            }
+            "the checks pause" => {
+                app.pauses_its_checks().await;
                 before
             }
             "the checks are off" => {
@@ -589,6 +601,28 @@ async fn it_ends_after_ten_seconds_while_an_engine_still_listens() {
     assert_eq!(last[0]["no_clip"], "no_ear", "the sound was there");
     assert_eq!(last[0]["fact"]["state"], "ask", "the question to our user");
     assert!(relay.calls.held_bytes() <= held);
+    assert_eq!(app.news(5_000).await, Vec::<Value>::new());
+}
+
+/// All of it was here and is being heard when our user pauses the checks: it goes all the same, and no answer comes.
+#[tokio::test(start_paused = true)]
+async fn a_pause_of_the_checks_ends_it_while_an_engine_still_listens() {
+    let relay = relay();
+    let (mut app, line) = a_line_and_then(&relay, 100_000).await;
+    relay.stage.does("mai-2.5", says(3_000, SIX));
+    relay.stage.does("gpt-transcribe", says(3_000, SIX));
+    let sound = line.sound();
+    app.announces(&line, sound).await;
+    app.pass(10).await;
+    let before = relay.calls.held_bytes();
+    app.hands_over(sound).await;
+    app.pass(100).await;
+    assert!(!relay.stage.who().is_empty(), "it is being heard");
+    assert!(relay.calls.held_bytes() > before);
+    app.pauses_its_checks().await;
+    app.pass(1_000).await;
+    let held = relay.calls.held_bytes();
+    assert!(held <= before, "{held} of {before}");
     assert_eq!(app.news(5_000).await, Vec::<Value>::new());
 }
 
