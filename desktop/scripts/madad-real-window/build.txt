@@ -1,1 +1,1 @@
-ci/madad-desktop-7
+ci/madad-desktop-8
