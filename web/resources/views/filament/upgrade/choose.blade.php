@@ -69,6 +69,7 @@
                         <label for="el-promo">{{ __('Promo code') }}</label>
                         <div class="el-form-inline">
                             <input id="el-promo" type="text" wire:model="promo" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="characters"
+                                @if (blank($this->promo)) x-init="$nextTick(() => $el.focus())" @endif
                                 style="text-transform:uppercase" x-on:input="$event.target.value = $event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '')"
                                 @if ($this->promoError) aria-invalid="true" aria-describedby="el-promo-error" @endif>
                             @if ($promoOk)
@@ -110,8 +111,10 @@
                     default => __('Request :plan', ['plan' => $selected?->name ?? '']),
                 } }}
             </button>
-            @if (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
+            @if (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasBank())
                 <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
+            @elseif (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
+                <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our JazzCash details on the next screen."), ENT_NOQUOTES) !!}</p>
             @endif
             @if ($this->error)
                 <p class="el-error" role="alert" style="flex-basis:100%;margin:0">{{ $this->error }}</p>

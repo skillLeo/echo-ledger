@@ -7,6 +7,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * One file sent through a request link (v1.5), while its chunks arrive and after: a `recording` (its chunks are the
@@ -25,6 +26,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $total_chunks
  * @property list<int>|null $received_chunks
  * @property string|null $client_file_id
+ * @property string|null $request_send_id since 2.0.0-cc: the send it came with (the message page)
+ * @property string|null $request_submission_id
+ * @property string|null $part voice_note | screenshot
+ * @property string|null $path
+ * @property string|null $mime
+ * @property Carbon|null $removed_at
  * @property-read RequestLink $link
  * @property-read Recording|null $recording
  */
@@ -32,7 +39,8 @@ class RequestUpload extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['request_link_id', 'kind', 'name', 'size_bytes', 'sha256', 'status', 'error', 'recording_id', 'chunk_size_bytes', 'total_chunks', 'received_chunks', 'client_file_id'];
+    protected $fillable = ['request_link_id', 'kind', 'name', 'size_bytes', 'sha256', 'status', 'error', 'recording_id', 'chunk_size_bytes', 'total_chunks', 'received_chunks', 'client_file_id',
+        'request_send_id', 'request_submission_id', 'part', 'path', 'mime', 'removed_at'];
 
     /** @return BelongsTo<RequestLink, $this> */
     public function link(): BelongsTo
@@ -54,6 +62,6 @@ class RequestUpload extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array'];
+        return ['size_bytes' => 'integer', 'chunk_size_bytes' => 'integer', 'total_chunks' => 'integer', 'received_chunks' => 'array', 'removed_at' => 'datetime'];
     }
 }

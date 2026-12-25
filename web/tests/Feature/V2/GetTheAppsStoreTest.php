@@ -28,6 +28,11 @@ beforeEach(function () {
         {
             return [];
         }
+
+        public function read(string $path): ?array
+        {
+            return ['code' => 160, 'name' => '1.6.0'];
+        }
     });
     Filament::setCurrentPanel('app');
     $this->person = Fx::user();

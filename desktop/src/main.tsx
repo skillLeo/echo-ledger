@@ -11,6 +11,7 @@ import { installNativeFeel, SYNC_NOW_EVENT } from "./lib/nativeFeel";
 import { watchTitleDoubleClick } from "./lib/titleClick";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WindowErrorBoundary } from "./components/WindowErrorBoundary";
+import { installErrorReports } from "./lib/errorReports";
 import { preloadArabicScriptFonts } from "./lib/fonts";
 
 // One index.html for every window; the view is chosen from the window label.
@@ -24,6 +25,8 @@ const TranslateOverlayApp = lazy(() => import("./views/translate/TranslateOverla
 const ShareCheckWindow = lazy(() => import("./views/sharecheck/ShareCheckWindow"));
 // Live Assist's card (v1.9 L4), a window the core opens for a session; it draws nothing unless its flags are on.
 const AssistApp = lazy(() => import("./v2/assist/AssistApp"));
+// A recording in a window of its own (the row menu's Open in new window): `recording-<id>`, one per recording.
+const RecordingWindowApp = lazy(() => import("./views/recording/RecordingWindowApp"));
 const ShareCheckTest = () => <ShareCheckWindow kind="test" />;
 const ShareCheckControl = () => <ShareCheckWindow kind="control" />;
 const ShareCheckCard = () => <ShareCheckWindow kind="card" />;
@@ -53,7 +56,10 @@ function currentLabel(): string {
 }
 
 const label = currentLabel();
-document.documentElement.dataset.window = label;
+const recordingWindow = /^recording-[A-Za-z0-9_-]{1,64}$/.test(label);
+document.documentElement.dataset.window = recordingWindow ? "recording" : label;
+// Every window's uncaught errors become error reports while Send error reports is on (lib/errorReports.ts).
+installErrorReports();
 // The card's Urdu and Arabic faces before its first answer (lib/fonts.ts).
 if (label === "assist") void preloadArabicScriptFonts();
 applyTheme(getThemeChoice());
@@ -61,8 +67,9 @@ watchSystemTheme();
 // Account → Preferences (v1.6): the sidebar's style, density and the clock, before anything is drawn.
 applyPreferences(loadPreferences());
 // UX-07: the main window's kept zoom, before it first shows (it is hidden until its page is ready), so it doesn't jump;
-// only when the core's cached flags say v21_zoom is on, so with it off the window never opens zoomed.
-if (label === "main" && loadZoom() !== ZOOM_DEFAULT) {
+// only when the core's cached flags say v21_zoom is on, so with it off the window never opens zoomed. A recording's own
+// window shows the same page at the same zoom.
+if ((label === "main" || recordingWindow) && loadZoom() !== ZOOM_DEFAULT) {
   api.uiFlags().then((a) => { if (a.ui_flags?.v21_zoom) setZoom(loadZoom(), false); }, () => undefined);
 }
 
@@ -94,12 +101,13 @@ api
     if (label === "main" && a.platform === "windows") watchWinTitlebar(api.windowTitlebar, (follow) => listenTo<boolean>("window:titlebar", follow), undefined, undefined, isFullscreen);
   })
   .catch(() => undefined);
-if (label === "main") api.setWindowTheme(getThemeChoice()).catch(() => undefined);
+// A recording's own window has the system's title bar too: it follows the app's theme from its first paint.
+if (label === "main" || recordingWindow) api.setWindowTheme(getThemeChoice()).catch(() => undefined);
 // FIX-10: an app, not a web page. In a release build the web view's menu and keys go from the main window (its
 // floating windows have their own few keys and no menu either); F5 and ⌘R sync now.
 installNativeFeel({ release: import.meta.env.PROD, onSyncNow: () => window.dispatchEvent(new Event(SYNC_NOW_EVENT)) });
 
-const View = WINDOW_VIEWS.get(label) ?? MainApp;
+const View = WINDOW_VIEWS.get(label) ?? (recordingWindow ? RecordingWindowApp : MainApp);
 
 const root = document.getElementById("root") as HTMLElement;
 // The v2 design gallery: a development build with ?v2gallery only. The build check comes first and nothing of the

@@ -51,6 +51,32 @@ class V2WordsTest {
         for (key in named) assertEquals(key, elsewhere.first(), ur[key])
     }
 
+    /** JazzCash next to bank transfer (API 2.0.0-bw): the Pay screen's new words are the website's and the computer's Urdu. */
+    @Test
+    fun jazzCashPayWordsAreTheSameUrduAsTheWebsiteAndTheComputer() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        mapOf(
+            "v2_up_pay_by_bank" to "Pay by bank transfer",
+            "v2_up_pay_by_jazzcash" to "Pay by JazzCash",
+            "v2_up_account_name" to "Account name",
+            "v2_up_jazzcash_number" to "JazzCash number"
+        ).forEach { (key, english) ->
+            assertEquals(key, english, en[key])
+            val elsewhere = urduElsewhere(english)
+            assertEquals("$english: the computer and the website agree", 1, elsewhere.distinct().size)
+            assertEquals(key, elsewhere.first(), ur[key])
+        }
+        // The two lines only the apps say: the computer's Urdu for the same English (its :name is the phone's %1$s).
+        val computer = Json.parseToJsonElement(File("../../desktop/src/i18n/ur.json").readText()).jsonObject
+        for (key in listOf("v2_up_any_jazzcash", "v2_up_name_check")) {
+            val english = en.getValue(key).replace("\\'", "'").replace("%1\$s", ":name")
+            val urdu = computer.getValue(english).jsonPrimitive.content.replace(":name", "%1\$s")
+            assertEquals(key, urdu, ur[key])
+            assertEquals(key, args(en.getValue(key)), args(ur.getValue(key)))
+        }
+    }
+
     /**
      * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
      * "Recently deleted", in its title or in a line that points to it, in any string file or in text written in the
@@ -334,5 +360,34 @@ class V2WordsTest {
             assertTrue("$folder: “$hint”", hint.startsWith(start))
             for (name in listOf("Bilal", "Traders", "Acme", "بلال", "ٹریڈرز")) assertFalse("$folder: “$hint” names $name", name in hint)
         }
+    }
+
+    /**
+     * BW-80: a file type after Urdu words ("ورڈ (.docx)") sits in a left-to-right isolate (U+2066 … U+2069), as on the
+     * website, or a right-to-left line turns its brackets and dot round to "(docx.)". Every Urdu line, the classic ones
+     * too; and the isolates reach the screen (aapt keeps them).
+     */
+    @Test
+    fun fileTypesAfterUrduWordsKeepTheirDotInFront() {
+        val dotted = Regex("""\(\.[A-Za-z0-9]+\)""")
+        val turned = resDir.resolve("values-ur").listFiles { f -> f.name.endsWith(".xml") }!!
+            .flatMap { f ->
+                Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""").findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2] }
+            }
+            .filter { (_, line) ->
+                dotted.findAll(line).any { m ->
+                    val before = line.substring(0, m.range.first)
+                    val isolated = before.endsWith("\\u2066") && line.startsWith("\\u2069", m.range.last + 1)
+                    before.any { it in '\u0600'..'\u06FF' } && !isolated
+                }
+            }
+            .map { it.first }
+        assertEquals("Urdu lines whose file type a right-to-left line turns round", emptyList<String>(), turned)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("ورڈ \u2066(.docx)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_lib_fmt_docx))
+        assertEquals("ویب صفحہ \u2066(.html)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_rec_export_html))
+        assertEquals("سب ٹائٹلز محفوظ کریں \u2066(.srt)\u2069", ur.getString(com.echoledger.mobile.R.string.v2_vd_srt))
+        // A file type with no Urdu before it ("JSON (.json)") reads left to right on its own.
+        assertEquals("JSON (.json)", ur.getString(com.echoledger.mobile.R.string.v2_lib_fmt_json))
     }
 }

@@ -4,6 +4,7 @@
 <resources>
     <string name="v2_row_menu">%1$s کے اختیارات</string>
     <string name="v2_row_open">کھولیں</string>
+    <string name="v2_row_remove_important">اہم سے ہٹائیں</string>
     <string name="v2_row_ask">اس ریکارڈنگ کے بارے میں پوچھیں</string>
     <string name="v2_row_rename">نام بدلیں…</string>
     <string name="v2_proj_delete">پروجیکٹ حذف کریں…</string>

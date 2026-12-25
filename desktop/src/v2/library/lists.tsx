@@ -8,11 +8,15 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type LibraryItem, type ListItem } from "../../lib/ipc";
 import {
-  Button, ContextMenu, Dialog, Icon, Icons, LABEL_COLOURS, LabelDot, NewListDialog, RenameListDialog,
+  Button, ContextMenu, Dialog, Icon, Icons, LABEL_COLOURS, LabelDot, LabelMark, NewListDialog, RenameListDialog,
   addToListItems, deleteListWords, labelColourName, menuPointFor, type LabelColour, type NewListWords, type RenameListWords,
 } from "../components";
 import type { MenuItem } from "../components/Menu";
-import { contextItems, LABEL } from "../actions/contextMenus";
+import { contextItems, LABEL, LABEL_V2 } from "../actions/contextMenus";
+import { beginReorder, dragJustEnded, REORDER_ATTRIBUTE } from "../../lib/dragMove";
+import { LabelEditor, type LabelFields } from "../labels/LabelEditor";
+import { rememberIcon } from "../labels/labelIcons";
+import { deleteLabel, deleteQuestion, restoreLabel, saveLabel } from "../labels/labelActions";
 import { currentPlatform, popupNative } from "../actions/popup";
 import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
@@ -21,7 +25,7 @@ import { libraryTabName, libraryViewName } from "./facets";
 import { lineDir, t, useLanguage, type Lang } from "../../i18n";
 
 /** What a label's menu runs (contextMenus LABEL's ids). */
-const LABEL_IDS = ["label.showRecordings", "file.rename", "label.colour", "view.moveUp", "view.moveDown", "label.delete"] as const;
+const LABEL_IDS = ["label.showRecordings", "file.rename", "label.edit", "label.colour", "view.moveUp", "view.moveDown", "label.delete"] as const;
 
 /** A label's key: its name in lower case, as the server keys it. */
 export const listKey = (name: string) => name.toLowerCase();
@@ -118,7 +122,7 @@ export function addToListMenu({ lists: all, chosen, onToggle, onNew }: {
   };
 }
 
-type Editing = { kind: "rename" | "delete"; list: ListItem };
+type Editing = { kind: "rename" | "delete" | "edit"; list: ListItem };
 
 /** Under the name field: a library view's name is reserved, another label's name is in use. */
 const nameWords = (taken: (name: string) => string, reserved: readonly string[]) => ({
@@ -131,7 +135,7 @@ const nameWords = (taken: (name: string) => string, reserved: readonly string[])
  * and "+ New label" as a row only while there are none. The
  * dialogs it opens: New label, Rename label and the Delete question (Colour › sets a colour at once).
  */
-export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChanged }: {
+export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChanged, labelsV2 = false }: {
   /** How many recordings have each label, by key. */
   counts: Readonly<Record<string, number>>;
   /** The label shown in the Library (its key), if one is. */
@@ -142,6 +146,12 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
   say: Say;
   /** The recordings' labels changed (a rename, a recolour or a delete): the Library is synced once. */
   onLibraryChanged: () => void;
+  /**
+   * Labels v2 (LABELS.md 2–4, contract 2.0.0-ce): each label's icon (or dot) in its colour; its menu has Edit label…
+   * (the editor: name, colour, icon) in place of Rename… and Colour ›; dragging one moves it; "+ New label" opens the
+   * editor; Delete says how many recordings it is on, and Undo brings it back for a minute.
+   */
+  labelsV2?: boolean;
 }) {
   const { lists: all, setLists, reload } = useLists();
   // Drawn again in the new language when it changes.
@@ -157,6 +167,8 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
   const [menu, setMenu] = useState<{ list: ListItem; at: { x: number; y: number } } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
+  // labels_v2: dragging a label (pointer events, as My views are dragged): the place it would go before is marked.
+  const [over, setOver] = useState<number | null>(null);
   const section = useRef<HTMLElement>(null);
   // A label's menu (UX-22): what it does, registered before the labels are known (filled in below).
   const labelActions = useRef<Record<string, (c: ActionContext) => void>>({});
@@ -190,16 +202,33 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
     setCreating(false);
     onOpen(made.key);
   });
-  const move = (list: ListItem, by: -1 | 1) => run(async () => {
+  const move = (list: ListItem, by: -1 | 1) => moveTo(list, all.findIndex((l) => l.key === list.key) + by);
+  /** The label to place `to` in the row (Move up / down, or dragged). */
+  const moveTo = (list: ListItem, to: number) => run(async () => {
     const at = all.findIndex((l) => l.key === list.key);
-    const to = at + by;
-    if (at < 0 || to < 0 || to >= all.length) return;
+    if (at < 0 || to < 0 || to >= all.length || to === at) return;
     const next = [...all];
-    [next[at], next[to]] = [next[to], next[at]];
+    next.splice(at, 1);
+    next.splice(to, 0, list);
     setLists(next);
     // A refusal puts the order back as the server has it (run reads it again).
     setLists(await api.orderLists(next.map((l) => l.key)));
   });
+  /** labels_v2's editor: a new label (shown at once), or the changes to one (labelActions: only what changed is sent). */
+  const save = async (fields: LabelFields, list: ListItem | null) => {
+    const { saved, row, relabelled } = await saveLabel(fields, list, all);
+    setLists(row);
+    if (!list) {
+      setCreating(false);
+      if (saved) onOpen(saved.key);
+      return;
+    }
+    setEditing(null);
+    if (!saved) return;
+    if (current === list.key && saved.key !== list.key) onOpen(saved.key);
+    if (relabelled) onLibraryChanged();
+    say(t("Saved"));
+  };
   const rename = (list: ListItem, name: string) => run(async () => {
     const saved = await api.updateList(list.key, { name });
     setLists(all.map((l) => (l.key === list.key ? saved : l)));
@@ -220,6 +249,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
   labelActions.current = {
     "label.showRecordings": (c) => { const l = listOf(c); if (l) onOpen(l.key); },
     "file.rename": (c) => { const l = listOf(c); if (l) edit("rename", l); },
+    "label.edit": (c) => { const l = listOf(c); if (l) edit("edit", l); },
     "label.colour": (c) => { const l = listOf(c); if (l && c.value && c.value in LABEL_COLOURS) void setColourOf(l, c.value as keyof typeof LABEL_COLOURS); },
     "view.moveUp": (c) => { const l = listOf(c); if (l) void move(l, -1); },
     "view.moveDown": (c) => { const l = listOf(c); if (l) void move(l, 1); },
@@ -233,6 +263,10 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
     const colours = (Object.keys(LABEL_COLOURS) as (keyof typeof LABEL_COLOURS)[]).map((name) => ({
       value: name, label: colourName[name], checked: now === name,
     }));
+    if (labelsV2) {
+      return contextItems(LABEL_V2, ctx)
+        .filter((item) => !(item.action === "view.moveUp" && i === 0) && !(item.action === "view.moveDown" && i === all.length - 1));
+    }
     return contextItems(LABEL, ctx, { "label.colour": choiceItems("label.colour", colours, ctx).map((item) => ({ ...item, radio: true })) })
       .filter((item) => !(item.action === "view.moveUp" && i === 0) && !(item.action === "view.moveDown" && i === all.length - 1));
   };
@@ -241,18 +275,35 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
     void popupNative(labelMenu(list), where).then((shown) => { if (!shown) setMenu({ list, at: where }); });
   };
   const remove = (list: ListItem) => run(async () => {
-    await api.deleteList(list.key);
+    const { undoable } = await deleteLabel(list);
     setLists(all.filter((l) => l.key !== list.key));
     if (current === list.key) onGone();
     setEditing(null);
     onLibraryChanged();
-    say(t(":name deleted · its recordings are still in your Library", { name: list.name }));
+    // labels_v2: Undo for as long as the toast shows (the server keeps it a minute), from a server that says it can.
+    const gone = t(":name deleted · its recordings are still in your Library", { name: list.name });
+    if (labelsV2 && undoable) say(gone, { label: t("Undo"), run: () => void restore(list) });
+    else say(gone);
   });
+  /** Undo: the label back in its place, and on the recordings that lost it. */
+  const restore = async (list: ListItem) => {
+    try {
+      const { back, row } = await restoreLabel(list, lists ?? []);
+      setShared(row);
+      onLibraryChanged();
+      say(t(":name is back", { name: back.name }));
+    } catch (e) {
+      sayProblem(say, errorMessage(e));
+    }
+  };
   const edit = (kind: Editing["kind"], list: ListItem) => {
     setEditing({ kind, list });
   };
+  const question = editing && labelsV2 ? deleteQuestion(editing.list, counts[editing.list.key] ?? editing.list.count ?? 0) : null;
   const asked = editing ? deleteListWords(editing.list.name, {
-    title: (name) => t("Delete :name?", { name }), body: t("Its recordings stay in your Library; only the label goes."), confirm: t("Delete"), cancel: t("Cancel"),
+    title: (name) => question?.title ?? t("Delete :name?", { name }),
+    body: question?.body ?? t("Its recordings stay in your Library; only the label goes."),
+    confirm: t("Delete"), cancel: t("Cancel"),
   }) : null;
   const words = labelWords();
   const reserved = reservedNames();
@@ -268,21 +319,36 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
         </button>
         <Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={words.add} title={words.add} onClick={() => setCreating(true)} />
       </div>
-      {!folded && (
+      {!folded && labelsV2 && all.length === 0 && (
+        <div className="el-nav-empty">
+          <p className="el-nav-empty__text el-caption">{t("Labels help you sort recordings.")}</p>
+          <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
+            <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{words.add}</span>
+          </button>
+        </div>
+      )}
+      {!folded && !(labelsV2 && all.length === 0) && (
         <ul className="el-nav-list" aria-label={words.section}>
           {all.map((l, i) => (
-            <li key={l.key} className="el-nav-row" onContextMenu={(e) => { e.preventDefault(); openMenu(l, { x: e.clientX, y: e.clientY }); }}>
+            <li key={l.key} className={`el-nav-row${labelsV2 && over === i ? " el-nav-row--drop" : ""}`} {...(labelsV2 ? { [REORDER_ATTRIBUTE]: i } : {})}
+              onPointerDown={labelsV2 ? (e) => {
+                if ((e.target as HTMLElement).closest(".el-nav-row__more")) return;
+                beginReorder(e, setOver, (index) => { const to = index > i ? index - 1 : index; if (to !== i) void moveTo(l, to); });
+              } : undefined}
+              onContextMenu={(e) => { e.preventDefault(); openMenu(l, { x: e.clientX, y: e.clientY }); }}>
               <button type="button" className="el-nav-item el-nav-item--row" aria-current={current === l.key ? "page" : undefined}
-                aria-label={`${l.name}, ${counts[l.key] ?? 0}`} onClick={() => onOpen(l.key)}
+                aria-label={`${l.name}, ${counts[l.key] ?? 0}`} onClick={() => { if (!(labelsV2 && dragJustEnded())) onOpen(l.key); }}
                 onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); openMenu(l, menuPointFor(e.currentTarget)); } }}>
-                <LabelDot name={l.name} colour={l.color} decorative />
+                {labelsV2 ? <LabelMark name={l.name} colour={l.color} icon={l.icon} decorative /> : <LabelDot name={l.name} colour={l.color} decorative />}
                 <span className="el-nav-item__label" dir={lineDir(l.name)}>{l.name}</span>
                 {(counts[l.key] ?? 0) > 0 && <>{" "}<span className="el-nav-item__count el-caption el-num">{counts[l.key]}</span></>}
               </button>
-              <Button size="sm" variant="quiet" className="el-nav-row__more" icon={Icons.MoreIcon} aria-label={t("More for :name", { name: l.name })}
+              <Button size="sm" variant="quiet" className="el-nav-row__more" icon={labelsV2 ? Icons.ChevronDownIcon : Icons.MoreIcon} aria-label={t("More for :name", { name: l.name })}
                 onClick={(e) => openMenu(l, menuPointFor(e.currentTarget))} data-index={i} />
             </li>
           ))}
+          {/* labels_v2: the end of the list, to drag a label to last: shown only while one is dragged. */}
+          {labelsV2 && all.length > 0 && <li className={`el-nav-row--end${over === all.length ? " el-nav-row--drop" : ""}`} aria-hidden="true" {...{ [REORDER_ATTRIBUTE]: all.length }} />}
           {all.length === 0 && (
             <li>
               <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
@@ -301,7 +367,12 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
             items={labelMenu(list)} />
         );
       })()}
-      <NewListDialog open={creating} onClose={() => setCreating(false)} existing={names} reserved={reserved} usedColours={all.map((l) => l.color)}
+      {labelsV2 && (creating || editing?.kind === "edit") && (
+        <LabelEditor label={creating ? null : editing?.list ?? null} lists={all} reserved={reserved}
+          onClose={() => { setCreating(false); setEditing(null); }}
+          onSave={(fields) => save(fields, creating ? null : editing?.list ?? null)} />
+      )}
+      <NewListDialog open={creating && !labelsV2} onClose={() => setCreating(false)} existing={names} reserved={reserved} usedColours={all.map((l) => l.color)}
         words={{ ...words.newDialog, ...nameWords(words.newDialog.duplicate, reserved) }} onCreate={(name, color) => void create(name, color)} />
       <RenameListDialog open={editing?.kind === "rename"} name={editing?.list.name ?? ""} existing={names} reserved={keepOwn}
         words={{ ...words.renameDialog, ...nameWords(words.renameDialog.duplicate, keepOwn) }}
@@ -312,12 +383,27 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
   );
 }
 
-/** The dialog for a new label from a recording's Labels ▸ New label…: made, then the recordings go in it. */
-export function NewLabelFor({ ids, onClose, onMade }: { ids: readonly string[]; onClose: () => void; onMade: (list: ListItem, ids: readonly string[]) => void }) {
+/**
+ * The dialog for a new label from a recording's Labels ▸ New label… (or Create label “xyz”): made, then the recordings
+ * go in it. With labels_v2 it is the label editor (name, colour, icon).
+ */
+export function NewLabelFor({ ids, name, onClose, onMade, labelsV2 = false }: { ids: readonly string[]; name?: string; onClose: () => void; onMade: (list: ListItem, ids: readonly string[]) => void; labelsV2?: boolean }) {
   const { lists: all, setLists } = useLists();
   useLanguage();
   const words = labelWords();
   const reserved = reservedNames();
+  if (labelsV2) {
+    return (
+      <LabelEditor initialName={name} lists={all ?? []} reserved={reserved} onClose={onClose}
+        onSave={async (fields) => {
+          const made = await api.createList(fields.name, fields.color, fields.icon);
+          setLists([...(all ?? []), made]);
+          if (fields.icon) rememberIcon(fields.icon);
+          onClose();
+          onMade(made, ids);
+        }} />
+    );
+  }
   const create = async (name: string, color: string) => {
     const made = await api.createList(name, color.toLowerCase());
     setLists([...(all ?? []), made]);
@@ -325,7 +411,7 @@ export function NewLabelFor({ ids, onClose, onMade }: { ids: readonly string[]; 
     onMade(made, ids);
   };
   return (
-    <NewListDialog open onClose={onClose} existing={(all ?? []).map((l) => l.name)} reserved={reserved} usedColours={(all ?? []).map((l) => l.color)}
+    <NewListDialog open initialName={name} onClose={onClose} existing={(all ?? []).map((l) => l.name)} reserved={reserved} usedColours={(all ?? []).map((l) => l.color)}
       words={{ ...words.newDialog, ...nameWords(words.newDialog.duplicate, reserved) }} onCreate={(name, color) => void create(name, color).catch(() => undefined)} />
   );
 }

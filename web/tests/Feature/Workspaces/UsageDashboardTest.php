@@ -138,7 +138,7 @@ it('never puts the usage chart on the dashboard', function () {
     expect(Filament::getPanel('app')->getWidgets())->not->toContain(DailyUsageChart::class);
 });
 
-it('shows Game and Watch translate per mode, and keeps them out of the transcription limit', function () {
+it('shows Game and Watch translate per mode, in the server cap\'s cost but never its minutes or a workspace\'s totals', function () {
     $owner = Fx::user();
     $phone = Fx::device($owner, ['name' => 'Pixel']);
     usageReportRow($owner, ['device_id' => $phone->id, 'source' => 'device', 'use_case' => 'game_translate', 'provider' => 'soniox', 'report_id' => 'lt-'.Str::random(10), 'billed_ms' => 3_600_000, 'cost_usd' => 0.18]);
@@ -151,8 +151,14 @@ it('shows Game and Watch translate per mode, and keeps them out of the transcrip
         ['mode' => 'Game translate', 'minutes' => 60.0, 'cost_usd' => 0.18],
         ['mode' => 'Watch translate', 'minutes' => 30.0, 'cost_usd' => 0.09],
     ])
-        ->and(app(UsageSummary::class)->toArray($owner->current_workspace_id)['limit_reached'])->toBeFalse()
+        // Since 2.0.0-cb: its 27 cents pass the server's 10-cent cap, though the workspace's own figures leave it out.
+        ->and(app(UsageSummary::class)->toArray($owner->current_workspace_id))->toMatchArray(['minutes' => 0.0, 'cost_usd' => 0.0, 'limit_reached' => true])
         ->and(app(LiveTranslateBudget::class)->spentUsd($owner->current_workspace_id))->toEqualWithDelta(0.27, 1e-9);
+
+    // Its 90 minutes are not transcription minutes: an hour's cap is not reached.
+    app(SettingsRepository::class)->set('budget.monthly_usd', null);
+    app(SettingsRepository::class)->set('budget.monthly_minutes', 60);
+    expect(app(UsageSummary::class)->toArray()['limit_reached'])->toBeFalse();
 });
 
 it('writes the month over its limit in whole minutes as the tiles do, names the plan plainly and keeps a number on one line', function () {

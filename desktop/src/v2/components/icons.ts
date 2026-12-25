@@ -72,6 +72,8 @@ export {
   LucideMailOpenIcon as MailOpenIcon,
   LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
+  // PROJECTS_REDESIGN.md: All projects, the first row of the Projects sidebar.
+  LucideLayoutGridIcon as AllProjectsIcon,
   LucideInfinityIcon as KeepIcon,
   LucideListChecksIcon as SelectIcon,
   LucideListFilterIcon as FilterIcon,
@@ -80,6 +82,11 @@ export {
   LucideSendIcon as SendIcon,
   LucideArrowUpDownIcon as SortIcon,
   LucideArrowUpIcon as ArrowUpIcon,
+  // The sidebar's Customize mode and Settings › Appearance › Sidebar: Move down, the drag handle, shown or hidden.
+  LucideArrowDownIcon as ArrowDownIcon,
+  LucideGripVerticalIcon as GripIcon,
+  LucideEyeIcon as EyeIcon,
+  LucideEyeOffIcon as EyeOffIcon,
   LucideRotateCcwIcon as BackIcon,
   LucideRotateCwIcon as ForwardIcon,
   LucideRadioIcon as RadioIcon,
@@ -117,6 +124,8 @@ export {
   ColumnsIcon,
   SidebarIcon,
   LinkIcon,
+  // A recording in a window of its own (the row menu's Open in new window).
+  LucideExternalLinkIcon as OpenWindowIcon,
   PlusIcon,
   UsersIcon,
   RequestFilesIcon,

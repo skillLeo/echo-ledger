@@ -4,6 +4,8 @@
 <resources>
     <string name="v2_row_menu">Options for %1$s</string>
     <string name="v2_row_open">Open</string>
+    <!-- The row menu's (row_menu_v2) off side of Mark as important, the plan's words, as on the computer and the website. -->
+    <string name="v2_row_remove_important">Remove important</string>
     <string name="v2_row_ask">Ask about this recording</string>
     <string name="v2_row_rename">Rename…</string>
     <string name="v2_proj_delete">Delete project…</string>

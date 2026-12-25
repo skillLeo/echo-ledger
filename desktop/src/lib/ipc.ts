@@ -286,12 +286,17 @@ export interface PaymentState {
   max_bytes: number | null;
   accepts: string[];
 }
+/**
+ * One account to pay into. Since 2.0.0-bw `method` is "bank" (as before) or "jazzcash" (a JazzCash mobile account:
+ * `title` its name, `account_number` 03 and 9 digits, no branch or IBAN); an older server sends none: a bank.
+ */
 export interface PaymentAccount {
   bank: string | null;
   branch: string | null;
   title: string | null;
   account_number: string | null;
   iban: string | null;
+  method?: "bank" | "jazzcash" | string | null;
 }
 /** One receipt on a request; its picture is read through the core (`receiptFile`). */
 export interface Proof {
@@ -642,6 +647,7 @@ export interface Settings {
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
+  errorReports: boolean; // Settings › Privacy › Send error reports (error_reports.rs); on by default, this computer only
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
@@ -878,6 +884,7 @@ export interface SettingsPatch {
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
   assistPhoneActions?: boolean;
+  errorReports?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -1266,6 +1273,13 @@ export interface ViewRefusal {
 }
 export type ViewAnswer<T> = T | { refused: ViewRefusal };
 
+/** `DELETE /api/lists/{key}`'s answer: the recordings that lost the label, and (2.0.0-ce) until when Undo works. */
+export interface ListDeleted {
+  key: string;
+  changed: number;
+  restore_until?: string | null;
+}
+
 export interface ListItem {
   /** The name in lower case. */
   key: string;
@@ -1275,6 +1289,8 @@ export interface ListItem {
   position: number;
   /** The person's recordings in it, not in Trash. */
   count: number;
+  /** Its icon, a name from the shared icon list (contract 2.0.0-ce), or null (or absent, from an older server): its dot. */
+  icon?: string | null;
 }
 
 /** An Improve of a recording's transcript (contract 2.0.0-ab, RTX-01): nothing of its text. */
@@ -1438,17 +1454,31 @@ export interface ClientFolder {
    */
   archived?: boolean;
   archived_at?: string | null;
+  /** Its icon, one of the contract's Tabler names, or null for its initials (since 2.0.0-cd, used with projects_v2). */
+  icon?: string | null;
+  /** Its colour, one of 8 names; the server answers the default from the name when none was chosen (since 2.0.0-cd). */
+  color_token?: string | null;
+  /** The person picked its colour (since 2.0.0-cd). */
+  color_token_chosen?: boolean;
+  /** One line about it, at most 140 characters (since 2.0.0-cd). */
+  description?: string | null;
+  /** Its files: documents, images and pasted instructions (since 2.0.0-cd). */
+  file_count?: number;
+  /** Its newest recording, file or submission (since 2.0.0-cd); "Last activity" sorts by it. */
+  last_activity_at?: string | null;
 }
 
 /** The smart folders of the Library (since v1.5): views the server computes, never copies. */
 export type SmartFolder = "inbox" | "whatsapp" | "whatsapp_business" | "google_meet" | "zoom" | "teams" | "phone" | "voice_notes" | "imported" | "shared";
+/** `GET /api/library/views` `folders`: the smart folders, and (2.0.0-cc) `submissions`, those with no project. */
+export type LibraryFolderKey = SmartFolder | "submissions";
 
 /** `GET /api/library/views`: counts of the smart views and labels and, since v1.5, of the smart folders. */
 export interface LibraryViews {
   views?: Record<string, number>;
   labels?: { label: string; count: number }[];
   /** Missing on an older server, which then shows no smart folders. */
-  folders?: Partial<Record<SmartFolder, number>> | null;
+  folders?: Partial<Record<LibraryFolderKey, number>> | null;
 }
 
 /** A project's filing rule (since v1.5): the title contains `value`, the recording comes from an app, or the caller is a contact. */
@@ -1499,6 +1529,53 @@ export interface RequestLink {
   received: number;
   revoked_at: string | null;
   created_at?: string | null;
+  /** The message page's settings (2.0.0-cc, flag request_messages); absent from an older server. */
+  message_max_chars?: number;
+  voice_note_max_minutes?: number;
+  name_required?: boolean;
+  email_required?: boolean;
+  /** How many messages (submissions) the link received (2.0.0-cc). */
+  submissions?: number;
+}
+
+/** One part of a request submission (2.0.0-cc): where it is now and whether it is in Trash. */
+export interface SubmissionPart {
+  id: string;
+  kind: "message" | "voice_note" | "recording" | "screenshot" | "file" | string;
+  name: string | null;
+  mime: string | null;
+  size_bytes: number | null;
+  /** Where the part is now: a project, or null (the Inbox for a recording, the submission for the rest). */
+  client_id: string | null;
+  /** The recording (voice notes and recordings). */
+  session_id: string | null;
+  /** The project file (the message, screenshots and documents while they are in a project). */
+  file_id: string | null;
+  removed_at: string | null;
+}
+
+/** What someone sent through a request link, as one item (2.0.0-cc, flag request_messages). */
+export interface RequestSubmission {
+  id: string;
+  request_link_id: string;
+  request_link_title: string | null;
+  client_id: string | null;
+  sender: { name: string | null; email: string | null };
+  /** The server's cleaned HTML: shown only through lib/messageHtml (an allow-list of elements), never as HTML. */
+  message_html: string | null;
+  message_text: string | null;
+  message_chars: number | null;
+  counts: { voice_notes: number; recordings: number; screenshots: number; files: number };
+  parts: SubmissionPart[];
+  created_at: string;
+}
+
+/** A request link's message settings (Rust `sharing::RequestLinkSettings`): only those given are sent. */
+export interface RequestLinkSettings {
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What the Request files sheet asks for (Rust `sharing::RequestLinkOptions`); `clientId` null = the Inbox. */
@@ -1508,6 +1585,11 @@ export interface RequestLinkOptions {
   expiresAt: string | null;
   maxFiles: number | null;
   maxMb: number | null;
+  /** The message page's settings (request_messages, 2.0.0-cc); left out = the server's defaults. */
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What a share, project or request link is for this workspace (`GET /api/links/resolve`, since v1.5). */
@@ -1883,11 +1965,14 @@ export interface TranscriptRevision {
 
 export type ExportFormat = "docx" | "html" | "txt" | "md" | "srt" | "vtt" | "json";
 
+/** Live captions refused for the plan (API 2.0.0-ch): the plan that has them (its key and its name), for See plans. */
+export type CaptionPlanOffer = { plan: string; name: string };
+
 export type CaptionEvent =
   | { kind: "partial"; speaker: string; channel: number; text: string }
   | { kind: "final"; speaker: string; channel: number; text: string; startMs: number; endMs: number }
-  /** `retry`: captions are reconnecting or unavailable and the window offers Retry. */
-  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
+  /** `retry`: reconnecting or unavailable, the window offers Retry; `plan`: refused for the plan, it offers See plans. */
+  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean; plan: CaptionPlanOffer | null }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
   | { kind: "probe"; id: number }
@@ -2004,12 +2089,28 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** Made here before anyone's account was known on this server: the claim row can add it to the account signed in. */
+  claimable?: boolean;
   /** When the storage was first full for it (STO-C): it waits on this computer since then. */
   storageFullAt?: string | null;
   /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+  /** The project it goes into: the project's open page lists it while it uploads (PROJECT_LIVE.md). */
+  clientId?: string | null;
+}
+
+/** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
+ * it for this sign-in, the sign-in it is drawn in and the recordings it lists (Add sends both back). None unless a known
+ * account of this server is signed in and something waits that it can take. */
+export interface ClaimState {
+  addTo: string;
+  hidden: boolean;
+  /** The sign-in the row is drawn in, as the core names it: Add is refused once another is here. */
+  account: string;
+  /** The uploads the row lists: Add takes these and nothing else. */
+  ids: string[];
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -2482,6 +2583,8 @@ export interface EventPayloads {
   /** The core resizes the captions or the card from this edge (a press it saw itself), or let go (null). */
   "overlay:resize": ResizeEdge | null;
   "settings:changed": Settings;
+  /** The person's sidebar (2.0.0-cg, crate::sidebar): another device changed it (its new version), or the flag went off (null). */
+  "sidebar:changed": { version: number } | null;
   "recording:state": RecordingState;
   /** A voice note for Get ready's box (V23-22): the microphone's level (0–1) and its seconds so far. */
   "voice_note:level": { level: number; seconds: number };
@@ -2633,6 +2736,9 @@ export type Material = "hud" | "solid";
 /** A shape the pill page draws on the material, in its CSS pixels from the viewport's top-left corner. */
 export interface MaterialShape { x: number; y: number; width: number; height: number; radius: number }
 
+/** The page's size in CSS pixels, sent with a point the core turns into the window's points (native_menu_popup). */
+const pageSize = () => ({ width: window.innerWidth, height: window.innerHeight });
+
 export const api = {
   status: () => invoke<AppStatus>("app_status"),
   // Screen-share privacy (since v1.8.1).
@@ -2755,8 +2861,10 @@ export const api = {
   /** `menu`: a right-click menu's number (UX-22), which each of its picks carries as `~<menu>`. */
   /** `first`: the menu opens with its first item highlighted, so Enter starts it (Record's menu, REC-01). */
   /** `end`: the menu ends at x (its right edge there), right to left, as the page's own menu does. */
+  /** x, y are the page's CSS pixels; the page's size goes with them, so the core puts them in the window's points at any
+   * zoom and keeps the menu inside the window (native_menu.rs window_point). */
   nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number, first?: boolean, end?: boolean) =>
-    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false }),
+    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false, page: pageSize() }),
   /**
    * The Mac menu bar (FIX-05, v2/actions/menuBar.ts), drawn by the system; a pick comes back as `menu:action`. Null puts
    * classic's own bar back (the new design's shell turned off).
@@ -2785,6 +2893,8 @@ export const api = {
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
   /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
+  /** Record here (a project's page, projects_v2): Record now, the recording filed into the project from its start. */
+  recordInto: (clientId: string) => invoke<AppStatus>("record_into", { clientId }),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),
   readyLast: () => invoke<ReadyReport | null>("ready_last"),
@@ -2797,6 +2907,8 @@ export const api = {
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
   /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
   retryCaptions: () => invoke<AppStatus>("retry_captions"),
+  /** See plans beside captions refused for the plan: the main window's upgrade sheet at `plan`. */
+  seePlans: (plan: string | null) => invoke<void>("see_plans", { plan }),
   micUsers: () => invoke<MicUser[]>("mic_users"),
   /** The last app not recorded since EchoLedger started, and when; null when there was none. */
   micLastNotRecorded: () => invoke<NotRecordedMic | null>("mic_last_not_recorded"),
@@ -2807,11 +2919,19 @@ export const api = {
   pickImportFiles: () => invoke<string[]>("import_pick"),
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
-  refreshLibrary: () => invoke<LibraryItem[]>("library_refresh"),
+  /** A recording in a window of its own (the row menu's Open in new window); an open one comes to the front. Up to 8 at
+   * once: one more is refused with `recording_windows_full`. One kept off the screen (EchoLedger's windows hidden, or a
+   * whole-screen share) stays off: `recording_window_away`, its `why` "hidden" or "share". */
+  openRecordingWindow: (id: string) => invoke<void>("recording_window_open", { id }),
+  /** `quiet`: an open page's check (every 10 s while the window is in front): library:updated only when something changed. */
+  refreshLibrary: (quiet = false) => invoke<LibraryItem[]>("library_refresh", { quiet }),
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
-  clients: () => invoke<{ data: ClientFolder[] }>("list_clients"),
+  /** `archived` (projects_v2): the archived projects too, each with its `archived_at` (since 2.0.0-ai). */
+  clients: (archived = false) => (archived ? invoke<{ data: ClientFolder[] }>("list_clients", { archived: true }) : invoke<{ data: ClientFolder[] }>("list_clients")),
+  /** Archive a project with its subprojects, or bring it back (since 2.0.0-ai). */
+  archiveClient: (id: string, archived: boolean) => invoke<{ data: ClientFolder }>("client_archive", { id, archived }),
   organiseSession: (id: string, patch: SessionOrganisePatch) => invoke<{ data: LibraryItem }>("session_organise", { id, patch }),
   bulkSessions: (ids: string[], action: BulkAction, clientId: string | null = null, label: string | null = null) =>
     invoke<number>("sessions_bulk", { ids, action, clientId, label }),
@@ -2827,10 +2947,13 @@ export const api = {
   /** What Transcribe selected would use and the minutes left this month (null = no limit), before it starts. */
   sessionsTranscribeEstimate: (ids: string[]) => invoke<TranscribeEstimate>("sessions_transcribe_estimate", { ids }),
   /** A new project; `parentId` makes it a subfolder (since v1.5). */
-  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
-    invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
+  /** `looks`: the redesigned Projects' icon, colour and line (contract 2.0.0-cd), sent only when given. */
+  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null, looks?: Partial<Pick<ClientFolder, "icon" | "color_token" | "description">>) =>
+    looks
+      ? invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId, looks })
+      : invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),
@@ -2848,12 +2971,25 @@ export const api = {
   markUnopenedMany: (ids: string[]) => invoke<OpenedMany | null>("sessions_unopened", { ids }),
   /** The person's lists in their order (since 2.0.0-m); null on a server without lists. */
   lists: () => invoke<ListItem[] | null>("lists_get"),
-  /** "+": a new, empty list; without a colour the server picks the one fewest lists have. */
-  createList: (name: string, color: string | null = null) => invoke<ListItem>("list_create", { name, color }),
-  /** Rename (every recording in it with it) and/or recolour. */
-  updateList: (key: string, change: { name?: string; color?: string }) => invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
-  /** The label comes off its recordings (they stay); how many changed. */
-  deleteList: (key: string) => invoke<number>("list_delete", { key }),
+  /**
+   * "+": a new, empty list; without a colour the server picks the one fewest lists have. `icon` (labels_v2, contract
+   * 2.0.0-ce): a name from the shared icon list, null for the dot; sent only when given.
+   */
+  createList: (name: string, color: string | null = null, icon?: string | null) =>
+    icon !== undefined
+      ? invoke<ListItem>("list_create", { name, color, icon })
+      : invoke<ListItem>("list_create", { name, color }),
+  /** Rename (every recording in it with it) and/or recolour; with labels_v2 also its icon (null: its dot). */
+  updateList: (key: string, change: { name?: string; color?: string; icon?: string | null }) =>
+    "icon" in change
+      ? invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null, icon: change.icon ?? "" })
+      : invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
+  /** The label comes off its recordings (they stay): how many changed and, from a 2.0.0-ce server, until when Undo works. */
+  deleteList: (key: string) => invoke<ListDeleted>("list_delete", { key }),
+  /** Undo a delete (labels_v2): the label back with its place, and on the recordings that lost it. */
+  restoreList: (key: string) => invoke<{ data: ListItem; changed: number }>("list_restore", { key }),
+  /** "Add suggested labels" / "Restore default labels" (labels_v2): the whole row, and the keys of those added. */
+  addDefaultLists: () => invoke<{ data: ListItem[]; added: string[] }>("lists_defaults"),
   /** Every list's key once, in the new order. */
   orderLists: (keys: string[]) => invoke<ListItem[]>("lists_order", { keys }),
   /** My views (contract 2.0.0-p "Saved views"): null on a server without them. */
@@ -2888,6 +3024,20 @@ export const api = {
   /** null: the server has no request links yet. */
   requestLinks: () => invoke<{ data: RequestLink[] } | null>("request_links"),
   revokeRequestLink: (id: string) => invoke<void>("request_link_revoke", { id }),
+  /** A page of submissions: a project's, "none" (the Library's Submissions) or all; null without them (the flag off). */
+  requestSubmissions: (clientId: string | null, cursor: string | null = null, requestLinkId: string | null = null) =>
+    invoke<{ data: RequestSubmission[]; next_cursor: string | null } | null>("request_submissions", { clientId, requestLinkId, cursor }),
+  /** The whole submission, or only `partIds`, into a project (null: back to the submission; a recording to the Inbox). */
+  moveRequestSubmission: (id: string, clientId: string | null, partIds: string[] = []) => invoke<{ data: RequestSubmission }>("request_submission_move", { id, clientId, partIds }),
+  removeSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_remove", { id, part }),
+  restoreSubmissionPart: (id: string, part: string) => invoke<{ data: RequestSubmission }>("request_submission_part_restore", { id, part }),
+  deleteRequestSubmission: (id: string) => invoke<void>("request_submission_delete", { id }),
+  /** A link in a request message, in the browser or the mail app: only http, https and mailto (the core checks). */
+  openMessageLink: (url: string) => invoke<void>("message_link_open", { url }),
+  /** Download all: the ZIP saved where the person chooses; the path, or null when they cancel. */
+  saveSubmissionZip: (id: string) => invoke<string | null>("request_submission_zip", { id }),
+  /** Changes a request link's message settings (2.0.0-cc): only those given; the answer is the link. */
+  updateRequestLink: (id: string, settings: RequestLinkSettings) => invoke<{ data: RequestLink }>("request_link_update", { id, settings }),
   /** null: the app cannot open it in place; `openLink` opens its page in the browser. */
   resolveLink: (url: string) => invoke<ResolvedLink | null>("links_resolve", { url }),
   openLink: (url: string) => invoke<void>("link_open", { url }),
@@ -3028,6 +3178,13 @@ export const api = {
   uploadList: () => invoke<UploadItem[]>("upload_list"),
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
+  /** The claim row's state (null: no row). */
+  uploadClaimState: () => invoke<ClaimState | null>("upload_claim_state"),
+  /** Add to <account>: the recordings the row listed become the account's and upload with it, only in the sign-in the
+   * row was drawn in (`account`, `ids`: as uploadClaimState gave them). How many it added. */
+  uploadClaim: (account: string, ids: string[]) => invoke<number>("upload_claim", { account, ids }),
+  /** Keep waiting: the claim row is hidden until the next sign-in. */
+  uploadClaimKeepWaiting: () => invoke<void>("upload_claim_keep_waiting"),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
@@ -3201,6 +3358,8 @@ export const api = {
   macCheckRun: () => invoke<CheckReport>("mac_check_run"),
   macCheckLast: () => invoke<CheckReport | null>("mac_check_last"),
   macCheckCopy: () => invoke<void>("mac_check_copy"),
+  /** A window's uncaught error, without its text (lib/errorReports.ts); the core sends it only while reports are on. */
+  errorReport: (kind: "error" | "rejection" | "render", name: string, stack: string) => invoke<void>("error_report", { kind, name, stack }),
   macCheckSend: () => invoke<string>("mac_check_send"),
   searchLibrary: (query: SearchQuery) => invoke<SearchResult>("search_library", { query }),
   /** The edited transcript; for a client's recording `learn` lists words to offer "Always write X as Y" for (v1.4). */

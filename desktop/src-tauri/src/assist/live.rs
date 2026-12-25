@@ -991,6 +991,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // A start answered `session_active` left what it turned on to this one ("End it and start this one").
     let earlier = state.assist.pending().take();
     let mut fresh = Attempt::default();
+    // Captions refused for the plan while this starts wait for its answer (API 2.0.0-ch).
+    let gate = (!practice).then(|| StartGate::new(app));
     let recording_session_id = if practice {
         None
     } else {
@@ -1246,6 +1248,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // the session is registered, so a stream that can't open says so on its card; after the card's `started`, which
     // sets the card afresh, so what the stream says now ("Starting…" in its busy minute, or that it can't hear the
     // call) stays on it. A practice's run is on the microphone alone.
+    if let Some(gate) = gate {
+        gate.started();
+    }
     state.stream.want(app, if practice { crate::stt::one_stream::Feature::Practice } else { crate::stt::one_stream::Feature::Assist });
     {
         let mut early = early.lock().unwrap_or_else(|p| p.into_inner());
@@ -1664,6 +1669,36 @@ async fn recording_session(app: &AppHandle, attempt: &mut Attempt) -> AppResult<
     }
     let info = state.capture.info().ok_or_else(|| AppError::msg(crate::words::named("The recording ended before Call Assistant could start.")))?;
     crate::actions::ensure_server_session(app, &info).await
+}
+
+/// A start's hold on captions refused for the plan ([`crate::stt::shared::AssistGate`], API 2.0.0-ch): a plan without
+/// live captions gives them during the person's own session only, and the recording's captions ask before it exists.
+/// The session's start asks for them again; a start that ends any other way (refused, stopped, another session active,
+/// the call gone, an error) lets the refusal stand.
+struct StartGate {
+    app: AppHandle,
+    open: bool,
+}
+
+impl StartGate {
+    fn new(app: &AppHandle) -> Self {
+        app.state::<crate::AppState>().stream.assist_starting();
+        Self { app: app.clone(), open: true }
+    }
+
+    /// The session started: captions refused meanwhile are asked for again, once.
+    fn started(mut self) {
+        self.open = false;
+        self.app.state::<crate::AppState>().stream.assist_started(&self.app);
+    }
+}
+
+impl Drop for StartGate {
+    fn drop(&mut self) {
+        if self.open {
+            self.app.state::<crate::AppState>().stream.assist_failed(&self.app);
+        }
+    }
 }
 
 /// What a start turned on before the server answered: the recording it started (its `client_ref`) and whether it

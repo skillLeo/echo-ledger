@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Filament\Support\ConsoleV2;
+use App\Services\BrowserNotifications;
 use App\Support\AssistName;
 
 /**
@@ -108,9 +109,20 @@ final class SettingsRegistry
             $e('appearance.density', 'Density', 'appearance', 'segmented', ['options' => ['Comfortable', 'Compact'], 'resettable' => true, 'default' => 'comfortable',
                 'keywords' => ['spacing', 'compact', 'dense']]),
             // The apps' setting (settingsRegistry.ts), for the new frame's rail.
-            $e('appearance.compact_rail', 'Compact rail (icons only)', 'appearance', 'switch', ['requires' => ['v2_frame' => true], 'resettable' => true, 'default' => false,
+            $e('appearance.compact_rail', 'Compact rail (icons only)', 'appearance', 'switch', ['requires' => ['v2_frame' => true, 'sidebar' => false], 'resettable' => true, 'default' => false,
                 'description' => 'The rail shows its icons without their names. Point at an icon to see its name.',
                 'keywords' => ['rail', 'icons only', 'hide names', 'hide labels', 'labels', 'compact', 'smaller'], 'ru' => ['sirf icons', 'naam chhupao'], 'ur' => ['صرف آئیکن']]),
+            // Since 2.0.0-cg, the person's own sidebar (sidebar_custom), as the apps' settingsRegistry.ts has it.
+            $e('appearance.sidebar_items', 'Sidebar items', 'appearance', 'list', ['requires' => ['v2_frame' => true, 'sidebar' => true],
+                'description' => 'The order of the sidebar\'s items, and which are shown.',
+                'keywords' => ['customize sidebar', 'reorder sidebar', 'hide sidebar items', 'show sidebar items', 'move', 'order', 'rail'], 'ru' => ['sidebar tarteeb'], 'ur' => ['سائیڈ بار']]),
+            $e('appearance.sidebar_names', 'Show names under icons', 'appearance', 'switch', ['requires' => ['v2_frame' => true, 'sidebar' => true],
+                'description' => 'Off: the sidebar shows its icons only. Point at an icon to see its name.',
+                'keywords' => ['icons only', 'hide names', 'labels', 'compact rail'], 'ru' => ['sirf icons'], 'ur' => ['صرف آئیکن']]),
+            $e('appearance.sidebar_customize', 'Customize on the sidebar', 'appearance', 'action', ['requires' => ['v2_frame' => true, 'sidebar' => true],
+                'description' => 'Drag and hide items right on the sidebar, or right-click the sidebar.', 'keywords' => ['customize sidebar', 'drag', 'edit sidebar']]),
+            $e('appearance.sidebar_reset', 'Reset the sidebar', 'appearance', 'action', ['requires' => ['v2_frame' => true, 'sidebar' => true],
+                'description' => 'The original order, with every item shown.', 'keywords' => ['reset sidebar', 'default sidebar', 'original order', 'show all'], 'ur' => ['ری سیٹ']]),
             $e('appearance.clock', 'Times', 'appearance', 'segmented', ['options' => ['12-hour', '24-hour'], 'resettable' => true, 'default' => '12h',
                 'keywords' => ['clock', 'time format', 'am pm'], 'ru' => ['waqt', 'ghanta'], 'ur' => ['وقت']]),
             $e('appearance.library_view', 'Library view', 'appearance', 'segmented', ['options' => ['List', 'Table'], 'resettable' => true, 'default' => 'list',
@@ -120,7 +132,22 @@ final class SettingsRegistry
                 'keywords' => ['new design', 'classic', 'old design', 'redesign', 'new look']]),
             $e('notifications', 'Notifications', 'notifications', 'page', ['section' => 'App', 'keywords' => ['alerts', 'push', 'notification', 'email', 'emails'],
                 'ru' => ['ittila', 'ittilaat', 'alert', 'ghanti'], 'ur' => ['اطلاع', 'اطلاعات']]),
+            // Since PARITY 95, as the apps' Notifications: the browser's own notifications while the console is open.
+            $e('notifications.enabled', 'Show notifications', 'notifications', 'switch', ['resettable' => true, 'default' => false,
+                'description' => 'In this browser, while the console is open.',
+                'keywords' => ['browser notifications', 'desktop notifications', 'push', 'turn off notifications', 'mute', 'silence', 'alerts'], 'ru' => ['band karo'], 'ur' => ['اطلاعات']]),
+            $e('notifications.sounds', 'Play sounds', 'notifications', 'switch', ['resettable' => true, 'default' => true,
+                'keywords' => ['sound', 'silent', 'chime'], 'ru' => ['awaz'], 'ur' => ['آواز']]),
+            $e('notifications.quiet', 'Quiet hours', 'notifications', 'switch', ['resettable' => true, 'default' => false,
+                'keywords' => ['do not disturb', 'dnd', 'night', 'sleep', 'silent'], 'ru' => ['khamosh', 'neend', 'raat'], 'ur' => ['خاموش']]),
+            $e('notifications.quiet_from', 'Quiet hours from', 'notifications', 'choice', ['resettable' => true, 'default' => '22:00', 'keywords' => ['start time']]),
+            $e('notifications.quiet_to', 'Quiet hours to', 'notifications', 'choice', ['resettable' => true, 'default' => '07:00', 'keywords' => ['end time']]),
         ];
+        foreach (BrowserNotifications::KINDS as $key => [$title, $description]) {
+            $list[] = $e('notifications.kind.'.$key, $title, 'notifications', 'switch', ['section' => 'Notify me about', 'resettable' => true, 'default' => true,
+                'description' => $description, 'keywords' => ['notify', 'browser notifications']]);
+        }
+        $list[] = $e('notifications.test', 'Send a test notification', 'notifications', 'action', ['keywords' => ['test', 'browser notification']]);
         foreach (EmailPreferences::CATEGORIES as $key => $category) {
             $list[] = $e('notifications.email.'.$key, $category['label'], 'notifications', 'switch', [
                 'keywords' => ['email', 'mail'], 'ru' => ['email'], 'ur' => ['ای میل'], 'resettable' => true, 'default' => $category['default']]);

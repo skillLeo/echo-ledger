@@ -213,13 +213,124 @@ test.describe('Change plan on Free', () => {
     // Screen help is off at launch: this runs in the pass that turns it on (E2E_SCREEN_HELP=1, README).
     test('BW-50: with screen help on, Change plan counts its looks like the pricing page', async ({ page }) => {
         test.skip(process.env.E2E_SCREEN_HELP !== '1', 'only with screen help on');
-        test.fail(true, 'BW-50 open');
         await page.goto('/app/settings/plan/upgrade');
         await settle(page);
         // Free 5 looks a month, Pro 60 (config/assist.php, the pricing page).
         await expect(page.locator('[data-plan-assistant="chosen"] [data-row="assistant-screen_help"]')).toContainText('60', { timeout: 5_000 });
         await expect(page.locator('[data-plan-assistant="yours"] [data-row="assistant-screen_help"]')).toContainText('5', { timeout: 5_000 });
     });
+});
+
+// The Library's row menu is off at launch: E2E_ROW_MENU=1 runs this with it on (README); without, it checks the rows as
+// they were.
+test('BW-78: with the row menu on, a click at a row\'s start edge opens it and a right-click there opens its menu', async ({ page, language }) => {
+    const rowMenu = process.env.E2E_ROW_MENU === '1';
+    await page.goto('/app/sessions');
+    await settle(page);
+    await expect(page.locator('.v2-library.is-row-menu')).toHaveCount(rowMenu ? 1 : 0);
+    const row = page.locator('.v2-library .fi-ta-record').nth(1);
+    await row.scrollIntoViewIfNeeded();
+    const edge = await row.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        // 14 px in from the start edge: on the hidden select box, before the source's mark (right in Urdu).
+        return { x: getComputedStyle(el).direction === 'rtl' ? r.right - 14 : r.left + 14, y: r.top + r.height / 2 };
+    });
+    const hit = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('fi-ta-record-checkbox') ?? false, edge);
+    const chosen = page.locator('.fi-ta-record-checkbox:checked');
+    await page.mouse.move(edge.x, edge.y);
+
+    if (!rowMenu) {
+        // Off, as before: the box shows on hover, so it is seen before a click there chooses the row.
+        expect(await hit()).toBe(true);
+        await expect(row.locator('> .fi-ta-record-checkbox')).toHaveCSS('opacity', '1');
+        await page.mouse.click(edge.x, edge.y);
+        await expect(chosen).toHaveCount(1);
+
+        return;
+    }
+    expect(await hit()).toBe(false);
+    await page.mouse.click(edge.x, edge.y, { button: 'right' });
+    await expect(page.locator('.v2-ctx').filter({ hasText: say(language, 'Select') })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(edge.x, edge.y);
+    // Opened: in the reading pane beside the list when wide, on its own page when narrow; never chosen.
+    await expect(page).toHaveURL(/\/app\/sessions(\/[^/?]+|\?(.*&)?selected=)/);
+    await expect(chosen).toHaveCount(0);
+});
+
+// At phone width a sub-menu wider than the room on either side of its item slid over the item: the tap that opened it
+// (pointerover) landed on its first line, and Move to project › No project moved the recording unseen. With E2E_ROW_MENU=1
+// the menu comes from the row's arrow; without, from a right-click (the classic menu, which placed sub-menus the same way).
+for (const touch of [false, true]) {
+    test.describe(touch ? 'by touch' : 'by mouse', () => {
+        test.use({ hasTouch: touch });
+
+        test(`BW-79: at phone width the first ${touch ? 'tap' : 'click'} on Move to project only opens its list, never over its item`, async ({ page, language }, testInfo) => {
+            test.skip(! testInfo.project.name.startsWith('phone'), 'phone width only');
+            const rowMenu = process.env.E2E_ROW_MENU === '1';
+            const moves: string[] = [];
+            page.on('request', (r) => { if ((r.postData() ?? '').includes('menuAction')) moves.push(r.url()); });
+            await page.goto('/app/sessions');
+            await settle(page);
+            // A long project name in the page's own menu data only (nothing is saved): the Move list is then wider than
+            // the room on either side of its item, as with "Northwind Traders Quarterly Review".
+            await page.evaluate(() => {
+                const el = document.querySelector('[data-v2-menu-data]') as HTMLElement;
+                const data = JSON.parse(el.textContent ?? '{}');
+                data.projects = [{ value: 'e2e-long', label: 'Northwind Traders Quarterly Review' }, ...(data.projects ?? [])];
+                el.textContent = JSON.stringify(data);
+            });
+            const row = page.locator('.v2-library .fi-ta-record').nth(1);
+            await row.scrollIntoViewIfNeeded();
+            // The row's arrow with the row menu; a right-click on the row without (its ⋯ shows only on hover).
+            if (rowMenu) {
+                const more = row.locator('[data-row-more]');
+                await (touch ? more.tap() : more.click());
+            } else {
+                await row.locator('[data-recording]').first().click({ button: 'right' });
+            }
+            const item = page.locator('.v2-ctx:not(.is-sub) .v2-ctx-item[aria-haspopup="menu"]').filter({ hasText: say(language, 'Move to project') });
+            await expect(item).toBeVisible();
+            const at = (await item.boundingBox())!;
+            if (touch) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+            else await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+            const list = page.locator('.v2-ctx.is-sub');
+            await expect(list).toBeVisible();
+            await expect(list).toContainText('Northwind Traders Quarterly Review');
+            const sub = (await list.boundingBox())!;
+            const across = sub.x < at.x + at.width - 4 && sub.x + sub.width > at.x + 4;
+            const down = sub.y < at.y + at.height && sub.y + sub.height > at.y;
+            expect(across && down, 'the list is over its own item').toBe(false);
+            await page.waitForTimeout(500);
+            expect(moves, 'nothing is moved by the tap that opened the list').toEqual([]);
+        });
+    });
+}
+
+// With the row menu on, a right-click in the bottom few pixels of the last row, at the end of the list, opened the menu
+// and closed it at once: the browser sent a scroll event that moved nothing, and any scroll closed the menu. Here that
+// event is made by the page itself (up a pixel and back, in one go). E2E_ROW_MENU=1 runs it; classic is as before.
+test('BW-85: with the row menu on, a scroll event that moves nothing leaves the row\'s menu open, a real scroll closes it', async ({ page, language }) => {
+    test.skip(process.env.E2E_ROW_MENU !== '1', 'with the row menu only (E2E_ROW_MENU=1)');
+    await page.goto('/app/sessions');
+    await settle(page);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = (await page.locator('.v2-library .fi-ta-record').last().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 3, { button: 'right' });
+    const menu = page.locator('.v2-ctx').filter({ hasText: say(language, 'Select') });
+    await expect(menu).toBeVisible();
+    const scrolled = await page.evaluate(() => new Promise<{ events: number; moved: number }>((resolve) => {
+        let events = 0;
+        const y = window.scrollY;
+        document.addEventListener('scroll', () => { events++; }, { capture: true });
+        window.scrollBy(0, -1);
+        window.scrollBy(0, 1);
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve({ events, moved: window.scrollY - y })));
+    }));
+    expect(scrolled, 'one scroll event, and the page where it was').toEqual({ events: 1, moved: 0 });
+    await expect(menu).toBeVisible();
+    await page.mouse.wheel(0, -200);
+    await expect(menu).toHaveCount(0);
 });
 
 test.describe('admin', () => {
@@ -256,5 +367,15 @@ test.describe('admin', () => {
         await settle(page);
         const axe = await new AxeBuilder({ page }).include('.fi-main').withRules(['color-contrast']).analyze();
         expect(axe.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))).toEqual([]);
+    });
+
+    test('BW-72: on a phone, Storage alerts\' Quiet hours fields are wide enough to read', async ({ page }, testInfo) => {
+        test.skip(!testInfo.project.name.startsWith('phone'), 'about a phone-sized window');
+        await page.goto('/admin/storage-alerts');
+        await settle(page);
+        // The time zone picker holds "Asia/Karachi" on one line, as on a desktop, not one letter per line.
+        const zone = await page.locator('button.fi-select-input-btn').filter({ hasText: 'Asia/Karachi' }).boundingBox();
+        expect(zone!.width).toBeGreaterThan(150);
+        expect(zone!.height).toBeLessThan(60);
     });
 });

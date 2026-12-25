@@ -484,6 +484,8 @@ final class Teammates
                 // A sent project as the recipient sees it: its own counts, none of the sender's tree around it.
                 'client' => $client instanceof Client ? [
                     ...ConfigController::clientPayload($client->setAttribute('capture_sessions_count', $counts[$client->id]['direct'])),
+                    // Since 2.0.0-cd: its look comes along, not its maker's description, files' count or last activity.
+                    'description' => null,
                     'parent_id' => null,
                     'path' => [],
                     'children_count' => $counts[$client->id]['children'],

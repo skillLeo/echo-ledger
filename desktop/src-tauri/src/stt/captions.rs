@@ -19,10 +19,32 @@ use crate::net::models::SegmentDto;
 pub enum CaptionEvent {
     Partial { speaker: String, channel: u8, text: String },
     Final { speaker: String, channel: u8, text: String, start_ms: u64, end_ms: u64 },
-    Status { live: bool, recording: bool, provider: Option<String>, message: Option<String>, retry: bool },
+    Status { live: bool, recording: bool, provider: Option<String>, message: Option<String>, retry: bool, plan: Option<PlanOffer> },
     Clear,
     Probe { id: u64 },
     Retract { channel: u8, text: String },
+}
+
+/// The plan that has what was refused for the plan (`403 feature_not_in_plan`, its `lowest_plan`): its key, for the
+/// upgrade sheet, and its name as people read it. A status's `plan` while live captions stay refused for the plan
+/// (API 2.0.0-ch), so the caption window offers See plans.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PlanOffer {
+    pub plan: String,
+    pub name: String,
+}
+
+impl PlanOffer {
+    /// The offer a refusal for the plan carries (pure): none for any other error, or with no plan on offer.
+    pub fn of(e: &crate::error::AppError) -> Option<Self> {
+        match e {
+            crate::error::AppError::Coded { code, detail } if code == "feature_not_in_plan" => {
+                let plan = detail["lowest_plan"].as_str().filter(|p| crate::plan::is_plan_key(p))?;
+                Some(Self { plan: plan.to_string(), name: crate::plan::plan_name(plan) })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Fan-out to every subscribed webview (overlay, dictation box, main window).

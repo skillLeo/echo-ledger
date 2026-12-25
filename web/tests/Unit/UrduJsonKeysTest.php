@@ -29,3 +29,10 @@ it('has every key of lang/ur.json once', function () {
 it('finds a key written twice', function () {
     expect(urduJsonKeys("{\n    \"Open\": \"a\",\n    \"Open\": \"b\"\n}\n"))->toBe(['Open', 'Open']);
 });
+
+it('keeps a size and its unit on one line in Urdu', function () {
+    // A no-break space between "5" and "MB": a plain one lets the number end one line and the unit start the next.
+    $split = array_filter((array) json_decode((string) file_get_contents(__DIR__.'/../../lang/ur.json'), true), fn (string $line): bool => preg_match('/\d (MB|GB|KB)\b/u', $line) === 1);
+
+    expect(array_keys($split))->toBe([]);
+});

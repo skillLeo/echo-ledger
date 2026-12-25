@@ -54,5 +54,5 @@ it('lays the picker\'s lines and the photo dialog\'s note out right to left in U
     // The note starts with an Urdu word, so its line is right to left; the size is one run.
     $note = __('JPEG, PNG or WebP, up to 5 MB. It is cut to a square and shown beside your name on every device.', [], 'ur');
     expect(preg_match('/^[^A-Za-z\x{0600}-\x{06FF}]*[\x{0600}-\x{06FF}]/u', $note))->toBe(1)
-        ->and($note)->toContain("\u{2068}5 MB\u{2069}");
+        ->and($note)->toContain("\u{2068}5\u{00A0}MB\u{2069}");
 });

@@ -1,0 +1,35 @@
+{
+    "data": {
+        "id": "01mamve307vq6qmqb3m9p7btsn",
+        "request_link_id": "01mamve302wfhv3t3a90ntvm4c",
+        "request_link_title": "Send me the file",
+        "client_id": null,
+        "sender": {
+            "name": "Ahmed",
+            "email": "ahmed@example.test"
+        },
+        "message_html": "<p>Here are the <strong>invoices</strong>.</p>",
+        "message_text": "Here are the invoices.",
+        "message_chars": 22,
+        "counts": {
+            "voice_notes": 0,
+            "recordings": 0,
+            "screenshots": 0,
+            "files": 0
+        },
+        "parts": [
+            {
+                "id": "message",
+                "kind": "message",
+                "name": "Message from Ahmed.txt",
+                "mime": "text/plain",
+                "size_bytes": 22,
+                "client_id": null,
+                "session_id": null,
+                "file_id": null,
+                "removed_at": null
+            }
+        ],
+        "created_at": "2026-12-24T20:21:15+00:00"
+    }
+}

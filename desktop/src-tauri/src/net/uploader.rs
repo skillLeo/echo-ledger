@@ -253,12 +253,19 @@ pub struct UploadItem {
     pub progress: Option<u8>,
     /// The account it waits for, when it was made while another account was signed in here (v1.5).
     pub held_for: Option<String>,
+    /// Made on this computer in a sign-in of this server whose account was never read: the Library offers to add it to
+    /// the account signed in here (the claim step, `owner::claimable`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub claimable: bool,
     /// Its recording on the server, once one was made (UX-08: Activity's group of uploads that didn't finish lists it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     /// "in_person" for Record now's recording in the room (REC-02), so its row says Recording, not a call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_mode: Option<String>,
+    /// The project it goes into, so the project's open page lists it while it uploads, as the Library does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
     /// Kept here since then because the storage is full (`storage_full`): the row says so, and asks to free up space
     /// once it waited longer than the plan's days.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -282,8 +289,10 @@ impl From<&PendingUpload> for UploadItem {
             imported: p.imported,
             progress: p.progress,
             held_for: None,
+            claimable: false,
             session_id: p.server_session(),
             recording_mode: p.recording_mode.clone(),
+            client_id: p.client_id.clone(),
             storage_full_at: p.storage_full_at.clone(),
             storage_full_days: p.storage_full_days,
         }
@@ -947,7 +956,10 @@ impl UploadQueue {
 
     /// The rows for the UI; `current` is the account signed in now (an item made under another one says which).
     pub fn ui_items(&self, current: Option<&crate::owner::Owner>) -> Vec<UploadItem> {
-        self.items.iter().map(|i| UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), ..UploadItem::from(i) }).collect()
+        self.items
+            .iter()
+            .map(|i| UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), claimable: crate::owner::claimable(i.owner.as_ref(), current), ..UploadItem::from(i) })
+            .collect()
     }
 
     /// The items to send while `current` is signed in, oldest first: not failed, and not waiting for another account.

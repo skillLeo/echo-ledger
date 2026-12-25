@@ -85,6 +85,21 @@ final class InterfaceFlags
     public const AUD_WIN10_FOLLOW = 'aud_win10_follow';
 
     /**
+     * Since 2.0.0-bq (SW-24): Export my data from the apps asks for a proof (POST /api/account/export), as deleting the
+     * account does. Off (the admin's lists) or everyone, like V21: on for everyone once the apps that send the proof are
+     * out, so today's apps can still export. A proof that is sent is checked either way. The apps need not read it.
+     */
+    public const EXPORT_PROOF = 'export_proof';
+
+    /**
+     * Since 2.0.0-cg: the person customizes the sidebar (hide, show, reorder, names under the icons, the phone's
+     * bottom-bar tabs), kept on the server (SidebarLayout, GET and PUT /api/settings/sidebar). Off (the admin's lists)
+     * or everyone, like V21, and off until the owner has tried it; while off its routes answer 404 and the sidebar is as
+     * before.
+     */
+    public const SIDEBAR_CUSTOM = 'sidebar_custom';
+
+    /**
      * Since 2.0.0-be: the flags on for everyone while they have no row, until the admin saves them otherwise. Every
      * other flag starts off.
      */
@@ -96,6 +111,30 @@ final class InterfaceFlags
      * today's windows, unchanged. The design choice does not change it.
      */
     public const UI_COMPACT_FLOATING = 'ui_compact_floating';
+
+    /**
+     * Since 2.0.0-cc: request links take a message with voice notes, screenshots and files, sent as one submission.
+     * Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; decided for the link's maker,
+     * and the design choice does not change it.
+     */
+    public const REQUEST_MESSAGES = 'request_messages';
+
+    /**
+     * Since 2.0.0-cf: a list's rows like a chat app's (the desktop first; the console and the phone read it later): no
+     * hover buttons or box, one arrow under the time and a right-click opening one menu kept inside the window, the
+     * row's state drawn on it, and selection mode. Off (the admin's lists) or everyone, like V21, and off until the admin
+     * turns it on: off is today's rows, unchanged. The design choice does not change it.
+     */
+    public const ROW_MENU_V2 = 'row_menu_v2';
+
+    /**
+     * Since 2.0.0-cj (proposed in 2.0.0-cd): the redesigned Projects: the sidebar's project list with each project's
+     * newest items, the All projects page, a project's page and the New project dialog, in the apps and the console. Off
+     * (the admin's lists) or everyone, like V21, and off until the admin turns it on: off is today's Projects, unchanged.
+     * The design choice does not change it. The rest of 2.0.0-cd (icon, colour, description, Overview) lands with its
+     * server part; until then the new Projects draws each project's initials on a colour picked from its name.
+     */
+    public const PROJECTS_V2 = 'projects_v2';
 
     /**
      * Card payments (Freemius, the merchant of record): the console's "Pay by card" on an upgrade request's Pay step and
@@ -163,6 +202,16 @@ final class InterfaceFlags
         'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
         // Since 2.0.0-bm (in Urdu too, lang/ur.json).
         'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
+        // Since 2.0.0-cf (in Urdu too, lang/ur.json).
+        'row_menu_v2' => 'Desktop: rows with one menu (an arrow and a right-click), kept inside the window, and selection mode',
+        // Since 2.0.0-cj (in Urdu too, lang/ur.json).
+        'projects_v2' => 'Apps and console: the redesigned Projects (the sidebar list, All projects, the project page and the New project dialog)',
+        // Since 2.0.0-bq.
+        'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
+        // Since 2.0.0-cc (in Urdu too, lang/ur.json).
+        'request_messages' => 'Request links: the sender writes a message, records voice notes and adds screenshots and files, sent together',
+        // Since 2.0.0-cg.
+        'sidebar_custom' => 'Apps and console: hide, show and reorder the sidebar\'s items and choose the phone\'s bottom-bar tabs, kept for the person',
         // Card payments (in Urdu too, lang/ur.json).
         'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
     ];
@@ -174,7 +223,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM, self::PROJECTS_V2];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */

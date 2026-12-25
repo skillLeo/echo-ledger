@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_vm_lb_defaults_failed">The default labels could not be added.</string>
+    <string name="v2_vm_lb_not_restored">The label could not be brought back.</string>
+    <string name="v2_lb_edit">Edit label</string>
+    <string name="v2_lb_custom">Your own colour</string>
+    <string name="v2_lb_code">Colour code (#rrggbb)</string>
+    <string name="v2_lb_icon">Icon</string>
+    <string name="v2_lb_no_icon">No icon</string>
+    <string name="v2_lb_too_long">A label name can have at most 30 letters.</string>
+    <string name="v2_lb_c_yellow">Yellow</string>
+    <string name="v2_lb_c_lime">Lime</string>
+    <string name="v2_lb_c_cyan">Cyan</string>
+    <string name="v2_lb_deleted">%1$s deleted</string>
+    <string name="v2_lb_delete_none">No recordings have this label.</string>
+    <plurals name="v2_lb_delete_body">
+        <item quantity="one">It\'s on %1$d recording. The recording stays; only the label is removed.</item>
+        <item quantity="other">It\'s on %1$d recordings. The recordings stay; only the label is removed.</item>
+    </plurals>
+    <string name="v2_lb_empty">Labels help you sort recordings.</string>
+    <string name="v2_lb_edit_ask">Edit label…</string>
+    <string name="v2_lb_suggested">Add suggested labels</string>
+    <plurals name="v2_lb_suggested_added">
+        <item quantity="one">%1$d label added</item>
+        <item quantity="other">%1$d labels added</item>
+    </plurals>
+    <string name="v2_lb_search">Find or create a label</string>
+    <string name="v2_lb_create_named">Create label “%1$s”</string>
+</resources>

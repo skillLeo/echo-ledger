@@ -191,7 +191,7 @@ it('ends by itself onto Free: the plan stops at the minute, the hourly run tells
 
     // Once only.
     $this->artisan('echoledger:end-trials')->expectsOutputToContain('0 trial(s) ended.');
-    Mail::assertQueuedCount(1);
+    Mail::assertQueued(TrialEndedMail::class, 1);
 });
 
 it('runs every hour from the scheduler', function () {

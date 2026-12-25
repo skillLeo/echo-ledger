@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\UploadStatus;
+use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\RequestLink;
+use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
@@ -84,16 +87,54 @@ final class TempFileSweeper
                 report($e); // the next run tries again
             }
         }
+        // Since 2.0.0-cc: a message page's finished files whose send was never sent, once its token has ended.
+        $unsent = RequestUpload::query()->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')
+            ->whereIn('request_send_id', RequestSend::query()->where('expires_at', '<=', now())->select('id'))
+            ->orderBy('updated_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
+        foreach ($unsent as $upload) {
+            try {
+                app(RequestLinks::class)->forgetUnsent($upload);
+                $removed++;
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        // Since 2.0.0-cc: a submission's parts taken out to Trash, once Trash's time is over; a message keeps no words.
+        $over = now()->subHours(CaptureSession::binHours());
+        $binned = RequestUpload::query()->whereNotNull('path')->whereNotNull('removed_at')->where('removed_at', '<=', $over)
+            ->orderBy('removed_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
+        foreach ($binned as $upload) {
+            app(RecordingFiles::class)->erase($upload->path);
+            $upload->forceFill(['path' => null])->save();
+            $removed++;
+        }
+        RequestSubmission::acrossPeople()->whereNotNull('message_removed_at')->where('message_removed_at', '<=', $over)->whereNotNull('message_text')
+            ->update(['message_html' => null, 'message_text' => null]);
 
         $files = app(RecordingFiles::class);
         $disk = $files->disk();
-        if (! $disk->directoryExists('request-parts')) {
-            return $removed;
+        if ($disk->directoryExists('request-parts')) {
+            foreach ($disk->directories('request-parts') as $relative) {
+                $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
+                if (($upload === null || $upload->status !== 'uploading') && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
+                    $removed++;
+                }
+            }
         }
-        foreach ($disk->directories('request-parts') as $relative) {
-            $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
-            if (($upload === null || $upload->status !== 'uploading') && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
-                $removed++;
+        // A held file no upload row points to any more (its link went some other way): the row is written just after
+        // the file, so only files older than the cut-off go.
+        if ($disk->directoryExists('request-held')) {
+            foreach ($disk->directories('request-held') as $folder) {
+                foreach ($disk->files($folder) as $relative) {
+                    $kept = RequestUpload::query()->whereKey(basename($relative, '.elr'))->where('path', $relative)->exists();
+                    if (! $kept && $disk->lastModified($relative) < $cutoff->getTimestamp()) {
+                        $files->erase($relative);
+                        $removed++;
+                    }
+                }
+                if ($disk->files($folder) === [] && $files->newestChange($folder) < $cutoff->getTimestamp()) {
+                    $files->eraseFolder($folder);
+                }
             }
         }
 

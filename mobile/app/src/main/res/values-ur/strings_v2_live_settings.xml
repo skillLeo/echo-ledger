@@ -71,7 +71,7 @@
     <string name="v2_vd_height">نیچے سے اونچائی</string>
     <string name="v2_vd_height_value">نیچے سے اونچائی · %1$d dp</string>
     <string name="v2_vd_original_help">اصل زبان میں ایک چھوٹی لائن۔</string>
-    <string name="v2_vd_srt">سب ٹائٹلز محفوظ کریں (.srt)</string>
+    <string name="v2_vd_srt">سب ٹائٹلز محفوظ کریں \u2066(.srt)\u2069</string>
     <string name="v2_vd_srt_help">بند: کچھ نہیں رکھا جاتا۔ آن: ہر ویڈیو کے سب ٹائٹلز لائبریری میں جاتے ہیں۔</string>
     <string name="v2_vd_preview">ایک نمونہ منظر پر سب ٹائٹلز کی جھلک</string>
 </resources>

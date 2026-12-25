@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\ThrottleCountFirst;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
@@ -301,6 +302,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
+        // When and how this session signed in: the admin panel opens on a recent sign-in only.
+        Event::listen(Login::class, [EnsureFreshStaffSignIn::class, 'signedIn']);
         // Since the security review of 2.0.0-l: signing in again after "Put my address back" ends its lock at 24 hours.
         Event::listen(Login::class, fn (Login $event) => $event->user instanceof User ? EmailChange::resetCompleted($event->user) : null);
         // "Forgot password?" is how someone takes an account back (Filament's reset page fires this): whoever else was in
@@ -433,7 +436,11 @@ class AppServiceProvider extends ServiceProvider
         // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
         RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
-        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
+        // Their answer has a code like the API's (since 2.0.0-cc): the page tells it from the link's other refusals.
+        $requestTooMany = fn (Request $request, array $headers) => response()->json(['message' => 'Too Many Attempts.', 'code' => 'rate_limited'], 429, $headers);
+        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip())->response($requestTooMany));
+        // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per address as the submissions.
+        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip())->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,
@@ -490,6 +497,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // PARITY 95: each console tab asks every 30 seconds while browser notifications are on; per person, a few tabs' worth.
+        RateLimiter::for('browser-notify', fn (Request $request) => Limit::perMinute(20)->by('browser-notify:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
         // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
         RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
@@ -508,6 +517,8 @@ class AppServiceProvider extends ServiceProvider
             : ($u instanceof User ? 'u'.$u->id : $request->ip()))));
         // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
         RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
+        // Since 2.0.0-cg: changes to a person's sidebar, from all their devices together.
+        RateLimiter::for('sidebar', fn (Request $request) => Limit::perMinute(60)->by('sidebar:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
         RateLimiter::for('google', fn (Request $request) => Limit::perMinute(20)->by('google:'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(300)->by('hook:'.$request->ip()));

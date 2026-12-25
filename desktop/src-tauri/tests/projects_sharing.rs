@@ -210,6 +210,102 @@ async fn request_links_are_made_listed_and_revoked() {
 }
 
 #[tokio::test]
+async fn a_request_link_s_message_settings_are_sent_with_patch_and_a_refusal_keeps_its_status() {
+    let changed = json!({"data": {"id": "rq1", "message_max_chars": 5000, "voice_note_max_minutes": 30, "name_required": true, "email_required": false, "submissions": 3}});
+    let server = MockServer::start(
+        Router::new()
+            .fixed("PATCH", "/api/request-links/rq1", Reply::json(200, changed.clone()))
+            .fixed("PATCH", "/api/request-links/rq2", Reply::json(404, json!({"message": "Not found.", "code": "not_found"})))
+            .fixed("PATCH", "/api/request-links/rq3", Reply::json(405, json!({"message": "The PATCH method is not supported.", "code": "method_not_allowed"}))),
+    );
+    let api = client(&server);
+    let body = desktop_lib::sharing::RequestLinkSettings { message_max_chars: Some(5000), name_required: Some(true), ..Default::default() }.change_body().unwrap();
+
+    assert_eq!(api.update_request_link("rq1", &body).await.unwrap(), changed);
+    let sent = &server.requests()[0];
+    assert_eq!(sent.path(), "/api/request-links/rq1");
+    assert_eq!(sent.json(), json!({"message_max_chars": 5000, "name_required": true}));
+    assert_eq!(sent.header("authorization"), Some(format!("Bearer {TOKEN}").as_str()));
+    assert_eq!(api.update_request_link("rq2", &body).await.unwrap_err().status(), Some(404));
+    assert_eq!(api.update_request_link("rq3", &body).await.unwrap_err().status(), Some(405));
+}
+
+#[tokio::test]
+async fn submissions_are_listed_read_moved_taken_out_restored_and_deleted() {
+    let one = json!({"data": {"id": "sub1", "client_id": null, "parts": [{"id": "pt1", "kind": "voice_note", "removed_at": null}]}});
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", "/api/request-submissions", Reply::json(200, json!({"data": [{"id": "sub1"}], "next_cursor": "c2"})))
+            .fixed("GET", "/api/request-submissions/sub1", Reply::json(200, one.clone()))
+            .fixed("POST", "/api/request-submissions/sub1/move", Reply::json(200, one.clone()))
+            .fixed("DELETE", "/api/request-submissions/sub1/parts/pt1", Reply::json(200, one.clone()))
+            .fixed("POST", "/api/request-submissions/sub1/parts/pt1/restore", Reply::json(200, one.clone()))
+            .fixed("DELETE", "/api/request-submissions/sub1", Reply::empty(204)),
+    );
+    let api = client(&server);
+    let query = desktop_lib::sharing::submissions_query(Some("none"), Some("rq1"), Some("c1")).unwrap();
+
+    assert_eq!(api.request_submissions(&query).await.unwrap()["next_cursor"], "c2");
+    let listed = &server.requests()[0];
+    assert_eq!(common::query_value(listed.query(), "client_id").as_deref(), Some("none"));
+    assert_eq!(common::query_value(listed.query(), "request_link_id").as_deref(), Some("rq1"));
+    assert_eq!(common::query_value(listed.query(), "cursor").as_deref(), Some("c1"));
+    assert_eq!(api.request_submission("sub1").await.unwrap(), one);
+
+    let body = desktop_lib::sharing::submission_move_body(Some(ACME), &["pt1".into()]).unwrap();
+    api.move_request_submission("sub1", &body).await.unwrap();
+    assert_eq!(server.requests_to("POST", "/api/request-submissions/sub1/move")[0].json(), json!({"client_id": ACME, "part_ids": ["pt1"]}));
+    api.remove_submission_part("sub1", "pt1").await.unwrap();
+    api.restore_submission_part("sub1", "pt1").await.unwrap();
+    api.delete_request_submission("sub1").await.unwrap();
+    assert!(server.requests().iter().all(|r| r.header("authorization") == Some(format!("Bearer {TOKEN}").as_str())));
+}
+
+#[tokio::test]
+async fn a_part_in_trash_or_another_s_submission_keeps_its_code() {
+    let server = MockServer::start(
+        Router::new()
+            .fixed("POST", "/api/request-submissions/sub1/move", Reply::json(409, json!({"message": "Restore it first.", "code": "part_removed"})))
+            .fixed("GET", "/api/request-submissions/sub9", Reply::json(404, json!({"message": "Not found.", "code": "not_found"}))),
+    );
+    let api = client(&server);
+    let err = api.move_request_submission("sub1", &json!({"client_id": null})).await.unwrap_err();
+    assert_eq!(err.status(), Some(409));
+    assert_eq!(api.request_submission("sub9").await.unwrap_err().status(), Some(404));
+}
+
+#[tokio::test]
+async fn a_submission_s_zip_is_streamed_beside_the_chosen_file_and_renamed_once_complete() {
+    let zip = common::pseudo_random_bytes(300_000, 7);
+    let server = MockServer::start(Router::new().fixed("GET", "/api/request-submissions/sub1/zip", Reply { status: 200, headers: vec![("Content-Type".into(), "application/zip".into())], body: zip.clone() }));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Ahmed 2026-12-24.zip");
+
+    assert_eq!(client(&server).save_request_submission_zip("sub1", &path).await.unwrap(), zip.len() as u64);
+    assert_eq!(std::fs::read(&path).unwrap(), zip);
+    assert!(!dir.path().join("Ahmed 2026-12-24.zip.part").exists());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn a_zip_sent_elsewhere_or_refused_writes_nothing() {
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", "/api/request-submissions/sub1/zip", Reply::empty(302).header("Location", "https://elsewhere.example/steal.zip"))
+            .fixed("GET", "/api/request-submissions/sub2/zip", Reply::json(413, json!({"message": "Too large.", "code": "too_large"}))),
+    );
+    let api = client(&server);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Submission.zip");
+
+    let err = api.save_request_submission_zip("sub1", &path).await.unwrap_err();
+    assert!(err.to_string().contains("somewhere else"), "{err}");
+    assert_eq!(api.save_request_submission_zip("sub2", &path).await.unwrap_err().status(), Some(413));
+    assert_eq!(server.requests().len(), 2, "the redirect was not followed");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn a_link_is_resolved_with_the_url_in_the_query() {
     let server = MockServer::start(Router::new().fixed("GET", "/api/links/resolve", Reply::json(200, json!({"kind": "session", "session_id": SESSION}))));
     let link = format!("{}/s/AbC123", server.base_url());
@@ -225,4 +321,31 @@ async fn a_link_that_is_not_the_caller_s_resolves_to_not_found() {
     let server = MockServer::start(Router::new().fixed("GET", "/api/links/resolve", Reply::json(404, json!({"message": "Not found.", "code": "not_found"}))));
     let err = client(&server).resolve_link(&format!("{}/p/tok", server.base_url())).await.unwrap_err();
     assert_eq!(err.status(), Some(404));
+}
+
+#[tokio::test]
+async fn archived_projects_are_listed_on_request_and_archived_or_brought_back() {
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", "/api/clients", Reply::json(200, json!({"data": [{"id": ACME, "name": "Acme", "archived_at": null}, {"id": ZED, "name": "Zed", "archived_at": "2026-12-01T10:00:00Z"}]})))
+            .fixed("POST", &format!("/api/clients/{ZED}/unarchive"), Reply::json(200, json!({"data": {"id": ZED, "name": "Zed", "archived_at": null}})))
+            .fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(200, json!({"data": {"id": ACME, "name": "Acme", "archived_at": "2026-12-24T10:00:00Z"}}))),
+    );
+    let api = client(&server);
+
+    assert_eq!(api.clients_with_archived().await.unwrap()["data"][1]["archived_at"], "2026-12-01T10:00:00Z");
+    assert_eq!(common::query_value(server.requests()[0].query(), "archived").as_deref(), Some("1"));
+    api.clients().await.unwrap();
+    assert_eq!(server.requests()[1].query(), None, "the usual list asks for no archived projects");
+    assert_eq!(api.archive_client(ZED, false).await.unwrap()["data"]["archived_at"], serde_json::Value::Null);
+    assert!(api.archive_client(ACME, true).await.unwrap()["data"]["archived_at"].is_string());
+    assert_eq!(server.requests()[3].path(), format!("/api/clients/{ACME}/archive"));
+}
+
+#[tokio::test]
+async fn a_server_without_archiving_is_told_apart_from_a_refusal() {
+    let old = MockServer::start(Router::new().fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(404, json!({"message": "Not found.", "code": "not_found"}))));
+    assert!(client(&old).archive_client(ACME, true).await.unwrap_err().is_missing_route());
+    let viewer = MockServer::start(Router::new().fixed("POST", &format!("/api/clients/{ACME}/archive"), Reply::json(403, json!({"message": "Viewers can't change projects.", "code": "not_allowed"}))));
+    assert!(!client(&viewer).archive_client(ACME, true).await.unwrap_err().is_missing_route());
 }

@@ -44,7 +44,8 @@ function foldersTab(object $test, Client $project, bool $v2 = true): Testable
 /** The rows' titles and meta lines, in order. */
 function foldersRows(string $html): array
 {
-    preg_match_all('~<span class="el-row-title"[^>]*>(.*?)</span>.*?<span class="el-row-meta">(.*?)</span>~s', $html, $m, PREG_SET_ORDER);
+    // The Library's own rows (the new design's v2-, classic's el-), each title then its line.
+    preg_match_all('~<span class="(?:el|v2)-row-title"[^>]*>(.*?)</span>.*?<span class="(?:el|v2)-row-meta"[^>]*>(.*?)</span>~s', $html, $m, PREG_SET_ORDER);
 
     return array_map(fn (array $row): string => html_entity_decode($row[1]).' | '.html_entity_decode($row[2]), $m);
 }
@@ -85,7 +86,9 @@ it('says Include its folders in Urdu', function () {
 });
 
 it('lets a recording\'s title take its own direction, so in Urdu an English title keeps its first words and ends in "…"', function () {
-    expect(foldersTab($this, $this->project)->html())->toContain('<span class="el-row-title" dir="auto">');
+    // The Library's own rows, in the new design and classic.
+    expect(foldersTab($this, $this->project)->html())->toContain('<span class="v2-row-title" dir="auto">')
+        ->and(foldersTab($this, $this->project, false)->html())->toContain('<span class="el-row-title" dir="auto">');
     $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/filament/admin/theme.css'))));
     expect($css)->toContain("html[dir='rtl'] .el-row-title[dir='auto'] { text-align: right; }");
 });

@@ -261,6 +261,23 @@ final class Entitlements
     }
 
     /**
+     * Since 2.0.0-ch: the cheapest plan on offer with transcription on the server and one of [$engines] on its list (the
+     * `lowest_plan` of live captions and dictation).
+     *
+     * @param  list<string>  $engines
+     */
+    public function lowestPlanWithEngine(array $engines): ?Plan
+    {
+        foreach ($this->offered() as $plan) {
+            if ($plan->allows('platform_transcription') && array_intersect($engines, $plan->engineList()) !== []) {
+                return $plan;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Trial minutes of transcription on EchoLedger left for a person whose plan leaves it out (the plan's trial minutes,
      * set by the admin, less what the person's recordings ever used on the server's engines); 0 with the feature.
      */

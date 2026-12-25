@@ -67,11 +67,15 @@ $projects = $args === [] ? ['local'] : $args;
 DB::statement('PRAGMA journal_mode=WAL');
 
 // The switches as customers have them at launch: the new console, admin and website, and Call Assistant with its card,
-// prep, names and tiers. E2E_SCREEN_HELP=1 adds screen help (off at launch) for the extra pass.
+// prep, names and tiers. E2E_SCREEN_HELP=1 adds screen help (off at launch) for the extra pass; E2E_ROW_MENU=1 adds the
+// Library's row menu (row_menu_v2, off at launch) for its pass of known-bugs.
 $flags = app(InterfaceFlags::class);
 $launch = [...InterfaceFlags::CONSOLE, 'ui_v2.admin', 'ui_v2.website', InterfaceFlags::LIVE_ASSIST, 'ca_card_v2', 'ca_prep_v2', InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS];
 if (getenv('E2E_SCREEN_HELP') === '1') {
     $launch[] = InterfaceFlags::CA_SCREEN_HELP;
+}
+if (getenv('E2E_ROW_MENU') === '1') {
+    $launch[] = InterfaceFlags::ROW_MENU_V2;
 }
 foreach (array_unique($launch) as $flag) {
     $flags->set($flag, true, 0, [], [], 'everyone');

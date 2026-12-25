@@ -21,6 +21,7 @@ import { PageHeader } from "../../components/Page";
 import { CheckIcon } from "../../components/ControlIcons";
 import type { Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
+import { t, type Lang } from "../../i18n";
 
 /** What is on its way (Phase 1C, C4): uploads with their %, and recordings being transcribed, the Library's words. */
 export interface InProgressRow {
@@ -31,18 +32,21 @@ export interface InProgressRow {
   recordingId: string | null;
 }
 
-/** The rows of In progress (pure): this computer's uploads first, then the Library's recordings still moving. */
-export function inProgressRows(uploads: UploadItem[], items: LibraryItem[]): InProgressRow[] {
-  const sending = uploads.filter((u) => u.state !== "failed" && !u.heldFor).map((u) => ({ id: `upload-${u.id}`, title: uploadTitle(u, "en"), line: uploadLine(u, "en"), recordingId: null }));
+/**
+ * The rows of In progress (pure): this computer's uploads first, then the Library's recordings still moving. In English
+ * (classic's Activity); the new design's in the window's language.
+ */
+export function inProgressRows(uploads: UploadItem[], items: LibraryItem[], lang: Lang = "en"): InProgressRow[] {
+  const sending = uploads.filter((u) => u.state !== "failed" && !u.heldFor).map((u) => ({ id: `upload-${u.id}`, title: uploadTitle(u, lang), line: uploadLine(u, lang), recordingId: null }));
   const moving = items
     .filter((i) => !i.deleted)
-    .map((i) => ({ item: i, step: stepOf(i, null, "en") }))
+    .map((i) => ({ item: i, step: stepOf(i, null, lang) }))
     .filter(({ step }) => step.step !== null)
-    .map(({ item, step }) => ({ id: item.id, title: recordingName(item.title), line: step.line ?? "", recordingId: item.id }));
+    .map(({ item, step }) => ({ id: item.id, title: lang === "en" ? recordingName(item.title) : item.title?.trim() || t("Recording"), line: step.line ?? "", recordingId: item.id }));
   return [...sending, ...moving];
 }
 
-export function useInProgress(): InProgressRow[] {
+export function useInProgress(lang: Lang = "en"): InProgressRow[] {
   const [rows, setRows] = useState<InProgressRow[]>([]);
   const shown = useWindowShown();
   useEffect(() => {
@@ -53,7 +57,7 @@ export function useInProgress(): InProgressRow[] {
       const [uploads, items] = await Promise.all([api.uploadList().catch(() => []), api.library().catch(() => [])]);
       if (!alive) return;
       const list = Array.isArray(items) ? items : [];
-      const next = inProgressRows(Array.isArray(uploads) ? uploads : [], list.filter((i) => needsLiveStatus([i])));
+      const next = inProgressRows(Array.isArray(uploads) ? uploads : [], list.filter((i) => needsLiveStatus([i])), lang);
       setRows(next);
       if (next.length > 0) timer = window.setTimeout(() => void read(), LIVE_STATUS_MS);
     };
@@ -64,7 +68,7 @@ export function useInProgress(): InProgressRow[] {
       window.clearTimeout(timer);
       subs.forEach((p) => p.then((f) => f()).catch(() => undefined));
     };
-  }, [shown]);
+  }, [shown, lang]);
   return rows;
 }
 
