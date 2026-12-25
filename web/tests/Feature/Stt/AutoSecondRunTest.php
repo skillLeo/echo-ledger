@@ -280,6 +280,7 @@ it('leaves the second engine\'s transcript as it is when an error of its run com
     secondRunPlan($this, 'pro', ['ar']);
     $transcript = secondRunCall($this);
     app(TranscriptStore::class)->complete($transcript, secondRunWhisper());
+    $transcript->refresh()->update(['attempts' => 1]); // its job began
     $late = Transcript::query()->findOrFail($transcript->id); // read before the answer came
     app(TranscriptStore::class)->complete(Transcript::query()->findOrFail($transcript->id),
         new NormalizedTranscript('Me: مرحبا', [new Segment(1, 'Me', 1200, 1900, 'مرحبا', [new Word('مرحبا', 1200, 1900, 0.95)])], 'ar', []));

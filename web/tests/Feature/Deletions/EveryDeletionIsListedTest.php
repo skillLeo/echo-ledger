@@ -17,7 +17,6 @@ use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientBrief;
 use App\Models\ClientFactSource;
-use App\Models\ClientPlace;
 use App\Models\ConnectedApp;
 use App\Models\Credential;
 use App\Models\DevicePairingCode;
@@ -102,7 +101,6 @@ function modelsWithoutAKind(): array
         TranscriptRevision::class => $sameContent,
         ShareLinkView::class => $sameContent,
         CallDeclinedOffer::class => 'forgotten all at once: the kind `declined_offers`, by its person',
-        ClientPlace::class => 'where the person of a project is: taken away it is a change of the row, which goes with its project',
         LabelColor::class => 'the colour of a label, no more',
         SessionLabel::class => 'a label taken off a recording is a change of it; a deleted list is the kind `label_list`',
         SessionOpen::class => 'whether a recording was opened, no more',
@@ -117,6 +115,7 @@ function modelsWithoutAKind(): array
         AiExport::class => $byDate,
         DeviceReport::class => $byDate,
         LabelListUndo::class => $byDate,
+        MadadCall::class => $byDate.' (ids, times and cents of a call with captions)',
         MissedRecording::class => $byDate,
         PracticeSpeechGrant::class => $byDate,
         RequestSend::class => $byDate,
@@ -129,7 +128,6 @@ function modelsWithoutAKind(): array
         AssistUsage::class => $books,
         AuditEvent::class => $books,
         FreemiusLicense::class => $books,
-        MadadCall::class => $books.' (ids, times and cents of a call with captions)',
         PromoCodeUse::class => $books,
         StorageBonus::class => $books,
         SttGrant::class => $books,

@@ -48,6 +48,7 @@ use App\Models\WorkspaceInviteLink;
 use App\Services\Accounts\Avatars;
 use App\Services\Library\SavedViews;
 use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\Where;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
@@ -72,7 +73,7 @@ final class DeletionWorld
 
     public ClientMemoryItem $memoryLine;
 
-    /** What the project knows: a topic with a fact of the recording and one of the file, a rule of the person's own, and an agreement a client answered through its link. */
+    /** What the project knows: a topic with a fact of the recording and one of the file, a rule of the person's own, an agreement a client answered through its link, and where the other side is. */
     public ClientTopic $topic;
 
     public ClientFact $fact;
@@ -220,6 +221,7 @@ final class DeletionWorld
 
     private static function knownOf(self $w, Transcript $transcript): void
     {
+        Where::say($w->project, ['country' => 'AE', 'city' => null]);
         $of = ['client' => $w->project, 'session' => $w->recording, 'transcript' => $transcript, 'file' => $w->file];
         $w->topic = factsTopic($of);
         $w->fact = factsFact($of, ['topic_id' => $w->topic->id]);

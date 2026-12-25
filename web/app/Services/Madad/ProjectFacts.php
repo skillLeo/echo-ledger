@@ -15,6 +15,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
+use App\Models\ClientPlace;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
@@ -22,6 +23,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Deletions\DeletedKind;
+use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -1059,6 +1061,10 @@ final class ProjectFacts
             DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line): void {
                 $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
             }),
+            // Taken away, its row stays without a country, so our user is not asked again.
+            new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
+                $place->forceFill(['country' => null, 'city' => null])->save();
+            }), columns: ['country'], lost: static fn (ClientPlace $place): bool => $place->country === null),
         ];
     }
 

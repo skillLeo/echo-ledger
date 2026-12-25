@@ -3528,6 +3528,10 @@ job still running for it is cancelled and its provider-side copy deleted, retrie
 provider accepts **(since v1.1)**. Any device of the owner may delete. A repeated delete is
 `404 session_not_found`: clients treat it as done.
 
+With `forever=1` a recording that is still open, of which nothing was saved yet, goes for good, past the undo bin: the
+person chose to keep nothing after the call had started. One that was saved answers `409 session_saved`: say that it is
+deleted from the Library. A call read without saving ends here and is gone, with or without `forever`.
+
 ### `GET /api/recordings/{id}/audio?expires=…&signature=…` — temporary signed URL (no bearer)
 Decrypted audio, `Content-Type` = stored MIME, HTTP Range supported, `Cache-Control: private, no-store`.
 `206` with `Content-Range: bytes <start>-<end>/<size>` for a satisfiable range; a range that starts at or past the

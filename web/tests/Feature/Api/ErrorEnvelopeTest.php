@@ -73,6 +73,8 @@ const ENVELOPE_INNER_CODES = [
     'conflict', 'invalid_event', 'invalid_signature', 'not_configured', 'service_unavailable', 'wrong_product',
     // The invitation and invite link pages, the transcript's Find and replace, the student offer, a decided payment.
     'invitation_closed', 'link_closed', 'find_empty', 'not_university_email', 'student_email_in_use', 'wrong_kind',
+    // Admin › API Credentials: the key that signs the tickets of captioned calls.
+    'key_change_running',
     // The console's and a request link's own upload script: any other refusal of the framework.
     'upload_refused',
 ];

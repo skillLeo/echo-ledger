@@ -22,6 +22,7 @@ use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Where;
 use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectTree;
 use App\Services\Screens\ScreenStore;
@@ -101,6 +102,7 @@ function deletedByThePerson(): array
         'topic' => fn (DeletionWorld $w) => $w->topic->delete(),
         'fact' => fn (DeletionWorld $w) => $w->fact->delete(),
         'agreement' => fn (DeletionWorld $w) => $w->agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]),
+        'place' => fn (DeletionWorld $w) => Where::say($w->project, null),
         'filing_rule' => fn (DeletionWorld $w) => $change(FilingRules::class)->remove($w->filingRule),
         'label_list' => fn (DeletionWorld $w) => $change(LabelLists::class)->delete($w->list->workspace_id, $w->person->id, $w->list->label_key),
         'saved_view' => fn (DeletionWorld $w) => CurrentWorkspace::runAs($w->view->workspace_id, fn () => app(SavedViews::class)->delete($w->view->workspace_id, $w->person->id, $w->view->id), $w->person->id),
