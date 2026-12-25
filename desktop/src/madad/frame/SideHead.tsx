@@ -2,6 +2,7 @@
 // height: the ring and the bars only appear, they take no room.
 import { word, type WindowLang } from "../words";
 import { Bars } from "./Bars";
+import { menuProps } from "./menuText";
 
 export interface SideHeadProps {
   lang: WindowLang;
@@ -26,7 +27,7 @@ export function languageName(code: string, lang: WindowLang): string {
 
 export function SideHead({ lang, side, name, speaks, talking }: SideHeadProps) {
   return (
-    <header className="mdf-side-head" data-side={side} data-talking={talking || undefined}>
+    <header className="mdf-side-head" {...menuProps(lang)} data-side={side} data-talking={talking || undefined}>
       <span className="mdf-side-face" aria-hidden="true">{initial(name)}</span>
       <h2>{side === "me" ? word("L.you", lang) : <bdi>{name}</bdi>}</h2>
       {speaks && <span className="mdf-side-speaks">{word(side === "me" ? "head.youSpeak" : "head.theySpeak", lang, { language: languageName(speaks, lang) })}</span>}
