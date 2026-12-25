@@ -146,6 +146,16 @@ class RecordingPage internal constructor(
         }
     }
 
+    /**
+     * The transcript as it is after its words were changed (Edit line, a fix taken). A view made before that has the old
+     * words, so it is asked for again; the changed line shows in its own script until the new view is written.
+     */
+    fun takeChanged(changed: TranscriptDto) {
+        transcript = changed
+        views = null
+        if (showAs != ShowAs.ORIGINAL) chooseView(showAs)
+    }
+
     /** Plays from [ms] once the recording can play (at once when it can). */
     fun playFrom(ms: Long) {
         if (player.ready) {
