@@ -92,10 +92,10 @@ function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layo
 /** The proof that the address opens: one of each kind, or the newest finished line of the other side. */
 function openedAtFirst(): Proof | null {
   const kind = params.get("open");
-  if (!story || !kind) return null;
+  if (!firstStory || !kind) return null;
   if (kind !== "this_call") return side.PROOFS[kind as keyof typeof side.PROOFS];
-  const ids = story.store.lists.them.ids().filter((id) => story.store.line(id)?.record.state !== "moving");
-  const { id: line_id, start_ms, shown, lang: quote_lang = "en", ...record } = story.store.line(ids[Math.max(0, ids.length - 2)])!.record;
+  const ids = firstStory.store.lists.them.ids().filter((id) => firstStory.store.line(id)?.record.state !== "moving");
+  const { id: line_id, start_ms, shown, lang: quote_lang = "en", ...record } = firstStory.store.line(ids[Math.max(0, ids.length - 2)])!.record;
   return { kind: "this_call", line_id, start_ms, end_ms: "end_ms" in record ? record.end_ms : start_ms, said_by: "them", quote: shown.text, quote_lang };
 }
 
