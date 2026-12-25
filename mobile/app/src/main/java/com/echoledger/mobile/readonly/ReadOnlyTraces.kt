@@ -13,14 +13,15 @@ import com.echoledger.mobile.recording.CaptureLog
  * and the search would report it to the server as a recording that is missing.
  */
 object ReadOnlyTraces {
-    /** No call lasts longer: what an app that Android ended left on the phone says nothing after this. */
+    /** No call lasts longer: what an app that Android ended left on the phone says nothing after this ([appStarts]). */
     const val MOST_MS = 12 * 60 * 60_000L
 
-    /** Since when; 0: it is not. */
-    @Volatile private var sinceMs = 0L
-
-    /** From the choice until that call is over ([ReadOnly.quiet]). */
-    val quiet: Boolean get() = sinceMs != 0L && System.currentTimeMillis() - sinceMs < MOST_MS
+    /**
+     * From the choice until that call is over ([ReadOnly.quiet]). It never lapses by itself: only [over] writes down until
+     * when nobody looks for a recording, and without that this call would be one that is missing.
+     */
+    @Volatile var quiet = false
+        private set
 
     /**
      * At the start of the app, before anything else is written. A call that the last run read may still go on; one from
@@ -28,15 +29,15 @@ object ReadOnlyTraces {
      */
     fun appStarts(context: Context, nowMs: Long = System.currentTimeMillis(), upMs: Long = SystemClock.elapsedRealtime()) {
         val note = ReadOnlyNote.of(context)
-        sinceMs = 0L
+        quiet = false
         if (!note.wasQuiet()) return
-        if (note.isRecent(nowMs, upMs)) sinceMs = nowMs else over(context, nowMs)
+        if (note.isRecent(nowMs, upMs)) quiet = true else over(context, nowMs)
     }
 
     /** "Read only" was chosen: what stands there already of the call that goes on now goes too. */
     fun begin(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!ReadOnlyNote.of(context).keepQuiet(true)) return false
-        sinceMs = nowMs
+        quiet = true
         CallJournal.update(context, nowMs) { book ->
             val open = book.calls.filter { it.endedAtMs == null }
             open.minOfOrNull { it.atMs }?.let { CaptureLog.forgetSince(context, it) }
@@ -50,7 +51,7 @@ object ReadOnlyTraces {
     fun over(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         CallJournal.update(context, nowMs) { it.copy(quietUntil = nowMs) }
         if (!ReadOnlyNote.of(context).keepQuiet(false)) return false
-        sinceMs = 0L
+        quiet = false
         return true
     }
 }
