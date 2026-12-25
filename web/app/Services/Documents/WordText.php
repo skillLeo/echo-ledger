@@ -641,9 +641,13 @@ final class WordText
         }
     }
 
-    /** "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. */
+    /**
+     * "1." and a dot say nothing. "Not:" does, and a 1 right before 5,000 makes 15,000 of it. LibreOffice writes a list that
+     * counts with nothing into each of its files ("%1" and "none"): that shows nothing at all.
+     */
     private function level(XMLReader $xml): void
     {
+        $own = '%'.((int) ($this->values($xml)['ilvl'] ?? -1) + 1);
         $said = $par = $run = [];
         $isKnown = true;
         foreach ($this->children($xml, true) as $name) {
@@ -656,6 +660,9 @@ final class WordText
             }
         }
         $text = $said['lvlText']['val'] ?? '';
+        if ($text === $own && ($said['numFmt']['val'] ?? '') === 'none' && ! isset($said['isLgl'])) {
+            $text = '';
+        }
         $isPlain = in_array($text, self::DOTS, true) || self::isSignDot($text, $run['rFonts'] ?? [])
             || preg_match(self::COUNTED, $text) === 1 && in_array($said['numFmt']['val'] ?? 'decimal', self::COUNTS, true) && (int) ($said['start']['val'] ?? 0) <= self::FIRST;
         $isApart = match ($said['suff']['val'] ?? 'tab') {

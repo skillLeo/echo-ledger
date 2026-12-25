@@ -142,6 +142,10 @@ it('lets a numbered line wait when its number can be read with its words', funct
     'a dot of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/><w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/></w:rPr>", true],
     'the same in a font of letters' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/>", false],
     'nothing' => ['<w:suff w:val="nothing"/><w:lvlText w:val=""/>', true],
+    'a count that shows nothing, as LibreOffice writes it into every file' => ['<w:start w:val="1"/><w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/>', true],
+    'the count of another level behind one that shows nothing' => ['<w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%2"/>', false],
+    'words around a count that shows nothing' => ['<w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="1%1"/>', false],
+    'a count that shows nothing, in a list that shows all counts in digits' => ['<w:isLgl/><w:numFmt w:val="none"/><w:suff w:val="nothing"/><w:lvlText w:val="%1"/>', false],
     'a 1 right before the number' => ['<w:lvlText w:val="%1"/><w:suff w:val="nothing"/>', false],
     'a 1 and a space before it' => ['<w:lvlText w:val="%1"/><w:suff w:val="space"/>', false],
     'a point right before it' => ['<w:lvlText w:val="%1."/><w:suff w:val="nothing"/>', false],
@@ -453,4 +457,20 @@ it('reads a book in a moment', function () {
 
     // (More time than usual: what counts here is the work, not how busy the machine is.)
     expect(WordText::read($bytes, 120.0)->lines)->toHaveCount(20_000)->and($used() - $from)->toBeLessThan(5.0);
+});
+
+it('reads a real letter of LibreOffice, with a logo, a page number, a dark head of a table and lists, and lets nothing in it wait', function () {
+    $letter = (string) base64_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/madad/office/libreoffice-letter.docx.base64'), true);
+
+    $lines = DocumentLines::ofWord(WordText::read($letter));
+
+    expect(array_map(static fn (Line $line): array => [$line->text, $line->numbers], $lines))->toBe([
+        ['Offer for the shop', []],
+        ['The website is 5,000 riyals and the app is 3,000 riyals.', [5000, 3000]],
+        ['Service | Price in riyals | Ready', []],
+        ['Service: Website | Price in riyals: 5,000 | Ready: 15 January 2027', [5000, '15-1']],
+        ['Service: Logo | Price in riyals: 750 | Ready: 1 February 2027', [750, '1-2']],
+        ['Delivery takes 30 days', [30]],
+        ['Half is paid first: 2,500 riyals', [2500]],
+    ]);
 });
