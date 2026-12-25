@@ -35,6 +35,8 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
   const { card, message } = data;
   const why = card.state !== "agreed" ? w("after.needsYes") : null;
   const built = (work: unknown) => why ?? (work ? null : w("after.notYet"));
+  // No steps, no card and nothing to send: a call that was only read says that once, and nothing beside it.
+  if (data.keptNothing) return <div className="mdp mdp--after"><section className="mdp-side"><div className="mdp-empty"><p role="status">{w("after.keptNothing", { assistant })}</p></div></section></div>;
   return (
     <div className="mdp mdp--after">
       <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-next`}>

@@ -16,8 +16,8 @@ const picker = (props: Partial<FilePickerProps> = {}) => render(<FilePicker lang
 
 it("draws every state in every language, with no word and no place in it missing", () => {
   for (const lang of LANGS) {
-    for (const state of ["ready", "reading", "nobody", "no-sound"] as const) beforePage({ lang, data: before(lang, state), goal: goal(lang) }).unmount();
-    for (const state of ["agreed", "reading", "said", "nothing"] as const) {
+    for (const state of ["ready", "reading", "nobody", "no-sound", "where", "where-none", "which", "confirm"] as const) beforePage({ lang, onWhere: () => {}, findPlaces: () => [], onWhich: () => {}, onConfirm: () => {}, data: before(lang, state), goal: goal(lang) }).unmount();
+    for (const state of ["agreed", "reading", "said", "nothing", "kept-nothing"] as const) {
       const data = after(lang, state);
       afterPage({ lang, data, goal: goal(lang), learned: { onAnswer: () => {} } }).unmount();
       render(<><AfterStripHead lang={lang} assistant="Madad" data={data} /><AfterStrip lang={lang} assistant="Madad" as="cards" data={data} onAnswer={() => {}} /></>).unmount();
@@ -170,6 +170,12 @@ describe("after the call", () => {
     expect(container.textContent).not.toContain(word("after.nothingAgreed", "en"));
   });
 
+  it("says once that a call which was only read left nothing, and offers nothing beside it", () => {
+    const { container } = afterPage({ data: after("en", "kept-nothing"), goal: "Agree on the price" });
+    expect(container.textContent).toBe(word("after.keptNothing", "en", { assistant: "Madad" }));
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
   it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
     const { container, unmount } = afterPage();
     expect(container.querySelector(".mdp-wanted")).toBeNull();
@@ -213,6 +219,14 @@ describe("what was learned", () => {
     const data = after("en", "agreed");
     render(<AfterStrip lang="en" assistant="Madad" as="stack" data={data} onAnswer={() => {}} />);
     expect(screen.getByRole("status").textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 3 }));
+  });
+
+  it("an answer that was not saved is asked again, and Fix begins with what was typed", () => {
+    const [first] = after("en", "agreed").learned;
+    render(<LearnedCards lang="en" learned={[{ ...first, failed: { typed: "40%" } }]} onAnswer={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toBe(word("after.notSaved", "en"));
+    fireEvent.click(button(/^Fix: /));
+    expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("40%");
   });
 
   it("an answered card says so and stays where it is; the head counts only what is left", () => {

@@ -44,6 +44,12 @@ describe("the server's answer before a call", () => {
     expect(texts({ open: [{ ...offer, by: undefined }] })).toEqual(["Website: 4,500 SAR"]);
   });
 
+  it("asks our user only about the other side's yes, with its value, under the id it has among what is open", () => {
+    const asks = (open: BeforeAnswer["open"]) => beforeFrom({ ...answer, open }, "en").confirm;
+    expect(asks(answer.open)).toEqual([{ id: "y1", topic: "Website: James said yes. Is that right?", text: "50%", from: expect.stringContaining("minute 14:32") }]);
+    expect(asks([{ ...yes, by: "me" }, { ...yes, by: undefined }, { ...yes, value: undefined }, offer, promise])).toEqual([]);
+  });
+
   it("calls a person by the part before the company, a project by its whole name", () => {
     const name = (name: string, kind: string | null) => beforeFrom({ ...answer, file: { id: "1", name, kind } }, "en").them;
     expect([name("Ahmed", null), name("Website · Phase 2", "project"), name("أحمد · Falcon", "supplier")]).toEqual([{ name: "Ahmed", initial: "A" }, { name: "Website · Phase 2", initial: "W" }, { name: "أحمد", initial: "أ" }]);

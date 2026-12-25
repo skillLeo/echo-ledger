@@ -1379,6 +1379,48 @@
       "ur": "”{name}“ شامل کریں",
       "note": "New text, not in the design"
     },
+    "before.saidYes": {
+      "en": "{topic}: {name} said yes. Is that right?",
+      "ar": "{topic}: قال {name} نعم. هل هذا صحيح؟",
+      "ur": "{topic}: {name} نے ہاں کہا۔ کیا یہ درست ہے؟",
+      "note": "New text, not in the design (the plan's question for a yes that nobody confirmed)"
+    },
+    "before.twoPrices": {
+      "en": "Two prices. Which one is right?",
+      "ar": "سعران. أيهما الصحيح؟",
+      "ur": "دو قیمتیں۔ کون سی ٹھیک ہے؟",
+      "note": "The plan's question (30-MEMORY, 2), the same words as on the person's page"
+    },
+    "before.twoDates": {
+      "en": "Two dates. Which one is right?",
+      "ar": "تاريخان. أيهما الصحيح؟",
+      "ur": "دو تاریخیں۔ کون سی ٹھیک ہے؟",
+      "note": "The same words as on the person's page"
+    },
+    "before.twoAnswers": {
+      "en": "Two answers. Which one is right?",
+      "ar": "إجابتان. أيهما الصحيحة؟",
+      "ur": "دو جواب۔ کون سا ٹھیک ہے؟",
+      "note": "The same words as on the person's page"
+    },
+    "before.later": {
+      "en": "Later",
+      "ar": "لاحقًا",
+      "ur": "بعد میں",
+      "note": "New text, not in the design"
+    },
+    "after.notSaved": {
+      "en": "Not saved. Please try again.",
+      "ar": "لم يُحفظ. حاول مرة أخرى.",
+      "ur": "محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design"
+    },
+    "after.keptNothing": {
+      "en": "This call was read only. {assistant} kept nothing from it.",
+      "ar": "كانت هذه المكالمة للقراءة فقط. لم يحتفظ {assistant} بشيء منها.",
+      "ur": "یہ کال صرف پڑھنے کے لیے تھی۔ {assistant} نے اس میں سے کچھ محفوظ نہیں کیا۔",
+      "note": "New text, not in the design"
+    },
     "after.wanted": {
       "en": "You wanted from this call",
       "ar": "أردت من هذه المكالمة",

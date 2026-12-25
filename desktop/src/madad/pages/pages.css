@@ -41,6 +41,13 @@
 .mdp-where-find { display: flex; flex: 1 0 100%; flex-direction: column; gap: var(--el-space-4); }
 .mdp-where-place { min-block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-md); text-align: start; }
 .mdp-where-place:hover { background: var(--el-role-state-hover); }
+/* One question at a time above what is known. */
+.mdp-first { flex: none; }
+.mdp-which { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid var(--mdp-care); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
+.mdp-which strong { font-weight: 600; overflow-wrap: anywhere; }
+.mdp-which-two { display: grid; flex: 1 0 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(3 * var(--el-space-64))), 1fr)); gap: var(--el-space-8); }
+.mdp-which-one { display: flex; flex-direction: column; min-block-size: var(--mdf-press); padding: var(--el-space-8) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); text-align: start; }
+.mdp-which-one:hover { border-color: var(--el-role-accent-default); background: var(--el-role-state-hover); }
 .mdp-two { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-8); }
 .mdp-brief { display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-12) var(--el-space-16); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-surface); }
 .mdp-brief > h3 { display: flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }

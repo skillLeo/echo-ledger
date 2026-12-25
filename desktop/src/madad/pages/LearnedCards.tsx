@@ -21,7 +21,7 @@ export function LearnedCards({ lang, learned, onAnswer }: LearnedCardsProps) {
   return <>{learned.slice(0, 5).map((l) => <LearnedCard key={l.id} lang={lang} learned={l} onAnswer={(answer) => onAnswer(l.id, answer)} />)}</>;
 }
 
-function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: Learned; onAnswer: (answer: LearnedAnswer) => void }) {
+export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: Learned; onAnswer: (answer: LearnedAnswer) => void }) {
   const [fixing, setFixing] = useState<string | null>(null);
   const w = (key: WordKey) => word(key, lang);
   const about = `${learned.topic}: ${learned.text}`;
@@ -36,6 +36,7 @@ function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: L
         </form>
       )}
       <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
+      {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w("after.notSaved")}</span>}
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (
           <>
@@ -45,7 +46,7 @@ function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; learned: L
         ) : (
           <>
             <Act look="tint" label={`${w("L.right")}: ${about}`} onPress={() => onAnswer({ answer: "right" })}>{w("L.right")}</Act>
-            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => setFixing(learned.text)}>{w("L.fix")}</Act>
+            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => setFixing(learned.failed?.typed ?? learned.text)}>{w("L.fix")}</Act>
             <Act look="quiet" label={`${w("L.skip")}: ${about}`} onPress={() => onAnswer({ answer: "not_important" })}>{w("L.skip")}</Act>
           </>
         )}

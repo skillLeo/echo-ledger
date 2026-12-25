@@ -5,7 +5,9 @@ import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
+import { Fresh, WhichOne } from "./AskFirst";
 import type { BeforeData, Check, Known } from "./data";
+import { LearnedCard, type LearnedAnswer } from "./LearnedCards";
 import { There, WhereAsk, type WhereAskProps } from "./Where";
 import { Words } from "./Words";
 
@@ -26,6 +28,10 @@ export interface BeforeProps {
   /** The answer to "Is James in London?". Null: it cannot be kept yet, so nobody is asked. */
   onWhere?: WhereAskProps["onWhere"] | null;
   findPlaces?: WhereAskProps["find"];
+  /** Which of two values is right, or "later". Null: the answer cannot be kept yet, so it is not asked. */
+  onWhich?: ((id: string, answer: { fact: string } | "later") => void) | null;
+  /** The answer to "James said yes. Right?". Null: then it only stands among what is open. */
+  onConfirm?: ((id: string, answer: LearnedAnswer) => void) | null;
   /** What has to be done with the other side before the call can start. It stands above all that is known about them. */
   first?: ReactNode;
 }
@@ -36,7 +42,7 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, first }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first }: BeforeProps) {
   const id = useId();
   const { them, file, where } = data;
   const head = useRef<HTMLHeadingElement>(null);
@@ -45,6 +51,11 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
   const wrong = data.checks.some((c) => c.state === "wrong");
+  // One question at a time: what the deal is comes before what is only good to know.
+  const which = onWhich ? data.which?.[0] : undefined;
+  const confirm = onConfirm && !which ? data.confirm?.find((one) => !one.answer) : undefined;
+  // The question goes with its answer; the keyboard stays at this side's heading.
+  const answered = (tell: () => void) => { head.current?.focus(); tell(); };
   return (
     <div className="mdp">
       <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-you`}>
@@ -78,11 +89,12 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
           <div className="mdp-empty"><p>{w("before.pickWhy", { assistant })}</p><Act look="main" onPress={onPick}>{w("before.pick")}</Act></div>
         ) : (
           <>
-            {/* The question goes with its answer; the keyboard stays at this side's heading. */}
-            {where?.state === "ask" && onWhere && <WhereAsk key={name} lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => { head.current?.focus(); onWhere(answer); }} />}
+            {which && onWhich ? <Fresh key={which.id}><WhichOne lang={lang} which={which} onWhich={(answer) => answered(() => onWhich(which.id, answer))} /></Fresh>
+              : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
+              : where?.state === "ask" && onWhere && <Fresh key={name}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
             <div className="mdp-two">
               <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
-              <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
+              <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
             </div>
             <h3 className="mdp-title">{w("L.lines")}</h3>
             {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}

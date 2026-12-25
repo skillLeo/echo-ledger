@@ -5,7 +5,7 @@ import { proofText } from "../cards/cardText";
 import { initial } from "../frame/SideHead";
 import type { CardValue, Names, Proof } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
-import type { BeforeData, Known, Place, Where } from "./data";
+import type { BeforeData, Known, Learned, Place, Where } from "./data";
 import { plain } from "./FilePicker";
 
 interface Somewhere {
@@ -79,7 +79,7 @@ export function findPlaces({ cities, countries }: Choices, lang: WindowLang) {
 /** A sentence with its places filled in, or nothing when one of them has nothing to say. */
 const filled = (key: WordKey, lang: WindowLang, fill: Record<string, string | undefined>) => (Object.values(fill).every(Boolean) ? word(key, lang, fill as Record<string, string>) : undefined);
 
-export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "sentences"> {
+export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeData, "them" | "file" | "where" | "lastAgreed" | "open" | "confirm" | "sentences"> {
   const { file, read } = answer;
   // "James · Harbor Foods": people are called by the part before their company. A project keeps its whole name.
   const name = (file.kind === "project" || file.kind === "team" ? file.name : file.name.split(" · ")[0]).trim();
@@ -103,6 +103,11 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
     const key: WordKey = entry.what === "offer" ? (mine ? "before.meOffered" : "before.theyOffered") : mine ? "before.meYes" : "before.theyYes";
     return known(entry, filled(key, lang, { topic, value, ...(mine ? {} : { name }) }));
   });
+  // Only their yes is a question: whether we said yes ourselves, our user knows.
+  const confirm = answer.open.flatMap((entry): Learned[] => {
+    const text = entry.what === "yes_waits" && entry.by === "them" ? valueOf(entry) : undefined;
+    return text ? known(entry, text).map((one) => ({ ...one, topic: word("before.saidYes", lang, { topic: entry.topic.names[lang], name }) })) : [];
+  });
   const last = answer.last_agreed;
   const agreed = last ? valueOf(last) : undefined;
   return {
@@ -111,6 +116,7 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
     where: whereFrom(answer, lang),
     lastAgreed: (last && known(last, agreed && `${last.topic.names[lang]}: ${agreed}`)[0]) ?? null,
     open,
+    confirm,
     // The sentences come with the reading voice; until then the page says so.
     sentences: [],
   };
