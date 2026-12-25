@@ -53,7 +53,8 @@ async function stream(grant) {
   socket.onmessage = ({ data }) => messages.push(JSON.parse(data));
   await new Promise((open, failed) => { socket.onopen = open; socket.onerror = failed; });
   for (const frame of grant.init_messages) socket.send(JSON.stringify(frame));
-  const tokens = (status) => messages.flatMap((one) => one.tokens ?? []).filter((one) => one.is_final && one.translation_status === status && !/^<\w+>$/.test(one.text)).map((one) => one.text).join("");
+  // Without a translation no token says which of the two it is.
+  const tokens = (status) => messages.flatMap((one) => one.tokens ?? []).filter((one) => one.is_final && (one.translation_status ?? "original") === status && !/^<\w+>$/.test(one.text)).map((one) => one.text).join("");
   return { socket, messages, tokens, end: async () => { socket.send(""); await until(() => messages.some((one) => one.finished)); } };
 }
 
