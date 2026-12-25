@@ -48,6 +48,9 @@ const WRITERS: [&str; 3] = ["sentence", "short_reply", "answer"];
 const CENT: u64 = 10_000;
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
+/// A file that was just opened does not wait for that, for so many of them in a row.
+const PACKS_AT_ONCE: usize = 10;
+const PACKS_AT_ONCE_EVERY: Duration = Duration::from_secs(20);
 
 /// What the checks of all calls share.
 #[derive(Debug)]
@@ -159,6 +162,8 @@ pub(crate) struct CallChecks {
     /// They begin with the first message of a record.
     looks: Option<Looks>,
     pack: AskedPack,
+    /// When the files that were opened last were asked for.
+    opened: VecDeque<Instant>,
     open: Vec<OpenCard>,
     gone: VecDeque<(String, Reason)>,
     say: VecDeque<Word>,
@@ -174,7 +179,7 @@ pub(crate) struct CallChecks {
 struct AskedPack {
     wanted: bool,
     on_its_way: bool,
-    /// When the server was asked last.
+    /// When the server was asked for it last.
     asked: Option<Instant>,
     /// The newest pack of this file that came.
     version: Option<u64>,
@@ -214,6 +219,7 @@ impl CallChecks {
             checks: Checks::new(),
             looks: None,
             pack: AskedPack::default(),
+            opened: VecDeque::new(),
             open: Vec::new(),
             gone: VecDeque::new(),
             say: VecDeque::new(),
@@ -265,7 +271,7 @@ impl CallChecks {
         self.file_id = file_id.map(str::to_owned);
         self.news.clear();
         // What was asked for the old one has been stopped.
-        self.pack = AskedPack { wanted: file_id.is_some(), on_its_way: false, asked: self.pack.asked, version: None };
+        self.pack = AskedPack { wanted: file_id.is_some(), ..AskedPack::default() };
         self.points = None;
         self.tell_state();
     }
@@ -369,10 +375,16 @@ impl CallChecks {
     pub fn wants_pack(&mut self, now: Instant) -> Option<impl Future<Output = Brought> + Send + 'static> {
         let file_id = self.file_id.clone().filter(|_| self.allowed && self.pack.wanted && !self.pack.on_its_way)?;
         let server = self.kit.server.get()?.clone();
-        // A file that was just opened does not wait.
-        let after = self.pack.asked.map_or(Duration::ZERO, |asked| (asked + PACK_EVERY).saturating_duration_since(now));
-        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(now + after), version: self.pack.version };
-        Some(pack::fetch(server, self.whose.clone(), file_id, after))
+        let at = if let Some(asked) = self.pack.asked {
+            now.max(asked + PACK_EVERY)
+        } else {
+            let first = if self.opened.len() < PACKS_AT_ONCE { None } else { self.opened.pop_front() };
+            let at = first.map_or(now, |first| now.max(first + PACKS_AT_ONCE_EVERY));
+            self.opened.push_back(at);
+            at
+        };
+        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(at), version: self.pack.version };
+        Some(pack::fetch(server, self.whose.clone(), file_id, at.saturating_duration_since(now)))
     }
 
     /// `false`: the server gives this file no more.
@@ -639,6 +651,25 @@ mod tests {
         assert!(checks.brought(pack(3)));
         checks.file(None);
         assert!(checks.points().is_none(), "of the old file");
+    }
+
+    #[test]
+    fn a_file_that_was_just_opened_does_not_wait_for_its_pack_until_there_are_too_many() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up-secret-of-the-server")]).expect("an address")));
+        let now = Instant::now();
+        for n in 0..PACKS_AT_ONCE {
+            checks.file(Some(&format!("p_{n}")));
+            drop(checks.wants_pack(now).expect("the pack of a new file"));
+            assert_eq!(checks.pack.asked, Some(now), "{n}");
+        }
+        // More was read of the one that is open: that has time.
+        (checks.pack.wanted, checks.pack.on_its_way) = (true, false);
+        drop(checks.wants_pack(now).expect("a newer pack"));
+        assert_eq!(checks.pack.asked, Some(now + PACK_EVERY));
+        checks.file(Some("p_james"));
+        drop(checks.wants_pack(now).expect("the pack of one more file"));
+        assert_eq!(checks.pack.asked, Some(now + PACKS_AT_ONCE_EVERY));
     }
 
     #[test]

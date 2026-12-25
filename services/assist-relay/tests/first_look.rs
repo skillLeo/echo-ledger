@@ -217,11 +217,12 @@ impl Purse {
 
 // ---- a call
 
-/// The file of an invented client. Whatever must never leave the relay has a word in it that stands nowhere else.
+/// The file of an invented supplier: a price under the deal is good for our user, so a line has what was said in it and no card.
+/// Whatever must never leave the relay has a word in it that stands nowhere else.
 fn pack() -> Pack {
     let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
     let pack = json!({
-        "pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
+        "pack": "1.0", "version": 1, "file_id": "p_james", "kind": "supplier", "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
         "topics": [
             {"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"},
              "words": {"en": ["website", "site"], "ar": ["الموقع", "الويب سايت"], "ur": ["ویب سائٹ", "سائٹ"]},

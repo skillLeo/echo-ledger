@@ -2,35 +2,26 @@
 //! pack of the person's file from the server and asks a small model, and the cards come back. The server and the model only
 //! pretend, on 127.0.0.1. All words, names and numbers here are invented.
 
+mod checks;
 mod common;
 mod hearing;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::checks::look::{CostLine, Costs, MODEL};
-use assist_relay::checks::run::Kit;
-use assist_relay::config::{RelayConfig, Secret, Shared};
+use assist_relay::config::Secret;
+use assist_relay::hearing::Until;
 use assist_relay::hearing::ticket::CallClaims;
-use assist_relay::hearing::{Calls, Until};
-use assist_relay::internal::InternalApi;
-use axum::body::Bytes;
-use axum::extract::State as Of;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use common::SECRET;
-use hearing::{App, Engine, Relay, number, signed, signer, ticket};
+use checks::{A_MOMENT, KEY, World, cards, james, pack, price, said, say_price, state, total_of, with_file};
+use hearing::{App, number, signed, ticket};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep};
 
-const KEY: &str = "made-up-key-of-the-checks";
 /// From the moment a number is clear and known until its card is with the app.
 const CARD_WITHIN: Duration = Duration::from_millis(300);
-/// The relay has read all that was sent, and the answers that are on their way have come.
-const A_MOMENT: Duration = Duration::from_millis(150);
 
 const STORY: &str = include_str!("../../madad-checks/data/story.json");
 const CALLS: [(&str, &str); 3] = [
@@ -38,218 +29,6 @@ const CALLS: [(&str, &str); 3] = [
     ("ar", include_str!("../../../tools/madad-pretend-call/calls/story-ar.jsonl")),
     ("ur", include_str!("../../../tools/madad-pretend-call/calls/story-ur.jsonl")),
 ];
-
-// ---- the pretend model
-
-type Knows = Box<dyn Fn(&Value) -> Value + Send + Sync>;
-
-struct Model {
-    /// Its answer to the block `<call>`.
-    knows: Knows,
-    takes_ms: AtomicU64,
-    asked: Mutex<Vec<String>>,
-}
-
-impl Model {
-    fn times(&self) -> usize {
-        self.asked.lock().unwrap().len()
-    }
-}
-
-fn block(body: &Value, at: usize, name: &str) -> Value {
-    let text = body["messages"][0]["content"][at]["text"].as_str().expect("a text");
-    let (_, rest) = text.split_once(&format!("<{name}>\n")).expect("its beginning");
-    let (block, _) = rest.split_once(&format!("\n</{name}>")).expect("its end");
-    serde_json::from_str(block).expect("JSON")
-}
-
-async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
-    let asked: Value = serde_json::from_str(&body).expect("JSON");
-    model.asked.lock().unwrap().push(body);
-    let text = (model.knows)(&block(&asked, 1, "call")).to_string();
-    sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
-    let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
-    json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage})
-        .to_string()
-        .into_response()
-}
-
-// ---- the pretend server
-
-#[derive(Default)]
-struct Files {
-    packs: Mutex<HashMap<String, Value>>,
-    takes_ms: AtomicU64,
-    /// So many times it fails first.
-    faults: AtomicUsize,
-    asked: Mutex<Vec<Value>>,
-}
-
-impl Files {
-    fn has(&self, pack: &Value) {
-        self.packs.lock().unwrap().insert(pack["file_id"].as_str().expect("a file").to_owned(), pack.clone());
-    }
-
-    fn times(&self) -> usize {
-        self.asked.lock().unwrap().len()
-    }
-}
-
-async fn give(Of(files): Of<Arc<Files>>, body: Bytes) -> Response {
-    let asked: Value = serde_json::from_slice(&body).expect("JSON");
-    files.asked.lock().unwrap().push(asked.clone());
-    sleep(Duration::from_millis(files.takes_ms.load(Ordering::SeqCst))).await;
-    if files.faults.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
-        return (StatusCode::BAD_GATEWAY, "MARKQUOTE").into_response();
-    }
-    let pack = files.packs.lock().unwrap().get(asked["file_id"].as_str().expect("a file")).cloned();
-    pack.map_or_else(|| StatusCode::NOT_FOUND.into_response(), |pack| pack.to_string().into_response())
-}
-
-// ---- the relay between them
-
-#[derive(Debug, Default)]
-struct Bills(Mutex<Vec<CostLine>>);
-
-impl Costs for Bills {
-    fn wrote(&self, line: &CostLine) {
-        self.0.lock().unwrap().push(line.clone());
-    }
-}
-
-struct World {
-    relay: Relay,
-    kit: Arc<Kit>,
-    model: Arc<Model>,
-    files: Arc<Files>,
-    bills: Arc<Bills>,
-}
-
-async fn listen(app: axum::Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    base
-}
-
-/// What the server says of the switches: the first look is on, with room and money.
-fn switches() -> Value {
-    json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 1_000, "most_cents": 15}}})
-}
-
-impl World {
-    async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
-        let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default() });
-        let files = Arc::new(Files::default());
-        let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
-        let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
-        let mut config = RelayConfig::built_in();
-        config.calls.enabled = true;
-        config.calls.keys = vec![signer().public()];
-        let config = Arc::new(Shared::new(config));
-        let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
-        let kit = Arc::new(Kit::at(&model_at, config.clone(), bills.clone()));
-        kit.take_key(Some(Secret::new(KEY)));
-        kit.take_rows(&serde_json::from_value(switches()).expect("rows"));
-        let calls = Calls::with_checks(config.clone(), "echoledger", engine.clone(), kit.clone());
-        calls.fetch_packs(Arc::new(InternalApi::new(&files_at, vec![Secret::new(SECRET)]).unwrap()));
-        World { relay: Relay { calls, config, engine }, kit, model, files, bills }
-    }
-
-    /// A model that says of every number that it is the whole price of the website.
-    async fn simple() -> World {
-        let world = World::with(|_| total_of("t-website")).await;
-        world.files.has(&pack("p_james", 5_000));
-        world
-    }
-
-    fn switch(&self, change: impl FnOnce(&mut Value)) {
-        let mut rows = switches();
-        change(&mut rows);
-        self.kit.take_rows(&serde_json::from_value(rows).expect("rows"));
-    }
-
-    /// A call with this file open, and its pack there.
-    async fn call(&self, claims: &CallClaims) -> App<DuplexStream> {
-        let mut app = self.relay.open(claims).await.expect("a place");
-        assert_eq!(app.next().await["type"], "ready");
-        if let Some(file_id) = &claims.file_id {
-            app.say("call.state", state(Some(file_id))).await;
-        }
-        assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
-        app
-    }
-}
-
-/// The ticket of the invented user 31 in workspace 12, whose file this is.
-fn james() -> CallClaims {
-    with_file(1, "p_james", ticket("31", "12", "c-1"))
-}
-
-fn with_file(n: u64, file_id: &str, claims: CallClaims) -> CallClaims {
-    CallClaims { file_id: Some(file_id.into()), file_v: Some(n), ..number(n, claims) }
-}
-
-fn state(file_id: Option<&str>) -> Value {
-    json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed", "file_id": file_id,
-           "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA"}, "them": {"lang": "en", "name": "MARKPERSON", "tz": "Europe/London", "country": "GB"}},
-           "pack": {"state": "ready", "read": 2, "of": 2}})
-}
-
-/// A file in which the website has this price. James sells to our user, so his higher price is the worse one; Sara buys, and it
-/// is the other way round. A price that is better for our user has no card. The app of the file has a price of its own, so only the model can say what a
-/// number is for. Whatever must never leave the relay has a word in it that stands nowhere else.
-fn pack(file_id: &str, website: u32) -> Value {
-    let kind = if file_id == "p_sara" { "client" } else { "supplier" };
-    let proof = |quote: &str| json!([{"kind": "document", "file_id": "f_MARKDOC", "name": "MARKDOC.pdf", "page": 2, "quote": quote, "quote_lang": "en"}]);
-    json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": file_id, "kind": kind, "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"},
-           "topics": [
-               {"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website", "site"]},
-                "deal": {"value": {"kind": "amount", "value": website, "unit": "SAR"}, "proof": proof("MARKQUOTE for the website")}},
-               {"id": "t-app", "kind": "price", "names": {"en": "Mobile app", "ar": "التطبيق", "ur": "موبائل ایپ"}, "words": {"en": ["app", "mobile app"]},
-                "apart": {"how": "own_price", "proof": proof("MARKQUOTE for the app")}},
-           ],
-           "names": [{"id": "n-1", "kind": "person", "en": "MARKPERSON", "ar": "MARKPERSON", "ur": "MARKPERSON"}],
-           "private": {"rules": [{"id": "r-MARKRULE", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4_567, "unit": "SAR"},
-                                  "text": "MARKRULE: not below 4,567 for the website"}]}})
-}
-
-/// The other side says a price for the website: their line number `n`, with the number in this state.
-fn price(n: u32, riyals: u32, state: &str, rev: u32) -> Value {
-    let (words, text) = (format!("{riyals} riyals"), format!("The website is {riyals} riyals."));
-    let from = text.find(&words).expect("it stands there");
-    let start_ms = u64::from(n) * 2_000;
-    json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": rev, "state": state, "start_ms": start_ms, "end_ms": start_ms + 1_000, "lang": "en", "ears": 1,
-           "heard": {"text": text}, "shown": {"text": text, "from": "ear1"},
-           "facts": [{"id": format!("them-{n}/f1"), "kind": "amount", "value": riyals, "unit": "riyal", "state": state, "in_shown": [from, from + words.len()]}]})
-}
-
-fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}], "includes": [], "new_topics": [],
-           "asks_me": false, "answer_from": "none"})
-}
-
-/// The line comes, and both ears agree on it.
-async fn say_price(app: &mut App<DuplexStream>, n: u32, riyals: u32) {
-    app.say("line.final", json!({"line": price(n, riyals, "held", 1)})).await;
-    app.say("line.settled", json!({"line": price(n, riyals, "clear", 2)})).await;
-}
-
-/// The cards among these messages, and the ends of cards: only the reason of those.
-fn cards(messages: &[Value]) -> Vec<Value> {
-    let of = |message: &Value| match message["of"].as_str() {
-        Some("card") => Some(message["data"]["item"].clone()),
-        Some("card_gone") => Some(message["data"]["reason"].clone()),
-        _ => None,
-    };
-    messages.iter().filter_map(of).collect()
-}
-
-/// The price that a card is about.
-fn said(card: &Value) -> Option<u64> {
-    card["vars"]["now"]["value"].as_u64().or_else(|| card["vars"]["said"]["value"].as_u64())
-}
 
 // ---- the story
 
@@ -562,48 +341,6 @@ async fn a_new_connection_begins_with_whether_somebody_can_write_a_sentence() {
 }
 
 // ---- whose file
-
-/// The files of the two invented people have other prices for the same thing. With James open 5,000 is right and 8,000 is a
-/// card, and with Sara it is the other way round. Whatever is on its way when our user picks the other one is of no use.
-#[tokio::test]
-async fn after_a_change_of_the_file_nothing_of_the_old_one_comes_however_late() {
-    let world = World::simple().await;
-    world.files.has(&pack("p_sara", 8_000));
-    world.model.takes_ms.store(40, Ordering::SeqCst);
-    world.files.takes_ms.store(15, Ordering::SeqCst);
-    let mut app = world.call(&james()).await;
-    let (mut n, mut line, mut of_each) = (1, 0, HashMap::<String, u32>::new());
-    for round in 0..24u64 {
-        let (file_id, wrong) = if round % 2 == 0 { ("p_sara", 5_000) } else { ("p_james", 8_000) };
-        let old = if round % 2 == 0 { 8_000 } else { 5_000 };
-        // A question for the old file is on its way, at another place each time.
-        line += 1;
-        app.at_ms += 2_000;
-        say_price(&mut app, line, old + line).await;
-        sleep(Duration::from_millis(round * 5 % 60)).await;
-        n += 1;
-        app.say("call.state", state(Some(file_id))).await;
-        app.say("ticket", json!({"token": signed(&with_file(n, file_id, james()))})).await;
-        app.has_read().await;
-        // From here on the relay knows. What follows was made for the new one, or not at all.
-        let asked = world.model.times();
-        app.at_ms += 2_000;
-        let mut came = app.stay(Duration::from_millis(80)).await;
-        line += 1;
-        say_price(&mut app, line, wrong).await;
-        came.extend(app.stay(Duration::from_millis(120)).await);
-        for card in cards(&came).iter().filter(|card| card.is_object()) {
-            assert_eq!(card["file_id"], file_id, "round {round}: {card}");
-            *of_each.entry(file_id.into()).or_default() += 1;
-        }
-        let price = json!(if file_id == "p_sara" { 8_000 } else { 5_000 });
-        for body in &world.model.asked.lock().unwrap()[asked..] {
-            let file = block(&serde_json::from_str(body).expect("JSON"), 0, "file");
-            assert_eq!(file["topics"][0]["value"]["value"], price, "round {round}: a question with the old file");
-        }
-    }
-    assert!(of_each["p_sara"] >= 10 && of_each["p_james"] >= 10, "the checks went on for both: {of_each:?}");
-}
 
 #[tokio::test]
 async fn a_new_connection_is_told_the_open_card_and_never_one_of_the_old_file() {

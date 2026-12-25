@@ -19,6 +19,7 @@ use serde::Deserialize;
 use super::look::WhyNot;
 use crate::config::Shared;
 use crate::hearing::money::{Held, Money};
+use crate::hearing::numbers::{Job, Row as CountsIn};
 use crate::hearing::room::{Pass, Rooms};
 
 /// The company of every model that reads the words of a call, by the server's name for it.
@@ -86,14 +87,14 @@ impl Door {
     }
 
     /// Asks for one question that costs `price` at most, in millionths of a US dollar. It may leave with what comes back.
-    pub fn open(&self, kind: &'static str, model: &str, price: u64) -> Result<Paid, WhyNot> {
+    pub fn open(&self, kind: &'static str, model: &'static str, price: u64) -> Result<Paid, WhyNot> {
         self.time(kind, model).ok_or(WhyNot::Off)?;
         let pass = self.rooms.one(COMPANY).map_err(|_| WhyNot::Busy)?;
         let (most_asks, most_micros) = self.asks.get().get(kind).map_or((0, 0), |row| (row.most_asks, row.most_cents.saturating_mul(CENT)));
         let mut all = self.kinds.all();
         let used = all.entry(kind).or_default();
         let fits = used.asks < most_asks && used.micros.saturating_add(price) <= most_micros;
-        let Some(held) = fits.then(|| self.money.hold(price)).flatten() else {
+        let Some(held) = fits.then(|| self.money.hold(CountsIn { language: "other", engine: model, job: Job::Checks }, price)).flatten() else {
             pass.unused();
             return Err(WhyNot::NoMoney);
         };
@@ -118,7 +119,11 @@ impl Paid {
     /// The question is over, and this is its bill. `is_busy`: the company said "too many" (429), so all calls leave it alone
     /// for a while.
     pub fn settle(self, cost: u64, is_busy: bool) {
-        self.held.settle(cost);
+        if is_busy {
+            self.held.failed("rate_limited", cost);
+        } else {
+            self.held.answered(cost);
+        }
         if let Some(used) = self.kinds.all().get_mut(self.kind) {
             used.micros = used.micros.saturating_sub(self.price).saturating_add(cost);
         }
