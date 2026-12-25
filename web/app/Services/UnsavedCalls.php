@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Exceptions\ApiError;
+use App\Models\AssistSession;
 use App\Models\Device;
 use App\Models\UnsavedCall;
 use App\Services\Usage\UsageLedger;
@@ -22,7 +23,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 final class UnsavedCalls
 {
     /** The interface flag: off, the server starts no such call (one already running can always be ended). */
-    public const FLAG = 'gt_read_only';
+    public const FLAG = InterfaceFlags::GT_READ_ONLY;
 
     /** Hours such a call lasts at most: as long as an open recording may start captions. */
     public const MAX_HOURS = 4;
@@ -35,6 +36,8 @@ final class UnsavedCalls
     public const REFUSED = 'This call is read only. Nothing of it is saved.';
 
     public const OFF = 'Reading a call without saving it is turned off for now. Try again later.';
+
+    public const ASSIST_ON = 'Call Assistant is on and keeps what it hears. End it first, then read the call without saving it.';
 
     public function __construct(private readonly InterfaceFlags $flags) {}
 
@@ -51,6 +54,12 @@ final class UnsavedCalls
         }
         if (! $this->flags->active(self::FLAG, $device->user, $device->workspace_id)) {
             throw new ApiError(403, 'turned_off', self::OFF, ['feature' => 'read_only']);
+        }
+        // The Call Assistant keeps what it hears: it ends first, so nothing of this call reaches it.
+        $assist = AssistSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->where('user_id', $device->user_id)->where('device_id', $device->id)
+            ->where('status', 'active')->where('practice', false)->value('id');
+        if ($assist !== null) {
+            throw new ApiError(409, 'session_active', self::ASSIST_ON, ['session_id' => $assist, 'practice' => false, 'device_id' => $device->id]);
         }
         if (UnsavedCall::query()->where('device_id', $device->id)->count() >= self::MAX_OPEN) {
             throw new ApiError(409, 'too_many_open_sessions', 'Too many calls are still open. End some first.');
@@ -80,6 +89,12 @@ final class UnsavedCalls
     public function running(Device $device, string $id): ?UnsavedCall
     {
         return $this->own($device)->where('device_id', $device->id)->where('started_at', '>', now()->subHours(self::MAX_HOURS))->find($id);
+    }
+
+    /** Whether this device reads a call without saving it now. */
+    public function onDevice(Device $device): bool
+    {
+        return $this->own($device)->where('device_id', $device->id)->where('started_at', '>', now()->subHours(self::MAX_HOURS))->exists();
     }
 
     /** The call this device opened with [$clientRef], or null. */

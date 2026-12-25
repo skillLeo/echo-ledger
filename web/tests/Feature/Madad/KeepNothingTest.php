@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Models\AssistSession;
+use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Models\UnsavedCall;
@@ -182,6 +183,30 @@ describe('while the call runs', function () {
         expect(CaptureSession::withTrashed()->count())->toBe(0)->and(keepNothingLeftovers(['Zephyrine']))->toBe([]);
     });
 
+    it('keeps the Call Assistant off, which would keep what it hears, but not beside a normal recording or as Practice', function () {
+        openKeepNothing($this);
+        $start = fn (array $body) => $this->postJson('/api/assist/sessions', ['platform' => 'windows', ...$body])->json('code');
+
+        expect($start([]))->toBe(UnsavedCalls::CODE)
+            ->and($start(['practice' => true]))->not->toBe(UnsavedCalls::CODE)
+            ->and($start(['recording_session_id' => $this->openSession()]))->not->toBe(UnsavedCalls::CODE);
+        [, $other] = $this->enroll($this->device->user);
+        $this->asToken($other);
+        expect($start([]))->not->toBe(UnsavedCalls::CODE);
+    });
+
+    it('does not begin while the Call Assistant is on and keeps what it hears', function () {
+        $assist = AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->device->user_id, 'device_id' => $this->device->id,
+            'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'windows', 'transport' => 'http', 'status' => 'active', 'started_at' => now()]);
+
+        $this->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertStatus(409)
+            ->assertJsonPath('code', 'session_active')->assertJsonPath('session_id', $assist->id);
+        expect(UnsavedCall::query()->count())->toBe(0)->and(CaptureSession::withTrashed()->count())->toBe(0);
+
+        $assist->forceFill(['status' => 'ended'])->save();
+        openKeepNothing($this);
+    });
+
     it('shows it nowhere: not in the Library, not in Trash, not by its id', function () {
         $id = openKeepNothing($this);
 
@@ -268,6 +293,13 @@ describe('a recording already open when the person chooses to keep nothing', fun
         $this->person->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'item', 'dedupe_key' => 'upload_failed:'.$this->id, 'repeat_count' => 1,
             'data' => ['title' => 'Zephyrine Quillfeather']]);
         app(AuditLog::class)->record('share_created', $this->person->id, $this->call, 'Share link made for Zephyrine Quillfeather', ['title' => 'Zephyrine Quillfeather']);
+        // Other people's rows about it: a teammate it was sent to, and support staff who opened it.
+        [$teammate, $staff] = User::factory()->count(2)->create();
+        $teammate->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'item', 'dedupe_key' => 'shared_with_you:'.$this->id, 'repeat_count' => 1,
+            'data' => ['title' => 'Zephyrine Quillfeather']]);
+        $teammate->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'item', 'dedupe_key' => 'shared_with_you:another', 'repeat_count' => 1, 'data' => ['title' => 'Another recording']]);
+        app(AuditLog::class)->record('support_content_viewed', $staff->id, $this->call, 'Support opened "Zephyrine Quillfeather"', ['customer_id' => $this->person->id]);
+        [$this->teammate, $this->staff] = [$teammate, $staff];
         UsageLedgerEntry::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->person->id, 'device_id' => $this->device->id, 'capture_session_id' => $this->id,
             'report_id' => 'usage-1', 'provider' => 'assemblyai', 'use_case' => 'live_captions', 'source' => 'device', 'model' => 'u3-rt-pro', 'duration_ms' => 60000, 'billed_ms' => 60000,
             'channels' => 1, 'unit_price_usd' => 0.01, 'cost_usd' => 0.01, 'billable' => true, 'occurred_at' => now()]);
@@ -290,7 +322,11 @@ describe('a recording already open when the person chooses to keep nothing', fun
         expect([$assist->summary, $assist->facts, $assist->report, $assist->capture_session_id, $assist->status])->toBe([null, null, null, null, 'ended']);
         // What it cost stays counted, and the log still says that something was deleted.
         expect(UsageLedgerEntry::query()->sole()->capture_session_id)->toBeNull()
-            ->and(DB::table('audit_events')->where('event', 'session_deleted')->pluck('summary')->unique()->all())->toBe([AuditLog::FORGOTTEN]);
+            ->and(DB::table('audit_events')->where('event', 'session_deleted')->pluck('summary')->unique()->all())->toBe(['Recording deleted'])
+            ->and($this->teammate->notifications()->pluck('dedupe_key')->all())->toBe(['shared_with_you:another']);
+        $opened = AuditEvent::query()->where('event', 'support_content_viewed')->sole();
+        expect([$opened->user_id, $opened->summary, $opened->meta, $opened->subject_id])
+            ->toBe([$this->staff->id, 'Support opened a recording', ['customer_id' => $this->person->id], null]);
     })->with(['still open' => [false], 'already in Trash' => [true]]);
 
     it('goes to Trash as before without forever', function () {

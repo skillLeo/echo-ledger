@@ -626,11 +626,14 @@ final class ActivityFeed
         }
     }
 
-    /** Removes every item about [$session], a recording deleted for good before anything of it was saved. */
+    /**
+     * Removes every item about [$session], a recording deleted for good before anything of it was saved: its person's and
+     * those of the teammates it was sent to. Found first and removed by their ids, so no other item is locked meanwhile.
+     */
     public function forget(CaptureSession $session): void
     {
-        DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
-            ->where('dedupe_key', 'like', '%:'.$session->id)->delete();
+        $ids = DatabaseNotification::query()->where('dedupe_key', 'like', '%:'.$session->id)->pluck('id');
+        DatabaseNotification::query()->whereKey($ids->all())->delete();
     }
 
     /**

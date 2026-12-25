@@ -28,9 +28,6 @@ use Throwable;
  */
 final class AuditLog
 {
-    /** What the log says of a recording deleted for good before anything of it was saved (SessionLifecycle::forget). */
-    public const FORGOTTEN = 'A recording was deleted before anything of it was saved';
-
     /** Every event with how the console names it. */
     public const EVENTS = [
         'login' => 'Signed in',
@@ -211,13 +208,17 @@ final class AuditLog
     }
 
     /**
-     * Takes the name out of every entry about [$session], a recording deleted for good before anything of it was saved:
-     * what happened and when stays, which recording it was does not.
+     * Takes the recording out of every entry about [$session], one deleted for good before anything of it was saved, also
+     * out of a teammate's or staff's: who did what and when stays (and whose account staff opened), its name and id go.
+     * Found first and changed by their ids, so no other entry is locked meanwhile.
      */
     public function forget(CaptureSession $session): void
     {
-        AuditEvent::query()->where('user_id', $session->user_id)->where('subject_type', 'capture_session')->where('subject_id', $session->id)
-            ->update(['subject_type' => null, 'subject_id' => null, 'summary' => self::FORGOTTEN, 'meta' => null]);
+        $entries = AuditEvent::query()->where('subject_type', 'capture_session')->where('subject_id', $session->id)->get(['id', 'event', 'meta']);
+        foreach ($entries as $entry) {
+            $customer = $entry->meta['customer_id'] ?? null;
+            $entry->forceFill(['subject_id' => null, 'summary' => self::label($entry->event), 'meta' => $customer === null ? null : ['customer_id' => $customer]])->save();
+        }
     }
 
     /**

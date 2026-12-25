@@ -18,7 +18,7 @@ it('only adds its own table, and takes only that away again', function () {
     $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->reject(fn (string $t): bool => $t === 'unsaved_calls')
         ->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
-    $migration = require database_path('migrations/2027_02_09_000001_create_unsaved_calls.php');
+    $migration = require database_path('migrations/2027_02_10_000001_create_unsaved_calls.php');
 
     $migration->down();
     expect(Schema::hasTable('unsaved_calls'))->toBeFalse()->and($columns())->toBe($before);
