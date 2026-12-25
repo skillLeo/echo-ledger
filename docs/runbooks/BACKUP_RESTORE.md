@@ -145,8 +145,8 @@ Start docs/runbooks/INCIDENT.md first: one person leads, and the status page say
    new server must serve the same key or a pinned backup key, or the apps cannot connect.
 11. **What people deleted after the backup is back.** Erase the accounts that were erased since the backup again, first.
    There is no list of them outside the database yet: take them from the request emails and what the team remembers. Say
-   in the message to people that deleted things may be back, and delete again what they ask for. When
-   fix-web/deletes-after-restore is live: run its command instead.
+   in the message to people that deleted things may be back, and delete again what they ask for. Once the server keeps
+   such a list itself and has a command that deletes these things again, run that command here instead.
 12. **Tell people** what was lost, if anything, and what may be back: the template in docs/runbooks/INCIDENT.md.
 
 ## Bring back one thing

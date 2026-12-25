@@ -31,9 +31,10 @@ Authorization: Bearer <assist token>
 
   A failed first-message `auth` is an `error` with `fatal: true` (one of the codes above), then close `4401` (`4403`
   for `wrong_session`, `4404` for `session_not_live`).
-- **Pinning.** The apps pin the relay host's public key (plus a backup key) as they pin the server's, from the
-  device security list, before the first connection. A mismatch refuses the connection with a clear message; recording
-  is unaffected.
+- **Pinning.** The apps always pin the relay host's public key (plus a backup key) before the first connection, from the
+  relay's own list (`relay_pins` in `GET /api/config`; Admin → API Credentials, "Relay certificate pins"), never from the
+  server's, which may be empty. No pins, or another key, refuse the connection with a clear message; recording is
+  unaffected.
 - **TCP_NODELAY** on the app's socket: a partial and a final sent back to back otherwise wait for an acknowledgement.
   The relay sets it on its side.
 - One connection per session. A second connection with a valid token takes over; the first is closed with `4409` and
@@ -990,7 +991,7 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    `frame_bytes`, `width`, `height`, `cost_micros`) gives the admin metrics the real spend per look and plan.
 
    **Deploy order.** (1) The relay, any time: without `screen_looks_left` in the token it takes no picture
-   (`screen_help_unavailable`), and text questions work. (2) The server (feat/screen-help-web): it counts looks,
+   (`screen_help_unavailable`), and text questions work. (2) The server: it counts looks,
    mints `screen_looks_left` and lists `screen_help` in `usage_kinds`; from then on pictures are taken. (3) The apps
    (Look at screen, `say_delta`, `screen_answer`), after both: an app that meets a relay or server without them sees
    `screen_help_unavailable` and hides Look at screen.
