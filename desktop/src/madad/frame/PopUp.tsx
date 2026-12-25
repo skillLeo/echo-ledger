@@ -20,7 +20,7 @@ export function PopUp({ id, label, from, onClose, className, children }: { id: s
     // A field in it that took the focus keeps it.
     if (!box.current?.contains(document.activeElement)) box.current?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || opened.at(-1) !== me) return;
+      if (e.key !== "Escape" || opened[opened.length - 1] !== me) return;
       e.preventDefault();
       // Also for the others that listen here: the one below is the newest a moment later.
       e.stopImmediatePropagation();
