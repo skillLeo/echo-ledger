@@ -760,11 +760,16 @@ button.segment.active { background: var(--accent-soft); }
 /* New lines start at the bottom edge (auto margin keeps the top reachable when the body scrolls). */
 .overlay-body > :first-child { margin-top: auto; }
 .overlay-body .caption-line { margin: 0; padding: 2px 0; }
-/* Urdu rows use the height the window has to spare (geometry.rs, caption_overlay_size_for), and fade less at the top: the
-   Nastaliq's high letters stand where other scripts have nothing. Their box is a little taller than the rows, for the first. */
-:lang(ur) .overlay-root { --caption-line-height: calc(var(--caption-font) * 1.6 + 4px); }
-:lang(ur) .overlay-body { mask-image: linear-gradient(to bottom, transparent 0, #000 3px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 3px); }
+/* Urdu: the Nastaliq's high letters stand about half a letter over their row, so the box has that much room above its first
+   row, and fades less at the top. The window keeps its height (geometry.rs, caption_overlay_size_for): the room comes from
+   the card's edge and the gap under the header. */
+:lang(ur) .overlay-root { --caption-line-height: calc(var(--caption-font) * 1.5 + 4px); }
+:lang(ur) .overlay-card { padding-block: 8px; }
+:lang(ur) .overlay-head { margin-bottom: 0; }
+:lang(ur) .overlay-body { box-sizing: content-box; padding-top: calc(var(--caption-font) * 0.5 + 2px); mask-image: linear-gradient(to bottom, transparent 0, #000 3px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 3px); }
 :lang(ur) .overlay-body .caption-line { line-height: 1.5; }
+/* In that room the feet of an older line would stand. It is there for who scrolls back, and for a screen reader. */
+:lang(ur) .overlay-body[data-follows="2"] > :nth-last-child(n + 3), :lang(ur) .overlay-body[data-follows="3"] > :nth-last-child(n + 4), :lang(ur) .overlay-body[data-follows="5"] > :nth-last-child(n + 6) { opacity: 0; }
 .overlay-jump { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); border: 0; background: var(--accent-strong); color: var(--on-accent); font-size: 11px; font-weight: 600; height: 26px; padding: 0 var(--space-3); border-radius: var(--radius-full); cursor: pointer; box-shadow: var(--shadow-2); white-space: nowrap; }
 .overlay-jump:hover { background: var(--accent-pressed); }
 /* The dictation capsule: the recording pill's sibling (its glass, height and radius), centred in a window that is only
