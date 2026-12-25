@@ -17,6 +17,7 @@ user, app ────┘
 | `output` | What comes out: `Out::Send(message)` and `Out::Do(job)`, a job is `{"do": "...", "data": {...}}` |
 | `keeper` | The rules |
 | `facts` | From words to facts, the same for the app and the relay |
+| `way` | What the app says to the relay beside the sound, and which of its answers reach the record. No connection: the app has that |
 
 ## Starting it
 
