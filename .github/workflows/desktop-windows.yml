@@ -480,12 +480,9 @@ jobs:
       - name: EchoLedger Test beside EchoLedger
         if: startsWith(github.ref, 'refs/heads/ci/madad-')
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          gh release download --pattern 'EchoLedger-Windows-Setup.exe' --dir released
-          if ($LASTEXITCODE -ne 0) { throw 'The released installer could not be downloaded.' }
+          New-Item -ItemType Directory -Path released | Out-Null
+          Invoke-WebRequest -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Windows-Setup.exe" -OutFile released/EchoLedger-Windows-Setup.exe -MaximumRetryCount 3 -RetryIntervalSec 5
           $test = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
           ./desktop/scripts/side-by-side-windows.ps1 -Real (Resolve-Path released/EchoLedger-Windows-Setup.exe).Path -Test $test.FullName
 

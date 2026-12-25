@@ -395,7 +395,8 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
       const beside = steps(workflow).filter((step) => step.text.includes("side-by-side-"));
       expect(beside.map((step) => step.name), name).toEqual(["EchoLedger Test beside EchoLedger"]);
       expect(beside[0].text).toContain(`        if: ${on}\n`);
-      expect(beside[0].text).toContain("gh release download --pattern");
+      expect(beside[0].text).toContain("/releases/latest/download/EchoLedger-");
+      expect(beside[0].text).not.toMatch(/github\.token|secrets\./);
     }
     for (const script of ["side-by-side-mac.sh", "side-by-side-windows.ps1"]) {
       const text = readFileSync(join(root, "desktop/scripts", script), "utf8");

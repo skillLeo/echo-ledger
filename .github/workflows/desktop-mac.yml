@@ -346,7 +346,7 @@ jobs:
       # it (EchoLedger.app at the archive's top, no macOS metadata), and the release shell signs it with the key
       # (desktop/RELEASE.md, scripts/release-mac.sh).
       - name: Pack the updater package for the release shell
-        if: env.TEST_APP != 'true' && env.HAS_UPDATER_KEY != 'true' || env.TEST_APP != 'true' && env.SIGNING_REF != 'true'
+        if: env.HAS_UPDATER_KEY != 'true' && env.TEST_APP != 'true' || env.SIGNING_REF != 'true' && env.TEST_APP != 'true'
         working-directory: desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos
         run: COPYFILE_DISABLE=1 tar --no-mac-metadata -czf EchoLedger.app.tar.gz EchoLedger.app
 
@@ -418,12 +418,10 @@ jobs:
       # The newest released EchoLedger and this test build on one Mac, both started for real.
       - name: EchoLedger Test beside EchoLedger
         if: startsWith(github.ref, 'refs/heads/ci/madad-')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
           case "$(uname -m)" in arm64) chip=AppleSilicon ;; *) chip=Intel ;; esac
-          gh release download --pattern "EchoLedger-Mac-$chip.dmg" --dir released
+          mkdir released
+          curl -fsSL --retry 3 -o "released/EchoLedger-Mac-$chip.dmg" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/EchoLedger-Mac-$chip.dmg"
           hdiutil attach "released/EchoLedger-Mac-$chip.dmg" -nobrowse -readonly -mountpoint /tmp/echoledger-released
           mkdir -p "$RUNNER_TEMP/released"
           cp -R /tmp/echoledger-released/EchoLedger.app "$RUNNER_TEMP/released/EchoLedger.app"
