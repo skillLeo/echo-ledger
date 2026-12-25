@@ -103,6 +103,25 @@ pub fn ca_flags_on_in_tests() -> bool {
     cfg!(test) && std::env::var(CA_FLAGS_ON_ENV).is_ok_and(|v| v == "1")
 }
 
+/// A test build's own switches: the names in `ECHOLEDGER_TEST_FLAGS`, with commas, as the app was BUILT. They are on
+/// whatever the server says ([`test_flags`]), for the window too, which hears them like any other. Only the builds of the
+/// branches `ci/madad-…` are given any (desktop-mac.yml, desktop-windows.yml); an app that is released has none, and
+/// nothing set on the computer it runs on changes that.
+pub const TEST_BUILD: Option<&str> = option_env!("ECHOLEDGER_TEST_FLAGS");
+
+/// The flags such a list turns on (pure), in [`KNOWN`]'s order: Madad's only (`md_…`, `gt_…`). Any other name, one this
+/// app does not know, and no list at all turn on nothing.
+pub fn test_flags(list: Option<&str>) -> Vec<&'static str> {
+    let named = |name: &str| list.is_some_and(|list| list.split(',').any(|given| given.trim() == name));
+    KNOWN.into_iter().filter(|name| (name.starts_with("md_") || name.starts_with("gt_")) && named(name)).collect()
+}
+
+/// The first line a test build writes: which switches it has on by itself. None in any other build.
+pub fn test_build_line(list: Option<&str>) -> Option<String> {
+    let on = test_flags(list);
+    (!on.is_empty()).then(|| format!("Test build: {}", on.join(", ")))
+}
+
 /// The flags as the window reads them: every known flag, on or off, the person's "classic" choice, and the design
 /// switch (contract 2.0.0-g; `null` from an older server, which shows only the 2.0.0-a switch).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -158,9 +177,16 @@ impl Default for UiFlags {
 
 impl UiFlags {
     /// From the server's `ui_flags` object: a known flag is on only when it is exactly `true`; unknown names, other
-    /// values and a missing or malformed object count as off ([`Self::read_with`], with the tests' switch).
+    /// values and a missing or malformed object count as off ([`Self::read_with`], with the tests' switch). A test build
+    /// has its own on besides ([`TEST_BUILD`]).
     pub fn read(raw: Option<&serde_json::Value>, classic: bool) -> Self {
-        Self::read_with(raw, classic, ca_flags_on_in_tests())
+        Self::read_with(raw, classic, ca_flags_on_in_tests()).with_test_flags(TEST_BUILD)
+    }
+
+    /// The same with the switches of a test build on (pure, [`test_flags`]).
+    pub fn with_test_flags(mut self, list: Option<&str>) -> Self {
+        self.flags.extend(test_flags(list).into_iter().map(|name| (name.to_string(), true)));
+        self
     }
 
     /// [`Self::read`] (pure), with every `ca_*` flag on when `all_ca` ([`ca_flags_on_in_tests`]).
@@ -260,6 +286,8 @@ pub fn announce(app: &AppHandle) {
         crate::wintitle::follow(app, &flags);
         // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
         crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
+        // The call window: turned off, both its windows close at once and nothing listens (overlay::call).
+        crate::overlay::call::follow_flag(app, flags.is_on(crate::overlay::call::FLAG));
         // V23-33: Show on my phone turned off during a call closes the phone's view at once and tells the card; only
         // that flag going from on to off does. Turned on again, a card opened after it follows its own flags.
         if change.turned_off(crate::assist::live::PHONE_FLAG) {
@@ -317,6 +345,40 @@ mod tests {
         let switch = &code[code.find("pub fn ca_flags_on_in_tests()").unwrap()..];
         assert!(switch[..switch.find("\n}\n").unwrap()].contains("cfg!(test) && std::env::var(CA_FLAGS_ON_ENV)"));
         assert_eq!(CA_FLAGS_ON_ENV, "ECHOLEDGER_TEST_CA_FLAGS_ON");
+    }
+
+    #[test]
+    fn a_test_build_has_madad_s_named_switches_on_and_any_other_build_none() {
+        // This build, and every build that is not given the list: none, and no line about it.
+        assert_eq!(TEST_BUILD, None, "these tests are never run with the list");
+        for none in [None, Some(""), Some(" , ,")] {
+            assert!(test_flags(none).is_empty(), "{none:?}");
+            assert_eq!(test_build_line(none), None, "{none:?}");
+        }
+        // Madad's names only, exactly as the app knows them; everything else in the list is passed over.
+        assert_eq!(test_flags(Some("md_window")), ["md_window"]);
+        assert_eq!(test_flags(Some(" md_check , gt_captions,md_window,md_window")), ["gt_captions", "md_window", "md_check"]);
+        assert!(test_flags(Some("live_assist,ca_card_v2,ui_v2.shell,v21_urdu,projects_v2,md_ear2,md_,gt_,MD_WINDOW,md_window2,md window,*")).is_empty());
+        assert_eq!(test_build_line(Some("nothing,md_window,ca_tiers,gt_voice")).as_deref(), Some("Test build: gt_voice, md_window"));
+        // On whatever the server says, before its first answer too, and nothing else changes.
+        let sent = json!({"ui_v2.home": true, "md_window": false, "md_people": true});
+        let as_sent = UiFlags::read_with(Some(&sent), true, false);
+        let built = as_sent.clone().with_test_flags(Some("md_window,ca_tiers,md_unknown"));
+        assert!(!as_sent.is_on("md_window") && built.is_on("md_window"));
+        assert_eq!(built, UiFlags { flags: as_sent.flags.iter().map(|(name, on)| (name.clone(), *on || name == "md_window")).collect(), ..as_sent.clone() });
+        assert_eq!(built.flags.len(), KNOWN.len(), "no name is added");
+        assert_eq!(as_sent.clone().with_test_flags(None), as_sent);
+        // Read as the app is built, never on the computer it runs on; and every way to the flags goes through `read`.
+        let code = include_str!("ui_flags.rs").split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let name = ["ECHOLEDGER", "TEST_FLAGS"].join("_");
+        assert_eq!(code.matches(&format!("option_env!(\"{name}\")")).count(), 1);
+        assert!(!code.contains(&format!("var(\"{name}")), "never from the environment of a running app");
+        assert!(code.contains("Self::read_with(raw, classic, ca_flags_on_in_tests()).with_test_flags(TEST_BUILD)"));
+        assert!(code.contains("Self { heard: false, ..Self::read(None, false) }"));
+        // It says so before anything else is written.
+        let lib = include_str!("lib.rs");
+        let run = &lib[lib.find("pub fn run() {").unwrap()..];
+        assert!(run.find("ui_flags::test_build_line(ui_flags::TEST_BUILD)").unwrap() < run.find("rustls::crypto").unwrap());
     }
 
     #[test]
