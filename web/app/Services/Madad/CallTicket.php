@@ -176,7 +176,9 @@ final class CallTicket
                 ->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS)->subSeconds(self::STOPPED_SECONDS)))
                 // It is over a moment ago: the relay hears it with its next question, and may spend until then.
                 ->orWhere(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
-                    ->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))))
+                    ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))
+                        // Its recording was erased for good, nobody knows when: held until its ticket ends.
+                        ->orWhereNotIn('capture_session_id', $calls()))))
             ->sum('held_cents');
 
         return max(0, (int) config('madad.MA-04d.month_cents') - $this->spent($user) - $held);

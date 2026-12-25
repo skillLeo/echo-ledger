@@ -52,8 +52,15 @@ return [
             'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
             'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
             'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+            // One the relay knows and this list does not: its numbers and its money still count.
+            'other' => 'Other languages',
         ],
-        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // `checks` asks whether an advice is proven, `answers` is What to say and the short answers, `missed` the button "What
+        // did I miss?". These three have no facts that are right or wrong.
+        'jobs' => [
+            'ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation',
+            'checks' => 'Is it proven', 'answers' => 'What to say', 'missed' => 'What did I miss?',
+        ],
         // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
         // company that is paid.
         'engines' => [

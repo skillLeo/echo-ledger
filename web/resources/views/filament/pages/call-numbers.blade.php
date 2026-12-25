@@ -49,9 +49,10 @@
                     @foreach ($l['lines'] as $line)
                         <tr>
                             <th scope="row" style="{{ $cell }}text-align:left;font-weight:500;white-space:nowrap">{{ $line['engine'] }} <span style="{{ $muted }};font-weight:400">{{ $line['job'] }}</span></th>
-                            <td style="{{ $num }}">{{ $n($line['right']) }}</td>
-                            <td style="{{ $num }}">{{ $n($line['wrong']) }}</td>
-                            <td style="{{ $num }}">{{ $n($line['unknown']) }}</td>
+                            {{-- A job that is asked about no facts (What to say) has none right and none wrong: no 0 there. --}}
+                            @foreach (['right', 'wrong', 'unknown'] as $told)
+                                <td style="{{ $num }}">{{ $line['asked'] > 0 ? $n($line[$told]) : '—' }}</td>
+                            @endforeach
                             <td style="{{ $num }}">
                                 @if ($line['share']['percent'] === null)
                                     —
