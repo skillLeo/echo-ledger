@@ -177,8 +177,9 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
 | `404 file_not_found` | `file_id` is not the person's own project in this workspace |
 | `403 not_allowed` | The person may only view in this workspace |
-| `403 turned_off` | Every part is turned off for this person |
-| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`), or Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `call_checks` | Every part is turned off for this person |
+| `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
 | `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
 | `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
@@ -392,7 +393,8 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `409 session_not_recording` | The recording is over, or older than 4 hours |
 | `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
 | `404 client_not_found` | `file_id` is not the person's own project in this workspace |
-| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`), or Madad in calls is switched off for everybody (MM-14d) |
+| `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
+| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
 | `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
 | `403 budget_exceeded` | The server's month is used up |
 | `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
@@ -1124,7 +1126,8 @@ and opens WhatsApp or the share sheet, and a person presses send.
 
 What a call may ask a model for. A super admin switches each kind on Admin › AI in calls, with its time limit and the most
 questions and the most money one call may take of it. Everything is off at the start. A kind can be on only while one of its
-models is open on Admin › Engines for calls (MA-14a); which models it asks stands in `config/madad.php`, `MM-14b`.
+models is open on Admin › Engines for calls (MA-14a); which models it asks stands in `config/madad.php`, `MM-14b`. None is asked
+while Madad in calls is switched off (MM-14d).
 
 ### `asks` in `GET /api/internal/madad/engines`
 
@@ -1149,11 +1152,60 @@ models is open on Admin › Engines for calls (MA-14a); which models it asks sta
 ### What the server asks itself
 
 `before_call` and `after_call` are never in `asks`. The server calls `AiSteps::ask()` right before every single question, with
-how often this call was asked and what that has cost. It reads the switch again each time, also in a job that runs for minutes.
-`null`: the question is not sent.
+how often this call was asked and what that has cost. It reads the switch and the company's key again each time, also in a job
+that runs for minutes, and names no model of a company that told us to wait (`wait_seconds`, MA-14a). `null`: the question is
+not sent.
+
+**Count first, then ask.** `AiSteps::ask()` keeps no count, it trusts the one it is given: two questions of one call at the same
+moment would both hear yes for the last free place. So whatever calls it takes its place before it sends anything, in one
+transaction:
+
+1. Lock a row of this call that exists already (`lockForUpdate`), and only then read how often the kind was asked and what that
+   has cost. All jobs of the call lock the same row.
+2. Call `AiSteps::ask()` with these two numbers and the most that this question can cost. `null`: end here, nothing is counted.
+3. Write one question more and that most to what it has cost, and commit.
+
+Only then is the model asked, outside of the transaction. With its answer the real cost takes the place of the most. A question
+that was sent stays counted, also without an answer.
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
+
+## MM-14d
+
+One switch for all of Madad in calls: the first row of Admin › AI in calls. A super admin switches it, after "Confirm it's
+you", and each change stands in the audit log. It is off at the start, and also when what is saved is missing, broken or
+cannot be read (`App\Services\Madad\CallSwitch`, the setting `madad.in_calls`).
+
+While it is off:
+
+- `POST /api/madad/calls/{session}/ticket` and `POST /api/madad/calls/{session}/ear1` answer `403`, whatever the person's plan
+  is, and `CallTicket::view` refuses in the same way:
+
+  ```json
+  {"message": "The translation and the checks are turned off for now, but everything else in your call goes on.", "code": "turned_off", "feature": "madad"}
+  ```
+
+  Show `message` once (its Urdu stands in `web/lang/ur.json`) and never offer a plan for it. The checks before it stay as they
+  are: somebody else's call is still `404`, one that is over `409`, and a person without the flag hears what they heard before.
+- `POST /api/internal/madad/calls/must-stop` names every call. The relay asks every 15 seconds and ends such a call within 20:
+  the app gets one message (`checks`, `stopped`: "Checks are paused. Captions continue.") and the close code `4401`, asks for
+  the next ticket and hears the refusal above.
+- `asks` in `GET /api/internal/madad/engines` is empty, and `AiSteps::ask()` is `null`: no model is asked anything for a call,
+  also not by a job of this server that is in the middle of its work. The switches of the kinds and of the engines keep their
+  places.
+- `POST /api/madad/projects/{project}/try` (MM-15b) answers `403 feature_not_in_plan` too: it is one more way to ask for the checks.
+- `POST /api/stt/token`, `POST /api/usage` and the recording go on as before, and so does what the relay reports about a call
+  that is over (MA-13a).
+
+**The translated streams do not go through the relay**, and the server cannot end one that runs: it lasts until its own end,
+15 minutes at the latest. So an app that hears `turned_off` with `feature` `madad` for its next ticket in the middle of a call
+hands its captions over at once, as it does before the end of a grant: `ear1` refuses, `POST /api/stt/token` gives today's
+captions, and then the translated streams are closed and reported.
+
+This is not the pause of the AI features (`ai_paused`): that one ends no running call and no captions.
+
+A new address that gives a call something of Madad asks `CallSwitch::check()` right before it asks the plan.
 
 ## MM-01b
 
@@ -1171,32 +1223,6 @@ file needs no line: it goes with them again.
   A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it, also
   for one that starts at the door's own `$this->rows(ClientFact::class)`. It does not see a query kept in a variable first.
 - A new table behind the door: add its kind to `ProjectFacts::deletions()`, or its reason to `modelsWithoutAKind()` in that test.
-
-## MM-14d
-
-One switch for all of Madad in calls: the first row of Admin › AI in calls. A super admin switches it, after "Confirm it's
-you", and each change stands in the audit log. It is off at the start, and also when what is saved is missing, broken or
-cannot be read (`App\Services\Madad\CallSwitch`, the setting `madad.in_calls`).
-
-While it is off:
-
-- `POST /api/madad/calls/{session}/ticket` and `POST /api/madad/calls/{session}/ear1` answer as for a plan that has it not:
-  `403 feature_not_in_plan`, with the same words. `CallTicket::view` refuses in the same way. The checks before it stay as
-  they are: somebody else's call is still `404`, and a person without the flag hears what they heard before.
-- `POST /api/internal/madad/calls/must-stop` names every call. The relay asks every 15 seconds and ends such a call within 20:
-  the app gets one message ("Checks are paused. Captions continue.") and the close code `4401`, asks for the next ticket and
-  hears the refusal above.
-- `POST /api/madad/projects/{project}/try` (MM-15b) answers `403 feature_not_in_plan` too: it is one more way to ask for the checks.
-- `POST /api/stt/token`, `POST /api/usage` and the recording go on as before, and so does what the relay reports about a call
-  that is over (MA-13a). The switches of the kinds and of the engines keep their places.
-
-**The translated streams do not go through the relay**, and the server cannot end one that runs: it lasts until its own end,
-15 minutes at the latest. So an app that gets this refusal for its next ticket in the middle of a call closes its translated
-streams too, reports them, and goes on with `POST /api/stt/token`.
-
-This is not the pause of the AI features (`ai_paused`): that one ends no running call and no captions.
-
-A new address that gives a call something of Madad asks `CallSwitch::on()` where it asks the plan.
 
 ## MM-15
 
