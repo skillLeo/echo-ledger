@@ -36,13 +36,17 @@ use Throwable;
  */
 final class SonioxFallback
 {
-    /** The grant protocol an app lists in `protocols` when it speaks Soniox's real-time WebSocket. */
+    /**
+     * The grant protocol an app lists in `protocols` when it speaks Soniox's real-time WebSocket with the key in the
+     * grant's first message (until SonioxKey's cutoff only). An app that sends the key with the connection lists
+     * SonioxKey::ON_CONNECT, and its grants say that protocol and carry the key as `api_key` (2.0.0-ck).
+     */
     public const PROTOCOL = 'soniox_rt';
 
     /** The `fallback` value an app sends after AssemblyAI refused its stream as busy (close 1008). */
     public const HINT = 'soniox';
 
-    /** Soniox's real-time endpoint: the grant's first init message, sent as the first frame, carries the key. */
+    /** Soniox's real-time endpoint: the key goes with the connection (SonioxKey::ON_CONNECT), or until the cutoff in the first frame. */
     public const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 
     /** Soniox's real-time model when config has none (docs: soniox.com/docs/stt/models, one model for every language). */
@@ -67,12 +71,14 @@ final class SonioxFallback
      * Soniox's grant for [$device]'s start that AssemblyAI can't take this minute (held back or refused as busy, it
      * waits [$busyFor] seconds otherwise): the grant, else the seconds the app waits before it asks again (429
      * streaming_busy). Only with the device's fallback ticket and within FallbackStarts' limits; when Soniox gives no
-     * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count).
+     * key, at most KEY_RETRY_SECONDS. [$asked]: the app sent `fallback: "soniox"` (logged as a count). [$routed]: the
+     * server chose Soniox for these captions itself (LanguageRouter::live: AssemblyAI has no key here, or does not hear
+     * the language), so there is no start of AssemblyAI's to show a ticket for; the limits are the same.
      */
-    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked): StreamingGrant|int
+    public function grant(Device $device, StreamingRequest $request, int $busyFor, bool $asked, bool $routed = false): StreamingGrant|int
     {
         $sessions = count($request->channels);
-        $start = $this->starts->admit($device, $sessions, $busyFor);
+        $start = $this->starts->admit($device, $sessions, $busyFor, ! $routed);
         if (! $start instanceof FallbackStart) {
             return $start;
         }
@@ -97,7 +103,7 @@ final class SonioxFallback
             return max(1, min($busyFor, self::KEY_RETRY_SECONDS));
         }
         // Counts only: never a key, a session or anything said.
-        Log::info('Live sessions streamed on the fallback engine: the live engine is busy this minute', ['use_case' => $request->useCase->value,
+        Log::info('Live sessions streamed on the fallback engine: '.($routed ? 'the live engine has no key or not this language' : 'the live engine is busy this minute'), ['use_case' => $request->useCase->value,
             'sessions' => $sessions, 'asked' => $asked]);
 
         return $grant;
@@ -109,17 +115,25 @@ final class SonioxFallback
      */
     public function available(?string $language): bool
     {
-        if (! (bool) config('echoledger.stt_fallback.enabled', true) || ! $this->vault->has('soniox', 'api_key')) {
-            return false;
-        }
+        return self::streams($language) && $this->vault->has('soniox', 'api_key');
+    }
 
-        return $language === null || in_array($language, self::languages(), true);
+    /** Whether live starts may stream from Soniox here in [$language] (null for Auto), its key aside. */
+    public static function streams(?string $language): bool
+    {
+        return (bool) config('echoledger.stt_fallback.enabled', true) && ($language === null || in_array($language, self::languages(), true));
     }
 
     /** Whether the request's `protocols` or `fallback` say the app speaks Soniox's stream. */
     public static function spokenBy(mixed $protocols, mixed $fallback): bool
     {
-        return $fallback === self::HINT || (is_array($protocols) && in_array(self::PROTOCOL, $protocols, true));
+        if (SonioxKey::sentWithConnection($protocols)) {
+            return true;
+        }
+
+        // An app that puts the key in the first message: only until Soniox stops taking it there (MA-01); after that its
+        // start waits its turn, as every older app's does, rather than stream from a key Soniox refuses.
+        return SonioxKey::inMessageWorks() && ($fallback === self::HINT || (is_array($protocols) && in_array(self::PROTOCOL, $protocols, true)));
     }
 
     /** @return list<string> the languages a fallback may stream in (Auto always may) */
