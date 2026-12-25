@@ -18,7 +18,9 @@ data class ReadOnly(
     val run: Long = 0,
     /** The server's id of the call that is open now. */
     val call: String? = null,
-    private val before: Before? = null
+    private val before: Before? = null,
+    /** A pause was pressed while the captions or the sound were still opening: it pauses as soon as they are there. */
+    val pausing: Boolean = false
 ) {
     enum class State {
         OFF,
@@ -86,7 +88,7 @@ data class ReadOnly(
         /** The Call Assistant is on, and keeps what it hears. */
         ASSISTANT_ON,
 
-        /** This phone hears only its owner in this call: half a call is not read as if it were one. */
+        /** This phone hears only its owner in this call (known before, or found out in it): half a call is not read. */
         ONE_SIDE,
 
         /** Turned off for this person or by the admin. */
@@ -170,12 +172,11 @@ data class ReadOnly(
     fun callRefused(run: Long, why: Why): Next = if (this.run == run && state == State.OPENING_CALL) endFor(why) else Next(this)
 
     /** The captions listen. */
-    fun captionsOpen(run: Long): Next =
-        if (this.run != run || state != State.OPENING_CAPTIONS) {
-            Next(this)
-        } else {
-            Next(copy(state = State.OPENING_SOUND), listOf(Step.OpenSound(run)))
-        }
+    fun captionsOpen(run: Long): Next = when {
+        this.run != run || state != State.OPENING_CAPTIONS -> Next(this)
+        pausing -> Next(copy(state = State.PAUSED, pausing = false), listOf(Step.HoldCaptions(run)))
+        else -> Next(copy(state = State.OPENING_SOUND), listOf(Step.OpenSound(run)))
+    }
 
     /**
      * The captions were refused, or are gone for good (one that connects again by itself is no end): without them nobody
@@ -183,8 +184,12 @@ data class ReadOnly(
      */
     fun captionsRefused(run: Long): Next = if (this.run == run && call != null) endFor(Why.NO_CAPTIONS) else Next(this)
 
-    /** The sound is open. Were it over meanwhile, it closes again. */
-    fun soundOpen(run: Long): Next = if (wantsSound(run)) Next(copy(state = State.READING)) else Next(this, listOf(Step.CloseSound(run)))
+    /** The sound is open. Were it over meanwhile, or a pause pressed, it closes again. */
+    fun soundOpen(run: Long): Next = when {
+        !wantsSound(run) -> Next(this, listOf(Step.CloseSound(run)))
+        pausing -> Next(copy(state = State.PAUSED, pausing = false), listOf(Step.CloseSound(run)))
+        else -> Next(copy(state = State.READING))
+    }
 
     /** The sound did not open, or stopped for good. */
     fun soundFailed(run: Long): Next {
@@ -192,20 +197,23 @@ data class ReadOnly(
         return if (ours) endFor(Why.NO_SOUND) else Next(this)
     }
 
-    fun pause(): Next =
-        if (state != State.READING) {
-            Next(this)
-        } else {
-            Next(copy(state = State.PAUSED), listOf(Step.CloseSound(run), Step.HoldCaptions(run)))
-        }
+    /** The other side gave no sound at all while I talked ([ReadOnlySound]): this phone does not hear it. */
+    fun oneSideOnly(run: Long): Next = if (this.run == run && state == State.READING) endFor(Why.ONE_SIDE) else Next(this)
+
+    /** From here on nobody is heard, also when it is pressed while the captions or the sound come back after a pause. */
+    fun pause(): Next = when (state) {
+        State.READING -> Next(copy(state = State.PAUSED), listOf(Step.CloseSound(run), Step.HoldCaptions(run)))
+        State.OPENING_CAPTIONS -> Next(copy(pausing = true))
+        State.OPENING_SOUND -> if (pausing) Next(this) else Next(copy(pausing = true), listOf(Step.HoldCaptions(run)))
+        else -> Next(this)
+    }
 
     /** Goes on after a pause, in the order of the start: the captions, then the sound. */
-    fun goOn(): Next =
-        if (state != State.PAUSED || call == null) {
-            Next(this)
-        } else {
-            Next(copy(state = State.OPENING_CAPTIONS), listOf(Step.OpenCaptions(run, call)))
-        }
+    fun goOn(): Next = when {
+        state == State.PAUSED && call != null -> Next(copy(state = State.OPENING_CAPTIONS), listOf(Step.OpenCaptions(run, call)))
+        state == State.OPENING_CAPTIONS -> Next(copy(pausing = false))
+        else -> Next(this)
+    }
 
     /** It ends, from wherever it is: the person ends it, somebody said no, the call is over, the pairing goes. */
     fun end(): Next {
@@ -214,7 +222,7 @@ data class ReadOnly(
             if (state == State.OPENING_SOUND || state == State.READING) add(Step.CloseSound(run))
             if (call != null) addAll(listOf(Step.CloseCaptions(run), Step.ForgetWords, Step.EndCall(call)))
         }
-        return Next(copy(state = State.OFF, call = null, before = Before()), steps)
+        return Next(copy(state = State.OFF, call = null, before = Before(), pausing = false), steps)
     }
 
     private fun endFor(why: Why): Next = end().let { it.copy(steps = it.steps + Step.Say(why)) }

@@ -49,6 +49,29 @@ class ReadOnlyTest {
     }
 
     @Test
+    fun `a pause pressed while it comes back is kept`() {
+        val back = reading().pause().now.does(listOf(Step.OpenCaptions(1, "c1"))) { goOn() }
+        // While the captions open: the sound does not open at all.
+        val early = back.does(emptyList()) { pause() }
+        assertTrue(early.pausing)
+        assertEquals(State.PAUSED to false, early.does(listOf(Step.HoldCaptions(1))) { captionsOpen(1) }.let { it.state to it.pausing })
+        // Pressed again: it goes on.
+        early.does(emptyList()) { goOn() }.does(listOf(Step.OpenSound(1))) { captionsOpen(1) }
+        // While the sound opens: the captions hear nothing from now on, and it closes as soon as it is there.
+        val late = back.captionsOpen(1).now.does(listOf(Step.HoldCaptions(1))) { pause() }.does(emptyList()) { pause() }
+        assertEquals(State.PAUSED to false, late.does(listOf(Step.CloseSound(1))) { soundOpen(1) }.let { it.state to it.pausing })
+        assertFalse("the end forgets it", late.end().now.pausing)
+    }
+
+    @Test
+    fun `a call of which only I am heard ends, and says why`() {
+        val steps = listOf(Step.CloseSound(1), Step.CloseCaptions(1), Step.ForgetWords, Step.EndCall("c1"), Step.Say(Why.ONE_SIDE))
+        assertFalse(reading().does(steps) { oneSideOnly(1) }.isOn)
+        reading().does(emptyList()) { oneSideOnly(2) }
+        reading().pause().now.does(emptyList()) { oneSideOnly(1) }
+    }
+
+    @Test
     fun `it does not begin beside what keeps a call, nor with half of one`() {
         for ((running, why) in listOf(
             Running(recording = true) to Why.RECORDING,
@@ -131,6 +154,8 @@ class ReadOnlyTest {
         val sound: Set<Long> = emptySet(),
         val captions: Set<Long> = emptySet(),
         val held: Boolean = false,
+        /** The person's last press was a pause. */
+        val paused: Boolean = false,
         val words: Boolean = false,
         /** The calls open on the server (each named by its start), those that keep nothing, and those written down. */
         val server: Set<Long> = emptySet(),
@@ -169,16 +194,20 @@ class ReadOnlyTest {
                 }
             }
             // The captions hear only while they are not held, and only what the sound gives them.
-            return if (!w.held && w.captions.any { it in w.sound }) w.copy(words = true) else w
+            val hears = !w.held && w.captions.any { it in w.sound }
+            assertFalse("heard after a pause was pressed", hears && w.paused)
+            return if (hears) w.copy(words = true) else w
         }
 
         /** Every world that can come next, and what happened. */
         fun next(): List<Pair<String, World>> = buildList {
-            if (it.run < 2) add("choose" to after(it.choose(Running())))
+            if (it.run < 2) add("choose" to copy(paused = paused && it.isOn).after(it.choose(Running())))
             val agreed = if (it.state == State.WAITING_FOR_YES) copy(yes = yes + it.run) else this@World
             add("yes" to agreed.after(it.yes(it.run)))
-            add("pause" to after(it.pause()))
-            add("go on" to after(it.goOn()))
+            val pauses = it.state in listOf(State.OPENING_CAPTIONS, State.OPENING_SOUND, State.READING, State.PAUSED)
+            add("pause" to copy(paused = pauses).after(it.pause()))
+            val goesOn = it.state == State.PAUSED || it.state == State.OPENING_CAPTIONS
+            add("go on" to copy(paused = paused && !goesOn).after(it.goOn()))
             add("end" to after(it.end()))
             add("record instead" to after(it.stopAndRecord()))
             for (run in 1..it.run) add("the captions of $run are gone" to copy(captions = captions - run).after(it.captionsRefused(run)))
