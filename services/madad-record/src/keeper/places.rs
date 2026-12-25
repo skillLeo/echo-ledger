@@ -1,0 +1,180 @@
+//! Places in a text: `[from, to)` in UTF-16 units, whole words, never empty (contract, section 2, rule 3).
+
+use madad_core::text::{is_mark, is_space};
+
+use crate::record::Place;
+
+pub fn units(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
+}
+
+/// The byte where this unit begins. `None`: behind the text, or inside a letter of two units.
+fn byte(text: &str, unit: usize) -> Option<usize> {
+    let mut at = 0;
+    for (byte, c) in text.char_indices() {
+        if at >= unit {
+            return (at == unit).then_some(byte);
+        }
+        at += c.len_utf16();
+    }
+    (at == unit).then_some(text.len())
+}
+
+/// The words at a place.
+pub fn at(text: &str, place: Place) -> Option<&str> {
+    text.get(byte(text, place[0])?..byte(text, place[1])?)
+}
+
+pub fn overlap(a: Place, b: Place) -> bool {
+    a[0] < b[1] && b[0] < a[1]
+}
+
+/// Whether the place lies in the text and covers whole words with nothing but their own signs around them.
+pub fn fits(text: &str, place: Place) -> bool {
+    let (Some(from), Some(to)) = (byte(text, place[0]), byte(text, place[1])) else { return false };
+    let Some(words) = text.get(from..to) else { return false };
+    !words.is_empty() && !words.starts_with(is_space) && !words.ends_with(is_space) && !inside_word(text, from) && !inside_word(text, to)
+}
+
+/// Whether the text may be called stable up to here.
+pub fn ends_word(text: &str, unit: usize) -> bool {
+    byte(text, unit).is_some_and(|byte| !inside_word(text, byte))
+}
+
+/// Belongs to the letter before it.
+fn is_added(c: char) -> bool {
+    is_mark(c) || matches!(c, '\u{300}'..='\u{36f}' | '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
+}
+
+fn is_part(c: char) -> bool {
+    c.is_alphanumeric() || is_added(c)
+}
+
+/// A sign inside a word or a number: can't, twenty-five, 5,000, 3:30.
+fn joins(before: char, sign: char, after: char) -> bool {
+    match sign {
+        '\'' | '’' | '-' => (before.is_alphabetic() || is_added(before)) && after.is_alphabetic(),
+        '.' | ',' | ':' | '/' | '٫' | '٬' => before.is_numeric() && after.is_numeric(),
+        _ => false,
+    }
+}
+
+fn inside_word(text: &str, byte: usize) -> bool {
+    let (before, after) = text.split_at(byte);
+    let (mut before, mut after) = (before.chars().rev(), after.chars());
+    let (Some(last), Some(next)) = (before.next(), after.next()) else { return false };
+    is_added(next)
+        || last == '\u{200d}'
+        || (is_part(last) && is_part(next))
+        || before.next().is_some_and(|c| joins(c, last, next))
+        || after.next().is_some_and(|c| joins(last, next, c))
+}
+
+/// One change of a text: `cut` was taken out and `len` units came in. It says where every other place is now.
+#[derive(Clone, Copy)]
+pub struct Edit {
+    cut: Place,
+    len: usize,
+}
+
+impl Edit {
+    /// `None`: the place held some of the words that changed.
+    pub fn moved(&self, place: Place) -> Option<Place> {
+        if place[1] <= self.cut[0] {
+            Some(place)
+        } else if place[0] >= self.cut[1] {
+            let back = |unit: usize| unit - self.cut[1] + self.cut[0] + self.len;
+            Some([back(place[0]), back(place[1])])
+        } else {
+            None
+        }
+    }
+}
+
+/// Puts other words at a place: the new text, the place of these words in it, and what happened to all other places.
+/// Without words the old ones go together with one space, and the place is then the word beside them. `None`: the place
+/// is not in the text, or nothing would be left of it.
+pub fn put(text: &str, place: Place, words: &str) -> Option<(String, Place, Edit)> {
+    let (from, to) = (byte(text, place[0])?, byte(text, place[1])?);
+    let (before, after) = (text.get(..from)?, text.get(to..)?);
+    if from > to {
+        return None;
+    }
+    let words = words.trim_matches(is_space);
+    if !words.is_empty() {
+        let len = units(words);
+        return Some((format!("{before}{words}{after}"), [place[0], place[0] + len], Edit { cut: place, len }));
+    }
+    let (kept_before, kept_after) = (before.trim_end_matches(is_space), after.trim_start_matches(is_space));
+    let space = if kept_before.is_empty() || kept_after.is_empty() { "" } else { " " };
+    let start = units(kept_before);
+    let cut = [start, units(text) - units(kept_after)];
+    let text = format!("{kept_before}{space}{kept_after}");
+    let beside = if kept_after.is_empty() {
+        let word = kept_before.rsplit(is_space).next()?;
+        [start - units(word), start]
+    } else {
+        let word = kept_after.split(is_space).next()?;
+        [start + units(space), start + units(space) + units(word)]
+    };
+    (beside[0] < beside[1]).then(|| (text, beside, Edit { cut, len: units(space) }))
+}
+
+/// All words with one space between them. Every text the record shows is written like this.
+pub fn tidy(text: &str) -> String {
+    text.split(is_space).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// The place of each word of a tidy text.
+pub fn word_places(text: &str) -> Vec<Place> {
+    let mut at = 0;
+    text.split(' ')
+        .map(|word| {
+            let place = [at, at + units(word)];
+            at = place[1] + 1;
+            place
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_covers_whole_words() {
+        let text = "Is it 5,000 or can't you, بِكم؟ 👍🏽 end";
+        let words = ["Is", "5,000", "can't", "it 5,000 or", "بِكم", "👍🏽", "end"];
+        for words in words {
+            let from = units(&text[..text.find(words).unwrap()]);
+            let place = [from, from + units(words)];
+            assert!(fits(text, place), "{words}");
+            assert_eq!(at(text, place), Some(words));
+        }
+        // A cut word, a space at the edge, a number cut at its comma, a letter without its mark, an empty one, one behind the text.
+        for place in [[0, 1], [0, 3], [6, 7], [8, 11], [14, 17], [26, 27], [3, 3], [5, 2], [36, 99]] {
+            assert!(!fits(text, place), "{place:?}");
+        }
+        assert!(!fits("👍", [0, 1]));
+    }
+
+    #[test]
+    fn other_words_move_the_places_behind_them() {
+        let (text, place, edit) = put("So 15% is 😀 fine", [3, 6], "15% or 50%?").unwrap();
+        assert_eq!((text.as_str(), at(&text, place)), ("So 15% or 50%? is 😀 fine", Some("15% or 50%?")));
+        assert_eq!(at(&text, edit.moved([13, 17]).unwrap()), Some("fine"));
+        assert_eq!(edit.moved([0, 2]), Some([0, 2]));
+        assert_eq!(edit.moved([3, 9]), None);
+    }
+
+    #[test]
+    fn words_that_nobody_said_go_with_their_space() {
+        for (text, place, left, beside) in [("we do not agree", [6, 9], "we do agree", "agree"), ("yes we do", [0, 3], "we do", "we"), ("we do not", [6, 9], "we do", "do")] {
+            let (now, place, _) = put(text, place, "").unwrap();
+            assert_eq!((now.as_str(), at(&now, place)), (left, Some(beside)));
+        }
+        assert!(put("no", [0, 2], "").is_none());
+        let (now, _, edit) = put("we do not agree now", [6, 9], "").unwrap();
+        assert_eq!(at(&now, edit.moved([16, 19]).unwrap()), Some("now"));
+    }
+}

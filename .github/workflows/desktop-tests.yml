@@ -1,4 +1,5 @@
-# The desktop app's front end tests (desktop/src) on GitHub's Linux runners, so the whole suite no longer has to run on
+# The desktop app's tests on GitHub's Linux runners. Its Rust core (desktop/src-tauri): it builds, and every test that
+# needs neither macOS nor Windows. And its front end tests (desktop/src), so the whole suite no longer has to run on
 # one shared Mac: every test file in the three modes the Mac and Windows builds run (no Call Assistant flag on, every
 # one on, and the launch's: the three vitest configs), each mode in two parts side by side, and the types (tsc). The
 # Node version and npm ci are those builds' too. vitest's --shard deals the files out by a hash of their path: the
@@ -6,7 +7,7 @@
 # ran in exactly one part of each mode, or it is named and the run fails.
 #
 # Two parts, by measuring (25 Dec 2026): a whole mode in one job takes 4 min 30 s to 6 min 20 s here, a part 2 min 30 s
-# to 3 min 30 s, so the run ends in about 4 minutes once its runners are free. It is seven jobs at once, from the runner
+# to 3 min 30 s, so the front end ends in about 4 minutes once its runners are free. It is eight jobs at once, from the runner
 # pool every branch shares, and the Mac and Windows builds run the same tests on every merge, so it starts only when
 # asked, never on a push to a working branch, v1.1 or main, or on a pull request:
 #   git push origin <commit>:refs/heads/ci/desk-<name>    (any commit that has this file; delete the branch afterwards)
@@ -19,7 +20,11 @@
 # and the end of the Summary job's log for the whole run, say the same in a form for scripts, one failure a line:
 #   FAILED <mode> <file> > <test name>          <mode> is plain, ca-flags-on or launch-flags
 #   TYPES <file>(<line>): <message>             from tsc
-# npm ci takes 3 seconds here, so nothing is cached. No secrets.
+#   RUST <test name>                            a test of the core; RUST build: it did not come to its tests
+# npm ci takes 3 seconds here, so only the core's build is cached. No secrets.
+#
+# No app is made for Linux: what is behind `cfg(windows)` and `cfg(target_os = "macos")` is not built here, so a green core
+# says nothing of the capture, the windows' own code or the installers. Those stay with the Mac and Windows builds.
 name: Desktop tests
 
 on:
@@ -81,6 +86,66 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-tests-counts-types
+          path: ${{ runner.temp }}/counts/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  core:
+    name: The core (Rust)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # What Tauri and the sound library need to build. Nothing here opens a window or a sound device.
+      - name: Libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev libdbus-1-dev
+
+      # Rust is pinned, not "stable": see desktop-mac.yml.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+          cache-on-failure: true
+
+      # The front end is not built here; Tauri only wants its folder to be there.
+      - name: Does it build
+        working-directory: desktop/src-tauri
+        run: |
+          mkdir -p ../dist && echo '<!doctype html>' > ../dist/index.html
+          cargo check --locked --all-targets --keep-going
+
+      # `shell: bash` makes a fault before the pipe count (pipefail). Every command runs, as in the Mac build.
+      - name: Its tests, and once more with every Call Assistant flag on
+        shell: bash
+        working-directory: desktop/src-tauri
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          failed=0
+          cargo test --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log" || failed=1
+          ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --locked --lib --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/core.log" || failed=1
+          exit "$failed"
+
+      - name: Name its failing tests
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/counts"
+          { sed -nE 's/^test (.+) \.\.\. FAILED$/RUST \1/p' "$RUNNER_TEMP/core.log" 2>/dev/null | sort -u; } > "$RUNNER_TEMP/counts/core.txt"
+          [ -s "$RUNNER_TEMP/counts/core.txt" ] || echo 'RUST build' > "$RUNNER_TEMP/counts/core.txt"
+          cat "$RUNNER_TEMP/counts/core.txt"
+
+      - name: Keep the names for the summary
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-tests-counts-core
           path: ${{ runner.temp }}/counts/
           if-no-files-found: ignore
           retention-days: 1
@@ -218,7 +283,7 @@ jobs:
 
   summary:
     name: Summary
-    needs: [types, tests]
+    needs: [types, core, tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -230,11 +295,12 @@ jobs:
           path: counts
           merge-multiple: true
 
-      # One table for the run. The step fails when tsc or a part did not pass, a part never reported, or a test file
+      # One table for the run. The step fails when tsc, the core or a part did not pass, a part never reported, or a test file
       # ran in no part or in two.
       - name: Passed and failed tests of every mode and part
         env:
           TYPES: ${{ needs.types.result }}
+          CORE: ${{ needs.core.result }}
           TESTS: ${{ needs.tests.result }}
         run: |
           python3 - <<'EOF'
@@ -253,12 +319,13 @@ jobs:
                   part = json.load(f)
               parts[part["mode"], part["part"]] = part
 
-          types = os.environ["TYPES"]
-          lines = ["## Desktop tests", "", f"Types (tsc --noEmit): {said.get(types, types)}", ""]
+          types, core = os.environ["TYPES"], os.environ["CORE"]
+          lines = ["## Desktop tests", "", f"Types (tsc --noEmit): {said.get(types, types)}", "",
+                   f"The core (Rust, on Linux): {said.get(core, core)}", ""]
           lines += ["| Mode | Part | Result | Passed | Failed | Skipped | Files | Time |",
                     "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
           failing, not_run, twice, skipped = [], [], [], collections.defaultdict(list)
-          broken = types != "success" or os.environ["TESTS"] != "success"
+          broken = any(os.environ[job] != "success" for job in ("TYPES", "CORE", "TESTS"))
           for mode, label in modes.items():
               total, ran, every_file, silent = collections.Counter(), collections.Counter(), set(), []
               for number in range(1, int(os.environ["PARTS"]) + 1):
@@ -307,10 +374,14 @@ jobs:
               if len(rows) > limit:
                   lines.append(f"- and {len(rows) - limit} more")
 
-          type_errors = []
-          if os.path.exists("counts/types.txt"):
-              with open("counts/types.txt") as f:
-                  type_errors = f.read().splitlines()
+          def kept(name):
+              if not os.path.exists(f"counts/{name}.txt"):
+                  return []
+              with open(f"counts/{name}.txt") as f:
+                  return f.read().splitlines()
+
+          type_errors, core_failures = kept("types"), kept("core")
+          listed("Failing tests of the core", [f"`{line.removeprefix('RUST ')}`" for line in core_failures])
           listed("Type errors", [f"`{line.removeprefix('TYPES ').replace('`', chr(39))}`" for line in type_errors])
           listed("Failing tests", [f"{where}: `{name.replace('`', chr(39))}`" for _, where, name in failing])
           listed("Test files that did not run", not_run)
@@ -322,7 +393,7 @@ jobs:
               out.write(text)
           print(text)
           # The last lines of this log, for scripts (header).
-          for line in type_errors + [f"FAILED {mode} {name}" for mode, _, name in failing]:
+          for line in type_errors + core_failures + [f"FAILED {mode} {name}" for mode, _, name in failing]:
               print(line)
           raise SystemExit(1 if broken else 0)
           EOF

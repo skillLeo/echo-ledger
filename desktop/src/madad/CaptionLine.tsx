@@ -170,9 +170,11 @@ interface CaptionLineProps extends Pick<ComponentProps<"div">, "ref" | "onPointe
   line: PaintedLine;
   /** Who said it, above the small row: where the sides do not stand apart. */
   who?: ReactNode;
+  /** In the note's place while there is no note: the button that asks for the line again. */
+  under?: ReactNode;
 }
 
-export const CaptionLine = memo(function CaptionLine({ line, who, ...onTheLine }: CaptionLineProps) {
+export const CaptionLine = memo(function CaptionLine({ line, who, under, ...onTheLine }: CaptionLineProps) {
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
@@ -182,6 +184,7 @@ export const CaptionLine = memo(function CaptionLine({ line, who, ...onTheLine }
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}
+      {under}
     </div>
   );
 });

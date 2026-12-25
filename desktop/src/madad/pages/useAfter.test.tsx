@@ -2,12 +2,12 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { after } from "../../../scripts/screens/madadPagesData";
 import type { LearnedAnswer } from "./LearnedCards";
-import { AFTER_EVERY_MS, useAfter, type AfterCore } from "./useAfter";
+import { AFTER_EVERY_MS, AFTER_LATER_MS, useAfter, type AfterCore } from "./useAfter";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
-const page = (core: Partial<AfterCore>) => renderHook(() => useAfter({ load: async () => after("en", "agreed"), answer: async () => undefined, ...core }));
+const page = (core: Partial<AfterCore>) => renderHook(() => useAfter("a", { load: async () => after("en", "agreed"), answer: async () => undefined, ...core }));
 
 describe("the page after a call", () => {
   it("looks again until the call is read, and then no more", async () => {
@@ -98,5 +98,62 @@ describe("the page after a call", () => {
     await act(() => result.current.onAnswer("l0", { answer: "right" }));
     await wait();
     expect([load.mock.calls.length, result.current.data!.learned.map(({ id }) => id)]).toEqual([2, page_.learned.slice(1).map(({ id }) => id)]);
+  });
+
+  it("starts new for the next call, and takes nothing from the call before", async () => {
+    const one = { ...after("en", "agreed"), reading: true };
+    const two = { ...after("en", "agreed"), them: { name: "Sara" } };
+    let late = (_page: typeof one) => {};
+    let failed = (_error: unknown) => {};
+    const first = { load: vi.fn<AfterCore["load"]>().mockResolvedValueOnce(one).mockImplementation(() => new Promise((ok) => { late = ok; })), answer: () => new Promise<void>((_ok, no) => { failed = no; }) };
+    const second = { load: vi.fn<AfterCore["load"]>().mockResolvedValue(two), answer: async () => undefined };
+    const { result, rerender } = renderHook(({ call, core }: { call: string; core: AfterCore }) => useAfter(call, core), { initialProps: { call: "a", core: first } });
+    await wait();
+    act(() => { void result.current.onAnswer("l0", { answer: "right" }); });
+    expect(result.current.data?.learned[0].answer).toBe("right");
+    await wait(AFTER_EVERY_MS);
+    expect(first.load).toHaveBeenCalledTimes(2);
+    rerender({ call: "b", core: second });
+    expect(result.current.data).toBeNull();
+    await wait();
+    // Both of the first call come back only now: what it holds, and that its answer did not arrive.
+    late(one);
+    failed(new Error("offline"));
+    await wait(5 * AFTER_EVERY_MS);
+    const { them, learned } = result.current.data!;
+    expect([them?.name, learned[0].answer, learned[0].failed, first.load.mock.calls.length, second.load.mock.calls.length]).toEqual(["Sara", undefined, undefined, 2, 1]);
+  });
+
+  it.each([{ status: 404 }, { status: 403 }, { code: "not_found" }])("stops at a call that is gone or not for this person (%o), and says so", async (error) => {
+    const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(after("en", "reading")).mockRejectedValue(error);
+    const { result } = page({ load });
+    await wait();
+    expect(result.current.gone).toBe(false);
+    await wait(60 * 60_000);
+    expect([load.mock.calls.length, result.current.data, result.current.gone]).toEqual([2, null, true]);
+  });
+
+  it("asks less often when the reading takes long or nobody answers", async () => {
+    const load = vi.fn<AfterCore["load"]>().mockRejectedValue(new Error("offline"));
+    const { result } = page({ load });
+    await wait(60 * 60_000);
+    expect(load.mock.calls.length).toBeLessThan(80);
+    expect(result.current.gone).toBe(false);
+    load.mockResolvedValue(after("en", "agreed"));
+    await wait(AFTER_LATER_MS);
+    expect(result.current.data?.reading).toBe(false);
+  });
+
+  it("asks for the page again after each answer: an answered promise leaves the other lists", async () => {
+    const page_ = after("en", "agreed");
+    for (const answer of ["right", "not_important"] as const) {
+      const load = vi.fn<AfterCore["load"]>().mockResolvedValueOnce(page_).mockResolvedValue({ ...page_, open: [] });
+      const { result } = page({ load });
+      await wait();
+      expect(result.current.data!.open).not.toEqual([]);
+      await act(() => result.current.onAnswer("l0", { answer }));
+      await wait();
+      expect([load.mock.calls.length, result.current.data!.open, result.current.data!.learned[0].answer]).toEqual([2, [], answer]);
+    }
   });
 });

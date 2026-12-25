@@ -45,7 +45,9 @@ async function v2Copy(mode, header = '', view = 'original') {
         FilamentNotification: function () { return notice; },
     };
     page.window = page;
-    const script = copySource.slice(copySource.indexOf('<script>') + 8, copySource.indexOf('</script>')).replace(/@js\([^)]*\)\)/g, "'Copied'");
+    const script = copySource.slice(copySource.indexOf('<script>') + 8, copySource.indexOf('</script>')).replace(/@js\([^)]*\)\)/g, "'Copied'")
+        // What the page adds while the Arabic view is on for somebody.
+        .replace(/\{!!.*?\? "(.*?)" : '' !!\}/g, '$1');
     vm.runInNewContext(script, page);
     await page.elV2Copy(mode, header);
     return { clip, classic: p };

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import type { AgreedItem, CallEvent, Proof, Say } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { fastCall } from "../store/testCall";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, useQuestions, type ProofPanelProps, type ProofSound, type Question } from ".";
 import { ANSWER_MS } from "./questions";
 
@@ -113,6 +113,22 @@ describe("an opened proof", () => {
     cleanup();
     open(call, { sound: null });
     expect(button(/^Hear it: /).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it.each(LANGS)("asks once whether an unknown device is a headset, with two answers of the same weight: %s", (lang) => {
+    const onAnswer = vi.fn();
+    open(call, { lang, sound: still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer } }) });
+    const question = screen.getByRole("group", { name: word("side.isHeadset", lang) });
+    expect(question.textContent).toContain("External Headphones");
+    // The question stands in place of the reason.
+    expect(screen.queryByText(word("side.noHeadphones", lang))).toBeNull();
+    const [headset, speakers, ...more] = within(question).getAllByRole("button");
+    expect([headset.textContent, speakers.textContent, more.length]).toEqual([word("side.headset", lang), word("side.speakers", lang), 0]);
+    expect(headset.className).toBe(speakers.className);
+    fireEvent.click(speakers);
+    fireEvent.click(headset);
+    expect(onAnswer.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("names a website and when it was looked at, and leads nowhere", () => {
@@ -354,6 +370,39 @@ describe("Ask", () => {
     expect(list()).toEqual([["First?", "answered", "late"], [undefined, "answered", "to-them"], ["Second?", "looking", undefined], [undefined, "answered", "from-the-strip"]]);
     rerender({ say: answer("now", to("k-2")) });
     expect(list()[2]).toEqual(["Second?", "answered", "now"]);
+  });
+
+  it("lets a question from the strip go off beside another one, and each waits its own time", () => {
+    vi.useFakeTimers();
+    const { ask, onAsk, list, result } = start();
+    ask("First?");
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    act(() => { result.current.add!("From the strip?"); });
+    expect(onAsk.mock.calls).toEqual([["First?"], ["From the strip?"]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "looking", undefined]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2 - 1); });
+    expect(list()[1][1]).toBe("looking");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(list()[1][1]).toBe("unsure");
+  });
+
+  it("keeps of its answers only the one that stands in a new whole call: another may have been taken back in between", () => {
+    const { ask, list, rerender } = start();
+    ask("First?");
+    rerender({ say: answer("a", to("k-1")) });
+    rerender({ say: answer("b") });
+    ask("Second?");
+    const all = [["First?", "answered", "a"], [undefined, "answered", "b"], ["Second?", "looking", undefined]];
+    expect(list()).toEqual(all);
+    rerender({ say: answer("b"), whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 200 });
+    expect(list()).toEqual(all.slice(2));
+    rerender({ say: answer("c", to("k-2")), whole: 200 });
+    expect(list()).toEqual([["Second?", "answered", "c"]]);
   });
 
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {

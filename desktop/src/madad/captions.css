@@ -11,7 +11,8 @@
 .mdw {
   /* Inter first: it has no Arabic letters, so Arabic and Urdu letters go to their own face while digits and Latin
      words inside them stay in Inter. */
-  --mdw-face-latin: Inter, system-ui, "Segoe UI", sans-serif;
+  /* With the Arabic face too: a computer left to choose one for a name in an English window may take Nastaliq. */
+  --mdw-face-latin: Inter, "IBM Plex Sans Arabic", system-ui, "Segoe UI", sans-serif;
   --mdw-face-ar: Inter, "IBM Plex Sans Arabic", system-ui, "Segoe UI", sans-serif;
   --mdw-face-ur: Inter, "Noto Nastaliq Urdu", serif;
   /* The size of the newest line: the user's pick (--mdw-size, 22 to 44) or the default of the row's language. */
