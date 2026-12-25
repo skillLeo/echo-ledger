@@ -118,7 +118,7 @@ it off reaches the apps the next time they read their settings.
 | `row_menu_v2` | Desktop rows with one menu, and selection mode | **Everyone**, after the check below |
 | `ui_compact_floating` | The desktop's windows in calls small by default, in sizes S, M and L | **Everyone** |
 | `export_proof` | Export my data asks for the password or a code first | **Everyone**, once the app release that sends the proof is out |
-| `request_messages` | Request links: a message, voice notes, screenshots and files, sent together | Off until its last security point (SW-48) is fixed and checked |
+| `request_messages` | Request links: a message, voice notes, screenshots and files, sent together | Off until its last check is done |
 | `card_payments` | Pay by card on an upgrade request | Off until the card provider's account is set up |
 | `v21_win_titlebar` | The desktop's own title row on Windows | Off until the Windows title row pictures pass and the Microsoft Store certifies the app |
 
