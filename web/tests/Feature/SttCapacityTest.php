@@ -142,7 +142,7 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
         ->assertJsonStructure(['provider', 'mode', 'expires_at', 'keyterms', 'grants' => [['channel', 'transport', 'protocol', 'ws_url', 'redeem_by', 'max_session_seconds', 'audio', 'init_messages']]])
         ->assertJsonPath('provider', 'soniox')->assertJsonPath('mode', 'cloud')
         ->assertJsonPath('grants.0.ws_url', 'wss://stt-rt.soniox.com/transcribe-websocket')
-        ->assertJsonPath('grants.0.init_messages.0.model', 'stt-rt-v5')
+        ->assertJsonPath('grants.0.init_messages.0.model', 'stt-rt-v6')
         ->assertJsonPath('grants.0.init_messages.0.language_hints', ['ur', 'en'])
         ->assertJsonPath('grants.1.channel', 'client');
     expect($response->json('grants.0.init_messages.0.api_key'))->not->toBe($response->json('grants.1.init_messages.0.api_key'))
@@ -164,7 +164,7 @@ it('gives an app that sends the key with the connection a soniox_rt_header grant
     $response->assertOk()->assertJsonPath('provider', 'soniox');
     foreach ($response->json('grants') as $grant) {
         expect($grant['protocol'])->toBe('soniox_rt_header')->and($grant['api_key'])->toStartWith('temp:')
-            ->and($grant['init_messages'][0])->not->toHaveKey('api_key')->and($grant['init_messages'][0]['model'])->toBe('stt-rt-v5');
+            ->and($grant['init_messages'][0])->not->toHaveKey('api_key')->and($grant['init_messages'][0]['model'])->toBe('stt-rt-v6');
     }
     expect($response->json('grants.0.api_key'))->not->toBe($response->json('grants.1.api_key'))
         ->and($response->getContent())->not->toContain('soniox_secret');
@@ -465,7 +465,7 @@ it('bills Soniox minutes as AssemblyAI\'s live minutes, at Soniox\'s price and o
     expect($sonioxReport->json('report.cost_usd'))->toBe(0.24)->and($sonioxReport->json('report.provider'))->toBe('soniox')
         ->and($aaiReport->json('report.cost_usd'))->toBe(0.9)
         ->and($sonioxReport->json('live_translate.used_usd'))->toEqual(0);
-    $this->assertDatabaseHas('usage_ledger', ['report_id' => 'cap-soniox-1', 'provider' => 'soniox', 'use_case' => 'live_captions', 'model' => 'stt-rt-v5', 'billed_ms' => 7_200_000]);
+    $this->assertDatabaseHas('usage_ledger', ['report_id' => 'cap-soniox-1', 'provider' => 'soniox', 'use_case' => 'live_captions', 'model' => 'stt-rt-v6', 'billed_ms' => 7_200_000]);
     // The person's minutes: the same 120 either way.
     $limits = app(PlanLimits::class);
     expect($limits->minutesUsed($soniox->workspace_id))->toEqual(120)->and($limits->minutesUsed($aai->workspace_id))->toEqual(120);

@@ -40,11 +40,11 @@
     </x-filament::section>
     <x-filament::section>
         <x-slot name="heading">{{ __('Then') }}</x-slot>
-        <ol style="display:grid;gap:.5rem;list-style:decimal;padding-left:1.25rem">
+        <ol style="display:grid;gap:.5rem;list-style:decimal;padding-inline-start:1.25rem">
             <li>{{ __('Open the app and enter your email.') }}</li>
             <li>{{ __('Type the code we email you. That is it: no password needed.') }}</li>
             {{-- Only where the plan transcribes with the person's own key and none is saved yet (BW-03). --}}
-            @if (($settings = \App\Filament\Support\SettingsContext::current()) !== null && $settings->flag('free_or_key') && ! $settings->flag('key'))
+            @if (($settings = \App\Filament\Support\SettingsContext::current()) !== null && $settings->flag('needs_key'))
                 <li><a class="underline" href="{{ \App\Filament\Auth\EditProfile::settingsUrl('transcription-key') }}">{{ __('This plan transcribes with your own Groq key. Add it in Settings › Transcription key.') }}</a></li>
             @endif
         </ol>

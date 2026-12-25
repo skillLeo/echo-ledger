@@ -25,7 +25,6 @@ use App\Services\TranscriptStore;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
-use App\Services\Workspaces\PlanLimits;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
 use App\Stt\Data\SubmitResult;
@@ -106,9 +105,10 @@ final class TranscribeFinalJob implements ShouldQueue
 
         $provider = SttProviderKey::from($transcript->provider);
         // Since v1.6 (the Free plan): a person without transcription on EchoLedger has their own Groq key used, also for
-        // a transcript started before their plan changed or re-transcribed; without one it fails with what to do.
+        // a transcript started before their plan changed or re-transcribed; without one it fails with what to do. On Free
+        // with minutes, their key takes what the month's minutes do not reach any more.
         $ownKey = (bool) (($transcript->meta ?? [])['own_key'] ?? false);
-        if (! $ownKey && FinalTranscriptCoordinator::needsOwnKey($session, $provider)) {
+        if (! $ownKey && FinalTranscriptCoordinator::needsOwnKey($session, $provider, $transcript)) {
             $provider = SttProviderKey::Groq;
             $ownKey = true;
             $transcript->forceFill(['provider' => $provider->value, 'meta' => [...($transcript->meta ?? []), 'own_key' => true]])->save();
@@ -136,8 +136,7 @@ final class TranscribeFinalJob implements ShouldQueue
                 return;
             }
             // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
-            $left = UsageLedger::minutesTaken($transcript) ? null : app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
-            if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
+            if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ! FinalTranscriptCoordinator::fitsTheMonth($session, $provider, $transcript)) {
                 $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
 
                 return;

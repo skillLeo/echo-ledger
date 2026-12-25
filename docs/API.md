@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cv (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cw (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cw (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv; see "Your own transcription key" and "Usage and monthly limit"): Free is "120 minutes a month, then your own Groq key". On the free plan with transcription on EchoLedger, a final transcript that the month's minutes do not hold any more runs on the person's own Groq key when one is saved, bills nothing and counts no minutes; without a key it fails with `budget_exceeded`, as before. A paid plan never turns to the key. `plan.own_key_after_minutes` in `GET /api/me/entitlements` says whether the person's plan works so; the estimates of `POST /api/sessions/transcribe-estimate` and `transcribe_estimate` give 0 minutes for a recording the key takes. Clients need no change.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
@@ -430,8 +431,10 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
 - `POST /api/account/export` — `library:read`, `{"password"}`, `{"otp"}` or `{"email_code"}` (since 2.0.0-bq; needed
   while `export_proof` is on, checked whenever sent) → `202 {"id": "01JF…", "status": "making"}`; `GET
   /api/account/export/{id}` → `{"id", "status": "making" | "ready" | "failed", "url": "…" | null, "expires_at"}`:
-  one ZIP with every recording's audio, transcripts (all views made), screens, project files and notes, and a
-  `manifest.json`; since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
+  one ZIP with every recording's audio, transcripts (all views made, and `…-history.json` with every version of an
+  edited one), screens, project files and notes, each project's `contacts.json`, `words.json` and `filing-rules.json`
+  (only what has something in it), and a `manifest.json` (with each recording's labels, bookmarks and whether it is
+  pinned); since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
   lines, suggestions, facts, summary, report and usage, from every workspace), and since 2.0.0-p a `library.json` with
   the person's lists and saved views of every workspace (the manifest's `library` names it). The export is kept for 24 hours. Each answer's link works for 10 minutes and once: ask again for a new one when it is used or old. The account's email gets a link to Privacy & data in the console, which asks for the sign-in and "Confirm it's you".
 
@@ -532,7 +535,7 @@ for the plan (then the default plan). Every route checks them; the apps only sho
 - `GET /api/me/entitlements` — `config:read`:
   ```json
   {"plan": {"key": "free", "name": "Free", "badge": "FREE", "color": "#64748b", "expires_at": null,
-            "trial_minutes_left": 0, "next": null},
+            "trial_minutes_left": 0, "own_key_after_minutes": false, "next": null},
    "features": {"platform_transcription": {"enabled": false, "name": "Transcription on EchoLedger",
                   "description": "…", "cost": "paid", "lowest_plan": "pro"},
                 "views": {"enabled": false, "…": "…"}},
@@ -571,6 +574,11 @@ for the plan (then the default plan). Every route checks them; the apps only sho
   transcript is `failed` with `error_code: "needs_transcription_key"` ("Add your free Groq key in Account →
   Transcription key"). Retry and Re-transcribe use the same key. (The desktop has no on-device engine today: a Free
   computer uses the person's key too.)
+- Since 2.0.0-cw the free plan with `platform_transcription` and a monthly limit of minutes takes the key over once the
+  minutes are used: a final transcript that does not fit what is left (with those started before it) runs on the
+  person's saved key (`own_key`, not billable, no minutes). Without a key it is `failed` with `budget_exceeded`. The
+  next month starts on the minutes again. `plan.own_key_after_minutes` is `true` on such a plan (also without a key),
+  else `false`. The server's own monthly limit never turns to a person's key.
 
 ### Errors and counting rules (since v1.6)
 | `code` | Status | When |
@@ -929,7 +937,8 @@ permission, and erased 90 days after the request is decided or cancelled (the re
 (bank, branch, account title, account number, IBAN, a note) are set in Admin → Plans → Payment details.
 
 ### Public pages and app downloads (since v1.5)
-No sign-in, throttled (60/min/IP). The apps open these pages in the browser.
+No sign-in, throttled (300 a minute for one network, IPv6 by its /64; an app's file 60 a minute, counted apart). The apps
+open these pages in the browser.
 - `GET /terms`, `GET /privacy` (the processors that handle recordings are listed there), `GET /account/delete` (see
   "Your account"), `GET /downloads` (the latest phone, Windows and Mac builds with version, size and SHA-256, and the
   older versions).
@@ -986,7 +995,7 @@ upload retries, the badge, states and the profile (since 2.0.0-r)".
            "minutes": 812.5, "cost_usd": 6.42,
            "limit_minutes": 3000, "limit_usd": null,
            "warn_at_percent": 80, "warn": false, "limit_reached": false},
- "live_translate": {"model": "stt-rt-v5", "monthly_usd": 10.0,
+ "live_translate": {"model": "stt-rt-v6", "monthly_usd": 10.0,
                     "game": {"target": "en", "spoken": ["ar", "en"], "speed": "fastest"},
                     "watch": {"target": "ur", "speed": "balanced"},
                     "budget": {"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}}}
@@ -1264,7 +1273,7 @@ projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_cou
 Live Translate on the phone (Phase B: game voice chat and videos). Body `{"mode": "game"|"watch", "target_language":
 "en", "language_hints": ["ar"]}` (two-letter codes). The server asks Soniox for a temporary key
 (`transcribe_websocket`, 10 minutes) and answers `200 {"provider": "soniox", "api_key": "temp:…", "expires_at": "…",
-"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v5", "translation": {"type":
+"websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v6", "translation": {"type":
 "one_way", "target_language": "en"}, "language_hints": ["ar"]}` (`Cache-Control: no-store`). The phone streams to
 Soniox directly and asks again before `expires_at`; no audio passes through the server and the account key never
 leaves it. The answer also carries `budget`: `{"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}`,
@@ -1386,7 +1395,7 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
   `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
   `init_messages` holds one object, the
   stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
-  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v5", "audio_format": "pcm_s16le",
+  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v6", "audio_format": "pcm_s16le",
   "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"],
   "context": {"terms": ["Acme Holdings"]}}` (`language_hints` the choice's languages, Auto's list for Auto;
   `context` only with key terms). Replies are `{"tokens": [{"text", "start_ms", "end_ms", "confidence", "is_final",
@@ -4460,7 +4469,8 @@ the usage ledger:
   yet is not submitted and fails with `error_code` `budget_exceeded` (it can be retried from the console after the
   limit is raised); sockets already open are not cut. Since 2.0.0-bf a final transcript fails so too when it would
   pass the plan's monthly minutes together with the final transcripts started before it and not finished yet (at
-  their estimate), so recordings uploaded at once near the limit cannot together pass it. Since 2.0.0-bh this
+  their estimate), so recordings uploaded at once near the limit cannot together pass it (on Free, a saved Groq key of
+  the person's own takes those over since 2.0.0-cw, see "Your own transcription key"). Since 2.0.0-bh this
   server-wide limit counts them so too (minutes and US$, every workspace's): a final transcript, `stt/token` and a
   grant's `max_session_seconds` see what is used plus what is on its way.
 - **AI pause (since 2.0.0-bf):** once the month's spend reaches a share of the US$ limit (Settings → Storage → Monthly limit →

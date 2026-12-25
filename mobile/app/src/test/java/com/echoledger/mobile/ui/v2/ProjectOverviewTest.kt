@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.OverviewSummaryDto
 import com.echoledger.mobile.data.ProjectOverviewDto
 import com.echoledger.mobile.testsupport.FakeServer
@@ -49,9 +50,9 @@ class ProjectOverviewTest : ScreenTest() {
         server.on("GET", overviewPath, FakeServer.json(200, overviewJson()))
     }
 
-    private fun overviewJson(ai: String = "on", files: Int = 2, summary: String = SUMMARY): String =
+    private fun overviewJson(ai: String = "on", files: Int = 2, summary: String = SUMMARY, recordings: Int = 2): String =
         """{"data":{"summary":${if (ai == "on") summary else "null"},"recent":[],
-            "stats":{"recordings":2,"files":$files,"submissions":0,"last_activity_at":null},"ai":"$ai"}}"""
+            "stats":{"recordings":$recordings,"files":$files,"submissions":0,"last_activity_at":null},"ai":"$ai"}}"""
 
     private fun flag(on: Boolean) {
         vm.updateSettings { it.copy(uiFlags = it.uiFlags + (UiFlags.PROJECTS_V2 to on)) }
@@ -138,12 +139,60 @@ class ProjectOverviewTest : ScreenTest() {
         waitFor("40% in advance.")
     }
 
+    /** Files, but no recording: "Get started" stood above it for a moment, until the first answer came (BW-194). */
+    @Test
+    fun aProjectIsOnlyCalledEmptyOnceTheServerHasSaidSo() {
+        val held = server.hold()
+        val nothing = """{"status":"none","what_it_is":null,"open_items":[],"decisions":[]}"""
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        server.on("GET", "/api/clients/$project/rules", FakeServer.json(200, """{"data":[]}"""))
+        server.on("GET", "/api/clients/$project/workspace") {
+            held.await()
+            FakeServer.json(200, WorkspaceFixtures.workspaceJson())
+        }
+        server.on("GET", overviewPath) {
+            held.await()
+            FakeServer.json(200, overviewJson(summary = nothing, recordings = 0))
+        }
+        app.graph.library.clear()
+        flag(true)
+        open()
+        pumpUntil("both reads on their way") {
+            listOf(overviewPath, "/api/clients/$project/workspace").all { server.requestsTo("GET", it).isNotEmpty() }
+        }
+        compose.waitForIdle()
+        assertTrue(has("Overview"))
+        assertFalse("nobody knows yet whether it is empty", has("Get started"))
+        assertFalse(has("Ask anything about this project"))
+        held.open()
+        waitFor("Ask anything about this project")
+        assertFalse(has("Get started"))
+    }
+
+    /** No network, and no recording of it on this phone: the Overview says so, and Try again reads both answers anew. */
+    @Test
+    fun anOverviewThatCannotBeReadSaysSoAndTriesAgain() {
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        server.on("GET", "/api/clients/$project/workspace", FakeServer.json(500, "{}"))
+        server.on("GET", overviewPath, FakeServer.json(500, "{}"))
+        app.graph.library.clear()
+        flag(true)
+        open()
+        waitFor(app.getString(R.string.v2_ws_failed_title))
+        assertFalse(has("Get started"))
+        server.on("GET", "/api/clients/$project/workspace", FakeServer.json(200, WorkspaceFixtures.workspaceJson()))
+        server.on("GET", overviewPath, FakeServer.json(200, overviewJson(recordings = 0)))
+        press(app.getString(R.string.v2_ws_try_again))
+        waitFor("Ship cotton lawn to Qureshi Textiles in March")
+        waitFor("Ask anything about this project")
+    }
+
     @Test
     fun aProjectWithNothingInItYetShowsItsFirstSteps() {
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
         server.on("GET", "/api/clients/$project/rules", FakeServer.json(200, """{"data":[]}"""))
         val nothing = """{"status":"none","what_it_is":null,"open_items":[],"decisions":[]}"""
-        server.on("GET", overviewPath, FakeServer.json(200, overviewJson(files = 0, summary = nothing)))
+        server.on("GET", overviewPath, FakeServer.json(200, overviewJson(files = 0, summary = nothing, recordings = 0)))
         // The Library is a cache a later read only adds to: it is emptied as signing out does, and the reads after stay empty.
         app.graph.library.clear()
         flag(true)

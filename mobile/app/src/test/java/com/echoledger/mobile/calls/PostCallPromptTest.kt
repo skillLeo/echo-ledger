@@ -75,11 +75,17 @@ class PostCallPromptTest : AppTest() {
     private fun discardWork(id: String) =
         WorkManager.getInstance(app).getWorkInfosForUniqueWork(DiscardLaterWorker.workName(id)).get(10, TimeUnit.SECONDS)
 
+    /** The delete that waits for its time: it is queued a moment after the recording is marked as on its way out. */
+    private fun queuedDiscard(id: String): WorkInfo {
+        pumpUntil("the delete of $id to be queued") { discardWork(id).isNotEmpty() }
+        return discardWork(id).single()
+    }
+
     private fun timeoutWork(id: String) =
         WorkManager.getInstance(app).getWorkInfosForUniqueWork(DecisionTimeoutWorker.workName(id)).get(10, TimeUnit.SECONDS)
 
     private fun runDiscardWork(id: String) =
-        androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(discardWork(id).single().id)
+        androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(queuedDiscard(id).id)
 
     private fun asked(id: String = "call-1") {
         PostCallPrompt.show(app, call(id), "dark")
@@ -219,7 +225,7 @@ class PostCallPromptTest : AppTest() {
         assertTrue("the file outlasts it, so a late Undo still finds it", app.graph.recordings.encryptedFile("call-1").exists())
 
         // WorkManager keeps the delete when the app is closed or killed meanwhile; it runs only when the time is over.
-        val work = discardWork("call-1").single()
+        val work = queuedDiscard("call-1")
         assertEquals(WorkInfo.State.ENQUEUED, work.state)
         assertTrue("its delay is at least the line's time", work.initialDelayMillis >= DecisionPopup.DONE_MS)
         runDiscardWork("call-1")
@@ -408,8 +414,7 @@ class PostCallPromptTest : AppTest() {
         pumpUntil("call-3 on its way out") { app.peekRecording("call-3")?.state == Decisions.DISCARDING }
         assertEquals(Decisions.PROCESS, app.peekRecording("call-3")?.undoIn)
         // Its delete is queued a moment after the store says so (another thread).
-        pumpUntil("call-3's delete queued") { discardWork("call-3").isNotEmpty() }
-        assertTrue(discardWork("call-3").single().initialDelayMillis >= 3_000)
+        assertTrue(queuedDiscard("call-3").initialDelayMillis >= 3_000)
     }
 
     /** The shade's "Deleted · …" lines that offer Undo. */
@@ -507,7 +512,7 @@ class PostCallPromptTest : AppTest() {
         pumpUntil("call-2 on its way out") { app.peekRecording("call-2")?.state == Decisions.DISCARDING }
         assertEquals(Decisions.PROCESS, app.peekRecording("call-2")?.undoIn)
         assertFalse(app.peekRecording("call-2")!!.restoredDelete)
-        assertTrue("a whole line's time", discardWork("call-2").single().initialDelayMillis >= DecisionPopup.DONE_MS)
+        assertTrue("a whole line's time", queuedDiscard("call-2").initialDelayMillis >= DecisionPopup.DONE_MS)
 
         DecisionPopup.undo(app)
         pumpUntil("call-2 back") { app.peekRecording("call-2")?.state == "pending_decision" }
@@ -606,7 +611,7 @@ class PostCallPromptTest : AppTest() {
         val now = System.currentTimeMillis()
         val discarding = runBlocking { Decisions.discardLater(app, "call-1", nowMs = now, afterMs = 20_000) }!!
         assertEquals(java.time.Instant.ofEpochMilli(now + 20_000).toString(), discarding.discardAt)
-        assertTrue(discardWork("call-1").single().initialDelayMillis >= 20_000)
+        assertTrue(queuedDiscard("call-1").initialDelayMillis >= 20_000)
         // The default is unchanged.
         call("call-2")
         val usual = runBlocking { Decisions.discardLater(app, "call-2", nowMs = now) }!!
@@ -879,7 +884,7 @@ class PostCallPromptTest : AppTest() {
         assertEquals(listOf("Undo"), actions(lineOf()))
         assertNull("its Undo is in the shade, which outlives the process", app.peekRecording("call-1")?.undoIn)
         assertTrue("the tap deletes nothing", app.graph.recordings.encryptedFile("call-1").exists())
-        val work = discardWork("call-1").single()
+        val work = queuedDiscard("call-1")
         assertTrue("the file outlasts the line", work.initialDelayMillis > DecisionPopup.DISCARDED_MS)
         runDiscardWork("call-1")
         pumpUntil("deleted") { app.graph.recordings.get("call-1") == null }
@@ -970,7 +975,7 @@ class PostCallPromptTest : AppTest() {
         assertEquals(CallLines.Line("call-1", Pick.DELETE), lines.shown.last().line)
         pumpUntil("on its way out") { app.peekRecording("call-1")?.state == Decisions.DISCARDING }
         assertEquals(Decisions.PROCESS, app.peekRecording("call-1")?.undoIn)
-        assertTrue(discardWork("call-1").single().initialDelayMillis >= CallLines.LONG_MS + Decisions.DISCARD_GRACE_MS)
+        assertTrue(queuedDiscard("call-1").initialDelayMillis >= CallLines.LONG_MS + Decisions.DISCARD_GRACE_MS)
         lines.shown.last().actions.ended()
         after(DecisionPopup.DONE_MS + 1)
         assertEquals("no overlay window after the Undo flow", 0, overlayWindows())
@@ -1184,7 +1189,7 @@ class PostCallPromptTest : AppTest() {
         assertEquals(3_000L, lines.shown.single().lineMs)
         pumpUntil("on its way out") { app.peekRecording("call-1")?.state == Decisions.DISCARDING }
         assertEquals(Decisions.PROCESS, app.peekRecording("call-1")?.undoIn)
-        assertTrue(discardWork("call-1").single().initialDelayMillis in 3_000..3_000 + Decisions.DISCARD_GRACE_MS)
+        assertTrue(queuedDiscard("call-1").initialDelayMillis in 3_000..3_000 + Decisions.DISCARD_GRACE_MS)
         assertTrue(notifications().isEmpty())
     }
 }

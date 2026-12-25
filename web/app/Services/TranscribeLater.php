@@ -61,7 +61,29 @@ final class TranscribeLater
         }
 
         // The same estimate as a transcript on its way (its declared length kept within what the file holds).
-        return PlanLimits::estimatedMinutes($session, $provider);
+        $minutes = PlanLimits::estimatedMinutes($session, $provider);
+
+        return $this->keyTakes($session, $minutes, $this->minutesLeft((int) $session->workspace_id, (int) $session->user_id)) ? null : $minutes;
+    }
+
+    /** On Free, where [$left] minutes do not hold a recording of [$minutes], the person's own key takes it (none billed). */
+    private function keyTakes(CaptureSession $session, int $minutes, ?int $left): bool
+    {
+        return $left !== null && $minutes > $left && $this->goesOnWithOwnKey((int) $session->workspace_id, (int) $session->user_id);
+    }
+
+    /** Entitlements::goesOnWithOwnKey, asked once a web request (a Library page asks it a row). */
+    private function goesOnWithOwnKey(int $workspaceId, int $userId): bool
+    {
+        if (app()->runningInConsole() && ! app()->runningUnitTests()) {
+            return app(Entitlements::class)->goesOnWithOwnKey($workspaceId, $userId);
+        }
+        $key = 'el.goes-on-with-own-key.'.$workspaceId.'.'.$userId;
+        if (! request()->attributes->has($key)) {
+            request()->attributes->set($key, app(Entitlements::class)->goesOnWithOwnKey($workspaceId, $userId));
+        }
+
+        return (bool) request()->attributes->get($key);
     }
 
     /**
@@ -234,14 +256,15 @@ final class TranscribeLater
     private function startManyIn(int $workspaceId, int $userId, array $ids): array
     {
         [$eligible, $skipped] = $this->sort($workspaceId, $userId, $ids);
-        $minutes = (int) $eligible->sum(fn (CaptureSession $s): int => $this->minutes($s));
+        $each = $this->minutesOfEach($eligible, $workspaceId, $userId);
+        $minutes = array_sum($each);
         if ($eligible->isEmpty()) {
             return ['started' => [], 'skipped' => $skipped, 'minutes' => 0];
         }
         // Nothing starts when any of them would need a key the person does not have.
         $eligible->each(fn (CaptureSession $s) => $this->assertKey($s));
 
-        return $this->alone($workspaceId, function () use ($workspaceId, $userId, $eligible, $skipped, $minutes): array {
+        return $this->alone($workspaceId, function () use ($workspaceId, $userId, $eligible, $skipped, $minutes, $each): array {
             $this->assertBudget($workspaceId, $userId, $minutes);
             $started = [];
             $spent = 0;
@@ -257,7 +280,7 @@ final class TranscribeLater
                 }
                 if ($transcript !== null) {
                     $started[] = $session->id;
-                    $spent += $this->minutes($session);
+                    $spent += ($transcript->meta['own_key'] ?? false) ? 0 : $each[$session->id];
                 } else {
                     // Another request started it a moment ago.
                     $skipped[] = ['id' => $session->id, 'code' => 'not_audio_only'];
@@ -287,9 +310,30 @@ final class TranscribeLater
     private function estimateIn(int $workspaceId, int $userId, array $ids): array
     {
         [$eligible] = $this->sort($workspaceId, $userId, $ids);
-        $items = $eligible->map(fn (CaptureSession $s): array => ['id' => $s->id, 'minutes' => $this->minutes($s)])->values()->all();
+        $each = $this->minutesOfEach($eligible, $workspaceId, $userId);
+        $items = array_map(fn (string $id, int $minutes): array => ['id' => $id, 'minutes' => $minutes], array_keys($each), $each);
 
-        return ['minutes' => array_sum(array_column($items, 'minutes')), 'minutes_left' => $this->minutesLeft($workspaceId, $userId), 'items' => $items];
+        return ['minutes' => array_sum($each), 'minutes_left' => $this->minutesLeft($workspaceId, $userId), 'items' => $items];
+    }
+
+    /**
+     * The minutes each of these recordings takes when they start in this order: on Free with a key saved, one that the
+     * minutes left after those before it do not hold takes none (the key takes it).
+     *
+     * @param  Collection<int, CaptureSession>  $sessions
+     * @return array<string, int>
+     */
+    private function minutesOfEach(Collection $sessions, int $workspaceId, int $userId): array
+    {
+        $left = $this->minutesLeft($workspaceId, $userId);
+        $each = [];
+        foreach ($sessions as $session) {
+            $minutes = $this->minutes($session);
+            $each[$session->id] = $this->keyTakes($session, $minutes, $left) ? 0 : $minutes;
+            $left = $left === null ? null : $left - $each[$session->id];
+        }
+
+        return $each;
     }
 
     /**
@@ -369,7 +413,8 @@ final class TranscribeLater
     {
         // Worked out again under the lock: what other starts spent a moment ago counts.
         $left = $this->minutesLeft($workspaceId, $userId, fresh: true);
-        if ($left !== null && $needed > $left) {
+        // On Free with a key saved, what the minutes do not hold goes on with the key (FinalTranscriptCoordinator).
+        if ($left !== null && $needed > $left && ! app(Entitlements::class)->goesOnWithOwnKey($workspaceId, $userId)) {
             throw new ApiError(403, 'budget_exceeded', PlanLimits::MINUTES_MESSAGE, ['limit' => 'monthly_minutes', 'minutes_needed' => $needed, 'minutes_left' => $left]);
         }
     }
