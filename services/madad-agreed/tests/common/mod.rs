@@ -92,7 +92,11 @@ pub fn facts(id: &str, text: &str, lang: &str, at: [u64; 2], hearing: Hearing) -
             .map_or_else(|| json!(fact.value.as_str()), |number| json!(number)),
     };
     let mut out: Vec<Value> = Vec::new();
-    let mut push = |kind: &str, value: Value, unit: Option<&str>, soft: bool, chars: [usize; 2]| {
+    let mut push = |kind: &str,
+                    value: Value,
+                    [unit, per]: [Option<&str>; 2],
+                    soft: bool,
+                    chars: [usize; 2]| {
         let sound = chars.map(|c| at[0] + (at[1] - at[0]) * c as u64 / count.max(1));
         let mut fact = json!({
             "id": format!("{id}/f{}", out.len() + 1), "kind": kind, "value": value, "state": hearing.state,
@@ -101,10 +105,19 @@ pub fn facts(id: &str, text: &str, lang: &str, at: [u64; 2], hearing: Hearing) -
         if let Some(unit) = unit {
             fact["unit"] = json!(unit);
         }
+        if let Some(per) = per {
+            fact["per"] = json!(per);
+        }
         out.push(fact);
     };
     if let Some(answer) = answer(text, Some(lang)) {
-        push("yesno", json!(answer), None, false, [0, units.len() - 1]);
+        push(
+            "yesno",
+            json!(answer),
+            [None, None],
+            false,
+            [0, units.len() - 1],
+        );
     }
     for fact in read(text, Some(lang)) {
         let unit = fact
@@ -114,7 +127,7 @@ pub fn facts(id: &str, text: &str, lang: &str, at: [u64; 2], hearing: Hearing) -
         push(
             &fact.kind,
             value_of(&fact),
-            unit,
+            [unit, fact.per.as_deref()],
             fact.soft,
             [fact.start as usize, fact.end as usize],
         );
