@@ -154,6 +154,25 @@ def numbers(rows: list[dict]) -> dict:
             "wrong under Not checked": n["grey"], "right, but the rules do not understand it": n["not understood"], "English words in other letters": words["letters"]}
 
 
+KINDS = {"price": ("amount",), "per cent": ("percent",), "number or code": ("number", "code"), "date or day": ("date", "weekday", "month", "day"), "time": ("time", "duration"), "“not”": ("not",), "a month, an hour": ("per",), "coin": ("coin",)}
+
+
+def by_kind(rows: list[dict]) -> dict[str, dict]:
+    """The facts of a table, one kind at a time: how many were said, how many are right on the screen, and of those without a red line how many are
+    right. gone: neither on the screen nor a red line there."""
+    n, name = defaultdict(Counter), {k: group for group, kinds in KINDS.items() for k in kinds}
+    for r in rows:
+        for f in judge(r).facts:
+            k = n[name.get(f.kind, f.kind)]
+            k["said"] += f.said is not None
+            k["on the screen"] += f.verdict == "right"
+            k["right"] += f.verdict == "right" and not f.red
+            k["wrong"] += f.verdict in UNWARNED
+            k["gone"] += f.verdict in GONE
+            k["with a red line"] += f.verdict == "marked"
+    return {k: dict(n[k]) for k in (*KINDS, *sorted(set(n) - set(KINDS))) if k in n}
+
+
 def table(rows: list[dict], keys: tuple[str, ...]) -> list[dict]:
     groups = defaultdict(list)
     for r in rows:

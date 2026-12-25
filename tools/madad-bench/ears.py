@@ -8,7 +8,8 @@ tests all run the same way.
 
 Which engines there are stands in ears.json in the work folder: {"<name>": {"cmd": ["...", "..."], "nominal_ms": 500, "jobs": 4}}.
 nominal_ms is for engines on this computer only: how fast it is while it is busy with other work says nothing about the product, and would
-change the result. jobs: so many processes at a time, for engines that are not on this computer.
+change the result. jobs: so many processes at a time, for engines that are not on this computer. together: so many questions in one go, for a
+local model that can hear clips side by side; every question but the last then says "more": true, and the answers come in the same order.
 
 An Ear does not answer at once. hear() gives an answer it has, or writes the question down and raises Wanted; answer_all() then starts
 the process, works off the list and ends it. So only one large model is in memory at a time, and nobody pays for a question nobody needs.
@@ -26,6 +27,7 @@ import tempfile
 import threading
 import time
 import wave
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
@@ -33,7 +35,7 @@ import numpy as np
 
 from common import BENCH, WORK
 
-BUILT_IN = {"whisper-large-v3-mlx": {"cmd": [os.environ.get("MADAD_PYTHON", sys.executable), str(BENCH / "ear_whisper.py")], "nominal_ms": 500}}
+BUILT_IN = {"whisper-large-v3-mlx": {"cmd": [os.environ.get("MADAD_PYTHON", sys.executable), str(BENCH / "ear_whisper.py")], "nominal_ms": 500, "together": 8}}
 WAIT_S = 180          # a local model may need a minute to load, and a busy computer longer
 GIVE_UP_AFTER = 3     # errors in a row
 A_DAY_USD = 5.0       # half of what all test runs together may cost in a day
@@ -105,16 +107,21 @@ class Process:
         line, self.buffer = self.buffer.split(b"\n", 1)
         return json.loads(line)
 
-    def ask(self, pcm: bytes, lang: str, names: tuple[str, ...], i: str) -> dict:
-        with tempfile.NamedTemporaryFile(suffix=".wav") as t:
-            with wave.open(t.name, "wb") as w:
-                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
-            self.p.stdin.write((json.dumps({"id": i, "wav": t.name, "lang": lang, "names": list(names)}, ensure_ascii=False) + "\n").encode())
+    def ask(self, questions: list[tuple[str, bytes, str, tuple[str, ...]]]) -> Iterator[dict]:
+        """questions: (id, sound, language, names)"""
+        with tempfile.TemporaryDirectory() as d:
+            for n, (i, pcm, lang, names) in enumerate(questions, 1):
+                file = os.path.join(d, f"{n}.wav")
+                with wave.open(file, "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+                more = {"more": True} if n < len(questions) else {}
+                self.p.stdin.write((json.dumps({"id": i, "wav": file, "lang": lang, "names": list(names), **more}, ensure_ascii=False) + "\n").encode())
             self.p.stdin.flush()
-            got = self.read()
-        if got.get("id") != i:
-            raise RuntimeError(f"{self.name} answered another clip")
-        return got
+            for i, *_ in questions:
+                got = self.read()
+                if got.get("id") != i:
+                    raise RuntimeError(f"{self.name} answered another clip")
+                yield got
 
     def close(self) -> None:
         try:
@@ -164,12 +171,19 @@ class Ear:
             try:
                 p = Process(self.engine, self.spec["cmd"])
                 self.hello = p.hello
+                some: list[tuple[str, Path]] = []
                 while not stop.is_set():
                     try:
                         q = todo.get_nowait()
                     except queue.Empty:
+                        q = None
+                    if q is not None and (kept := self.kept(p, q)):
+                        some.append((q, kept))
+                    if some and (q is None or len(some) == self.spec.get("together", 1)):
+                        self.ask(p, some, stop_at)
+                        some = []
+                    if q is None:
                         return
-                    self.one(p, q, stop_at)
             except BaseException as e:  # noqa: BLE001  handed to the caller, below
                 broken.append(e)
                 stop.set()
@@ -186,37 +200,41 @@ class Ear:
         if broken:
             raise broken[0]
 
-    def one(self, p: Process, q: str, stop_at: float) -> None:
+    def kept(self, p: Process, q: str) -> Path | None:
+        """Takes the answer that is there already. If there is none: the file for it."""
         sound, lang, names = self.wanted[q]
-        pcm = sound.astype("<i2").tobytes()
-        key = hashlib.sha256(json.dumps([p.hello["engine"], p.hello["settings"], lang, list(names)], sort_keys=True, ensure_ascii=False).encode() + pcm).hexdigest()
-        kept = self.keep / key[:2] / f"{key}.json"
-        if kept.exists():
-            self.reused += 1
-            self.got[q] = json.loads(kept.read_text(encoding="utf-8"))
-            return
+        key = hashlib.sha256(json.dumps([p.hello["engine"], p.hello["settings"], lang, list(names)], sort_keys=True, ensure_ascii=False).encode() + sound.astype("<i2").tobytes()).hexdigest()
+        file = self.keep / key[:2] / f"{key}.json"
+        if not file.exists():
+            return file
+        self.reused += 1
+        self.got[q] = json.loads(file.read_text(encoding="utf-8"))
+        return None
+
+    def ask(self, p: Process, some: list[tuple[str, Path]], stop_at: float) -> None:
         if time.monotonic() > stop_at:
             raise TimeOver
         if self.purse:
             self.purse.check()
-        self.asked += 1
-        got = p.ask(pcm, lang, names, key[:12])
-        self.usd += got.get("cost_usd", 0.0)
-        if self.purse:
-            self.purse.pay(got.get("cost_usd", 0.0))
-        got.pop("id")
-        self.got[q] = got                       # an error counts as this run's answer, but the next run asks again
-        if "error" in got:
-            self.failed += 1
-            self.errors_in_a_row += 1
-            if self.errors_in_a_row >= GIVE_UP_AFTER:
-                raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {got['error']}")
-            return
-        self.errors_in_a_row = 0
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        tmp = kept.with_name(f".{kept.name}.{os.getpid()}.{threading.get_ident()}")
-        tmp.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, kept)
+        self.asked += len(some)
+        questions = [(file.stem[:12], sound.astype("<i2").tobytes(), lang, names) for q, file in some for sound, lang, names in [self.wanted[q]]]
+        for (q, file), got in zip(some, p.ask(questions)):
+            self.usd += got.get("cost_usd", 0.0)
+            if self.purse:
+                self.purse.pay(got.get("cost_usd", 0.0))
+            got.pop("id")
+            self.got[q] = got                       # an error counts as this run's answer, but the next run asks again
+            if "error" in got:
+                self.failed += 1
+                self.errors_in_a_row += 1
+                if self.errors_in_a_row >= GIVE_UP_AFTER:
+                    raise RuntimeError(f"{self.engine}: {self.errors_in_a_row} errors in a row, last: {got['error']}")
+                continue
+            self.errors_in_a_row = 0
+            file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = file.with_name(f".{file.name}.{os.getpid()}.{threading.get_ident()}")
+            tmp.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, file)
 
     def about(self) -> dict:
         ms = sorted(g["ms"] for g in self.got.values() if g.get("ms") is not None and "error" not in g)

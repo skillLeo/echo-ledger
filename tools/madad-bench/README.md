@@ -120,7 +120,8 @@ cloud engine and a stand-in for tests all run the same way. Add one in `ears.jso
 ```
 
 `nominal_ms` only for engines on this computer. A cloud engine has none, may have `"jobs": 4`, gives `cost_usd` with every answer, and gets its
-key from the environment: never from a file here.
+key from the environment: never from a file here. A local model that can hear several clips side by side has `"together": 8`: on a busy computer that
+is much faster. It must write the same words as when it hears them one by one: `python3 one_model.py python3 same_words.py 2 <engine>` proves it.
 
 Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with numpy and mlx-whisper (Apple silicon).
 A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
