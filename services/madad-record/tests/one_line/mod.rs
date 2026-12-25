@@ -86,6 +86,14 @@ impl Call {
         self.put(2_100, "end", end);
     }
 
+    /// A line of which ear 1 was sure of every word.
+    pub fn end_sure(&mut self, line: &str, from: &str) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let time = |n: usize| 1_000 + 1_000 * n as u64 / words.len() as u64;
+        let words: Vec<Value> = words.iter().enumerate().map(|(n, word)| json!({"text": word, "start_ms": time(n), "end_ms": time(n + 1), "conf": 0.99})).collect();
+        self.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "lang": from, "words": words}));
+    }
+
     /// Ear 1's own translation of all of it, when it comes later.
     pub fn own(&mut self, at: u64, text: &str) {
         self.put(at, "own_translation", json!({"side": "them", "ear_line": 1, "text": text}));

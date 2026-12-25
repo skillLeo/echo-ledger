@@ -19,9 +19,9 @@
 //! engine they were right more often than those of a strong ear 2, and a line keeps its words when it settles.
 //! No language model is used here, and none may be: it would "improve" words that nobody said.
 //!
-//! With one ear only, every fact that sounds like another one waits, and every "not", date and time. When ear 2 answers
-//! after the line has settled, call [`settle`] again with `show_from` "ear1": the words stay, a fact that differs still
-//! opens a doubt.
+//! With one ear only, every fact that sounds like another one waits, every "not", date and time, and two numbers that may
+//! be one ("5000 and 600 dirhams"). When ear 2 answers after the line has settled, call [`settle`] again with `show_from`
+//! "ear1": the words stay, a fact that differs still opens a doubt.
 //!
 //! Exactly like Python, with two differences: Python shows ear 2 for Arabic, and it raises for a language without its own
 //! settings. Here such a language has no small words, so every differing word it was unsure of gets the extra listen.
@@ -404,7 +404,10 @@ fn settle_parted(
             let facts = with_maybe(first.clone(), one);
             let nothing = ear2.is_some() && !bad2;
             let two_ears = |f: &Fact| matches!(f.kind.as_str(), "not" | "date" | "time");
-            let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || f.bare || f.odd || f.late || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
+            // "5000 and 600 dirhams" may be one price that the engine wrote in two pieces: only another ear knows
+            let pieces: Vec<(i64, i64)> = facts.iter().filter_map(|f| f.pieces.as_ref().map(|p| (p.at.0, f.end))).collect();
+            let in_two = |f: &Fact| pieces.iter().any(|(start, end)| *start <= f.start && f.end <= *end);
+            let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || in_two(f) || f.bare || f.odd || f.late || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
             let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts, &[]), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(if waits(f) { State::Held } else { State::Clear }, Some(f.clone()), None, None));
             if let Some(f) = yes_or_no(ear1, answer_at(ear1, Some(lang))) {
