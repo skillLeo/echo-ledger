@@ -16,7 +16,8 @@ uses(InteractsWithDeviceApi::class);
 /*
  * A speech company that answers "200 OK" to the ask for a live ticket, but with no key in it (cut on the way, empty, or
  * with something else in its place), is trouble at the company: `502 provider_error`, as when it refuses. It is never a
- * server error of ours, no ticket without a key goes to an app, and nothing counts as started.
+ * server error of ours, no ticket without a key goes to an app, and nothing counts as started. On Soniox the start waits
+ * a few seconds instead and asks again (429), for dictation as for captions.
  */
 
 beforeEach(function () {
@@ -53,7 +54,7 @@ it('answers live captions with 502 and gives the start back', function (string $
     'a list as the key' => '{"token":["tmp_stream_token"]}',
 ]);
 
-it('answers dictation with 502, whichever engine it runs on', function (string $engine, string $body) {
+it('answers dictation with 502 on AssemblyAI and Azure', function (string $engine, string $body) {
     Exceptions::fake();
     app(SettingsRepository::class)->set('provider.dictation', $engine);
     Http::fake(fn () => Http::response($body, 200));
@@ -64,8 +65,27 @@ it('answers dictation with 502, whichever engine it runs on', function (string $
     Exceptions::assertReported(NoTemporaryKey::class);
 })->with([
     'AssemblyAI, cut' => ['assemblyai', '{"token":"tmp_stre'],
-    'Soniox, cut' => ['soniox', '{"api_key":"tem'],
-    'Soniox, empty' => ['soniox', ''],
     'Azure, empty' => ['azure_mai', ''],
     'Azure, a blank line' => ['azure_mai', "\n"],
+]);
+
+it('lets dictation on Soniox wait a few seconds and ask again', function (string $body) {
+    Exceptions::fake();
+    app(SettingsRepository::class)->set('provider.dictation', 'soniox');
+    $answers = [$body, '{"api_key":"tmp_soniox_key","expires_at":"2099-01-01T00:00:00Z"}'];
+    Http::fake(function () use (&$answers) {
+        return Http::response((string) array_shift($answers), 200, ['Content-Type' => 'application/json']);
+    });
+
+    $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(429)->assertJsonPath('code', 'streaming_busy')
+        ->assertJsonPath('retry_after_ms', 5_000);
+    expect(SttGrant::query()->count())->toBe(0);
+    Exceptions::assertNothingReported();
+
+    $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->assertJsonPath('provider', 'soniox');
+    expect(SttGrant::query()->count())->toBe(1);
+})->with([
+    'cut on the way' => '{"api_key":"tem',
+    'empty' => '',
+    'nothing as the key' => '{"api_key":null}',
 ]);
