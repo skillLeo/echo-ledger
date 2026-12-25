@@ -42,8 +42,9 @@ page each number comes from: how deep the sun stands, how long the shadow is, or
 - "Not known" is an answer: Fajr and Isha in Britain from April to September, Isha in a Ramadan nobody told us about,
   and Isha in Saudi Arabia after the last year of `ramadan.years`.
 
-`tests/official.json` holds printed times of 5 cities on 12 days, and single days of the other countries, each with its
-source. A change to a rule has to stay within 3 minutes of all of them.
+`tests/official.json` holds printed times of 7 cities on 12 days, and single days of the other countries, each with its
+source. Five of the seven calendars are the state's own: Abu Dhabi, Sharjah, Doha, Riyadh and Muscat. A change to a rule
+has to stay within 3 minutes of all of them.
 
 ## Lakh and crore
 
