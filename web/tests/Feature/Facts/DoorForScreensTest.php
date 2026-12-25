@@ -6,6 +6,7 @@ use App\Models\CaptureSession;
 use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
+use App\Models\User;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Query\Grammars\MariaDbGrammar;
 use Illuminate\Support\Facades\DB;
@@ -56,9 +57,9 @@ function screensFact(string $id): ClientFact
 }
 
 /** @return array{array<string, mixed>, ProjectFacts, string} one file, its door and the topic of its website's price */
-function screensWorld(): array
+function screensWorld(?User $user = null): array
 {
-    $w = factsWorld();
+    $w = factsWorld($user);
     $door = screensDoor($w);
 
     return [$w, $door, $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code')];
@@ -157,7 +158,7 @@ it('answers nothing about a fact whose proof does not open any more', function (
     $before = DB::table('client_facts')->get()->toArray();
 
     expect($door->confirm($fact))->toBeFalse()->and($door->fix($fact, '4,500', screensAmount(4500)))->toBeNull()
-        ->and($door->notImportant($fact))->toBeFalse()->and($door->choose($topic, $fact))->toBeFalse()
+        ->and($door->notImportant($fact))->toBeFalse()->and($door->choose($topic, $fact))->toBeNull()
         ->and(DB::table('client_facts')->get()->toArray())->toEqual($before);
 });
 
@@ -173,14 +174,243 @@ it('never lets a call that is read again take the place of what the person typed
     $door->notImportant($again);
     expect(screensDeals($w))->toBe([$topic => 4500]);
 
-    // Another topic of this call is read as always, and so is another call.
+    // Another topic of this call is read as always, and so is another call that nobody had read when they answered.
     $app = $door->saveTopic('app-price', 'price', ['en' => 'App'], 'code');
     screensYes($w, $app, 10, 2000, SCREENS_CLOSED);
+    $this->travel(1)->minutes();
     $next = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'started_at' => now()->subDays(8)]);
     $words = factsTranscript($next);
     factsSource($w, ['capture_session_id' => $next->id, 'transcript_id' => $words->id]);
     screensYes($w, $topic, 22, 6000, [...SCREENS_CLOSED, 'capture_session_id' => $next->id, 'transcript_id' => $words->id]);
     expect(screensDeals($w))->toEqualCanonicalizing([$topic => 6000, $app => 2000]);
+});
+
+/**
+ * The call of [$w] is written down anew, and the new words are the ones that are read: the old ones are put aside, or erased
+ * as after a second Improve with one engine.
+ *
+ * @return array<string, mixed> [$w] with the new words
+ */
+function screensNewWords(array $w, bool $erased): array
+{
+    // One earlier version of each engine is kept.
+    $engine = ['groq', 'assemblyai', 'gladia', 'soniox'][$w['session']->transcripts()->where('kind', 'previous')->count()];
+    $erased ? $w['transcript']->delete() : $w['transcript']->update(['kind' => 'previous', 'provider' => $engine]);
+    $words = factsTranscript($w['session']);
+    DB::table('client_fact_sources')->where('capture_session_id', $w['session']->id)->update(['transcript_id' => $words->id]);
+
+    return [...$w, 'transcript' => $words];
+}
+
+/** @return array{array<string, mixed>, array<string, mixed>, ProjectFacts, string} two calls of one file, on day 5 and on day 12, both read */
+function screensTwoCalls(?User $user = null): array
+{
+    [$w, $door, $topic] = screensWorld($user);
+    $session = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'started_at' => now()->subDays(18)]);
+    $next = [...$w, 'session' => $session, 'transcript' => factsTranscript($session)];
+    factsSource($w);
+    factsSource($next);
+
+    return [$w, $next, $door, $topic];
+}
+
+it('lets what the person said hold when a call is read again, whatever became of its old words', function (Closure $answer, bool $erased, int $heard, ?int $deal, array $waits) {
+    $user = User::factory()->create();
+    foreach ([[], SCREENS_CLOSED] as $as) {
+        foreach ([-2, 0, 2] as $seconds) {
+            [$first, $w, $door, $topic] = screensTwoCalls($user);
+            $answer($first, $w, $door, $topic);
+            $w = screensNewWords($w, $erased);
+            $new = screensYes($w, $topic, 12, $heard, [...$as, 'quote' => "{$heard} in new words", 'happened_at' => now()->subDays(18)->addSeconds($seconds)]);
+            $name = "{$heard} heard ".($as === [] ? 'and accepted' : 'and closed')." {$seconds} s apart";
+
+            expect(screensDeals($w))->toBe($deal === null ? [] : [$topic => $deal], $name)
+                ->and(array_map(fn (array $row): int => $row['value']['value'], $door->waiting()))->toBe($waits, $name)
+                // Never without a press: whatever stands was said, picked or confirmed by the person.
+                ->and(ClientFact::query()->where('client_id', $w['client']->id)->standing()->whereNull('confirmed_at')->count())->toBe(0, $name)
+                ->and(array_map(fn (array $row): string => $row['id'], $door->waiting()))->toBe($waits === [] ? [] : [$new], $name);
+
+            // Read once more, now from these words: nothing is asked twice and nothing changes.
+            screensYes($w, $topic, 12, $heard, [...$as, 'quote' => "{$heard} once more", 'happened_at' => now()->subDays(18)]);
+            expect(array_unique(array_map(fn (array $row): int => $row['value']['value'], $door->waiting())))->toBe($waits, $name)->and(screensDeals($w))->toBe($deal === null ? [] : [$topic => $deal], $name);
+        }
+    }
+})->with(function () {
+    $right = fn (array $first, array $w, ProjectFacts $door, string $topic): bool => $door->confirm(screensYes($w, $topic, 12, 5000));
+    $fix = fn (array $first, array $w, ProjectFacts $door, string $topic): ?string => $door->fix(screensYes($w, $topic, 12, 5000), '4,500', screensAmount(4500));
+    $older = function (array $first, array $w, ProjectFacts $door, string $topic): void {
+        $picked = screensYes($first, $topic, 5, 5000);
+        screensYes($w, $topic, 12, 5200);
+        $door->choose($topic, $picked);
+    };
+    $paper = function (array $first, array $w, ProjectFacts $door, string $topic): void {
+        $picked = factsDocumentFact($w, ['topic_id' => $topic, 'status' => 'offered', 'value' => screensAmount(4800), 'happened_at' => now()->subDays(25)])->id;
+        screensYes($w, $topic, 12, 5000);
+        $door->choose($topic, $picked);
+    };
+    $offer = function (array $first, array $w, ProjectFacts $door, string $topic): void {
+        $picked = screensYes($first, $topic, 5, 4900, ['status' => 'offered', 'answer' => null]);
+        screensYes($w, $topic, 12, 5000);
+        $door->choose($topic, $picked);
+    };
+    $not = fn (array $first, array $w, ProjectFacts $door, string $topic): bool => $door->notImportant(screensYes($w, $topic, 12, 5000, SCREENS_CLOSED));
+
+    return [
+        'Right, the same again' => [$right, false, 5000, 5000, []],
+        'Right, another value' => [$right, false, 5100, null, [5100]],
+        // Nobody knows any more which value it was.
+        'Right, old words erased' => [$right, true, 5000, null, [5000]],
+        'Right, old words erased, another value' => [$right, true, 5100, null, [5100]],
+        'Fix, the wrong value again' => [$fix, false, 5000, 4500, []],
+        'Fix, the right value now' => [$fix, false, 4500, 4500, []],
+        'Fix, a third value' => [$fix, false, 5100, null, [5100]],
+        'Fix, old words erased' => [$fix, true, 5000, null, [5000]],
+        'Fix, old words erased, the right value now' => [$fix, true, 4500, 4500, []],
+        'an older call picked, the other value again' => [$older, false, 5200, 5000, []],
+        'an older call picked, the same value now' => [$older, false, 5000, 5000, []],
+        'an older call picked, old words erased' => [$older, true, 5200, null, [5200]],
+        'a paper picked, the other value again' => [$paper, false, 5000, 4800, []],
+        'a paper picked, old words erased' => [$paper, true, 5000, null, [5000]],
+        'an offer picked, the other value again' => [$offer, false, 5000, 4900, []],
+        'an offer picked, old words erased' => [$offer, true, 5000, null, [5000]],
+        'Not important, the same again' => [$not, false, 5000, null, []],
+        'Not important, another value' => [$not, false, 5100, null, [5100]],
+        'Not important, old words erased' => [$not, true, 5000, null, [5000]],
+    ];
+});
+
+it('keeps a deal the person said is right when new words of the call say that it was called off', function (bool $fixed) {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $heard = screensYes($w, $topic, 12, 5000);
+    $fixed ? $door->fix($heard, '4,500', screensAmount(4500)) : $door->confirm($heard);
+    $w = screensNewWords($w, erased: false);
+    screensYes($w, $topic, 13, 0, [...SCREENS_CLOSED, 'status' => 'cancelled', 'value' => null, 'quote' => 'we leave it']);
+    screensYes($w, $topic, 12, 5000, SCREENS_CLOSED);
+
+    expect(screensDeals($w))->toBe([$topic => $fixed ? 4500 : 5000])->and($door->waiting())->toBe([]);
+})->with(['after Right' => [false], 'after Fix' => [true]]);
+
+it('takes a call that is read for the first time after the answer as news', function (string $status) {
+    [$w, , $door, $topic] = screensTwoCalls();
+    $door->fix(screensYes($w, $topic, 5, 5000), '4,500', screensAmount(4500));
+
+    // It was on day 12, before the answer, and nobody had read it yet.
+    $this->travel(1)->minutes();
+    $late = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'started_at' => now()->subDays(18)]);
+    $late = [...$w, 'session' => $late, 'transcript' => factsTranscript($late)];
+    factsSource($late);
+    screensYes($late, $topic, 12, 6000, [...SCREENS_CLOSED, 'status' => $status]);
+    expect(screensDeals($w))->toBe($status === 'agreed' ? [$topic => 6000] : [])->and($door->waiting())->toBe([]);
+})->with(['agreed', 'cancelled']);
+
+it('holds what the person typed about a call that went to another file and came back', function () {
+    [, $w, $door, $topic] = screensTwoCalls();
+    $door->fix(screensYes($w, $topic, 12, 5000), '4,500', screensAmount(4500));
+    // Its row and its old facts went with it, and it is read as for the first time.
+    $this->travel(1)->minutes();
+    DB::table('client_fact_sources')->where('capture_session_id', $w['session']->id)->delete();
+    $w = screensNewWords($w, erased: true);
+    factsSource($w);
+    $new = screensYes($w, $topic, 12, 5000, [...SCREENS_CLOSED, 'happened_at' => $w['session']->started_at->copy()->addSeconds(12)]);
+
+    expect(array_column($door->waiting(), 'id'))->toBe([$new])->and(ClientFact::query()->standing()->sole()->value)->toBe(screensAmount(4500));
+});
+
+it('lets the newest words of a call win while nobody answered', function () {
+    [, $w, $door, $topic] = screensTwoCalls();
+    foreach ([5000, 5200, 5000] as $heard) {
+        $w = screensNewWords($w, erased: false);
+        screensYes($w, $topic, 12, $heard, [...SCREENS_CLOSED, 'quote' => "{$heard} in {$w['transcript']->id}"]);
+        expect(screensDeals($w))->toBe([$topic => $heard])->and($door->waiting())->toBe([]);
+    }
+});
+
+it('lets a deal alone that is heard again and is not important to the person', function () {
+    [$old, $w, $door, $topic] = screensTwoCalls();
+    $door->notImportant(screensYes($w, $topic, 12, 6000, SCREENS_CLOSED));
+    // Another call before it, read for the first time now.
+    $this->travel(1)->minutes();
+    DB::table('client_fact_sources')->where('capture_session_id', $old['session']->id)->update(['created_at' => now()]);
+    screensYes($old, $topic, 5, 5000, SCREENS_CLOSED);
+    screensYes(screensNewWords($w, erased: false), $topic, 12, 6000, SCREENS_CLOSED);
+
+    expect(screensDeals($w))->toBe([$topic => 5000])->and($door->waiting())->toBe([]);
+});
+
+it('knows which moment of a call was answered when one value was said twice in it', function () {
+    [, $w, $door, $topic] = screensTwoCalls();
+    // 5,000, then 4,800, then 5,000 again, and the person says that this is right.
+    $said = fn (array $w): array => array_map(fn (array $at): string => screensYes($w, $topic, 12, $at[1], [...SCREENS_CLOSED, 'quote' => "{$at[1]} at {$at[0]} in {$w['transcript']->id}", 'happened_at' => now()->subDays(18)->addMinutes($at[0])]), [[10, 5000], [40, 4800], [55, 5000]]);
+    $door->confirm($said($w)[2]);
+    $new = $said($w = screensNewWords($w, erased: false));
+
+    expect($door->deal()[$topic]['id'])->toBe($new[2])->and($door->deal()[$topic])->toMatchArray(['verdict' => 'right'])->and($door->waiting())->toBe([]);
+
+    // A change that only the new words have is a question.
+    $w = screensNewWords($w, erased: false);
+    $said($w);
+    $asked = screensYes($w, $topic, 12, 4700, [...SCREENS_CLOSED, 'happened_at' => now()->subDays(18)->addMinutes(58)]);
+    expect(array_column($door->waiting(), 'id'))->toBe([$asked])->and(screensDeals($w))->toBe([]);
+});
+
+it('brings no price back that another call had replaced, when that call is gone and the older one is read again', function (string $status) {
+    [$old, $w, $door, $topic] = screensTwoCalls();
+    screensYes($old, $topic, 5, 5000, SCREENS_CLOSED);
+    screensYes($w, $topic, 12, 6000, SCREENS_CLOSED);
+    $w['session']->forceDelete();
+    $old = screensNewWords($old, erased: false);
+    $new = screensYes($old, $topic, 5, 5000, $status === 'agreed' ? SCREENS_CLOSED : ['status' => $status]);
+
+    expect(screensDeals($w))->toBe([])->and(array_column($door->waiting(), 'id'))->toBe([$new]);
+})->with(['agreed', 'accepted']);
+
+it('keeps an answer to a paper that is read again', function () {
+    [$w, $door, $topic] = screensWorld();
+    $paper = fn (string $quote): string => factsDocumentFact($w, ['topic_id' => $topic, 'status' => 'offered', 'quote' => $quote, 'value' => screensAmount(4800)])->id;
+    $door->notImportant($paper('4800 riyals'));
+    $again = ['topic_id' => $topic, 'kind' => 'price', 'status' => 'offered', 'source_type' => 'document', 'client_file_id' => $w['file']->id, 'page' => 1, 'line_ref' => 'P1:L1', 'quote' => 'Total 4800 riyals', 'made_by' => 'import'];
+
+    expect($door->addFact([...$again, 'value' => screensAmount(4800)]))->toBeString()->and($door->facts())->toBe([]);
+    $door->addFact([...$again, 'value' => screensAmount(4900)]);
+    expect(array_map(fn (array $row): int => $row['value']['value'], $door->facts()))->toBe([4900]);
+});
+
+it('keeps an answer about something without a topic or a value only for the same words', function (array $what) {
+    [, $w, $door] = screensTwoCalls();
+    $said = fn (array $w, string $quote): string => screensYes($w, null, 12, 700, ['kind' => 'other', 'status' => 'said', 'answer' => null, 'quote' => $quote, ...$what]);
+    $door->notImportant($said($w, 'the blue one'));
+    $w = screensNewWords($w, erased: false);
+    $said($w, 'the blue one');
+    $other = $said($w, 'the red one');
+
+    expect(array_column($door->facts(), 'id'))->toBe([$other]);
+})->with(['with a value' => [[]], 'without a value' => [['value' => null]]]);
+
+it('lets what the person picked go with the call or the paper its words are from', function (string $from) {
+    [$w, $next, $door, $topic] = screensTwoCalls();
+    $offer = ['topic_id' => $topic, 'status' => 'offered', 'value' => screensAmount(4800)];
+    $picked = $from === 'paper' ? factsDocumentFact($w, $offer)->id : screensYes($next, $topic, 12, 4800, $offer + ['answer' => null]);
+    $id = $door->choose($topic, $picked);
+    expect(screensDeals($w))->toBe([$topic => 4800])->and($id)->not->toBe($picked);
+
+    if ($from === 'a call in Trash') {
+        $next['session']->delete();
+        expect(screensDeals($w))->toBe([]);
+        $next['session']->restore();
+        expect(screensDeals($w))->toBe([$topic => 4800]);
+    } else {
+        $from === 'paper' ? $w['file']->delete() : $next['session']->forceDelete();
+        expect(screensDeals($w))->toBe([])->and(ClientFact::query()->whereKey([$id, $picked])->count())->toBe(0);
+    }
+})->with(['paper', 'a call in Trash', 'a call deleted for good']);
+
+it('says that "Right" came too late for a value that another one replaced', function () {
+    [$w, $door, $topic] = screensWorld();
+    $old = screensYes($w, $topic, 9, 5000);
+    $door->choose($topic, screensYes($w, $topic, 12, 5200));
+    $before = DB::table('client_facts')->orderBy('id')->get()->toArray();
+
+    expect($door->confirm($old))->toBeFalse()->and(DB::table('client_facts')->orderBy('id')->get()->toArray())->toEqual($before)->and(screensDeals($w))->toBe([$topic => 5200]);
 });
 
 it('takes what is not important out of every list and count, and brings no older one back', function () {
@@ -204,7 +434,11 @@ it('lets the value stand that the person picks of two, whichever was said last',
     $same = screensYes($w, $topic, 1, $stands, ['status' => 'said', 'answer' => null]);
     $ids = $facts($w, $topic);
 
-    expect($door->choose($topic, $ids[$pick]))->toBeTrue()
+    $id = $door->choose($topic, $ids[$pick]);
+    $rows = ClientFact::query()->count();
+    expect($id)->toBe($door->deal()[$topic]['id'])
+        // The same press sent twice: the same answer, and nothing new.
+        ->and($door->choose($topic, $ids[$pick]))->toBe($id)->and(ClientFact::query()->count())->toBe($rows)
         ->and(screensDeals($w))->toBe([$topic => $stands])
         ->and($door->waiting())->toBe([])
         ->and(screensFact($ids[$pick])->only(['verdict', 'quote']))->toBe(['verdict' => 'right', 'quote' => "{$stands} riyals"]);
@@ -213,9 +447,10 @@ it('lets the value stand that the person picks of two, whichever was said last',
     expect($left->pluck('value')->where('kind', 'amount')->pluck('value')->unique()->all())->toBe([$stands])
         ->and($left->modelKeys())->toContain($scope, $same);
 
-    // A deal that is said after both takes its place, as always; one before them does not.
+    // A deal that is said after their answer takes its place, as always; one before both does not.
     screensYes($w, $topic, 2, 100, SCREENS_CLOSED);
     expect(screensDeals($w))->toBe([$topic => $stands]);
+    $this->travel(3)->days();
     screensYes($w, $topic, 28, 9000, SCREENS_CLOSED);
     expect(screensDeals($w))->toBe([$topic => 9000]);
 })->with(function () {
@@ -239,7 +474,7 @@ it('picks no fact of another topic, and none that another value replaced', funct
     screensYes($w, $topic, 20, 6000, SCREENS_CLOSED);
 
     expect(fn () => $door->choose($app, $old))->toThrow(LogicException::class)
-        ->and($door->choose($topic, $old))->toBeFalse()
+        ->and($door->choose($topic, $old))->toBeNull()
         ->and(screensDeals($w))->toBe([$topic => 6000])
         ->and(screensFact($old)->verdict)->toBeNull();
 });
@@ -311,6 +546,21 @@ it('notes once that an agreement went out, and shows it to the client only then'
     expect($door->markSent($id))->toBeTrue()->and($door->agreements()[0])->toMatchArray(['status' => 'different', 'client_answer' => 'different', 'client_note' => 'Six weeks, please']);
 });
 
+it('sends no older version once a newer one went to the client', function () {
+    [$w, $door] = screensWorld();
+    $first = factsAgreement($w);
+    $second = factsAgreement($w, ['root_id' => $first->id, 'previous_id' => $first->id, 'version' => 2]);
+    $other = factsAgreement($w);
+
+    // A newer one that nobody sent yet is no reason.
+    expect($door->markSent($first->id))->toBeTrue()->and($door->markSent($second->id))->toBeTrue()
+        ->and($door->markSent($first->id))->toBeFalse()
+        ->and($door->markSent($second->id))->toBeTrue()->and($door->markSent($other->id))->toBeTrue();
+    $third = factsAgreement($w, ['root_id' => $first->id, 'previous_id' => $second->id, 'version' => 3, 'status' => 'withdrawn', 'withdrawn_at' => now(), 'sent_at' => now()]);
+    // It was sent and taken back: their page is empty, and an older one does not fill it.
+    expect($door->markSent($second->id))->toBeFalse()->and($door->markSent($third->id))->toBeFalse();
+});
+
 it('sends nothing that was taken back or whose text is another one', function () {
     [$w, $door] = screensWorld();
     $back = factsAgreement($w, ['status' => 'withdrawn', 'withdrawn_at' => now()]);
@@ -337,7 +587,7 @@ it('locks before it reads in everything it saves, from the top down', function (
         'addRule' => fn () => $door->addRule($rule),
         'changeRule' => fn () => $door->changeRule('x', $rule),
         'removeRule' => fn () => $door->removeRule('x'),
-        'addAgreement' => fn () => $door->addAgreement(factsShown()),
+        'addAgreement' => fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $w['session']->id]),
         'markSent' => fn () => $door->markSent('x'),
     ];
     // Every way in is here, or only reads.
@@ -353,9 +603,13 @@ it('locks before it reads in everything it saves, from the top down', function (
         foreach ($saves as $name => $save) {
             $asked = array_column($connection->pretend(fn () => expect($save)->toThrow(LogicException::class)), 'query');
             $locks = array_map(fn (string $sql): string => (string) preg_replace('/^select `id` from `(\\w+)` where .* (lock in share mode|for update)$/', '$1 $2', $sql), $asked);
+            if ($name === 'choose') {
+                // What the fact is read from never changes: it is looked up before, to be locked in its place.
+                expect(array_shift($locks))->toStartWith('select `capture_session_id`, `client_file_id` from `client_facts`');
+            }
             expect($locks)->toBe([
                 'workspaces lock in share mode', 'users lock in share mode',
-                ...($name === 'addFact' ? ['transcripts lock in share mode', 'capture_sessions lock in share mode'] : []),
+                ...($name === 'addFact' ? ['transcripts lock in share mode'] : []), ...(in_array($name, ['addFact', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
                 'clients for update',
             ], $name);
         }
