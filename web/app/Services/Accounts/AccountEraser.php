@@ -105,6 +105,7 @@ final class AccountEraser
             ->each(function (RequestLink $link): void {
                 RequestUpload::query()->where('request_link_id', $link->id)->where('status', 'uploading')->get()
                     ->each(fn (RequestUpload $upload) => $this->requestLinks->abandon($upload));
+                $this->requestLinks->eraseHeld($link);
                 $link->delete();
             });
 

@@ -27,6 +27,7 @@ use App\Services\Data\CompleteOutcome;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\Audio\AudioPrep;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Support\ServerNames;
@@ -77,6 +78,12 @@ final class RequestLinks
 
     /** Bytes of the first chunk looked at to tell what a file really is. */
     private const SNIFF_BYTES = 64 * 1024;
+
+    /** Since 2.0.0-cc: what a message page's screenshot may be. */
+    public const SCREENSHOTS = ['image/png', 'image/jpeg', 'image/webp'];
+
+    /** A voice note may run this much past the link's limit (the recorder stops a moment late). */
+    private const VOICE_SLACK_SECONDS = 5;
 
     /** Longer than finishing a file takes, so the lock outlives only a request that died while holding it. */
     private const COMPLETE_LOCK_SECONDS = 900;
@@ -165,7 +172,7 @@ final class RequestLinks
      * types the link does not take, files over its size, more files than it takes (abandoned uploads not counted) and
      * files the plan's storage has no room for (counting what is still being sent).
      *
-     * @param  array{name: string, size: int, sha256: string, type?: string|null}  $file
+     * @param  array{name: string, size: int, sha256: string, type?: string|null, part?: string|null, duration_ms?: int|null}  $file
      */
     public function start(RequestLink $link, array $file, ?RequestSend $send = null): RequestUpload
     {
@@ -187,7 +194,11 @@ final class RequestLinks
             throw new ApiError(422, 'unsupported_type', self::REFUSED);
         }
         $project = $this->project($link);
-        if ($document !== null && $project === null) {
+        // A message page (since 2.0.0-cc) holds everything until the send, so it takes documents without a project.
+        $part = $send !== null ? ($file['part'] ?? null) : null;
+        if ($send !== null) {
+            $this->assertPart($link, $part, $audioMime, $document, $file['duration_ms'] ?? null);
+        } elseif ($document !== null && $project === null) {
             throw new ApiError(422, 'unsupported_type', self::NEEDS_PROJECT);
         }
         if ($document !== null && $size > ClientWorkspace::MAX_FILE_BYTES) {
@@ -202,16 +213,17 @@ final class RequestLinks
         $name = (string) preg_replace('/\p{C}+/u', '', basename(str_replace('\\', '/', $file['name'])));
         $name = mb_substr(trim($name), 0, 255) ?: 'File';
 
-        return DB::transaction(function () use ($link, $project, $audioMime, $name, $size, $sha, $send): RequestUpload {
+        return DB::transaction(function () use ($link, $project, $audioMime, $document, $name, $size, $sha, $send, $part): RequestUpload {
             // One start at a time in a workspace, and the checks run again once the new upload is in: two senders at
             // once cannot pass the link's number of files or the plan's storage together (the refusal rolls it back).
             Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
-            $upload = $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
-            if ($send !== null) {
-                $upload->update(['request_send_id' => $send->id]);
-            }
+            $upload = $send !== null ? $this->heldUpload($link, $send, $part, $audioMime, $document, $name, $size, $sha)
+                : $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
             $this->assertFilesLeft($link, 1);
             $this->assertRoom($link, 0);
+            if ($audioMime !== null) {
+                app(PlanLimits::class)->assertUploadsToday($link->workspace_id, $link->user_id, 1);
+            }
 
             return $upload;
         });
@@ -235,8 +247,11 @@ final class RequestLinks
     private function assertRoom(RequestLink $link, int $incoming): void
     {
         $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
-        $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)->where('status', 'uploading')
-            ->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))
+        $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)
+            ->where(fn ($q) => $q->where(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS)))
+                // Since 2.0.0-cc: held on its upload, for a send not sent yet or sent and not filed yet (a recording or a
+                // project file then, counted by StorageAccount).
+                ->orWhere(fn ($q) => $q->where('status', 'ready')->whereNotNull('path')))
             ->whereNull('recording_id')
             ->sum('size_bytes');
         try {
@@ -285,6 +300,128 @@ final class RequestLinks
         ]);
     }
 
+    // ---- A message page's uploads (since 2.0.0-cc): checked and kept on the upload until their send is sent ----------
+
+    /** What a message page's [$part] must be; a voice note that says it is too long is refused before it is sent. */
+    private function assertPart(RequestLink $link, ?string $part, ?string $audioMime, ?string $document, mixed $durationMs): void
+    {
+        if ($part === 'voice_note') {
+            if ($audioMime === null) {
+                throw new ApiError(422, 'unsupported_type', 'A voice note is a sound file.');
+            }
+            if (! app(AudioPrep::class)->available()) {
+                throw new ApiError(422, 'voice_unreadable', 'Voice notes cannot be taken here right now.');
+            }
+            if (is_numeric($durationMs) && (int) $durationMs > ($link->voice_note_max_minutes * 60 + self::VOICE_SLACK_SECONDS) * 1000) {
+                throw self::voiceTooLong($link);
+            }
+        }
+        if ($part === 'screenshot' && ! in_array($document, self::SCREENSHOTS, true)) {
+            throw new ApiError(422, 'unsupported_type', 'A screenshot is a PNG, JPEG or WebP picture.');
+        }
+    }
+
+    private static function voiceTooLong(RequestLink $link): ApiError
+    {
+        $minutes = $link->voice_note_max_minutes;
+
+        return new ApiError(422, 'voice_note_too_long', "Voice notes can be at most {$minutes} minutes here.", ['limit_minutes' => $minutes]);
+    }
+
+    /** A message page's upload: its chunks counted here, sound and video too (they become recordings once sent). */
+    private function heldUpload(RequestLink $link, RequestSend $send, ?string $part, ?string $audioMime, ?string $document, string $name, int $size, string $sha): RequestUpload
+    {
+        $chunkSize = ChunkedUploadService::advertisedChunkSize();
+
+        return $link->uploads()->create([
+            'request_send_id' => $send->id, 'part' => $part, 'mime' => $audioMime ?? $document,
+            'kind' => $audioMime !== null ? 'recording' : 'file',
+            'name' => $name, 'size_bytes' => $size, 'sha256' => $sha, 'status' => 'uploading',
+            'chunk_size_bytes' => $chunkSize, 'total_chunks' => max(1, (int) ceil($size / $chunkSize)), 'received_chunks' => [],
+        ]);
+    }
+
+    /**
+     * Finishes a message page's upload: assembled, verified, checked whole (a voice note's length read by ffmpeg), then
+     * kept encrypted on the upload. Nothing is filed until its submission is sent.
+     *
+     * @return array{status: string}
+     */
+    private function hold(RequestUpload $upload): array
+    {
+        $missing = $this->missingParts($upload);
+        if ($missing !== []) {
+            throw new ApiError(422, 'upload_incomplete', 'Upload is incomplete.', ['missing_chunks' => $missing]);
+        }
+        $files = app(RecordingFiles::class);
+        $plain = $this->uploads->tempPath('request');
+        try {
+            $this->assemble($upload, $plain);
+            $mime = $this->heldType($upload, $plain);
+            $path = 'request-held/'.$upload->request_link_id.'/'.$upload->id.'.elr';
+            try {
+                $files->encryptInto($plain, $path, $upload->id);
+            } catch (Throwable $e) {
+                $files->erase($path);
+                throw $e;
+            }
+            $upload->update(['path' => $path, 'mime' => $mime, 'status' => 'ready']);
+        } finally {
+            @unlink($plain);
+        }
+        $files->eraseFolder($upload->partsDirectory());
+
+        return ['status' => 'ready'];
+    }
+
+    /** What the assembled file at [$plain] really is, or the upload is refused. */
+    private function heldType(RequestUpload $upload, string $plain): string
+    {
+        $head = (string) file_get_contents($plain, false, null, 0, self::SNIFF_BYTES);
+        if ($upload->kind === 'recording') {
+            if (! ConsoleUploads::isMediaHead($head)) {
+                $this->refuse($upload, self::REFUSED);
+            }
+            if ($upload->part === 'voice_note') {
+                $limit = $upload->link->voice_note_max_minutes * 60 + self::VOICE_SLACK_SECONDS;
+                $seconds = app(AudioPrep::class)->decodedSeconds($plain, $limit + 1);
+                if ($seconds === null || $seconds <= 0.0) {
+                    $this->refuse($upload, 'The voice note could not be read. Record it again.', 422, 'voice_unreadable');
+                }
+                if ($seconds > $limit) {
+                    $tooLong = self::voiceTooLong($upload->link);
+                    $this->refuse($upload, $tooLong->getMessage(), 422, 'voice_note_too_long', $tooLong->extra());
+                }
+            }
+
+            return (string) $upload->mime;
+        }
+        $mime = self::sniffDocument($head, $upload->name);
+        $word = $mime === self::DOCUMENTS['docx'] ? self::wordBodySize($plain) : null;
+        if ($mime === null || ($mime === self::DOCUMENTS['docx'] && $word === null) || ($upload->part === 'screenshot' && ! in_array($mime, self::SCREENSHOTS, true))) {
+            $this->refuse($upload, self::REFUSED);
+        }
+        if ($word !== null && $word > ClientWorkspace::MAX_WORD_BODY_BYTES) {
+            $this->refuse($upload, ClientWorkspace::WORD_TOO_LARGE, 413, 'too_large');
+        }
+
+        return $mime;
+    }
+
+    /** Every file still held on [$link], before the link goes (an erased account or workspace). */
+    public function eraseHeld(RequestLink $link): void
+    {
+        $link->uploads()->whereNotNull('path')->get()->each(fn (RequestUpload $upload) => $this->forgetUnsent($upload));
+        app(RecordingFiles::class)->eraseFolder('request-held/'.$link->id);
+    }
+
+    /** Erases a finished upload whose send was never sent (TempFileSweeper, once the send token ended). */
+    public function forgetUnsent(RequestUpload $upload): void
+    {
+        app(RecordingFiles::class)->erase($upload->path);
+        $upload->update(['status' => 'failed', 'error' => self::ABANDONED, 'path' => null]);
+    }
+
     /**
      * Stores one chunk. The first chunk decides by its content whether the file is what its name says; one that is not
      * ends the upload (`422 unsupported_type`).
@@ -298,7 +435,7 @@ final class RequestLinks
                 ? new ApiError(409, 'upload_complete', 'This file is already sent.')
                 : new ApiError(409, 'upload_finished', $upload->error ?? 'This file was not taken.');
         }
-        if ($upload->kind === 'recording') {
+        if ($upload->recording_id !== null) {
             $recording = $this->recordingOf($upload);
             $this->uploads->storeChunk($recording, $index, $sha256, $body);
             if ($index === 0 && ! ConsoleUploads::firstChunkIsMedia($recording)) {
@@ -319,7 +456,8 @@ final class RequestLinks
             throw new ApiError(422, 'validation_failed', 'The chunk does not match its size or checksum. Send it again.');
         }
         app(RecordingFiles::class)->putPart($upload->partsDirectory().'/'.$index.'.part', $bytes);
-        if ($index === 0 && self::sniffDocument(substr($bytes, 0, self::SNIFF_BYTES), $upload->name) === null) {
+        $head = substr($bytes, 0, self::SNIFF_BYTES);
+        if ($index === 0 && ($upload->kind === 'recording' ? ! ConsoleUploads::isMediaHead($head) : self::sniffDocument($head, $upload->name) === null)) {
             $this->refuse($upload, self::REFUSED);
         }
 
@@ -366,6 +504,9 @@ final class RequestLinks
         }
         if ($upload->status !== 'uploading') {
             throw new ApiError(409, 'upload_finished', $upload->error ?? 'This file was not taken.');
+        }
+        if ($upload->request_send_id !== null) {
+            return $this->hold($upload);
         }
         if ($upload->kind === 'recording') {
             $outcome = $this->uploads->markComplete($this->recordingOf($upload));
@@ -433,7 +574,7 @@ final class RequestLinks
      */
     public function state(RequestUpload $upload): array
     {
-        $received = $upload->kind === 'recording' ? $this->recordingOf($upload)->received_chunks : ($upload->received_chunks ?? []);
+        $received = $upload->recording_id !== null ? $this->recordingOf($upload)->received_chunks : ($upload->received_chunks ?? []);
 
         return [
             'upload_id' => $upload->id,
@@ -481,7 +622,8 @@ final class RequestLinks
     }
 
     /** Ends an upload that is not what the link takes: what was sent of it is deleted. */
-    private function refuse(RequestUpload $upload, string $message, int $status = 422, string $code = 'unsupported_type'): never
+    /** @param  array<string, mixed>  $extra */
+    private function refuse(RequestUpload $upload, string $message, int $status = 422, string $code = 'unsupported_type', array $extra = []): never
     {
         if ($upload->kind === 'recording' && $upload->recording_id !== null) {
             // Still uploading: deleting the session erases the parts at once (CaptureSession::booted).
@@ -490,7 +632,7 @@ final class RequestLinks
         app(RecordingFiles::class)->eraseFolder($upload->partsDirectory());
         $upload->update(['status' => 'refused', 'error' => $message]);
 
-        throw new ApiError($status, $code, $message);
+        throw new ApiError($status, $code, $message, $extra);
     }
 
     private function recordingOf(RequestUpload $upload): Recording

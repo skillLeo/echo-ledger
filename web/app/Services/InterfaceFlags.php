@@ -128,6 +128,15 @@ final class InterfaceFlags
     public const ROW_MENU_V2 = 'row_menu_v2';
 
     /**
+     * Since 2.0.0-cj (proposed in 2.0.0-cd): the redesigned Projects: the sidebar's project list with each project's
+     * newest items, the All projects page, a project's page and the New project dialog, in the apps and the console. Off
+     * (the admin's lists) or everyone, like V21, and off until the admin turns it on: off is today's Projects, unchanged.
+     * The design choice does not change it. The rest of 2.0.0-cd (icon, colour, description, Overview) lands with its
+     * server part; until then the new Projects draws each project's initials on a colour picked from its name.
+     */
+    public const PROJECTS_V2 = 'projects_v2';
+
+    /**
      * Since 2.0.0-ce: labels v2 (docs/API.md "Labels v2"): the suggested labels and Restore default labels, the label
      * editor with an icon and more colours, names of at most 30 characters, at most 100 labels, and Undo after a
      * delete from any device. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on: off,
@@ -204,6 +213,8 @@ final class InterfaceFlags
         'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
         // Since 2.0.0-cf (in Urdu too, lang/ur.json).
         'row_menu_v2' => 'Desktop: rows with one menu (an arrow and a right-click), kept inside the window, and selection mode',
+        // Since 2.0.0-cj (in Urdu too, lang/ur.json).
+        'projects_v2' => 'Apps and console: the redesigned Projects (the sidebar list, All projects, the project page and the New project dialog)',
         // Since 2.0.0-ce (in Urdu too, lang/ur.json).
         'labels_v2' => 'Labels: suggested labels, the label editor with icons and more colours, at most 100 labels, and Undo after a delete',
         // Since 2.0.0-bq.
@@ -223,7 +234,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM, self::LABELS_V2];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM, self::PROJECTS_V2, self::LABELS_V2];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */

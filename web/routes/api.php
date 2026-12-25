@@ -387,6 +387,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');
             Route::get('clients/{id}/workspace', [ClientWorkspaceController::class, 'show'])->name('api.clients.workspace');
+            // Since 2.0.0-cd: a project's Overview tab (a first brief only for a token that may also write).
+            Route::get('clients/{id}/overview', [ClientWorkspaceController::class, 'overview'])->name('api.clients.overview');
             Route::get('clients/{id}/bundle', [ClientWorkspaceController::class, 'bundle'])->name('api.clients.bundle');
             Route::get('clients/{id}/rules', [FilingRuleController::class, 'index'])->name('api.clients.rules');
             // Since 2.0.0-bp: who can open the project, its folders' sends and links included (ProjectMembers).
