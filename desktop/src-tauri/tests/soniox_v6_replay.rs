@@ -6,6 +6,7 @@
 //! and what it means in the other language is known exactly.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -816,5 +817,43 @@ async fn a_break_longer_than_soniox_waits_loses_no_line_and_says_none_twice() {
         }
         assert_eq!(heard.len(), script.lines.len());
         assert!(missing <= breaks, "{missing} translations for {breaks} breaks");
+    }
+}
+
+/// Captions go off while the network is gone, somebody says something that is for nobody, and captions go on again before
+/// the stream is back. None of it is sent then. What is said after it stands where it was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_said_while_captions_are_off_is_never_sent_not_even_after_a_drop() {
+    for how in [Some(Line::Broken), Some(Line::Silent), None] {
+        let script = Script::new(Duration::from_secs(60), 7);
+        let (soniox, port) = Soniox::start(REAL, &[&script]).await;
+        let network = Network::to(&soniox, port).await;
+        let gate = Arc::new(AtomicBool::new(true));
+        let timing = ResumeTiming { ping: Duration::from_millis(500), ..ResumeTiming::SONIOX };
+        let mut side = Side::open(&network, 0, SessionOptions::LIVE.with_words(true).with_resume(Some(timing)).with_audio_gate(gate.clone()));
+        side.feed(&script, Duration::from_secs(18));
+        side.caught_up(&script, Duration::from_secs(18), Duration::from_secs(5)).await;
+        if let Some(how) = how {
+            network.is(how);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        gate.store(false, Ordering::SeqCst);
+        side.feed(&script, Duration::from_secs(30));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        gate.store(true, Ordering::SeqCst);
+        side.feed(&script, Duration::from_secs(45));
+        network.is(Line::Up);
+        side.feed(&script, Duration::from_secs(60));
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let (_, events) = side.end().await;
+
+        let heard = heard(&events);
+        let is_there = |line: &&Said| heard.iter().any(|heard| heard.text == line.text);
+        let private: Vec<&Said> = script.lines.iter().filter(|line| line.start_ms > 18_000 && line.end_ms < 30_000).collect();
+        assert!(!private.is_empty() && !private.iter().any(is_there), "{how:?}: said while captions were off");
+        for said in script.lines.iter().filter(|line| line.end_ms < 18_000 || line.start_ms > 30_000) {
+            let line = heard.iter().find(|heard| heard.text == said.text);
+            assert_eq!(line.map(|line| (line.start_ms, line.end_ms)), Some((said.start_ms, said.end_ms)), "{how:?}");
+        }
     }
 }
