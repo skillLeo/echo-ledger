@@ -1642,11 +1642,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * cache's exports folder, streamed there from the server; null when it failed (said).
      */
     suspend fun submissionZip(id: String): File? = workspaceCall("The ZIP could not be made.") { api ->
-        val dir = File(getApplication<Application>().cacheDir, "exports").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        api.submissionZip(id, dir)
+        api.submissionZip(id, freshExports())
+    }
+
+    /** The private cache's exports folder, emptied: only the newest file shared from there stays. */
+    private fun freshExports(): File = File(getApplication<Application>().cacheDir, "exports").apply {
+        deleteRecursively()
+        mkdirs()
     }
 
     suspend fun revokeRequestLink(id: String): Boolean =
