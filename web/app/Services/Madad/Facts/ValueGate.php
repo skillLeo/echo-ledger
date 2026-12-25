@@ -37,6 +37,8 @@ final class ValueGate
      * Words that take a value back: [list of words.json, where it stands, what it does, for which kinds of fact, for which
      * kinds of value]. Where: in the sentence, in the part between two commas, or right at the value with at most so many
      * words before and after it. A phrase of the list `harmless` counts for nothing ("if you please", "I was thinking").
+     *
+     * @var list<array{string, string|array{int|null, int|null}, Refusal, list<string>|null, list<string>|null}>
      */
     private const AGAINST = [
         ['condition', 'sentence', Refusal::Condition, null, null],
