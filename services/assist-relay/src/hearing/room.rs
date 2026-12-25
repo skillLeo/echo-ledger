@@ -12,6 +12,8 @@
 //! stands in `madad_engines::quota`.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::convert::Infallible;
+use std::future::pending;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -33,8 +35,8 @@ use crate::internal::InternalApi;
 /// switched off.
 const ASK_EVERY: Duration = Duration::from_secs(15);
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
-/// A server that has not answered for as long as a ticket lasts: a switch may be off by now, so nothing is open any more.
-const ROWS_LAST: Duration = Duration::from_secs(15 * 60);
+/// A server that has not answered for so long: a switch may be off by now, so nothing is open any more.
+const ROWS_LAST: Duration = Duration::from_secs(60);
 const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -183,8 +185,12 @@ impl Rooms {
         })
     }
 
-    /// Room for one question to a model.
+    /// Room for one question to a model. Without a word of the server on the room at its company there is none: nobody knows
+    /// what a question may take from our customers.
     pub(crate) fn one(self: &Arc<Self>, vendor: &'static str) -> Result<Pass, EngineError> {
+        if !self.all().contains_key(vendor) {
+            return Err(EngineError::RateLimited { retry_after: None });
+        }
         self.enter(vendor, 1)
     }
 
@@ -382,26 +388,38 @@ impl Calls {
                     continue;
                 }
                 let asked = Instant::now();
-                let reason = match timeout(ANSWER_WAIT, server.engine_rows()).await {
+                let answer = tokio::select! {
+                    answer = timeout(ANSWER_WAIT, server.engine_rows()) => answer,
+                    never = calls.shuts_at(known + ROWS_LAST) => match never {},
+                };
+                let reason = match answer {
                     Ok(Ok(rows)) => {
-                        known = Instant::now();
+                        // As old as the question: nobody knows when the server looked.
+                        known = asked;
                         calls.ears.take_rows(rows);
                         None
                     }
                     Ok(Err(error)) => Some(error.to_string()),
                     Err(_) => Some("no answer in time".to_owned()),
                 };
-                if known.elapsed() >= ROWS_LAST {
-                    calls.ears.take_rows(Rows::default());
-                }
                 // Once, and not four times a minute.
                 if let Some(reason) = reason.as_deref().filter(|_| answers) {
                     tracing::warn!(event = "engine_rows_not_fetched", reason);
                 }
                 answers = reason.is_none();
-                sleep_until(asked + ASK_EVERY).await;
+                tokio::select! {
+                    () = sleep_until(asked + ASK_EVERY) => {}
+                    never = calls.shuts_at(known + ROWS_LAST) => match never {},
+                }
             }
         });
+    }
+
+    /// Opens nothing any more from `at` on, whatever the relay is waiting for then. For the side of a `select!`: it never ends.
+    async fn shuts_at(&self, at: Instant) -> Infallible {
+        sleep_until(at).await;
+        self.ears.take_rows(Rows::default());
+        pending().await
     }
 }
 
