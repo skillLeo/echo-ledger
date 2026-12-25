@@ -55,14 +55,33 @@
 }
 
 /* Only the last line. Its big words begin at one height and go on downward; who said it and the small row stand above
-   and go upward. So nothing that is read moves while words come. */
+   and go upward. So nothing that is read moves while words come. Nothing scrolls here: a line that has no room gets
+   smaller letters, and then only its end is shown (fitLine.ts). */
 .mdb[data-layout="focus"] { --mdw-more: var(--el-call-box-focus-more); --mdw-mine: 1; }
+.mdb[data-layout="focus"] .mdb-column::before { content: none; }
 .mdb-box--last { overflow: hidden; padding: 0 var(--el-space-64); }
-.mdb-last { min-block-size: 100cqh; padding-block: 46cqh var(--el-call-caption-note-room); }
+@container mdb (inline-size < 560px) {
+  .mdb-box--last { padding-inline: var(--el-space-48); }
+}
+.mdw-line[data-opens] { cursor: pointer; }
+.mdw-line[data-opens]:hover .mdw-cut { color: var(--el-role-accent-text); }
+/* 150px: above them there is always room for who it is and two small rows. */
+.mdb-last { min-block-size: 100cqh; padding-block: max(calc(var(--mdb-high, 100cqh) * 0.46), 150px) var(--el-call-caption-note-room); }
 .mdb-last > .mdw-line { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
+.mdb-last > .mdw-line .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more)) * var(--mdw-letters, 1)), 1px); }
+/* It hangs before the first word and takes no room, so no word stands elsewhere because of it. Its place is where that word
+   begins, on whichever side the row is lined up. */
+.mdw-cut { position: absolute; padding-inline-end: 0.15em; transform: translateX(-100%); color: var(--el-role-text-secondary); font-weight: 500; }
+[dir="rtl"] > .mdw-cut { transform: translateX(100%); }
 .mdb-last .mdw-top { position: absolute; inset-inline: 0; inset-block-end: calc(100% + var(--el-space-12)); gap: var(--el-space-16); }
 .mdb-who { display: flex; align-items: center; justify-content: var(--mdw-align, start); gap: var(--el-space-16); font-size: var(--el-text-title-s-size); font-weight: 600; }
 .mdb-who > .mdb-face { inline-size: var(--el-call-box-focus-face); block-size: var(--el-call-box-focus-face); margin: 0; font-size: var(--el-text-title-s-size); outline: var(--el-focus-width) solid currentColor; outline-offset: 3px; }
+/* A low box: there who said it leaves its room to the words. */
+@container mdb (block-size < 280px) {
+  .mdb-last .mdw-top { inset-block-end: calc(100% + var(--el-space-8)); }
+  .mdb-who { font-size: var(--el-text-small-size); }
+  .mdb-who > .mdb-face { inline-size: var(--el-space-24); block-size: var(--el-space-24); font-size: var(--el-text-caption-size); }
+}
 
 /* For people who listen to the screen. */
 .mdb-told { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
 import { word, type WindowLang } from "../words";
-import { After, type AfterProps } from "./After";
+import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
 import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
@@ -202,6 +202,11 @@ describe("after the call", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
 
+  it.each(["en", "ar", "ur"] as const)("says in one sentence that a call is gone, in %s", (lang) => {
+    const { container } = render(<AfterGone lang={lang} />);
+    expect([container.textContent, screen.getByRole("status").textContent]).toEqual([word("after.gone", lang), word("after.gone", lang)]);
+  });
+
   it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
     const { container, unmount } = afterPage();
     expect(container.querySelector(".mdp-wanted")).toBeNull();
@@ -329,5 +334,22 @@ describe("the choice of the person or project", () => {
     fireEvent.click(button(word("pick.add", "en", { name: "Omar" })));
     fireEvent.click(button(word("L.noFile", "en")));
     expect([onAdd.mock.calls, onPick.mock.calls]).toEqual([[["Omar"]], [[null]]]);
+  });
+
+  it("adds what was typed also when somebody else is found, asks for a name first, and adds nobody twice", () => {
+    const onAdd = vi.fn();
+    picker({ onAdd });
+    fireEvent.click(button(word("L.newFile", "en")));
+    expect([screen.getByRole("alert").textContent, document.activeElement]).toEqual([word("pick.typeName", "en"), field()]);
+    const [there] = people("en");
+    fireEvent.change(field(), { target: { value: there.name.toUpperCase() } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(button(word("L.newFile", "en")));
+    expect([screen.getByRole("alert").textContent, document.activeElement]).toEqual([word("pick.taken", "en", { name: there.name.toUpperCase() }), field()]);
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.change(field(), { target: { value: there.name.slice(0, 3) } });
+    expect(names().length).toBeGreaterThan(0);
+    fireEvent.click(button(word("pick.add", "en", { name: there.name.slice(0, 3) })));
+    expect(onAdd.mock.calls).toEqual([[there.name.slice(0, 3)]]);
   });
 });

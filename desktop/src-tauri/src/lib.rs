@@ -23,6 +23,7 @@ pub mod dictation;
 pub mod error;
 pub mod error_reports;
 pub mod files;
+pub mod hearing;
 pub mod help;
 pub mod identity;
 pub mod lifecycle;
@@ -54,6 +55,7 @@ pub mod recovered;
 pub mod receipts;
 pub mod recovery;
 pub mod refusal;
+pub mod said_yes;
 pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
@@ -948,6 +950,27 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            madad::after::madad_after,
+            madad::after::madad_answer,
+            madad::after::madad_pick,
+            madad::after::madad_picked,
+            madad::after::madad_before,
+            madad::after::madad_where,
+            madad::after::madad_where_set,
+            madad::after::madad_who,
+            madad::after::madad_people,
+            madad::after::madad_person_new,
+            madad::filing::madad_filing,
+            madad::filing::madad_file_now,
+            madad::hear::madad_hear_ready,
+            madad::hear::madad_hear,
+            madad::hear::madad_hear_stop,
+            madad::hear::madad_headset,
+            madad::hear::madad_headsets,
+            madad::share_card::madad_card,
+            madad::share_card::madad_card_link,
+            madad::share_card::madad_card_take_back,
+            madad::share_card::madad_card_share,
             commands::window_appearance,
             title_click::title_double_click,
             native_menu::native_menu_popup,
@@ -1393,6 +1416,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            madad::app_ends();
             error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {

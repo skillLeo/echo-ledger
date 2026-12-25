@@ -4,7 +4,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
-import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type Proof, type Topic, type TryAnswer } from "./data";
+import { CHECK_AT_ONCE, firstLetter, matches, PeopleError, shortName, shownTopics, type PersonRow, type RuleMeaning, type Proof, type Topic, type TryAnswer } from "./data";
+import { WriteRule } from "./dialogs";
 import { SAMPLE_NOW, sampleSource, type SampleOptions } from "./sample";
 import { inOrder, proofsWords } from "./parts";
 import { clockThere, lastWhen, nextWhen } from "./when";
@@ -192,6 +193,20 @@ describe("one person", () => {
     fireEvent.click(save());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(added).toHaveBeenCalledWith("james", { text: "Never call before nine.", op: "never", kind: "promise", topicId: undefined, language: "en" });
+  });
+
+  it.each([
+    ["the same words", "Not below 4,500 SAR.", "price", "price"],
+    ["another price", "Not below 4,800 SAR.", "price", "price"],
+    ["another kind of thing", "Never deliver before Friday.", "date", undefined],
+  ] as const)("a corrected rule and what it was about: %s", async (_, text, kind, topicId) => {
+    const meaning: RuleMeaning = { op: "at_least", kind: "price", value: "4,500 SAR", whichMoney: false, watched: true };
+    const saved = vi.fn(async () => undefined);
+    render(<WriteRule title="Fix" start="Not below 4,500 SAR." topic={{ id: "price", kind: "price" }} onRead={async () => ({ ...meaning, kind })} onSave={saved} onClose={() => undefined} />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: text } });
+    press("Save", dialog);
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.objectContaining({ text, kind, topicId })));
   });
 
   it("says under the field why a rule was not taken, and keeps its words", async () => {
@@ -460,7 +475,7 @@ describe("Teach Madad", () => {
     const { source } = open({ start: teach });
     const verdict = vi.spyOn(source, "verdict");
     const choose = vi.spyOn(source, "choose");
-    press(/^5,000 SAR/, await screen.findByRole("group", { name: "Two prices. Which one is right?" }));
+    press(/^5,000\sSAR/, await screen.findByRole("group", { name: "Two prices. Which one is right?" }));
     await waitFor(() => expect(screen.queryByText("Two prices. Which one is right?")).toBeNull());
     expect(choose).toHaveBeenCalledWith("james", "price", "f-5000");
     press("Right: Mobile app");
@@ -588,6 +603,13 @@ describe("the first time, waiting and failing", () => {
     expect(await screen.findByRole("button", { name: "James · Harbor Foods" })).toBeTruthy();
   });
 
+  // The menu leads to what the app had before, which does not need the answer that failed.
+  it.each([["list", undefined, "The place"], ["person", james, "The person"], ["teach", teach, "The person"]] as const)("keeps the app's own menu when the page of the %s fails", async (_, start, menu) => {
+    open({ start, listMenu: <button>The place</button>, personMenu: <button>The person</button> }, { fail: "failed" });
+    const failure = (await screen.findByText("This could not be opened")).closest("section")!;
+    expect(within(failure).getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", menu]);
+  });
+
   it("keeps what is on the screen when a change cannot be saved", async () => {
     const { source } = open();
     await screen.findByRole("button", { name: "James · Harbor Foods" });
@@ -663,6 +685,13 @@ describe("the three languages", () => {
     }
   });
 
+  it("keeps a price and its currency on one line", () => {
+    const drawn = (text: string) => render(<p>{inOrder(text)}</p>).container.textContent;
+    expect(drawn("3,200 SAR a month")).toBe("3,200\u00a0SAR a month");
+    expect(drawn("السعر 4,000 ريال لكل موقع")).toBe("السعر 4,000\u00a0ريال لكل موقع");
+    expect(drawn("50 responsibilities")).toBe("50 responsibilities");
+  });
+
   it("keeps a minute and a page on one line with their numbers", () => {
     for (const lang of ["en", "ar", "ur"] as const) {
       const { w } = wordsOf(lang);
@@ -682,8 +711,9 @@ describe("small rules", () => {
   it("names, letters and days", () => {
     expect([shortName("James · Harbor Foods"), shortName("Website team"), firstLetter("“jo”"), firstLetter("…")]).toEqual(["James", "Website team", "J", ""]);
     const words = wordsOf("en");
-    expect(nextWhen(new Date(2027, 0, 8, 10).toISOString(), words, SAMPLE_NOW)).toBe("tomorrow, 10:00 AM");
-    expect(nextWhen(new Date(2027, 0, 13, 16).toISOString(), words, SAMPLE_NOW)).toBe("Wednesday, 4:00 PM");
+    // The time itself never breaks in two.
+    expect(nextWhen(new Date(2027, 0, 8, 10).toISOString(), words, SAMPLE_NOW)).toBe("tomorrow, 10:00\u00a0AM");
+    expect(nextWhen(new Date(2027, 0, 13, 16).toISOString(), words, SAMPLE_NOW)).toBe("Wednesday, 4:00\u00a0PM");
     expect(lastWhen(new Date(2027, 0, 6, 15).toISOString(), words, SAMPLE_NOW)).toBe("yesterday");
     expect(lastWhen(new Date(2027, 0, 3, 10).toISOString(), words, SAMPLE_NOW)).toBe("Sunday 3 January");
   });

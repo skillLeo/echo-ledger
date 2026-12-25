@@ -29,6 +29,7 @@ use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
 use App\Support\Formats;
@@ -529,7 +530,9 @@ trait ManagesAccountPages
         return Action::make('exportData')->label('Export my data')
             ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
             // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
-            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.')
+                // Only the server's operator has these, so nobody else reads about them.
+                .(ConsoleAccess::operator() ? ' '.__('The finished runs of “Compare engines” are in it too.') : ''))
                 .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])

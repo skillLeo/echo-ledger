@@ -165,9 +165,10 @@ export const draftOf = (text: string, m: RuleMeaning, picked: { op?: RuleOp | nu
   text, op: m.op ?? picked.op ?? undefined, kind: m.kind ?? picked.kind ?? undefined, topicId: picked.topicId, language: m.language,
 });
 
-/** A rule in the person's own words. What the words do not say for sure is asked here, and nothing is chosen beforehand. */
-export function WriteRule({ title, start, read = null, topicId, onRead, onSave, onClose }: {
-  title: string; start: string; /** What `start` means, when it was read already. */ read?: RuleMeaning | null; topicId?: string;
+/** A rule in the person's own words. What the words do not say for sure is asked here, and nothing is chosen beforehand.
+ *  `topic`: what the rule was about until now. Other words keep it only when they are about the same kind of thing. */
+export function WriteRule({ title, start, read = null, topic, onRead, onSave, onClose }: {
+  title: string; start: string; /** What `start` means, when it was read already. */ read?: RuleMeaning | null; topic?: { id: string; kind: RuleKind | null };
   onRead: (text: string) => Promise<RuleMeaning>; onSave: (rule: RuleDraft) => Promise<void>; onClose: () => void;
 }) {
   const { w } = useWords();
@@ -186,7 +187,8 @@ export function WriteRule({ title, start, read = null, topicId, onRead, onSave, 
       setKind(null);
       if (!isWhole(now)) return;
     }
-    await onSave(draftOf(clean, now, { op, kind, topicId }));
+    const about = now.kind ?? kind;
+    await onSave(draftOf(clean, now, { op, kind, topicId: topic && (clean === start.trim() || (about !== null && about === topic.kind)) ? topic.id : undefined }));
   };
   const pick = <T extends string>(label: string, value: T | null, onPick: (value: T) => void, options: { value: string; label: string }[]) => (
     <Select label={label} value={value ?? ""} onChange={(v) => { if (v) onPick(v as T); }} options={[...(value ? [] : [{ value: "", label: w("choose"), disabled: true }]), ...options]} />

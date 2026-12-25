@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
 use App\Services\Callers\CallerMatcher;
+use App\Support\PhoneNumber;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -49,22 +50,24 @@ final readonly class WhoIsOnTheCall
      */
     public function find(?string $name, ?string $number, ?string $title, ?SourceApp $app = null): array
     {
-        $digits = CallerMatcher::digits($number);
+        $calling = PhoneNumber::read($number);
+        $keys = $calling?->keys() ?? [];
         $email = array_find(array_map(static fn (?string $text): string => mb_strtolower(trim((string) $text)), [$number, $name]), static fn (string $text): bool => filter_var($text, FILTER_VALIDATE_EMAIL) !== false);
         $said = $email === null || $email !== mb_strtolower(trim((string) $name)) ? self::name(CallerMatcher::cleanName($name)) : '';
         $words = self::name($title);
-        if ($digits === null && $email === null && $said === '' && $words === '') {
+        if ($calling === null && $email === null && $said === '' && $words === '') {
             return $this->last($app);
         }
 
         $files = $this->files()->toBase()->get(['id', 'name', 'kind'])->keyBy('id');
         $why = []; // By file, the strongest reason first.
         $inTitle = [];
-        $note = function (string $file, ?string $itsName, ?string $itsDigits = null, ?string $itsEmail = null) use (&$why, &$inTitle, $digits, $email, $said, $words): void {
+        $note = function (string $file, ?string $itsName, ?stdClass $contact = null) use (&$why, &$inTitle, $calling, $keys, $email, $said, $words): void {
             $known = self::name($itsName);
             $reason = match (true) {
-                $digits !== null && $itsDigits === $digits => 'number',
-                $email !== null && mb_strtolower(trim((string) $itsEmail)) === $email => 'email',
+                // Numbers of two countries can have the same key: +966 50 123 4567 and +971 50 123 4567 are two people.
+                $calling !== null && in_array($contact?->phone_digits, $keys, true) && PhoneNumber::read($contact?->phone)?->same($calling) === true => 'number',
+                $email !== null && mb_strtolower(trim((string) $contact?->email)) === $email => 'email',
                 $said !== '' && $known === $said => 'name',
                 default => null,
             };
@@ -74,15 +77,15 @@ final readonly class WhoIsOnTheCall
                 $inTitle[$known][$file] = true;
             }
         };
-        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->toBase()->get(['client_id', 'name', 'phone_digits', 'email']) as $contact) {
-            $note($contact->client_id, $contact->name, $contact->phone_digits, $contact->email);
+        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->toBase()->get(['client_id', 'name', 'phone', 'phone_digits', 'email']) as $contact) {
+            $note($contact->client_id, $contact->name, $contact);
         }
         foreach ($files as $file) {
             $note($file->id, $file->name);
         }
         $why['title'] = self::longest($inTitle);
 
-        return $this->answer($files, $why) ?? ($digits === null && $email === null && $said === '' && self::namesNobody($words) ? $this->last($app) : ['files' => [], 'more' => false]);
+        return $this->answer($files, $why) ?? ($calling === null && $email === null && $said === '' && self::namesNobody($words) ? $this->last($app) : ['files' => [], 'more' => false]);
     }
 
     /** @return Builder<Client> the person's own files in this workspace: never a teammate's, also not one that is shared with them */

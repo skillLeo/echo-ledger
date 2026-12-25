@@ -16,7 +16,9 @@ use App\Models\User;
 use App\Providers\MadadServiceProvider;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Where;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
@@ -59,9 +61,9 @@ function packRead(CaptureSession $call, ?Transcript $words = null, string $state
  * @param  array<string, string>  $names
  * @param  array<string, list<string>>  $words
  */
-function packTopic(Client $file, string $slug, string $kind, array $names, array $words = []): ClientTopic
+function packTopic(Client $file, string $slug, string $kind, array $names, array $words = [], string $madeBy = 'ai'): ClientTopic
 {
-    return ClientTopic::query()->create(['client_id' => $file->id, 'slug' => $slug, 'kind' => $kind, 'names' => $names, 'words' => $words, 'made_by' => 'ai']);
+    return ClientTopic::query()->create(['client_id' => $file->id, 'slug' => $slug, 'kind' => $kind, 'names' => $names, 'words' => $words, 'made_by' => $madeBy]);
 }
 
 /**
@@ -97,6 +99,25 @@ function packWritten(ClientFile $paper, ClientTopic $topic, int $page, string $q
         'client_file_id' => $paper->id, 'line_ref' => "P{$page}:L4", 'page' => $page, 'quote' => $quote, 'language' => 'en', 'happened_at' => $paper->created_at, 'made_by' => 'after_call', ...$fact]);
 }
 
+/** What somebody else does at the very moment a pack is made: [$then] runs once, right after the first question to the database that [$is] knows. */
+function packMeanwhile(Closure $is, Closure $then): void
+{
+    $done = false;
+    DB::listen(function (QueryExecuted $query) use (&$done, $is, $then): void {
+        if (! $done && $is($query)) {
+            $done = true;
+            $then();
+        }
+    });
+}
+
+/** "We cancel it", as the gates write it: a yes of the other side, and it waits for the person. */
+function packCalledOff(CaptureSession $call, ClientTopic $topic, string $by = 'them'): ClientFact
+{
+    return packSaid($call, $topic, 1000, 'We cancel it.', ['kind' => 'scope', 'status' => 'accepted', 'said_by' => $by, 'value' => ['kind' => 'scope', 'value' => 'cancelled'],
+        'answer' => ['said_by' => $by === 'me' ? 'them' : 'me', 'quote' => 'Yes, agreed.', 'start_ms' => 5000]]);
+}
+
 /**
  * The whole story, on 25 December 2026 at eleven in Riyadh, with a call that runs now and has no file yet.
  *
@@ -118,7 +139,7 @@ function packStory(): array
         'app' => packTopic($file, 'mobile-app', 'price', ['en' => 'Mobile app', 'ar' => 'التطبيق', 'ur' => 'موبائل ایپ'], ['en' => ['app', 'mobile app'], 'ar' => ['التطبيق'], 'ur' => ['ایپ']]),
         'payment' => packTopic($file, 'first-payment', 'payment', ['en' => 'First payment', 'ar' => 'الدفعة الأولى', 'ur' => 'پہلی ادائیگی'], ['en' => ['first payment', 'advance'], 'ar' => ['الدفعة الأولى', 'مقدم']]),
         'logo' => packTopic($file, 'logo-payment', 'promise', ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']),
-        'discount' => packTopic($file, 'discount', 'price', ['en' => 'Discount', 'ar' => 'الخصم'], ['en' => ['discount', 'less'], 'ar' => ['خصم']]),
+        'discount' => packTopic($file, 'discount', 'price', ['en' => 'Discount', 'ar' => 'الخصم'], ['en' => ['discount', 'less'], 'ar' => ['خصم']], 'user'),
     ];
     packWritten($paper, $topics['website'], 1, 'Website 5,500 SAR', ['value' => ['kind' => 'amount', 'value' => 5500, 'unit' => 'SAR']]);
     $facts = ['app' => packWritten($paper, $topics['app'], 2, 'Mobile app: separate price.', ['kind' => 'scope', 'value' => ['kind' => 'scope', 'value' => 'own_price']])];

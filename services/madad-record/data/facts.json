@@ -20,17 +20,18 @@
   "ur": ["سے", "تا", "سے لے کر"],
   "ur-Latn": ["se", "ta", "se le kar", "to"]
  },
- "or": {
-  "en": ["or"],
-  "ar": ["أو", "او", "أم", "ام"],
-  "ur": ["یا"],
-  "ur-Latn": ["ya", "or"]
- },
  "and": {
   "en": ["and"],
   "ar": ["و"],
   "ur": ["اور"],
   "ur-Latn": ["aur", "and"]
+ },
+ "or": {
+  "about": "Between two numbers next to each other this is a range: two or three days.",
+  "en": ["or"],
+  "ar": ["أو", "او"],
+  "ur": ["یا"],
+  "ur-Latn": ["ya", "or"]
  },
  "between": {
   "en": ["between"],
@@ -38,19 +39,11 @@
   "ur": ["درمیان", "بیچ"],
   "ur-Latn": ["darmiyan", "beech", "between"]
  },
- "not_a_number": {
-  "ur": ["اسی ہفتے", "اسی ہفتہ", "اسی مہینے", "اسی مہینہ", "اسی ماہ", "اسی سال", "اسی گھنٹے", "اسی منٹ"],
-  "ur-Latn": ["isi hafte", "isi mahine", "isi saal"]
- },
  "plain_money": {
   "USD": ["dollar", "$"],
   "GBP": ["pound", "£", "باوند"],
   "PKR": ["rupee", "rs"],
   "AED": ["dirham", "dh", "dhs"]
- },
- "sounds_alike": {
-  "month": [[6, 7]],
-  "weekday": [["tuesday", "thursday"], ["sunday", "monday"]]
  },
  "yes": {
   "en": ["yes", "yeah", "yep"],
@@ -94,12 +87,19 @@
   "ur": ["جی", "جناب", "بھائی", "صاحب", "بالکل", "سر", "ہے", "شکریہ", "پھر"],
   "ur-Latn": ["ji", "janab", "bhai", "sahab", "bilkul", "sir", "hai", "shukriya", "phir"]
  },
+ "praise": {
+  "about": "The shared list has some praise as a yes (sounds good). In a translation praise may stand for praise, and never for a plain yes.",
+  "en": ["sounds good", "great", "perfect", "excellent", "wonderful", "very good", "lovely"],
+  "ar": ["ممتاز", "رائع", "عظيم", "جيد جدا", "جيد", "جميل", "زين", "يناسبني"],
+  "ur": ["بہت اچھا", "بہترین", "زبردست", "بہت خوب", "بہت بہتر", "بہت عمدہ"],
+  "ur-Latn": ["bohat acha", "bahut acha", "behtareen", "zabardast", "bohat khoob"]
+ },
  "in_translation": {
   "about": "Words a translation may use for an answer that are not in the shared list.",
   "yes": {
-   "en": ["okay", "ok", "right", "correct", "of course", "sure", "certainly", "absolutely", "fine", "alright", "all right", "done", "agreed", "will do"],
-   "ar": ["طيب", "تمام", "أوكي", "اوكي", "بالتأكيد", "بالطبع", "طبعا", "حسنا", "حسنًا", "صحيح", "لا مشكلة", "ماشي", "أجل", "بكل سرور", "حاضر"],
-   "ur": ["اوکے", "بالکل", "ضرور", "جی", "درست", "صحیح", "ٹھیک", "یقینا", "یقیناً", "اچھا", "کیوں نہیں"],
+   "en": ["okay", "ok", "right", "correct", "that's right", "that is right", "that's correct", "that's fine", "of course", "sure", "certainly", "absolutely", "fine", "alright", "all right", "done", "agreed", "will do"],
+   "ar": ["هذا صحيح", "طيب", "تمام", "أوكي", "اوكي", "بالتأكيد", "بالطبع", "طبعا", "حسنا", "حسنًا", "صحيح", "لا مشكلة", "ماشي", "أجل", "بكل سرور", "حاضر"],
+   "ur": ["یہ درست ہے", "یہ ٹھیک ہے", "اوکے", "بالکل", "ضرور", "جی", "درست", "صحیح", "ٹھیک", "یقینا", "یقیناً", "اچھا", "کیوں نہیں"],
    "ur-Latn": ["ok", "okay", "bilkul", "zaroor", "ji", "durust", "sahi", "theek", "yaqeenan", "acha", "kyun nahi"]
   },
   "no": {
@@ -121,5 +121,31 @@
   "ar": ["يمكن", "يمكنني", "يمكننا", "نستطيع", "أستطيع", "يستطيع", "نقدر", "أقدر", "يقدر", "سوف", "أريد", "نريد", "أوافق", "نوافق", "أقبل", "نقبل", "لدي", "لدينا", "عندي", "عندنا"],
   "ur": ["سکتے", "سکتا", "سکتی", "سکتیں", "ہے", "ہیں", "ہوں", "ہو", "گا", "گے", "گی", "تھا", "تھے", "تھی", "چاہیے", "چاہتے", "چاہتا"],
   "ur-Latn": ["sakte", "sakta", "sakti", "hai", "hain", "hoon", "ho", "ga", "ge", "gi", "tha", "the", "thi", "chahiye"]
+ },
+ "ahead_before": {
+  "about": "Beside a number of days, these say on which side of today it is: in two days, two days from now. After it: ahead_after.",
+  "en": ["in", "within", "after"],
+  "ar": ["بعد", "خلال", "في", "في غضون"],
+  "ur": [],
+  "ur-Latn": []
+ },
+ "ahead_after": {
+  "en": ["from now", "from today", "later"],
+  "ar": ["من الآن", "من اليوم"],
+  "ur": ["بعد", "کے بعد", "میں", "کے اندر"],
+  "ur-Latn": ["baad", "ke baad", "mein", "me", "ke andar"]
+ },
+ "back_before": {
+  "about": "Two days ago, قبل يومين. After it: back_after.",
+  "en": [],
+  "ar": ["قبل", "منذ"],
+  "ur": [],
+  "ur-Latn": []
+ },
+ "back_after": {
+  "en": ["ago", "earlier", "back"],
+  "ar": [],
+  "ur": ["پہلے", "قبل"],
+  "ur-Latn": ["pehle", "pahle"]
  }
 }

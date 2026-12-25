@@ -21,14 +21,15 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use madad_record::input::{Input, Relay};
+use madad_record::input::{Break, Input, Relay};
 use madad_record::keeper::{Keeper, Now, Settings};
 use madad_record::output::{Message, Out};
-use madad_record::record::{CallState, Captions, Checks, Moment};
+use madad_record::record::{CallState, Captions, Checks, Moment, Side};
 use serde::Deserialize;
 
-use super::apart::{Apart, Broke};
+use super::apart::{Apart, Broke, guarded};
 use super::door::{Door, FromRelay, Next, Order, Orders, Reader, Told, queue};
+use super::last_records::Last;
 use super::recorded::{Place, Recorded, Time, changed};
 use super::relay::{Link, Links};
 
@@ -49,12 +50,19 @@ const KEPT_MS: u64 = 10 * 60_000;
 /// What the app records now: `None` when it can't say (a call takes over from a voice note), `Some(None)`: no call.
 pub type Look = Box<dyn Fn() -> Option<Option<Recorded>> + Send>;
 
+/// Takes the lines of a call that is over. It never waits.
+pub type Keep = Box<dyn Fn(Last) + Send>;
+
 /// The record of a call with its line to the relay. Both are used on their own thread only.
 struct Record {
     keeper: Keeper,
     link: Box<dyn Link>,
     /// The record knows that the relay is away.
     away: bool,
+    /// The newest state has the relay take part ([`takes_part`]).
+    takes_part: bool,
+    /// The newest `agreed.changed`.
+    deal: Option<Message>,
 }
 
 /// What came of one step.
@@ -65,6 +73,8 @@ struct Given {
     away: bool,
 }
 
+// As in `Order`: words are the largest and by far the most.
+#[allow(clippy::large_enum_variant)]
 enum What {
     Time,
     Input(Input),
@@ -87,6 +97,8 @@ impl Record {
             keeper,
             link,
             away: false,
+            takes_part: false,
+            deal: None,
         };
         let given = record.hand_on(now, first);
         (record, given)
@@ -104,25 +116,49 @@ impl Record {
         self.hand_on(now, out)
     }
 
-    /// Everything goes to the relay in its order, and the messages back to the desk. A relay that can't be reached is told to
-    /// the record once; what comes of that follows behind.
+    /// Everything goes to the relay in its order, and the messages back to the desk. When the relay takes part again, it
+    /// gets the last deal once more, right behind the state that says so ([`Link::give`]).
     fn hand_on(&mut self, now: Now, out: Vec<Out>) -> Given {
         let mut out = VecDeque::from(out);
         let mut messages = Vec::with_capacity(out.len());
         while let Some(one) = out.pop_front() {
-            if !self.link.give(now, &one) && !self.away {
-                self.away = true;
-                out.extend(self.keeper.take(now, Input::Relay(Relay::Away)));
+            self.pass(now, &one, &mut out);
+            let Out::Send(message) = one else { continue };
+            match message.kind {
+                "agreed.changed" => self.deal = Some(message.clone()),
+                "call.state" => {
+                    let took_part = self.takes_part;
+                    self.takes_part = state_in(&message).as_ref().is_some_and(takes_part);
+                    if self.takes_part
+                        && !took_part
+                        && let Some(deal) = self.deal.clone()
+                    {
+                        self.pass(now, &Out::Send(deal), &mut out);
+                    }
+                }
+                _ => {}
             }
-            if let Out::Send(message) = one {
-                messages.push(message);
-            }
+            messages.push(message);
         }
         Given {
             messages,
             next_ms: self.keeper.next_ms(),
             away: self.away,
         }
+    }
+
+    /// One thing for the relay. That it can't be reached is told to the record once; what comes of that follows behind.
+    fn pass(&mut self, now: Now, one: &Out, out: &mut VecDeque<Out>) {
+        if !self.link.give(now, one) && !self.away {
+            self.away = true;
+            out.extend(self.keeper.take(now, Input::Relay(Relay::Away)));
+        }
+    }
+
+    /// The whole call as it is now, for the web pages that follow it. The relay hands it on to them.
+    fn whole(&mut self) {
+        let parts = self.keeper.catch_up(None, None);
+        self.link.whole(parts);
     }
 
     /// What a window gets that comes late (contract, section 8).
@@ -217,6 +253,7 @@ pub struct Desk {
     look: Look,
     /// The time of day with its offset, now.
     wall: fn() -> String,
+    keep: Option<Keep>,
     readers: Vec<(String, Box<dyn Reader>)>,
     call: Option<Call>,
     /// The switch went on, and no call that counts was heard of yet.
@@ -231,11 +268,18 @@ impl Desk {
             links,
             look,
             wall,
+            keep: None,
             readers: Vec::new(),
             call: None,
             fresh: true,
             heard_ms: 0,
         }
+    }
+
+    /// Every call that ends hands its lines to `keep`.
+    pub fn keeps(mut self, keep: Keep) -> Self {
+        self.keep = Some(keep);
+        self
     }
 
     /// When [`Self::tick`] is due, on the steady clock. `None`: nothing happens by itself.
@@ -264,11 +308,13 @@ impl Desk {
             Order::Relay { call, says } => {
                 // What was made for a record that is gone is for nobody.
                 if self.call.as_ref().is_some_and(|now| now.id == call) {
-                    let what = match says {
-                        FromRelay::Is(relay) => What::Input(Input::Relay(relay)),
-                        FromRelay::Result(text) => What::Result(text),
-                    };
-                    self.give(time, what);
+                    match says {
+                        FromRelay::Is(relay) => {
+                            self.give(time, What::Input(Input::Relay(relay)));
+                        }
+                        FromRelay::Result(text) => self.give(time, What::Result(text)),
+                        FromRelay::Whole => self.whole(time),
+                    }
                 }
             }
             Order::Stop => self.stop(time),
@@ -306,17 +352,26 @@ impl Desk {
         }
     }
 
-    /// The switch went off: a call that runs gets its last message, then nobody follows any more.
+    /// The switch went off: a call that runs gets its last message, then nobody follows any more. Its lines are not kept:
+    /// without the switch nothing of this is there.
     pub fn stop(&mut self, time: Time) {
+        self.keep = None;
         self.close(time);
         self.readers.clear();
         self.call = None;
     }
 
-    /// So many words did not even get into the queue.
-    pub fn missed(&mut self, words: u64) {
-        if let Some(call) = &mut self.call {
-            call.left_out += words;
+    /// So many words did not even get into the queue. The end of a line can be among them, so for the record this is a
+    /// break of ear 1: a line that gets no more words is ended.
+    pub fn missed(&mut self, time: Time, words: u64) {
+        let Some(call) = self.call.as_mut().filter(|_| words > 0) else {
+            return;
+        };
+        call.left_out += words;
+        if call.takes_words() {
+            for side in [Side::Me, Side::Them] {
+                self.give(time, What::Input(Input::Break(Break { side })));
+            }
         }
     }
 
@@ -450,6 +505,26 @@ impl Desk {
             "[echoledger] the record of a call ended: {counts:?}, words left out: {}, broke: {}",
             call.left_out, call.breaks
         );
+        self.keep_lines();
+    }
+
+    /// The lines of the call as they stand after its last message. When the record broke, what was said before is in no
+    /// record any more, and half a call must not stand for the whole one: then the recording has its live captions alone.
+    fn keep_lines(&mut self) {
+        let (Some(keep), Some(call)) = (&self.keep, &mut self.call) else {
+            return;
+        };
+        if call.breaks > 0 {
+            return;
+        }
+        let whole = |record: &mut Record| record.missed(None, None);
+        if let Some(Ok(parts)) = call.record.as_mut().map(|record| record.with(whole)) {
+            keep(Last {
+                recording: call.recorded.recording.clone(),
+                contract: call.told.contract.clone(),
+                parts,
+            });
+        }
     }
 
     fn give(&mut self, time: Time, what: What) {
@@ -461,6 +536,14 @@ impl Desk {
         match record.with(move |record| record.take(now, what)) {
             Ok(given) => self.hand_on(given),
             Err(broke) => self.begin_again(time, &broke),
+        }
+    }
+
+    /// A web page wants the whole call.
+    fn whole(&mut self, time: Time) {
+        let record = self.call.as_mut().and_then(|call| call.record.as_mut());
+        if let Some(Err(broke)) = record.map(|record| record.with(Record::whole)) {
+            self.begin_again(time, &broke);
         }
     }
 
@@ -533,12 +616,25 @@ fn state_in(message: &Message) -> Option<CallState> {
         .map(|whole| whole.data)
 }
 
-/// Starts the worker on a thread of its own. It ends with [`Order::Stop`].
+/// Whether the relay has something to do for the call: the checks are on, and there are captions to check, or the recording
+/// is over and the agreement and the last results still come.
+fn takes_part(state: &CallState) -> bool {
+    state.checks == Checks::On && (state.captions != Captions::Off || state.state == Moment::After)
+}
+
+/// Starts the worker on a thread of its own. It ends with [`Order::Stop`]. Should it break itself, outside the record, it is
+/// over until the switch goes on again: whatever is put in is dropped, and the app and the recording go on.
 pub fn start(desk: Desk, clock: impl Fn() -> Time + Send + 'static) -> std::io::Result<Door> {
     let (door, orders) = queue();
-    std::thread::Builder::new()
-        .name("el-call-desk".into())
-        .spawn(move || run(desk, &orders, clock))?;
+    let shut = orders.shutter();
+    let broke = move |broke: Broke| {
+        shut();
+        eprintln!(
+            "[echoledger] the worker of the call record broke at {}",
+            broke.0
+        );
+    };
+    guarded("el-call-desk", move || run(desk, &orders, clock), broke)?;
     Ok(door)
 }
 
@@ -557,7 +653,7 @@ fn run(mut desk: Desk, orders: &Orders, clock: impl Fn() -> Time) {
             })
         });
         let next = orders.next(wait);
-        desk.missed(orders.dropped());
+        desk.missed(clock(), orders.dropped());
         match next {
             Next::Order(Order::Stop) | Next::Closed => return desk.stop(clock()),
             Next::Order(order) => desk.take(clock(), order),

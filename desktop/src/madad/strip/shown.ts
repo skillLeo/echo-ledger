@@ -3,6 +3,7 @@ import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
+import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import type { WindowLang } from "../words";
@@ -32,6 +33,13 @@ export function sayFor(say: Say | undefined, privacy: PrivacyKind): Say | undefi
   const sources = say.sources?.filter((proof) => proof.kind !== "rule");
   if (sources?.length === say.sources?.length) return say;
   return privacy === "private" ? { ...say, sources } : undefined;
+}
+
+/** The call as this window may show it: no value that rests on a rule of the user, unless nobody else sees the window. The core takes none in
+ *  such a value; this is the second lock, for the strip, the side panel and the pages before and after a call alike. */
+export function callFor(call: CallView, privacy: PrivacyKind): CallView {
+  const agreed = privacy === "private" ? call.agreed : cutAgreed(call.agreed);
+  return agreed === call.agreed ? call : { ...call, agreed };
 }
 
 /** The core says "after" or "ended". */

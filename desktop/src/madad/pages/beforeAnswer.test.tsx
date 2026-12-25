@@ -23,7 +23,7 @@ const [promise, yes, offer] = answer.open;
 describe("the server's answer before a call", () => {
   it("becomes what the page shows", () => {
     const { them, file, where, lastAgreed, open, sentences } = beforeFrom(answer, "en");
-    expect([them, file, where, sentences]).toEqual([{ name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, []]);
+    expect([them, file, where, sentences]).toEqual([{ id: "01", name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, []]);
     expect(lastAgreed!.text).toBe("Website: 5,000 SAR plus VAT");
     expect(lastAgreed!.from).toMatch(/1 Dec.*minute 14:32$/);
     expect(open.map(({ text }) => text)).toEqual(["Logo payment: James promised it, 2 times, by Sunday 27 December", "Website: 50%. James said yes. Right?", "Website: you offered 4,500 SAR. No answer yet"]);
@@ -54,7 +54,7 @@ describe("the server's answer before a call", () => {
 
   it("calls a person by the part before the company, a project by its whole name", () => {
     const name = (name: string, kind: string | null) => beforeFrom({ ...answer, file: { id: "1", name, kind } }, "en").them;
-    expect([name("Ahmed", null), name("Website · Phase 2", "project"), name("أحمد · Falcon", "supplier")]).toEqual([{ name: "Ahmed", initial: "A" }, { name: "Website · Phase 2", initial: "W" }, { name: "أحمد", initial: "أ" }]);
+    expect([name("Ahmed", null), name("Website · Phase 2", "project"), name("أحمد · Falcon", "supplier")]).toEqual([{ id: "1", name: "Ahmed", initial: "A" }, { id: "1", name: "Website · Phase 2", initial: "W" }, { id: "1", name: "أحمد", initial: "أ" }]);
   });
 
   it.each(["en", "ar", "ur"] as const)("leaves no place empty in %s", (lang) => {

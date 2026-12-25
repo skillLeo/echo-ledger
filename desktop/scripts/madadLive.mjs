@@ -1,8 +1,10 @@
 // Pictures and measures of the call window with a call in it: the REAL page (src/main.tsx, views/call/CallApp) in the Mac
 // engine (WebKit) and the Windows engine (Chromium, as WebView2), with a core that plays a saved call. The frame alone has
 // its own pictures (madadFrameShots.mjs); this proves the joining: scripts/screens/madadLive.html.
-//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
+//   node scripts/madadLive.mjs <outdir> [--only=pictures,strip,side,around,ends,late,killed,broken,fast,long,quiet,next] [--engines=chromium,webkit]
 //     --built=<dir>: keeps the built page there, and takes it from there the next time
+//     --looks=before,proof: only these of "side" (readback, waiting, agreed, sent, different: the deal) or "around", or --looks=check8 of "strip" ·
+//     --sizes=1280x640: only these of "strip"
 //     --minutes=11: how long "long" watches the memory (a call of three hours, played faster; not in a run without --only)
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
@@ -21,7 +23,9 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
-const only = arg("only", "pictures,strip,ends,late,killed,broken,fast,quiet,next");
+const only = arg("only", "pictures,strip,side,around,ends,late,killed,broken,fast,quiet,next");
+const looks = arg("looks", "");
+const sizes = arg("sizes", "");
 const minutes = Number(arg("minutes", "11")[0]);
 await mkdir(out, { recursive: true });
 
@@ -59,6 +63,7 @@ const found = (engine, what, good, more = "") => { results.push({ engine, what, 
 
 /** The words of the window itself. */
 const OURS = new Set(Object.values(JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8")).words).flatMap(({ en, ar, ur }) => `${en} ${ar} ${ur}`.toLowerCase().split(/[^\p{L}\p{N}]+/u)));
+const WORDS = JSON.parse(await readFile(join(desktop, "../tokens/words/call.json"), "utf8")).words;
 const wordsOf = (messages) => new Set(messages.flatMap(({ text }) => { const { data } = JSON.parse(text); return [data.line?.heard?.text, data.line?.shown?.text, data.line?.translation?.text, data.sides?.them?.name].filter(Boolean).flatMap((t) => t.split(/[^\p{L}\p{N}]+/u)); }).filter((w) => w.length > 3 && !OURS.has(w.toLowerCase())));
 
 async function open(browser, core, { width = 1440, height = 900, theme = "dark", lang = "en", platform = "macos", more = "" } = {}) {
@@ -107,18 +112,16 @@ async function strip(browser, engine) {
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);
     const begin = messages[0].at;
-    // A reader gets what there is, and then the next message at once: that one must not be the card's end.
-    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => {
-      const last = messages.findLastIndex(({ at }) => at <= at_ms + 1900);
-      const { type, data } = JSON.parse(messages[last + 1].text);
-      return [`check${card.check}`, (type === "check.gone" && data.card_id === card.id ? messages[last].at - 1 : at_ms + 1900) - begin];
-    });
+    // A reader gets what there is, and then the next message at once, and that can be the card's end: the call stands still after the card.
+    const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => [`check${card.check}`, at_ms + 1900 - begin, messages.filter(({ at }) => at <= at_ms + 1900)]);
     const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
     const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
     for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
+      if (sizes.length > 0 && !sizes.includes(`${width}x${height}`)) continue;
       if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
-      for (const [moment, at] of moments) {
-        const all = moment !== "everyline" ? messages : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
+      for (const [moment, at, said = messages] of moments) {
+        if (looks.length > 0 && !looks.includes(moment)) continue;
+        const all = moment !== "everyline" ? said : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
         const core = await pretendCore(all, { at, waits: true });
         const view = await open(browser, core.address, { width, height, theme, lang, platform });
         const picture = `strip-${name}-${moment}-${width}x${height}-${theme}-${engine}.png`;
@@ -129,8 +132,12 @@ async function strip(browser, engine) {
           await view.page.screenshot({ path: join(out, picture) });
           // Something of a card that stands lower than its place is cut off.
           const cut = await view.page.evaluate(() => [...document.querySelectorAll(".mds-place, .mdf-strip-head")].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`));
+          // "Nothing to fix" has a title too: the picture is only right with its own card in it.
+          const card = moment.startsWith("check") ? `check${(await view.state()).card?.check}` : moment;
+          if (card !== moment) cut.push(`${card} in its place`);
           found(engine, `picture ${picture}`, view.errors.length === 0 && cut.length === 0, [...view.errors, ...cut].join(" | "));
         } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
           found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
         } finally {
           await view.page.close();
@@ -193,6 +200,192 @@ async function strip(browser, engine) {
       await core.end();
     }
   }
+}
+
+/** What axe and the eye would find: a word that is cut, a place that is too wide, a fault of access. */
+async function faults(view) {
+  await view.page.addScriptTag({ path: join(desktop, "node_modules/axe-core/axe.min.js") });
+  return view.page.evaluate(async () => {
+    const seen = (el) => el.checkVisibility() && el.clientWidth > 1;
+    const cut = [...document.querySelectorAll(".mdf-panel-body, .mdf-panel-body *, .mdp *, .mdf-strip-head")].filter((el) => seen(el) && getComputedStyle(el).overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1).map((el) => `cut: ${el.className} ${el.scrollWidth} in ${el.clientWidth}`);
+    const wide = document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth;
+    const { violations } = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
+    return [...cut, ...(wide > 0 ? [`${wide} px too wide`] : []), ...violations.map((v) => `axe ${v.id}: ${v.nodes[0].target}`), ...window.madadLive.asked.map((cmd) => `nobody answers ${cmd}`)];
+  });
+}
+
+/** The page before a call and the side panel, with what a call of the story says at that moment. */
+async function side(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const tab = (page, n) => page.locator(".mdf-tab").nth(n).click();
+  const press = async (page, key) => {
+    const button = page.getByRole("button", { name: WORDS[key][page.lang], exact: true });
+    // In a low window the last buttons of the bar stand behind "More".
+    if (!(await button.count())) await page.locator(".mdf-bottom button[aria-expanded]").last().click();
+    await button.first().click();
+  };
+  /** The page of the deal, with what the server has of it. */
+  const deal = async (page, now) => {
+    await press(page, "bar.7");
+    await page.waitForSelector(".mdf-proof .mdg-send");
+    await page.evaluate((now) => window.madadLive.saved(now), now);
+    await page.waitForSelector(".mdf-proof .mdg-send .mdp-act:not([aria-disabled])");
+    await page.waitForSelector(".mdf-proof .mdg-picture");
+  };
+  const parts = [
+    // Nobody ever answers: there is no call.
+    ["nocall", null, async () => {}],
+    ["reading", 500, async () => {}],
+    ["before", 2_500, async (page) => { await page.locator(".mdp-goal input").fill("A signed offer today"); await page.locator(".mdp-goal input").blur(); }],
+    ["file", 330_000, (page) => tab(page, 0)],
+    ["looking", 441_800, async (page) => { await tab(page, 2); await page.locator(".mdx-ask input").fill("Is VAT in the price?"); await page.keyboard.press("Enter"); }],
+    ["answered", 441_800, async (page) => {
+      await tab(page, 2);
+      await page.locator(".mds-ask-row input").first().fill("Is VAT in the price?");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.madadLive.told.length > 0);
+      await page.evaluate((answer) => window.madadLive.give("say.text", { ...answer, id: "say-mine", command_id: window.madadLive.told.at(-1).command_id }), JSON.parse(await readFile(join(desktop, "../docs/madad-samples/say.text-answer-to-our-user.json"), "utf8")).data);
+      await page.waitForFunction(() => document.querySelectorAll(".mdx-question").length === 2 && !document.querySelector(".mdx-looking"));
+    }],
+    ["proof", 259_000, async (page) => {
+      // In a low window the card is one row, and its buttons come with a press on it.
+      if (await page.locator(".mds-row > button").count()) await page.locator(".mds-row > button").first().click();
+      await page.locator(".mdf-strip-cards").getByRole("button", { name: { en: "Hear it", ur: "سنیں" }[page.lang] }).first().click();
+      await page.waitForSelector(".mdf-proof");
+    }],
+    ["draft", 547_800, async (page) => {
+      await press(page, "bar.7");
+      await page.waitForSelector(".mdf-proof .mdg-points");
+      if ((await page.evaluate(() => window.madadLive.told.map(({ command }) => command).join())) !== "agreed.read_back") throw new Error("the read back was not asked for");
+    }],
+    ["readback", 551_000, (page) => page.waitForSelector(".mdf-proof .mdg-sentence")],
+    ["waiting", 561_000, (page) => page.waitForSelector(".mdf-proof .mdg-say[data-waiting]")],
+    ["agreed", 575_000, (page) => deal(page)],
+    ["sent", 575_000, async (page) => { await deal(page); await press(page, "L.wa"); await page.waitForSelector(".mdg-went:not(:empty)"); }],
+    ["different", 575_000, (page) => deal(page, { state: "open", sent: { version: 1, at: "2026-12-22T08:12:00+00:00" }, answers: [{ version: 1, answer: "different", words: "We said 40%, not 50%.", at: "2026-12-22T08:14:00+00:00" }] })],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [part, at, act] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
+      // The last one is a window of 1024 x 700 with its text at 200%.
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [430, 860, "dark"], [512, 350, "dark"]]) {
+        if (theme === "light" && name === "ar") continue;
+        if (height === 350 && !["nocall", "before", "proof", "readback", "agreed", "sent"].includes(part)) continue;
+        // In the narrow window the panel opens over the page: its own pictures are the frame's.
+        if (width === 430 && !["nocall", "before"].includes(part)) continue;
+        // Before the first word: what comes after this moment is not said yet.
+        const said = at !== null && at < 4_000 ? messages.filter((one) => one.at <= messages[0].at + at) : messages;
+        const core = at === null ? null : await pretendCore(said, { at });
+        const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: width === 430 ? "&side=1" : "" });
+        view.page.lang = lang;
+        const picture = `side-${name}-${part}-${width}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(part === "nocall" || part === "before" || part === "reading" ? ".mdp" : ".mdw-line", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await view.page.waitForTimeout(400);
+          await act(view.page);
+          await view.page.waitForTimeout(400);
+          await view.page.screenshot({ path: join(out, picture) });
+          const wrong = [...view.errors, ...(await faults(view))];
+          if (part === "before" && (await view.page.evaluate(() => window.madadLive.goal())) !== "A signed offer today") wrong.push("the goal did not reach the core");
+          found(engine, `picture ${picture}`, wrong.length === 0, wrong.join(" | "));
+        } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core?.end();
+        }
+      }
+    }
+  }
+}
+
+/** Who the call is with, the page before it from that person's file, and the page after it (scripts/screens/madadAround.ts). */
+async function around(browser, engine) {
+  const platform = engine === "webkit" ? "macos" : "windows";
+  const pick = async (page) => { await page.locator("button.mdf-file").click(); await page.waitForSelector(".mdp-pick"); await page.waitForTimeout(1600); };
+  const end = 9_999_000;
+  const parts = [
+    // [its name, how far the call is (null: there is none), what is known, what is done, what has to stand there]
+    ["pick", null, "", pick, ".mdp-person"],
+    ["picklive", 60_000, "", pick, ".mdp-person"],
+    ["pickfailed", null, "offline", pick, ".mdp-pick-failed"],
+    ["picked", null, "picked", async () => {}, ".mdp-there, .mdp-ask, .mdp-known"],
+    ["reading", end, "reading,shared", async () => {}, ".mdp-keep"],
+    ["read", end, "read", async () => {}, ".mdp-steps, .mdp-step"],
+    ["nothing", end, "nothing", async () => {}, ".mdp"],
+    ["gone", end, "gone", async () => {}, ".mdp"],
+  ];
+  for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
+    const messages = await story(name);
+    for (const [part, at, has, act, there] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 700, "dark"], [430, 860, "dark"], [512, 350, "dark"]]) {
+        if (name === "ar" && (theme === "light" || width === 1024)) continue;
+        if (["nothing", "gone", "pickfailed"].includes(part) && (name === "ar" || width === 1024)) continue;
+        const core = at === null ? null : await pretendCore(messages, { at });
+        const view = await open(browser, core?.address ?? "silent", { width, height, theme, lang, platform, more: `&around=${has}&spoken=${name}${width === 430 ? "&side=1" : ""}` });
+        const picture = `around-${name}-${part}-${width}-${theme}-${engine}.png`;
+        try {
+          await view.page.waitForSelector(at === 60_000 ? ".mdw-line" : ".mdp", { timeout: 15000 });
+          await view.page.evaluate(() => document.fonts.ready);
+          await act(view.page);
+          await view.page.waitForSelector(there, { timeout: 5000 });
+          await view.page.waitForTimeout(400);
+          await view.page.screenshot({ path: join(out, picture) });
+          const wrong = [...view.errors, ...(await faults(view))];
+          found(engine, `picture ${picture}`, wrong.length === 0, wrong.join(" | "));
+        } catch (e) {
+          await view.page.screenshot({ path: join(out, picture) }).catch(() => undefined);
+          found(engine, `picture ${picture}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+        } finally {
+          await view.page.close();
+          await core?.end();
+        }
+      }
+    }
+  }
+  if (looks.length > 0 && !looks.includes("keys")) return;
+  // With the keyboard only: somebody is picked, and the page is theirs; after the call it goes to their file with one press. The
+  // keyboard never stands nowhere.
+  const stands = (page) => page.evaluate(() => { const el = document.activeElement; return el === document.body || !el ? "nowhere" : `${el.tagName.toLowerCase()}.${el.className}`; });
+  const step = async (what, view, run) => {
+    try {
+      const wrong = [...((await run()) ?? []), ...view.errors];
+      found(engine, `keys: ${what}`, wrong.length === 0, wrong.join(" | "));
+    } catch (e) {
+      found(engine, `keys: ${what}`, false, [...view.errors, e.message.split("\n")[0]].join(" | "));
+    }
+  };
+  const before = await open(browser, "silent", { platform, more: "&around=" });
+  await step("somebody is picked by name", before, async () => {
+    const { page } = before;
+    await page.waitForSelector(".mdp", { timeout: 15000 });
+    await page.locator("button.mdf-file").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".mdp-person");
+    await page.keyboard.type("james");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".mdf-file")?.textContent.includes("James") && !document.querySelector(".mdp-pick"), undefined, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector(".mdf-middle")?.textContent.includes("900"), undefined, { timeout: 5000 });
+    const at = await stands(page);
+    return at.includes("mdf-file") ? [] : [`the keyboard stands at ${at}`];
+  });
+  await before.page.close();
+  const core = await pretendCore(await story("en"), { at: end });
+  const after = await open(browser, core.address, { platform, more: "&around=read,shared" });
+  await step("the call goes to the file after one press, and the question is gone", after, async () => {
+    const { page } = after;
+    await page.waitForSelector(".mdp-keep button", { timeout: 15000 });
+    await page.locator(".mdp-keep button").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.querySelector(".mdp-keep"), undefined, { timeout: 5000 });
+    await page.waitForTimeout(100);
+    const at = await stands(page);
+    return at === "nowhere" ? ["the keyboard stands nowhere"] : [];
+  });
+  await after.page.close();
+  await core.end();
 }
 
 /** What the page knows differently. A window that opens late is told the time of day of that moment (state.mjs, `waited`):
@@ -399,7 +592,7 @@ async function next(browser, engine) {
   }
 }
 
-const parts = { pictures, strip, ends, late, killed, broken, fast, long, quiet, next };
+const parts = { pictures, strip, side, around, ends, late, killed, broken, fast, long, quiet, next };
 try {
   await Promise.all(arg("engines", "chromium,webkit").map(async (engine) => {
     const browser = await (engine === "webkit" ? webkit : chromium).launch();
