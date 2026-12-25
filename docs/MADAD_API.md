@@ -101,6 +101,9 @@ return [
   `403` with the code `turned_off` there: its case says `'off' => 403`.
 - A relay address that names nothing, is sent nothing and answers nothing of a person says `'nobodys' => true` in place of
   `flag` and `mixes`.
+- A relay address that is sent a list of things and answers for each says in which list of its answer the refused ones stand,
+  as `'refused_in' => 'stop'`. The test then looks there for every id of the `mixes`, and for the owner's own while the flag is
+  off, in place of a 404; the owner's own must not be there otherwise.
 - An address that names two things or more, in its path, its query or its body, needs `mixes`:
   `fn (Device $owner, Device $stranger) => [['uri' => …, 'body' => …]]`, calls by the owner with one thing of their own and
   one of the stranger's. Every relay address needs them too.
@@ -170,7 +173,7 @@ for the next one 2 minutes before its end. When there is no ticket the captions 
 | `403 not_allowed` | The person may only view in this workspace |
 | `403 turned_off` | Every part is turned off for this person |
 | `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
-| `402 budget_exhausted` | AI is paused for everybody (`reason`: `ai_paused`), or the person's month is used up |
+| `402 budget_exhausted` | `reason`: `ai_paused` (AI is paused for everybody), `call` (this call has used up its checks), `held` (what is left of the month is held back for the person's other calls: try again after a few minutes) or `month` (the month is used up) |
 | `503 provider_not_configured` | No relay, no key, or no engine that may be used |
 | `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
 
@@ -192,7 +195,7 @@ tests against the same file.
 | `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
-| `cents` | What is held back for this call. The relay counts for the call, not for each ticket, and takes off what it spent and did not report yet |
+| `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
 No ticket holds a name, a title or a price.
 
@@ -287,6 +290,94 @@ Admin counts what was given and refused here with the live captions (Settings, M
 Before Madad opens: the price of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and
 more streams at the same time asked from the engine. Short grants (`streaming.short_grants`) are not needed for this address:
 its streams end after 15 minutes either way.
+
+## MA-04e
+
+A ticket lasts 15 minutes. With this question, which the relay asks every 15 seconds for all its calls at once, a person who
+was removed, signed out or lost the plan loses the checks within seconds and not only when the ticket ends.
+
+### `POST /api/internal/madad/calls/must-stop`
+
+For the relay. The `sid` of each running call, at most 1,000 in one question:
+
+```json
+{"calls": ["01J…", "01J…"]}
+```
+
+`200`, never kept by a cache. A call that is not named goes on as it is:
+
+```json
+{"stop": ["01J…"], "without": [{"call": "01J…", "right": "checks"}]}
+```
+
+`stop` ends the call at the relay; the captions go on without checks. `without` takes one right away from a call that goes on:
+only rights its newest ticket gave. A right that comes back later is in the next ticket, not here. `file` stands there when
+the project chosen for the call is gone, or the person chose none: the relay forgets everything it has of that file, and the
+call goes on.
+
+A call stops when one of these is true. The answer never says which: they all look the same, and the app hears its reason
+when it asks for the next ticket.
+
+- The server has no ticket for this call, or its recording or its person is gone.
+- The account is blocked.
+- The person is not in the workspace any more, or may only view there.
+- The device is signed out or removed, or its sign-in ran out.
+- The recording is over, in the Trash, or older than 4 hours.
+- Every part this call had is turned off for this person, or not in the plan any more.
+
+`422 validation_failed`: not a list, more than 1,000, or an entry that is no id. An id that was not asked about never stands
+in the answer. No answer, or one that is not exactly this form, changes nothing: the relay asks again after 15 seconds, and
+the end of the ticket stays the last stop. AI that is paused for everybody does not end a running call; the next ticket is
+refused. Engines that were switched off are not named here either: the relay reads those itself.
+
+## MA-13a
+
+How well the calls are heard, in weekly counts, and what that costs. No word, name, number that was said, or id of anybody is
+in the two tables (`madad_numbers`, `madad_screen_numbers`). The page is Admin › Usage › Calls: how well we hear, for the super
+admin.
+
+### `POST /api/internal/madad/calls/numbers`
+
+For the relay, at least every 2 minutes while a call goes on, and at its end. That rhythm is a must: a recording that is
+erased for good takes its call with it, and what was spent since the last part is then booked nowhere. A part counts once: sent
+again it changes nothing, also with other numbers in it.
+
+```json
+{"call": "01J…", "part": 3,
+ "rows": [{"language": "ar-AE", "engine": "mai-2.5", "job": "ear2", "asked": 12, "right": 10, "wrong": 1,
+           "tries": 14, "no_timeout": 1, "within_1200": 9, "within_2500": 12, "within_6000": 13,
+           "sound_ms": 61000, "cost_micro_usd": 6100}],
+ "screen": [{"language": "ar-AE", "clear": 9, "marked": 1, "question": 1, "unchecked": 1, "clear_checked": 2,
+             "clear_wrong": 0, "red_lines": 3, "red_gone_6000": 2, "speech_ms": 75000}]}
+```
+
+`200 {"counted": true}`, or `{"counted": false}` for a part that was counted before.
+
+- `call`: the recording's id, one that got a ticket (MA-04d). `part`: 1, 2, 3 … A part goes on with the same number until it is
+  answered.
+- `rows` and `screen`: at most 100 each, one of them not empty. A count that is left out is 0.
+- `language`, `engine`, `job`: only what `config('madad.MA-13a')` lists. Arabic also by country when it is known (`ar-AE`),
+  `ar-mixed` and `ur-mixed` with English words inside. `job`: `ear1`, `ear2`, `again`, `judge`, `translation`.
+- Facts: `asked` (key facts it was asked about), `right`, `wrong`. The rest nobody could tell. So for `ear1` a fact is right when
+  the loop ended clear and its word stayed.
+- Tries: `tries` (clips sent, or lines for a translation), and of those without an answer why: `no_timeout`, `no_rate_limited`,
+  `no_auth`, `no_refused`, `no_network`, `no_bad_answer`, `no_cannot_tell`, `no_other` (switched off, no driver, too short …).
+- Speed: answers `within_1200`, `within_2500`, `within_6000` milliseconds; each counts the faster ones too.
+- `sound_ms`, and `cost_micro_usd` in millionths of a US dollar.
+- `screen`, what the person saw of a language: how the key facts stood in the end (`clear`, `marked` with a red line, `question`,
+  `unchecked`); clear ones whose truth became known later (`clear_checked`) and how many of those were wrong (`clear_wrong`);
+  `red_lines`, and those gone within 6 seconds; `speech_ms`.
+
+`cost_micro_usd` is booked with the count, both or neither, as `call_checks` in the usage ledger of the person whose call it is.
+Whose it is comes from the server's own row of the call. So the person's next ticket holds that much less.
+
+| Answer | When |
+|---|---|
+| `404 session_not_found` | No call with a ticket has this id, its last ticket ended more than 24 hours ago, or the checks are off for its person and its last ticket has ended. A call that runs while somebody turns them off still books what it spent |
+| `422 validation_failed` | Anything but known names and whole numbers in their limits. Nothing is counted. The message names the row and the field, never what was sent |
+
+After the call the server adds `final_checked` and `final_same` (what the best engine heard in the whole recording) with
+`CallNumbers::count()`; the relay cannot send them.
 
 ## MC-13
 
