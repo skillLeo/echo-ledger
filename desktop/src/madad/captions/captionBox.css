@@ -1,0 +1,64 @@
+/* The caption box (CaptionBox.tsx): where the lines stand. How a line looks is captions.css. Every size is a token. */
+.mdb { container: mdb / size; position: relative; display: flex; flex: 1; min-inline-size: 0; min-block-size: 0; background: var(--mdb-ground); --mdb-ground: var(--el-role-bg-call-raised); }
+
+/* Two sides. Yours is where reading starts, and neither gets too narrow to read. */
+.mdb-side { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; background: var(--mdb-ground); }
+.mdb-side--me { --mdb-ground: var(--el-role-bg-call); flex: 0 0 clamp(var(--el-call-box-side-min), calc(var(--mdb-split, var(--el-call-window-split)) * 100%), calc(100% - var(--el-call-box-side-min))); }
+/* The line between them takes no room: what stands on it lies over both. */
+.mdb-edge { position: relative; z-index: 2; inline-size: 0; }
+.mdb-edge:empty { box-shadow: 0 0 0 0.5px var(--el-role-border-default); }
+
+/* What scrolls. Its bar always has its place, so no text wraps anew when it comes. The browser must not hold a line
+   by itself: stayPut.ts does. */
+.mdb-column { position: relative; flex: 1; min-block-size: 0; }
+.mdb-box { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--el-role-border-strong) transparent; padding: var(--el-call-box-fade) var(--el-space-24) 0; }
+.mdb-box:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); outline-offset: calc(var(--el-focus-width) * -1); }
+/* The height of the lines that are not in the page. The first one also pushes few lines down to the bottom. */
+.mdb-room { flex: none; }
+.mdb-room:first-child { margin-block-start: auto; }
+/* While the lines go up they lie a little lower than their place. That must not make the box longer. */
+.mdb-page { flex: none; overflow: visible clip; }
+.mdb-page > .mdw-lines { will-change: transform; }
+/* Older lines fade out at the top. A veil in the colour of the ground, not a mask: a mask would be drawn anew with every
+   step of the lines behind it. */
+.mdb-column::before { content: ""; position: absolute; z-index: 1; inset-block-start: 0; inset-inline: 0; block-size: var(--el-call-box-fade); background: linear-gradient(var(--mdb-ground), transparent); pointer-events: none; }
+
+/* Back to the newest words, only after the reader scrolled up. */
+.mdb-newest { position: absolute; z-index: 2; inset-block-end: var(--el-space-12); inset-inline: 0; display: flex; align-items: center; gap: var(--el-space-8); inline-size: max-content; min-block-size: var(--el-space-40); margin-inline: auto; padding-inline: var(--el-space-16); border: 1px solid var(--el-role-border-strong); border-radius: var(--el-radius-full); background: var(--el-role-bg-overlay); color: var(--el-role-text-primary); font-size: var(--el-text-body-size); font-weight: 500; cursor: pointer; }
+.mdb-newest:hover { background: linear-gradient(var(--el-role-state-hover), var(--el-role-state-hover)), var(--el-role-bg-overlay); }
+.mdb-newest:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-default); outline-offset: var(--el-focus-offset); }
+
+.mdb :is(.mdb-newest, .mdb-face) svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* One column: the round picture, the words, the time. Everybody's words have the same size. */
+.mdb[data-layout="column"] { --mdw-more: calc(var(--el-call-box-column-less) * -1); --mdw-mine: 1; --mdw-older-mine: var(--el-call-caption-older); }
+.mdb[data-layout="column"] .mdb-page { inline-size: 100%; max-inline-size: var(--el-call-box-column-max); margin-inline: auto; }
+.mdb[data-layout="column"] .mdw-lines { gap: var(--el-call-caption-gap-me); }
+.mdb-row { display: flex; gap: 14px; contain: layout style; }
+.mdb-row[data-gone] { visibility: hidden; }
+.mdb-row > .mdw-line { flex: 1; min-inline-size: 0; gap: var(--el-call-caption-rows-me); }
+.mdb-face { display: grid; flex: none; place-items: center; inline-size: var(--el-call-box-face); block-size: var(--el-call-box-face); margin-block-start: var(--el-space-2); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-text-small-size); font-weight: 600; line-height: 1; }
+[data-side="me"] > .mdb-face, [data-side="me"] .mdb-name, .mdw-line--me .mdb-face { color: var(--el-role-speaker-me); }
+.mdb-time { flex: none; direction: ltr; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-call-caption-older-original-line); font-variant-numeric: tabular-nums; }
+.mdb-name { color: var(--el-role-speaker-them); font-size: var(--el-text-small-size); line-height: var(--el-text-small-line); }
+@container mdb (inline-size >= 560px) {
+  .mdb[data-layout="column"] .mdb-name { display: none; }
+  .mdb-row > .mdw-line { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
+}
+/* In the side view the name stands above the line instead. */
+@container mdb (inline-size < 560px) {
+  .mdb-row > :is(.mdb-face, .mdb-time) { display: none; }
+}
+
+/* Only the last line. Its big words begin at one height and go on downward; who said it and the small row stand above
+   and go upward. So nothing that is read moves while words come. */
+.mdb[data-layout="focus"] { --mdw-more: var(--el-call-box-focus-more); --mdw-mine: 1; }
+.mdb-box--last { overflow: hidden; padding: 0 var(--el-space-64); }
+.mdb-last { min-block-size: 100cqh; padding-block: 46cqh var(--el-call-caption-note-room); }
+.mdb-last > .mdw-line { --mdw-small: var(--el-call-box-focus-original); --mdw-small-line: var(--el-call-box-focus-original-line); max-inline-size: var(--el-call-box-focus-max); margin-inline: auto; animation: mdw-settle var(--el-call-motion-settle) ease-out; }
+.mdb-last .mdw-top { position: absolute; inset-inline: 0; inset-block-end: calc(100% + var(--el-space-12)); gap: var(--el-space-16); }
+.mdb-who { display: flex; align-items: center; justify-content: var(--mdw-align, start); gap: var(--el-space-16); font-size: var(--el-text-title-s-size); font-weight: 600; }
+.mdb-who > .mdb-face { inline-size: var(--el-call-box-focus-face); block-size: var(--el-call-box-focus-face); margin: 0; font-size: var(--el-text-title-s-size); outline: var(--el-focus-width) solid currentColor; outline-offset: 3px; }
+
+/* For people who listen to the screen. */
+.mdb-told { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

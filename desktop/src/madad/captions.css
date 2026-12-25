@@ -1,0 +1,143 @@
+/* The call window (flag md_window): its faces, sizes and the looks of a caption word. Every colour and size comes from
+   the tokens (tokens/ → tokens.css: --el-role-* and --el-call-*); nothing here repeats a value the tokens have.
+   The window paints what the core sends and decides nothing: a word's look comes from data-look and data-mark. */
+
+/* Arabic in IBM Plex Sans Arabic, only for Arabic-script letters: digits and Latin stay in Inter. Static weights. */
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("../assets/fonts/ibm-plex-sans-arabic-400.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("../assets/fonts/ibm-plex-sans-arabic-500.woff2") format("woff2"); font-weight: 500; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("../assets/fonts/ibm-plex-sans-arabic-600.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; src: url("../assets/fonts/ibm-plex-sans-arabic-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+
+.mdw {
+  /* Inter first: it has no Arabic letters, so Arabic and Urdu letters go to their own face while digits and Latin
+     words inside them stay in Inter. */
+  --mdw-face-latin: Inter, system-ui, "Segoe UI", sans-serif;
+  --mdw-face-ar: Inter, "IBM Plex Sans Arabic", system-ui, "Segoe UI", sans-serif;
+  --mdw-face-ur: Inter, "Noto Nastaliq Urdu", serif;
+  /* The size of the newest line: the user's pick (--mdw-size, 22 to 44) or the default of the row's language. */
+  --mdw-big-default: var(--el-call-caption-big);
+  font-family: var(--mdw-face-latin);
+  color: var(--el-role-text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+/* The face of a row comes from its language and letters together (bidi.ts, langProps): an Arabic row is never drawn in
+   the Urdu face, an Urdu row never in the Arabic one, and Urdu written in Latin letters is Latin. */
+:is(.mdw, .mdw *)[data-face="latin"] { font-family: var(--mdw-face-latin); --mdw-big-default: var(--el-call-caption-big); }
+:is(.mdw, .mdw *)[data-face="ar"] { font-family: var(--mdw-face-ar); --mdw-big-default: var(--el-call-caption-big); }
+:is(.mdw, .mdw *)[data-face="ur"] { font-family: var(--mdw-face-ur); --mdw-big-default: var(--el-call-caption-big-urdu); }
+
+/* The lines of one side, the newest at the bottom. Under it the place of its small words is always free, so
+   "Listening again" comes and goes and no caption moves. */
+.mdw-lines { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--el-call-caption-gap-them); padding-block-end: var(--el-call-caption-note-room); }
+.mdw-lines--me { gap: var(--el-call-caption-gap-me); }
+
+/* One sentence. Theirs: their words small and grey above, your language big below. Yours the other way round: your
+   words big above, what they hear small below. Both rows keep their place from the first word, so a translation
+   fills in and nothing below it moves. */
+/* Layout containment only: paint containment would clip the red wave and the amber line, which sit under the last
+   row's box. */
+.mdw-line { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; }
+.mdw-line--old, .mdw-line--me { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
+.mdw-line--me { gap: var(--el-call-caption-rows-me); }
+/* Who said it, above the small row. */
+.mdw-top { display: flex; flex-direction: column; gap: inherit; }
+/* Taken back: its place stays until the next line comes. */
+.mdw-line[data-gone] { visibility: hidden; }
+
+/* Words wrap one after the other (no text-wrap: pretty or balance): those move words of the rows above while a line
+   still grows. */
+.mdw-big { --mdw-row: var(--el-call-caption-big-line); margin: 0; text-align: var(--mdw-align, start); font-size: calc(var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)); line-height: var(--mdw-row); min-block-size: calc(1em * var(--mdw-row) + var(--mdw-rise, 0px)); padding-block-start: var(--mdw-rise, 0px); font-weight: 600; }
+/* Only the big row of an older line is dimmed: the small one is grey already, and dimming it again takes it under the
+   4.5:1 that small text needs on the light colours (3.9:1). */
+.mdw-line--old .mdw-big { --mdw-row: var(--el-call-caption-older-line); font-size: var(--el-call-caption-older); font-weight: 500; opacity: var(--el-call-caption-older-strength); }
+.mdw-line--me .mdw-big { font-size: calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)) * var(--mdw-mine, var(--el-call-caption-mine))); font-size: round(calc((var(--mdw-size, var(--mdw-big-default)) + var(--mdw-more, 0px)) * var(--mdw-mine, var(--el-call-caption-mine))), 1px); }
+.mdw-line--me.mdw-line--old .mdw-big { font-size: var(--mdw-older-mine, var(--el-call-caption-older-mine)); }
+/* Nastaliq needs the height at every size: nothing cut at the top or the bottom. Its tallest words rise above their own
+   row, so an Urdu row keeps room for them, less the gap that is there already: the one under the small row, else the
+   one between two lines. Always there, so no line grows when such a word comes. */
+.mdw-line .mdw-big[data-face="ur"] { --mdw-row: var(--el-call-caption-urdu-line); --mdw-room: var(--el-call-caption-gap-them); --mdw-rise: max(0px, calc(1em * var(--el-call-caption-urdu-rise) - var(--mdw-room))); }
+.mdw-line--me .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-gap-me); }
+:is(.mdw-small, .mdw-top) + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
+
+.mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
+.mdw-small[data-face="ur"] { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
+/* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
+   room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
+.mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
+.mdw-line[data-big-dir="ltr"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, left)); }
+.mdw-hears { color: var(--el-role-speaker-me); font-weight: 500; }
+
+/* The looks of a word, on older lines too: a price in doubt never looks settled only because the talk went on. Grey
+   while it may change, white when settled, red and wavy while not sure what was heard. Colour is never alone: the
+   wave, and a small word under the line. */
+.mdw-w { unicode-bidi: isolate; }
+/* Only the colour changes when a word settles: the design's lighter weight for moving words would widen them when they
+   settle and could wrap the line again, which is a jump. */
+.mdw-w:is([data-look="moving"], [data-look="held"], [data-look="not_checked"]) { color: var(--el-role-text-secondary); }
+/* The wave is a small picture that repeats (tokens: the red of the theme), because each browser draws its own wavy
+   underline differently. It hangs --mdw-gap under the baseline: 0.2412em is Inter's descent, where the word's box ends,
+   and padding on a word never moves a line. Urdu letters reach deeper, so its rows keep a wider gap. Never add
+   box-decoration-break: clone here: it wraps the line anew. */
+.mdw-w { --mdw-gap: var(--el-call-mark-wave-offset); }
+.mdw-line .mdw-small .mdw-w, .mdw-line--old .mdw-big .mdw-w { --mdw-gap: var(--el-call-mark-wave-offset-small); }
+.mdw-line [data-face="ur"] .mdw-w { --mdw-deep: 0.45em; }
+.mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) {
+  color: var(--el-role-danger-default);
+  padding-block-end: calc(max(var(--mdw-gap), var(--mdw-deep, 0px)) + 8px - 0.2412em);
+  background: var(--el-call-mark-wave-picture) left bottom / 44px 8px repeat-x;
+}
+/* Windows contrast themes have no theme red: there the browser's own wave, in the system's text colour. */
+@media (forced-colors: active) {
+  .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) { padding-block-end: 0; background: none; text-decoration: underline wavy; text-decoration-thickness: var(--el-call-mark-wave); text-decoration-skip-ink: none; text-underline-offset: max(var(--mdw-gap), var(--mdw-deep, 0px)); }
+}
+/* Not about hearing, so another shape: amber straight = heard well but different from the deal; teal = a hint. */
+.mdw-w[data-mark="diff"] {
+  color: var(--el-role-warning-default);
+  text-decoration: underline solid var(--el-role-warning-default);
+  text-decoration-thickness: var(--el-call-mark-line);
+  text-decoration-skip-ink: none;
+  text-underline-offset: var(--mdw-gap);
+}
+.mdw-w[data-mark="hint"] {
+  color: var(--el-role-accent-text);
+  text-decoration: underline solid var(--el-role-accent-text);
+  text-decoration-thickness: var(--el-call-mark-wave);
+  text-decoration-skip-ink: none;
+  text-underline-offset: var(--mdw-gap);
+}
+/* Thinner under small words. */
+.mdw-line .mdw-small .mdw-w[data-mark="diff"], .mdw-line--old .mdw-w[data-mark="diff"] { text-decoration-thickness: var(--el-call-mark-line-small); }
+.mdw-w[data-mark="agreed"] { color: var(--el-role-success-default); }
+/* A word that changed once after Listen again: a soft background for a moment, then it never moves again. */
+.mdw-w[data-corrected] { margin-inline: -4px; padding-inline: 4px; border-radius: var(--el-radius-sm); background: var(--el-role-call-word-changed); }
+/* Words the second engine heard better: they change once, in one soft step. */
+.mdw-w[data-soft] { animation: mdw-settle var(--el-call-motion-settle) ease-out; }
+@keyframes mdw-settle { from { opacity: 0.35; } }
+
+/* The small words under a line: Listening again, Clear, Ask. In the free place under it, on one row. */
+.mdw-note { position: absolute; inset-inline: 0; inset-block-start: calc(100% + var(--el-call-caption-note-gap)); display: flex; align-items: center; gap: 7px; font-size: var(--el-call-caption-note); line-height: var(--el-call-caption-note-line); font-weight: 500; white-space: nowrap; }
+.mdw-note[data-face="ur"] { inset-block-start: calc(100% + var(--el-call-caption-note-room) - var(--el-call-caption-note-line-urdu)); line-height: var(--el-call-caption-note-line-urdu); }
+/* A note in the window's language under captions that run the other way stands under their beginning. */
+.mdw-line[data-big-dir="rtl"] .mdw-note[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdw-note[dir="rtl"] { justify-content: flex-end; }
+/* A long question ends in "…": the whole of it stands in the strip. Nothing is cut above or below. */
+.mdw-note-words { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.mdw-note--doubt { color: var(--el-role-danger-default); }
+.mdw-note--clear { color: var(--el-role-success-default); }
+.mdw-note--quiet { color: var(--el-role-text-secondary); }
+.mdw-note--ask { gap: 8px; color: var(--el-role-accent-text); }
+.mdw-note--ask b { font-weight: 600; margin-inline-end: 4px; }
+.mdw-ask-q { color: var(--el-role-text-primary); }
+.mdw-note svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* Three dots while it listens again: only opacity moves, and nothing moves with reduced motion. */
+.mdw-dots { display: inline-flex; gap: 5px; direction: ltr; }
+.mdw-dots i { inline-size: 7px; block-size: 7px; border-radius: var(--el-radius-full); background: currentColor; animation: mdw-dot 1.2s ease-in-out infinite; }
+.mdw-dots i:nth-child(2) { animation-delay: 0.2s; }
+.mdw-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes mdw-dot { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .mdw * { animation: none !important; transition: none !important; }
+  /* Still three dots, two lit, as in the design picture. */
+  .mdw-dots i:nth-child(3) { background: var(--el-role-border-default); }
+}
+/* Both agreed: green and a double tick, never the colour alone. */
+.mdw-tick { display: inline-block; inline-size: 0.62em; block-size: 0.62em; margin-inline-end: 0.18em; vertical-align: -0.02em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
