@@ -144,8 +144,35 @@ final class InterfaceFlags
      */
     public const CARD_PAYMENTS = 'card_payments';
 
+    /**
+     * Madad, the help during calls that is being built: nine switches, one for each part (LABELS says what each turns
+     * on). Each is off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the design choice
+     * does not change it. Only the server reads them for now: they are not in `ui_flags` (SERVER_ONLY), so the apps'
+     * payload stays as it is. The first app that reads one moves it to names().
+     */
+    public const GT_CAPTIONS = 'gt_captions';
+
+    public const GT_DOUBT = 'gt_doubt';
+
+    public const GT_VOICE = 'gt_voice';
+
+    public const GT_READ_ONLY = 'gt_read_only';
+
+    public const MD_WINDOW = 'md_window';
+
+    public const MD_EAR2 = 'md_ear2';
+
+    public const MD_CHECK = 'md_check';
+
+    public const MD_PEOPLE = 'md_people';
+
+    public const MD_AGREED = 'md_agreed';
+
     /** The flags only the server reads: the admin page lists them, `ui_flags` (for()) leaves them out. */
-    public const SERVER_ONLY = [self::CARD_PAYMENTS];
+    public const SERVER_ONLY = [
+        self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
+        self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED,
+    ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
@@ -214,6 +241,16 @@ final class InterfaceFlags
         'sidebar_custom' => 'Apps and console: hide, show and reorder the sidebar\'s items and choose the phone\'s bottom-bar tabs, kept for the person',
         // Card payments (in Urdu too, lang/ur.json).
         'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
+        // Madad, the help during calls (the server only for now).
+        'gt_captions' => 'Madad: translated captions in calls (Pro, Business and the trial; the plan feature shows only while this is on)',
+        'gt_doubt' => 'Madad: a red line under words it is not sure about; it listens again and, if still not sure, gives a question to ask',
+        'gt_voice' => 'Madad: the translation, or a suggested sentence, read aloud in the user\'s own headphones, never into the call',
+        'gt_read_only' => 'Madad: the choice "Read only, keep nothing" at the start of a call: no recording, text or session is kept after it',
+        'md_window' => 'Madad: the new call window',
+        'md_ear2' => 'Madad: a second engine also hears every finished line, to catch wrong amounts, dates and names',
+        'md_check' => 'Madad: Check (warnings with their proof) and What to say, in a strip in the call window',
+        'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
+        'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
