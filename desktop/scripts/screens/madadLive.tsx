@@ -1,6 +1,7 @@
 // The real page of the call window (src/main.tsx with the label "call"), with a core that plays a saved call. The call itself
 // lives outside of the page, on the script's own address, as the core does: the page can die and come back.
-//   madadLive.html?core=<address of a pretend call | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//   madadLive.html?core=<address of a pretend call | hand | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
+//     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
 //     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address) the next call on the same channel ·
@@ -38,6 +39,14 @@ function play(address: string, from?: number, lines?: number) {
   mine.onerror = () => mine.close();
 }
 
+/** The call in the script's hand. */
+const hand = window as Window & { __story?: CallMessage[]; madadTo?: (ms: number) => void; madadAsked?: unknown[] };
+let given = 0;
+if (core === "hand") hand.madadTo = (ms) => {
+  const all = hand.__story ?? [];
+  while (channel && given < all.length && all[given].at_ms <= ms) channel.onmessage(all[given++]);
+};
+
 const nobody = new Promise<never>(() => undefined);
 /** "What do you want from this call?", as the core keeps it. */
 let goal = "";
@@ -60,11 +69,15 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   madad_card_link: () => { card = card && { ...card, page: { ...card.page, state: "open", sent: { version: card.version, at: "2026-12-22T08:12:00+00:00" } } }; return "https://agreed.example/a/7F3K"; },
   madad_card_share: () => ({ kind: "paste", keys: platform === "macos" ? "⌘V" : "Ctrl+V" }),
   madad_card_take_back: () => { card = card && { ...card, page: { ...card.page, state: "taken_back" } }; },
-  madad_command: ({ command }) => void told.push(command as CallCommand),
-  madad_follow: ({ from, lines, channel: given }) => {
+  madad_command: ({ command }) => {
+    told.push(command as CallCommand);
+    if ((command as CallCommand).command === "line.listen_again") (hand.madadAsked ??= []).push((command as CallCommand).data);
+  },
+  madad_follow: ({ from, lines, channel: mine }) => {
     if (core === "silent") return nobody;
     if (core === "off") throw new Error("The call window is off.");
-    channel = given as Channel<CallMessage>;
+    channel = mine as Channel<CallMessage>;
+    if (core === "hand") return;
     play(core, from as number | undefined, lines as number | undefined);
   },
 };

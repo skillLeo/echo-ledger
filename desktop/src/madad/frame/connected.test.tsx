@@ -220,6 +220,33 @@ describe("the strip in the call", () => {
     expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
   });
 
+  it("asks for a line again with the button under it: this call, this line, and only while the call goes on and its sound is there", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const call = "c_again";
+    const line = (n: number, start_ms: number) => ({ id: `them-${n}`, side: "them", n, rev: 1, start_ms, end_ms: start_ms + 900, lang: "en", ears: 2, state: "clear", heard: { text: "I can pay 15% first." }, shown: { text: "I can pay 15% first.", from: "ear1" }, facts: [] });
+    let seq = 0;
+    const message = (type: string, at_ms: number, data: unknown) => ({ ...story[0], call, seq: ++seq, type, at_ms, data });
+    const state = (change: object) => ({ ...story[0].data, state: "live", checks: "on", ...change });
+    const wishes = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).filter(({ command }) => command === "line.listen_again");
+    const askers = () => [...document.querySelectorAll<HTMLElement>(".mdg-again")];
+
+    // The first line began 90 seconds ago: the relay may not have its sound any more.
+    await hear([message("call.state", 0, state({})), message("line.settled", 2_000, { line: line(1, 1_000), changed: false }), message("line.settled", 91_000, { line: line(2, 90_000), changed: false })]);
+    expect(askers().map((one) => one.closest(".mdw-line")!.textContent?.includes("15%"))).toEqual([true]);
+    fireEvent.click(askers()[0]);
+    fireEvent.click(askers()[0]);
+    expect(wishes()).toEqual([expect.objectContaining({ command: "line.listen_again", call, data: { line_id: "them-2" } })]);
+
+    // Nobody listens without the checks, and after the call.
+    for (const off of [{ checks: "paused" }, { state: "after" }]) {
+      await hear([message("call.state", 92_000, state({}))]);
+      expect(askers()).toHaveLength(1);
+      await hear([message("call.state", 92_000, state(off))]);
+      expect(askers(), JSON.stringify(off)).toHaveLength(0);
+    }
+  });
+
   it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
     respondAll({ madad_command: undefined });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
