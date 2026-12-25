@@ -1468,6 +1468,17 @@ describe('the pretend engines', () => {
       assert.equal(kept.body.toString(), body, 'to the last byte');
     });
 
+    test('the form of an answer may ask for a key, and what stands in a form where a kind belongs may still be one', async () => {
+      const asked = (key) => fetch(`${engines.address}/v1/messages`, {
+        method: 'POST', headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 9, messages: [{ role: 'user', content: 'x' }], output_config: { format: { type: 'json_schema', schema: { type: 'object', properties: { key } } } } }),
+      }).then(({ status }) => status);
+      engines.answers([{ engine: 'claude-messages', writes: '{}' }]);
+      assert.equal(await asked({ type: 'string' }), 200);
+      for (const key of [{ type: 'c0ffee-a-real-one' }, { type: 'string', default: 'c0ffee-a-real-one' }, 'string']) assert.equal(await asked(key), 500, JSON.stringify(key));
+      assert.deepEqual(engines.holding('c0ffee-a-real-one'), []);
+    });
+
     test('can be read without the sound, which is long', async () => {
       await mai(wav(1));
       const [kept] = await (await fetch(`${engines.address}/_pretend/requests?sound=no`)).json();

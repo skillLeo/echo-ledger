@@ -557,6 +557,8 @@ impl Here for TheCall {
 /// The window: every message it gets stands in the file of the saved call (docs/MADAD_CONTRACT.md, "Saved calls").
 struct Window {
     file: std::fs::File,
+    /// While the recording stands still: since when the last message is there.
+    still: Mutex<Option<Instant>>,
     /// Told the call's name with its first message.
     began: Mutex<Option<oneshot::Sender<String>>>,
     closed: Mutex<Option<oneshot::Sender<()>>>,
@@ -566,7 +568,7 @@ impl Window {
     fn new(plan: &Plan) -> (Self, oneshot::Receiver<String>, oneshot::Receiver<()>) {
         let file = std::fs::File::create(&plan.messages).unwrap();
         let ((began, begins), (closed, waits)) = (oneshot::channel(), oneshot::channel());
-        (Self { file, began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
+        (Self { file, still: Mutex::default(), began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
     }
 }
 
@@ -576,12 +578,19 @@ impl Reader for Window {
     }
 
     fn give(&self, message: &Message) -> bool {
-        writeln!(&self.file, "{}", message.json).unwrap();
+        let state = (message.kind == "call.state").then(|| serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"].take());
+        let mut still = self.still.lock().unwrap();
+        // The recording clock says nothing of this time, so the saved call says it beside the message.
+        let waited = still.map_or(0, |since| since.elapsed().as_millis());
+        let row = if waited == 0 { message.json.to_string() } else { message.json.replacen(r#","type":"#, &format!(r#","wait_ms":{waited},"type":"#), 1) };
+        writeln!(&self.file, "{row}").unwrap();
+        let stands = state.as_ref().map_or(still.is_some(), |state| state == "paused" || state == "after");
+        *still = stands.then(Instant::now);
+        drop(still);
         if let Some(began) = self.began.lock().unwrap().take() {
             let _ = began.send(serde_json::from_str::<Value>(&message.json).unwrap()["call"].as_str().unwrap().into());
         }
-        if message.kind == "call.state"
-            && serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"] == "ended"
+        if state.is_some_and(|state| state == "ended")
             && let Some(closed) = self.closed.lock().unwrap().take()
         {
             let _ = closed.send(());

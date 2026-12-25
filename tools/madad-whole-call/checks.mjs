@@ -225,6 +225,10 @@ export function checksOf({ call, bytes, report, server, requests, holding, file,
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
+  // A fault may close a company; else each takes what it is asked. The last question can be on its way when the call ends.
+  const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && ![101, 200].includes(status)).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
+  if (!happens.length) add('every company answers', [...new Set(refused)], `${requests.length} requests`);
+
   const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
   const least = (line) => may_be_late.includes(line.n) ? 0 : line.ms;
