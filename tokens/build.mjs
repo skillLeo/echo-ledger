@@ -51,21 +51,30 @@ function cssLines(tokens) {
   return out;
 }
 
+/** The red wavy line under a word that was not heard clearly, as a small picture that repeats: 11 px a wave, 2 px thick.
+ *  Browsers draw `underline wavy` each in their own way (WebKit almost flat). A picture cannot read a variable, so each
+ *  theme gets one in its own red. */
+function wavePicture(roles) {
+  const red = roles.find((t) => t.name === 'role-danger-default').$value.slice(1);
+  return `--el-call-mark-wave-picture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='8'%3E%3Cpath d='M-11 3.5${'c5.5 7.5 5.5-7.5 11 0'.repeat(6)}' fill='none' stroke='%23${red}' stroke-width='2'/%3E%3C/svg%3E");`;
+}
+
 function css(all, dark, { tailwind }) {
   const light = all.filter((t) => t.path[0] !== 'phone'); // the phone group is Compose only
   const isRole = (t) => t.path[0] === 'role';
   const ind = (lines, n) => lines.map((l) => ' '.repeat(n) + l).join('\n');
   const shared = cssLines(light.filter((t) => !isRole(t)));
-  const lightRoles = cssLines(light.filter(isRole));
-  const darkRoles = cssLines(dark.filter(isRole));
+  const roles = (list) => [...cssLines(list.filter(isRole)), wavePicture(list)];
+  const lightRoles = roles(light);
+  const darkRoles = roles(dark);
   let s = `/* ${HEADER} */\n\n:root {\n  color-scheme: light dark;\n${ind(shared, 2)}\n${ind(lightRoles, 2)}\n}\n\n`;
   s += `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n${ind(darkRoles, 4)}\n  }\n}\n\n`;
   s += `:root[data-theme="dark"] {\n${ind(darkRoles, 2)}\n}\n`;
   if (tailwind) {
     // Tailwind v4: utilities such as bg-el-bg-canvas or text-el-text-secondary read the variables above.
-    const roles = light.filter(isRole).map((t) => `--color-el-${t.name.replace(/^role-/, '')}: var(--el-${t.name});`);
+    const colours = light.filter(isRole).map((t) => `--color-el-${t.name.replace(/^role-/, '')}: var(--el-${t.name});`);
     const radii = light.filter((t) => t.path[0] === 'radius').map((t) => `--radius-el-${t.path[1]}: var(--el-${t.name});`);
-    s += `\n@theme inline {\n${ind([...roles, ...radii], 2)}\n}\n`;
+    s += `\n@theme inline {\n${ind([...colours, ...radii], 2)}\n}\n`;
   }
   return s;
 }
