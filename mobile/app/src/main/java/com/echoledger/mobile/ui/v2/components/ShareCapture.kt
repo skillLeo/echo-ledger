@@ -97,9 +97,10 @@ fun ShareCaptureButton(
     /** Its name for screen readers where more than one window's switch is on screen (Privacy & data's rows). */
     name: String = stringResource(R.string.share_switch),
     /** The icon alone, without the state's word. */
-    compact: Boolean = false
+    compact: Boolean = false,
+    /** The state's word: a window with words of its own (a call's) says its own. */
+    state: String = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
 ) {
-    val state = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
     val colour = (if (capture.hidden) privateColor else visibleColor)
         .let { if (enabled) it else it.copy(alpha = DISABLED_ALPHA) }
     Row(

@@ -82,6 +82,7 @@ class CallWordsTest {
     @Test
     fun `every word the call screens ask for is there in three languages`() {
         val folders = listOf("src/main/java", "src/debug/java").map { File(it, "com/echoledger/mobile/madad") }
+            .flatMap { listOf(it, File(it, "call")) }
         // The names of messages and commands look like words, and stand in these two files only.
         val names = setOf("CallReader.kt", "CallCommands.kt")
         val asked = folders.flatMap { it.listFiles().orEmpty().toList() }.filter { it.isFile && it.name !in names }
@@ -93,6 +94,6 @@ class CallWordsTest {
     }
 
     private companion object {
-        val KEY = Regex(""""((?:L|W|bar|card|level|line|phone|window)\.[A-Za-z0-9_.]+)"""")
+        val KEY = Regex(""""((?:L|W|bar|card|level|line|phone|side|window)\.[A-Za-z0-9_.]+)"""")
     }
 }
