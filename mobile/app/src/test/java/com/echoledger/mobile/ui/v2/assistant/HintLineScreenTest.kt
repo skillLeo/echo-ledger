@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.HintWords
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.LanguagePage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
