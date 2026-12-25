@@ -28,11 +28,12 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears};
+use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
-use crate::key_facts::{Fact, answer_at, language, line, read, wrong_script};
+use crate::key_facts::{Fact, answer_at, book, language, line, read, wrong_script};
 use crate::names::{NameList, Written};
-use crate::text::{Token, fold, slice, tokens, tokens_of};
+use crate::text::{Token, fold, slice, tokens, tokens_of, usual_word};
 use crate::value::Value;
 
 /// Start values; the bench decides.
@@ -80,6 +81,9 @@ pub struct Stood {
     pub in_shown: Option<(usize, usize)>,
     /// Ear 1's lowest score for a word at this place.
     pub lowest: Option<f64>,
+    /// Nobody can read this for sure ("8-1000 riyals", "3hirtwo", a "this one fifty" that both ears wrote): to hear the same
+    /// words once more settles nothing.
+    pub odd: bool,
 }
 
 /// What the window does with a settled line.
@@ -176,7 +180,9 @@ impl Table<'_> {
         let in_ear1 = own1.or_else(|| self.places?.in_first(own2?));
         let in_ear2 = own2.or_else(|| self.places?.in_second(own1?));
         let in_shown = if self.from_ear2 { in_ear2 } else { in_ear1 }.map(|(start, end)| self.shown.place(start, end));
-        self.rows.push(Stood { state, ear1, ear2, in_ear1, in_ear2, in_shown, lowest: in_ear1.and_then(|p| self.scores.lowest(p)) });
+        let one = |f: &Option<Fact>| f.as_ref().is_some_and(|f| f.with_one.is_some());
+        let odd = ear1.iter().chain(&ear2).any(|f| f.odd || unread(f)) || state == State::Held && one(&ear1) && one(&ear2);
+        self.rows.push(Stood { state, ear1, ear2, in_ear1, in_ear2, in_shown, lowest: in_ear1.and_then(|p| self.scores.lowest(p)), odd });
     }
 
     fn add_doubt(&mut self, state: State, d: &Doubt) {
@@ -188,6 +194,26 @@ impl Table<'_> {
         rows.sort_by_key(|r| r.in_shown);
         (self.shown.text, rows)
     }
+}
+
+/// Words that an engine wrote in its own way stand on the screen as everybody writes them: 76,000 ڈیرہمز is 76,000 درہم, and
+/// "750 reals" is "750 riyals". Only what the rules have read as such a word, never a number.
+fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact]) -> Written {
+    let coins = &number_words()["units"]["coin_on_screen"];
+    let heard = |t: &Token| coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || book(lang).is_late_money(&t.word);
+    let coin = |t: &Token| {
+        let place = (t.start as i64, t.end as i64);
+        let f = facts.iter().find(|f| f.kind == "amount" && f.start <= place.0 && f.end >= place.1).filter(|_| heard(t))?;
+        coins["written"][if t.latin { "en" } else { lang }][f.unit.as_deref()?][usize::from(f.value != Value::Num(1.0))].as_str()
+    };
+    for t in tokens(text, lang) {
+        let folded = fold(&t.text, lang);
+        let usual = usual_word(&folded, lang).filter(|(_, usual)| usual.shown && !folded.starts_with("ال")).filter(|(letter, _)| letter.is_empty()).map(|(_, usual)| usual.word.as_str());
+        if let Some(word) = usual.or_else(|| coin(&t)) {
+            shown.put((t.start, t.end), word);
+        }
+    }
+    shown
 }
 
 /// The yes or no of a line as a fact.
@@ -346,7 +372,7 @@ fn settle_parted(
             let nothing = ear2.is_some() && !bad2;
             let two_ears = |f: &Fact| matches!(f.kind.as_str(), "not" | "date" | "time");
             let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || f.bare || f.odd || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
-            let mut table = Table { shown: write(ear1), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
+            let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(if waits(f) { State::Held } else { State::Clear }, Some(f.clone()), None, None));
             if let Some(f) = yes_or_no(ear1, answer_at(ear1, Some(lang))) {
                 table.add(State::Held, Some(f), None, None);
@@ -366,7 +392,7 @@ fn settle_parted(
     };
     if bad1 {
         let quiet = two.map_or_else(Vec::new, |two| with_maybe(read(ear2, Some(lang)), two));
-        let mut table = Table { shown: write(ear2), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
+        let mut table = Table { shown: usual_words(write(ear2), ear2, lang, &quiet), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
         quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();
         return Settled { shown, came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts };
@@ -403,7 +429,10 @@ fn settle_parted(
     };
     let ear2_first = show_from == "ear2" && near >= TOO_DIFFERENT && (broken2.is_none() || broken1.is_some());
     let mend = if ear2_first { None } else { mended() };
-    let word = mend.or(lined.check.filter(|d| !doubts.iter().any(|x| x.place == d.place))).or_else(ordinary);
+    // "سبع إلا" lies partly in a time that has its red line already: then the mark is free for another word
+    let touches = |one: (i64, i64), two: (i64, i64)| one.0 < two.1 && two.0 < one.1;
+    let marked = |place: (i64, i64)| doubts.iter().filter_map(|x| x.place).any(|x| touches(x, place));
+    let word = mend.or_else(|| lined.checks.iter().find(|d| !d.place.is_some_and(marked)).cloned()).or_else(ordinary);
     let mut source = if ear2_first { "ear2" } else { "ear1" };
     if !doubts.is_empty() || word.is_some() {
         source = "ear1"; // keep ear 1's words on the screen until the loop has decided
@@ -427,6 +456,7 @@ fn settle_parted(
         Some((one, two)) => if source == "ear2" { two } else { one }.write(),
         None => write(if source == "ear2" { ear2 } else { ear1 }),
     };
+    let shown = usual_words(shown, if source == "ear2" { ear2 } else { ear1 }, lang, shown_facts);
     let mut table = Table { shown, from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
     for f in &fine {
         let state = if waits(f) { State::Held } else { State::Clear };

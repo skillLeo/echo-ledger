@@ -27,17 +27,25 @@ In `number_words.json`:
 | `other_words` | everyday words that look like a number word when they are written without their marks (اسے is no 80). Compared as they are written, not folded |
 | `numbers.<language>.like_no_number` | words that stand in front of a thousand and are no lost number (قیمت ہزار روپے is 1,000). A word that an engine could write for a number stays out: its thousand is unread, never 1,000 |
 | `numbers.<language>.cut_not_first` | words that are no first piece of a number word that was cut in two (اکی آون ہزار is 51,000) |
+| `numbers.<language>.cut_end` | the second piece of a number word that was cut in two (تری سٹھ is 63) |
 | `numbers.<language>.before_scale` | read as a number only in front of a hundred or a thousand: خمست آلاف, ڈیر لاکھ |
 | `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company |
 | `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
+| `as_heard` | English words as an engine writes them in Urdu or Arabic letters (ٹھرسڈے, ديرهمس), read as the usual word. `(a|b|)` stands for one of these letters or none. No spelling may be a word of its own |
+| `units.late_money` | words that are money only behind a number ("750 reals"); `only_before` holds what must follow a word that also counts things ("8,200 real a year", not "8,200 real people") |
+| `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
+| `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
 | `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
+| `meaning.name_before_not` | علي ما بيجي is "Ali is not coming", على ما يبدو "as it seems": told by the letters of the name |
 | `meaning.turned` | "before" and "after", "no later than": the same without a number |
 
-In `names.json`: `common_names` are first names and places of the Gulf and Pakistan, only to see a مو that was written into the
-name behind it (موكراتشي is مو كراتشي). `not_a_not` are everyday words that begin the same way (موهبة).
+In `names.json`: `common_names` are first names and places of the Gulf and Pakistan, only to see a "not" that was written into
+the name beside it (موكراتشي is مو كراتشي, خالدما بيدفع is خالد ما بيدفع). `not_a_not` are everyday words that begin the same way
+(موهبة), `ends_like_a_not` words that end the same way (الدينمو, مهما), `ends_in_m` verbs and nouns whose last letter is a م (كلمو,
+"they called"). Behind a word of `a_not_behind` (هذا, لأنه) a مو at its end is a "not" too.
 
 In `key_facts.json`: `ordinary` are sentences without any number. No reader may find one there.

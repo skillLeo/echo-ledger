@@ -37,7 +37,11 @@ fn value(f: Option<&Fact>) -> J {
 fn stood(s: &Stood, shown: &str) -> J {
     let words: Option<String> = s.in_shown.map(|(start, end)| shown.chars().skip(start).take(end - start).collect());
     let kind = s.ear1.as_ref().or(s.ear2.as_ref()).map(|f| f.kind.as_str());
-    json!([format!("{:?}", s.state).to_lowercase(), kind, value(s.ear1.as_ref()), value(s.ear2.as_ref()), words])
+    let mut row = json!([format!("{:?}", s.state).to_lowercase(), kind, value(s.ear1.as_ref()), value(s.ear2.as_ref()), words]);
+    if s.odd {
+        row.as_array_mut().unwrap().push(J::from("odd"));
+    }
+    row
 }
 
 /// Every place of an entry holds the words of its reading.

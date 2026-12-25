@@ -46,7 +46,7 @@ fn read() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["read"].as_array().unwrap();
-    assert!(rows.len() >= 1314, "the table lost read rows: {}", rows.len());
+    assert!(rows.len() >= 1356, "the table lost read rows: {}", rows.len());
     for row in rows {
         let text = row["text"].as_str().unwrap();
         let got = kf::read(text, lang(row, "lang").as_deref());
