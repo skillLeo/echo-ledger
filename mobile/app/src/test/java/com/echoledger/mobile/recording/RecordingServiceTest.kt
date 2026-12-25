@@ -1573,7 +1573,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue(source.contains(notWanted))
         // A token that came all the same is reported at 0 ms there, and nothing more starts.
         val late = source.substringAfter(notWanted).substringBefore("\n        }")
-        assertTrue(late, late.contains("session.reportUnopened(it.token)") && late.trimEnd().endsWith("return"))
+        assertTrue(late, late.contains("session.reportUnopened(it.token)") && late.trimEnd().endsWith("return null"))
     }
 
     // ---- CA-A9: captions on launch day ------------------------------------------------------------------------------

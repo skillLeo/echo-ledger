@@ -7,6 +7,7 @@ import com.echoledger.mobile.madad.keeper.Keeper
 import com.echoledger.mobile.madad.keeper.KeeperAnswer
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.MadadLibrary
+import com.echoledger.mobile.madad.keeper.Recorded
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,8 +28,8 @@ class CheckedCallTest {
         it.call.join(5_000)
     }
 
-    private fun play(story: Story = Story(), separate: Boolean = true, rules: () -> CallRecord? = { Keeper() }) =
-        PlayedCall(story, separate, rules).also { calls += it }
+    private fun play(story: Story = Story(), separate: Boolean = true, first: Recorded = STARTS, rules: () -> CallRecord? = { Keeper() }) =
+        PlayedCall(story, separate, first, rules).also { calls += it }
 
     private fun until(what: String, condition: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
@@ -37,9 +38,6 @@ class CheckedCallTest {
             Thread.sleep(5)
         }
     }
-
-    /** 20 ms of a recording that has [frames] with them. */
-    private fun PlayedCall.sound(frames: Long = 960) = call.put(ShortArray(2 * 960) { 1_000 }, frames)
 
     @Test
     fun `a whole call, from its first word to the end`() {
@@ -96,7 +94,7 @@ class CheckedCallTest {
         val said = story.lines.map { Triple(it.text("id"), it.text("shown", "text"), it.text("translation", "text")) }
         assertEquals(said, play.now.lines.filter { !it.gone }.map { Triple(it.line.id, it.line.shown.text, it.line.translation?.text) })
         // The ear and the way begin side by side; the end has one order.
-        assertEquals(setOf("ear: begins at line 1", "way: begins"), play.log.take(2).toSet())
+        assertEquals(setOf("ear: begins", "way: begins"), play.log.take(2).toSet())
         assertEquals(
             listOf("ear: pause true", "ear: pause false", "ear: finish", "rules: done", "ear: leave", "way: stop", "news: over"),
             play.log.drop(2)
@@ -133,13 +131,13 @@ class CheckedCallTest {
         play.ears.single().heard.words(99, """{"in":"words","data":{"side":"me","ear_line":99,"start_ms":1,"fixed":["one"],"moving":[]}}""")
         play.ways.single().back.relayIs("on")
         play.call.join(5_000)
-        play.sound(1_920)
+        play.sound()
         assertEquals(messages, play.messages.size)
         assertEquals(given, play.ways.single().got.size)
         assertFalse("sound is left", play.ways.single().tap.take { })
         assertEquals(listOf("ear: leave", "way: leave", "rules: done", "news: over"), play.log.drop(2))
         // A second end changes nothing.
-        play.call.ended(293_500)
+        play.call.over()
         play.call.forget()
         assertEquals(1, play.log.count { it == "news: over" })
     }
@@ -154,8 +152,9 @@ class CheckedCallTest {
         // "Checks are paused. Captions continue."
         assertEquals("paused on", "${play.now.state?.checks} ${play.now.state?.captions}")
         assertTrue(play.ways.isEmpty())
-        assertEquals(play.log.count { it.startsWith("ear: begins") }, play.log.count { it == "ear: leave" })
-        play.call.ended(1_000)
+        // The captions of before get their words from the same ear.
+        assertTrue(play.call.hears && "ear: leave" !in play.log)
+        play.call.over()
         repeat(4) { play.waits(1_000) }
         until("the end") { "news: over" in play.log }
         assertEquals("ended", play.now.state?.state)
@@ -167,6 +166,9 @@ class CheckedCallTest {
         val play = play(rules = { Breaks() })
         play.settle()
         play.call.muted(true)
+        play.call.names("[]")
+        play.call.hole("hole 0 48000 open")
+        play.call.hole("hole 0 48000 96000")
         for (line in 1L..3) {
             play.ears.single().heard.words(line, "break")
             play.settle()
@@ -175,6 +177,7 @@ class CheckedCallTest {
         assertEquals(3, play.log.count { it == "way: leave" })
         assertTrue("a muted side is open again", play.ways.all { it.tap.muted })
         assertEquals(4, play.ways.map { it.tap }.toSet().size)
+        assertTrue("a new way knows the names and the holes", play.ways.drop(1).all { it.told == listOf("[]", "hole 0 48000 96000") })
         assertEquals(null, play.call.noChecks.value)
         play.ears.single().heard.words(4, "break")
         play.settle()
@@ -211,7 +214,7 @@ class CheckedCallTest {
     }
 
     @Test
-    fun `with the captions switched off no sound leaves, and later lines get new numbers`() {
+    fun `with the captions switched off nothing is heard and no sound leaves`() {
         val play = play()
         play.until(16_000)
         assertTrue(play.ways.single().tap.wanted)
@@ -219,14 +222,17 @@ class CheckedCallTest {
         play.settle()
         assertFalse(play.ways.single().tap.wanted)
         assertEquals("off", play.now.state?.captions)
-        val heard = play.ears.single().frames.size
-        play.sound()
-        assertEquals(heard, play.ears.single().frames.size)
+        assertFalse(play.ears.single().on)
+        // Its last words still come, and they do not switch anything on.
+        play.ears.single().heard.captions("on")
+        play.settle()
+        assertEquals("off", play.now.state?.captions)
         play.call.captions(true)
         play.settle()
-        assertTrue(play.ways.single().tap.wanted)
+        assertTrue(play.ways.single().tap.wanted && play.ears.single().on)
         assertEquals("on", play.now.state?.captions)
-        assertEquals("ear: begins at line 2", play.log.last())
+        // The same ear, so a later line never has the number of an earlier one.
+        assertEquals(1, play.ears.size)
         assertTrue("news: without words" !in play.log)
     }
 
@@ -235,10 +241,87 @@ class CheckedCallTest {
         val play = play()
         play.until(5_000)
         play.earFails = true
+        repeat(3) { play.sound() }
+        play.earFails = false
         play.sound()
-        play.sound(1_920)
-        assertEquals(listOf("ear: leave", "news: without words"), play.log.drop(2))
+        assertEquals(1, play.ears.single().frames.size)
+        assertEquals(null, play.call.noChecks.value)
+    }
+
+    @Test
+    fun `a recording that is deleted right after its end takes back what still waits for the relay`() {
+        val play = play()
+        play.until(20_000)
+        play.atEnd()
+        repeat(12) { play.waits(1_000) }
+        until("the end") { "news: over" in play.log }
+        assertTrue("way: stop" in play.log && "way: leave" !in play.log)
+        play.call.forget()
+        assertEquals("way: leave", play.log.last())
+        assertFalse(play.ways.single().tap.wanted)
+    }
+
+    @Test
+    fun `who signs out takes the call from the relay at once, and its captions stay`() {
+        val play = play()
+        play.until(16_000)
+        play.call.letGoOfRelay()
+        play.settle()
+        assertEquals("way: leave", play.log.last())
+        assertFalse(play.ways.single().tap.wanted)
+        assertEquals(NoChecks.LET_GO, play.call.noChecks.value)
+        assertEquals("off on", "${play.now.state?.checks} ${play.now.state?.captions}")
+        play.until(24_500)
+        assertTrue(play.line("me-1").shown.text.isNotEmpty())
+        assertEquals(1, play.ways.size)
+    }
+
+    @Test
+    fun `a call that begins with its captions off or on hold tells its ear`() {
+        val play = play(first = Recorded(true, "off", "WhatsApp", "ur", null, null))
+        val ear = play.ears.single()
+        assertFalse(ear.on)
+        assertTrue("ear: pause true" in play.log)
+        assertFalse("its sound waits for the relay", play.ways.single().tap.wanted)
+        play.call.captions(true)
+        play.call.captions(true)
+        // Once more on: an ear that got no streams asks again.
+        assertEquals(2, ear.asked)
+        play.call.muted(true)
+        play.call.loudspeaker(true)
+        assertTrue(ear.muted && ear.loudspeaker && play.ways.single().tap.muted)
+        play.call.muted(false)
+        assertFalse(ear.muted || play.ways.single().tap.muted)
+    }
+
+    @Test
+    fun `another language gets new streams, and the same one changes nothing`() {
+        val play = play()
+        play.call.language("ur")
+        assertTrue("ear: another language" !in play.log)
+        play.call.language(null)
+        play.settle()
+        assertEquals(1, play.log.count { it == "ear: another language" })
+        assertEquals(1, play.ears.size)
+    }
+
+    @Test
+    fun `captions that are off stay off when the record breaks for good`() {
+        val play = play(rules = { Breaks() })
+        play.settle()
+        play.call.captions(false)
+        // What the ear had said before it was let go.
+        repeat(4) {
+            play.ways.last().back.result("break")
+            play.settle()
+        }
         assertEquals(NoChecks.NOT_HERE, play.call.noChecks.value)
+        assertFalse(play.ears.single().on)
+        assertTrue(play.ways.none { it.tap.wanted })
+    }
+
+    private companion object {
+        val STARTS = Recorded(false, "on", "Google Meet", "en", "ur", null)
     }
 
     /** Rules that break on every word. */

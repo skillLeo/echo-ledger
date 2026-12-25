@@ -36,6 +36,7 @@ import org.junit.Assert.assertTrue
 internal class PlayedCall(
     private val story: Story = Story(),
     separate: Boolean = true,
+    first: Recorded = Recorded(false, "on", "Google Meet", "en", "ur", null),
     private val rules: () -> CallRecord? = { Keeper() }
 ) : CallParts,
     CallNews {
@@ -65,7 +66,7 @@ internal class PlayedCall(
     var earFails = false
     private var earAt = 0
 
-    val call = CheckedCall(Recorded(false, "on", "Google Meet", "en", "ur", null), this, recorded::get, separate, this)
+    val call = CheckedCall(first, this, recorded::get, separate, this)
 
     init {
         call.follow(screen, from = 1)
@@ -132,16 +133,22 @@ internal class PlayedCall(
         settle()
     }
 
-    fun atEnd() = call.ended(recorded.get())
+    /** 20 ms of a recording that has [ms] with them. */
+    fun sound(ms: Long = recorded.get()) = call.put(ShortArray(2 * 960) { 1_000 }, ms * 48, ms * 48)
+
+    fun atEnd() {
+        sound()
+        call.over()
+    }
 
     // The parts
 
     override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
         KeptCall(first, recordedMs, relay, rules, { log += "rules: done" }, steady::get, { WALL }, watcher)
 
-    override fun ear(firstLine: Long, heard: Heard): Ear = PlayedEar(heard).also {
+    override fun ear(heard: Heard): Ear = PlayedEar(heard).also {
         ears += it
-        log += "ear: begins at line $firstLine"
+        log += "ear: begins"
     }
 
     override fun way(call: String, tap: SoundTap, back: FromRelay): Way = PlayedWay(tap, back).also {
@@ -160,6 +167,28 @@ internal class PlayedCall(
     inner class PlayedEar(val heard: Heard) : Ear {
         val frames = CopyOnWriteArrayList<Long>()
 
+        @Volatile
+        var loudspeaker = false
+
+        @Volatile
+        var muted = false
+
+        @Volatile
+        var on = false
+
+        /** How often it was told to begin. */
+        @Volatile
+        var asked = 0
+
+        override fun captions(on: Boolean) {
+            this.on = on
+            if (on) asked++
+        }
+
+        override fun language() {
+            log += "ear: another language"
+        }
+
         override fun put(stereo: ShortArray, recordedFrames: Long) {
             if (earFails) error("no sound today")
             frames += recordedFrames
@@ -170,7 +199,15 @@ internal class PlayedCall(
         }
 
         override fun mute(on: Boolean) {
-            log += "ear: mute $on"
+            muted = on
+        }
+
+        override fun loudspeaker(on: Boolean) {
+            loudspeaker = on
+        }
+
+        override fun names(input: String) {
+            log += "ear: $input"
         }
 
         override fun finish() {
@@ -188,6 +225,7 @@ internal class PlayedCall(
     /** The relay of the story: it answers a job as the story did, at the story's time. What the story never had it can't do. */
     inner class PlayedWay(val tap: SoundTap, val back: FromRelay) : Way {
         val got = CopyOnWriteArrayList<Leaves>()
+        val told = CopyOnWriteArrayList<String>()
         private val answers = mutableListOf<Answer>()
 
         /** The lines as this relay knows them. */
@@ -217,6 +255,14 @@ internal class PlayedCall(
         }
 
         override fun wake() = Unit
+
+        override fun hole(word: String) {
+            told += word
+        }
+
+        override fun names(json: String) {
+            told += json
+        }
 
         override fun stop() {
             log += "way: stop"

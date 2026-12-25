@@ -39,12 +39,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +64,13 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
+import com.echoledger.mobile.madad.CallActions
+import com.echoledger.mobile.madad.CallTheme
+import com.echoledger.mobile.madad.call.BubbleWindow
+import com.echoledger.mobile.madad.call.CallBubble
+import com.echoledger.mobile.madad.call.CallBubbleBody
+import com.echoledger.mobile.madad.call.NoChecks
+import com.echoledger.mobile.madad.call.followed
 import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
@@ -627,6 +636,9 @@ class CaptionPanel(
 ) {
     private val window = PanelWindow(context)
 
+    /** With the call window switched on (madad): a call with checks is shown in place of the captions of before. */
+    internal var call: CallBubble? = null
+
     /** The caption style (B4): text size, compact (no speaker labels) and speaker colours. */
     private val style = style.sanitized()
 
@@ -639,17 +651,79 @@ class CaptionPanel(
     private inner class PanelWindow(context: Context) : OverlayWindow(context, FloatingWindow.CAPTIONS) {
         fun open() {
             if (showing) return
-            params.width = dp(style.panelWidthDp((screenWidth() / density).toInt()))
+            params.width = smallWidth()
             attach({ PanelContent() })
             move((screenWidth() - params.width) / 2, dp(48))
         }
 
-        override fun onSized(v: View) = onMoved(params.y + v.height)
+        override fun onSized(v: View) = moved(v)
+
+        private fun smallWidth() = dp(style.panelWidthDp((screenWidth() / density).toInt()))
+
+        /** The call's own screen, over everything, or the small window again where it was. */
+        private var full by mutableStateOf(false)
+        private var small = 0 to 0
+
+        private fun size(whole: Boolean) {
+            if (whole == full) return
+            full = whole
+            if (whole) small = params.x to params.y
+            // Between the system's bars, also after the phone is turned.
+            params.width = if (whole) WindowManager.LayoutParams.MATCH_PARENT else smallWidth()
+            params.height = if (whole) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
+            if (whole) move(0, 0) else move(small.first, small.second)
+        }
+
+        /** The recording controls make room for the small window. The whole screen has its own. */
+        private fun moved(v: View) = onMoved(if (full) 0 else params.y + v.height)
 
         fun dragBy(dx: Float, dy: Float) {
             val maxY = screenHeight() - (view?.height ?: 0) - dp(24)
             move(params.x + dx.toInt(), (params.y + dy.toInt()).coerceIn(dp(24), maxOf(dp(24), maxY)))
-            view?.let { onMoved(params.y + it.height) }
+            view?.let(::moved)
+        }
+
+        /** The call with its checks, when there is one to show. */
+        @Composable
+        private fun Call(share: ShareCapture): Boolean {
+            val bubble = call ?: return false
+            val checked = bubble.calls.collectAsState().value ?: return false
+            // A record that takes no words shows none: the captions of before have them.
+            if (checked.noChecks.collectAsState().value == NoChecks.NOT_HERE) return false
+            val controls = language.collectAsState()
+            // Read apart from the clock, or the whole call would be drawn again each second.
+            val stopArmed by remember { derivedStateOf { controls.value.stopArmedTicks != null } }
+            val stopAgain = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_live_pill_stop_again)
+            val actions = remember(checked) {
+                CallActions(
+                    send = checked::send,
+                    back = { size(false) },
+                    languages = onNextLanguage,
+                    mark = bubble.mark,
+                    pause = { bubble.tap(PillEvent.TogglePause) },
+                    resume = { bubble.tap(PillEvent.TogglePause) },
+                    stop = { bubble.tap(PillEvent.Stop) }
+                )
+            }
+            CallTheme(bubble.language(), dark = true) {
+                CallBubbleBody(
+                    followed(checked),
+                    bubble,
+                    actions,
+                    BubbleWindow(
+                        full,
+                        (screenHeight() * 0.26f / density).dp,
+                        share.hidden,
+                        share,
+                        { controls.value.elapsedMs },
+                        stopAgain.takeIf { stopArmed },
+                        ::dragBy,
+                        ::size,
+                        onClose
+                    )
+                )
+            }
+            return true
         }
 
         @Composable
@@ -662,6 +736,8 @@ class CaptionPanel(
             val hidden = LiveWindow.CAPTIONS in ShareGuard.captureHidden.collectAsState().value
             val noScreenshots = ShareGuard.blocksScreenshots(hidden, ShareGuard.detectsShares())
             val share = ShareCapture(hidden, LiveWindow.CAPTIONS) { ShareGuard.toggleCapture(LiveWindow.CAPTIONS) }
+            if (Call(share)) return
+            SideEffect { size(false) }
             CaptionPanelBody(
                 f,
                 s.language,

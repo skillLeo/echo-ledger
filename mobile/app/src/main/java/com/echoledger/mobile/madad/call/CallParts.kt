@@ -8,11 +8,23 @@ import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
 import com.echoledger.mobile.madad.sound.SoundTap
 
-/** The first ear of a call: what both sides say, word by word. It lives from [CallParts.ear] to [leave]. */
+/**
+ * The first ear of a call: what both sides say, word by word. It is one for the whole call, from [CallParts.ear] to
+ * [leave], and never waits. The captions of before hear the same words, so it goes on for them when the record takes none.
+ */
 internal interface Ear {
     /**
+     * The captions are on, or off: then nothing is heard and no sound goes out. It begins with them off. On while they are
+     * on asks for streams again when there were none.
+     */
+    fun captions(on: Boolean)
+
+    /** The call speaks another language from now on: new streams hear in it. */
+    fun language()
+
+    /**
      * The recorder's thread: [stereo] (48 kHz, me and them in turn) was just written to the recording, which now has
-     * [recordedFrames]. It copies and goes on; it never waits.
+     * [recordedFrames]. It copies and goes on.
      */
     fun put(stereo: ShortArray, recordedFrames: Long)
 
@@ -21,6 +33,12 @@ internal interface Ear {
 
     /** I am muted in the call app: nobody there hears me, so nothing I say belongs to the call. */
     fun mute(on: Boolean)
+
+    /** The call is on the phone's loudspeaker: my microphone hears the other side too. */
+    fun loudspeaker(on: Boolean)
+
+    /** The names of the call, as the record gets them. */
+    fun names(input: String)
 
     /** The recording is over. What was said before that still comes. */
     fun finish()
@@ -33,14 +51,14 @@ internal interface Ear {
 internal interface Heard {
     /**
      * Words, a finished line or a line taken back: [input] as the rules take it (services/madad-record/README.md).
-     * [line] is its number of the line: one count for both sides, and a new line always has a higher one.
+     * [line] is its number of the line: one count for both sides and the whole call.
      */
     fun words(line: Long, input: String)
 
     /** Everything that belongs to no line: its connection broke. */
     fun says(input: String)
 
-    /** `on` or `reconnecting`. */
+    /** `on`, `reconnecting`, or `off` when there are none to have. */
     fun captions(now: String)
 }
 
@@ -52,10 +70,16 @@ internal interface Way {
     /** New sound waits in the tap. The recorder's thread: it must not wait. */
     fun wake()
 
+    /** The capture helper's word about a side without sound ("hole 1 48000 open"). */
+    fun hole(word: String)
+
+    /** The names of the call, the likeliest first: a list as the contract has it. */
+    fun names(json: String)
+
     /** The record has said its last. What waits here still goes, then the relay is told that the call is over. */
     fun stop()
 
-    /** Nobody may have it any more: nothing that waits here goes. */
+    /** Nobody may have it any more: nothing that waits here goes. Also after [stop], while the rest is still going. */
     fun leave()
 }
 
@@ -73,8 +97,8 @@ internal interface CallParts {
     /** The record with its rules, on a thread of its own. */
     fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher): KeptCall
 
-    /** Begins to hear. Its lines count from [firstLine] on. Null: nobody can. */
-    fun ear(firstLine: Long, heard: Heard): Ear?
+    /** The ear of the call. It hears nothing before [Ear.captions]. */
+    fun ear(heard: Heard): Ear
 
     /** The way of the record [call]. It fetches the sound from [tap]. Null: there is no relay for this phone. */
     fun way(call: String, tap: SoundTap, back: FromRelay): Way?

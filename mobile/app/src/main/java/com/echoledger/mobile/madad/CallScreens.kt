@@ -193,6 +193,7 @@ private fun Notice(state: CallState?) {
         state?.state == "paused" -> "window.pausedStrip"
         state?.state == "live" && state.captions == "reconnecting" -> "window.crashed"
         state?.state == "live" && state.captions == "off" -> "phone.captionsOff"
+        state?.state == "live" && state.checks != "on" -> "strip.noChecks"
         else -> return
     }
     val app = CallLook.colors.app

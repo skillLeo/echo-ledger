@@ -1653,6 +1653,12 @@ class ApiClient(
         }
     }
 
+    /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */
+    suspend fun callEar(session: String, body: JsonObject): SttTokenResponse = call(
+        request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
+        SttTokenResponse.serializer()
+    )!!
+
     /** `POST /api/assist/sessions/{id}/turns`: final turns in a batch (a repeated `client_ref` is ignored). */
     suspend fun assistTurns(id: String, rows: List<com.echoledger.mobile.assist.TurnRow>) {
         val body = buildJsonObject {

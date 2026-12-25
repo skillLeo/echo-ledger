@@ -1,0 +1,190 @@
+package com.echoledger.mobile.madad.call
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import com.echoledger.mobile.madad.CallActions
+import com.echoledger.mobile.madad.CallAround
+import com.echoledger.mobile.madad.CallFeed
+import com.echoledger.mobile.madad.CallLook
+import com.echoledger.mobile.madad.CallNow
+import com.echoledger.mobile.madad.CallScreen
+import com.echoledger.mobile.madad.CaptionLines
+import com.echoledger.mobile.madad.CheckCard
+import com.echoledger.mobile.madad.Edge
+import com.echoledger.mobile.madad.SignButton
+import com.echoledger.mobile.madad.Word
+import com.echoledger.mobile.madad.cardText
+import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.recording.PillEvent
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.ShareCapture
+import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
+import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.flow.StateFlow
+
+/** What the caption bubble needs to show a call with its checks in place of the captions of before. */
+internal class CallBubble(
+    val calls: StateFlow<CheckedCall?>,
+    /** The language the app is read in. */
+    val language: () -> String,
+    /** A tap that is the recording's, as on the recording controls. */
+    val tap: (PillEvent) -> Unit,
+    val mark: () -> Unit
+)
+
+/** What the bubble's window knows. */
+internal class BubbleWindow(
+    /** The whole screen, or the small window over the call's app. */
+    val full: Boolean,
+    /** How high the small one's captions are. They never move the window: a new line takes the place of the oldest. */
+    val captions: Dp,
+    val hidden: Boolean,
+    val share: ShareCapture?,
+    val elapsedMs: () -> Long,
+    /** Set while Stop waits for its second tap: what to say. */
+    val stopAgain: String?,
+    val dragBy: (Float, Float) -> Unit,
+    val size: (full: Boolean) -> Unit,
+    val close: () -> Unit
+)
+
+/** The messages of [call] as the screen has them. It follows for as long as it is drawn. */
+@Composable
+internal fun followed(call: CheckedCall): CallNow {
+    val follows = remember(call) { Follows(call) }
+    DisposableEffect(follows) { onDispose(follows::close) }
+    val now by follows.feed.now.collectAsState()
+    return now
+}
+
+private class Follows(private val call: CheckedCall) {
+    val feed: CallFeed = CallFeed { from -> call.follow(screen, from?.toLong(), LINES.takeIf { from == null }) }
+    private val screen: Follower = Follower { message ->
+        feed.take(message.json)
+        true
+    }
+
+    init {
+        call.follow(screen, lines = LINES)
+    }
+
+    fun close() {
+        call.leave(screen)
+        feed.close()
+    }
+
+    private companion object {
+        /** So many lines of a long call are there at once when the bubble opens in the middle of it. */
+        const val LINES = 200
+    }
+}
+
+/** The call in the bubble: small over the call's app, or the whole screen of it. */
+@Composable
+internal fun CallBubbleBody(now: CallNow, bubble: CallBubble, send: CallActions, window: BubbleWindow) {
+    val around = CallAround(window.hidden, ASSISTANT, window.elapsedMs)
+    if (window.full) {
+        Column(Modifier.fillMaxSize().background(CallLook.colors.app.bgCanvas)) {
+            CallScreen(now, around, send, Modifier.weight(1f))
+            window.stopAgain?.let { Warned(it) }
+        }
+        return
+    }
+    val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
+    val app = CallLook.colors.app
+    Column(Modifier.fillMaxWidth().clip(shape).background(app.bgCanvas).shareCaptureBorder(window.hidden, shape)) {
+        BubbleHead(now, window)
+        val noChecks = now.state?.run { state == "live" && checks != "on" } == true
+        when {
+            now.state?.state == "paused" -> Warned(CallLook.words.word("window.pausedStrip"))
+            now.state?.captions == "reconnecting" -> Warned(CallLook.words.word("window.crashed"))
+            noChecks -> Warned(CallLook.words.word("strip.noChecks"))
+        }
+        CaptionLines(now.lines, now.state, Modifier.fillMaxWidth().height(window.captions))
+        val name = now.state?.sides?.them?.name
+        val card = now.card
+        val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }
+        val words = CallLook.words
+        val text = remember(card, words, name, about, window.hidden) { card?.let { cardText(it, words, name, about, window.hidden) } }
+        if (card != null && text != null) {
+            Edge()
+            // A warning is never cut off: what does not fit is reached by a swipe.
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = window.captions).verticalScroll(rememberScrollState()).padding(EchoTokens.Space.s8)
+            ) {
+                CheckCard(card, text, send)
+            }
+        }
+    }
+}
+
+/** Who it is, and the ways out. The whole of it moves the window. */
+@Composable
+private fun BubbleHead(now: CallNow, window: BubbleWindow) {
+    val words = CallLook.words
+    val app = CallLook.colors.app
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(CallLook.colors.panel)
+            .pointerInput(Unit) {
+                detectDragGestures { change, by ->
+                    change.consume()
+                    window.dragBy(by.x, by.y)
+                }
+            }
+            .padding(start = EchoTokens.Space.s12),
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val live = now.state?.state == "live"
+        Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
+        val title = now.state?.sides?.them?.name ?: words.word("bar.3")
+        Word(title, EchoTokens.Phone.callStatus, app.textPrimary, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
+        window.share?.let { ShareCaptureButton(it) }
+        SignButton(EchoIcons.Expand, words.word("L.max"), app.textPrimary) { window.size(true) }
+        SignButton(EchoIcons.Close, words.word("window.close"), app.textPrimary, window.close)
+    }
+    Edge()
+}
+
+@Composable
+private fun Warned(text: String) {
+    val app = CallLook.colors.app
+    Word(
+        text,
+        EchoTokens.Phone.callNote,
+        app.warning,
+        Modifier.fillMaxWidth().background(app.warningSoft).padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s4)
+    )
+}
+
+/** The name of the help on every screen of a call. */
+private const val ASSISTANT = "Madad"
