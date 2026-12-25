@@ -6,11 +6,13 @@ use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
+use App\Services\Madad\KeyFacts\SoundAlike;
 use App\Services\Madad\KeyFacts\Text;
 
 /*
- * The key facts reader after the call (Madad MA-11, Gulf plan GT-02) passes the shared table key_facts.json, the same
- * cases the Python starter and the Rust reader pass. The table is the truth: a new mistake becomes a new row first.
+ * The key facts reader after the call passes the shared table key_facts.json, the same cases as the reader of the relay
+ * and the desktop. The table is the truth: a new mistake becomes a new row first.
  */
 
 /** A value as the table compares it: 15000 and 15000.0 are the same, "15000" is not. */
@@ -35,9 +37,15 @@ it('reads every line of the shared table', function (array $row) {
 })->with(sharedRows('read'));
 
 it('compares every pair of the shared table', function (array $row) {
-    $doubts = KeyFacts::compare($row['first'], $row['second'], $row['lang'], $row['second_lang']);
+    $doubts = KeyFacts::compare($row['first'], $row['second'], $row['lang'], $row['second_lang'] ?? null);
     expect(sharedValue(array_map(fn (Doubt $d): array => [$d->kind, $d->first?->value, $d->second?->value], $doubts)))->toBe(sharedValue($row['doubts']));
 })->with(sharedRows('compare'));
+
+it('knows which readings sound alike as the shared table does, whichever comes first', function (array $row) {
+    [$first, $second] = [KeyFacts::read($row['first'], $row['lang'])[0], KeyFacts::read($row['second'], $row['lang'])[0]];
+    expect(SoundAlike::are($first, $second, $row['lang']))->toBe($row['alike'])
+        ->and(SoundAlike::are($second, $first, $row['lang']))->toBe($row['alike']);
+})->with(sharedRows('alike'));
 
 it('says yes, no or not yet as the shared table does', function (array $row) {
     expect(KeyFacts::answer($row['text'], $row['lang']))->toBe($row['answer']);
@@ -50,6 +58,23 @@ it('tells which day Urdu "kal" is as the shared table does', function (array $ro
 it('finds the wrong letters as the shared table does', function (array $row) {
     expect(KeyFacts::wrongScript($row['text'], $row['lang']))->toBe($row['wrong']);
 })->with(sharedRows('wrong_script'));
+
+it('runs every row of every shared table, or says why it does not', function () {
+    $sections = fn (string $table): array => array_keys(array_filter(Book::table($table), is_array(...)));
+    // A new section is read above, or this turns red. Two rows with one id would hide one of them.
+    expect($sections('key_facts'))->toBe(['read', 'compare', 'alike', 'answer', 'which_day', 'wrong_script'])
+        ->and($sections('note_cases'))->toBe(['cases'])->and($sections('translation_cases'))->toBe(['cases']);
+    foreach (['key_facts', 'note_cases', 'translation_cases'] as $table) {
+        foreach ($sections($table) as $section) {
+            $ids = array_column(Book::table($table)[$section], 'id');
+            expect(array_unique($ids))->toHaveCount(count(Book::table($table)[$section]), "{$table}: {$section}");
+        }
+    }
+    // What happens during a call is not PHP's: names, the pause at the end of a line, listening again, caption lines.
+    $other = ['caption_lines', 'listen_again', 'names', 'number_words', 'settle'];
+    $tables = array_map(fn (string $path): string => basename($path, '.json'), glob(dirname(__DIR__, 3).'/resources/madad/data/*.json') ?: []);
+    expect($tables)->toEqualCanonicalizing([...$other, 'key_facts', 'note_cases', 'translation_cases']);
+});
 
 it('knows the exact place of the words, in characters inside and in UTF-16 at the border', function () {
     $text = 'الميزانية خمستعش ألف ريال تقريبا';
@@ -66,11 +91,68 @@ it('knows the exact place of the words, in characters inside and in UTF-16 at th
         ->and(Text::utf16($line, $price->end))->toBe(28);
 });
 
+it('knows a language by every name the engines give it, and reads one without word lists with the English ones', function () {
+    $rows = fn (string $text, string $lang): array => array_map(fn (Fact $f): array => $f->row(), KeyFacts::read($text, $lang));
+    foreach (['ar-AE', 'ar_SA', 'ara', 'Arabic'] as $tag) {
+        expect($rows('ما نقدر، السعر خمستعش ألف ريال', $tag))->toBe($rows('ما نقدر، السعر خمستعش ألف ريال', 'ar'));
+    }
+    expect($rows('das lakh nahi', 'ur-Latn-PK'))->toBe([['number', 1000000, null], ['not', 'not', null]])
+        ->and($rows('Le prix est 15,000', 'fr-FR'))->toBe([['number', 15000, null]]);
+});
+
+it('reads words of every kind, damaged ones too, without breaking', function () {
+    foreach (['', ' ', 'ء', '؟', '1/2:3/4', '15.5/2/3', '....5', '-', 'ألف ألف ألف', 'سو سو سو', str_repeat('9', 400), "one\u{0}thousand", 'of of of a a an', '٣٫٥٫٧', 'نو بجے بجے نو'] as $text) {
+        foreach (['ar', 'ur', 'ur-Latn', 'en', 'xx', ''] as $lang) {
+            expect(KeyFacts::read($text, $lang))->toBeArray()
+                ->and(KeyFacts::compare($text, 'nine thousand ألف نو', $lang))->toBeArray()
+                ->and(KeyFacts::compare($text, 'nine thousand', $lang, 'ar'))->toBeArray()
+                ->and(KeyFacts::answer($text, $lang))->toBeIn([null, 'yes', 'no', 'not yet'])
+                ->and(KeyFacts::whichDay($text, $lang))->toBeIn([null, 'yesterday', 'tomorrow']);
+        }
+    }
+});
+
 it('reads Gulf and Urdu numbers and keeps a translation that changes 15,000 to 50,000 apart', function () {
     expect(sharedValue(array_map(fn (Fact $f): array => $f->row(), KeyFacts::read('الميزانية خمستعش ألف ريال', 'ar'))))->toBe(sharedValue([['amount', 15000, 'riyal']]))
         ->and(KeyFacts::compare('قیمت پندرہ ہزار روپے ہے', 'The price is 15,000 rupees', 'ur', 'en'))->toBe([])
         ->and(sharedValue(array_map(fn (Doubt $d): array => [$d->kind, $d->first?->value, $d->second?->value], KeyFacts::compare('قیمت پندرہ ہزار روپے ہے', 'The price is 50,000 rupees', 'ur', 'en'))))
         ->toBe(sharedValue([['amount', 15000, 50000]]));
+});
+
+it('calls a number odd that is written as nobody says it, and leaves a range that is meant alone', function () {
+    $odd = fn (string $text, string $lang): array => array_map(fn (Fact $f): bool => $f->odd, KeyFacts::read($text, $lang));
+    expect($odd('It costs 6-6,000 dollars', 'en'))->toBe([true, true])
+        ->and($odd('We need six to three chairs', 'en'))->toBe([true, true])
+        ->and($odd('We need three to six chairs', 'en'))->toBe([false, false])
+        ->and($odd('It costs from 6 to 6,000 dollars', 'en'))->toBe([false, false])
+        ->and($odd('It costs 3hirtwo thousand dollars', 'en'))->toContain(true)
+        ->and($odd('It is on the 3rd at 5pm', 'en'))->not->toContain(true)
+        ->and($odd('التكلفة واحد ثلاثين ألف ريال', 'ar'))->toContain(true)
+        ->and($odd('التكلفة واحد وثلاثين ألف ريال', 'ar'))->toBe([false]);
+});
+
+it('gives what both texts have, written as nobody says it, only when asked', function () {
+    $line = 'It costs 6-6,000 dollars';
+    expect(KeyFacts::compare($line, $line, 'en'))->toBe([])
+        ->and(array_column(KeyFacts::compare($line, $line, 'en', odd: true), 'reason'))->toBe(['odd', 'odd'])
+        ->and(KeyFacts::compare('It costs 6,000 dollars', 'It costs 6,000 dollars', 'en', odd: true))->toBe([]);
+});
+
+it('keeps the hundred that a lone "one" in front of a price may be', function () {
+    expect(KeyFacts::read('This one fifty riyals', 'en')[0])->value->toEqual(50)->withOne->toEqual(150);
+    $doubts = KeyFacts::compare('This one fifty riyals', 'This fifty riyals', 'en');
+    expect($doubts)->toHaveCount(1)->and($doubts[0]->first)->value->toEqual(150)->text->toBe('one fifty riyals')
+        ->and(KeyFacts::compare('This one fifty riyals', 'This one fifty riyals', 'en'))->toBe([]);
+});
+
+it('gives up on a text that no line has, quickly, and trusts none of its numbers', function () {
+    $from = microtime(true);
+    $again = str_repeat('1 billion, 1 million, 1 thousand, ', 170);
+    expect(KeyFacts::compare($again, $again, 'en'))->not->toBe([])
+        ->and(array_unique(array_column(KeyFacts::compare($again, $again, 'en'), 'reason')))->toBe(['only first'])
+        ->and(KeyFacts::translated($again, 'ایک ارب', 'en', 'ur'))->not->toBe([])
+        ->and((new Reader($again, 'en'))->line()->isTooLong())->toBeTrue()
+        ->and(microtime(true) - $from)->toBeLessThan(20.0);
 });
 
 it('keeps the web copy of the shared tables byte for byte the same as services/madad-core/data', function () {

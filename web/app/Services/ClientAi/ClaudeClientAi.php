@@ -57,7 +57,9 @@ class ClaudeClientAi implements ClientAi
         (at most 8 lines each, at most 20 words a line), empty when the material says nothing about it. Sections:
         goal; scope (features and deliverables); constraints (technical or business limits); deadlines; budget (prices,
         payment terms); people (names and roles); glossary (terms, product names and what they mean, as
-        "Term: meaning"). Write in plain English; keep names, product names and numbers exactly as written.
+        "Term: meaning"). Write in plain English; keep names, product names and numbers exactly as written. "(verify)"
+        behind a line of the notes means that nobody is sure of its number or fact yet: write "(verify)" behind every
+        line of the brief that uses it, or leave it out.
         TXT;
 
     private const PDF_TEXT = <<<'TXT'
@@ -71,7 +73,7 @@ class ClaudeClientAi implements ClientAi
         You answer a freelance developer's question about one client, using only the documents given: the client's
         brief and memory, and passages from call transcripts and the client's files. Answer briefly (at most 120 words)
         and cite the passages you rely on. If the documents do not answer the question, say so in one sentence and
-        do not guess. Dates, prices and names exactly as written.
+        do not guess. Dates, prices and names exactly as written, and "(verify)" behind each that has it there.
         TXT;
 
     /** Since 2.0.0-o: Ask about one recording (POST /api/sessions/{id}/ask). */
@@ -79,7 +81,8 @@ class ClaudeClientAi implements ClientAi
         You answer a person's question about one of their recordings (a call, a meeting or a voice note), using only
         the documents given: the recording's notes, if any, and passages from its transcript. Answer briefly (at most
         120 words) and cite the passages you rely on. If the documents do not answer the question, say so in one
-        sentence and do not guess. Dates, prices and names exactly as written.
+        sentence and do not guess. Dates, prices and names exactly as written, and "(verify)" behind each that has it
+        there.
         TXT;
 
     /** Since 2.0.0-o: Ask across a person's recordings (POST /api/ask). */

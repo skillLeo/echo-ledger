@@ -19,21 +19,38 @@ final class Book
     /** @var array<string, self> */
     private static array $books = [];
 
-    public Words $words;
+    /** The languages with their own word lists. */
+    private const LANGS = ['ar', 'ur', 'ur-Latn', 'en'];
 
-    public Words $en;
+    /** @var array<string, string>|null "ara" => "ar" */
+    private static ?array $languages = null;
+
+    public readonly Words $words;
+
+    public readonly Words $en;
 
     /** @var array<string, Phrases> */
-    public array $phrases = [];
+    private readonly array $phrases;
 
-    /** @var array<string, true> */
-    public array $not = [];
+    /** @var array<string, array<string, true>> folded words by the name of their list */
+    private readonly array $sets;
+
+    /** @var list<string> what makes a word its opposite: un-, غير */
+    public readonly array $notPrefix;
+
+    /** @var list<array{0: Phrases, 1: array<string, int>}> paisa, fils, cents: the words, and how many of them make one of each money */
+    public readonly array $smallMoney;
+
+    /** @var array<string, string> الساعة 5 م and 5 ص: pm and am */
+    public readonly array $clockLetter;
 
     public static function useDirectory(string $dir): void
     {
         self::$dir = rtrim($dir, '/');
         self::$data = null;
         self::$books = [];
+        self::$languages = null;
+        Lists::forget();
     }
 
     public static function directory(): string
@@ -69,8 +86,34 @@ final class Book
         return self::$data ??= self::table('number_words');
     }
 
+    /**
+     * The language of a tag as the engines write it: "ar-AE", "ar_SA", "ara" and "Arabic" are "ar", "ur-Latn-PK" is
+     * "ur-Latn". A language without its own word lists stays as it is.
+     */
+    public static function language(string $tag): string
+    {
+        if (in_array($tag, self::LANGS, true)) {
+            return $tag;
+        }
+        self::$languages ??= array_merge(...array_map(
+            static fn (string $lang): array => array_fill_keys(array_map('strval', self::data()['languages'][$lang] ?? []), $lang),
+            self::LANGS,
+        ));
+        $parts = preg_split('/[-_]/', $tag) ?: [''];
+        $lang = self::$languages[mb_strtolower($parts[0], 'UTF-8')] ?? null;
+        if ($lang === 'ur' && in_array('latn', array_map(strtolower(...), array_slice($parts, 1)), true)) {
+            return 'ur-Latn';
+        }
+
+        return $lang ?? $tag;
+    }
+
+    /** The book of a language; one without its own lists reads with the English ones. */
     public static function for(string $lang): self
     {
+        $lang = self::language($lang);
+        $lang = in_array($lang, self::LANGS, true) ? $lang : 'en';
+
         return self::$books[$lang] ??= new self($lang);
     }
 
@@ -84,41 +127,159 @@ final class Book
         $true = static fn (array $list): array => array_fill_keys(array_map('strval', $list), true);
         $to = static fn (array $list, string $value): array => array_fill_keys(array_map('strval', $list), $value);
         $make = static fn (array $table): Phrases => new Phrases($table, $lang, $notIn);
+        // The list of this language and the English one: an Urdu speaker says "not" and "until" too.
+        $both = static fn (array $lists): array => $lang === 'en' ? $lists['en'] : array_merge($lists[$lang], $lists['en']);
+        // A "not" written into the next word or the one before (ماندفع, نہیںہے), and "not" only right before a word (نا کریں).
+        $joined = $rough = $apart = [];
+        foreach ($m['joined_not'][$lang] ?? [] as $group) {
+            foreach ($group['first'] as $first) {
+                foreach ($group['then'] as $then) {
+                    if ($group['apart'] ?? false) {
+                        $apart[] = $first.' '.$then;
+                    } elseif ($group['rough'] ?? false) {
+                        $rough[] = $first.$then; // a form that people do not write: مموافق
+                    } else {
+                        $joined[] = $first.$then;
+                    }
+                }
+            }
+        }
         $this->words = new Words($lang, $d);
-        $this->en = new Words('en', $d);
+        $this->en = $lang === 'en' ? $this->words : new Words('en', $d);
         $this->phrases = [
             'currency' => $make(self::flip($u['currency'])),
             'currency_dual' => $make($u['currency_dual']),
             'percent' => $make($true($u['percent'])),
             'duration' => $make(self::flip($u['duration'])),
             'duration_dual' => $make($u['duration_dual']),
+            // a half, a third: in percent; and the words about paying that must stand beside it
+            'payment_part' => $make($m['part_of_payment']['parts']),
+            'payment' => $make($true($m['part_of_payment']['beside'])),
             'clock_before' => $make($true(array_slice($u['clock_before'], 0, 2))),
             'clock_after' => $make($true($u['clock_after'])),
+            'clock_named' => $make($u['clock_named']), // midnight, noon: a time without a number
+            'clock_hours' => $make($lang === 'ar' ? $u['clock_hours'] : []), // الساعة السابعة: the hours by their names
             'am' => $make($to($u['am'], 'am')),
             'pm' => $make($to($u['pm'], 'pm')),
+            'night' => $make($to($u['night'], 'night')),
             'weekday' => $make(self::flip($w['weekday'])),
             'month' => $make(self::flip($w['month'])),
             'per' => $make(self::flip($w['per'])),
+            'per_after_amount' => $make(self::flip($w['per_after_amount']['words'])),
+            'per_before_money' => $make(self::flip($w['per_before_money']['words'])), // دن کے in دن کے پانچ ہزار روپے
+            'of_month' => $make($true($w['of_month']['words'])), // "of the month", من كل شهر: the number before it is a day
             'day' => $make(self::flip($w['day_word'])),
             'prayer' => $make(self::flip($w['prayer'])),
             'event' => $make(self::flip($w['event'])),
             'before' => $make($to($w['before'], 'before')),
             'after' => $make($to($w['after'], 'after')),
-            'not_skip' => $make($true(array_merge($m['negation_skip'][$lang], $m['negation_skip']['en']))),
+            'past_ur' => $make($true($w['clock_minutes']['ur_past'])),
+            'to_ur' => $make($true($w['clock_minutes']['ur_to'])),
+            'maybe_not' => $make($true($both($m['maybe_not']['words']))),
+            'until' => $make($true($m['maybe_not']['until'][$lang] ?? [])),
+            'not_skip' => $make($true($both($m['negation_skip']))),
+            'not_before' => $make($true($apart)),
+            // "not only", ما عليك أمر: the other language may say it without a "not"; "no problem" only as a part of its own
+            'polite_not' => $make($true($m['polite_not']['words'])),
+            'polite_not_alone' => $make($true($m['polite_not']['alone'])),
             'answer' => $make(self::flip($m['answer'])),
+            'answer_alone' => $make($true($m['answer_alone']['words'])), // "we'll see": an answer only with little else around it
         ];
-        foreach (array_merge($m['negation'][$lang], $lang !== 'en' ? $m['negation']['en'] : []) as $x) {
-            $this->not[Text::fold((string) $x, $lang)] = true;
-        }
+        $this->smallMoney = array_values(array_map(
+            static fn (array $money): array => [$make($true($money['words'])), $money['in']],
+            array_filter($u['small_money'], is_array(...)),
+        ));
+        $this->clockLetter = array_combine(
+            array_map(static fn (int|string $letter): string => Text::fold((string) $letter, $lang), array_keys($u['clock_letter'][$lang] ?? [])),
+            array_values($u['clock_letter'][$lang] ?? []),
+        );
+
+        $other = array_map('strval', $notIn[$lang] ?? []);
+        $folded = static fn (array $list): array => array_fill_keys(array_map(static fn (string $x): string => Text::fold($x, $lang), array_values(array_diff(array_map('strval', $list), $other))), true);
+        $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
+        $urdu = str_starts_with($lang, 'ur');
+        $this->sets = [
+            'per_not_before' => $folded($w['per_after_amount']['not_before']),
+            'per_not_after_word' => $folded($w['per_not']['after']),
+            'per_not_before_word' => $folded($w['per_not']['before']),
+            'one_unit_after' => $folded($w['one_unit_after'][$lang] ?? []),
+            'total_always' => $folded($w['kal_total']['always']),
+            'total_before_number' => $folded($w['kal_total']['before_number']),
+            'event_after' => $folded($w['event_near']['after']),
+            'event_before' => $folded($w['event_near']['before']),
+            'event_not_before' => $folded($w['event_near']['not_before']),
+            'event_always' => $true($w['event_near']['always']), // Ramadan and the quarters of a year need no such word
+            'past' => $folded($w['clock_minutes']['past']),
+            'to' => $folded($w['clock_minutes']['to']),
+            'time_near' => $folded($w['time_near']['words']),
+            // march, may; in Arabic جون is a man's name
+            'month_needs_day' => $folded([...$w['month_needs_day']['any'], ...($w['month_needs_day'][$lang] ?? [])]),
+            'month_first' => $folded($w['month_first']['then']), // what may follow the day in "March 5"
+            // شهر in "شهر ثلاثة" (Urdu شہر is a city), what it does not follow there (كل), and what stands between a day and its month
+            'month_word' => $lang === 'ar' ? $folded($w['month_by_number']['words']) : [],
+            'month_word_not_after' => $folded($w['month_by_number']['not_after']),
+            'month_said' => $folded([...$w['month_by_number']['words'], ...$w['month_by_number']['other']]), // "month 3", for شهر 3
+            'month_link' => $folded($w['month_link']['words']),
+            // یکم is always the first of a month, پہلی before a month or تاریخ
+            'first_day' => $folded($w['first_day']['always']),
+            'first_day_before_month' => $folded($w['first_day']['before_month']),
+            'date_word' => $folded($w['date_word']['words']),
+            // "on" in "on the third", and what an ordinal can count ("the fifth floor"): then it is no day
+            'ordinal_day_after' => $folded($w['ordinal_day']['after']),
+            'ordinal_not_before' => $folded($w['ordinal_day']['not_before']),
+            // the words before and after a number that can be an hour: "at 3", تین سے
+            'plain_hour_after' => $folded($u['clock_plain']['before']),
+            'plain_hour_before' => $folded($u['clock_plain']['after']),
+            // the Arabic hour without الساعة: what stands before it (surely, often, and not behind these), its forms, "to",
+            // and what may follow it
+            'hour_sure' => $folded($u['hour_plain']['sure']),
+            'hour_open' => $folded($u['hour_plain']['open']),
+            'hour_not_after' => $folded($u['hour_plain']['not_after']),
+            'hour_words' => $folded($u['hour_plain']['words']),
+            'hour_to' => $folded($u['hour_plain']['to']),
+            'hour_then' => $folded($u['hour_plain']['then']),
+            'clock_third' => $folded($u['clock_third']['words']), // وتلت behind an hour: a third of it, 20 minutes
+            // ہفتہ is Saturday and a week: the word, what follows a Saturday, what stands before a week, and what may stand
+            // between a Saturday and another day
+            'saturday' => $urdu ? $folded($w['saturday_or_week']['words']) : [],
+            'saturday_then' => $urdu ? $folded($w['saturday_or_week']['then']) : [],
+            'saturday_not_after' => $urdu ? $folded($w['saturday_or_week']['not_after']) : [],
+            'saturday_between' => $urdu ? $folded($w['saturday_or_week']['between']) : [],
+            'range' => $folded($d['range_link']['words']),
+            'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
+            'not' => $all($both($m['negation'])),
+            'not_joined' => $all([...$joined, ...$rough]),
+            'not_listed' => $folded($m['not_prefix']['listed']),
+            'reply_no' => $folded($m['reply_no']['words']),
+            'reply_then' => $folded($m['reply_no']['then']),
+            'only' => $folded($m['maybe_not']['only'][$lang] ?? []),
+            'include' => $folded($m['maybe_not']['include']),
+            'accepts' => $folded($m['answer_with_value']['words']),
+            'asks' => $folded($m['answer_asks']['words']),
+            'buts' => $folded($m['answer_but']['words']),
+            'point_not_after' => $folded($m['point_not_after']['words']),
+            // what may stand in one word with digits, before them (و50, رقم5) and behind them (3rd, 5kg, 5م)
+            'before_digits' => $folded($m['with_digits']['before']),
+            'after_digits' => $folded($m['with_digits']['after']),
+        ];
+        $this->notPrefix = array_map('strval', array_keys($all($m['not_prefix'][explode('-', $lang)[0]])));
     }
 
     /**
+     * The phrase of a list at token [$i]: [value, number of tokens], or null.
+     *
      * @param  list<Token>  $toks
      * @return array{0: mixed, 1: int}|null
      */
     public function at(string $name, array $toks, int $i, bool $strip = false): ?array
     {
         return $this->phrases[$name]->at($toks, $i, $strip);
+    }
+
+    /** A folded word stands in a flat list. */
+    public function has(string $list, string $word): bool
+    {
+        return isset($this->sets[$list][$word]);
     }
 
     /**

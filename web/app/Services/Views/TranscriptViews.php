@@ -20,6 +20,7 @@ use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
@@ -289,7 +290,9 @@ final class TranscriptViews
      * long, time, date, month or code that changed, went missing or was added. Read in both languages by the shared key
      * facts reader, so "پندرہ ہزار روپے", "pandrah hazar", "15,000 rupees" and "fifteen thousand" are the same. The words
      * of "[?word]" and "[unclear: words]" count like any others. None for a language the reader does not know, and none
-     * when the reader itself fails: such a line is not checked, and the views are made all the same.
+     * when the reader itself fails: such a line is not checked, and the views are made all the same. A number written as
+     * nobody says it ("6-6,000 dollars") is in doubt even when both have it. A translation must keep the "not" too: "I agree"
+     * is no translation of مو موافق.
      *
      * In a transliteration without a digit only what it shows can be wrong: its sound check finds a word that was left out,
      * and a number word in a spelling the reader does not know ("pndrh") is not a missing one. With a digit in it every
@@ -314,12 +317,15 @@ final class TranscriptViews
             if ($from === 'en' && $language === 'ur' && ScriptCheck::counts($text)['arabic'] === 0) {
                 $to = 'en';
             }
-            $everyNumber = ! self::isTransliteration($view, $language) || preg_match('/\p{Nd}/u', $text) === 1;
+            $transliteration = self::isTransliteration($view, $language);
+            $everyNumber = ! $transliteration || preg_match('/\p{Nd}/u', $text) === 1;
+            $kinds = $transliteration ? self::FACT_KINDS : [...self::FACT_KINDS, 'not'];
 
             return array_values(array_filter(
                 // The same words in other letters keep their order; a translation may turn it round.
-                self::isTransliteration($view, $language) ? KeyFacts::compare($source, $text, $from, $to) : KeyFacts::translated($source, $text, $from, $to),
-                fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true) && ($d->second !== null || $everyNumber) && ! self::saidMonth($d, $source, $text),
+                $transliteration ? KeyFacts::compare($source, $text, $from, $to, odd: true) : KeyFacts::translated($source, $text, $from, $to, odd: true),
+                fn (Doubt $d): bool => in_array($d->kind, $kinds, true) && ($d->second !== null || $everyNumber)
+                    && ! ($d->first === null ? self::saidMonth($d->second, $source, $from) : ($d->second === null && self::saidMonth($d->first, $text, $to))),
             ));
         } catch (Throwable $e) {
             // Only what failed and where: the message could hold words of the line. Once for a call, not for each line.
@@ -333,18 +339,19 @@ final class TranscriptViews
     }
 
     /**
-     * Whether a month that only one text has is in the other one as a word that can also mean something else ("march",
-     * "may", "dec"): the reader takes such a word for a month only beside a day. Pure.
+     * Whether a month that only one text has is in the other one, read in its own language, as a word that can also mean
+     * something else ("march", "may", "dec", ماي): the reader takes such a word for a month only beside a day. Pure.
      */
-    private static function saidMonth(Doubt $d, string $source, string $text): bool
+    private static function saidMonth(?Fact $month, string $text, string $language): bool
     {
-        if ($d->kind !== 'month' || ($d->first !== null && $d->second !== null)) {
+        if ($month?->kind !== 'month') {
             return false;
         }
-        $when = Book::data()['when'];
-        $words = array_intersect($when['month'][(string) ($d->first ?? $d->second)?->value] ?? [], $when['month_needs_day']);
+        $book = Book::for($language);
+        $words = Text::tokens($text, $language);
 
-        return $words !== [] && preg_match('/\b(?:'.implode('|', array_map(preg_quote(...), $words)).')\b/iu', $d->first === null ? $source : $text) === 1;
+        return array_any($words, fn (Token $word, int $i): bool => $book->has('month_needs_day', $word->word)
+            && Text::same((string) ($book->at('month', $words, $i)[0] ?? ''), (string) $month->value));
     }
 
     /**
@@ -364,7 +371,7 @@ final class TranscriptViews
      * A view whose key facts still differ after the second answer (since Madad, GT-02): of [$answers] the one that passes
      * every other check, with the fewest facts in doubt, kept with what to check (the original's words beside the view's,
      * for "Check amount"), not the original's words: a reader of the view may not read the original. Null when no answer
-     * passes the other checks. Pure.
+     * passes the other checks. A "not" that is still missing decides between the answers; the marks are for numbers only. Pure.
      *
      * @param  list<string|null>  $answers  the second answer first
      * @return array{0: string, 1: list<array{kind: string, heard: ?string, shown: ?string, at: ?array{0: int, 1: int}}>}|null
@@ -386,6 +393,7 @@ final class TranscriptViews
             return null;
         }
         [$text, $doubts] = $best;
+        $doubts = array_values(array_filter($doubts, fn (Doubt $d): bool => in_array($d->kind, self::FACT_KINDS, true)));
         // The words of a fact without the spaces its markers left.
         $words = fn (?Fact $fact): ?string => $fact === null ? null : preg_replace('/ {2,}/', ' ', $fact->text);
 

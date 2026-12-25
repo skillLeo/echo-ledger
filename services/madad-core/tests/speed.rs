@@ -1,5 +1,6 @@
-//! How long one caption line takes: `read` on every sentence of the key facts table, and `settle` (both ears, names
-//! included) on every case of the settle table with 100 names on the list. Ignored by default; run in a release build:
+//! How long one caption line takes: `read` on every sentence of the key facts table, `settle` (both ears, names
+//! included) on every case of the settle table, and the search for names in lines of 15 and 45 words, all with 100 names
+//! on the list. Ignored by default; run in a release build:
 //!     cargo test --release --test speed -- --ignored --nocapture
 //! The budget is under 1 ms a line, the worst line included.
 
@@ -9,6 +10,7 @@ use std::time::Instant;
 use madad_core::key_facts::read;
 use madad_core::names::{NameIn, NameList};
 use madad_core::settle::settle;
+use madad_core::text::tokens;
 use serde_json::Value as J;
 
 const FIRST: [(&str, &str); 10] = [
@@ -25,7 +27,7 @@ const FIRST: [(&str, &str); 10] = [
 ];
 
 const FAMILY: [(&str, &str); 10] = [
-    ("Al Qasimi", "القاسمي"),
+    ("Al Attar", "العطار"),
     ("Haddad", "حداد"),
     ("Al Najjar", "النجار"),
     ("Barakat", "بركات"),
@@ -36,6 +38,25 @@ const FAMILY: [(&str, &str); 10] = [
     ("Darwish", "درويش"),
     ("Al Marri", "المري"),
 ];
+
+/// Lines of 15 words: names as the list writes them, names in other spellings, Arabic, and no name at all.
+const FIFTEEN: [(&str, &str); 4] = [
+    ("en", "Tariq Haddad said the Hamdan Trading contract is ready and Rania will call Bilal tomorrow"),
+    ("en", "Tareq Hadad said the Hamdaan Tradng contract is ready and Raniya will call Bilaal tomorow"),
+    ("ar", "قال طارق حداد إن عقد حمدان للتجارة جاهز وستتصل رانيا مع بلال غدا في المكتب"),
+    ("en", "okay we can start on Sunday if you agree and send the papers before noon"),
+];
+
+/// One line of 45 words as each ear hears it: a long turn, before it is cut. `settle` looks for the names in it several
+/// times.
+const LONG: (&str, &str) = (
+    "Tariq Haddad said the Hamdan Trading contract is ready and Rania will call Bilal tomorrow to check the delivery \
+     date and the address of the new office with Omar Khoury before Layla sends the signed papers to Nadia Saleh and we \
+     can all start today",
+    "Tareq Hadad said the Hamdan Trading contract is ready and Raniya will call Bilal tomorrow to check the delivery \
+     date and the address of the new office with Omer Khouri before Leila sends the signed papers to Nadya Saleh and we \
+     can all start today",
+);
 
 /// The settle table's own names first (its cases need them), then invented people up to 100.
 fn hundred_names(table: &J) -> Vec<NameIn> {
@@ -134,9 +155,46 @@ fn a_line_takes_under_a_millisecond() {
             &c["id"],
         );
     }
-    reading.show("read");
-    settling.show("settle with 100 names");
+
+    let mut finding = Total::default();
+    for (k, (lang, line)) in FIFTEEN.into_iter().enumerate() {
+        assert_eq!(tokens(line, lang).len(), 15, "15 words: {line}");
+        finding.add(
+            time(|| {
+                black_box(list.find(black_box(line), lang));
+            }),
+            &J::from(k + 1),
+        );
+    }
+    let (mut finding_long, mut settling_long) = (Total::default(), Total::default());
+    assert_eq!(tokens(LONG.0, "en").len(), 45);
+    assert_eq!(tokens(LONG.1, "en").len(), 45);
+    finding_long.add(
+        time(|| {
+            black_box(list.find(black_box(LONG.1), "en"));
+        }),
+        &J::from("ear 2"),
+    );
+    settling_long.add(
+        time(|| {
+            black_box(settle(black_box(LONG.0), Some(black_box(LONG.1)), "en", &[], None, Some(&list)));
+        }),
+        &J::from("both ears"),
+    );
+
+    let all = [
+        (reading, "read"),
+        (settling, "settle"),
+        (finding, "names in 15 words"),
+        (finding_long, "names in 45 words"),
+        (settling_long, "settle, 45 words"),
+    ];
+    for (total, what) in &all {
+        total.show(what);
+    }
     if !cfg!(debug_assertions) {
-        assert!(reading.worst < 1000.0 && settling.worst < 1000.0, "a line took over 1 ms");
+        for (total, what) in &all {
+            assert!(total.worst < 1000.0, "{what}: a line took {:.1} µs, over 1 ms", total.worst);
+        }
     }
 }

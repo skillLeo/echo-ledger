@@ -12,9 +12,10 @@ writes nothing to a log.
 
 | Module | What it does |
 |---|---|
-| `key_facts` | Reads the facts of a line (`read`), lines up the facts of two readings of the same sound (`compare`, `compare_facts`), reads a short yes/no answer (`answer`), tells "kal" apart by its verb (`which_day`), and finds text in the wrong letters (`wrong_script`). |
+| `key_facts` | Reads the facts of a line (`read`), reads a short yes/no answer (`answer`), tells "kal" apart by its verb (`which_day`), and finds text in the wrong letters (`wrong_script`). |
+| `compare` | Lines up two readings of the same sound word by word (`two_ears`), and compares a line with its translation, where a fact counts wherever it stands (`translation`). A fact that only one of them has is a doubt: a lost "not" most of all. Tells which two readings sound alike (`sound_alike`). |
 | `names` | The names of this call: found by their sounds (Khalid, Khaled and خالد are one name), written the way the list writes them (on the screen only), and compared between the two ears. The list never decides what was said. |
-| `settle` | The moment a line settles: which ear's words are shown, which facts get a red line, a quiet second listen, or are clear at once. |
+| `settle` | The moment a line settles: which ear's words are shown, which facts get a red line, a quiet second listen, or are clear at once, and where each of them stands in the shown line. |
 | `listen_again` | The listen-again loop for one doubt: a longer clip, an engine of another family, then a judge; two different engines must agree. |
 | `caption_line` | A calm caption line: words change in place, never jump. |
 | `difflib` | Python's `SequenceMatcher` (no junk, no auto-junk), so word alignment is the same in every reader. |
@@ -22,9 +23,10 @@ writes nothing to a log.
 
 ## The tables
 
-`data/` holds the word lists and the shared test tables. The same files are read by every implementation (the PHP
-reader keeps a byte-identical copy, checked by a test). Every new mistake becomes a new case in a table first; then
-every reader is fixed until all cases pass. All sentences are invented: never add words from a real call.
+`data/` holds the word lists and the shared test tables. The tables are the truth and this crate is the reference; the
+PHP reader follows it (it keeps a byte-identical copy of the files, checked by a test). Every new mistake becomes a new
+case in a table first; then every reader is fixed until all cases pass. All sentences are invented: never add words from
+a real call.
 
 ## Rules the code keeps
 

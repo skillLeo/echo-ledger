@@ -65,7 +65,7 @@ final class Text
             .'|[AaPp]\.'.self::SPACE.'?[Mm]\.?|US\$'
             .'|\p{Nd}+(?:[.,:\/٬٫،]\p{Nd}+)*'
             .'|(?:['.self::LETTER.']|['.self::MARKS.'])+(?:[\'’]['.self::LETTER.']+)*'
-            .'|[%٪$€£]/u';
+            .'|[%٪$€£₹]/u';
         preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
         $out = [];
         $lastByte = 0;
@@ -75,7 +75,11 @@ final class Text
             $gap = substr($text, $lastByte, $byte - $lastByte);
             $start = $lastChar + mb_strlen($gap, 'UTF-8');
             $end = $start + mb_strlen($raw, 'UTF-8');
-            $out[] = new Token($raw, self::fold($raw, $lang), $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
+            $word = self::fold($raw, $lang);
+            if (str_ends_with($word, '.')) {
+                $word = substr($word, 0, -1); // د.إ. and د.إ, a.m. and a.m
+            }
+            $out[] = new Token($raw, $word, $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
             $lastByte = $byte + strlen($raw);
             $lastChar = $end;
         }
@@ -193,10 +197,41 @@ final class Text
         return false;
     }
 
-    /** Python's str(v) for a fact's value. */
+    /** A fact's value in words; a whole number has no point. */
     public static function str(mixed $v): string
     {
-        return is_float($v) && floor($v) === $v && abs($v) < 1e16 ? sprintf('%.1F', $v) : (string) $v;
+        return is_float($v) && floor($v) === $v && abs($v) < 1e16 ? sprintf('%.0F', $v) : (string) $v;
+    }
+
+    /** The number of a fact's value, or null when the value is words. */
+    public static function number(mixed $v): int|float|null
+    {
+        return is_int($v) || is_float($v) ? $v : null;
+    }
+
+    /** One or more of the digits 0 to 9 and nothing else. */
+    public static function allDigits(string $s): bool
+    {
+        return $s !== '' && strspn($s, '0123456789') === strlen($s);
+    }
+
+    /** At most one letter more, less or other. */
+    public static function oneSlip(string $x, string $y): bool
+    {
+        [$a, $b] = [mb_str_split($x), mb_str_split($y)];
+        if (count($a) > count($b)) {
+            [$a, $b] = [$b, $a];
+        }
+        $more = count($b) - count($a);
+        if ($more > 1) {
+            return false;
+        }
+        $same = 0;
+        while ($same < count($a) && $a[$same] === $b[$same]) {
+            $same++;
+        }
+
+        return array_slice($a, $more === 0 ? $same + 1 : $same) === array_slice($b, $same + 1);
     }
 
     /** A position in characters as UTF-16 units (how the shared record and JavaScript count). */

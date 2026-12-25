@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Names in a line. want = [words in the line, id in the names list, same or near].",
+ "about": "Names in a line. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: the heard name fits more than one name of the list (each name is its own id). ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became].",
  "names": [
   {
    "id": "khalid",
@@ -491,6 +491,82 @@
      "same"
     ]
    ]
+  },
+  {
+   "id": "N36",
+   "text": "I will ask Khulood today",
+   "lang": "en",
+   "want": [
+    [
+     "Khulood",
+     "khalid",
+     "near"
+    ]
+   ]
+  },
+  {
+   "id": "N37",
+   "text": "سألت خلود أمس",
+   "lang": "ar",
+   "want": []
+  },
+  {
+   "id": "N38",
+   "text": "I will ask Salim today",
+   "lang": "en",
+   "want": [
+    [
+     "Salim",
+     "saleem",
+     "near"
+    ]
+   ]
+  },
+  {
+   "id": "N39",
+   "text": "Fatma Zahara met Yousuf in Riyad",
+   "lang": "en",
+   "want": [
+    [
+     "Fatma Zahara",
+     "fatima",
+     "same"
+    ],
+    [
+     "Yousuf",
+     "yousef",
+     "same"
+    ],
+    [
+     "Riyad",
+     "riyadh",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N40",
+   "text": "Mahmoud Osman approved it",
+   "lang": "en",
+   "want": [
+    [
+     "Osman",
+     "muhammad",
+     "same"
+    ]
+   ]
+  },
+  {
+   "id": "N41",
+   "text": "Mansour will send it",
+   "lang": "en",
+   "want": [
+    [
+     "Mansour",
+     "khalid",
+     "near"
+    ]
+   ]
   }
  ],
  "write": [
@@ -541,6 +617,30 @@
    "text": "وصلنا الرياض مع سالم",
    "lang": "ar",
    "want": "وصلنا الرياض مع سالم"
+  },
+  {
+   "id": "S09",
+   "text": "I will ask Khulood today",
+   "lang": "en",
+   "want": "I will ask Khulood today"
+  },
+  {
+   "id": "S10",
+   "text": "I will ask Salim today",
+   "lang": "en",
+   "want": "I will ask Salim today"
+  },
+  {
+   "id": "S11",
+   "text": "Fatma Zahara met Yousuf in Riyad",
+   "lang": "en",
+   "want": "Fatima Zahra met Yousef in Riyadh"
+  },
+  {
+   "id": "S12",
+   "text": "Mansour will send it",
+   "lang": "en",
+   "want": "Mansour will send it"
   }
  ],
  "compare": [
@@ -629,6 +729,1707 @@
     [
      "یوسف",
      "یونس"
+    ]
+   ]
+  },
+  {
+   "id": "D10",
+   "ear1": "I will ask Khulood today",
+   "ear2": "I will ask Khalid today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Khulood",
+     "Khalid"
+    ]
+   ]
+  },
+  {
+   "id": "D11",
+   "ear1": "I will ask Khulood today",
+   "ear2": "I will ask Khulood today",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D12",
+   "ear1": "I will ask Khulood today",
+   "ear2": "I will ask Khulud today",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D13",
+   "ear1": "سألت خلود أمس",
+   "ear2": "سألت خالد أمس",
+   "lang": "ar",
+   "doubts": [
+    [
+     "خلود",
+     "خالد"
+    ]
+   ]
+  },
+  {
+   "id": "D14",
+   "ear1": "I will ask Karam today",
+   "ear2": "I will ask Karim today",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "D15",
+   "ear1": "I will ask Salim today",
+   "ear2": "I will ask Salem today",
+   "lang": "en",
+   "doubts": [
+    [
+     "Salim",
+     "Salem"
+    ]
+   ]
+  }
+ ],
+ "spellings": [
+  {
+   "id": "P01",
+   "kind": "person",
+   "same": [
+    "Khalid",
+    "Khaled",
+    "خالد"
+   ],
+   "other": [
+    "Khulood",
+    "Khulud",
+    "Khalida",
+    "خلود"
+   ]
+  },
+  {
+   "id": "P02",
+   "kind": "person",
+   "same": [
+    "Muhammad",
+    "Mohammed",
+    "Mohamed",
+    "Mohamad",
+    "محمد"
+   ],
+   "other": [
+    "Mahmoud",
+    "Muhannad",
+    "Hamad",
+    "محمود"
+   ]
+  },
+  {
+   "id": "P03",
+   "kind": "person",
+   "same": [
+    "Omar",
+    "Umar",
+    "عمر"
+   ],
+   "other": [
+    "Ammar",
+    "Amir",
+    "Umair",
+    "عمير"
+   ]
+  },
+  {
+   "id": "P04",
+   "kind": "person",
+   "same": [
+    "Yousef",
+    "Yusuf",
+    "Yousuf",
+    "يوسف"
+   ],
+   "other": [
+    "Yasif",
+    "يونس"
+   ]
+  },
+  {
+   "id": "P05",
+   "kind": "person",
+   "same": [
+    "Leila",
+    "Layla",
+    "Laila",
+    "ليلى"
+   ],
+   "other": [
+    "Lola",
+    "Layal"
+   ]
+  },
+  {
+   "id": "P06",
+   "kind": "person",
+   "same": [
+    "Noura",
+    "Nora",
+    "Noora",
+    "نورة"
+   ],
+   "other": [
+    "Nour",
+    "Nara",
+    "Nahra"
+   ]
+  },
+  {
+   "id": "P07",
+   "kind": "person",
+   "same": [
+    "Hussein",
+    "Hussain",
+    "Husain",
+    "Hossein",
+    "حسين"
+   ],
+   "other": [
+    "Hassan",
+    "Hasan",
+    "Hasna",
+    "حسن"
+   ]
+  },
+  {
+   "id": "P08",
+   "kind": "person",
+   "same": [
+    "Hassan",
+    "Hasan",
+    "حسن"
+   ],
+   "other": [
+    "Hisham",
+    "Hosni",
+    "هشام"
+   ]
+  },
+  {
+   "id": "P09",
+   "kind": "person",
+   "same": [
+    "Saeed",
+    "Saed",
+    "Said",
+    "سعيد"
+   ],
+   "other": [
+    "Saud",
+    "Saad",
+    "Saida",
+    "سعود",
+    "سعد"
+   ]
+  },
+  {
+   "id": "P10",
+   "kind": "person",
+   "same": [
+    "Saud",
+    "سعود"
+   ],
+   "other": [
+    "Suad",
+    "سعاد"
+   ]
+  },
+  {
+   "id": "P11",
+   "kind": "person",
+   "same": [
+    "Abdullah",
+    "Abdallah",
+    "Abdulla",
+    "عبدالله"
+   ],
+   "other": [
+    "Abdul",
+    "Abid"
+   ]
+  },
+  {
+   "id": "P12",
+   "kind": "person",
+   "same": [
+    "Abdulrahman",
+    "Abdelrahman",
+    "Abdul Rahman",
+    "عبدالرحمن"
+   ],
+   "other": [
+    "Abdulrahim"
+   ]
+  },
+  {
+   "id": "P13",
+   "kind": "person",
+   "same": [
+    "Aisha",
+    "Ayesha",
+    "Aysha",
+    "عائشة"
+   ],
+   "other": [
+    "Asha",
+    "Isha"
+   ]
+  },
+  {
+   "id": "P14",
+   "kind": "person",
+   "same": [
+    "Fatima",
+    "Fatma",
+    "Fatema",
+    "فاطمة"
+   ],
+   "other": [
+    "Fahima",
+    "Fatim"
+   ]
+  },
+  {
+   "id": "P15",
+   "kind": "person",
+   "same": [
+    "Osama",
+    "Usama",
+    "أسامة"
+   ],
+   "other": [
+    "Asma",
+    "أسماء"
+   ]
+  },
+  {
+   "id": "P16",
+   "kind": "person",
+   "same": [
+    "Ahmed",
+    "Ahmad",
+    "Ahamad",
+    "أحمد"
+   ],
+   "other": [
+    "Ahmadi",
+    "Hamed",
+    "حامد"
+   ]
+  },
+  {
+   "id": "P17",
+   "kind": "person",
+   "same": [
+    "Reem",
+    "Rim",
+    "ريم"
+   ],
+   "other": [
+    "Reema",
+    "Rami",
+    "Ram"
+   ]
+  },
+  {
+   "id": "P18",
+   "kind": "person",
+   "same": [
+    "Mariam",
+    "Maryam",
+    "مريم"
+   ],
+   "other": [
+    "Marwan",
+    "Maria",
+    "مروان"
+   ]
+  },
+  {
+   "id": "P19",
+   "kind": "person",
+   "same": [
+    "Nasir",
+    "Nasser",
+    "Naser",
+    "ناصر"
+   ],
+   "other": [
+    "Naseer",
+    "Nassar",
+    "Nasr",
+    "نصير",
+    "نصر"
+   ]
+  },
+  {
+   "id": "P20",
+   "kind": "person",
+   "same": [
+    "Jamil",
+    "Jameel",
+    "جميل"
+   ],
+   "other": [
+    "Jamal",
+    "Jamila",
+    "جمال"
+   ]
+  },
+  {
+   "id": "P21",
+   "kind": "person",
+   "same": [
+    "Hamad",
+    "حمد"
+   ],
+   "other": [
+    "Hamid",
+    "Hamed",
+    "Hameed",
+    "Hammad",
+    "Hamda",
+    "حامد",
+    "حماد"
+   ]
+  },
+  {
+   "id": "P22",
+   "kind": "person",
+   "same": [
+    "Hamid",
+    "Hamed",
+    "حامد"
+   ],
+   "other": [
+    "Hameed",
+    "Humaid",
+    "حميد"
+   ]
+  },
+  {
+   "id": "P23",
+   "kind": "person",
+   "same": [
+    "Salma",
+    "Selma",
+    "سلمى"
+   ],
+   "other": [
+    "Salim",
+    "Salem",
+    "Salama",
+    "سلامة"
+   ]
+  },
+  {
+   "id": "P24",
+   "kind": "person",
+   "same": [
+    "Salim",
+    "Saleem",
+    "سليم"
+   ],
+   "other": [
+    "Salem",
+    "Salam",
+    "سالم",
+    "سلام"
+   ]
+  },
+  {
+   "id": "P25",
+   "kind": "person",
+   "same": [
+    "Samir",
+    "Sameer",
+    "سمير"
+   ],
+   "other": [
+    "Samer",
+    "Samar",
+    "Samira",
+    "سامر"
+   ]
+  },
+  {
+   "id": "P26",
+   "kind": "person",
+   "same": [
+    "Karim",
+    "Kareem",
+    "كريم"
+   ],
+   "other": [
+    "Karam",
+    "Karima",
+    "كرم"
+   ]
+  },
+  {
+   "id": "P27",
+   "kind": "person",
+   "same": [
+    "Amir",
+    "Ameer",
+    "أمير"
+   ],
+   "other": [
+    "Amer",
+    "Amira",
+    "عامر"
+   ]
+  },
+  {
+   "id": "P28",
+   "kind": "person",
+   "same": [
+    "Majid",
+    "Majed",
+    "ماجد"
+   ],
+   "other": [
+    "Majd",
+    "Majeed",
+    "Amjad",
+    "مجد",
+    "مجيد",
+    "أمجد"
+   ]
+  },
+  {
+   "id": "P29",
+   "kind": "person",
+   "same": [
+    "Rashid",
+    "Rashed",
+    "راشد"
+   ],
+   "other": [
+    "Rashad",
+    "Rasheed",
+    "رشاد",
+    "رشيد"
+   ]
+  },
+  {
+   "id": "P30",
+   "kind": "person",
+   "same": [
+    "Amina",
+    "Ameena",
+    "أمينة"
+   ],
+   "other": [
+    "Amna",
+    "Amin",
+    "آمنة"
+   ]
+  },
+  {
+   "id": "P31",
+   "kind": "person",
+   "same": [
+    "Adil",
+    "Adel",
+    "عادل"
+   ],
+   "other": [
+    "Adeel",
+    "Adila",
+    "عديل"
+   ]
+  },
+  {
+   "id": "P32",
+   "kind": "person",
+   "same": [
+    "Kamal",
+    "كمال"
+   ],
+   "other": [
+    "Kamil",
+    "Kamel",
+    "كامل"
+   ]
+  },
+  {
+   "id": "P33",
+   "kind": "person",
+   "same": [
+    "Bashir",
+    "Basheer",
+    "بشير"
+   ],
+   "other": [
+    "Bashar",
+    "Bushra",
+    "بشار"
+   ]
+  },
+  {
+   "id": "P34",
+   "kind": "person",
+   "same": [
+    "Fahd",
+    "Fahad",
+    "فهد"
+   ],
+   "other": [
+    "Fahid",
+    "Fahda",
+    "فهيد"
+   ]
+  },
+  {
+   "id": "P35",
+   "kind": "person",
+   "same": [
+    "Nasr",
+    "نصر"
+   ],
+   "other": [
+    "Nasser",
+    "Nassar",
+    "ناصر"
+   ]
+  },
+  {
+   "id": "P36",
+   "kind": "person",
+   "same": [
+    "Zahra",
+    "Zahara",
+    "Zehra"
+   ],
+   "other": [
+    "Zahir",
+    "Zahira",
+    "Zahoor"
+   ]
+  },
+  {
+   "id": "P37",
+   "kind": "person",
+   "same": [
+    "Zayed"
+   ],
+   "other": [
+    "Zaid",
+    "Ziad"
+   ]
+  },
+  {
+   "id": "P38",
+   "kind": "person",
+   "same": [
+    "Umair",
+    "Omair",
+    "عمير"
+   ],
+   "other": [
+    "Umar",
+    "Omar",
+    "عمر"
+   ]
+  },
+  {
+   "id": "P39",
+   "kind": "person",
+   "same": [
+    "Haitham",
+    "Haytham",
+    "هيثم"
+   ],
+   "other": [
+    "Hatem",
+    "حاتم"
+   ]
+  },
+  {
+   "id": "P40",
+   "kind": "person",
+   "same": [
+    "Mansour",
+    "Mansoor",
+    "Mansur",
+    "منصور"
+   ],
+   "other": [
+    "Mansoori",
+    "Mansoura",
+    "المنصوري"
+   ]
+  },
+  {
+   "id": "P41",
+   "kind": "person",
+   "same": [
+    "Mahmoud",
+    "Mahmood",
+    "Mehmood",
+    "محمود"
+   ],
+   "other": [
+    "Mohammed",
+    "Hamoud",
+    "محمد"
+   ]
+  },
+  {
+   "id": "P42",
+   "kind": "person",
+   "same": [
+    "Tawfiq",
+    "Tofiq",
+    "Toufiq",
+    "توفيق"
+   ],
+   "other": [
+    "Tariq",
+    "طارق"
+   ]
+  },
+  {
+   "id": "P43",
+   "kind": "person",
+   "same": [
+    "Sulaiman",
+    "Suleiman",
+    "Suliman",
+    "Suleman",
+    "سليمان"
+   ],
+   "other": [
+    "Salman"
+   ]
+  },
+  {
+   "id": "P44",
+   "kind": "person",
+   "same": [
+    "Ibrahim",
+    "Ebrahim",
+    "Ibraheem",
+    "إبراهيم"
+   ],
+   "other": [
+    "Abraham"
+   ]
+  },
+  {
+   "id": "P45",
+   "kind": "person",
+   "same": [
+    "Huda",
+    "Hoda"
+   ],
+   "other": [
+    "Hadi",
+    "Hada",
+    "Hadya"
+   ]
+  },
+  {
+   "id": "P46",
+   "kind": "person",
+   "same": [
+    "Akram"
+   ],
+   "other": [
+    "Ikram",
+    "Ekram"
+   ]
+  },
+  {
+   "id": "P47",
+   "kind": "person",
+   "same": [
+    "Aslam"
+   ],
+   "other": [
+    "Islam",
+    "Aslan"
+   ]
+  },
+  {
+   "id": "P48",
+   "kind": "person",
+   "same": [
+    "Ehsan",
+    "Ihsan"
+   ],
+   "other": [
+    "Ahsan"
+   ]
+  },
+  {
+   "id": "P49",
+   "kind": "person",
+   "same": [
+    "Arshad"
+   ],
+   "other": [
+    "Irshad",
+    "Rashad"
+   ]
+  },
+  {
+   "id": "P50",
+   "kind": "person",
+   "same": [
+    "Shahid",
+    "Shahed"
+   ],
+   "other": [
+    "Shaheed",
+    "Shahida",
+    "Shahad"
+   ]
+  },
+  {
+   "id": "P51",
+   "kind": "person",
+   "same": [
+    "Naeem",
+    "Nayeem",
+    "Naim",
+    "نعيم"
+   ],
+   "other": [
+    "Naeema",
+    "Noman",
+    "نعمان"
+   ]
+  },
+  {
+   "id": "P52",
+   "kind": "person",
+   "same": [
+    "Abdulqadir",
+    "Abdelqader",
+    "Abdul Qadir"
+   ],
+   "other": [
+    "Abdulqadeer",
+    "Abdul Qadeer",
+    "Abdul Rahman"
+   ]
+  },
+  {
+   "id": "P53",
+   "kind": "person",
+   "same": [
+    "Zeeshan",
+    "Zishan",
+    "Zeshan"
+   ],
+   "other": [
+    "Zoshan"
+   ]
+  },
+  {
+   "id": "P54",
+   "kind": "person",
+   "same": [
+    "Shehzad",
+    "Shahzad"
+   ],
+   "other": [
+    "Shahid",
+    "Sheraz"
+   ]
+  },
+  {
+   "id": "P55",
+   "kind": "person",
+   "same": [
+    "Farooq",
+    "Farouk",
+    "Faruq"
+   ],
+   "other": [
+    "Fareeq",
+    "Fariq"
+   ]
+  },
+  {
+   "id": "P56",
+   "kind": "person",
+   "same": [
+    "Siddiqui",
+    "Siddiqi"
+   ],
+   "other": [
+    "Siddiq",
+    "Sadiq"
+   ]
+  },
+  {
+   "id": "P57",
+   "kind": "person",
+   "same": [
+    "Qureshi",
+    "Quraishi"
+   ],
+   "other": [
+    "Qureshia"
+   ]
+  },
+  {
+   "id": "P58",
+   "kind": "person",
+   "same": [
+    "Rehan",
+    "Raihan"
+   ],
+   "other": [
+    "Rohan",
+    "Rihanna"
+   ]
+  },
+  {
+   "id": "P59",
+   "kind": "person",
+   "same": [
+    "Imran",
+    "Emran"
+   ],
+   "other": [
+    "Omran",
+    "Amran"
+   ]
+  },
+  {
+   "id": "P60",
+   "kind": "person",
+   "same": [
+    "Bilal",
+    "Belal",
+    "بلال"
+   ],
+   "other": [
+    "Hilal",
+    "Jalal",
+    "هلال"
+   ]
+  },
+  {
+   "id": "P61",
+   "kind": "person",
+   "same": [
+    "Rania",
+    "Raniya",
+    "رانيا"
+   ],
+   "other": [
+    "Rana",
+    "Ronia",
+    "رنا"
+   ]
+  },
+  {
+   "id": "P62",
+   "kind": "person",
+   "same": [
+    "Ross"
+   ],
+   "other": [
+    "Russ",
+    "Rose"
+   ]
+  },
+  {
+   "id": "P63",
+   "kind": "person",
+   "same": [
+    "Martin",
+    "Martyn"
+   ],
+   "other": [
+    "Martina",
+    "Morton"
+   ]
+  },
+  {
+   "id": "P64",
+   "kind": "person",
+   "same": [
+    "Simon"
+   ],
+   "other": [
+    "Simone",
+    "Samina"
+   ]
+  },
+  {
+   "id": "P65",
+   "kind": "person",
+   "same": [
+    "Marc",
+    "Mark"
+   ],
+   "other": [
+    "Marco",
+    "Mirko"
+   ]
+  },
+  {
+   "id": "P66",
+   "kind": "person",
+   "same": [
+    "Erik",
+    "Eric"
+   ],
+   "other": [
+    "Erika",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "P67",
+   "kind": "person",
+   "same": [
+    "Daniel",
+    "Danial"
+   ],
+   "other": [
+    "Daniela",
+    "Daneela"
+   ]
+  },
+  {
+   "id": "P68",
+   "kind": "person",
+   "same": [
+    "Karl",
+    "Carl"
+   ],
+   "other": [
+    "Carla",
+    "Karol"
+   ]
+  },
+  {
+   "id": "P69",
+   "kind": "person",
+   "same": [
+    "Philip",
+    "Phillip",
+    "Filip"
+   ],
+   "other": [
+    "Philippa"
+   ]
+  },
+  {
+   "id": "P70",
+   "kind": "person",
+   "same": [
+    "André",
+    "Andre"
+   ],
+   "other": [
+    "Andrea",
+    "Andrew"
+   ]
+  },
+  {
+   "id": "P71",
+   "kind": "person",
+   "same": [
+    "Steven",
+    "Stevan"
+   ],
+   "other": [
+    "Stephen",
+    "Stefan"
+   ]
+  },
+  {
+   "id": "P72",
+   "kind": "company",
+   "same": [
+    "Emaar"
+   ],
+   "other": [
+    "Omar",
+    "Ammar"
+   ]
+  },
+  {
+   "id": "P73",
+   "kind": "company",
+   "same": [
+    "Careem",
+    "كريم"
+   ],
+   "other": [
+    "Karam",
+    "Karma"
+   ]
+  },
+  {
+   "id": "P74",
+   "kind": "company",
+   "same": [
+    "Etihad",
+    "Ittihad"
+   ],
+   "other": [
+    "Ittahad",
+    "Ahad"
+   ]
+  },
+  {
+   "id": "P75",
+   "kind": "company",
+   "same": [
+    "Nakheel",
+    "نخيل"
+   ],
+   "other": [
+    "Nakhla",
+    "Nakhal"
+   ]
+  },
+  {
+   "id": "P76",
+   "kind": "company",
+   "same": [
+    "Mashreq"
+   ],
+   "other": [
+    "Mushriq",
+    "Shareeq"
+   ]
+  },
+  {
+   "id": "P77",
+   "kind": "company",
+   "same": [
+    "Daman",
+    "ضمان"
+   ],
+   "other": [
+    "Damon",
+    "Damin"
+   ]
+  },
+  {
+   "id": "P78",
+   "kind": "place",
+   "same": [
+    "Fujairah",
+    "Fujaira",
+    "الفجيرة"
+   ],
+   "other": [
+    "Fajr",
+    "الفجر"
+   ]
+  },
+  {
+   "id": "P79",
+   "kind": "place",
+   "same": [
+    "Doha",
+    "الدوحة"
+   ],
+   "other": [
+    "Daha",
+    "Dina"
+   ]
+  },
+  {
+   "id": "P80",
+   "kind": "place",
+   "same": [
+    "Lahore",
+    "لاہور"
+   ],
+   "other": [
+    "Lahori"
+   ]
+  },
+  {
+   "id": "P81",
+   "kind": "place",
+   "same": [
+    "Dubai",
+    "Dubay"
+   ],
+   "other": [
+    "Debi",
+    "Dibba"
+   ]
+  },
+  {
+   "id": "P82",
+   "kind": "place",
+   "same": [
+    "Jeddah",
+    "Jiddah",
+    "Jedda"
+   ],
+   "other": [
+    "Judy",
+    "Jada"
+   ]
+  }
+ ],
+ "two_people": [
+  {
+   "id": "T01",
+   "list": [
+    "Hamid",
+    "Hamad"
+   ],
+   "text": "I will ask Hamed today",
+   "lang": "en",
+   "want": [
+    [
+     "Hamed",
+     [
+      "Hamid",
+      "Hamad"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Hamed today"
+  },
+  {
+   "id": "T02",
+   "list": [
+    "Salem",
+    "Saleem"
+   ],
+   "text": "I will ask Salim today",
+   "lang": "en",
+   "want": [
+    [
+     "Salim",
+     [
+      "Saleem",
+      "Salem"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Salim today"
+  },
+  {
+   "id": "T03",
+   "list": [
+    "Mohammed Haddad",
+    "Muhammad Barakat"
+   ],
+   "text": "I will ask Mohamed today",
+   "lang": "en",
+   "want": [
+    [
+     "Mohamed",
+     [
+      "Mohammed Haddad",
+      "Muhammad Barakat"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Mohamed today"
+  },
+  {
+   "id": "T04",
+   "list": [
+    "Mohammed Haddad",
+    "Muhammad Barakat"
+   ],
+   "text": "I will ask Mohammed today",
+   "lang": "en",
+   "want": [
+    [
+     "Mohammed",
+     [
+      "Mohammed Haddad"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Mohammed today"
+  },
+  {
+   "id": "T05",
+   "list": [
+    "Mohammed Haddad",
+    "Muhammad Barakat"
+   ],
+   "text": "I will ask Mohamed Barakaat today",
+   "lang": "en",
+   "want": [
+    [
+     "Mohamed Barakaat",
+     [
+      "Muhammad Barakat"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Muhammad Barakat today"
+  },
+  {
+   "id": "T06",
+   "list": [
+    "Omar Haddad",
+    "Omar Barakat"
+   ],
+   "text": "I will ask Umar today",
+   "lang": "en",
+   "want": [
+    [
+     "Umar",
+     [
+      "Omar Haddad",
+      "Omar Barakat"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Umar today"
+  },
+  {
+   "id": "T07",
+   "list": [
+    "Hassan",
+    "Hussein"
+   ],
+   "text": "I will ask Hasan and Husain today",
+   "lang": "en",
+   "want": [
+    [
+     "Hasan",
+     [
+      "Hassan"
+     ],
+     "same"
+    ],
+    [
+     "Husain",
+     [
+      "Hussein"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Hassan and Hussein today"
+  },
+  {
+   "id": "T08",
+   "list": [
+    "خالد حداد",
+    "خالد بركات"
+   ],
+   "text": "سألت خالد اليوم",
+   "lang": "ar",
+   "want": [
+    [
+     "خالد",
+     [
+      "خالد حداد",
+      "خالد بركات"
+     ],
+     "near"
+    ]
+   ],
+   "written": "سألت خالد اليوم"
+  },
+  {
+   "id": "T09",
+   "list": [
+    "Rashid",
+    "Rasheed"
+   ],
+   "text": "I will ask Rashed today",
+   "lang": "en",
+   "want": [
+    [
+     "Rashed",
+     [
+      "Rashid",
+      "Rasheed"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Rashed today"
+  },
+  {
+   "id": "T10",
+   "list": [
+    "Nasser Karam",
+    "Nasr Karam"
+   ],
+   "text": "I will ask Nassir today",
+   "lang": "en",
+   "want": [
+    [
+     "Nassir",
+     [
+      "Nasser Karam"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Nasser today"
+  }
+ ],
+ "ordinary": [
+  {
+   "id": "O01",
+   "list": [
+    "Walid"
+   ],
+   "text": "The offer is valid until Sunday",
+   "lang": "en"
+  },
+  {
+   "id": "O02",
+   "list": [
+    "Walid"
+   ],
+   "text": "is it still valid",
+   "lang": "en"
+  },
+  {
+   "id": "O03",
+   "list": [
+    "Amal"
+   ],
+   "text": "Please read the email again",
+   "lang": "en"
+  },
+  {
+   "id": "O04",
+   "list": [
+    "Rashid"
+   ],
+   "text": "The parcel reached the office",
+   "lang": "en"
+  },
+  {
+   "id": "O05",
+   "list": [
+    "Isa"
+   ],
+   "text": "This is a small change",
+   "lang": "en"
+  },
+  {
+   "id": "O06",
+   "list": [
+    "Noor"
+   ],
+   "text": "say yes no or maybe",
+   "lang": "en"
+  },
+  {
+   "id": "O07",
+   "list": [
+    "Abid"
+   ],
+   "text": "We got a bid today",
+   "lang": "en"
+  },
+  {
+   "id": "O08",
+   "list": [
+    "Saeed"
+   ],
+   "text": "Said he would call back",
+   "lang": "en"
+  },
+  {
+   "id": "O09",
+   "list": [
+    "Ann"
+   ],
+   "text": "Okay. An email came in",
+   "lang": "en"
+  },
+  {
+   "id": "O10",
+   "list": [
+    "Butt"
+   ],
+   "text": "But we can start today",
+   "lang": "en"
+  },
+  {
+   "id": "O11",
+   "list": [
+    "Sameh"
+   ],
+   "text": "Same time tomorrow?",
+   "lang": "en"
+  },
+  {
+   "id": "O12",
+   "list": [
+    "Singh"
+   ],
+   "text": "The next thing is the price",
+   "lang": "en"
+  },
+  {
+   "id": "O13",
+   "list": [
+    "Marc"
+   ],
+   "text": "Mark it as done please",
+   "lang": "en"
+  },
+  {
+   "id": "O14",
+   "list": [
+    "Haris"
+   ],
+   "text": "Our office hours are the same",
+   "lang": "en"
+  },
+  {
+   "id": "O15",
+   "list": [
+    "Ali"
+   ],
+   "text": "السعر عالي على الطاولة",
+   "lang": "ar"
+  },
+  {
+   "id": "O16",
+   "list": [
+    "Hala"
+   ],
+   "text": "هلا والله كيف الحال",
+   "lang": "ar"
+  },
+  {
+   "id": "O17",
+   "list": [
+    "Abdul Qadir"
+   ],
+   "text": "Abdel Rahman will join",
+   "lang": "en"
+  },
+  {
+   "id": "O18",
+   "list": [
+    "Riyadh"
+   ],
+   "text": "Read the contract first",
+   "lang": "en"
+  }
+ ],
+ "places": [
+  {
+   "id": "M01",
+   "text": "I will ask Khaled Mansouri about 9,000 riyals today",
+   "lang": "en",
+   "want": "I will ask Khalid Al Mansoori about 9,000 riyals today",
+   "places": [
+    [
+     "I will ask",
+     "I will ask"
+    ],
+    [
+     "9,000 riyals",
+     "9,000 riyals"
+    ],
+    [
+     "today",
+     "today"
+    ],
+    [
+     "Khaled Mansouri",
+     "Khalid Al Mansoori"
+    ],
+    [
+     "Mansouri",
+     "Khalid Al Mansoori"
+    ],
+    [
+     "will ask Khaled",
+     "will ask Khalid Al Mansoori"
+    ],
+    [
+     "Mansouri about 9,000",
+     "Khalid Al Mansoori about 9,000"
+    ],
+    [
+     "ask Khaled Mansouri about",
+     "ask Khalid Al Mansoori about"
+    ]
+   ]
+  },
+  {
+   "id": "M02",
+   "text": "Yusuf paid 500 in Sharja on Sunday",
+   "lang": "en",
+   "want": "Yousef paid 500 in Sharjah on Sunday",
+   "places": [
+    [
+     "Yusuf",
+     "Yousef"
+    ],
+    [
+     "paid 500",
+     "paid 500"
+    ],
+    [
+     "Sharja",
+     "Sharjah"
+    ],
+    [
+     "on Sunday",
+     "on Sunday"
+    ],
+    [
+     "paid 500 in Sharja",
+     "paid 500 in Sharjah"
+    ],
+    [
+     "Yusuf paid 500 in Sharja on",
+     "Yousef paid 500 in Sharjah on"
+    ]
+   ]
+  },
+  {
+   "id": "M03",
+   "text": "Fatimah Zahraa needs 3 days",
+   "lang": "en",
+   "want": "Fatima Zahra needs 3 days",
+   "places": [
+    [
+     "3 days",
+     "3 days"
+    ],
+    [
+     "Zahraa needs",
+     "Fatima Zahra needs"
+    ]
+   ]
+  },
+  {
+   "id": "M04",
+   "text": "السعر مع Khaled Mansouri هو 900 ريال",
+   "lang": "ar",
+   "want": "السعر مع Khalid Al Mansoori هو 900 ريال",
+   "places": [
+    [
+     "900 ريال",
+     "900 ريال"
+    ],
+    [
+     "السعر",
+     "السعر"
+    ],
+    [
+     "مع Khaled",
+     "مع Khalid Al Mansoori"
+    ]
+   ]
+  },
+  {
+   "id": "M05",
+   "text": "Yusuf کل 5 بجے Sharja پہنچے گا",
+   "lang": "ur",
+   "want": "Yousef کل 5 بجے Sharjah پہنچے گا",
+   "places": [
+    [
+     "5 بجے",
+     "5 بجے"
+    ],
+    [
+     "پہنچے گا",
+     "پہنچے گا"
+    ],
+    [
+     "کل 5 بجے Sharja",
+     "کل 5 بجے Sharjah"
+    ]
+   ]
+  },
+  {
+   "id": "M06",
+   "text": "👍🏽 Yusuf said 40 percent 👨‍👩‍👧",
+   "lang": "en",
+   "want": "👍🏽 Yousef said 40 percent 👨‍👩‍👧",
+   "places": [
+    [
+     "👍🏽",
+     "👍🏽"
+    ],
+    [
+     "40 percent",
+     "40 percent"
+    ],
+    [
+     "👨‍👩‍👧",
+     "👨‍👩‍👧"
+    ],
+    [
+     "Yusuf said",
+     "Yousef said"
+    ]
+   ]
+  },
+  {
+   "id": "M07",
+   "text": "سألت خالد عن 900 ريال",
+   "lang": "ar",
+   "want": "سألت خالد عن 900 ريال",
+   "places": [
+    [
+     "900 ريال",
+     "900 ريال"
+    ],
+    [
+     "خالد",
+     "خالد"
+    ]
+   ]
+  },
+  {
+   "id": "M08",
+   "text": "یوسف نے 25 ہزار روپے دیے",
+   "lang": "ur",
+   "want": "یوسف نے 25 ہزار روپے دیے",
+   "places": [
+    [
+     "25 ہزار روپے",
+     "25 ہزار روپے"
+    ]
+   ]
+  },
+  {
+   "id": "M09",
+   "text": "I will ask Khulood about 9,000 riyals",
+   "lang": "en",
+   "want": "I will ask Khulood about 9,000 riyals",
+   "places": [
+    [
+     "Khulood",
+     "Khulood"
+    ],
+    [
+     "9,000 riyals",
+     "9,000 riyals"
     ]
    ]
   }

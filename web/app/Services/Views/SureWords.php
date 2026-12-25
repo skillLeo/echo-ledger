@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Views;
+
+use App\Models\Transcript;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\NoteCheck;
+use App\Stt\ScriptCheck;
+use App\Support\UnsureMarkers;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * The words of a call for a place that has no room for a mark: a title, a notice, a file name, an email's subject, a
+ * widget. A page can show "Check amount" beside a number that is not clear; here the number would stand alone and look
+ * right. So a line of a view that has something to check is left out, and so is a line with a number the engine was not
+ * sure of, whole: half a line could turn "not 15,000" into "15,000". The other lines come without their markers.
+ */
+final class SureWords
+{
+    /** The language each view is written in, as the key facts reader names it. */
+    private const LANGUAGE = ['roman' => 'ur-Latn', 'english' => 'en', 'urdu' => 'ur'];
+
+    /**
+     * The sure lines of [$final], as they were said or in [$view]; none while that view is not made.
+     *
+     * @return list<string>
+     */
+    public static function of(Transcript $final, ?string $view = null): array
+    {
+        $language = $final->language === null ? null : TranscriptViews::sourceLanguage($final);
+        $lines = $check = [];
+        if ($view !== null) {
+            $views = app(TranscriptViews::class);
+            $lines = $views->textsFor($final, $view) ?? [];
+            $check = (array) (((array) $views->state($final)['check'])[$view] ?? []);
+        } else {
+            $threshold = UnsureMarkers::settings()['threshold'];
+            $segments = $final->segments ?? [];
+            $lines = $segments !== [] ? array_map(fn (array $s): string => UnsureMarkers::mark($s, $threshold), $segments) : [(string) $final->text];
+        }
+        $out = [];
+        foreach ($lines as $i => $line) {
+            $line = trim((string) $line);
+            if ($line === '' || ($check[$i] ?? []) !== [] || self::hasUnsureNumber($line, self::LANGUAGE[$view] ?? self::languageOf($line, $language))) {
+                continue;
+            }
+            $line = (string) preg_replace(['/\[unclear(?::[^\]]*)?\]/u', UnsureMarkers::PATTERN, '/\s+/u'], [' ', '$1', ' '], TranscriptViews::withoutAlternatives($line));
+            if (trim($line) !== '') {
+                $out[] = trim($line);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Whether every number of a short text made from [$lines] stands in them: what a model wrote can hold another one, and
+     * "fifteen thousand" cut after its first word is fifteen. When the check itself breaks, a text with a digit fails it.
+     *
+     * @param  list<string>  $lines
+     * @param  string|null  $language  of the lines
+     * @param  string|null  $written  the language of the short text where it is known: "en", "roman_urdu", "ur" or "ar"
+     */
+    public static function keepsNumbers(string $short, array $lines, ?string $language, ?string $written = null): bool
+    {
+        try {
+            $written ??= ScriptCheck::counts($short)['arabic'] > 0 ? ($language === 'ar' ? 'ar' : 'ur') : (in_array($language, ['en', 'ar'], true) ? 'en' : 'roman_urdu');
+
+            return (new NoteCheck($lines, $language, $written))->doubts($short, array_keys($lines)) === [];
+        } catch (Throwable $e) {
+            self::notChecked($e);
+
+            return preg_match('/\p{N}/u', $short) === 0;
+        }
+    }
+
+    /**
+     * Whether a marker of [$line] stands on a number, or "[unclear]" right beside one ("[unclear] thousand"): what was
+     * said there nobody knows.
+     */
+    private static function hasUnsureNumber(string $line, string $language): bool
+    {
+        if (preg_match_all('/\[(?:\?|unclear)[^\]]*\]/u', $line, $markers, PREG_OFFSET_CAPTURE) === 0) {
+            return false;
+        }
+        try {
+            // Spaces for the brackets: a number they stand in is read as one, and every character keeps its place.
+            $plain = preg_replace_callback('/(\[\?|\[unclear:?)([^\]|]*)([^\]]*\])/u', fn (array $m): string => str_repeat(' ', strlen($m[1])).$m[2].str_repeat(' ', strlen($m[3])), $line) ?? $line;
+            $facts = array_filter(KeyFacts::read($plain, $language), fn (Fact $f): bool => in_array($f->kind, KeyFacts::COUNT, true));
+            foreach ($markers[0] as [$marker, $at]) {
+                $from = mb_strlen(substr($line, 0, $at));
+                $to = $from + mb_strlen($marker);
+                foreach ($facts as $f) {
+                    $between = $f->start >= $to ? mb_substr($line, $to, $f->start - $to) : mb_substr($line, $f->end, max(0, $from - $f->end));
+                    if (($f->start < $to && $f->end > $from) || (str_starts_with($marker, '[unclear') && trim($between) === '')) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        } catch (Throwable $e) {
+            self::notChecked($e);
+
+            return true;
+        }
+    }
+
+    private static function languageOf(string $line, ?string $language): string
+    {
+        if (ScriptCheck::counts($line)['arabic'] > 0) {
+            return $language === 'ar' ? 'ar' : 'ur';
+        }
+
+        return $language === 'ur' ? 'ur-Latn' : 'en';
+    }
+
+    /** Only what failed: the message could hold words of the call. */
+    private static function notChecked(Throwable $e): void
+    {
+        Log::warning('The numbers of a short text were not checked', ['error' => $e::class]);
+    }
+}
