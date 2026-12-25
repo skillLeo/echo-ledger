@@ -3121,6 +3121,11 @@ export const api = {
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
   /** What a call would show if they said this: a card, or that it stays quiet. */
   trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  oldCalls: (id: string) => invoke<unknown>("old_calls", { id }),
+  readOldCalls: (id: string, calls: number, usd: number) => invoke<unknown>("old_calls_read", { id, calls, usd }),
+  stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),
+  /** `voice` null: not sure. `usd`: what stood beside the question. */
+  myVoice: (id: string, recording: string, voice: string | null, usd: number) => invoke<unknown>("old_calls_voice", { id, recording, voice, usd }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */

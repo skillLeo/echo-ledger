@@ -171,6 +171,45 @@ describe("what a press sends", () => {
     expect(await why()).toBe("not_checked");
   });
 
+  it("draws earlier calls from every answer, and sends the offer that was seen", async () => {
+    const answer = {
+      price: { calls: 14, minutes: 420, usd: 2.8 }, offer: { calls: 12, minutes: 360, usd: 2.4 }, credits_left_usd: 2.41, left_out: 1, done: 3, waiting: 0, failed: [{ why: "try_again", calls: 1 }, { why: "new_one", calls: 0 }], waits_for: null,
+      questions: [
+        { recording_id: "rec_9", name: "Budget call", at: "2026-11-25T10:00:00+00:00", usd: 0.2, voices: [{ voice: "Speaker 1", lines: [{ text: "I can send the offer tomorrow.", language: "en", at_ms: 4200 }] }, { voice: "Speaker 2", lines: [{ text: "ٹھیک ہے، بھیج دیں۔", language: null, at_ms: 9100 }] }] },
+        { recording_id: "rec_8", name: "No words of the second voice", at: null, usd: 0, voices: [{ voice: "Speaker 1", lines: [{ text: "Hello there, how are you?", language: "en", at_ms: 0 }] }, { voice: "Speaker 2", lines: [] }] },
+      ],
+      off: null,
+    };
+    for (const command of ["old_calls", "old_calls_read", "old_calls_stop", "old_calls_voice"]) respondWith(command, () => ({ data: answer }));
+    const way = source().oldCalls!("p1");
+    const seen = (await way.look())!;
+    expect(seen).toMatchObject({ price: answer.price, offer: answer.offer, creditsLeft: 2.41, leftOut: 1, done: 3, waiting: 0, failed: [{ why: "try_again", calls: 1 }], waitsFor: null, off: null });
+    expect(seen.ask).toEqual([{ callId: "rec_9", name: "Budget call", at: "2026-11-25T10:00:00+00:00", usd: 0.2, voices: [{ id: "Speaker 1", lines: [{ text: "I can send the offer tomorrow.", lang: "en" }] }, { id: "Speaker 2", lines: [{ text: "ٹھیک ہے، بھیج دیں۔", lang: "" }] }] }]);
+    expect(await way.read(seen.offer!)).toMatchObject({ dearer: false });
+    await way.iAm(seen.ask[0], "Speaker 2");
+    await way.iAm(seen.ask[0], null);
+    await way.stop();
+    expect(callsOf("old_calls_read")).toEqual([{ id: "p1", calls: 12, usd: 2.4 }]);
+    expect(callsOf("old_calls_voice")).toEqual([{ id: "p1", recording: "rec_9", voice: "Speaker 2", usd: 0.2 }, { id: "p1", recording: "rec_9", voice: null, usd: 0.2 }]);
+    expect(callsOf("old_calls_stop")).toEqual([{ id: "p1" }]);
+    // Another price by now: the new offer comes from the server, and nothing was sent a second time.
+    respondWith("old_calls_read", code("price_changed"));
+    expect(await way.read(seen.offer!)).toMatchObject({ dearer: true, calls: { offer: answer.offer } });
+    expect(callsOf("old_calls_read")).toHaveLength(2);
+    respondWith("old_calls_read", code("ai_budget_reached"));
+    expect((await failed(way.read(seen.offer!)))?.why).toBe("ai_budget_reached");
+  });
+
+  it("says nothing about earlier calls where the server has none to speak of, and why nothing can be read", async () => {
+    respondWith("old_calls", code("not_found"));
+    expect(await source().oldCalls!("p1").look()).toBeNull();
+    const off = (given: string) => ({ data: { price: { calls: 1, minutes: 3, usd: 0.02 }, offer: null, credits_left_usd: 1, left_out: 0, done: 0, waiting: 2, failed: [], waits_for: "a_new_word", questions: [], off: { code: given, message: "x" } } });
+    respondWith("old_calls", () => off("ai_notes_off"));
+    expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_notes_off", waitsFor: "ai" });
+    respondWith("old_calls", () => off("a_new_code"));
+    expect(await source().oldCalls!("p1").look()).toMatchObject({ off: "ai_unavailable" });
+  });
+
   it("sends a place, or that nobody is to be asked again, and what is right about a fact", async () => {
     await source().setWhere("p1", "SA/riyadh");
     await source().setWhere("p1", null);

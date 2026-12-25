@@ -127,3 +127,15 @@ export function Quiet({ title, children, action }: { title: string; children?: R
     </div>
   );
 }
+
+/** One press at a time: a second one, before the first is answered, does nothing. */
+export function useOnce(): [boolean, (work: () => Promise<unknown>) => void] {
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  return [busy, (work) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    void work().finally(() => { running.current = false; setBusy(false); });
+  }];
+}

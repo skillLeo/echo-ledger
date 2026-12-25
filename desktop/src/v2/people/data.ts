@@ -4,6 +4,7 @@
 // Names, quotes and values are private: they never go into a log or into the text of an error.
 
 import type { Choices } from "../../madad/pages/beforeAnswer";
+import type { OldCallsWay } from "./oldCalls";
 
 export const LABELS = ["client", "supplier", "developer", "team", "project", "interview"] as const;
 export type PersonLabel = (typeof LABELS)[number];
@@ -189,6 +190,8 @@ export interface FileWay {
 }
 
 export interface PeopleSource {
+  /** Earlier calls nobody read yet (oldCalls.ts). Left out: nothing is said about them. */
+  oldCalls?: (id: string) => OldCallsWay;
   list: () => Promise<PeopleList>;
   person: (id: string) => Promise<Person>;
   teaching: (id: string) => Promise<Teaching>;
@@ -216,7 +219,9 @@ export interface PeopleSource {
 
 /** What went wrong, in the server's own codes; each has its words (words.ts, "why.…"). Anything else is `failed`. */
 export const WHYS = ["not_allowed", "fact_changed", "fix_needs_value", "fix_needs_day", "fix_needs_included", "rule_needs_number", "rule_one_number", "rule_needs_money", "rules_full", "rule_changed",
-  "not_checked", "rate_limited", "turned_off", "feature_not_in_plan", "budget_exhausted"] as const;
+  "not_checked", "rate_limited", "turned_off", "feature_not_in_plan", "budget_exhausted",
+  // Earlier calls (oldCalls.ts).
+  "price_changed", "busy", "being_read", "no_such_voice", "ai_notes_off", "ai_unavailable", "ai_budget_reached"] as const;
 export type Why = "offline" | "failed" | (typeof WHYS)[number];
 
 /** What went wrong, without any of the person's words. */
