@@ -255,6 +255,31 @@ fn the_words_are_wanted_only_with_one_of_the_two_flags_on() {
     assert!(wanted(&flags(&["gt_captions"])) && wanted(&flags(&["md_window"])));
 }
 
+#[test]
+fn a_recording_that_is_forgotten_says_nothing_more_and_the_next_one_is_heard() {
+    let mut call = Call::new(true);
+    let mut socket = call.socket(Channel::System, 0, 0);
+    let all = replies(TRANSLATED);
+    // In the middle of a line, with a translation on its way.
+    let (before, after) = all.split_at(all.len() / 2);
+    for (ms, reply) in before {
+        call.hear(&mut socket, *ms, reply);
+    }
+    assert!(!call.told().is_empty());
+    call.ears.forget("rec");
+    for (ms, reply) in after {
+        call.hear(&mut socket, *ms, reply);
+    }
+    call.ears.tick(call.at(3_600_000));
+    assert!(call.told().is_empty(), "not a word, and no translation that was late");
+
+    call.recording = Some(call.ears.start("next", false));
+    call.seams = Arc::new(Seams::default());
+    let mut socket = call.socket(Channel::System, 0, 0);
+    call.play(&mut socket, TRANSLATED);
+    assert_eq!(Record::of(&call.told()).ends.len(), 4);
+}
+
 // ---- words, times, confidence, language ---------------------------------------------------------------------------
 
 #[test]

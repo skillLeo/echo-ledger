@@ -64,6 +64,7 @@ fn recorded(recording: &str, reads: &str, speaks: Option<&str>) -> Recorded {
         reads: reads.into(),
         speaks: speaks.map(Into::into),
         with: None,
+        keeps_nothing: false,
     }
 }
 
@@ -331,10 +332,14 @@ impl Rig {
     }
 
     fn record(&mut self, at: u64, recording: &str) {
+        self.begin(at, recorded(recording, "ar", Some("en")));
+    }
+
+    fn begin(&mut self, at: u64, recorded: Recorded) {
         self.until(at);
         {
             let mut app = lock(&self.app);
-            (app.recording, app.since) = (Some(recorded(recording, "ar", Some("en"))), at);
+            (app.recording, app.since) = (Some(recorded), at);
         }
         self.news(at + FIRST_NEWS);
     }
@@ -677,6 +682,94 @@ fn a_new_recording_ends_the_call_before_it() {
 }
 
 #[test]
+fn a_call_that_keeps_nothing_goes_to_no_relay_and_is_nowhere_once_it_is_over() {
+    let mut rig = Rig::new();
+    let window = rig.follow(0, "call", None);
+    let name = "read-only:1";
+    rig.begin(
+        100,
+        Recorded {
+            keeps_nothing: true,
+            ..recorded(name, "ar", Some("en"))
+        },
+    );
+    assert_eq!(window.kinds(0), ["live"]);
+    assert_eq!(window.state()["checks"], "off", "nobody checks it");
+    rig.hear(1_300, name, so_far(1_100, &["Good"]));
+    rig.hear(1_900, name, ended(1_100, 1_500, "Good morning"));
+    rig.until(8_000);
+    assert_eq!(window.lines()[0].1["heard"]["text"], "Good morning");
+    assert_eq!(window.state()["checks"], "off");
+    assert!(
+        lock(&rig.far).calls.is_empty() && lock(&rig.far).got.is_empty(),
+        "not one word leaves this computer"
+    );
+
+    let before = window.count();
+    rig.end(9_000);
+    let kinds = window.kinds(before);
+    assert!(
+        kinds.ends_with(&["ended".to_string(), "call.snapshot".to_string()]),
+        "{kinds:?}"
+    );
+    assert!(!kinds.contains(&"after".to_string()), "{kinds:?}");
+    assert!(window.lines().is_empty(), "the window lets go of it too");
+    // What still comes of it is nobody's, and who comes later finds nothing.
+    let over = window.count();
+    rig.hear(9_100, name, so_far(8_900, &["late"]));
+    let late = rig.follow(9_200, "late", None);
+    rig.until(60_000);
+    assert_eq!((window.count(), late.count()), (over, 0));
+
+    // The next call is recorded: as every recording, with its relay and its time after the call.
+    rig.record(70_000, "r1");
+    assert_eq!(window.state()["checks"], "on");
+    assert_eq!(lock(&rig.far).calls.len(), 1);
+    rig.end(75_000);
+    assert_eq!(window.state()["state"], "after");
+}
+
+#[test]
+fn a_call_that_keeps_nothing_leaves_the_window_empty_however_it_ends() {
+    let read_only = |name: &str| Recorded {
+        keeps_nothing: true,
+        ..recorded(name, "ar", Some("en"))
+    };
+    let with_a_line = || {
+        let mut rig = Rig::new();
+        let window = rig.follow(0, "call", None);
+        rig.begin(100, read_only("read-only:1"));
+        rig.hear(1_900, "read-only:1", ended(1_100, 1_500, "Good morning"));
+        rig.until(4_000);
+        assert_eq!(window.lines().len(), 1);
+        (rig, window)
+    };
+
+    // The switch goes off in the middle of it.
+    let (mut rig, window) = with_a_line();
+    let at = rig.time();
+    rig.desk.stop(at);
+    assert!(window.lines().is_empty());
+
+    // The next one begins at once: the old call is empty before it.
+    let (mut rig, window) = with_a_line();
+    rig.begin(5_000, read_only("read-only:2"));
+    let kinds = window.kinds(0);
+    assert_eq!(
+        kinds[kinds.len() - 3..],
+        ["ended", "call.snapshot", "live"],
+        "{kinds:?}"
+    );
+
+    // A recorded call keeps its lines in the window.
+    let (mut rig, window) = Rig::with_call();
+    let before = window.count();
+    rig.end(3_100);
+    rig.until(60_000);
+    assert!(!window.kinds(before).contains(&"call.snapshot".to_string()));
+}
+
+#[test]
 fn a_recording_that_ended_does_not_go_on() {
     let (mut rig, window) = Rig::with_call();
     let news = lock(&rig.app).news();
@@ -976,6 +1069,31 @@ fn when_the_switch_goes_off_no_lines_stay() {
     rig.put(3_000, Order::Stop);
     assert_eq!(window.state()["state"], "ended");
     assert!(lock(&kept).is_empty());
+}
+
+#[test]
+fn a_call_that_keeps_nothing_hands_over_no_lines() {
+    let (mut rig, kept) = keeps(Rig::new());
+    let window = rig.follow(0, "call", None);
+    rig.begin(
+        100,
+        Recorded {
+            keeps_nothing: true,
+            ..recorded("read-only:1", "ar", Some("en"))
+        },
+    );
+    rig.hear(1_900, "read-only:1", ended(1_100, 1_500, "Good morning"));
+    rig.until(4_000);
+    assert_eq!(window.lines().len(), 1);
+    rig.end(5_000);
+    rig.until(60_000);
+    assert!(lock(&kept).is_empty());
+    // The recorded one after it does.
+    rig.record(70_000, "r1");
+    rig.line(71_100, "Good morning");
+    rig.end(75_000);
+    rig.until(100_000);
+    assert_eq!(lock(&kept).len(), 1);
 }
 
 #[test]

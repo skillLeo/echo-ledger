@@ -98,6 +98,11 @@ impl Ears {
         self.lock().ears.names(names);
     }
 
+    /// Every word of `recording` goes now, and those that still come are nobody's ("Read only": the call is over).
+    pub fn forget(&self, recording: &str) {
+        self.lock().ears.leave(recording);
+    }
+
     /// The streams of `recording` start (or start again after a break). `everybody`: its one microphone hears everybody.
     pub fn start(self: &Arc<Self>, recording: &str, everybody: bool) -> Recording {
         let of = self.lock().ears.start(recording, everybody);

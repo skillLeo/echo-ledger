@@ -156,6 +156,7 @@ pub fn made_up_recording() -> Option<Recorded> {
         reads: crate::madad::languages::reads(RECORDING),
         speaks: SPEAKS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         with: None,
+        keeps_nothing: false,
     })
 }
 

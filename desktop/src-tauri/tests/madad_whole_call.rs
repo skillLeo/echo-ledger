@@ -577,6 +577,7 @@ impl TheApp {
             reads: self.reads.clone(),
             speaks: Some(self.speaks.clone()),
             with: None,
+            keeps_nothing: false,
         })
     }
 }

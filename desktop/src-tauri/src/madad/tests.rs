@@ -216,6 +216,7 @@ fn the_place_in_the_recording_stands_still_in_a_sleep_and_every_limit_runs_on() 
         })
     };
     let recorded = |paused, elapsed_ms| Recorded {
+        keeps_nothing: false,
         recording: "r1".into(),
         paused,
         elapsed_ms,

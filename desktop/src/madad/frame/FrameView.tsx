@@ -119,10 +119,13 @@ const TABS: { tab: PanelTab; name: WordKey; empty: WordKey }[] = [
 const STATE: Record<Moment, WordKey> = { before: "L.none", live: "L.rec", paused: "L.paused", after: "L.ended" };
 const stateWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && moment === "live" ? "readOnly.name" : STATE[moment]);
 /** What needs a call that is saved. */
-const NEEDS_SAVED: readonly FrameAction[] = ["look_at_screen", "mark", "read_back"];
+const NEEDS_SAVED: readonly FrameAction[] = ["languages", "look_at_screen", "mark", "read_back"];
+/** Why a call that is read only has no use for this press: it is off in it, or without the captions there is nothing to read. */
+const offHere = (action: FrameAction, { lang, keepsNothing }: Pick<FrameViewProps, "lang" | "keepsNothing">) =>
+  !keepsNothing ? null : NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : action === "captions" ? word("readOnly.captions", lang) : null;
 /** Why a press cannot do anything now, or null. */
 const notYet = (action: FrameAction, { works, lang, keepsNothing, whyNot }: Pick<FrameViewProps, "works" | "lang" | "keepsNothing" | "whyNot">) =>
-  keepsNothing && NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : !works || works.includes(action) ? whyNot?.[action] ?? null : word("after.notYet", lang);
+  offHere(action, { lang, keepsNothing }) ?? (!works || works.includes(action) ? whyNot?.[action] ?? null : word("after.notYet", lang));
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 /** The words of a call that is read only live in this window alone, so with the window the listening ends. */
 const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && (moment === "live" || moment === "paused") ? "readOnly.close" : CLOSE[moment]);
@@ -489,7 +492,7 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
   ] as const, [captionsOn]);
   const [languages, , , , readBack] = tools;
   const button = (t: (typeof tools)[number]) => {
-    const reason = (keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action) ?? (t.action === "captions" ? noCaptions : null);
+    const reason = offHere(t.action, { lang, keepsNothing }) ?? (t.needsCall ? why : null) ?? cannot(t.action) ?? (t.action === "captions" ? noCaptions : null);
     const opens = isTool(t.action) && popUps?.[t.action] ? t.action : null;
     const one = <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={reason} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} busy={busy === t.action} expanded={opens && !reason && !stacked ? opened === opens : undefined} />;
     // In More it goes with the list; what it opens then belongs to More.

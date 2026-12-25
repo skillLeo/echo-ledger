@@ -1,10 +1,22 @@
 // During a call that is read only, in the place of the checks and the answers: that nothing is saved, when the text goes, and what is
 // off. When somebody presses Record (a key, the menu), the same place asks once.
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { FrameIcon } from "../frame/icons";
 import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
 import { word, type WindowLang, type WordKey } from "../words";
+
+/** The words beside the name. In a low window they are one line that may end in "…": a press shows all of it. */
+function Line({ as, children }: { as: FrameSize["strip"]; children: string }) {
+  const [whole, setWhole] = useState(false);
+  if (as !== "row") return <span>{children}</span>;
+  return (
+    <span className="mdf-holder mdk-line">
+      <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} onBlur={() => setWhole(false)} onKeyDown={(e) => { if (e.key === "Escape") setWhole(false); }}>{children}</button>
+      <span className="mdf-tip mdf-tip--above" aria-hidden="true" data-whole={whole || undefined}>{children}</span>
+    </span>
+  );
+}
 
 /** Before a call with "Read only" chosen: no check and no answer will come, so their waiting places would promise too much. */
 export const ReadOnlyWaits = ({ lang, as }: Pick<ReadOnlyStripProps, "lang" | "as">) => (
@@ -12,7 +24,7 @@ export const ReadOnlyWaits = ({ lang, as }: Pick<ReadOnlyStripProps, "lang" | "a
     <FrameIcon name="captions" />
     <div className="mdk-words">
       <strong>{word("readOnly.name", lang)}</strong>
-      <span>{word("readOnly.off", lang)}</span>
+      <Line as={as}>{word("readOnly.off", lang)}</Line>
     </div>
   </section>
 );
@@ -31,15 +43,20 @@ export function ReadOnlyStrip({ lang, as, asks, onGoOn, onRecord }: ReadOnlyStri
   const title = useId();
   const choices = useRef<HTMLSpanElement>(null);
   const w = (key: WordKey) => word(key, lang);
-  // The keyboard lands on the choice that changes nothing.
-  useEffect(() => { if (asks) choices.current?.querySelector<HTMLElement>("button")?.focus(); }, [asks]);
+  // The keyboard lands on the choice that changes nothing, and is back where it was once the question is answered.
+  useEffect(() => {
+    if (!asks) return;
+    const before = document.activeElement;
+    choices.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
+  }, [asks]);
   const row = as === "row";
   return (
     <section className="mdk-strip" data-as={as} data-asks={asks || undefined} aria-labelledby={title}>
       <FrameIcon name={asks ? "start" : "captions"} />
       <div className="mdk-words" role="status">
         <strong id={title}>{w(asks ? "readOnly.switch" : "readOnly.live")}</strong>
-        <span>{w(asks ? "readOnly.switch.more" : "readOnly.live.more")}</span>
+        <Line as={as}>{w(asks ? "readOnly.switch.more" : "readOnly.live.more")}</Line>
         {!asks && !row && <span className="mdk-quiet">{w("readOnly.off")}</span>}
       </div>
       {asks && (

@@ -49,6 +49,7 @@ pub mod permissions;
 pub mod plan;
 pub mod privacy;
 pub mod projects;
+pub mod read_only;
 pub mod readiness;
 pub mod recording_window;
 pub mod recovered;
@@ -783,6 +784,8 @@ pub fn run() {
                 words::set(kept);
             }
             let handle = app.handle().clone();
+            // Before anything can record: what the last run knew of a call that was read only.
+            read_only::app::set_up(&handle);
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
                 tray::create(&handle)?;
@@ -967,6 +970,7 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            read_only::app::read_only,
             madad::after::madad_after,
             madad::after::madad_answer,
             madad::after::madad_pick,

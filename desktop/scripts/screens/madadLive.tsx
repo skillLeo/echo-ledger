@@ -3,6 +3,7 @@
 //   madadLive.html?core=<address of a pretend call | hand | silent | off>[&lang=en|ur&platform=macos|windows][&shown=0]
 //     hand: the call of window.__story goes on to where window.madadTo(ms) says; window.madadAsked: the lines that were asked for again
 //     silent: a core that never answers · off: the switch is off, so the core refuses to be followed
+//     read=offered,before,refused,opening,live,paused,asks,over: how "Read only" stands (left out: it is not offered)
 //     look=1: Look at screen is offered, with made-up windows and a made-up answer · line=visible: what the privacy sign says
 //     side=1: the narrow window beside the call · around=picked,shared: what is known before and after the call (madadAround.ts)
 //   window.madadLive: show(on) as the core opens and closes the window · follow(address, from) the next call on the same channel, or the
@@ -11,7 +12,7 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CallCommand, CallMessage, SavedCard } from "../../src/lib/ipc";
+import type { CallCommand, CallMessage, ReadOnlyDoes, ReadOnlyFacts, SavedCard } from "../../src/lib/ipc";
 import { KEPT_LANGUAGE_KEY } from "../../src/i18n/language";
 import { around } from "./madadAround";
 
@@ -79,7 +80,21 @@ const looks = () => {
   answers.forEach((answer, n) => setTimeout(() => { help = { ...help, busy: n === 0 }; void emit("assist:message", answer); }, 400 * (n + 1)));
   return help;
 };
+/** "Read only" as its core has it. */
+const READ: Record<string, Partial<ReadOnlyFacts>> = {
+  offered: {}, over: { says: "over" }, before: { moment: "before" }, refused: { moment: "before", refused: true }, opening: { moment: "before", says: "opening" },
+  live: { moment: "live" }, paused: { moment: "paused" }, asks: { moment: "live", asks: true },
+};
+const NOT_READ: ReadOnlyFacts = { moment: "off", run: 1, says: null, asks: false, back: false, refused: false, yesAt: null, elapsedMs: 0, offered: params.has("read") };
+let read: ReadOnlyFacts = { ...NOT_READ, elapsedMs: 256_000, yesAt: new Date(2026, 11, 28, 16, 20).getTime(), ...READ[params.get("read") ?? ""] };
+const READ_DOES: Partial<Record<ReadOnlyDoes, () => Partial<ReadOnlyFacts>>> = {
+  choose: () => ({ ...NOT_READ, ...READ.before }), yes: () => ({ says: "opening" }), no: () => ({ refused: true }), ask_again: () => ({ refused: false }),
+  pause: () => ({ moment: "paused" }), go_on: () => ({ moment: "live" }), keep_reading: () => ({ asks: false }),
+  end: () => ({ ...NOT_READ, says: read.moment === "before" ? null : "over" }), stop_and_record: () => ({ ...NOT_READ, says: "over" }),
+};
 const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  call_yes: () => ({ step: null, given: null }),
+  read_only: ({ does: what }) => (read = { ...read, ...READ_DOES[what as ReadOnlyDoes]?.() }),
   // Who the running call is with is the core's to say: the page hears it with the call's state.
   ...around((params.get("around") ?? "").split(","), (params.get("spoken") ?? "en") as "en", (file_id) => hands.give("call.state", { ...theCall().store().call().state, file_id })),
   call_window: ({ does: what }) => {
