@@ -1,6 +1,7 @@
 package com.echoledger.mobile.recording
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -130,15 +131,15 @@ class ConnectGate(private val channels: Int, private val rate: Int = Pcm.CAPTURE
 }
 
 /**
- * Ringback tone or speech, per 20 ms of audio (pure). The other side's channel (the only one of a one-track phone line)
- * is checked for speech; ringback tones are one or two pure frequencies, so almost all of a frame's energy sits in one or
- * two narrow peaks of its spectrum, while speech spreads over many. This side's channel only counts when the other side
- * is quiet and no tone was heard for a while (an answered call where the other person waits for you to speak).
+ * Ringback tone or speech (pure). The other side's channel (the only one of a one-track phone line) is checked for
+ * speech: ringback tones are one or two pure frequencies that hold still, while a voice keeps moving and spreads over
+ * many ([VoiceWindow]). This side's channel only counts when the other side is quiet and no tone was heard for a while (an
+ * answered call where the other person waits for you to speak).
  */
 class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
     enum class Kind { QUIET, TONE, SPEECH, UNSURE }
 
-    /** End of the last tone frame, in ms of captured audio; null before any tone. */
+    /** End of the last ringback pulse, in ms of captured audio; null before any. */
     var lastToneEndMs: Long? = null
         private set
 
@@ -151,9 +152,13 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
     private val near = ShortArray(frame)
     private var filled = 0
     private var frames = 0L
-    private val farKinds = ArrayDeque<Kind>()
-    private val nearKinds = ArrayDeque<Kind>()
+    private val farVoice = VoiceWindow()
+    private val nearVoice = VoiceWindow()
     private var answer: Long? = null
+
+    /** The last held note of the other side, also one too short for a ringback, and where this side spoke after it. */
+    private var lastNoteMs: Long? = null
+    private var spokeMs: Long? = null
 
     fun answeredAtMs(): Long? = answer
 
@@ -179,52 +184,126 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
     }
 
     private fun onFrame(channels: Int) {
-        val startMs = frames * 20
+        val startMs = frames * FRAME_MS
         frames++
-        val farKind = classify(far)
-        if (farKind == Kind.TONE) lastToneEndMs = startMs + 20
-        push(farKinds, farKind)
-        push(nearKinds, if (channels == 2) classify(near) else Kind.QUIET)
-        // The other side talking: 300 ms of speech within 400 ms (a ringback never looks like that).
-        if (farKinds.count { it == Kind.SPEECH } >= FAR_SPEECH_FRAMES) {
-            answer = windowStartMs(startMs, farKinds) + 20L * farKinds.indexOfFirst { it == Kind.SPEECH }
+        farVoice.add(sound(far))
+        nearVoice.add(if (channels == 2) sound(near) else SILENT)
+        if (farVoice.inRing) lastToneEndMs = startMs + FRAME_MS
+        // The other side talking: 400 ms of voice within a second.
+        if (farVoice.hears(FAR_VOICE_FRAMES)) {
+            answer = farVoice.firstVoiceMs(startMs)
             reason = "the other side spoke"
             return
         }
         val toneQuiet = lastToneEndMs?.let { startMs - it >= ConnectGate.QUIET_TONE_MS } ?: (startMs >= ConnectGate.QUIET_TONE_MS)
-        if (toneQuiet && nearKinds.count { it == Kind.SPEECH } >= NEAR_SPEECH_FRAMES && farKinds.none { it == Kind.TONE }) {
-            answer = windowStartMs(startMs, nearKinds) + 20L * nearKinds.indexOfFirst { it == Kind.SPEECH }
+        if (farVoice.inNote) {
+            // A ring of short notes still rings: what was said beside it until now is no answer.
+            lastNoteMs = startMs
+            spokeMs = null
+            nearVoice.forget()
+        } else if (spokeMs == null && toneQuiet && !farVoice.hasTone && nearVoice.hears(NEAR_VOICE_FRAMES)) {
+            spokeMs = nearVoice.firstVoiceMs(startMs)
+        }
+        val noteQuiet = lastNoteMs?.let { startMs - it >= ConnectGate.QUIET_TONE_MS } ?: true
+        if (spokeMs != null && noteQuiet) {
+            answer = spokeMs
             reason = "you spoke and no ringback was heard"
         }
     }
 
-    /** Start of the oldest frame in [queue], whose newest frame starts at [newestStartMs]. */
-    private fun windowStartMs(newestStartMs: Long, queue: ArrayDeque<Kind>): Long = newestStartMs - (queue.size - 1) * 20L
+    /** One 20 ms frame as [VoiceWindow] needs it: whether it is loud, how pure it is, and its two strongest pitches. */
+    private class Sound(val loud: Boolean, val share: Double, val first: Int, val second: Int)
 
-    private fun push(queue: ArrayDeque<Kind>, kind: Kind) {
-        queue.addLast(kind)
-        while (queue.size > WINDOW) queue.removeFirst()
+    /**
+     * The last second of one side. A single frame of a voice often looks as pure as a tone (two frames in five of people
+     * talking, more in Arabic), so a tone is told by its steadiness: a ringback holds its pitch for a quarter of a second
+     * and more, a voice moves on. A pure frame waits as [Mark.OPEN] until its run has ended (then it was voice) or has
+     * lasted [STEADY_FRAMES] (then all of it is a tone).
+     */
+    private class VoiceWindow {
+        private enum class Mark { QUIET, OPEN, TONE, VOICE }
+
+        private val marks = ArrayDeque<Mark>()
+        private val rich = ArrayDeque<Boolean>()
+        private var run = 0
+        private var pitches = IntArray(0)
+        private var outOfSilence = false
+        private var sinceQuiet = 0
+
+        /** The run still going on is a ring's pulse: steady, and it began out of silence (a long vowel begins in a word). */
+        val inRing: Boolean get() = outOfSilence && run >= RING_FRAMES
+
+        /** A pitch held as long as the shortest note of a ring. A voice does it too, and then it is soon heard as one. */
+        val inNote: Boolean get() = run >= NOTE_FRAMES
+        val hasTone: Boolean get() = marks.any { it == Mark.TONE }
+
+        fun add(sound: Sound) {
+            val pure = sound.loud && sound.share >= PURE_SHARE
+            val goesOn = pure && run > 0 && pitches.any { abs(it - sound.first) <= 1 }
+            if (!goesOn) {
+                if (run in 1 until STEADY_FRAMES) remark(Mark.VOICE)
+                run = 0
+                if (pure) {
+                    pitches = if (sound.second > 0) intArrayOf(sound.first, sound.second) else intArrayOf(sound.first)
+                    outOfSilence = sinceQuiet <= 1
+                }
+            }
+            if (pure) run++
+            sinceQuiet = if (sound.loud) sinceQuiet + 1 else 0
+            marks.addLast(
+                when {
+                    !sound.loud -> Mark.QUIET
+                    !pure -> Mark.VOICE
+                    run > STEADY_FRAMES -> Mark.TONE
+                    else -> Mark.OPEN
+                }
+            )
+            rich.addLast(sound.loud && sound.share <= SPEECH_SHARE)
+            if (run == STEADY_FRAMES) remark(Mark.TONE)
+            if (marks.size > WINDOW) {
+                marks.removeFirst()
+                rich.removeFirst()
+            }
+        }
+
+        /** What was heard until now counts no more. */
+        fun forget() {
+            marks.clear()
+            rich.clear()
+        }
+
+        /** The frames of the run get their name. */
+        private fun remark(mark: Mark) {
+            for (i in (marks.size - minOf(run, marks.size)) until marks.size) marks[i] = mark
+        }
+
+        /** [frames] of voice in the window, some of them rich as only speech is (a melody's notes never are). */
+        fun hears(frames: Int): Boolean = marks.count { it == Mark.VOICE } >= frames && rich.count { it } >= RICH_FRAMES
+
+        /** When the window's first voice frame began; its newest frame began at [newestMs]. */
+        fun firstVoiceMs(newestMs: Long): Long = newestMs - (marks.size - 1 - marks.indexOf(Mark.VOICE)) * FRAME_MS
     }
 
-    /** One 20 ms frame: quiet, a tone, speech, or unsure. */
+    /** One 20 ms frame by itself: quiet, as pure as a tone, as rich as speech, or unsure. */
     fun classify(samples: ShortArray): Kind {
-        var sum = 0.0
-        for (s in samples) sum += (s / 32768.0) * (s / 32768.0)
-        val rms = sqrt(sum / samples.size)
-        if (rms < SPEECH_RMS) return Kind.QUIET
-        val share = peakShare(samples)
+        val sound = sound(samples)
         return when {
-            share >= TONE_SHARE -> Kind.TONE
-            share <= SPEECH_SHARE -> Kind.SPEECH
+            !sound.loud -> Kind.QUIET
+            sound.share >= TONE_SHARE -> Kind.TONE
+            sound.share <= SPEECH_SHARE -> Kind.SPEECH
             else -> Kind.UNSURE
         }
     }
 
     /**
-     * Share of the frame's 250-3500 Hz energy in its two strongest narrow peaks (each three bins of a 512-point spectrum
-     * at 16 kHz, about 94 Hz wide): near 1 for a ringback tone, well below a half for speech.
+     * The share of the frame's 250-3500 Hz energy in its two strongest narrow peaks (each three bins of a 512-point
+     * spectrum at 16 kHz, about 94 Hz wide): near 1 for a ringback tone, lower the richer the sound; and where they are
+     * (the second only when it is at least a tenth of the first).
      */
-    fun peakShare(samples: ShortArray): Double {
+    private fun sound(samples: ShortArray): Sound {
+        var sum = 0.0
+        for (s in samples) sum += (s / 32768.0) * (s / 32768.0)
+        if (sqrt(sum / samples.size) < SPEECH_RMS) return SILENT
         val step = (rate / 16_000).coerceAtLeast(1)
         val re = DoubleArray(FFT)
         val im = DoubleArray(FFT)
@@ -242,17 +321,17 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
         val power = DoubleArray(hi + 2) { k -> if (k < lo || k > hi) 0.0 else re[k] * re[k] + im[k] * im[k] }
         var total = 0.0
         for (k in lo..hi) total += power[k]
-        if (total <= 0.0) return 0.0
+        if (total <= 0.0) return Sound(loud = true, share = 0.0, first = 0, second = 0)
         fun band(k: Int) = power[k - 1] + power[k] + power[k + 1]
         var first = lo + 1
         for (k in lo + 1 until hi) if (band(k) > band(first)) first = k
         var second = -1
         for (k in lo + 1 until hi) {
-            if (kotlin.math.abs(k - first) < 3) continue
+            if (abs(k - first) < 3) continue
             if (second < 0 || band(k) > band(second)) second = k
         }
-        val top = band(first) + (if (second >= 0) band(second) else 0.0)
-        return (top / total).coerceAtMost(1.0)
+        val beside = if (second >= 0) band(second) else 0.0
+        return Sound(true, ((band(first) + beside) / total).coerceAtMost(1.0), first, if (beside > band(first) / 10) second else 0)
     }
 
     private fun fft(re: DoubleArray, im: DoubleArray) {
@@ -297,11 +376,32 @@ class CallSignal(private val rate: Int = Pcm.CAPTURE_RATE) {
 
         const val TONE_SHARE = 0.80
         const val SPEECH_SHARE = 0.55
-        const val WINDOW = 20
-        const val FAR_SPEECH_FRAMES = 15
 
-        /** This side: 360 ms of speech within 400 ms. */
-        const val NEAR_SPEECH_FRAMES = 18
+        private const val FRAME_MS = 20L
+
+        /** Frames looked at: one second. */
+        private const val WINDOW = 50
+
+        /** The other side: 400 ms of voice in the window; this side, whose room is heard while it rings: 500 ms. */
+        private const val FAR_VOICE_FRAMES = 20
+        private const val NEAR_VOICE_FRAMES = 25
+
+        /** Frames as rich as only speech is, among them. */
+        private const val RICH_FRAMES = 3
+
+        /** A frame this pure may belong to a tone. */
+        private const val PURE_SHARE = 0.75
+
+        /** A pitch held this long (240 ms) is a tone, not a voice. */
+        private const val STEADY_FRAMES = 12
+
+        /** A ring's pulse lasts at least this long (340 ms; the shortest in use is 400 ms). */
+        private const val RING_FRAMES = 17
+
+        /** A note of a ring that plays a melody: 100 ms. */
+        private const val NOTE_FRAMES = 5
+
+        private val SILENT = Sound(loud = false, share = 0.0, first = 0, second = 0)
         private const val FFT = 512
     }
 }
