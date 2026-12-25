@@ -514,7 +514,7 @@ mod tests {
             "ar".to_owned(),
             vec!["soniox-async-v6".to_owned(), "sada".to_owned()],
         )]);
-        let seats = vec![stage.row.seats["sada"].clone()];
+        let seats = vec![stage.row.seats["sada"].0.clone()];
         assert_eq!(
             Row::new(seats, order, Arc::default())
                 .who(&line("ar"))
@@ -607,7 +607,12 @@ mod tests {
         for (patience_ms, second_after) in [(300, 900), (5_000, 1_500)] {
             let stage = stage();
             stage.answers_after("mai-2.5", NEVER);
-            let mut seats: Vec<Seat> = stage.row.seats.values().cloned().collect();
+            let mut seats: Vec<Seat> = stage
+                .row
+                .seats
+                .values()
+                .map(|(seat, _)| seat.clone())
+                .collect();
             for seat in &mut seats {
                 seat.patience = Duration::from_millis(patience_ms);
             }

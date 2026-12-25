@@ -41,7 +41,7 @@ pub enum Turn {
 }
 
 /// One side of a call.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Pauses {
     /// Where the next piece must begin.
     next_ms: Option<u64>,
@@ -55,20 +55,6 @@ pub struct Pauses {
     /// A pause was given out, and nobody has spoken since.
     paused: bool,
     early: u8,
-}
-
-impl Default for Pauses {
-    fn default() -> Self {
-        Pauses {
-            next_ms: None,
-            room: None,
-            voice: None,
-            voiced_ms: 0,
-            running_ms: 0,
-            paused: false,
-            early: 0,
-        }
-    }
 }
 
 impl Pauses {
