@@ -191,7 +191,8 @@ it('lets a numbered line wait when its number can be read with its words', funct
     'a point' => ['<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>', true],
     'a point and one under it' => ['<w:lvlText w:val="%1.%2)"/><w:suff w:val="space"/>', true],
     'a dot' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="o"/>', true],
-    'a dot of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/>", true],
+    'a dot of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/><w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/></w:rPr>", true],
+    'the same in a font of letters' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0B7}\"/>", false],
     'nothing' => ['<w:suff w:val="nothing"/><w:lvlText w:val=""/>', true],
     'a 1 right before the number' => ['<w:lvlText w:val="%1"/><w:suff w:val="nothing"/>', false],
     'a 1 and a space before it' => ['<w:lvlText w:val="%1"/><w:suff w:val="space"/>', false],
@@ -202,8 +203,29 @@ it('lets a numbered line wait when its number can be read with its words', funct
     'a look of its place nobody knows' => ['<w:lvlText w:val="%1."/><w:pPr><w14:quiet/></w:pPr>', false],
     'an arrow' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="➢"/>', true],
     'a dash' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="-"/>', true],
-    'a diamond of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F076}\"/>", true],
-    'a digit of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F031}\"/>", false],
+    'a diamond of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F076}\"/><w:rPr><w:rFonts w:ascii=\"Wingdings\"/></w:rPr>", true],
+    'a digit of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F031}\"/><w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/></w:rPr>", false],
+    'an arrow written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="Ø"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', true],
+    'a tick written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="ü"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', true],
+    'a square written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="q"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', true],
+    'a diamond written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="v"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', true],
+    'a small square written as a paragraph sign' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="§"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', true],
+    'a cross written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="û"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', false],
+    'a letter in a font of letters' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="v"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr>', false],
+    'a not written as a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="Ø"/><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr>', false],
+    'a letter in two fonts' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="v"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Arial"/></w:rPr>', false],
+    'a letter in a font of the theme' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="v"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hAnsiTheme="minorHAnsi"/></w:rPr>', false],
+    'two letters of a font of signs' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="vv"/><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings" w:hint="default"/></w:rPr>', false],
+    'the not of a font of signs' => ["<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"\u{F0D8}\"/><w:rPr><w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/></w:rPr>", false],
+    'letters in circles' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="ⓝⓞⓣ"/>', false],
+    'letters in squares' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="🄽🄾"/>', false],
+    'a percent sign as wide as a letter of the East' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="％"/>', false],
+    'a question mark of the East' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="？"/>', false],
+    'two dots' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="••"/>', false],
+    'numbers in brackets' => ['<w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/>', true],
+    'numbers down three levels' => ['<w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2.%3"/>', true],
+    'numbers in words' => ['<w:numFmt w:val="cardinalText"/><w:lvlText w:val="%1."/>', false],
+    'numbers from five thousand on' => ['<w:start w:val="5000"/><w:lvlText w:val="%1."/>', false],
     'a letter' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="N"/>', false],
     'the sign of a currency' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="$"/>', false],
     'a sign that says it is not so' => ['<w:numFmt w:val="bullet"/><w:lvlText w:val="≠"/>', false],
@@ -220,34 +242,25 @@ it('lets numbered lines wait when a list is told in a way nobody knows', functio
 })->with([
     'a list in two ways' => ['<mc:AlternateContent><mc:Choice Requires="w14"><w:abstractNum><w:lvl><w:lvlText w:val="Not:"/></w:lvl></w:abstractNum></mc:Choice></mc:AlternateContent>'],
     'a level in two ways' => ['<w:abstractNum><mc:AlternateContent><mc:Choice Requires="w14"><w:lvl><w:lvlText w:val="Not:"/></w:lvl></mc:Choice></mc:AlternateContent></w:abstractNum>'],
+    'a list that goes on from five thousand' => ['<w:abstractNum><w:lvl><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num><w:lvlOverride><w:startOverride w:val="5000"/></w:lvlOverride></w:num>'],
     'a level of its own in two ways' => ['<w:num><w:lvlOverride><mc:AlternateContent><mc:Choice Requires="w14"><w:lvl><w:lvlText w:val="Not:"/></w:lvl></mc:Choice></mc:AlternateContent></w:lvlOverride></w:num>'],
 ]);
 
 it('lets a file wait when something in its header or footer can lie under its words', function (string $part, string $what, bool $sure) {
-    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR')), [$part => "<w:p>{$what}</w:p>"])))->toBe(['5,000 SAR'.($sure ? '' : ' ?')]);
+    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR')), [$part => "<w:p>{$what}</w:p>", 'styles' => '<w:style w:type="paragraph" w:styleId="F"><w:pPr><w:framePr/></w:pPr></w:style>'])))
+        ->toBe(['5,000 SAR'.($sure ? '' : ' ?')]);
 })->with([
     'a page full of black' => ['header', '<w:r><w:drawing><wp:anchor behindDoc="1"><wp:wrapNone/></wp:anchor></w:drawing></w:r>', false],
     'the same in a footer' => ['footer', '<w:r><w:drawing><wp:anchor behindDoc="1"><wp:wrapNone/></wp:anchor></w:drawing></w:r>', false],
     'one of the older kind' => ['header', '<w:r><w:pict><v:shape style="position:absolute;height:800pt"/></w:pict></w:r>', false],
     'a dark frame' => ['header', '<w:pPr><w:framePr w:y="5000"/><w:shd w:val="clear" w:fill="000000"/></w:pPr>', false],
-    'the frame of a page number' => ['footer', '<w:pPr><w:framePr w:wrap="around"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>', true],
+    'a frame with nothing but a number' => ['footer', '<w:pPr><w:framePr w:wrap="around"/></w:pPr>'.wordRun('1'), false],
+    'a frame by its style' => ['header', '<w:pPr><w:pStyle w:val="F"/></w:pPr>'.wordRun('1'), false],
+    'the number of the page in its line' => ['footer', wordRun('Page ').'<w:fldSimple w:instr=" PAGE ">'.wordRun('1').'</w:fldSimple>', true],
     'a picture in its line' => ['header', '<w:r><w:drawing><wp:inline/></w:drawing></w:r>'.wordRun('Our company'), true],
     'a picture text flows around' => ['header', '<w:r><w:drawing><wp:anchor><wp:wrapTopAndBottom/></wp:anchor></w:drawing></w:r>', true],
     'a table that floats' => ['header', '</w:p>'.wordTable([['x']], '<w:tblpPr w:tblpY="4000"/>').'<w:p>', false],
     'a table in its place' => ['header', '</w:p>'.wordTable([['Our company']], '<w:shd w:val="clear" w:fill="000000"/>').'<w:p>', true],
-    'a frame with a picture' => ['header', '<w:pPr><w:framePr/></w:pPr><w:r><w:drawing><wp:inline/></w:drawing></w:r>', false],
-    'a frame with a mark over its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('  ', '<w:highlight w:val="black"/>'), false],
-    'a frame with colour under its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('  ', '<w:shd w:val="clear" w:fill="000000"/>'), false],
-    'a frame with a line around it' => ['header', '<w:pPr><w:framePr/><w:pBdr><w:top w:val="single" w:sz="96"/></w:pBdr></w:pPr>', false],
-    'a frame further down the page' => ['header', '<w:pPr><w:framePr w:vAnchor="text" w:y="5000"/></w:pPr>'.wordRun('1'), false],
-    'a frame with its place on the page' => ['header', '<w:pPr><w:framePr w:vAnchor="page" w:y="100"/></w:pPr>'.wordRun('1'), false],
-    'a frame in the middle' => ['header', '<w:pPr><w:framePr w:yAlign="center"/></w:pPr>'.wordRun('1'), false],
-    'a frame with letters as large as a hand' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1', '<w:sz w:val="400"/>'), false],
-    'a frame with many words' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('This is no offer, it is a draft'), false],
-    'a frame with a sign of a font' => ['header', '<w:pPr><w:framePr/></w:pPr><w:r><w:sym w:font="Wingdings" w:char="F06E"/></w:r>', false],
-    'a frame with a line around its letters' => ['header', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1', '<w:bdr w:val="single" w:sz="96"/>'), false],
-    'a frame as high as the page' => ['header', '<w:pPr><w:framePr w:h="14000"/></w:pPr>'.wordRun('1'), false],
-    'two frames' => ['footer', '<w:pPr><w:framePr/></w:pPr>'.wordRun('1').'</w:p><w:p><w:pPr><w:framePr/></w:pPr>'.wordRun('2'), false],
 ]);
 
 it('leaves out what somebody deleted, and keeps what they wrote instead', function () {
@@ -316,8 +329,15 @@ it('lets the whole file wait when something can lie on its words or change all o
     'one whose words end in its footer' => ['<w:sectPr><w:pgMar w:bottom="-400"/></w:sectPr>'],
     'two tables that float' => [wordTable([['a']], '<w:tblpPr w:tblpY="1"/>').wordTable([['b']], '<w:tblpPr w:tblpY="1"/>')],
     'a frame with a picture' => [wordParagraph('<w:r><w:drawing><wp:inline/></w:drawing></w:r>', '<w:framePr/>')],
+    'a frame with a line around its letters' => [wordParagraph(wordRun('1', '<w:bdr w:val="single" w:sz="96"/>'), '<w:framePr/>')],
+    'a frame with a sign of a font' => [wordParagraph('<w:r><w:sym w:font="Wingdings" w:char="F06E"/></w:r>', '<w:framePr/>')],
+    'a frame with a colour of its own' => [wordParagraph(wordRun('1'), '<w:framePr w:y="5000"/><w:shd w:val="clear" w:fill="000000"/>')],
     'a frame with a mark over its letters' => [wordParagraph(wordRun('  ', '<w:highlight w:val="black"/>'), '<w:framePr/>')],
     'the look of a table behind its rows' => ['<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('90')).'</w:tc></w:tr><w:tblPr><w:tblInd w:w="-20000"/></w:tblPr></w:tbl>'],
+    'the look of a cell behind a table in it' => ['<w:tbl><w:tr><w:tc>'.wordTable([['Care', '750']]).'<w:tcPr><w:vMerge/></w:tcPr></w:tc></w:tr></w:tbl>'],
+    'the look of a cell told twice' => ['<w:tbl><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:tcPr/>'.wordParagraph(wordRun('90')).'</w:tc></w:tr></w:tbl>'],
+    'the look of a cell further down in it' => ['<w:tbl><w:tr><w:tc>'.wordTable([['Care', '750']]).'<w:sdt><w:sdtContent><w:tcPr><w:vMerge/></w:tcPr></w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>'],
+    'the look of a row told twice' => ['<w:tbl><w:tr><w:trPr><w:hidden/></w:trPr><w:trPr/><w:tc>'.wordParagraph(wordRun('90')).'</w:tc></w:tr></w:tbl>'],
     'the look of a row behind its cells' => ['<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('90')).'</w:tc><w:trPr><w:hidden/></w:trPr></w:tr></w:tbl>'],
 ]);
 
@@ -345,20 +365,15 @@ it('sees of a table in a table no more than the outer one shows', function (stri
 
 it('lets a line wait whose look is told behind its letters', function () {
     expect(wordLines(wordFile('<w:p>'.wordRun('5').'<w:pPr><w:shd w:val="clear" w:fill="000000"/></w:pPr></w:p>'.wordParagraph(wordRun('90')))))->toBe(['5 ?', '90'])
-        ->and(wordLines(wordFile('<w:tbl><w:tr><w:tc>'.wordParagraph(wordRun('5')).'<w:tcPr><w:shd w:val="clear" w:fill="000000"/></w:tcPr></w:tc></w:tr></w:tbl>')))->toBe(['5 ?']);
+        ->and(wordLines(wordFile('<w:p><w:pPr><w:shd w:val="clear" w:fill="000000"/></w:pPr><w:pPr/>'.wordRun('5').'</w:p>')))->toBe(['5 ?']);
 });
 
 it('lets only its own line wait for a frame among the words, which make room for it', function () {
     $frame = static fn (string $runs): string => wordParagraph($runs, '<w:framePr w:dropCap="drop"/>');
 
     expect(wordLines(wordFile($frame(wordRun('T', '<w:sz w:val="200"/>')).$frame(wordRun('Terms that need more than a few words')).wordParagraph(wordRun('90 SAR')))))
-        ->toBe(['T ?', 'Terms that need more than a few words ?', '90 SAR']);
-});
-
-it('takes the number of the page in a header and one in a footer for what they are', function () {
-    $number = '<w:p><w:pPr><w:framePr/></w:pPr>'.wordRun('1').'</w:p>';
-
-    expect(wordLines(wordFile(wordParagraph(wordRun('5,000 SAR')), ['header' => $number, 'footer' => $number])))->toBe(['5,000 SAR']);
+        ->toBe(['T ?', 'Terms that need more than a few words ?', '90 SAR'])
+        ->and(wordLines(wordFile($frame(wordRun('T')).wordParagraph(wordRun('90 SAR')), ['header' => wordParagraph(wordRun('Our company'))])))->toBe(['T ?', '90 SAR']);
 });
 
 it('takes a picture text flows around for what it is, and a box of words for lines that wait', function () {
