@@ -375,6 +375,8 @@ provider = "anthropic"
 hold_until_complete = true
 first_token_timeout_ms = 6000
 price = { input = 4.00, cache_write = 5.00, cache_read = 0.20, output = 20.00 }
+# Asked with speed "fast": only the sentences of a call do that.
+fast = { input = 8.00, cache_write = 10.00, cache_read = 0.40, output = 40.00 }
 options = { effort = "low" }
 mock = { first_token_ms = 1100, token_ms = 25 }
 

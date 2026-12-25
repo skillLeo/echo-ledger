@@ -31,8 +31,10 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 const KEY: &str = "made-up-key-of-the-sentences";
-/// What the pretend Claude counts for a whole answer, at the price of the fast way: twice the usual one.
+/// What the pretend Claude counts for a whole answer, at the price of the fast way.
 const KNOWN: u64 = 420 * 8 + 1_900 * 10 + 95 * 40;
+/// Of these 95 it thought so many.
+const THOUGHT: u64 = 40;
 /// What a call may cost in these tests, in US cents.
 const CENTS: u64 = 1_000;
 
@@ -46,6 +48,10 @@ enum Mood {
     Slow(u64),
     /// The first line comes at once, and then nothing.
     Stuck,
+    /// It thinks and thinks, and has not said yet how much.
+    Thinks,
+    /// It still thinks, and has said that it was about so many tokens until now.
+    HasThought(u64),
     Never,
     /// The connection ends in the middle.
     Broken,
@@ -73,6 +79,10 @@ struct Inside {
     /// The beginnings that it has in its cache.
     kept: Mutex<HashSet<String>>,
     running: AtomicUsize,
+    /// What it takes for each question that was stopped, in millionths of a dollar. Nobody else hears of it.
+    takes: Mutex<Vec<u64>>,
+    /// Questions that are at the place where nothing more comes.
+    is_stuck: AtomicUsize,
 }
 
 struct Claude {
@@ -116,7 +126,7 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
     let is_empty = |blocks: &Value| blocks.as_array().is_none_or(|blocks| blocks.iter().any(|block| block["text"].as_str().is_none_or(str::is_empty)));
     let is_fast = body.get("speed").is_some();
     text("anthropic-version") != "2026-10-21"
-        || headers.get("anthropic-beta").is_some()
+        || text("anthropic-beta") != "thinking-token-count-2026-05-13"
         || ![MODEL, SHORT_MODEL].contains(&body["model"].as_str().unwrap_or_default())
         || is_fast != (body["model"] == MODEL)
         || (is_fast && body["speed"] != "fast")
@@ -132,6 +142,11 @@ fn event(data: &Value) -> String {
     format!("event: {}\ndata: {data}\n\n", data["type"].as_str().expect("its type"))
 }
 
+/// It thinks: the text stays empty, and with the word in the head of the question it says how much came on top.
+fn thinks(tokens: Option<u64>) -> Value {
+    json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "", "estimated_tokens": tokens}})
+}
+
 /// The answer as the company streams it: first it thinks, with a ping between, and one event that nobody knows.
 fn events(text: &str, model: &str, stop_reason: &str, is_new: bool) -> (String, String) {
     let (read, written) = if is_new { (0, 1_900) } else { (1_900, 0) };
@@ -140,7 +155,9 @@ fn events(text: &str, model: &str, stop_reason: &str, is_new: bool) -> (String, 
     let start = [
         json!({"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": [], "stop_reason": null, "usage": usage}}),
         json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+        thinks(None),
         json!({"type": "ping"}),
+        thinks(Some(THOUGHT)),
         json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "EqQBCgIYAhIM"}}),
         json!({"type": "content_block_stop", "index": 0}),
         json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
@@ -186,14 +203,26 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
     };
     let text = if mood == Mood::Refuses { String::new() } else { (inside.knows.lock().unwrap())(&blocks(&body).1) };
     let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw));
-    let (start, mut rest) = events(&text, body["model"].as_str().unwrap(), stop_reason, is_new);
+    let (mut start, mut rest) = events(&text, body["model"].as_str().unwrap(), stop_reason, is_new);
+    // It has written more than what came out here when somebody leaves.
+    let mut written = 0;
     match mood {
+        Mood::Thinks | Mood::HasThought(_) => {
+            start.truncate(start.find(&event(&thinks(None))).expect("it thinks"));
+            let (parts, more) = match mood {
+                Mood::HasThought(tokens) => (vec![None, Some(tokens / 3), Some(tokens - tokens / 3)], tokens + 80),
+                _ => (vec![None], 700),
+            };
+            start.extend(parts.into_iter().map(|tokens| event(&thinks(tokens))));
+            (rest, written) = (String::new(), more);
+        }
         Mood::Broken => rest.truncate((rest.len() / 2..).find(|at| rest.is_char_boundary(*at)).unwrap_or_default()),
         Mood::Nonsense => rest = "event: content_block_delta\ndata: The price is 9,000 riyals.\n\n".into(),
         Mood::Overloaded => rest = format!("{}{}", &rest[..rest.find("\n\n").unwrap() + 2], event(&json!({"type": "error", "error": {"type": "overloaded_error", "message": raw}}))),
         Mood::Stuck => {
             let (sentence, _) = text.split_once('\n').unwrap_or((&text, ""));
             rest = event(&json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": format!("{sentence}\n")}}));
+            written = THOUGHT + sentence.chars().count() as u64 / 3 + 80;
         }
         _ => {}
     }
@@ -208,11 +237,16 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
         }
         Ok::<Bytes, Infallible>(part)
     });
-    let is_stuck = mood == Mood::Stuck;
+    let is_stuck = matches!(mood, Mood::Stuck | Mood::Thinks | Mood::HasThought(_));
+    if is_stuck {
+        let read = if is_new { 1_900 * 10 } else { 1_900 * 4 / 10 };
+        inside.takes.lock().unwrap().push(420 * 8 + read + written.min(u64::from(MOST_TOKENS)) * 40);
+    }
     // It holds `running` until somebody has read it all, or has left.
     let written = written.chain(stream::once(async move {
-        let _running = running;
+        let running = running;
         if is_stuck {
+            running.0.is_stuck.fetch_add(1, Ordering::SeqCst);
             std::future::pending::<()>().await;
         }
         Ok(Bytes::new())
@@ -222,7 +256,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> R
 
 impl Claude {
     async fn start(knows: impl Fn(&Value) -> String + Send + Sync + 'static) -> Claude {
-        let inside = Arc::new(Inside { mood: Mutex::new(Mood::Well), knows: Mutex::new(Box::new(knows)), asked: Mutex::default(), kept: Mutex::default(), running: AtomicUsize::new(0) });
+        let inside = Arc::new(Inside { mood: Mutex::new(Mood::Well), knows: Mutex::new(Box::new(knows)), asked: Mutex::default(), kept: Mutex::default(), running: AtomicUsize::new(0), takes: Mutex::default(), is_stuck: AtomicUsize::new(0) });
         let app = axum::Router::new().route("/v1/messages", axum::routing::post(reply)).with_state(inside.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -248,6 +282,11 @@ impl Claude {
     /// The bodies it got, letter by letter.
     fn asked(&self) -> Vec<String> {
         self.inside.asked.lock().unwrap().iter().map(|(_, raw)| raw.clone()).collect()
+    }
+
+    /// What it takes for all stopped questions together.
+    fn takes(&self) -> u64 {
+        self.inside.takes.lock().unwrap().iter().sum()
     }
 
     fn times(&self) -> usize {
@@ -504,6 +543,24 @@ impl Call {
             others_work().await;
         }
         panic!("the question never came");
+    }
+
+    /// Works on until everything has come that will come of so many questions.
+    async fn until_stuck(&mut self, claude: &Claude, times: usize) {
+        let _still = Still::new();
+        for _ in 0..PATIENCE {
+            if claude.inside.is_stuck.load(Ordering::SeqCst) >= times {
+                // What was sent is read.
+                for _ in 0..200 {
+                    assert!(at_once(self.sayings.next()).await.is_none(), "an answer without its end");
+                    others_work().await;
+                }
+                return;
+            }
+            assert!(at_once(self.sayings.next()).await.is_none(), "an answer without its end");
+            others_work().await;
+        }
+        panic!("it never came so far");
     }
 
     fn counts(&self) -> SayCounts {
@@ -1065,7 +1122,7 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         let mut call = Call::new(&claude);
         call.price(4_000);
         let id = call.ask_card("card-1");
-        call.until_asked(&claude, 1).await;
+        call.until_stuck(&claude, 1).await;
         assert!(call.sayings.keep_good(&call.facts).is_empty() && call.sayings.still_good(&id, &call.facts), "{what}: nothing has changed yet");
         change(&mut call, &id);
         assert!(!call.sayings.still_good(&id, &call.facts), "{what}");
@@ -1073,11 +1130,79 @@ async fn a_question_stops_when_nobody_needs_it_any_more() {
         assert_eq!((call.sayings.open(), call.counts().stopped), (0, 1), "{what}");
         claude.is_left_alone().await;
         call.is_quiet().await;
-        // Nobody knows what the company takes for it: it is paid at its highest price, and its line is there.
+        // Nobody knows what the company takes for it. What is known of it is paid, and its line is there.
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].how, costs[0].micro_usd), (1, "estimated", call.money.used()), "{what}");
-        assert!(costs[0].micro_usd > 40_000, "a whole answer alone is 4 cents");
+        assert!(costs[0].micro_usd < KNOWN + 100 * 40 && costs[0].micro_usd >= claude.takes(), "{what}: {costs:?}");
     }
+}
+
+/// What it read is no guess: the company says it first. Of the answer counts what came, and a little that was on its way; everything
+/// that it may write when it has not said how much it thought. Only a question that nobody heard of again costs the most.
+#[tokio::test]
+async fn a_stopped_question_costs_what_is_known_of_it() {
+    let came = u32::try_from(first_line(KEEP).chars().count() + 1).unwrap().div_ceil(2);
+    for (mood, output) in [
+        (Mood::Stuck, 40 + came + 100),
+        (Mood::HasThought(211), 211 + 100),
+        (Mood::HasThought(4), 4 + 100),
+        (Mood::HasThought(950), MOST_TOKENS),
+        (Mood::Thinks, MOST_TOKENS),
+    ] {
+        let claude = Claude::says(KEEP).await;
+        claude.mood(mood);
+        let mut call = Call::new(&claude);
+        call.price(4_000);
+        let id = call.ask_card("card-1");
+        let most = call.money.used();
+        call.until_stuck(&claude, 1).await;
+        call.sayings.stop(&id);
+        let costs = call.purse.lines();
+        assert_eq!((costs[0].input, costs[0].written, costs[0].cached, costs[0].output, costs[0].how), (420, 1_900, 0, output, "estimated"), "{mood:?}");
+        assert_eq!((costs.len(), costs[0].micro_usd), (1, 420 * 8 + 1_900 * 10 + u64::from(output) * 40), "{mood:?}");
+        assert!(call.money.used() == costs[0].micro_usd && costs[0].micro_usd < most, "{mood:?}: {most} was set aside");
+        assert!(costs[0].micro_usd >= claude.takes(), "{mood:?}");
+    }
+    // Nothing came, not even its beginning.
+    let claude = Claude::says(KEEP).await;
+    claude.mood(Mood::Never);
+    let mut call = Call::new(&claude);
+    call.price(4_000);
+    let id = call.ask_card("card-1");
+    let most = call.money.used();
+    call.until_asked(&claude, 1).await;
+    call.sayings.stop(&id);
+    assert_eq!((call.purse.lines()[0].output, call.money.used()), (MOST_TOKENS, most));
+    assert!(most > 70_000, "{most}");
+}
+
+/// The limits of the server for the sentences of a call: 75 questions and 130 cents. In a lively call many of them are stopped, and the
+/// suggestions must not end with them. The company never takes more than what the call has counted.
+#[tokio::test]
+async fn twenty_stopped_questions_leave_money_for_the_next() {
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::new(&claude);
+    let limits = json!({"sentence": {"models": [MODEL], "timeout_ms": 1_500, "most_asks": 75, "most_cents": 130}});
+    call.sayings = Sayings::new(model(&claude, key(), call.purse.clone()), door(&call.money, &limits), "c_1", Instant::now());
+    let moods = [Mood::Stuck, Mood::Thinks, Mood::HasThought(211), Mood::HasThought(40)];
+    let mut most = 0;
+    for n in 0..20 {
+        claude.mood(moods[n % moods.len()]);
+        call.price(4_000 - u32::try_from(n).unwrap());
+        let before = call.money.used();
+        let id = call.ask_card("card-1");
+        most += call.money.used() - before;
+        call.until_stuck(&claude, n + 1).await;
+        call.sayings.stop(&id);
+        assert!(call.money.used() >= claude.takes(), "after {} questions", n + 1);
+    }
+    assert_eq!((claude.times(), call.counts().stopped, call.purse.lines().len()), (20, 20, 20));
+    assert!(most > 1_300_000, "at their highest price they would have ended the suggestions: {most}");
+    claude.mood(Mood::Well);
+    call.price(4_000);
+    call.ask_card("card-1");
+    let answer = call.next().await;
+    assert_eq!((answer.source(), answer.why_not()), (Some(Source::Model), None), "{} spent", call.money.used());
 }
 
 /// A sentence stays longer than its card: our user may be reading it. It leaves only when it is not right any more.
@@ -1419,7 +1544,8 @@ async fn a_busy_company_is_left_alone() {
     assert_eq!(call.next().await.source(), Some(Source::Model));
 }
 
-/// What the company did not take costs nothing. What nobody knows is paid at its highest price, and says so.
+/// What the company did not take costs nothing. What is only known in part is paid with that part, what nobody knows at its highest
+/// price, and both say so.
 #[tokio::test]
 async fn every_question_has_its_line_about_the_money() {
     for (mood, how, cost) in [
@@ -1430,8 +1556,8 @@ async fn every_question_has_its_line_about_the_money() {
         (Mood::NoMoney, "measured", Some(0)),
         (Mood::Busy, "measured", Some(0)),
         (Mood::Down, "estimated", None),
-        (Mood::Broken, "estimated", None),
-        (Mood::Overloaded, "estimated", None),
+        (Mood::Broken, "estimated", Some(420 * 8 + 1_900 * 10 + 40 * (THOUGHT + 100))),
+        (Mood::Overloaded, "estimated", Some(420 * 8 + 1_900 * 10 + 40 * (THOUGHT + 100))),
     ] {
         let claude = Claude::says(KEEP).await;
         claude.mood(mood);
@@ -1442,7 +1568,13 @@ async fn every_question_has_its_line_about_the_money() {
         let costs = call.purse.lines();
         assert_eq!((costs.len(), costs[0].kind, costs[0].how), (1, "sentence", how), "{mood:?}");
         assert_eq!(costs[0].micro_usd, call.money.used(), "{mood:?}: the line and the money of the call say the same");
-        assert!(cost.map_or(costs[0].micro_usd > 40_000, |cost| cost == costs[0].micro_usd), "{mood:?}: {}", costs[0].micro_usd);
+        let is_right = match (cost, how) {
+            (None, _) => costs[0].micro_usd > 70_000,
+            (Some(cost), "measured") => costs[0].micro_usd == cost,
+            // And what had come of the words.
+            (Some(least), _) => (least..least + 100 * 40).contains(&costs[0].micro_usd),
+        };
+        assert!(is_right, "{mood:?}: {}", costs[0].micro_usd);
     }
     // Nobody listens there any more: nothing left this computer.
     let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();

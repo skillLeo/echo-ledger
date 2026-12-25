@@ -1253,7 +1253,8 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
   no other with it. A row that is refused alone goes once more as nothing but its money, with the language `other`. After
   that it is given up, and so is every part of a call the server does not know any more (`404`). The log then says how much
   money is in nobody's month (`lost_micro_usd`), never what was in the part.
-- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. When the
+- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. Of a
+  sentence that was stopped more is known: what the company said that it read, and what had come of the answer. When the
   server has booked a part, a ticket it gives out more than 30 seconds later has that taken off already: its `cents` are for
   what comes after. The whole call never costs more than the highest `cents` one of its tickets gave.
 - **Right and wrong** come only from a fact that was listened to again and became clear: the live engine was right when its

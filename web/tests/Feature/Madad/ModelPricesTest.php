@@ -8,7 +8,7 @@ declare(strict_types=1);
  * (config/assist.php) knows the model too, both have the same numbers.
  */
 
-/** @return array<string, array<string, array<string, float>>> model => `price` and `long_context`, as relay.toml has them */
+/** @return array<string, array<string, array<string, float>>> model => `price`, `long_context` and `fast`, as relay.toml has them */
 function relayPriceList(string $toml): array
 {
     $list = [];
@@ -16,7 +16,7 @@ function relayPriceList(string $toml): array
         [$model, $rest] = explode('"]', $part, 2);
         // Up to the next table of any other name.
         $own = preg_split('/^\[/m', $rest)[0] ?? '';
-        preg_match_all('/^(price|long_context) = \{ (.+) \}$/m', $own, $rows, PREG_SET_ORDER);
+        preg_match_all('/^(price|long_context|fast) = \{ (.+) \}$/m', $own, $rows, PREG_SET_ORDER);
         foreach ($rows as [, $name, $numbers]) {
             preg_match_all('/(\w+) = ([0-9.]+)/', $numbers, $found, PREG_SET_ORDER);
             $list[$model][$name] = array_map(floatval(...), array_column($found, 2, 1));
@@ -29,7 +29,8 @@ function relayPriceList(string $toml): array
 /** @return list<string> every model under `asks`, whatever card it stands under */
 function askedModels(): array
 {
-    $asks = array_merge(...array_values(array_map(static fn (array $card): array => array_values($card['asks'] ?? []), (array) config('madad'))));
+    $cards = array_filter((array) config('madad'), is_array(...));
+    $asks = array_merge(...array_values(array_map(static fn (array $card): array => array_values((array) ($card['asks'] ?? [])), $cards)));
 
     return array_values(array_unique(array_merge(...array_column($asks, 'models'))));
 }
@@ -44,10 +45,14 @@ it('has a price in the relay for every model a call may ask, the same as this se
         expect(array_keys($relay[$model]['price'] ?? []))->toEqualCanonicalizing(['input', 'cache_write', 'cache_read', 'output'], "the price of {$model} in relay.toml")
             ->and(min($relay[$model]['price']))->toBeGreaterThan(0, "{$model} costs something in relay.toml");
         $ours = config('assist.models')[$model] ?? null;
-        foreach ($ours === null ? [] : ['price', 'long_context'] as $row) {
+        foreach ($ours === null ? [] : ['price', 'long_context', ...array_intersect(['fast'], array_keys($ours))] as $row) {
             // The price of a cache that is kept for an hour stands only in this server's list.
             $here = array_diff_key((array) ($ours[$row] ?? []), ['cache_write_1h' => 0]);
             expect($relay[$model][$row] ?? [])->toEqual(array_map(floatval(...), $here), "{$row} of {$model}: relay.toml and config/assist.php");
         }
     }
+
+    // The relay asks this one in the company's fast way, so it needs that price as well.
+    expect(array_keys($relay['claude-opus-5-5']['fast'] ?? []))->toEqualCanonicalizing(['input', 'cache_write', 'cache_read', 'output'])
+        ->and(min($relay['claude-opus-5-5']['fast']))->toBeGreaterThan(0);
 });
