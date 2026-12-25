@@ -864,7 +864,8 @@ class RecordingService : LifecycleService() {
         val call = callState as? CallState.InCall
         // A voice note from before the call is not a recording of the call.
         if (call != null && !session.fromCall && session.startedAt.toEpochMilli() < call.startedAtMs) return
-        val app = call?.app?.wire ?: session.sourceApp.takeIf { session.viaHelper } ?: return
+        // One by hand during a call nobody reported; not when it went on after that call.
+        val app = call?.app?.wire ?: session.sourceApp.takeIf { session.viaHelper && inCallNow() } ?: return
         stoppedCall = StoppedCall.Mark(app)
         StoppedCall.keep(this, app)
     }

@@ -46,20 +46,28 @@ object StoppedCall {
     private const val PREFS = "stopped_call"
     private const val APP = "app"
     private const val BOOT = "boot"
+    private const val AT = "at"
+
+    /**
+     * How long the mark outlives the app's process. Nobody saw that call's end while the app was closed, so after this a
+     * call is taken for a new one: one that is lost without a word is worse than the rest of a very long one recorded.
+     */
+    const val KEPT_MS = 4 * 60 * 60_000L
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Counts the phone's starts: no call goes on over one. */
     private fun boot(context: Context): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
-    fun keep(context: Context, app: String) {
-        prefs(context).edit().putString(APP, app).putInt(BOOT, boot(context)).apply()
+    fun keep(context: Context, app: String, nowMs: Long = System.currentTimeMillis()) {
+        prefs(context).edit().putString(APP, app).putInt(BOOT, boot(context)).putLong(AT, nowMs).apply()
     }
 
     /** What the last process knew, for the one after it. */
-    fun kept(context: Context): Mark? {
+    fun kept(context: Context, nowMs: Long = System.currentTimeMillis()): Mark? {
         val app = prefs(context).getString(APP, null) ?: return null
-        return Mark(app).takeIf { prefs(context).getInt(BOOT, -1) == boot(context) }
+        val recent = nowMs - prefs(context).getLong(AT, 0) in 0 until KEPT_MS
+        return Mark(app).takeIf { recent && prefs(context).getInt(BOOT, -1) == boot(context) }
     }
 
     fun over(context: Context) {

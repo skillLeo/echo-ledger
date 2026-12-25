@@ -485,6 +485,25 @@ class RecordingServiceTest : AppTest() {
     @Test
     fun `a call deleted by hand is left alone by an app that was started again`() = notAfterANewStart(RecordingService.ACTION_DISCARD_NOW)
 
+    /** Nobody saw the end of the stopped call: the app was closed. A call hours later is another one, and is recorded. */
+    @Test
+    fun `an app that was closed for hours takes the next call for a new one`() {
+        fun recordedAfter(hours: Long): Boolean {
+            StoppedCall.keep(app, "whatsapp", nowMs = System.currentTimeMillis() - hours * 60 * 60_000)
+            audioMode(android.media.AudioManager.MODE_IN_COMMUNICATION)
+            val helper = ScriptedHelper(answeredCall())
+            val service = armedWith(helper)
+            helper.listener!!.onCallStarted("com.whatsapp")
+            pumpUntil("the call to be heard") { true }
+            val recorded = helper.asked == 1
+            service.onDestroy()
+            pumpUntil("nothing left to save") { !RecordingService.isSaving }
+            return recorded
+        }
+        assertFalse("the same call, a moment later", recordedAfter(hours = 0))
+        assertTrue("the next day", recordedAfter(hours = 20))
+    }
+
     /** A new helper knows nothing of the call before it: it reports the one going on, and is there for a backup start. */
     private fun notWithANewHelper(tap: String) {
         val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 5_200)
