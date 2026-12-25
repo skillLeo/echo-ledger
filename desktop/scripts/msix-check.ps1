@@ -4,6 +4,8 @@
 # sound with -Sound), then from outside: Windows' record of start at login, an echoledger:// link and the right-click
 # "Transcribe with EchoLedger" each starting the packaged app with what they carry, Open with listing it, the smoke test
 # and the Share Check (a protected window measured in a real capture) run as the packaged app, and the uninstall.
+# The package check starts once this session's taskbar answers (Explorer started when none runs here): a session with
+# no taskbar at all makes the tray icon's row info; a taskbar that has no place for the icon fails it.
 # Writes a table of pass and FAIL rows to the job's summary and to -Report, and fails when any required row failed.
 #   pwsh -File desktop/scripts/msix-check.ps1 -Msix EchoLedger-x64.msix -Cert EchoLedger-test.cer -IdentityName EchoLedger.Test [-Sound]
 param(
@@ -91,6 +93,44 @@ if ($Sound) {
   $env:ECHOLEDGER_PACKAGE_CHECK_TONE_PID = "$($player.Id)"
 }
 
+# ---- The taskbar, where the tray icon goes. -------------------------------------------------------------------------
+# The app adds its tray icon to the taskbar's notification area as it starts. A runner's Explorer can still be starting
+# then, or busy with the package and the sound card just installed (Server 2022, run 51688051029: "Windows knows no place
+# for it", while the next build passed): the check starts once the taskbar answers, within 60 s, Explorer started first
+# when none runs in this session.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TrayHost {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string className, string windowName);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string windowName);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    /// This session's taskbar (Shell_TrayWnd): "none", "busy" (no answer within `ms`), or "ready" once it answers, said
+    /// with "(no TrayNotifyWnd)" when it has no notification area.
+    public static string State(uint ms) {
+        IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero) return "none";
+        UIntPtr answer;
+        if (SendMessageTimeout(taskbar, 0 /* WM_NULL */, UIntPtr.Zero, IntPtr.Zero, 0x2 /* SMTO_ABORTIFHUNG */, ms, out answer) == IntPtr.Zero) return "busy";
+        return FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null) == IntPtr.Zero ? "ready (no TrayNotifyWnd)" : "ready";
+    }
+}
+'@
+$session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+$shell = "Explorer runs in session $session"
+if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })) {
+  try { Start-Process explorer.exe; $shell = "no Explorer ran in session ${session}: started it" }
+  catch { $shell = "no Explorer ran in session $session, and it did not start: $($_.Exception.Message)" }
+}
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+do {
+  $taskbar = [TrayHost]::State(1000)
+  if ($taskbar -like 'ready*') { break }
+  Start-Sleep -Milliseconds 500
+} while ($clock.Elapsed.TotalSeconds -lt 60)
+$trayHost = "$shell; taskbar: $taskbar after $('{0:0.0}' -f $clock.Elapsed.TotalSeconds) s"
+"Tray host: $trayHost"
+
 # ---- The app's own check, inside the package. -----------------------------------------------------------------------
 $json = Join-Path $Report 'package-check.json'
 # The results file goes in the environment (never on the command line) and must not exist yet.
@@ -142,14 +182,25 @@ if ($results) {
   foreach ($check in $results) {
     $checked[$check.name] = $check.pass
     $outcome = Pass-Or-Fail $check.pass
+    $detail = $check.detail
     if ($check.name -eq 'notification') {
       # Not on the Store list: said, never failing the run.
       $outcome = if ($check.pass) { 'pass' } else { 'info' }
     } elseif ($check.name -match 'sound|microphone') {
       if (-not $Sound) { $outcome = 'unproven' }
       elseif ($check.name -like "one app's sound*" -and $build -lt 20348) { $outcome = 'info' }
+    } elseif ($check.name -eq 'tray icon' -and -not $check.pass) {
+      # No taskbar in the app's session through its own wait, none here before the check (after the wait above, which
+      # starts Explorer when none runs) and none after it: the runner has nothing an icon could be placed in, which the
+      # row says. A taskbar that is there with no place for the icon fails, as does any other mix.
+      $after = [TrayHost]::State(1000)
+      $seen = "before the check: $trayHost; after it, taskbar: $after"
+      if ($check.detail -like 'no tray host*' -and $taskbar -eq 'none' -and $after -eq 'none') {
+        $outcome = 'info'
+        $detail = "no tray host on this runner: $($check.detail -replace '^no tray host in this session: ', ''); $seen"
+      } else { $detail = "$($check.detail); $seen" }
     }
-    Add-Row $check.name $outcome $check.detail
+    Add-Row $check.name $outcome $detail
   }
 } elseif (Test-Path $json) {
   Add-Row 'package check' 'FAIL' "an empty results file (exit $($process.ExitCode))"
