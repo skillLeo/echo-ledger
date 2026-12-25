@@ -387,6 +387,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
+    // So does the second hearing of a call that runs: its ticket is the last sign-in's.
+    crate::madad::sign_in_ends();
     // Another account may be signing in: the last one's recordings in windows of their own close.
     crate::recording_window::close_all(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
@@ -707,6 +709,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
     crate::recording_window::close_all(&app);
+    // The second hearing of a call that runs is this account's: nothing of it leaves any more, before the token goes.
+    crate::madad::sign_in_ends();
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);

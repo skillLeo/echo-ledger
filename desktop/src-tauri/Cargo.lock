@@ -1207,6 +1207,7 @@ dependencies = [
  "mac-notification-sys",
  "madad-core",
  "madad-record",
+ "madad-sound",
  "muda",
  "objc2",
  "objc2-app-kit",
@@ -2800,6 +2801,14 @@ dependencies = [
  "madad-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "madad-sound"
+version = "0.1.0"
+dependencies = [
+ "unsafe-libopus",
+ "zeroize",
 ]
 
 [[package]]

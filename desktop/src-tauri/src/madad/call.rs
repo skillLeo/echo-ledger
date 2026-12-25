@@ -1,0 +1,274 @@
+//! A captioned call and the relay: the one place where its second hearing starts and ends. The record of a call asks for its
+//! link ([`Calls::links`]); with it come the ticket, the connection, the sound of both sides beside the recording, and the
+//! two languages for the live engine. They all end together:
+//!
+//! - with the last message of the record,
+//! - when the window's switch goes off, or the person signs out or somebody signs in ([`Calls::end_all`]),
+//! - when another record takes its place: a new call, or the same one after a fault in its record,
+//! - when the app quits in the middle of it ([`Calls::goodbye`]): a relay that only loses the connection keeps the sound for
+//!   an app that may come back,
+//! - when the recording is over and the record never said so ([`FORGOTTEN`]). A record that broke in a release build keeps
+//!   its link for good (`super::apart`), so nothing here waits for a link to be dropped.
+//!
+//! It exists only while the window's switch is on (`super::FLAG`): without it nobody makes a [`Calls`], so no ticket is asked
+//! for, no connection is opened and no sound goes anywhere. The recording and the captions never wait for anything here,
+//! and go on whatever becomes of it.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use madad_record::input::Name;
+use madad_record::keeper::Now;
+use madad_record::output::Out;
+use madad_record::record::Sides;
+use tokio::runtime::Handle;
+
+use super::door::Door;
+use super::link::Way;
+use super::relay::{Link, Links, Unreachable};
+use crate::assist::client::RelayGrant;
+use crate::audio::recorder::CheckSink;
+use crate::audio::types::Channel;
+use crate::hearing::sender::{self, NoTicket, Policy, Sender, Tickets};
+
+/// How often it is looked whether the recording still runs, and how often in a row it may be gone: together longer than the
+/// last results of a call take.
+const LOOK: Duration = Duration::from_secs(5);
+const FORGOTTEN: u32 = 4;
+
+/// What a call needs of the app around it. Nothing here may take long, only the ticket may.
+pub trait Here: Send + Sync {
+    /// The call that is recorded now (its client_ref).
+    fn recording(&self) -> Option<Arc<str>>;
+    /// The server's own id of `recording`, once its captions have opened it there.
+    fn session(&self, recording: &str) -> Option<String>;
+    /// Asks the server for the relay's ticket for its recording `session`.
+    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>>;
+    /// Where a side of `recording` goes beside its file; `None`: nowhere. Of no effect once another one is recorded.
+    fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>);
+    /// The two languages of `recording` for the live engine, as they are now; `None`: the next call is not translated by it.
+    fn translate(&self, recording: Option<&str>);
+}
+
+/// The calls of this computer, one at a time.
+pub struct Calls {
+    here: Arc<dyn Here>,
+    runtime: Handle,
+    policy: Policy,
+    look: Duration,
+    door: OnceLock<Door>,
+    now: Mutex<Current>,
+}
+
+#[derive(Default)]
+struct Current {
+    /// The one that runs.
+    run: Option<Arc<Run>>,
+    /// The sides the person muted, by `Channel::index`, and in which recording. It belongs to the recording and not to the
+    /// link: a record that begins again after a fault gets a new link, and must not open a muted side.
+    muted: Option<(Arc<str>, [bool; 2])>,
+    /// This recording gets no other link: its sign-in is over, or the switch went off in the middle of it.
+    no_more: Option<Arc<str>>,
+}
+
+/// What becomes of the sound and the texts that still wait when a call ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rest {
+    /// The call is over as calls are: they still go.
+    Goes,
+    /// Nobody may have them any more, or nobody could use what comes back.
+    Stays,
+}
+
+impl Current {
+    /// The muted sides of `recording`. Those of another one are forgotten.
+    fn muted(&mut self, recording: &Arc<str>) -> &mut [bool; 2] {
+        if self.muted.as_ref().is_some_and(|(of, _)| of != recording) {
+            self.muted = None;
+        }
+        &mut self.muted.get_or_insert_with(|| (recording.clone(), [false; 2])).1
+    }
+}
+
+/// One record's way to the relay.
+struct Run {
+    recording: Arc<str>,
+    way: Arc<Way>,
+    sender: Sender,
+    over: AtomicBool,
+    /// Its other end goes with the connection.
+    gone: Mutex<Receiver<()>>,
+}
+
+impl Calls {
+    /// `runtime`: where the connections live.
+    pub fn new(here: Arc<dyn Here>, runtime: Handle) -> Arc<Self> {
+        Self::looking_every(here, runtime, Policy::default(), LOOK)
+    }
+
+    /// [`Self::new`] with its times.
+    pub fn looking_every(here: Arc<dyn Here>, runtime: Handle, policy: Policy, look: Duration) -> Arc<Self> {
+        Arc::new(Self { here, runtime, policy, look, door: OnceLock::new(), now: Mutex::default() })
+    }
+
+    /// Makes the link of every new record (`super::desk::Desk::new`).
+    pub fn links(self: &Arc<Self>) -> Links {
+        let calls = self.clone();
+        Arc::new(move |call| calls.link(call))
+    }
+
+    /// The worker of the records is there: results go to it. Before this no call has a link.
+    pub fn joined(&self, door: Door) {
+        let _ = self.door.set(door);
+    }
+
+    /// From now on nothing of this side leaves the computer, until it is unmuted. It holds for the whole recording that runs
+    /// now, whatever link it has or gets; the next recording starts with both sides.
+    pub fn mute(&self, side: Channel, muted: bool) {
+        let mut now = self.lock();
+        let Some(recording) = self.here.recording() else { return };
+        now.muted(&recording)[side.index()] = muted;
+        if let Some(run) = now.run.as_ref().filter(|run| run.recording == recording) {
+            self.here.listen(&recording, side, (!muted).then(|| run.sender.sink()));
+        }
+    }
+
+    /// The names of the call that runs, the likeliest first.
+    pub fn names(&self, names: Vec<Name>) {
+        if let Some(run) = &self.lock().run {
+            run.way.names(names);
+        }
+    }
+
+    /// The switch went off, or the sign-in of the call is over: at once, whatever the record of the call still has to say.
+    /// The recording that runs now gets no other link, also when its record begins again.
+    pub fn end_all(&self) {
+        let run = {
+            let mut now = self.lock();
+            now.no_more = self.here.recording();
+            now.run.clone()
+        };
+        if let Some(run) = run {
+            self.end(&run, Rest::Stays);
+        }
+    }
+
+    /// The app quits: the relay hears that the call is over and lets go of its sound. It waits for that at most this long,
+    /// and not at all when no call runs.
+    pub fn goodbye(&self, wait: Duration) {
+        let run = self.lock().run.clone();
+        if let Some(run) = run {
+            self.end(&run, Rest::Stays);
+            let _ = run.gone.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(wait);
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Current> {
+        self.now.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Called on the thread of the record: it only starts things.
+    fn link(self: &Arc<Self>, call: &Arc<str>) -> Box<dyn Link> {
+        let Some(door) = self.door.get().cloned() else { return Box::new(Unreachable) };
+        let mut now = self.lock();
+        let Some(recording) = self.here.recording() else { return Box::new(Unreachable) };
+        if now.no_more.as_ref() == Some(&recording) {
+            return Box::new(Unreachable);
+        }
+        if let Some(before) = now.run.take() {
+            self.stop(&before, Rest::Stays);
+        }
+        let way = Arc::new(Way::new(call.clone(), door));
+        let (held, gone) = channel();
+        let sender = {
+            let _within = self.runtime.enter();
+            // What it tells is of the connection alone, and the record hears that from the way.
+            let on_event = Arc::new(move |_| drop(held.clone()));
+            sender::spawn(self.tickets(recording.clone()), way.clone(), self.policy.clone(), on_event)
+        };
+        let muted = *now.muted(&recording);
+        for side in [Channel::Mic, Channel::System] {
+            self.here.listen(&recording, side, (!muted[side.index()]).then(|| sender.sink()));
+        }
+        self.here.translate(Some(&recording));
+        let run = Arc::new(Run { recording, way, sender, over: AtomicBool::new(false), gone: Mutex::new(gone) });
+        now.run = Some(run.clone());
+        self.runtime.spawn(self.clone().watch(run.clone()));
+        Box::new(Line { calls: self.clone(), run, sides: None })
+    }
+
+    fn tickets(&self, recording: Arc<str>) -> Tickets {
+        let here = self.here.clone();
+        Arc::new(move || match here.session(&recording) {
+            Some(session) => here.ticket(session),
+            None => Box::pin(std::future::ready(Err(NoTicket::NotYet))),
+        })
+    }
+
+    /// The call is over for the relay. Only the newest one still has something in the recorder and at the live engine.
+    fn end(&self, run: &Arc<Run>, rest: Rest) {
+        let mut now = self.lock();
+        if now.run.take_if(|newest| Arc::ptr_eq(newest, run)).is_some() {
+            self.stop(run, rest);
+            self.here.translate(None);
+        }
+    }
+
+    fn stop(&self, run: &Run, rest: Rest) {
+        run.over.store(true, Ordering::SeqCst);
+        for side in [Channel::Mic, Channel::System] {
+            self.here.listen(&run.recording, side, None);
+        }
+        match rest {
+            Rest::Goes => run.sender.stop(),
+            Rest::Stays => run.sender.leave(),
+        }
+        let (sound, texts) = (run.sender.counts(), run.way.counts());
+        eprintln!("[echoledger] the second hearing of a call ended: {sound:?}, {texts:?}");
+    }
+
+    async fn watch(self: Arc<Self>, run: Arc<Run>) {
+        let mut gone = 0;
+        while gone < FORGOTTEN {
+            tokio::time::sleep(self.look).await;
+            if run.over.load(Ordering::SeqCst) {
+                return;
+            }
+            gone = if self.here.recording().as_deref() == Some(&*run.recording) { 0 } else { gone + 1 };
+        }
+        self.end(&run, Rest::Stays);
+    }
+}
+
+/// The link in the hands of the record.
+struct Line {
+    calls: Arc<Calls>,
+    run: Arc<Run>,
+    sides: Option<Sides>,
+}
+
+impl Link for Line {
+    fn give(&mut self, now: Now, out: &Out) -> bool {
+        let is_there = self.run.way.give(now, out);
+        if let Some(sides) = Way::sides(out) {
+            // The person chose another language in the middle of the call: the next stream is asked for with it.
+            if self.sides.as_ref().is_some_and(|before| *before != sides) && !self.run.over.load(Ordering::SeqCst) {
+                self.calls.here.translate(Some(&self.run.recording));
+            }
+            self.sides = Some(sides);
+            if self.run.way.is_over() {
+                self.calls.end(&self.run, Rest::Goes);
+            }
+        }
+        is_there
+    }
+}
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        self.calls.end(&self.run, Rest::Stays);
+    }
+}
