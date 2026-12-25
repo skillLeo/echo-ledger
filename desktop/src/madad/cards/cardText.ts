@@ -27,7 +27,7 @@ const TITLES: Record<string, WordKey> = {
 const DAYS: readonly CardValue["kind"][] = ["date", "weekday", "day", "month"];
 
 /** Contract 1.3.0: a holiday that the moon decides (Eid) is only expected. It is never written as a fact. */
-const isExpected = (card: AnyCard) => card.check === 4 && card.vars !== undefined && (card.vars as { expected?: boolean }).expected === true;
+const isExpected = (card: AnyCard) => card.check === 4 && card.vars?.expected === true;
 
 /** The name of the title in call.json, the same on the computer, the phone and the web. `undefined`: a check of a newer version. */
 export function titleKeyOf(card: AnyCard): WordKey | undefined {
@@ -215,8 +215,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     }
     case "user": {
       // A yes that the person gave by hand (contract 1.3.0): whose yes it is, in our words. Its own text is for other readers.
-      const { said_by } = proof as { said_by?: string };
-      const yes = said_by === "me" ? word("phone.youReadIt", lang) : said_by === "them" ? word("agreed.heardByYou", lang) : undefined;
+      const yes = proof.said_by === "me" ? word("phone.youReadIt", lang) : proof.said_by === "them" ? word("agreed.heardByYou", lang) : undefined;
       if (yes) return { icon: "person", quote: { text: yes, lang }, source: whenText(proof.at, lang, true) };
       return { icon: "person", quote: { text: quoted(proof.text), lang: "" }, source: [word("proof.you", lang), whenText(proof.at, lang)].filter(Boolean).join(" · ") };
     }
@@ -230,15 +229,10 @@ export const saidBy = (line: string, lang: WindowLang, name?: string): string =>
   line.startsWith("me-") ? word("W.youS", lang) : line.startsWith("them-") && name ? word("W.he", lang, { name: own(name) }) : word("card.said", lang);
 
 /** "What did I miss?" (contract 1.3.0): the last minute in one to three points, each from one line. */
-export interface Missed {
-  id: string;
-  purpose: "missed";
-  lang: string;
-  points: readonly { line_id: string; text: string }[];
-}
+export type Missed = Extract<Say, { purpose: "missed" }>;
 export const MOST_POINTS = 3;
 /** The points of a sentence that is one; nothing for every other sentence. */
-export function pointsOf(say: Say | Missed): Missed["points"] | undefined {
+export function pointsOf(say: Say): Missed["points"] | undefined {
   if (say.purpose !== "missed" || !Array.isArray(say.points)) return undefined;
   const points = say.points.filter((point) => typeof point?.text === "string" && point.text !== "" && typeof point.line_id === "string").slice(0, MOST_POINTS);
   return points.length ? points : undefined;

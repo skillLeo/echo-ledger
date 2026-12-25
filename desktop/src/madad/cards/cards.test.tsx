@@ -64,7 +64,7 @@ describe("what a card says", () => {
   });
 
   it("only expects a day that the moon decides", () => {
-    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as unknown as CheckCard;
+    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as CheckCard;
     expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."]);
     for (const lang of ["ar", "ur"] as const) expect(titleOf(eid, lang)).not.toBe(titleOf(card("4-day-off"), lang));
   });
@@ -190,7 +190,7 @@ describe("where it is from", () => {
   });
 
   it("says whose yes was given by hand, in its own words and not in quotes", () => {
-    const yes = (said_by: string | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by } as Proof, lang);
+    const yes = (said_by: "me" | "them" | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by }, lang);
     expect([yes("me")?.quote?.text, yes("them")?.quote?.text, yes(undefined)?.quote?.text]).toEqual(["You read it aloud", "You heard the yes", "“I said it”"]);
     expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur" });
     expect(yes("them")?.source).toBe("Fri 25 Dec 2026, 11:11 AM");
@@ -218,7 +218,7 @@ describe("a sentence to say", () => {
 });
 
 describe("what did I miss", () => {
-  const missed = says.find(({ purpose }) => (purpose as string) === "missed") as unknown as Missed;
+  const missed = says.find((say): say is Missed => say.purpose === "missed")!;
 
   it("has the points of the last minute, each with whose line it is and when", () => {
     render(<SayCard say={missed} lang="ar" name="James" lineStart={(id) => (id === "them-233" ? 521_000 : undefined)} actions={{ source: (n) => <button>Open {n}</button> }} />);
