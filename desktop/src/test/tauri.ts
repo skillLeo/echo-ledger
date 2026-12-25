@@ -2,6 +2,8 @@
 // registries, so views can be rendered in jsdom and driven through the same commands and events the Rust core uses.
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
+import type { PinnedWindow, ShareWindows, WindowShareView } from "../lib/ipc";
+import { caFlagsOnInTests } from "../v2/caFlagsSwitch";
 
 type Args = Record<string, unknown>;
 type Handler = (args: Args) => unknown;
@@ -105,12 +107,51 @@ export async function pushChannelMessage<T>(message: T): Promise<void> {
   });
 }
 
+/** Which of the four windows with a screen-share switch a window's label is (Rust `share::Pinned`). */
+const PINNED: Readonly<Record<string, PinnedWindow>> = { main: "main", pill: "pill", overlay: "captions", assist: "card" };
+const PINNED_WORDS: Readonly<Record<PinnedWindow, string>> = { main: "this window", pill: "the controls", captions: "captions", card: "this card" };
+
+/**
+ * What the core says of a window's switch with `ca_privacy_v2` on, no call and nothing chosen (Rust
+ * `share::Pinned::shown_by_default`): the main window visible, the controls, the captions and the card private.
+ */
+function shareSwitchAtRest(which: PinnedWindow): WindowShareView {
+  const shown = which === "main";
+  return {
+    which, shown, inCall: false, chosen: false, toggle: true, v2: true, accountPrivate: true, reason: null, reasonWords: null,
+    state: shown ? "shown" : "hidden", line: shown ? "visible" : "private",
+    lineWords: shown ? "Visible · others can see this in screen shares and recordings" : "Private · only you can see this",
+    badge: shown ? "Shown in screen shares" : "Hidden from screen shares",
+    switchLabel: shown ? `Hide ${PINNED_WORDS[which]} from screen shares` : `Show ${PINNED_WORDS[which]} in screen shares`,
+  };
+}
+
+/**
+ * The core's answers about the windows' screen-share switches: with `ca_privacy_v2` (`v2`) all four windows have one,
+ * without it the card and the captions only (Rust `privacy::toggle_offered`). For a test that means one of the two in
+ * every run.
+ */
+export function respondShareSwitches(v2: boolean): void {
+  handlers.set("privacy_window_share", ({ which }) => {
+    const asked = (which as PinnedWindow | null) ?? PINNED[currentWindow.label] ?? "main";
+    return { ...shareSwitchAtRest(asked), v2, toggle: v2 || asked === "card" || asked === "captions" };
+  });
+  handlers.set("privacy_share_windows", (): ShareWindows | null => (v2 ? {
+    windows: (["main", "pill", "captions", "card"] as const).map((which) => ({ which, shown: which === "main", open: which === "main" || which === "pill", held: true })),
+    line: "Unticked windows are private", names: caFlagsOnInTests(["ca_names"]).length > 0,
+  } : null));
+}
+
 export function resetTauriMock(): void {
   handlers.clear();
   // Every window announces itself and the main window asks for its kept view (C9); a test may override these.
   handlers.set("window_ready", () => undefined);
   handlers.set("main_view_get", () => null);
   handlers.set("main_view_set", () => undefined);
+  // Whether a window offers its screen-share switch is the core's answer, not a flag the page reads: with `ca_privacy_v2`
+  // on in this run (caFlagsSwitch.ts: the launch's flags, or every one) every window gets it, as in the app then. A test
+  // may answer for itself, or keep the flag as it sets it (caFlags.ts keepsFlagsAsSet).
+  if (caFlagsOnInTests(["ca_privacy_v2"]).length > 0) respondShareSwitches(true);
   // Every Practice button sets what its practice asks just before the start (V23-23).
   listeners.clear();
   Channel.instances = [];

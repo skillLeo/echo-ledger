@@ -1,5 +1,9 @@
 package com.echoledger.mobile.ui.v2.assist
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,14 +28,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.ui.permissionIntent
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIcons
@@ -57,7 +64,8 @@ sealed interface AssistStartUi {
 
 /**
  * Live Assist's start screen (the Live tab's "Start Live Assist"): on the recording under way, Start now; while a session
- * runs, show its card or end it. The consent line is shown before a start, as on the card.
+ * runs, show its card or end it. The consent line is shown before a start, as on the card. [onMicrophone]: the
+ * microphone was refused, so Record now can't record; the way to allow it (null while nothing was refused).
  */
 @Composable
 fun V2AssistStartScreen(
@@ -68,7 +76,8 @@ fun V2AssistStartScreen(
     onShowCard: () -> Unit,
     onAllowCard: () -> Unit,
     onEnd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMicrophone: (() -> Unit)? = null
 ) {
     val c = EchoV2.colors
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
@@ -85,6 +94,15 @@ fun V2AssistStartScreen(
                     Body(stringResource(R.string.v2_assist_start_intro))
                     Body(stringResource(R.string.v2_assist_start_needs_recording))
                     EchoButton(stringResource(R.string.v2_assist_start_record), onRecord, Modifier.fillMaxWidth())
+                    onMicrophone?.let { open ->
+                        Text(stringResource(R.string.v2_setup_why_microphone), style = EchoV2.type.body, color = c.danger)
+                        EchoButton(
+                            stringResource(R.string.ca_setup_mic_settings),
+                            open,
+                            Modifier.fillMaxWidth(),
+                            kind = EchoButtonKind.Secondary
+                        )
+                    }
                 }
 
                 is AssistStartUi.CanStart -> {
@@ -194,7 +212,8 @@ private fun Body(text: String) {
 
 /**
  * The start screen on [AssistHub]: [start] asks the server (with the phone's API and the relay's pins), [cardAllowed]
- * says whether the card may show over other apps, [showCard] shows it.
+ * says whether the card may show over other apps, [showCard] shows it. [onRecord] starts a recording: without the
+ * microphone allowed, Record now asks for it here first. Any recording under way will do, from its first moment.
  */
 @Composable
 fun V2AssistStart(
@@ -205,8 +224,18 @@ fun V2AssistStart(
     showCard: () -> Unit,
     onAllowCard: () -> Unit
 ) {
-    val recording by AssistHub.recordingSessionId.collectAsState()
+    val recording by AssistHub.underWay.collectAsState()
     val active by AssistHub.active.collectAsState()
+    val context = LocalContext.current
+    var microphoneRefused by remember { mutableStateOf(false) }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        microphoneRefused = !granted
+        if (granted) onRecord()
+    }
+    // Refused for good, Android asks no more: this app's page in the phone's settings is the way then.
+    val microphoneSettings: () -> Unit = {
+        permissionIntent(context, "microphone")?.let { runCatching { context.startActivity(it) } }
+    }
     var starting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -233,7 +262,14 @@ fun V2AssistStart(
     V2AssistStartScreen(
         ui = ui,
         onBack = onBack,
-        onRecord = onRecord,
+        onRecord = {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                microphoneRefused = false
+                onRecord()
+            } else {
+                microphone.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
         onStart = { endOther ->
             if (!starting) {
                 starting = true
@@ -256,6 +292,7 @@ fun V2AssistStart(
         },
         onShowCard = showCard,
         onAllowCard = onAllowCard,
-        onEnd = AssistHub::end
+        onEnd = AssistHub::end,
+        onMicrophone = microphoneSettings.takeIf { microphoneRefused }
     )
 }

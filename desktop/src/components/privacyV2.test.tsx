@@ -6,8 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { PinnedWindow, WindowShareView } from "../lib/ipc";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../test/tauri";
-import { makePrivacyStatus, makeSettings } from "../test/fixtures";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondAll, respondShareSwitches, respondWith } from "../test/tauri";
+import { makeEntitlements, makeItem, makePrivacyStatus, makeRecording, makeSettings, makeStatus } from "../test/fixtures";
 import { MainShareLine, MainShareToggle, mainShareSaid } from "./MainShareStrip";
 import { SharePrivacyPageV2 } from "../v2/settings/pages/SharePrivacyV2";
 import { MAC_STEP_AWAY_LINE, HONEST_LINE, macLine } from "../views/main/PrivacySettings";
@@ -17,6 +17,8 @@ import { SharePrivacyPage, SHARE_PRIVACY_INTRO_V2, SHARE_PRIVACY_INTRO_V2_OFF, S
 import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF, captionsShareLine } from "../views/main/CaptureSettings";
 import { CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF, captureHelp } from "../views/main/HelpDialog";
 import { PrivateCallsNotice } from "../views/main/ShareDefaultNotice";
+import MainApp from "../views/main/MainApp";
+import { resetEntitlementsForTests } from "../lib/entitlements";
 import { searchSettings } from "../lib/settingsIndex";
 import { isDragRegion } from "../lib/titleClick";
 import { TitleRow } from "../v2/shell/TitleRow";
@@ -33,6 +35,7 @@ beforeEach(() => resetTauriMock());
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  resetEntitlementsForTests();
 });
 
 describe("the main window's switch and line", () => {
@@ -85,6 +88,42 @@ describe("the main window's switch in the title row", () => {
     const word = button.querySelector(".share-toggle-label")!;
     for (const part of [button, icon, word, box]) expect(isDragRegion(pathOf(part)), part.nodeName).toBe(false);
     fireEvent.click(word);
+    await act(flushAsync);
+    expect(callsOf("privacy_window_share_set")).toEqual([{ which: null, shown: true }]);
+    expect(button).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("in the app during a call, one press flips it, also while the call's status redraws the window (BA-12)", async () => {
+    const call = (elapsedMs: number) => makeStatus({ platform: "macos", recording: makeRecording({ sourceApp: "zoom" }), elapsedMs });
+    resetEntitlementsForTests(makeEntitlements());
+    respond("app_status", makeStatus({ platform: "macos" }));
+    respond("get_settings", makeSettings());
+    respond("library_list", [makeItem("a", { title: "Bilal Usmani" })]);
+    respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" })]);
+    respond("list_clients", { data: [] });
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, ca_privacy_v2: true }, ui_classic: false });
+    respond("privacy_window_share", view({ shown: true, inCall: false, line: "visible" }));
+    respond("privacy_window_share_set", view({ shown: true, line: "visible", chosen: true }));
+    render(<MainApp />);
+    await act(flushAsync);
+    // The new design's code loads first, then the core's answer draws the switch in its title row.
+    const row = within(await screen.findByTestId("title-row", {}, { timeout: 15_000 }));
+    const button = await row.findByRole("switch", { name: "Hide this window from screen shares" });
+    expect(button).toHaveAttribute("aria-checked", "false");
+    // The call starts with the window open (the design is never switched while a recording runs): now it is private.
+    respond("app_status", call(60_000));
+    respond("privacy_window_share", view());
+    await emitEvent("app:status", call(60_000));
+    await emitEvent("privacy:changed", null);
+    await act(flushAsync);
+    expect(button).toHaveAttribute("aria-checked", "true");
+    // The status comes about once a second in a call: one between the press and its release must leave the same button there.
+    fireEvent.mouseDown(button);
+    await emitEvent("app:status", call(61_000));
+    await act(flushAsync);
+    expect(within(screen.getByTestId("title-row")).getByRole("switch", { name: "Hide this window from screen shares" })).toBe(button);
+    fireEvent.mouseUp(button);
+    fireEvent.click(button);
     await act(flushAsync);
     expect(callsOf("privacy_window_share_set")).toEqual([{ which: null, shown: true }]);
     expect(button).toHaveAttribute("aria-checked", "false");
@@ -147,6 +186,58 @@ describe("Settings with ca_privacy_v2", () => {
     expect(screen.getByTestId("share-learn-more")).toHaveTextContent("It does not change what people in the room, or monitoring and exam software, can see.");
     // Search finds it by "screen share".
     expect(searchSettings("screen share").settings.map((r) => r.entry.id)).toContain("share_privacy.calls");
+  });
+
+  it("in the app, Settings' search finds Private during calls by \"live translate\", and Learn more, each opening the page at its row", async () => {
+    const width = window.innerWidth;
+    // Wide enough for the panel beside the page (below 1100 px it is a flyout).
+    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
+    try {
+      resetEntitlementsForTests(makeEntitlements());
+      respondAll({
+        app_status: makeStatus({ platform: "macos" }), get_settings: makeSettings(), library_list: [], library_refresh: [], list_clients: { data: [] },
+        privacy_status: makePrivacyStatus({ platform: "macos" }),
+        ui_flags: { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.settings": true, ca_privacy_v2: true }, ui_classic: false },
+      });
+      respondShareSwitches(true);
+      render(<MainApp />);
+      await act(flushAsync);
+      await screen.findByRole("navigation", { name: "Main" }, { timeout: 15_000 });
+      await emitEvent("main:navigate", { view: "settings" });
+      const panel = within(await screen.findByTestId("nav-panel"));
+      for (const [words, title, id] of [["live translate", "Private during calls", "share_privacy.calls"], ["learn more", "Learn more", "share_privacy.learn"]]) {
+        fireEvent.change(await panel.findByRole("searchbox", { name: "Search settings" }), { target: { value: words } });
+        fireEvent.click(within(panel.getByRole("list", { name: "Matches" })).getByRole("button", { name: title }));
+        await vi.waitFor(() => expect(document.querySelector(".is-highlighted")?.id).toBe(`setting-${id}`), { timeout: 15_000 });
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    }
+  });
+
+  it("promises no more than the last check saw: each window's line is the core's for it, and neither page says more", async () => {
+    // The core's line under a private window after each result (share.rs share_line): "only you can see this" only once
+    // a check passed.
+    const LINES = [
+      ["private", "private", "Private · only you can see this"],
+      ["visible", "may_show", "Whole-screen shares may show this · share one window or a tab"],
+      ["not_checked", "not_checked", "Not checked on this Mac"],
+      ["black_box", "black_box", "Others see a black box here"],
+    ] as const;
+    for (const [badge, line, lineWords] of LINES) {
+      for (const Page of [SharePrivacyPageV2, SharePrivacyPage]) {
+        respond("privacy_status", makePrivacyStatus({ platform: "macos", badge }));
+        respondWith("privacy_window_share", (args) => view({ which: (args as { which: PinnedWindow | null }).which ?? "main", line, lineWords }));
+        const { unmount } = render(<div className="el-root"><Page settings={makeSettings()} patch={async () => true} onCheck={() => undefined} /></div>);
+        await act(flushAsync);
+        const page = screen.getByTestId("share-privacy");
+        expect(Array.from(page.querySelectorAll(".share-line")).map((el) => el.textContent?.startsWith(lineWords)), badge).toEqual([true, true, true, true]);
+        const rest = page.cloneNode(true) as HTMLElement;
+        rest.querySelectorAll(".share-line").forEach((el) => el.remove());
+        expect(rest.textContent, badge).not.toMatch(/only you can see|invisible|undetectable|people see your other apps|notes stay on your screen/i);
+        unmount();
+      }
+    }
   });
 
   it("V23-11: a window's own line says why it is private, with Change that opens Settings at the switch", async () => {

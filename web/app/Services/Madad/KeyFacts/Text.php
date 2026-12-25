@@ -30,6 +30,12 @@ final class Text
     /** @var array<string, string> */
     private static array $folded = [];
 
+    /** One line is asked about a hundred lists of words, one after the other: the last ones stay cut into words. */
+    private const LINES_KEPT = 200;
+
+    /** @var array<string, list<Token>> */
+    private static array $cut = [];
+
     /** One simple form for matching: no vowel marks, one form per letter, normal digits, small letters. */
     public static function fold(string $word, string $lang = 'ar'): string
     {
@@ -60,6 +66,18 @@ final class Text
     /** @return list<Token> */
     public static function tokens(string $text, string $lang): array
     {
+        $key = $lang.' '.$text;
+        if (! isset(self::$cut[$key])) {
+            self::$cut = count(self::$cut) < self::LINES_KEPT ? self::$cut : [];
+            self::$cut[$key] = self::cut($text, $lang);
+        }
+
+        return self::$cut[$key];
+    }
+
+    /** @return list<Token> */
+    private static function cut(string $text, string $lang): array
+    {
         static $pattern = null;
         $pattern ??= '/د\.'.self::SPACE.'?إ\.?|ر\.'.self::SPACE.'?س\.?|ر\.'.self::SPACE.'?ق\.?|د\.'.self::SPACE.'?ك\.?|ر\.'.self::SPACE.'?ع\.?'
             .'|[AaPp]\.'.self::SPACE.'?[Mm]\.?|US\$'
@@ -79,6 +97,7 @@ final class Text
             if (str_ends_with($word, '.')) {
                 $word = substr($word, 0, -1); // د.إ. and د.إ, a.m. and a.m
             }
+            $word = AsHeard::usual($word, $lang); // ڈیرہمز
             $out[] = new Token($raw, $word, $start, $end, $gap, preg_match('/[A-Za-z]/', $raw) === 1);
             $lastByte = $byte + strlen($raw);
             $lastChar = $end;

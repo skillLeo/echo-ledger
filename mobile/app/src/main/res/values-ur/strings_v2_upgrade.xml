@@ -50,7 +50,7 @@
     <string name="v2_up_share_head">EchoLedger %1$s کی ادائیگی</string>
     <string name="v2_up_paid_add">ادائیگی کر دی؟ رسید کا اسکرین شاٹ شامل کریں تاکہ ہم اسے دیکھ سکیں۔</string>
     <string name="v2_up_add_receipt">ادائیگی کی رسید شامل کریں</string>
-    <string name="v2_up_pay_later">میں بعد میں ادا کروں گا</string>
+    <string name="v2_up_pay_later">بعد میں ادائیگی کریں</string>
     <string name="v2_up_another">ہمیں ایک اور رسید چاہیے: %1$s</string>
     <string name="v2_up_receipt_help">آپ کی رسید کا اسکرین شاٹ یا PDF۔ اس میں رقم، تاریخ اور وقت، اور ٹرانزیکشن ID ہونی چاہیے۔ آپ اپنا بیلنس چھپا سکتے ہیں۔</string>
     <string name="v2_up_add_screenshot">اسکرین شاٹ شامل کریں</string>

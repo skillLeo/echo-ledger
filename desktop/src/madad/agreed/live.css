@@ -1,0 +1,9 @@
+/* The deal in the real call (flag md_agreed): its page in the place of an opened proof, and the card for the client under the points.
+   Every colour, size and time is a token's. */
+.mdg-page { position: relative; display: flex; flex-direction: column; gap: var(--el-space-16); min-inline-size: 0; }
+.mdg-page:focus { outline: none; }
+/* The panel cuts off what leaves it, so the button and its name stand inside, on the title's line. */
+.mdg-shut { position: absolute; inset-block-start: calc(var(--el-space-8) * -1); inset-inline-end: calc(var(--el-space-8) * -1); }
+.mdg-shut .mdf-tip { inset-inline: auto 0; translate: none; }
+.mdg-page[data-over] .mdg-title { padding-inline-end: var(--el-space-32); }
+.mdg-went:empty { display: none; }

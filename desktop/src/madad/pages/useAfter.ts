@@ -4,35 +4,42 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AfterData, Learned } from "./data";
 import type { LearnedAnswer } from "./LearnedCards";
 
-/** So long between two looks at a call that is still being read. */
+/** So long between two looks at a call that is still being read; after some minutes (or offline) once a minute is enough. */
 export const AFTER_EVERY_MS = 10_000;
+export const AFTER_LATER_MS = 60_000;
+const OFTEN = 18;
 
 const SAYS: Record<LearnedAnswer["answer"], NonNullable<Learned["answer"]>> = { right: "right", fix: "fixed", not_important: "not_important" };
 
 /** Why the server did not take what was typed; its own texts are English only. */
-const WHY: Record<string, NonNullable<Learned["failed"]>["why"]> = { fix_needs_value: "value", fix_needs_day: "day" };
+const WHY: Record<string, NonNullable<Learned["failed"]>["why"]> = { fix_needs_value: "value", fix_needs_day: "day", fix_needs_included: "included" };
 const codeOf = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "");
+/** In Trash, deleted, or not for this person: asking again brings nothing. */
+const isGone = (error: unknown) => [403, 404].includes(Number((error as { status?: unknown } | null)?.status)) || ["not_found", "not_allowed", "forbidden"].includes(codeOf(error));
 
-/** The answers to what was learned, on the page after a call and to what waits on the page before the next one. `again` asks for the page
- *  once more: after a correction, whose value the server reads, and when the fact was changed somewhere else meanwhile. */
-export function useAnswers(send: (id: string, answer: LearnedAnswer) => Promise<unknown>, again?: () => void) {
-  const [answers, setAnswers] = useState<Record<string, { answer: LearnedAnswer; failed?: Learned["failed"] }>>({});
-  const at = useRef({ send, again });
-  at.current = { send, again };
+/** The answers to what was learned, on the page after a call and to what waits on the page before the next one. `of`: the call or the file
+ *  they belong to; for another one they start new. `again` asks for the page once more after each answer: the server reads the value of a
+ *  correction, takes an answered promise from the other lists, and may know that the fact was changed somewhere else meanwhile. */
+export function useAnswers(of: string | null, send: (id: string, answer: LearnedAnswer) => Promise<unknown>, again?: () => void) {
+  const [given, setGiven] = useState<{ of: string | null; all: Record<string, { answer: LearnedAnswer; failed?: Learned["failed"] }> }>({ of, all: {} });
+  const at = useRef({ of, send, again });
+  at.current = { of, send, again };
   const onAnswer = useCallback(async (id: string, answer: LearnedAnswer) => {
-    const say = (failed?: Learned["failed"]) => setAnswers((all) => ({ ...all, [id]: { answer, failed } }));
+    // An answer that comes back when another call is on the page changes nothing there.
+    const here = () => at.current.of === of;
+    const say = (failed?: Learned["failed"]) => here() && setGiven((old) => ({ of, all: { ...(old.of === of && old.all), [id]: { answer, failed } } }));
     say();
     try {
       await at.current.send(id, answer);
-      if (answer.answer === "fix") at.current.again?.();
+      if (here()) at.current.again?.();
     } catch (error) {
       const code = codeOf(error);
       say({ typed: answer.answer === "fix" ? answer.text : undefined, why: WHY[code] });
-      if (code === "fact_changed") at.current.again?.();
+      if (code === "fact_changed" && here()) at.current.again?.();
     }
-  }, []);
+  }, [of]);
   const answered = (learned: Learned[]) => learned.map((one): Learned => {
-    const mine = answers[one.id];
+    const mine = given.of === of ? given.all[one.id] : undefined;
     // What the server says about it counts more than what was typed here: it has read the value.
     if (!mine || one.answer) return one;
     if (mine.failed) return { ...one, failed: mine.failed };
@@ -41,35 +48,52 @@ export function useAnswers(send: (id: string, answer: LearnedAnswer) => Promise<
   return { answered, onAnswer };
 }
 
-export interface AfterCore {
-  load: () => Promise<AfterData>;
+/** What the server says about `of` (a call, a file), asked again for as long as `goesOn` says that more may come. For another one it starts
+ *  new; null asks nothing. `data` is null until the first answer is there, and `gone` once the server says that there is no such thing for
+ *  this person (any more). */
+export function useLooks<T>(of: string | null, load: () => Promise<T>, goesOn: (now: T) => boolean) {
+  const [page, setPage] = useState<{ of: string | null; data: T | null; gone: boolean }>({ of, data: null, gone: false });
+  const at = useRef({ load, goesOn });
+  at.current = { load, goesOn };
+  const next = useRef(() => {});
+  useEffect(() => {
+    if (of === null) return;
+    let here = true;
+    let later: ReturnType<typeof setTimeout>;
+    let looks = 0;
+    let waits = 0;
+    const look = async () => {
+      clearTimeout(later);
+      const mine = ++looks;
+      let gone = false;
+      const now = await at.current.load().catch((error: unknown) => { gone = isGone(error); return null; });
+      // Another call is on the page, or a later look is on its way: this one may be older than what was answered since.
+      if (!here || mine !== looks) return;
+      if (gone) return setPage({ of, data: null, gone });
+      // What is on the page stays there when a look fails.
+      if (now !== null) setPage({ of, data: now, gone });
+      if (now === null || at.current.goesOn(now)) later = setTimeout(() => void look(), waits++ < OFTEN ? AFTER_EVERY_MS : AFTER_LATER_MS);
+    };
+    next.current = () => { if (here) void look(); };
+    void look();
+    return () => { here = false; clearTimeout(later); };
+  }, [of]);
+  const again = useCallback(() => next.current(), []);
+  return { data: page.of === of ? page.data : null, gone: page.of === of && page.gone, again };
+}
+
+/** An error carries `code`, and `status` where the server answered. */
+export interface AfterCore<T> {
+  load: () => Promise<T>;
+  /** What the page shows of it, read again with every paint: a name can come later than the call. */
+  read: (answer: T) => AfterData;
   answer: (id: string, answer: LearnedAnswer) => Promise<unknown>;
 }
 
-/** Null until the first answer is there. */
-export function useAfter(core: AfterCore) {
-  const [data, setData] = useState<AfterData | null>(null);
-  const at = useRef(core);
-  at.current = core;
-  const again = useRef(() => {});
-  useEffect(() => {
-    let here = true;
-    let next: ReturnType<typeof setTimeout>;
-    let looks = 0;
-    const look = async () => {
-      clearTimeout(next);
-      const mine = ++looks;
-      // What is on the page stays there when a look fails.
-      const now = await at.current.load().catch(() => null);
-      // A later look is on its way: this one may be older than what was answered since.
-      if (!here || mine !== looks) return;
-      if (now) setData(now);
-      if (!now || now.reading) next = setTimeout(() => void look(), AFTER_EVERY_MS);
-    };
-    again.current = () => { if (here) void look(); };
-    void look();
-    return () => { here = false; clearTimeout(next); };
-  }, []);
-  const { answered, onAnswer } = useAnswers(core.answer, () => again.current());
-  return { data: data && { ...data, learned: answered(data.learned) }, onAnswer };
+/** `call`: whose page it is, null while no call is over. */
+export function useAfter<T>(call: string | null, core: AfterCore<T>) {
+  const { data: answer, gone, again } = useLooks(call, core.load, (now) => core.read(now).reading);
+  const { answered, onAnswer } = useAnswers(call, core.answer, again);
+  const data = answer === null ? null : core.read(answer);
+  return { data: data && { ...data, learned: answered(data.learned) }, gone, onAnswer, again };
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assist\Http\Ai;
 
+use App\Services\Assist\AssistModels;
 use App\Services\Assist\Http\Prompt\Prompt;
 
 /**
@@ -35,7 +36,7 @@ final readonly class ModelRequest
      */
     public static function for(string $model, Prompt $prompt, int $maxOutputTokens): self
     {
-        $spec = (array) config("assist.models.{$model}", []);
+        $spec = AssistModels::spec($model) ?? [];
 
         return new self(
             $model,
@@ -73,6 +74,6 @@ final readonly class ModelRequest
     /** How long [$model] may take to its first token, in milliseconds. */
     public static function firstTokenMs(string $model): int
     {
-        return (int) config("assist.models.{$model}.first_token_timeout_ms", 5000);
+        return (int) (AssistModels::spec($model)['first_token_timeout_ms'] ?? 5000);
     }
 }

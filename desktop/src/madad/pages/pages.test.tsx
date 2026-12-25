@@ -2,12 +2,13 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { after, before, goal, people } from "../../../scripts/screens/madadPagesData";
 import { word, type WindowLang } from "../words";
-import { After, type AfterProps } from "./After";
+import { After, AfterGone, type AfterProps } from "./After";
 import { Before, GOAL_LETTERS, type BeforeProps } from "./Before";
 import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
+import { Words } from "./Words";
 
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
@@ -177,6 +178,31 @@ describe("after the call", () => {
     expect(onWhatsApp).toHaveBeenCalledOnce();
   });
 
+  it.each(["en", "ar", "ur"] as const)("says what was learned in a sentence of its own, so a low window can leave the question to the ear: %s", (lang) => {
+    const { container } = render(<AfterStripHead lang={lang} assistant="Madad" data={after(lang, "agreed")} />);
+    const note = container.querySelector(".mdf-strip-note")!;
+    expect(note.querySelector(".mdp-asks")?.textContent).toMatch(/[?؟]$/);
+    expect(note.firstChild!.textContent).toMatch(/[.۔]$/);
+    expect(note.textContent).toBe(word("X.learned", lang, { assistant: "Madad", count: after(lang, "agreed").learned.length }));
+  });
+
+  it.each([
+    ["en", "Website: 5,000 SAR", ["5,000 SAR"]],
+    ["en", "Contract: you promised it by 20 December", ["20 December"]],
+    ["ar", "الموقع: 5,000 ريال", ["5,000 ريال"]],
+    ["ur", "ویب سائٹ: 5,000 ریال، 20 دسمبر تک", ["5,000 ریال", "20 دسمبر"]],
+    ["ur", "Website: 5,000 SAR", ["5,000 SAR"]],
+  ])("keeps a number with its word in a headline, and changes no letter of it: %s, %s", (lang, text, together) => {
+    const { container } = render(<Words lang={lang} whole>{text}</Words>);
+    expect(container.textContent).toBe(text);
+    expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual(together);
+  });
+
+  it("has no button for a reminder that nobody sends", () => {
+    afterPage({ onRemind: null });
+    expect(screen.queryByRole("button", { name: /^Remind me/ })).toBeNull();
+  });
+
   it("ticks a step off and on, and says when a reminder is set", () => {
     const [onStep, onRemind] = [vi.fn(), vi.fn()];
     const data = after("en", "agreed");
@@ -200,6 +226,11 @@ describe("after the call", () => {
     const { container } = afterPage({ data: after("en", "kept-nothing"), goal: "Agree on the price" });
     expect(container.textContent).toBe(word("after.keptNothing", "en", { assistant: "Madad" }));
     expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it.each(["en", "ar", "ur"] as const)("says in one sentence that a call is gone, in %s", (lang) => {
+    const { container } = render(<AfterGone lang={lang} />);
+    expect([container.textContent, screen.getByRole("status").textContent]).toEqual([word("after.gone", lang), word("after.gone", lang)]);
   });
 
   it("shows what the person wanted from the call, and no empty place when nothing was typed", () => {
@@ -241,6 +272,22 @@ describe("what was learned", () => {
     expect(onAnswer).toHaveBeenCalledWith("l0", { answer: "fix", text: "60% before" });
   });
 
+  it("the keyboard stays at the point whose buttons went", () => {
+    const [one] = five;
+    const { rerender } = render(<LearnedCards lang="en" learned={[one]} onAnswer={() => {}} />);
+    const press = (name: string | RegExp) => { button(name).focus(); fireEvent.click(button(name)); };
+    const card = screen.getByRole("region", { name: "Topic 0" });
+    press(/^Fix: /);
+    press("Cancel");
+    expect(document.activeElement).toBe(card);
+    press(/^Fix: /);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(document.activeElement).toBe(card);
+    press(/^Right: /);
+    rerender(<LearnedCards lang="en" learned={[{ ...one, answer: "right" }]} onAnswer={() => {}} />);
+    expect([document.activeElement, within(card).queryAllByRole("button").length]).toEqual([card, 0]);
+  });
+
   it("asks the question above the cards where the strip has no head", () => {
     const data = after("en", "agreed");
     render(<AfterStrip lang="en" assistant="Madad" as="stack" data={data} onAnswer={() => {}} />);
@@ -259,7 +306,7 @@ describe("what was learned", () => {
     const data = after("en", "agreed");
     const answered = { ...data, learned: data.learned.map((l, n) => (n === 0 ? { ...l, answer: "right" as const } : l)) };
     render(<><AfterStripHead lang="en" assistant="Madad" data={answered} /><AfterStrip lang="en" assistant="Madad" as="cards" data={answered} onAnswer={() => {}} /></>);
-    expect(screen.getByText(word("X.learned", "en", { assistant: "Madad", count: 2 }))).toBeTruthy();
+    expect(document.querySelector(".mdf-strip-note")!.textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 2 }));
     const cards = screen.getAllByRole("region");
     expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
   });
@@ -313,5 +360,22 @@ describe("the choice of the person or project", () => {
     fireEvent.click(button(word("pick.add", "en", { name: "Omar" })));
     fireEvent.click(button(word("L.noFile", "en")));
     expect([onAdd.mock.calls, onPick.mock.calls]).toEqual([[["Omar"]], [[null]]]);
+  });
+
+  it("adds what was typed also when somebody else is found, asks for a name first, and adds nobody twice", () => {
+    const onAdd = vi.fn();
+    picker({ onAdd });
+    fireEvent.click(button(word("L.newFile", "en")));
+    expect([screen.getByRole("alert").textContent, document.activeElement]).toEqual([word("pick.typeName", "en"), field()]);
+    const [there] = people("en");
+    fireEvent.change(field(), { target: { value: there.name.toUpperCase() } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(button(word("L.newFile", "en")));
+    expect([screen.getByRole("alert").textContent, document.activeElement]).toEqual([word("pick.taken", "en", { name: there.name.toUpperCase() }), field()]);
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.change(field(), { target: { value: there.name.slice(0, 3) } });
+    expect(names().length).toBeGreaterThan(0);
+    fireEvent.click(button(word("pick.add", "en", { name: there.name.slice(0, 3) })));
+    expect(onAdd.mock.calls).toEqual([[there.name.slice(0, 3)]]);
   });
 });

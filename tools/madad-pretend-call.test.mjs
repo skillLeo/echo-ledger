@@ -987,6 +987,15 @@ describe('what one half of a sentence in the text says', () => {
     assert.deepEqual(good('command', { ...ask, data: {} }), ['data has no "text"'], 'empty is not the same as missing');
   });
 
+  test('when the suggested answers of a call are used up, its state says so until it ends', () => {
+    says('`sentences_why?` stands only beside `off`: `used_up` means that this call has had as many as it may.', 'It stays so until the call ends, and the next call begins with `on`.',
+      'A window says it once and calmly, without red and without an offer.');
+    const { data } = sample('call.state-answers-used-up');
+    assert.deepEqual([data.sentences, data.sentences_why, data.captions, data.checks], ['off', 'used_up', 'on', 'on']);
+    assert.deepEqual(good('call.state', { ...data, sentences_why: 'later' }), ['sentences_why is not one of used_up']);
+    for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
+  });
+
   test('the state of the call says whether anybody can write a sentence', () => {
     says('- `sentences?`: `on`, or `off` while nobody can write a sentence', 'Missing means `on`. With `off` a window sends no question (`say.ask`), and its button says why.');
     const { data } = sample('call.state-no-sentences');

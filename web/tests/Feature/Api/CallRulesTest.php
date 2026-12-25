@@ -251,6 +251,17 @@ describe('which rule wins', function () {
             ->and($resolve(number: '03001234567', source: 'whatsapp'))->toBe('always_audio');
     });
 
+    it('knows a contact written the local way when the call has its country\'s code', function (string $home, string $abroad) {
+        callRule($this, ['kind' => 'contact', 'number' => $home, 'action' => 'dont_record']);
+
+        expect(($this->resolve)(number: $abroad, source: 'whatsapp'))->toBe('dont_record')
+            ->and(($this->resolve)(number: $home, source: 'whatsapp'))->toBe('dont_record');
+        // The same person: their rule changes, no second one comes.
+        $this->postJson('/api/call-rules', ['kind' => 'contact', 'number' => $abroad, 'action' => 'always_transcribe'])->assertOk();
+        expect(($this->resolve)(number: $home, source: 'whatsapp'))->toBe('always_transcribe');
+    })->with([['050 123 4567', '+966 50 123 4567'], ['04 123 4567', '+971 4 123 4567'], ['3312 3456', '+974 3312 3456'], ['3612 3456', '+973 3612 3456'],
+        ['5012 3456', '+965 5012 3456'], ['9212 3456', '+968 9212 3456'], ['0300 7654321', '+92 300 7654321'], ['07700 900123', '+44 7700 900123']]);
+
     it('drops short and missed calls unless the person keeps them', function () {
         $resolve = $this->resolve;
         expect($resolve(number: '+923001234567', seconds: 29))->toBe(CallRules::NOT_KEPT)

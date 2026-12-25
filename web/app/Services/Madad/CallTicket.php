@@ -62,17 +62,19 @@ final class CallTicket
     public function __construct(
         private readonly CallKeys $keys,
         private readonly CallRights $rights,
+        private readonly CallSwitch $calls,
         private readonly RelayHealth $relay,
         private readonly SettingsRepository $settings,
         private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
+        private readonly CheckSwitches $switches,
     ) {}
 
     /**
      * A ticket for the call [$callId] of [$device]. The order of the answers says nothing about anybody else's call:
      * first whose it is, then whether it runs, then what the person may do, then the money.
      *
-     * @param  array{file_id?: string|null, langs?: array{me?: string|null, them?: string|null}}  $asked
+     * @param  array{file_id?: string|null, file_v?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
      * @return array{url: string, token: string, expires_at: string, rights: list<string>}
      */
     public function for(Device $device, string $callId, array $asked = []): array
@@ -96,7 +98,8 @@ final class CallTicket
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file) {
+            // A pick counts only on top of the choice the app knew: its own words may be older than a move on the website.
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (int) ($asked['file_v'] ?? 0) === (int) $row->file_version) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
@@ -112,6 +115,12 @@ final class CallTicket
         }
         if ($row->client_id !== null) {
             $claims += ['file_id' => $row->client_id, 'file_v' => $row->file_version];
+        }
+
+        // Asked after the call has its row: for who had none before, a check that went off for new people is off.
+        $off = $this->switches->offFor($user);
+        if ($off !== []) {
+            $claims['quiet'] = $off;
         }
 
         return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];
@@ -211,7 +220,8 @@ final class CallTicket
     }
 
     /**
-     * The rights that are on for the person and in their plan; with none, the reason.
+     * The rights that are on for the person and in their plan; with none, the reason. While Madad in calls is switched off,
+     * nobody hears a word about their plan.
      *
      * @return non-empty-list<string>
      */
@@ -221,6 +231,7 @@ final class CallTicket
         if ($on === []) {
             throw new ApiError(403, 'turned_off', 'Checks during calls are turned off for now. Captions keep working.', ['feature' => 'call_checks']);
         }
+        $this->calls->check();
         $planned = $this->rights->inPlan($on, $user, $workspaceId);
         if ($planned === []) {
             throw Entitlements::locked((string) config("madad.MA-04d.rights.{$on[0]}.feature"));
@@ -232,9 +243,14 @@ final class CallTicket
     /** The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. */
     private function address(): string
     {
-        $url = RelayToken::url($this->settings->get('relay.url'));
+        $setting = $this->settings->get('relay.url');
+        $beside = self::besideThisServer($setting);
+        $url = $beside ?? RelayToken::url($setting);
         if ($url === null || ! $this->keys->ready()) {
             throw CallKeys::notSetUp();
+        }
+        if ($beside !== null) {
+            return $beside.self::PATH;
         }
         $report = $this->relay->recent() ?? $this->relay->check();
         if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true)) {
@@ -242,6 +258,21 @@ final class CallTicket
         }
 
         return substr($url, 0, -strlen(RelayToken::PATH)).self::PATH;
+    }
+
+    /**
+     * A relay on the same computer as this server, for a call that is played there as a whole: the setting is exactly
+     * `ws://127.0.0.1:<port>`, and the server runs on somebody's own computer or in the tests. A deployed server never
+     * hands it out, whatever is set, and of the apps only EchoLedger Test takes it. RelayHealth asks public addresses
+     * only, so its health is not asked.
+     */
+    private static function besideThisServer(mixed $setting): ?string
+    {
+        if (! app()->environment('local', 'testing') || ! is_string($setting) || preg_match('/^ws:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/D', $setting, $m) !== 1) {
+            return null;
+        }
+
+        return (int) $m[1] <= 65535 ? $setting : null;
     }
 
     /**

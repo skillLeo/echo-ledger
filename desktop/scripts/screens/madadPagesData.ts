@@ -68,7 +68,7 @@ export function before(lang: WindowLang, state: BeforeState): BeforeData {
   const asked = ASKED[lang];
   const waits = state === "confirm" ? [{ id: "y1", topic: asked.yes[0], text: asked.yes[1], from: asked.yes[2] }] : [];
   return {
-    me: { initial: w.me }, them: state === "nobody" ? null : { name: w.them, initial: w.initial }, where: state === "where" ? { state: "ask", guess: places(lang)[0] } : state === "where-none" ? { state: "ask" } : state === "ready" ? { state: "known", place: PLACES[lang][0], tz: "Europe/London" } : undefined, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
+    me: { initial: w.me }, them: state === "nobody" ? null : { id: "f1", name: w.them, initial: w.initial }, where: state === "where" ? { state: "ask", guess: places(lang)[0] } : state === "where-none" ? { state: "ask" } : state === "ready" ? { state: "known", place: PLACES[lang][0], tz: "Europe/London" } : undefined, file: half ? { state: "reading", read: 3, of: 7 } : { state: "ready", read: 7, of: 7 },
     checks: kinds.map((kind, n) => (n === 0 && state === "no-sound" ? { kind, value: w.checks[n], state: "wrong", help: w.noSound } : { kind, value: w.checks[n], state: "ok" })),
     lastAgreed: { id: "a1", text: w.last[0], from: w.last[1] }, open: half ? [] : [...waits.map(({ id, from }) => ({ id, text: asked.open, from })), { id: "o1", text: w.open[0], from: w.open[1] }], confirm: waits,
     which: state === "which" ? [{ id: "website", topic: asked.topic, about: "price", options: asked.two.map(([text, from], n) => ({ id: `f${n}`, text, from })) }] : [],

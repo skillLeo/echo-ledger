@@ -3169,8 +3169,14 @@
    "id": "R261",
    "lang": "en",
    "text": "no one told me",
-   "facts": [],
-   "note": "not a refusal"
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a 'not' of the sentence, no answer"
   },
   {
    "id": "R262",
@@ -14897,6 +14903,2872 @@
    "text": "لاول مرة",
    "facts": [],
    "note": "for the first time"
+  },
+  {
+   "id": "R1129",
+   "lang": "ur",
+   "text": "میں اسے ہزار ریال دوں گا",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1130",
+   "lang": "ur",
+   "text": "اسے مہینے بعد بھیجیں",
+   "facts": [],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1131",
+   "lang": "ur",
+   "text": "اِسے دو ہزار ریال دیں",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "riyal"
+    ]
+   ],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1132",
+   "lang": "ur",
+   "text": "آپ اسے بھیجیں۔",
+   "facts": [],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1133",
+   "lang": "ur",
+   "text": "ہم اسے ریال میں دیں گے۔",
+   "facts": [],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1134",
+   "lang": "ur",
+   "text": "ہم پچاسے کریں",
+   "facts": [],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1135",
+   "lang": "ur",
+   "text": "میرے نواسے آئے ہیں",
+   "facts": [],
+   "note": "him or it, no 80: the last letter tells"
+  },
+  {
+   "id": "R1136",
+   "lang": "ur",
+   "text": "اِسی ہزار ریال میں کام کریں",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "with its vowel sign it is always 'this very'"
+  },
+  {
+   "id": "R1137",
+   "lang": "ur",
+   "text": "اُسی مہینے ادا کریں",
+   "facts": [],
+   "note": "that very month"
+  },
+  {
+   "id": "R1138",
+   "lang": "ur",
+   "text": "اسی کمرے میں ملتے ہیں",
+   "facts": [],
+   "note": "this very one, no 80"
+  },
+  {
+   "id": "R1139",
+   "lang": "ur",
+   "text": "اسی بندے نے کہا",
+   "facts": [],
+   "note": "this very one, no 80"
+  },
+  {
+   "id": "R1140",
+   "lang": "ur",
+   "text": "اسی آدمی سے بات ہوئی",
+   "facts": [],
+   "note": "this very one, no 80"
+  },
+  {
+   "id": "R1141",
+   "lang": "ur",
+   "text": "اسی کال میں بات کرتے ہیں",
+   "facts": [],
+   "note": "this very one, no 80"
+  },
+  {
+   "id": "R1142",
+   "lang": "ur",
+   "text": "اسی کمرے بک ہیں",
+   "facts": [
+    [
+     "number",
+     80,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1143",
+   "lang": "ur",
+   "text": "اسی کرسیاں چاہئیں",
+   "facts": [
+    [
+     "number",
+     80,
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1144",
+   "lang": "ur",
+   "text": "اسی ہزار ریال",
+   "facts": [
+    [
+     "amount",
+     80000,
+     "riyal"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1145",
+   "lang": "ur",
+   "text": "منڈی میں ریٹ کیا ہے",
+   "facts": [],
+   "note": "the market, not Monday"
+  },
+  {
+   "id": "R1146",
+   "lang": "ur",
+   "text": "سبزی منڈی سے مال لائیں",
+   "facts": [],
+   "note": "the market, not Monday"
+  },
+  {
+   "id": "R1147",
+   "lang": "ur",
+   "text": "منڈے کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1148",
+   "lang": "ur",
+   "text": "سنڈے کو چھٹی ہے",
+   "facts": [
+    [
+     "weekday",
+     "sunday",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1149",
+   "lang": "ur",
+   "text": "پاکستانی شہری",
+   "facts": [],
+   "note": "a citizen, goats, a title"
+  },
+  {
+   "id": "R1150",
+   "lang": "ur",
+   "text": "بکری کا گوشت",
+   "facts": [],
+   "note": "a citizen, goats, a title"
+  },
+  {
+   "id": "R1151",
+   "lang": "ur",
+   "text": "دو بکرے",
+   "facts": [],
+   "note": "a citizen, goats, a title"
+  },
+  {
+   "id": "R1152",
+   "lang": "ur",
+   "text": "پیر صاحب سے ملنا ہے",
+   "facts": [],
+   "note": "a citizen, goats, a title"
+  },
+  {
+   "id": "R1153",
+   "lang": "ur",
+   "text": "بکرا عید کے بعد",
+   "facts": [
+    [
+     "event",
+     "eid",
+     "after"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1154",
+   "lang": "ur-Latn",
+   "text": "pir sahab se milna hai",
+   "facts": [],
+   "note": ""
+  },
+  {
+   "id": "R1155",
+   "lang": "ar",
+   "text": "موعد غداء مع العميل",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1156",
+   "lang": "ar",
+   "text": "غداء عمل",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1157",
+   "lang": "ar",
+   "text": "تسريب ماء في المستودع",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1158",
+   "lang": "ar",
+   "text": "كهرباء وماء",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1159",
+   "lang": "ar",
+   "text": "معرض الفن",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1160",
+   "lang": "ar",
+   "text": "السفن وصلت الميناء",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1161",
+   "lang": "ar",
+   "text": "سفن الشحن تأخرت",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1162",
+   "lang": "ar",
+   "text": "لِمَ تأخرت",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1163",
+   "lang": "ar",
+   "text": "السيد سميت اتصل",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1164",
+   "lang": "ar",
+   "text": "لفائف قماش",
+   "facts": [],
+   "note": "lunch, water, art, ships, why, a name, rolls"
+  },
+  {
+   "id": "R1165",
+   "lang": "ar",
+   "text": "القاعة تتسع لخمسين شخص",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "note": "it seats fifty"
+  },
+  {
+   "id": "R1166",
+   "lang": "ar",
+   "text": "نتغدى غداً",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1167",
+   "lang": "ar",
+   "text": "السعر سفن دولار",
+   "facts": [
+    [
+     "amount",
+     7,
+     "dollar"
+    ]
+   ],
+   "note": ""
+  },
+  {
+   "id": "R1168",
+   "lang": "ar",
+   "text": "كمية ألف ريال",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "a quantity, not 'like a hundred'"
+  },
+  {
+   "id": "R1169",
+   "lang": "ar",
+   "text": "الكمية ألف ريال",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "a quantity, not 'like a hundred'"
+  },
+  {
+   "id": "R1170",
+   "lang": "ar",
+   "text": "معرض الفن ألف ريال",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "art, no eleven"
+  },
+  {
+   "id": "R1171",
+   "lang": "ar",
+   "text": "اللون وايت ألف ريال",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "white, not 'and eight'"
+  },
+  {
+   "id": "R1172",
+   "lang": "ar",
+   "text": "كايتي وكالفين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "two names"
+  },
+  {
+   "id": "R1173",
+   "lang": "ur",
+   "text": "اکی آون ہزار روپیے",
+   "facts": [
+    [
+     "amount",
+     51000,
+     "rupee"
+    ]
+   ],
+   "note": "one number word in two pieces: never the thousand alone"
+  },
+  {
+   "id": "R1174",
+   "lang": "ur",
+   "text": "انہوں نے اکی آون ہزار روپیے کی پیشکش کی",
+   "facts": [
+    [
+     "amount",
+     51000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1175",
+   "lang": "ur",
+   "text": "ایک آون ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     51000,
+     "rupee"
+    ]
+   ],
+   "note": "اکاون"
+  },
+  {
+   "id": "R1176",
+   "lang": "ur",
+   "text": "قیمت ترے پن ہزار روپے ہے",
+   "facts": [
+    [
+     "amount",
+     53000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1177",
+   "lang": "ur",
+   "text": "چھے ہتر ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     76000,
+     "rupee"
+    ]
+   ],
+   "note": "the six is a number of its own, ہتر is none"
+  },
+  {
+   "id": "R1178",
+   "lang": "ur",
+   "text": "اٹھا رہ ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     18000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1179",
+   "lang": "ur",
+   "text": "پچ پن فیصد discount",
+   "facts": [
+    [
+     "percent",
+     55,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1180",
+   "lang": "ur",
+   "text": "پچ اس ہزار",
+   "facts": [
+    [
+     "number",
+     50000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1181",
+   "lang": "ur",
+   "text": "اک تیس ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     31000,
+     "rupee"
+    ]
+   ],
+   "note": "never 30,000"
+  },
+  {
+   "id": "R1182",
+   "lang": "ur",
+   "text": "چو بیس مہینے",
+   "facts": [
+    [
+     "duration",
+     24,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1183",
+   "lang": "ur",
+   "text": "ان تیس ہزار روپے میں سے",
+   "facts": [
+    [
+     "amount",
+     30000,
+     "rupee"
+    ]
+   ],
+   "note": "those thirty thousand"
+  },
+  {
+   "id": "R1184",
+   "lang": "ur",
+   "text": "سن تیس ہزار روپے دوں گا",
+   "facts": [
+    [
+     "amount",
+     30000,
+     "rupee"
+    ]
+   ],
+   "note": "listen, thirty thousand"
+  },
+  {
+   "id": "R1185",
+   "lang": "ur",
+   "text": "سر سٹھ ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     "سر سٹھ ہزار",
+     "rupee"
+    ]
+   ],
+   "note": "67, with one letter wrong: the words, never 1,000"
+  },
+  {
+   "id": "R1186",
+   "lang": "ur",
+   "text": "سڑ سٹھ ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     67000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1187",
+   "lang": "ur",
+   "text": "سر ساٹھ ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     60000,
+     "rupee"
+    ]
+   ],
+   "note": "sir, sixty thousand"
+  },
+  {
+   "id": "R1188",
+   "lang": "ur",
+   "text": "آون ہزار روپے",
+   "facts": [
+    [
+     "amount",
+     "آون ہزار",
+     "rupee"
+    ]
+   ],
+   "note": "the first letter of 52 is lost"
+  },
+  {
+   "id": "R1189",
+   "lang": "ur",
+   "text": "قیمت نتالیس ہزار ہے",
+   "facts": [
+    [
+     "number",
+     "نتالیس ہزار",
+     null
+    ]
+   ],
+   "note": "39"
+  },
+  {
+   "id": "R1190",
+   "lang": "ur",
+   "text": "وہ آپ کے ساتھ رہ گیا",
+   "facts": []
+  },
+  {
+   "id": "R1191",
+   "lang": "en",
+   "text": "for ty percent",
+   "facts": [
+    [
+     "percent",
+     40,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1192",
+   "lang": "en",
+   "text": "it is fif ty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     50000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1193",
+   "lang": "en",
+   "text": "seven teen months",
+   "facts": [
+    [
+     "duration",
+     17,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1194",
+   "lang": "en",
+   "text": "for ten percent",
+   "facts": [
+    [
+     "percent",
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1195",
+   "lang": "en",
+   "text": "for a hundred riyals",
+   "facts": [
+    [
+     "amount",
+     100,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1196",
+   "lang": "en",
+   "text": "orty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     "orty thousand",
+     "riyal"
+    ]
+   ],
+   "note": "the first letter is lost"
+  },
+  {
+   "id": "R1197",
+   "lang": "ar",
+   "text": "خمس ين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     50000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1198",
+   "lang": "ar",
+   "text": "سب عين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     70000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1199",
+   "lang": "ar",
+   "text": "ربعين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     "ربعين ألف",
+     "riyal"
+    ]
+   ],
+   "note": "40 without its first letter, or two quarters"
+  },
+  {
+   "id": "R1200",
+   "lang": "ar",
+   "text": "ما في أحد ألف ريال يكفيه",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ],
+   "note": "an everyday word, although it ends like واحد"
+  },
+  {
+   "id": "R1201",
+   "lang": "ur",
+   "text": "یوں ہزار روپے بچ گئے",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "rupee"
+    ]
+   ],
+   "note": "an everyday word"
+  },
+  {
+   "id": "R1202",
+   "lang": "ar",
+   "text": "مسين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     "مسين ألف",
+     "riyal"
+    ]
+   ],
+   "note": "the first letter is lost"
+  },
+  {
+   "id": "R1203",
+   "lang": "ur-Latn",
+   "text": "tre pan hazar rupay",
+   "facts": [
+    [
+     "amount",
+     53000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1204",
+   "lang": "ur-Latn",
+   "text": "pach pan hazar",
+   "facts": [
+    [
+     "number",
+     55000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1205",
+   "lang": "ar",
+   "text": "السعر نص مليون ريال",
+   "facts": [
+    [
+     "amount",
+     500000,
+     "riyal"
+    ]
+   ],
+   "note": "half of a million, no 50%"
+  },
+  {
+   "id": "R1206",
+   "lang": "ar",
+   "text": "المبلغ ربع مليون درهم الحين",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1207",
+   "lang": "ur",
+   "text": "قیمت آدھا لاکھ روپے",
+   "facts": [
+    [
+     "amount",
+     50000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1208",
+   "lang": "ur",
+   "text": "رقم آدھا کروڑ روپے",
+   "facts": [
+    [
+     "amount",
+     5000000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1209",
+   "lang": "en",
+   "text": "the price is half a million riyals",
+   "facts": [
+    [
+     "amount",
+     500000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1210",
+   "lang": "en",
+   "text": "half a percent now",
+   "facts": [
+    [
+     "percent",
+     0.5,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1211",
+   "lang": "ar",
+   "text": "ندفع النص الحين والباقي بعدين",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "note": "half of the money stays a percent"
+  },
+  {
+   "id": "R1212",
+   "lang": "ar",
+   "text": "السعر ريال ونص",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "riyal"
+    ]
+   ],
+   "note": "a coin alone is one"
+  },
+  {
+   "id": "R1213",
+   "lang": "ar",
+   "text": "التوصيل درهم وربع",
+   "facts": [
+    [
+     "amount",
+     1.25,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1214",
+   "lang": "en",
+   "text": "the price is a riyal and a half",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1215",
+   "lang": "en",
+   "text": "it costs a dollar and a half",
+   "facts": [
+    [
+     "amount",
+     1.5,
+     "dollar"
+    ]
+   ]
+  },
+  {
+   "id": "R1216",
+   "lang": "ar",
+   "text": "مليون ونص المليون ريال",
+   "facts": [
+    [
+     "amount",
+     1500000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1217",
+   "lang": "ar",
+   "text": "أحد عشر ألفًا وخمسمئة ريال",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ],
+   "note": "ألفًا behind a number is a thousand"
+  },
+  {
+   "id": "R1218",
+   "lang": "ar",
+   "text": "أحد عشر ألفا وخمسمئة ريال",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1219",
+   "lang": "ar",
+   "text": "خمسة عشر ألفًا ريال",
+   "facts": [
+    [
+     "amount",
+     15000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1220",
+   "lang": "ar",
+   "text": "خمسة وعشرين ألفًا وثلاثمئة درهم",
+   "facts": [
+    [
+     "amount",
+     25300,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1221",
+   "lang": "ar",
+   "text": "مئة وخمسين ألفًا",
+   "facts": [
+    [
+     "number",
+     150000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1222",
+   "lang": "ar",
+   "text": "عشرون مليونًا",
+   "facts": [
+    [
+     "number",
+     20000000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1223",
+   "lang": "ar",
+   "text": "11 ألفًا",
+   "facts": [
+    [
+     "number",
+     11000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1224",
+   "lang": "ar",
+   "text": "شركة ألفا للمقاولات",
+   "facts": [],
+   "note": "ألفا alone is a company"
+  },
+  {
+   "id": "R1225",
+   "lang": "ar",
+   "text": "أحد عشر شهرًا",
+   "facts": [
+    [
+     "duration",
+     11,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1226",
+   "lang": "ar",
+   "text": "عشرين أسبوعًا",
+   "facts": [
+    [
+     "duration",
+     20,
+     "week"
+    ]
+   ]
+  },
+  {
+   "id": "R1227",
+   "lang": "ar",
+   "text": "خمسة عشر عامًا",
+   "facts": [
+    [
+     "duration",
+     15,
+     "year"
+    ]
+   ]
+  },
+  {
+   "id": "R1228",
+   "lang": "ar",
+   "text": "أحد عشر دينارًا",
+   "facts": [
+    [
+     "amount",
+     11,
+     "dinar"
+    ]
+   ]
+  },
+  {
+   "id": "R1229",
+   "lang": "ar",
+   "text": "عشرين جنيهًا",
+   "facts": [
+    [
+     "amount",
+     20,
+     "pound"
+    ]
+   ]
+  },
+  {
+   "id": "R1230",
+   "lang": "ar",
+   "text": "خمست آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ]
+   ],
+   "note": "written as it is said"
+  },
+  {
+   "id": "R1231",
+   "lang": "ar",
+   "text": "ثلاثت الاف وخمسمية",
+   "facts": [
+    [
+     "number",
+     3500,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1232",
+   "lang": "ar",
+   "text": "السعر بتسعت آلاف",
+   "facts": [
+    [
+     "number",
+     9000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1233",
+   "lang": "ar",
+   "text": "خمشة آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     "خمشة آلاف",
+     "riyal"
+    ]
+   ],
+   "note": "never the rest of a number: no 1,000"
+  },
+  {
+   "id": "R1234",
+   "lang": "ar",
+   "text": "السعر آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     "آلاف",
+     "riyal"
+    ]
+   ],
+   "note": "the number in front is lost"
+  },
+  {
+   "id": "R1235",
+   "lang": "ar",
+   "text": "آلاف الريالات",
+   "facts": [],
+   "note": "nobody said how many"
+  },
+  {
+   "id": "R1236",
+   "lang": "ar",
+   "text": "خسرنا ملايين الدراهم",
+   "facts": []
+  },
+  {
+   "id": "R1237",
+   "lang": "ur",
+   "text": "ہزاروں روپے",
+   "facts": []
+  },
+  {
+   "id": "R1238",
+   "lang": "ur",
+   "text": "لاکھوں روپے کا نقصان",
+   "facts": []
+  },
+  {
+   "id": "R1239",
+   "lang": "en",
+   "text": "thousands of riyals",
+   "facts": []
+  },
+  {
+   "id": "R1240",
+   "lang": "ar",
+   "text": "أحد عشر ألف ريال وخمسمئة ريال",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ],
+   "note": "one price in two pieces"
+  },
+  {
+   "id": "R1241",
+   "lang": "ar",
+   "text": "أحد عشر ألف ريال وخمسمية",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1242",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال ومية",
+   "facts": [
+    [
+     "amount",
+     5100,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1243",
+   "lang": "ar",
+   "text": "11000 ريال و500 ريال",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1244",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال وخمسمية ريال توصيل",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "two prices: the second one is for something"
+  },
+  {
+   "id": "R1245",
+   "lang": "ar",
+   "text": "عشرة آلاف ريال وألف ريال",
+   "facts": [
+    [
+     "amount",
+     10000,
+     "riyal"
+    ],
+    [
+     "amount",
+     1000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1246",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال وخمسمية درهم",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "amount",
+     500,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1247",
+   "lang": "en",
+   "text": "fourteen five hundred riyals",
+   "facts": [
+    [
+     "amount",
+     14500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1248",
+   "lang": "en",
+   "text": "twenty five hundred riyals",
+   "facts": [
+    [
+     "amount",
+     2500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1249",
+   "lang": "en",
+   "text": "thirty two five hundred",
+   "facts": [
+    [
+     "number",
+     32500,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1250",
+   "lang": "ar",
+   "text": "السعر ريال 11500",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ],
+   "note": "a coin in front that belongs to nothing else"
+  },
+  {
+   "id": "R1251",
+   "lang": "ur",
+   "text": "قیمت روپے 500",
+   "facts": [
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1252",
+   "lang": "ar",
+   "text": "خمسين ريال 30 يوم",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "duration",
+     30,
+     "day"
+    ]
+   ]
+  },
+  {
+   "id": "R1253",
+   "lang": "en",
+   "text": "in a fortnight",
+   "facts": [
+    [
+     "duration",
+     2,
+     "week"
+    ]
+   ]
+  },
+  {
+   "id": "R1254",
+   "lang": "en",
+   "text": "at 5.30 pm",
+   "facts": [
+    [
+     "time",
+     330,
+     "pm"
+    ]
+   ],
+   "note": "an hour with a dot"
+  },
+  {
+   "id": "R1255",
+   "lang": "en",
+   "text": "the meeting is at 5.30",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1256",
+   "lang": "ur",
+   "text": "1.30 بجے",
+   "facts": [
+    [
+     "time",
+     90,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1257",
+   "lang": "ar",
+   "text": "الساعة 5.30",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1258",
+   "lang": "ar",
+   "text": "الساعة 5.30 مساء",
+   "facts": [
+    [
+     "time",
+     330,
+     "pm"
+    ]
+   ]
+  },
+  {
+   "id": "R1259",
+   "lang": "en",
+   "text": "5.30 riyals",
+   "facts": [
+    [
+     "amount",
+     5.3,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1260",
+   "lang": "en",
+   "text": "at five oh five pm",
+   "facts": [
+    [
+     "time",
+     305,
+     "pm"
+    ]
+   ]
+  },
+  {
+   "id": "R1261",
+   "lang": "en",
+   "text": "on May the fifth",
+   "facts": [
+    [
+     "date",
+     "5-5",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1262",
+   "lang": "ur",
+   "text": "نومبر کی پچیس تاریخ کو",
+   "facts": [
+    [
+     "date",
+     "25-11",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1263",
+   "lang": "ur",
+   "text": "ایک لاکھ ستر",
+   "facts": [
+    [
+     "number",
+     170000,
+     null
+    ]
+   ],
+   "note": "nobody says 100,070"
+  },
+  {
+   "id": "R1264",
+   "lang": "ur",
+   "text": "قیمت ایک لاکھ ستر روپے ہے",
+   "facts": [
+    [
+     "amount",
+     170000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1265",
+   "lang": "ur-Latn",
+   "text": "do crore bees",
+   "facts": [
+    [
+     "number",
+     22000000,
+     null
+    ]
+   ],
+   "note": "two crore and twenty lakh"
+  },
+  {
+   "id": "R1266",
+   "lang": "en",
+   "text": "one lakh seventy five rupees",
+   "facts": [
+    [
+     "amount",
+     175000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1267",
+   "lang": "en",
+   "text": "1 lakh 70",
+   "facts": [
+    [
+     "number",
+     170000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1268",
+   "lang": "ur",
+   "text": "ایک ارب بیس",
+   "facts": [
+    [
+     "number",
+     1200000000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1269",
+   "lang": "ur",
+   "text": "ایک لاکھ دو سو",
+   "facts": [
+    [
+     "number",
+     100200,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1270",
+   "lang": "ur",
+   "text": "ایک لاکھ ایک روپے",
+   "facts": [
+    [
+     "amount",
+     100001,
+     "rupee"
+    ]
+   ],
+   "note": "money for a wedding"
+  },
+  {
+   "id": "R1271",
+   "lang": "ur",
+   "text": "ایک لاکھ، دس کرسیاں",
+   "facts": [
+    [
+     "number",
+     100000,
+     null
+    ],
+    [
+     "number",
+     10,
+     null
+    ]
+   ],
+   "note": "a comma: two numbers"
+  },
+  {
+   "id": "R1272",
+   "lang": "ur",
+   "text": "ایک ہزار ستر",
+   "facts": [
+    [
+     "number",
+     1070,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1273",
+   "lang": "ur-Latn",
+   "text": "saaday chaar hazaar",
+   "facts": [
+    [
+     "number",
+     4500,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1274",
+   "lang": "ur-Latn",
+   "text": "savaa do lakh",
+   "facts": [
+    [
+     "number",
+     225000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1275",
+   "lang": "ur-Latn",
+   "text": "dayrh lakh rupay",
+   "facts": [
+    [
+     "amount",
+     150000,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1276",
+   "lang": "ar",
+   "text": "السعر أحد عشر ألف ريال وخمسمئة ريال لهذا المشروع",
+   "facts": [
+    [
+     "amount",
+     11500,
+     "riyal"
+    ]
+   ],
+   "note": "what stands behind belongs to the whole"
+  },
+  {
+   "id": "R1277",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال ومية مع الضريبة",
+   "facts": [
+    [
+     "amount",
+     5100,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1278",
+   "lang": "ar",
+   "text": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "perhaps one price, perhaps two: both are odd"
+  },
+  {
+   "id": "R1279",
+   "lang": "ar",
+   "text": "محد يدفع خمسة آلاف",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "nobody pays"
+  },
+  {
+   "id": "R1280",
+   "lang": "ar",
+   "text": "ولا ريال زيادة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "not one riyal more"
+  },
+  {
+   "id": "R1281",
+   "lang": "ar",
+   "text": "ما ندفع ولا ريال زيادة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "one 'not' in two words"
+  },
+  {
+   "id": "R1282",
+   "lang": "ar",
+   "text": "درهم ولا ريال",
+   "facts": [],
+   "note": "or"
+  },
+  {
+   "id": "R1283",
+   "lang": "ar",
+   "text": "تبي هذا ولا هذا",
+   "facts": []
+  },
+  {
+   "id": "R1284",
+   "lang": "en",
+   "text": "no one pays five thousand",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1285",
+   "lang": "en",
+   "text": "house no. 1",
+   "facts": []
+  },
+  {
+   "id": "R1286",
+   "lang": "ar",
+   "text": "كل شي إلا التوصيل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "all but one thing"
+  },
+  {
+   "id": "R1287",
+   "lang": "ar",
+   "text": "كل شي ما عدا التوصيل",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1288",
+   "lang": "ar",
+   "text": "كل يوم، إلا الجمعة",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1289",
+   "lang": "ar",
+   "text": "إلا وين أنت",
+   "facts": [],
+   "note": "by the way"
+  },
+  {
+   "id": "R1290",
+   "lang": "ar",
+   "text": "ما عندي إلا خمسة آلاف",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "only: one 'not', not two"
+  },
+  {
+   "id": "R1291",
+   "lang": "ar",
+   "text": "ألف إلا خمسين",
+   "facts": [
+    [
+     "number",
+     950,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1292",
+   "lang": "ar",
+   "text": "الفاتورة اليوم وإلا بكرة",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": "or"
+  },
+  {
+   "id": "R1293",
+   "lang": "en",
+   "text": "all except the delivery",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1294",
+   "lang": "en",
+   "text": "we come unless it rains",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1295",
+   "lang": "ur",
+   "text": "سب کچھ سوائے ڈیلیوری کے",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1296",
+   "lang": "ur",
+   "text": "ڈیلیوری کے علاوہ سب",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1297",
+   "lang": "ur",
+   "text": "اس کے علاوہ قیمت بھی",
+   "facts": [],
+   "note": "besides"
+  },
+  {
+   "id": "R1298",
+   "lang": "ar",
+   "text": "مئتا ألف ريال",
+   "facts": [
+    [
+     "amount",
+     200000,
+     "riyal"
+    ]
+   ],
+   "note": "the two hundred of a subject"
+  },
+  {
+   "id": "R1299",
+   "lang": "ar",
+   "text": "السعر مائتا ألف درهم",
+   "facts": [
+    [
+     "amount",
+     200000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1300",
+   "lang": "ar",
+   "text": "ألفا ريال",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "riyal"
+    ]
+   ],
+   "note": "two thousand; behind a number it is 'thousand'"
+  },
+  {
+   "id": "R1301",
+   "lang": "ar",
+   "text": "حوالي مليونا درهم",
+   "facts": [
+    [
+     "amount",
+     2000000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1302",
+   "lang": "ar",
+   "text": "خمسون ألفا ريال",
+   "facts": [
+    [
+     "amount",
+     50000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1303",
+   "lang": "ar",
+   "text": "ألفا",
+   "facts": []
+  },
+  {
+   "id": "R1304",
+   "lang": "en",
+   "text": "the euro is at 4.10",
+   "facts": [
+    [
+     "number",
+     4.1,
+     null
+    ]
+   ],
+   "note": "a rate, no hour"
+  },
+  {
+   "id": "R1305",
+   "lang": "en",
+   "text": "Interest stands at 4.25",
+   "facts": [
+    [
+     "number",
+     4.25,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1306",
+   "lang": "en",
+   "text": "the price stands at 4.50",
+   "facts": [
+    [
+     "number",
+     4.5,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1307",
+   "lang": "en",
+   "text": "the price meeting is at 4.10",
+   "facts": [
+    [
+     "time",
+     250,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1308",
+   "lang": "en",
+   "text": "we meet at 4.10",
+   "facts": [
+    [
+     "time",
+     250,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1309",
+   "lang": "ur",
+   "text": "مارچ کی پہلی تاریخ",
+   "facts": [
+    [
+     "date",
+     "1-3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1310",
+   "lang": "ur",
+   "text": "مارچ کی دوسری تاریخ",
+   "facts": [
+    [
+     "date",
+     "2-3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1311",
+   "lang": "ur-Latn",
+   "text": "march ki pehli tareekh",
+   "facts": [
+    [
+     "date",
+     "1-3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1312",
+   "lang": "ar",
+   "text": "الطلب مؤكدة",
+   "facts": [],
+   "note": "confirmed, no مو كده"
+  },
+  {
+   "id": "R1313",
+   "lang": "ar",
+   "text": "مو كده",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1314",
+   "lang": "ar",
+   "text": "ماجي",
+   "facts": [],
+   "note": "Maggi, or 'I am not coming'"
+  },
+  {
+   "id": "R1315",
+   "lang": "ar",
+   "text": "مشهينفع كذا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1316",
+   "lang": "ar",
+   "text": "مشهندفع اليوم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1317",
+   "lang": "ar",
+   "text": "مشحنستلم البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1318",
+   "lang": "ar",
+   "text": "ماتفقنا على السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "ما اتفقنا, with one ا"
+  },
+  {
+   "id": "R1319",
+   "lang": "ar",
+   "text": "ماستلمنا البضاعة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1320",
+   "lang": "ar",
+   "text": "ماشترينا شي",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1321",
+   "lang": "ar",
+   "text": "ماتصلوا فينا",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1322",
+   "lang": "ar",
+   "text": "عندنا مشهيات للحفلة",
+   "facts": [],
+   "note": "appetizers"
+  },
+  {
+   "id": "R1323",
+   "lang": "ar",
+   "text": "المشتري وصل",
+   "facts": []
+  },
+  {
+   "id": "R1324",
+   "lang": "ar",
+   "text": "مشاركة الشاشة",
+   "facts": []
+  },
+  {
+   "id": "R1325",
+   "lang": "en",
+   "text": "The bill is 8,200 real a year.",
+   "facts": [
+    [
+     "amount",
+     8200,
+     "riyal"
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ]
+  },
+  {
+   "id": "R1326",
+   "lang": "en",
+   "text": "It costs eighteen thousand real.",
+   "facts": [
+    [
+     "amount",
+     18000,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1327",
+   "lang": "en",
+   "text": "we need 5,000 real reviews",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ]
+   ],
+   "note": "no riyals"
+  },
+  {
+   "id": "R1328",
+   "lang": "en",
+   "text": "It costs 500 riles",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1329",
+   "lang": "ur",
+   "text": "فائنل پرائس 28,000 ریلز ہے",
+   "facts": [
+    [
+     "amount",
+     28000,
+     "riyal"
+    ]
+   ],
+   "note": "reels: riyals behind a thousand"
+  },
+  {
+   "id": "R1330",
+   "lang": "ur",
+   "text": "30 ریلز بنانی ہیں",
+   "facts": [
+    [
+     "number",
+     30,
+     null
+    ]
+   ],
+   "note": "films"
+  },
+  {
+   "id": "R1331",
+   "lang": "ur",
+   "text": "پیمنٹ 76,000 دیرہمز تھی",
+   "facts": [
+    [
+     "amount",
+     76000,
+     "dirham"
+    ]
+   ],
+   "note": "English words as an engine writes them in Urdu letters: `as_heard`"
+  },
+  {
+   "id": "R1332",
+   "lang": "ur",
+   "text": "پیمنٹ 76,000 درام تھی",
+   "facts": [
+    [
+     "amount",
+     76000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1333",
+   "lang": "ur",
+   "text": "ڈیلیوری 28 فیبرویری تک چاہیے",
+   "facts": [
+    [
+     "date",
+     "28-2",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1334",
+   "lang": "ur",
+   "text": "اوپننگ نویمبر میں ہے",
+   "facts": [
+    [
+     "month",
+     "11",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1335",
+   "lang": "ur",
+   "text": "ڈیلیوری 28 مے تک چاہیے",
+   "facts": [
+    [
+     "date",
+     "28-5",
+     null
+    ]
+   ],
+   "note": "May; without a day مے is wine"
+  },
+  {
+   "id": "R1336",
+   "lang": "ur",
+   "text": "مے اور جام",
+   "facts": []
+  },
+  {
+   "id": "R1337",
+   "lang": "ur",
+   "text": "شپمنٹ ٹومورو آئے گی",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1338",
+   "lang": "ur",
+   "text": "شپمنٹ ٹوڈے آئے گی",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1339",
+   "lang": "ur",
+   "text": "اپوائنٹمنٹ مونڈے کو ہے",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1340",
+   "lang": "ur",
+   "text": "فلائٹ دی سیکنڈ آف مارچ کو ہے",
+   "facts": [
+    [
+     "date",
+     "2-3",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1341",
+   "lang": "ur",
+   "text": "ایک سیکنڈ رکیں",
+   "facts": [],
+   "note": "a second is no second of a month"
+  },
+  {
+   "id": "R1342",
+   "lang": "ur",
+   "text": "کیش میں ٹویل پرسنٹ ڈسکاؤنٹ ملے گا",
+   "facts": [
+    [
+     "percent",
+     12,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1343",
+   "lang": "ur",
+   "text": "وارنٹی 13 مونٹس ہے",
+   "facts": [
+    [
+     "duration",
+     13,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1344",
+   "lang": "ur",
+   "text": "کم از کم ایک سٹھ مزدور چاہییں",
+   "facts": [
+    [
+     "number",
+     61,
+     null
+    ]
+   ],
+   "note": "a number in two pieces: سٹھ is no word"
+  },
+  {
+   "id": "R1345",
+   "lang": "ur",
+   "text": "تری سٹھ لوگ آ رہے ہیں",
+   "facts": [
+    [
+     "number",
+     63,
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1346",
+   "lang": "ur",
+   "text": "ڈبے انتیز سے کم نہیں",
+   "facts": [
+    [
+     "number",
+     29,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1347",
+   "lang": "ar",
+   "text": "يبون التسليم يوم 7 ليونيو",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1348",
+   "lang": "ar",
+   "text": "نحتاج 5 لمارس",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "five for March: no date without يوم"
+  },
+  {
+   "id": "R1349",
+   "lang": "ar",
+   "text": "السعر 5000 ديرهمس",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1350",
+   "lang": "ar",
+   "text": "الضمان 16 مونتز",
+   "facts": [
+    [
+     "duration",
+     16,
+     "month"
+    ]
+   ]
+  },
+  {
+   "id": "R1351",
+   "lang": "ar",
+   "text": "نتقابل الثرسدي",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1352",
+   "lang": "ar",
+   "text": "علي ما بيجي بكرة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1353",
+   "lang": "ar",
+   "text": "علي مابيدفع اليوم",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "day",
+     "today",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1354",
+   "lang": "ar",
+   "text": "على ما يبدو بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1355",
+   "lang": "ar",
+   "text": "علي ما يبدو بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1356",
+   "lang": "ar",
+   "text": "على ما بيجي بكرة",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1357",
+   "lang": "ur",
+   "text": "باتھ روم کی ٹونٹی خراب ہے",
+   "facts": [],
+   "note": "ٹونٹی is a water tap: 20 only beside what it counts"
+  },
+  {
+   "id": "R1358",
+   "lang": "ur",
+   "text": "ٹونٹی کی قیمت آٹھ سو ریال ہے",
+   "facts": [
+    [
+     "amount",
+     800,
+     "riyal"
+    ]
+   ],
+   "note": "the tap costs 800"
+  },
+  {
+   "id": "R1359",
+   "lang": "ur",
+   "text": "ٹونٹی پرسنٹ ایڈوانس",
+   "facts": [
+    [
+     "percent",
+     20,
+     null
+    ]
+   ],
+   "note": "and here it is twenty"
+  },
+  {
+   "id": "R1360",
+   "lang": "ur",
+   "text": "ٹونٹی ہزار درہم لگیں گے",
+   "facts": [
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1361",
+   "lang": "ur",
+   "text": "کیش میں ٹویل پرسنٹ ڈسکاؤنٹ ملے گا",
+   "facts": [
+    [
+     "percent",
+     12,
+     null
+    ]
+   ],
+   "note": "ٹویل is also twill: 12 only beside what it counts"
+  },
+  {
+   "id": "R1362",
+   "lang": "ur",
+   "text": "ٹویل کے پانچ سو میٹر چاہییں",
+   "facts": [
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "twill by the metre"
+  },
+  {
+   "id": "R1363",
+   "lang": "ur",
+   "text": "ٹوئل ہنڈرڈ درہم دیں گے",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1364",
+   "lang": "ur",
+   "text": "فریڈی کل پیسے دے گا",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "Freddy, not Friday"
+  },
+  {
+   "id": "R1365",
+   "lang": "ur",
+   "text": "فریڈے کو ملتے ہیں",
+   "facts": [
+    [
+     "weekday",
+     "friday",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1366",
+   "lang": "ur",
+   "text": "جولاہے نے کپڑا بنایا",
+   "facts": [],
+   "note": "a weaver, not July"
+  },
+  {
+   "id": "R1367",
+   "lang": "ur",
+   "text": "وہ ہوٹل میں ٹھیرتی ہے",
+   "facts": [],
+   "note": "she stays, not thirty"
+  },
+  {
+   "id": "R1368",
+   "lang": "ur",
+   "text": "بارش میں ٹھرتی ہے",
+   "facts": []
+  },
+  {
+   "id": "R1369",
+   "lang": "ur",
+   "text": "کپاس پر سونڈی کا حملہ ہے",
+   "facts": [],
+   "note": "the worm in the cotton, not Sunday"
+  },
+  {
+   "id": "R1370",
+   "lang": "ur",
+   "text": "سونٹی سے مارا",
+   "facts": [],
+   "note": "a stick, not seventy"
+  },
+  {
+   "id": "R1371",
+   "lang": "ur",
+   "text": "وہ سکستے سکستے چپ ہوئے",
+   "facts": [],
+   "note": "sobbing, not sixty"
+  },
+  {
+   "id": "R1372",
+   "lang": "ur",
+   "text": "مانڈی سے بات کریں",
+   "facts": [],
+   "note": "a name, not Monday"
+  },
+  {
+   "id": "R1373",
+   "lang": "ur",
+   "text": "مونڈے کو ساڑھے چار بجے ہے",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     270,
+     null
+    ]
+   ],
+   "note": "Monday, as an engine writes it"
+  },
+  {
+   "id": "R1374",
+   "lang": "ur",
+   "text": "بکرے کی مونڈی لے آئیں",
+   "facts": [],
+   "note": "a goat's head, not Monday"
+  },
+  {
+   "id": "R1375",
+   "lang": "ur",
+   "text": "وہ ٹوڈی ہے",
+   "facts": [],
+   "note": "a toady, not today"
+  },
+  {
+   "id": "R1376",
+   "lang": "ar",
+   "text": "صار عنده شيك باونس بخمسة آلاف ريال",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "riyal"
+    ]
+   ],
+   "note": "a cheque that bounced, no pounds"
+  },
+  {
+   "id": "R1377",
+   "lang": "ar",
+   "text": "تولف لنا أغنية",
+   "facts": [],
+   "note": "you write, not twelve"
+  },
+  {
+   "id": "R1378",
+   "lang": "ar",
+   "text": "تولف هندرد ريال",
+   "facts": [
+    [
+     "amount",
+     1200,
+     "riyal"
+    ]
+   ]
   }
  ],
  "compare": [
@@ -17920,6 +20792,932 @@
      null
     ]
    ]
+  },
+  {
+   "id": "C274",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will be more than five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C275",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will not be more than five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C276",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will be at most five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C277",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will be up to five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C278",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will be less than five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C279",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے زیادہ نہیں ہوگی۔",
+   "second": "The price will be five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C280",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے کم نہیں ہوگی۔",
+   "second": "The price will be less than five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C281",
+   "lang": "ur",
+   "first": "قیمت پانچ ہزار سے کم نہیں ہوگی۔",
+   "second": "The price will be at least five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C282",
+   "lang": "ur",
+   "first": "discount چالیس فیصد سے زیادہ نہیں ہوگا۔",
+   "second": "The discount will be more than forty percent.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C283",
+   "lang": "ur",
+   "first": "ہم پانچ ہزار سے زیادہ نہیں دیں گے۔",
+   "second": "We will pay more than five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C284",
+   "lang": "ur",
+   "first": "ہم پانچ ہزار سے زیادہ نہیں دیں گے۔",
+   "second": "We will pay at most five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C285",
+   "lang": "ur",
+   "first": "دو ہفتے سے زیادہ نہیں لگیں گے۔",
+   "second": "It will take more than two weeks.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C286",
+   "lang": "ur",
+   "first": "پانچ ہزار سے زیادہ کا discount نہیں دے سکتے۔",
+   "second": "We can give at most five thousand discount.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C287",
+   "lang": "en",
+   "first": "The price will not be more than five thousand.",
+   "second": "قیمت پانچ ہزار سے زیادہ ہوگی۔",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C288",
+   "lang": "en",
+   "first": "The price will not be more than five thousand.",
+   "second": "قیمت زیادہ سے زیادہ پانچ ہزار ہوگی۔",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C289",
+   "lang": "en",
+   "first": "The price will not be more than five thousand.",
+   "second": "قیمت پانچ ہزار سے کم نہیں ہوگی۔",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "word",
+     "more than",
+     "سي كم"
+    ]
+   ]
+  },
+  {
+   "id": "C290",
+   "lang": "en",
+   "first": "It will not take longer than two weeks.",
+   "second": "زیادہ سے زیادہ دو ہفتے لگیں گے۔",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C291",
+   "lang": "en",
+   "first": "It will not take longer than two weeks.",
+   "second": "دو ہفتے سے زیادہ لگیں گے۔",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C292",
+   "lang": "en",
+   "first": "The discount is not more than forty percent.",
+   "second": "الخصم أكثر من أربعين بالمية.",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C293",
+   "lang": "en",
+   "first": "The discount is not more than forty percent.",
+   "second": "الخصم أقل من أربعين بالمية.",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C294",
+   "lang": "en",
+   "first": "The discount is no less than forty percent.",
+   "second": "الخصم أقل من أربعين بالمية.",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C295",
+   "lang": "ar",
+   "first": "الخصم ما يزيد عن أربعين بالمية.",
+   "second": "The discount is more than forty percent.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C296",
+   "lang": "ar",
+   "first": "الخصم مايزيد عن أربعين بالمية.",
+   "second": "The discount is more than forty percent.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C297",
+   "lang": "ar",
+   "first": "الخصم ما يزيد عن أربعين بالمية.",
+   "second": "The discount is at most forty percent.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C298",
+   "lang": "ar",
+   "first": "السعر لا يتجاوز خمسة آلاف.",
+   "second": "The price exceeds five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C299",
+   "lang": "ar",
+   "first": "السعر لا يتجاوز خمسة آلاف.",
+   "second": "The price must not exceed five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C300",
+   "lang": "ar",
+   "first": "السعر مو أكثر من خمسة آلاف.",
+   "second": "The price is more than five thousand.",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C301",
+   "lang": "ar",
+   "first": "السعر مو أكثر من خمسة آلاف.",
+   "second": "The price is not more than five thousand.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C302",
+   "lang": "ar",
+   "first": "السعر ما يكون أكثر من خمسة آلاف ريال.",
+   "second": "The price will be at most five thousand riyals.",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C303",
+   "lang": "ar",
+   "first": "مو أكثر من يومين",
+   "second": "only two days",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C304",
+   "lang": "ar",
+   "first": "ما تقدر تسوي أقل من خمسة آلاف؟",
+   "second": "Could you do less than five thousand?",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C305",
+   "lang": "en",
+   "first": "at least 5,000 riyals",
+   "second": "أقل من 5000 ريال",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "at least",
+     "اقل من"
+    ]
+   ]
+  },
+  {
+   "id": "C306",
+   "lang": "ur",
+   "first": "زیادہ سے زیادہ دس لوگ",
+   "second": "more than ten people",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "word",
+     "زياده سي زياده",
+     "more than"
+    ]
+   ]
+  },
+  {
+   "id": "C307",
+   "lang": "en",
+   "first": "under five thousand",
+   "second": "أكثر من خمسة آلاف",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "under",
+     "اكثر من"
+    ]
+   ]
+  },
+  {
+   "id": "C308",
+   "lang": "en",
+   "first": "over five thousand",
+   "second": "پانچ ہزار سے کم",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "word",
+     "over",
+     "سي كم"
+    ]
+   ]
+  },
+  {
+   "id": "C309",
+   "lang": "en",
+   "first": "up to 10 people",
+   "second": "على الأقل 10 أشخاص",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "up to",
+     "علي الاقل"
+    ]
+   ]
+  },
+  {
+   "id": "C310",
+   "lang": "en",
+   "first": "5,000 or more",
+   "second": "5,000 أو أقل",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "or more",
+     "او اقل"
+    ]
+   ]
+  },
+  {
+   "id": "C311",
+   "lang": "en",
+   "first": "at least 5 and at most 10 people",
+   "second": "على الأقل 5 وعلى الأكثر 10 أشخاص",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C312",
+   "lang": "en",
+   "first": "at least 5 and at most 10 people",
+   "second": "على الأقل 5 وأكثر من 10 أشخاص",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "at most",
+     "واكثر من"
+    ]
+   ]
+  },
+  {
+   "id": "C313",
+   "lang": "en",
+   "first": "not less than 5 and not more than 10 people",
+   "second": "على الأقل 5 وعلى الأكثر 10 أشخاص",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C314",
+   "lang": "en",
+   "first": "not less than 5 and not more than 10 people",
+   "second": "على الأقل 5 وأكثر من 10 أشخاص",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C315",
+   "lang": "en",
+   "first": "I don't think it will take more than two weeks",
+   "second": "مجھے نہیں لگتا کہ دو ہفتے سے زیادہ لگیں گے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C316",
+   "lang": "en",
+   "first": "It is not ready, it will take more than two weeks",
+   "second": "تیار نہیں ہے، دو ہفتے سے زیادہ لگیں گے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C317",
+   "lang": "en",
+   "first": "It is not ready, it will take more than two weeks",
+   "second": "تیار نہیں ہے دو ہفتے سے زیادہ لگیں گے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C318",
+   "lang": "en",
+   "first": "It is not ready, it will take more than two weeks",
+   "second": "مو جاهز يبي له أكثر من أسبوعين",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C319",
+   "lang": "en",
+   "first": "It is not ready, it will take more than two weeks",
+   "second": "تیار نہیں ہے، زیادہ سے زیادہ دو ہفتے لگیں گے",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "word",
+     "more than",
+     "زياده سي زياده"
+    ]
+   ]
+  },
+  {
+   "id": "C320",
+   "lang": "en",
+   "first": "No, more than five thousand",
+   "second": "لا، أكثر من خمسة آلاف",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C321",
+   "lang": "en",
+   "first": "No, more than five thousand",
+   "second": "مو أكثر من خمسة آلاف",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C322",
+   "lang": "en",
+   "first": "I will not pay more than 500 until Friday",
+   "second": "میں جمعے تک پانچ سو سے زیادہ دوں گا",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C323",
+   "lang": "ur",
+   "first": "کوئی مسئلہ نہیں، discount چالیس فیصد سے زیادہ ہوگا",
+   "second": "No problem, the discount will not be more than forty percent",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C324",
+   "lang": "en",
+   "first": "I told you over the phone",
+   "second": "ما قلت لك على الأقل بالتلفون",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C325",
+   "lang": "en",
+   "first": "more or less 5,000",
+   "second": "أقل من 5,000",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C326",
+   "lang": "ur",
+   "first": "یہ سب سے زیادہ ضروری ہے",
+   "second": "this is less than important",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C327",
+   "lang": "en",
+   "first": "no later than Friday",
+   "second": "جمعے کے بعد",
+   "second_lang": "ur",
+   "doubts": [
+    [
+     "word",
+     "no later than",
+     "كي بعد"
+    ]
+   ]
+  },
+  {
+   "id": "C328",
+   "lang": "en",
+   "first": "no later than Friday",
+   "second": "جمعے سے پہلے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C329",
+   "lang": "en",
+   "first": "no later than Friday",
+   "second": "جمعے تک",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C330",
+   "lang": "en",
+   "first": "later than Friday",
+   "second": "قبل الجمعة",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "later than",
+     "قبل"
+    ]
+   ]
+  },
+  {
+   "id": "C331",
+   "lang": "ar",
+   "first": "محد يدفع خمسة آلاف",
+   "second": "حد يدفع خمسة آلاف",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C332",
+   "lang": "en",
+   "first": "no one pays five thousand",
+   "second": "one pays five thousand",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C333",
+   "lang": "ar",
+   "first": "كل شي إلا التوصيل",
+   "second": "كل شي التوصيل",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C334",
+   "lang": "ar",
+   "first": "كل شي إلا التوصيل",
+   "second": "كل شي ما عدا التوصيل",
+   "doubts": []
+  },
+  {
+   "id": "C335",
+   "lang": "en",
+   "first": "all except the delivery",
+   "second": "all the delivery",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C336",
+   "lang": "ur",
+   "first": "ڈیلیوری کے علاوہ سب",
+   "second": "ڈیلیوری سب",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C337",
+   "lang": "ar",
+   "first": "محد يدفع",
+   "second": "Nobody pays",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C338",
+   "lang": "ar",
+   "first": "محد يدفع",
+   "second": "People pay",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C339",
+   "lang": "en",
+   "first": "no one pays",
+   "second": "محد يدفع",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C340",
+   "lang": "en",
+   "first": "everything except the delivery",
+   "second": "كل شي إلا التوصيل",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C341",
+   "lang": "en",
+   "first": "everything except the delivery",
+   "second": "كل شي مع التوصيل",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C342",
+   "lang": "ar",
+   "first": "كل يوم إلا الجمعة",
+   "second": "every day but Friday",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C343",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إلا إذا مطرت",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C344",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إذا ما مطرت",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C345",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "نجي إذا مطرت",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C346",
+   "lang": "en",
+   "first": "we come unless it rains",
+   "second": "بارش نہ ہوئی تو آئیں گے",
+   "second_lang": "ur",
+   "doubts": []
+  },
+  {
+   "id": "C347",
+   "lang": "ur",
+   "first": "ڈیلیوری کے علاوہ سب",
+   "second": "everything, delivery too",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C348",
+   "lang": "ur",
+   "first": "سوائے جمعہ کے ہر دن",
+   "second": "every day except Friday",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C349",
+   "lang": "ar",
+   "first": "ما عندي إلا خمسة آلاف",
+   "second": "I only have five thousand",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C350",
+   "lang": "en",
+   "first": "The price is more than 5,000, not 4,000",
+   "second": "السعر ليس أكثر من 5,000، بل 4,000",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "more than",
+     "اكثر من"
+    ]
+   ]
+  },
+  {
+   "id": "C351",
+   "lang": "en",
+   "first": "The price is more than 5,000, not 4,000",
+   "second": "السعر أكثر من 5,000، وليس 4,000",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C352",
+   "lang": "en",
+   "first": "I don't think it will take more than two weeks",
+   "second": "لا أعتقد أنها ستأخذ أكثر من أسبوعين",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C353",
+   "lang": "en",
+   "first": "I am not paying more than 500 and that is not negotiable",
+   "second": "لن أدفع أكثر من 500 وهذا غير قابل للتفاوض",
+   "second_lang": "ar",
+   "doubts": []
+  },
+  {
+   "id": "C354",
+   "lang": "en",
+   "first": "I am not paying more than 500 and that is not negotiable",
+   "second": "سأدفع أكثر من 500 وهذا غير قابل للتفاوض",
+   "second_lang": "ar",
+   "doubts": [
+    [
+     "word",
+     "more than",
+     "اكثر من"
+    ]
+   ]
+  },
+  {
+   "id": "C355",
+   "lang": "ar",
+   "first": "ما عندي غير خمسة آلاف",
+   "second": "I only have five thousand",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C356",
+   "lang": "ar",
+   "first": "ما عندي اليوم إلا ألف",
+   "second": "I only have a thousand today",
+   "second_lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "C357",
+   "lang": "ar",
+   "first": "ماتفقنا على السعر",
+   "second": "We agreed on the price",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C358",
+   "lang": "ar",
+   "first": "علي ما بيوافق على السعر",
+   "second": "Ali agrees to the price",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
   }
  ],
  "alike": [
@@ -18104,6 +21902,55 @@
    "first": "8",
    "second": "80",
    "alike": true
+  },
+  {
+   "id": "S27",
+   "lang": "en",
+   "first": "fifty dollars",
+   "second": "ninety dollars",
+   "alike": false
+  },
+  {
+   "id": "S28",
+   "lang": "en",
+   "first": "nine fifty dollars",
+   "second": "five ninety dollars",
+   "alike": false
+  },
+  {
+   "id": "S29",
+   "lang": "en",
+   "first": "It is 9:50",
+   "second": "It is 5:20",
+   "alike": false
+  },
+  {
+   "id": "S30",
+   "lang": "ar",
+   "first": "خمسين ريال",
+   "second": "عشرين ريال",
+   "alike": false
+  },
+  {
+   "id": "S31",
+   "lang": "en",
+   "first": "fifty-five dollars",
+   "second": "ninety-five dollars",
+   "alike": false
+  },
+  {
+   "id": "S32",
+   "lang": "en",
+   "first": "seventy-five dollars",
+   "second": "ninety-five dollars",
+   "alike": false
+  },
+  {
+   "id": "S33",
+   "lang": "en",
+   "first": "15 percent",
+   "second": "15",
+   "alike": false
   }
  ],
  "answer": [
@@ -18484,6 +22331,244 @@
    "lang": "ur",
    "text": "ٹھیک ہے، دیکھتے ہیں",
    "answer": "not yet"
+  },
+  {
+   "id": "A64",
+   "lang": "ar",
+   "text": "نعم ولكن بعد العيد",
+   "answer": "not yet"
+  },
+  {
+   "id": "A65",
+   "lang": "ar",
+   "text": "موافق، ولكن السعر غالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A66",
+   "lang": "ar",
+   "text": "تمام، إلا التوصيل",
+   "answer": "not yet",
+   "note": "all of it but one thing"
+  },
+  {
+   "id": "A67",
+   "lang": "ar",
+   "text": "أوكي بشرط التوصيل عليكم",
+   "answer": "not yet"
+  },
+  {
+   "id": "A68",
+   "lang": "ar",
+   "text": "نعم ما عدا التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A69",
+   "lang": "ar",
+   "text": "نعم باستثناء التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A70",
+   "lang": "ar",
+   "text": "نعم، الساعة خمسة إلا ربع",
+   "answer": "yes",
+   "note": "إلا is a part of the hour"
+  },
+  {
+   "id": "A71",
+   "lang": "ar",
+   "text": "إي",
+   "answer": "yes",
+   "note": "the yes of the Gulf"
+  },
+  {
+   "id": "A72",
+   "lang": "ar",
+   "text": "هيه",
+   "answer": "yes"
+  },
+  {
+   "id": "A73",
+   "lang": "ar",
+   "text": "إي والله",
+   "answer": "yes"
+  },
+  {
+   "id": "A74",
+   "lang": "ar",
+   "text": "خلاص",
+   "answer": "yes"
+  },
+  {
+   "id": "A75",
+   "lang": "ar",
+   "text": "تم",
+   "answer": "yes"
+  },
+  {
+   "id": "A76",
+   "lang": "ar",
+   "text": "زين بس السعر غالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A77",
+   "lang": "ar",
+   "text": "خلاص، بس لازم أسأل المدير",
+   "answer": "not yet"
+  },
+  {
+   "id": "A78",
+   "lang": "ar",
+   "text": "طيب، لكن مو اليوم",
+   "answer": "not yet"
+  },
+  {
+   "id": "A79",
+   "lang": "ar",
+   "text": "هيه إلا التوصيل",
+   "answer": "not yet"
+  },
+  {
+   "id": "A80",
+   "lang": "ar",
+   "text": "أي وقت يناسبك",
+   "answer": null,
+   "note": "any time, no yes"
+  },
+  {
+   "id": "A81",
+   "lang": "ar",
+   "text": "طيب شو السعر",
+   "answer": null,
+   "note": "only the beginning of what follows"
+  },
+  {
+   "id": "A82",
+   "lang": "ar",
+   "text": "تم الدفع أمس",
+   "answer": null
+  },
+  {
+   "id": "A83",
+   "lang": "ar",
+   "text": "طيب، كم السعر",
+   "answer": null,
+   "note": "a question behind it"
+  },
+  {
+   "id": "A84",
+   "lang": "ur",
+   "text": "بالکل، مگر پیسے کم کریں",
+   "answer": "not yet",
+   "note": "کم is less, not how much"
+  },
+  {
+   "id": "A85",
+   "lang": "ur",
+   "text": "ضرور، بس تھوڑا کم کر دیں",
+   "answer": "not yet"
+  },
+  {
+   "id": "A86",
+   "lang": "ar",
+   "text": "الجو زين اليوم",
+   "answer": null
+  },
+  {
+   "id": "A87",
+   "lang": "en",
+   "text": "yes, except the delivery",
+   "answer": "not yet"
+  },
+  {
+   "id": "A88",
+   "lang": "en",
+   "text": "agreed, only if you take the old one",
+   "answer": "not yet"
+  },
+  {
+   "id": "A89",
+   "lang": "en",
+   "text": "okay, as long as it is new",
+   "answer": "not yet"
+  },
+  {
+   "id": "A90",
+   "lang": "en",
+   "text": "sure, provided you pay first",
+   "answer": "not yet"
+  },
+  {
+   "id": "A91",
+   "lang": "ur",
+   "text": "جی ہاں پر آج نہیں",
+   "answer": "not yet",
+   "note": "the no belongs to the but"
+  },
+  {
+   "id": "A92",
+   "lang": "ur",
+   "text": "ہاں لیکن آج نہیں",
+   "answer": "not yet"
+  },
+  {
+   "id": "A93",
+   "lang": "ur",
+   "text": "نہیں، لیکن کل ہاں",
+   "answer": "no",
+   "note": "the no came first"
+  },
+  {
+   "id": "A94",
+   "lang": "ur",
+   "text": "جی ہاں، میز پر رکھ دیں",
+   "answer": "yes",
+   "note": "پر is 'on' here"
+  },
+  {
+   "id": "A95",
+   "lang": "ur-Latn",
+   "text": "ji haan, table par rakh dein",
+   "answer": "yes"
+  },
+  {
+   "id": "A96",
+   "lang": "ur-Latn",
+   "text": "haan par aaj nahi",
+   "answer": "not yet"
+  },
+  {
+   "id": "A97",
+   "lang": "ur",
+   "text": "جی ہاں، ڈیلیوری کے علاوہ",
+   "answer": "not yet"
+  },
+  {
+   "id": "A98",
+   "lang": "ur",
+   "text": "بالکل",
+   "answer": "yes"
+  },
+  {
+   "id": "A99",
+   "lang": "ur",
+   "text": "ضرور",
+   "answer": "yes"
+  },
+  {
+   "id": "A100",
+   "lang": "ur",
+   "text": "بالکل نہیں",
+   "answer": "no"
+  },
+  {
+   "id": "A101",
+   "lang": "ur",
+   "text": "بالکل نیا ہے",
+   "answer": null
   }
  ],
  "which_day": [
@@ -18615,5 +22700,218 @@
    "text": "the price is nine",
    "wrong": false
   }
- ]
+ ],
+ "ordinary": {
+  "about": "everyday words that sound a little like a number word. Each one is put into every frame of its language ({}), and the facts must be those of the frame. Words that an engine could write for a number it misheard (بائیں for 22, سكين for 60) are not here: before a bare thousand they still make the number unread",
+  "rows": [
+   {
+    "lang": "ur",
+    "frames": [
+     {
+      "text": "وہ {} ہزار ریال",
+      "facts": [
+       [
+        "amount",
+        1000,
+        "riyal"
+       ]
+      ]
+     },
+     {
+      "text": "کام {} ہزار",
+      "facts": [
+       [
+        "number",
+        1000,
+        null
+       ]
+      ]
+     }
+    ],
+    "words": [
+     "چاہتے",
+     "تمہارے",
+     "تمہاری",
+     "بھائی",
+     "چاہتی",
+     "سیکورٹی",
+     "سیکوریٹی",
+     "فوری",
+     "بنانے",
+     "بچانے",
+     "سونے",
+     "تجھے",
+     "سکیں",
+     "سارہ",
+     "بتانے",
+     "برائے",
+     "ساری",
+     "تھیں",
+     "نانی",
+     "اکاؤنٹس",
+     "اکاؤنٹ",
+     "نشان",
+     "امکان",
+     "بجائے",
+     "سکوں",
+     "نیند",
+     "بچائی",
+     "گزارا",
+     "ترقی",
+     "ارکان",
+     "بتائے",
+     "سونا",
+     "سکون",
+     "نامی",
+     "گیراج",
+     "سائن",
+     "سائنس",
+     "فضائی",
+     "سیشن",
+     "سروں",
+     "برائی",
+     "سینے",
+     "ترکی",
+     "بہانے",
+     "نائب",
+     "ترسیل",
+     "بنائی",
+     "بتائی",
+     "نمائندے",
+     "پنجرا",
+     "بنائے",
+     "برطانوی",
+     "ٹوٹے",
+     "پرندہ",
+     "سیٹیں",
+     "اولین",
+     "ناخن",
+     "ناطے",
+     "العین",
+     "نابینا",
+     "نگاہیں",
+     "تھکی",
+     "فائدے",
+     "بلائے",
+     "الدین",
+     "نکالیں",
+     "نالی",
+     "سینگ",
+     "انگلیوں",
+     "فانی",
+     "بجانے",
+     "پہنتے",
+     "ناظرین",
+     "ناروے",
+     "چھتری",
+     "اسے"
+    ]
+   },
+   {
+    "lang": "ar",
+    "frames": [
+     {
+      "text": "هذا {} ألف ريال",
+      "facts": [
+       [
+        "amount",
+        1000,
+        "riyal"
+       ]
+      ]
+     },
+     {
+      "text": "الدفع {} ألف درهم",
+      "facts": [
+       [
+        "amount",
+        1000,
+        "dirham"
+       ]
+      ]
+     }
+    ],
+    "words": [
+     "تقول",
+     "توقف",
+     "الذين",
+     "أتمنى",
+     "اتمنى",
+     "تكوني",
+     "تكونى",
+     "إلينا",
+     "الينا",
+     "سخيف",
+     "تنتهي",
+     "سينتهي",
+     "نادي",
+     "تمانع",
+     "تمانعين",
+     "الصيف",
+     "والده",
+     "والدة",
+     "وحيدة",
+     "وحدها",
+     "الرابعة",
+     "الحين",
+     "واضحة",
+     "توقّف",
+     "العين",
+     "نائب",
+     "الصين",
+     "توفي",
+     "تحول",
+     "تحويل",
+     "الدين",
+     "السيف",
+     "أسنان",
+     "أحدنا",
+     "أحداث",
+     "فكرتي",
+     "اعتني",
+     "أعتني",
+     "أتينا",
+     "فكيف",
+     "تنتمي",
+     "تولي",
+     "تولى",
+     "أتمنّى",
+     "نأتي",
+     "فتيان",
+     "تأتين",
+     "ناري",
+     "ستعرف",
+     "توصيل",
+     "الطين",
+     "سكوتي",
+     "الفناء",
+     "ثمنها",
+     "ثانوية",
+     "أتظنين",
+     "كمية",
+     "الكمية",
+     "الفن",
+     "السفن"
+    ]
+   },
+   {
+    "lang": "en",
+    "frames": [
+     {
+      "text": "he paid {} thousand riyals",
+      "facts": [
+       [
+        "amount",
+        1000,
+        "riyal"
+       ]
+      ]
+     }
+    ],
+    "words": [
+     "these"
+    ]
+   }
+  ]
+ }
 }

@@ -26,6 +26,12 @@ fn opt_str_is(v: Option<&str>, want: &J) -> bool {
     }
 }
 
+/// The facts are those of the table, in its order.
+fn are(got: &[Fact], want: &[J]) -> bool {
+    let is = |(f, w): (&Fact, &J)| w[0].as_str() == Some(f.kind.as_str()) && value_is(Some(&f.value), &w[1]) && opt_str_is(f.unit.as_deref(), &w[2]);
+    got.len() == want.len() && got.iter().zip(want).all(is)
+}
+
 fn show_facts(facts: &[Fact]) -> String {
     let parts: Vec<String> = facts.iter().map(|f| format!("[{:?}, {}, {:?}]", f.kind, f.value, f.unit)).collect();
     format!("[{}]", parts.join(", "))
@@ -40,16 +46,12 @@ fn read() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["read"].as_array().unwrap();
-    assert!(rows.len() >= 1128, "the table lost read rows: {}", rows.len());
+    assert!(rows.len() >= 1356, "the table lost read rows: {}", rows.len());
     for row in rows {
         let text = row["text"].as_str().unwrap();
         let got = kf::read(text, lang(row, "lang").as_deref());
         let want = row["facts"].as_array().unwrap();
-        let fits = got.len() == want.len()
-            && got.iter().zip(want).all(|(f, w)| {
-                w[0].as_str() == Some(f.kind.as_str()) && value_is(Some(&f.value), &w[1]) && opt_str_is(f.unit.as_deref(), &w[2])
-            });
-        if !fits {
+        if !are(&got, want) {
             bad.push(format!("{} {:?}\n   got  {}\n   want {}", row["id"], text, show_facts(&got), row["facts"]));
         }
     }
@@ -61,7 +63,7 @@ fn compare() {
     let t = table();
     let mut bad = Vec::new();
     let rows = t["compare"].as_array().unwrap();
-    assert!(rows.len() >= 273, "the table lost compare rows: {}", rows.len());
+    assert!(rows.len() >= 356, "the table lost compare rows: {}", rows.len());
     for row in rows {
         let (first, second) = (row["first"].as_str().unwrap(), row["second"].as_str().unwrap());
         let got = kf::compare(first, second, lang(row, "lang").as_deref(), lang(row, "second_lang").as_deref());
@@ -88,7 +90,7 @@ fn compare() {
 fn alike() {
     let t = table();
     let rows = t["alike"].as_array().unwrap();
-    assert!(rows.len() >= 26, "the table lost alike rows: {}", rows.len());
+    assert!(rows.len() >= 33, "the table lost alike rows: {}", rows.len());
     let mut bad = Vec::new();
     for row in rows {
         let tag = row["lang"].as_str().unwrap();
@@ -100,6 +102,43 @@ fn alike() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every two numbers get an answer, and the same one the other way round.
+#[test]
+fn every_two_numbers() {
+    let more = [150.0, 590.0, 950.0, 1050.0, 1090.0, 5090.0, 9050.0, 50_050.0, 90_090.0, 1.5, 2.5, 50.5, 90.5, 1e5, 1.5e5, 2.5e5, 5e6, 9e6, 1e12, -50.0, -90.0];
+    let numbers: Vec<f64> = (0..=130).map(f64::from).chain(more).collect();
+    for lang in ["en", "ar", "ur", "ur-Latn", "fr", ""] {
+        for &x in &numbers {
+            for &y in &numbers {
+                let (one, two) = (Fact::new("number", x, None), Fact::new("number", y, None));
+                assert_eq!(kf::sound_alike(&one, &two, lang), kf::sound_alike(&two, &one, lang), "{x} and {y} in {lang:?}");
+            }
+        }
+    }
+}
+
+/// Everyday words that sound a little like a number: in the frames of their language they change nothing.
+#[test]
+fn ordinary_words() {
+    let t = table();
+    let (mut bad, mut lines) = (Vec::new(), 0);
+    for row in t["ordinary"]["rows"].as_array().unwrap() {
+        let tag = row["lang"].as_str();
+        for frame in row["frames"].as_array().unwrap() {
+            for word in row["words"].as_array().unwrap() {
+                let text = frame["text"].as_str().unwrap().replace("{}", word.as_str().unwrap());
+                let got = kf::read(&text, tag);
+                lines += 1;
+                if !are(&got, frame["facts"].as_array().unwrap()) {
+                    bad.push(format!("{text:?} got {}", show_facts(&got)));
+                }
+            }
+        }
+    }
+    assert!(lines >= 250, "the table lost everyday words: {lines}");
+    assert!(bad.is_empty(), "{} of {lines} lines differ:\n{}", bad.len(), bad.join("\n"));
 }
 
 #[test]

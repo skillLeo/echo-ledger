@@ -44,7 +44,7 @@ function usedLine(limitKey: string, percent: number, resets: string | null, upgr
 
 /**
  * A plan's price as this page says it: the server's words in English; in another language the app's own, from the
- * amount when the server gives it (classic's upgrade sheet keeps priceText's English).
+ * amount when the server gives it, as the upgrade sheet says it.
  */
 function planPrice(plan: Parameters<typeof priceText>[0]): string | null {
   return monthlyPrice(plan);

@@ -47,6 +47,8 @@ pub struct Usage {
     pub input_tokens: u32,
     pub cached_input_tokens: u32,
     pub cache_write_tokens: u32,
+    /// Those of `cache_write_tokens` the provider keeps for an hour (dearer to write than for five minutes).
+    pub cache_write_hour_tokens: u32,
     pub output_tokens: u32,
 }
 
@@ -262,6 +264,17 @@ impl Providers {
             ProviderKind::ALL.into_iter().map(|kind| (kind, Arc::new(MockProvider::new(kind, config, stats.clone())))).collect();
         let by_kind = mocks.iter().map(|(kind, mock)| (*kind, mock.clone() as Arc<dyn Provider>)).collect();
         (Providers { by_kind }, mocks)
+    }
+
+    /// The same mocks for a relay that runs on them for as long as it likes (`RELAY_PROVIDERS=mock`): nobody looks at what
+    /// they were asked, so they keep none of it.
+    pub fn mock_service(config: &RelayConfig) -> Self {
+        let stats = Arc::new(MockStats::default());
+        let by_kind = ProviderKind::ALL
+            .into_iter()
+            .map(|kind| (kind, Arc::new(MockProvider::forgetful(kind, config, stats.clone())) as Arc<dyn Provider>))
+            .collect();
+        Providers { by_kind }
     }
 
     pub fn get(&self, kind: ProviderKind) -> Arc<dyn Provider> {

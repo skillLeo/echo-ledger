@@ -45,8 +45,8 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
     let mut app = relay.open(&ticket("user-1", "ws-1", "c-1")).await.unwrap();
     assert_eq!(
         app.next().await,
-        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true}),
-        "no record has a name yet"
+        json!({"type": "ready", "resumed": false, "rights": ALL, "sound": true, "piece": true, "sentences": "off"}),
+        "no record has a name yet, and this relay has no key for a model"
     );
     app.state("live", "on").await;
     app.sounds(Side::Them, 0, 4_000).await;
@@ -117,7 +117,9 @@ async fn a_line_is_heard_again_when_its_job_comes_and_the_result_carries_its_exa
 async fn an_engine_that_fails_or_hangs_costs_the_line_its_result_and_nothing_else() {
     for how in [How::Fails, How::Hangs] {
         let relay = relay_with(how, |_| {});
-        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        let mut app = relay
+            .live(&sound_only(ticket("user-1", "ws-1", "c-1")))
+            .await;
         app.sounds(Side::Them, 0, 6_000).await;
         for n in 1..=4u64 {
             app.finish(&format!("them-{n}"), n * 1_000, n * 1_000 + 500)
@@ -170,7 +172,9 @@ async fn a_line_that_is_taken_back_gives_its_clip_and_its_place_back_at_once() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_may_answer_once_more_and_the_line_after_it_does_not_wait_for_that() {
     let relay = relay_with(How::Twice, |_| {});
-    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    let mut app = relay
+        .live(&sound_only(ticket("user-1", "ws-1", "c-1")))
+        .await;
     app.sounds(Side::Them, 0, 6_000).await;
     let started = Instant::now();
     for n in 1..=5u64 {
@@ -239,9 +243,10 @@ async fn after_a_break_the_app_gives_its_jobs_again_and_gets_the_results_it_miss
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_is_left_alone() {
+async fn a_job_this_relay_cannot_do_is_answered_at_once_and_an_unknown_one_is_left_alone() {
     let relay = relay();
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    // The fact in it cannot be read.
     app.job("listen_again", json!({"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "side": "them", "lang": "en",
         "sound": [21_300, 22_100], "shown": "seven thousand", "fact": {"id": "them-2/f1"}})).await;
     assert_eq!(
@@ -254,8 +259,9 @@ async fn a_job_this_relay_cannot_do_yet_is_answered_at_once_and_an_unknown_one_i
     )
     .await;
     assert_eq!(
-        app.next().await,
-        json!({"type": "not_here", "call": "c_1", "do": "stop_listening", "line_id": "them-2", "fact_id": "them-2/f1", "round": 2})
+        app.stay(SECOND).await,
+        Vec::<Value>::new(),
+        "it is done, and there is nothing to say about it"
     );
     app.job(
         "translate",
@@ -333,7 +339,9 @@ fn piece_at(side: Side, start_ms: u64, format: Format) -> Vec<u8> {
 async fn a_piece_that_says_it_starts_far_ahead_of_the_recording_is_left_out_and_nothing_else_is_lost()
  {
     let relay = relay();
-    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    let mut app = relay
+        .live(&sound_only(ticket("user-1", "ws-1", "c-1")))
+        .await;
     app.sounds(Side::Them, 0, 4_000).await;
     app.stay(SECOND * 4).await;
     app.at_ms = 4_000;
@@ -832,27 +840,25 @@ async fn each_right_that_is_missing_is_a_no_to_what_it_stands_for() {
 
 #[tokio::test(start_paused = true)]
 async fn without_a_right_that_needs_sound_none_is_kept_and_the_app_hears_it_once() {
-    let relay = relay();
-    let mut app = relay
-        .open(&with_rights(Some(&[
-            "checks",
-            "sentences",
-            "web",
-            "agreed",
-        ])))
-        .await
-        .unwrap();
-    assert_eq!(app.next().await["sound"], false);
-    app.state("live", "on").await;
-    app.sounds(Side::Them, 0, 2_000).await;
-    app.finish("them-1", 500, 1_500).await;
-    let seen = app.stay(SECOND * 5).await;
-    let message = "The checks are not part of this plan.";
-    assert_eq!(
-        seen,
-        [json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message})]
-    );
-    assert_eq!((relay.held(), relay.engine.got().len()), (0, 0));
+    let all = ["checks", "sentences", "web", "agreed"];
+    for rights in [&all[..3], &all[..]] {
+        let relay = relay();
+        let mut app = relay.open(&with_rights(Some(rights))).await.unwrap();
+        assert_eq!(app.next().await["sound"], false);
+        app.state("live", "on").await;
+        app.sounds(Side::Them, 0, 2_000).await;
+        app.finish("them-1", 500, 1_500).await;
+        let seen = app.stay(SECOND * 5).await;
+        let message = "The checks are not part of this plan.";
+        assert_eq!(
+            seen,
+            [json!({"type": "error", "call": "c_1", "code": "not_allowed", "message": message})]
+        );
+        // What was agreed is found in the text of the lines. That is all this call keeps.
+        let text = if rights.contains(&"agreed") { 1_000 } else { 0 };
+        assert!(relay.held() <= text, "{} bytes", relay.held());
+        assert_eq!(relay.engine.got().len(), 0);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -900,12 +906,16 @@ async fn four_seconds(app: &mut App<DuplexStream>, long: Duration) {
 async fn at_89_seconds_a_clip_works_and_at_91_it_is_too_old() {
     // The clip starts at 0.7 s, so it is 89 s old at 89.7 s.
     let relay = relay();
-    let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+    let mut app = relay
+        .live(&sound_only(ticket("user-1", "ws-1", "c-1")))
+        .await;
     four_seconds(&mut app, Duration::from_millis(89_700)).await;
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(app.next().await, heard_again("c_1", "them-1"));
 
-    let mut app = relay.live(&ticket("user-1", "ws-1", "c-2")).await;
+    let mut app = relay
+        .live(&sound_only(ticket("user-1", "ws-1", "c-2")))
+        .await;
     four_seconds(&mut app, Duration::from_millis(91_700)).await;
     app.finish("them-1", 1_000, 3_000).await;
     assert_eq!(
@@ -921,14 +931,17 @@ async fn at_89_seconds_a_clip_works_and_at_91_it_is_too_old() {
 #[tokio::test(start_paused = true)]
 async fn one_second_after_the_end_of_a_call_no_sound_is_held() {
     // An engine that hangs has a clip in its hands all the time.
-    for end in ["ended", "checks off", "switched off", "error"] {
+    let ends = ["ended", "checks off", "switched off", "error"];
+    for (end, agreed) in ends.into_iter().flat_map(|end| [(end, false), (end, true)]) {
         let how = if end == "error" {
             How::Breaks
         } else {
             How::Hangs
         };
         let relay = relay_with(how, |_| {});
-        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        let claims = ticket("user-1", "ws-1", "c-1");
+        let claims = if agreed { claims } else { sound_only(claims) };
+        let mut app = relay.live(&claims).await;
         app.sounds(Side::Them, 0, 4_000).await;
         app.sounds(Side::Me, 0, 4_000).await;
         app.stay(Duration::from_millis(100)).await;
@@ -945,7 +958,12 @@ async fn one_second_after_the_end_of_a_call_no_sound_is_held() {
             _ => {}
         }
         let seen = app.stay(SECOND).await;
-        assert_eq!(relay.held(), 0, "{end}");
+        if agreed && end == "checks off" {
+            // The call goes on, and with it what was agreed in it: the text of one line, and no sound.
+            assert!((1..1_000).contains(&relay.held()), "{} bytes", relay.held());
+        } else {
+            assert_eq!(relay.held(), 0, "{end}, agreed: {agreed}");
+        }
         let last = seen.last().map(|last| {
             (
                 last["type"].as_str().unwrap().to_owned(),
@@ -970,31 +988,37 @@ async fn one_second_after_the_end_of_a_call_no_sound_is_held() {
 
 #[tokio::test(start_paused = true)]
 async fn a_lost_connection_keeps_the_call_for_120_seconds_and_100_dropped_calls_leave_nothing() {
-    let relay = relay_with(How::Hangs, |calls| calls.calls_per_user = 100);
-    let started = Instant::now();
-    for n in 0..100 {
-        let mut app = relay
-            .live(&ticket("user-1", "ws-1", &format!("c-{n}")))
-            .await;
-        app.sounds(Side::Them, 0, 2_000).await;
-        app.finish("them-1", 500, 1_500).await;
-        app.stay(Duration::from_millis(50)).await;
+    for agreed in [false, true] {
+        let relay = relay_with(How::Hangs, |calls| calls.calls_per_user = 100);
+        let started = Instant::now();
+        for n in 0..100 {
+            let claims = ticket("user-1", "ws-1", &format!("c-{n}"));
+            let claims = if agreed { claims } else { sound_only(claims) };
+            let mut app = relay.live(&claims).await;
+            app.sounds(Side::Them, 0, 2_000).await;
+            app.finish("them-1", 500, 1_500).await;
+            app.stay(Duration::from_millis(50)).await;
+        }
+        assert_eq!(relay.calls.len(), 100);
+        assert!(relay.held() > 100 * 10_000);
+        sleep(SECOND * 60).await;
+        assert_eq!(relay.calls.len(), 100, "the app may still come back");
+        sleep((SECOND * 121).saturating_sub(started.elapsed())).await;
+        // The text of its one line stays with a call until the call goes. Its sound does not.
+        let text = if agreed { 100 * 1_000 } else { 0 };
+        assert!(relay.held() <= text, "{} bytes", relay.held());
+        sleep(SECOND * 6).await;
+        assert_eq!((relay.calls.len(), relay.held()), (0, 0));
     }
-    assert_eq!(relay.calls.len(), 100);
-    assert!(relay.held() > 100 * 10_000);
-    sleep(SECOND * 60).await;
-    assert_eq!(relay.calls.len(), 100, "the app may still come back");
-    sleep((SECOND * 121).saturating_sub(started.elapsed())).await;
-    assert_eq!(relay.held(), 0);
-    sleep(SECOND * 6).await;
-    assert_eq!((relay.calls.len(), relay.held()), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_recording_that_stands_still_sends_no_sound_and_keeps_the_last_only_for_its_last_line() {
     for state in ["paused", "after"] {
         let relay = relay();
-        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        let mut app = relay
+            .live(&sound_only(ticket("user-1", "ws-1", "c-1")))
+            .await;
         app.sounds(Side::Them, 0, 4_000).await;
         app.state(state, "on").await;
         app.stay(SECOND).await;
@@ -1306,10 +1330,13 @@ async fn what_the_server_takes_from_a_ticket_counts_for_all_before_it_and_for_ca
     let close = json!({"type": "close", "code": 4401, "reason": "ticket_refused"});
     assert_eq!(app.next().await, close);
 
-    // A right, and the file, from a call that comes later.
+    // A right, and the first choice of a file, from a call that comes later.
     relay.calls.take_right("c-2", up_to(3), "ear2");
-    relay.calls.take_right("c-2", up_to(3), "file");
-    let with = |n: u64| number(n, ticket("user-1", "ws-1", "c-2"));
+    relay.calls.take_file("c-2", 1);
+    let with = |n: u64| {
+        let file_v = if n == 4 { 2 } else { 1 };
+        number(n, with_file(file_v, ticket("user-1", "ws-1", "c-2")))
+    };
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "ear2").collect();
     let mut app = relay.open(&with(2)).await.unwrap();
     assert_eq!(app.next().await["rights"], json!(left));
@@ -1361,16 +1388,14 @@ async fn a_ticket_that_was_signed_before_the_server_took_something_away_brings_n
         .await;
     assert_eq!(other.next().await["rights"], json!(ALL));
 
-    // The same for a right, and for the file.
+    // The same for a right.
     relay.calls.take_right("c-2", asked_about_1, "web");
-    relay.calls.take_right("c-2", asked_about_1, "file");
     let left: Vec<&str> = ALL.into_iter().filter(|name| *name != "web").collect();
     assert_eq!(other.next().await["rights"], json!(left));
     for (n, iat, rights) in [(3, said, json!(left)), (4, said + 1, json!(ALL))] {
         let ticket = signed_at(n, "c-2", iat);
         other.say("ticket", json!({"token": signed(&ticket)})).await;
         assert_eq!(other.next().await["rights"], rights, "ticket {n}");
-        assert_eq!(relay.calls.may_have_file(&ticket), n == 4);
     }
 
     let now = Until::now(7);
@@ -1428,23 +1453,29 @@ async fn a_right_that_was_taken_away_stays_away_until_a_newer_ticket_comes() {
 
 #[tokio::test(start_paused = true)]
 async fn a_second_connection_of_the_call_takes_over_and_finds_its_sound() {
-    let relay = relay();
-    let mut first = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
-    first.sounds(Side::Them, 0, 2_000).await;
-    first.stay(SECOND).await;
-    let mut second = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
-    assert_eq!(
-        first.next().await,
-        json!({"type": "close", "code": 4409, "reason": "replaced"})
-    );
-    second.finish("them-1", 500, 1_500).await;
-    assert_eq!(second.next().await, heard_again("c_1", "them-1"));
-    relay.calls.shutdown();
-    assert_eq!(
-        second.next().await,
-        json!({"type": "close", "code": 1012, "reason": "service_restart"})
-    );
-    relay.holds(0, SECOND).await;
+    for agreed in [false, true] {
+        let claims = ticket("user-1", "ws-1", "c-1");
+        let claims = if agreed { claims } else { sound_only(claims) };
+        let relay = relay();
+        let mut first = relay.live(&claims).await;
+        first.sounds(Side::Them, 0, 2_000).await;
+        first.stay(SECOND).await;
+        let mut second = relay.live(&claims).await;
+        assert_eq!(
+            first.next().await,
+            json!({"type": "close", "code": 4409, "reason": "replaced"})
+        );
+        second.finish("them-1", 500, 1_500).await;
+        assert_eq!(second.next().await, heard_again("c_1", "them-1"));
+        relay.calls.shutdown();
+        assert_eq!(
+            second.next().await,
+            json!({"type": "close", "code": 1012, "reason": "service_restart"})
+        );
+        // The sound goes before the goodbye, the text of the lines with the call: the goodbye waits a second for the app.
+        let within = if agreed { SECOND * 2 } else { SECOND };
+        relay.holds(0, within).await;
+    }
 }
 
 // ---- The connection itself ----
@@ -1667,68 +1698,61 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     config.calls.enabled = true;
     relay.config.set(config);
     server.after(SECOND * 5).await;
-    assert_eq!(
-        (server.asked(), relay.calls.ready(), admits(&old)),
-        (1, true, Ok(()))
-    );
+    until("the first key", || relay.calls.ready()).await;
+    assert_eq!((server.asked(), admits(&old)), (1, Ok(())));
 
     // The server changes its key: for a while both count.
     server.says(keys(&[&new, &old]));
-    server.after(SECOND * 590).await;
-    assert_eq!(
-        (server.asked(), admits(&new)),
-        (1, unknown),
-        "every 10 minutes"
-    );
-    server.after(SECOND * 10).await;
-    assert_eq!(
-        (server.asked(), admits(&new), admits(&old)),
-        (2, Ok(()), Ok(()))
-    );
+    let minutes = SECOND * 600;
+    assert!(server.asks_again(SECOND * 599).await >= minutes);
+    // Asking for a key that is not here yet changes nothing: the relay forgets it with the next good answer.
+    until("the second key", || admits(&new) == Ok(())).await;
+    assert_eq!(admits(&old), Ok(()));
 
     // The server is away, or says something else: the keys stay, and it is asked again after 30 s.
     server.says(Says::Fault);
-    server.after(SECOND * 600).await;
-    server.says(Says::Answer(
-        json!({"keys": [{"kid": "new-key", "alg": "EdDSA", "public": "seven"}]}),
-    ));
-    server.after(SECOND * 30).await;
-    server.says(Says::Answer(json!({"message": "Not found"})));
-    server.after(SECOND * 30).await;
-    assert_eq!(
-        (server.asked(), admits(&new), admits(&old)),
-        (5, Ok(()), Ok(()))
-    );
+    assert!(server.asks_again(SECOND * 599).await >= minutes);
+    let no_key = json!({"keys": [{"kid": "new-key", "alg": "EdDSA", "public": "seven"}]});
+    let no_answer = json!({"message": "Not found"});
+    // The relay asks again when it is done with the answer before: after the last round it has read all three.
+    for says in [no_key, no_answer.clone(), no_answer] {
+        server.says(Says::Answer(says));
+        let waited = server.asks_again(SECOND * 29).await;
+        assert!(waited >= SECOND * 30 && waited < minutes, "{waited:?}");
+        assert_eq!((admits(&new), admits(&old)), (Ok(()), Ok(())));
+    }
 
     // The old one is taken out: a ticket signed with it opens nothing any more.
     server.says(keys(&[&new]));
-    server.after(SECOND * 30).await;
-    assert_eq!((admits(&new), admits(&old)), (Ok(()), unknown));
+    server.asks_again(SECOND * 29).await;
+    until("the old key is out", || admits(&old) == unknown).await;
+    assert_eq!(admits(&new), Ok(()));
 
-    // A key the relay does not know yet: it asks at once, but not again and again for somebody who makes keys up.
+    // A key the relay does not know yet: it asks before its time, but once, and never sooner than 90 seconds after the last
+    // question left it (which may have been on its way for a moment).
+    let sooner = |waited: Duration| waited >= SECOND * 80 && waited < minutes;
     let newest = CallSigner::new("newest-key", &[10; 32]).unwrap();
     server.says(keys(&[&newest, &new]));
-    let asked = server.asked();
-    server.after(SECOND * 60).await;
     assert_eq!(admits(&newest), unknown);
-    server.after(SECOND * 20).await;
-    assert_eq!(server.asked(), asked, "80 seconds after the last time");
-    server.after(SECOND * 10).await;
-    assert_eq!((server.asked(), admits(&newest)), (asked + 1, Ok(())));
+    assert!(sooner(server.asks_again(SECOND * 89).await));
+    until("the newest key", || admits(&newest) == Ok(())).await;
+    // Somebody who makes keys up.
     for _ in 0..100 {
         assert_eq!(admits(&old), unknown);
     }
-    server.after(SECOND * 80).await;
-    assert_eq!(server.asked(), asked + 1);
+    assert!(sooner(server.asks_again(SECOND * 89).await));
 
     // The server has said nothing for a day: a key may be stolen and taken out by now.
     server.says(Says::Fault);
-    server.after(SECOND * 3600 * 23).await;
+    server.asks_again(SECOND * 3600 * 23).await;
+    server.asks_again(SECOND * 29).await;
     assert_eq!(admits(&new), Ok(()));
     server.after(SECOND * 3600).await;
+    until("a day is over", || !relay.calls.ready()).await;
     assert_eq!(admits(&new), Err(Refused::NoKeys));
     server.says(keys(&[&new]));
-    server.after(SECOND * 90).await;
+    server.asks_again(SECOND * 29).await;
+    until("a key again", || relay.calls.ready()).await;
     assert_eq!(admits(&new), Ok(()));
 
     // The example key of the tests is known to everybody, and the server has no key any more.
@@ -1736,7 +1760,9 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     server.says(Says::Answer(
         json!({"keys": [example["keys"][0], new.public()]}),
     ));
-    server.after(SECOND * 600).await;
+    for _ in 0..2 {
+        assert!(server.asks_again(SECOND * 599).await >= minutes);
+    }
     let ticket = example["ticket"].as_str().unwrap();
     assert_eq!(
         relay.calls.admit(ticket).unwrap_err(),
@@ -1744,11 +1770,9 @@ async fn the_relay_asks_the_server_for_the_keys_and_goes_on_with_the_ones_it_has
     );
     assert_eq!(admits(&new), Ok(()));
     server.says(keys(&[]));
-    server.after(SECOND * 600).await;
-    assert_eq!(
-        (admits(&new), relay.calls.ready()),
-        (Err(Refused::NoKeys), false)
-    );
+    server.asks_again(SECOND * 89).await;
+    until("no key", || !relay.calls.ready()).await;
+    assert_eq!(admits(&new), Err(Refused::NoKeys));
 }
 
 #[tokio::test]
@@ -2157,7 +2181,11 @@ async fn a_call_with_marked_sound(addr: SocketAddr, marker: &[u8]) {
     }
     app.finish("them-1", 500, 2_000).await;
     app.sound(&marker[..50]).await;
-    while app.next().await["code"] != "bad_sound" {}
+    // The answer for the line comes too, before it or after it.
+    let seen = app.stay(SECOND).await;
+    let errors = seen.iter().filter(|message| message["type"] == "error");
+    let codes: Vec<&Value> = errors.map(|error| &error["code"]).collect();
+    assert_eq!(codes, ["bad_sound"], "{seen:?}");
     // More than a second after the last error.
     sleep(SECOND * 5 / 4).await;
     for _ in 0..200 {
