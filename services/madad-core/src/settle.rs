@@ -293,10 +293,9 @@ pub fn settle(
     }
     let lined = two_ears(ear1, ear2, lang);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
-    if let Some(n) = names
-        && near >= TOO_DIFFERENT
-    {
-        doubts.extend(n.compare(ear1, ear2, lang));
+    let named = names.filter(|_| near >= TOO_DIFFERENT).map(|n| (n.search(ear1, lang), n.search(ear2, lang)));
+    if let Some((one, two)) = &named {
+        doubts.extend(one.compare(two));
     }
     // a yes against a no. When a "not" of the sentence is lost ("yes we can", "yes we can't"), that is the doubt
     let (said1, said2) = (yes_or_no(ear1, lined.answers[0]), yes_or_no(ear2, lined.answers[1]));
@@ -341,7 +340,11 @@ pub fn settle(
         let one = f.with_one.is_some() && g.is_some_and(|g| g.with_one.is_some());
         ear1.is_some_and(unsure) || unread(f) || f.odd || one || g.is_none_or(|g| g.odd || g.unit.is_some() != f.unit.is_some())
     };
-    let mut table = Table { shown: write(if source == "ear2" { ear2 } else { ear1 }), from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
+    let shown = match &named {
+        Some((one, two)) => if source == "ear2" { two } else { one }.write(),
+        None => write(if source == "ear2" { ear2 } else { ear1 }),
+    };
+    let mut table = Table { shown, from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
     for f in &fine {
         let state = if waits(f) { State::Held } else { State::Clear };
         let same_words = partner(f).is_some_and(|g| g.uid == f.uid);
