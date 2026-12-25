@@ -119,6 +119,16 @@ function packCalledOff(CaptureSession $call, ClientTopic $topic, string $by = 't
 }
 
 /**
+ * "Cancelled" as the gates keep it when nobody is known to have said it, and the newest word about its topic.
+ *
+ * @return array<string, mixed>
+ */
+function packOff(): array
+{
+    return ['kind' => 'scope', 'status' => 'said', 'said_by' => null, 'speaker' => null, 'value' => ['kind' => 'scope', 'value' => 'cancelled'], 'happened_at' => packTime('2026-12-24 10:00')];
+}
+
+/**
  * The whole story, on 25 December 2026 at eleven in Riyadh, with a call that runs now and has no file yet.
  *
  * @return array{user: User, file: Client, calls: array<string, CaptureSession>, paper: ClientFile, topics: array<string, ClientTopic>, facts: array<string, ClientFact>, rules: array<string, string>, now: CaptureSession}

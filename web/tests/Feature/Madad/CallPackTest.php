@@ -292,6 +292,11 @@ it('has no promise any more that somebody called off', function (Closure $change
         'status' => 'cancelled', 'closed_by' => 'user', 'answer' => ['said_by' => 'them', 'quote' => 'Thank you.', 'start_ms' => 5000]]), ['them 2']],
     'before the newest one was made' => [fn (array $s) => packCalledOff(packCall($s['file'], '2026-12-02 10:00'), $s['topics']['logo'], 'them'), ['them 1', 'me 1']],
     'something else' => [fn (array $s) => packCalledOff(packCall($s['file'], '2026-12-16 10:00'), $s['topics']['app'], 'them'), ['them 2', 'me 1']],
+    // Nobody said these: a paper has no side, and with one microphone a line may have none either.
+    'a paper that says what one may do' => [fn (array $s) => packWritten($s['paper'], $s['topics']['logo'], 1, 'Orders for the logo can be cancelled within 14 days.', packOff()), ['them 2', 'me 1']],
+    'a paper that says it is cancelled' => [fn (array $s) => packWritten($s['paper'], $s['topics']['logo'], 1, 'Logo payment: cancelled.', packOff()), ['them 2', 'me 1']],
+    'a line nobody knows the speaker of' => [fn (array $s) => packSaid(packCall($s['file'], '2026-12-16 10:00'), $s['topics']['logo'], 1000, 'We cancel it.', packOff()), ['them 2', 'me 1']],
+    'a paper, and the person says that it is right' => [fn (array $s) => packDoorOf($s)->confirm(packWritten($s['paper'], $s['topics']['logo'], 1, 'Logo payment: cancelled.', packOff())->id), []],
 ]);
 
 it('brings no older promise back when the person said that the newest one is not important', function () {
