@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cu (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cv (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
 2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
@@ -2657,6 +2658,7 @@ that is already in a project.
   (`contact` is a phone number or an email and adds a contact; `app` is a `source_app` wire value; ≤ 120
   characters) → `201 {"data": <rule>}`; the same rule again on the same project → `200` with the existing rule. The
   same kind and value on another project is `409 rule_exists` (with `client_id` and `client_name` of that project).
+  A phone number is the same value with and without its country's code (since 2.0.0-cv).
   Within a kind the oldest rule wins.
 - `DELETE /api/clients/{id}/rules/{rule}` — `sessions:write` → `204`; `404 rule_not_found`.
 
@@ -3265,12 +3267,14 @@ run once more as Urdu. New fields:
   language (Whisper on Groq); the marks win over detection. `GET /api/sessions/{id}` returns `language_marks`.
 - Caller names: `POST /api/sessions` and `POST /api/sessions/{id}/finish` take `caller: {"name", "number", "source"}`
   (all optional; name up to 120 characters, number up to 40, `source` one of `whatsapp_notification`, `window_title`,
-  `calendar`, `contacts`, `phone`, `manual`). The server matches it to a client contact (phone number by its last 10
-  digits, then the contact's or the client's name): a match files the recording under that client when the device
-  chose none, and gives it the contact's language when it has none. The title becomes "Call with <name>" (a
-  `window_title` or `calendar` name is used as it is) unless a title was set. Library items and `GET /api/sessions/{id}`
-  carry `caller` (or `null`). Moving a recording into a client folder (`PATCH /api/sessions/{id}`) saves its caller as
-  a contact of that client. Contacts are kept in the console (Clients → Contacts).
+  `calendar`, `contacts`, `phone`, `manual`). The server matches it to a client contact (by phone number, then the
+  contact's or the client's name). A number is the same with and without its country's code ("050 123 4567" and "+966
+  50 123 4567", since 2.0.0-cv); two different country codes are two numbers, and a local number that contacts of two
+  countries can have matches none of them, unless one is written exactly so. A match files the recording under that
+  client when the device chose none, and gives it the contact's language when it has none. The title becomes "Call with
+  <name>" (a `window_title` or `calendar` name is used as it is) unless a title was set. Library items and `GET
+  /api/sessions/{id}` carry `caller` (or `null`). Moving a recording into a client folder (`PATCH /api/sessions/{id}`)
+  saves its caller as a contact of that client. Contacts are kept in the console (Clients → Contacts).
 - Transcript segments: `uncertain: true` when the engine was not sure of the whole line (Whisper's average
   log-probability below -0.8, Azure's phrase confidence below 0.5), and `words[].confidence` (0-1; AssemblyAI,
   ElevenLabs, Soniox) below 0.5 marks a word uncertain. The apps and the console underline both with dots and a tap
@@ -4147,10 +4151,11 @@ One rule: `{"kind": "contact", "number": "+92 300 1234567", "name": "Ahmed Khan"
 for the same replaces its action (and name) and answers `200`.
 - `number` is stored as the phone sends it, normalised: a leading `00` becomes `+`, a trunk `(0)` right after the
   country code is dropped ("+44 (0)20 7946 0958" is `+442079460958`), then spaces, dashes, dots and brackets are
-  removed. Matching takes the exact number first; else the one rule with the same last 10 digits when one side has no
-  country code. When two or more rules share those 10 digits (the same local number in two countries), none of them
-  matches and the call goes on to the next step. A contact without a number (a desktop call known by name only) is matched by `name`, ignoring case and extra spaces.
-  A contact rule needs `number` or `name`.
+  removed. Matching takes the exact number first; else the one rule with the same number inside its country when one
+  side has no country code (since 2.0.0-cv; the last 10 digits before, which the 8 and 9 digits of the Gulf never had
+  in common). When two or more rules share that number (the same local number in two countries), none of them matches
+  and the call goes on to the next step. A contact without a number (a desktop call known by name only) is matched by
+  `name`, ignoring case and extra spaces. A contact rule needs `number` or `name`.
 - `name` is for showing only ("For Ahmed Khan: Transcribe every call"), 1 to 120 characters.
 - `group` is `favourites` | `saved_contacts` | `unknown_numbers`. `source_app` is any Source but `voice_note` and
   `other`.
