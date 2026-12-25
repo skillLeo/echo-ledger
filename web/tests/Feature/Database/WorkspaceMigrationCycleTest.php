@@ -2747,6 +2747,32 @@ it('adds where the person of a project is, unknown for every project, and takes 
     expect($schema->hasTable('client_places'))->toBeTrue();
 });
 
+/** When something of what a project knows was saved last. */
+const CYCLE_FACTS_SAVED = '2027_03_15_000001_a_project_remembers_when_something_was_saved';
+
+it('adds when something of a project was saved, unknown for every project there is, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACTS_SAVED)]);
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $db->table('clients')->insert(['id' => (string) Str::ulid(), 'name' => 'Ahmed', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('clients')->get(['name', 'facts_saved_ms'])->map(fn (object $row): array => (array) $row)->all())->toBe([['name' => 'Ahmed', 'facts_saved_ms' => null]]);
+    $db->table('clients')->update(['facts_saved_ms' => 1_800_000_000_123]); // More than fits into 32 bits.
+    expect((int) $db->table('clients')->value('facts_saved_ms'))->toBe(1_800_000_000_123);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_FACTS_SAVED)]);
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
+    cycleArtisan('migrate');
+    expect($schema->hasColumn('clients', 'facts_saved_ms'))->toBeTrue();
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
