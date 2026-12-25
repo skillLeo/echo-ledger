@@ -166,7 +166,7 @@ struct Asked {
 /// What came back from a model.
 pub(crate) enum Back {
     Look(Answered),
-    Sentence(Answer),
+    Sentence(Box<Answer>),
     /// The points of "What did I miss?".
     Missed(Value),
 }
@@ -563,7 +563,7 @@ impl CallChecks {
         };
         tokio::select! {
             answered = look => Back::Look(answered),
-            answer = sentence => Back::Sentence(answer),
+            answer = sentence => Back::Sentence(Box::new(answer)),
             points = minute.next() => Back::Missed(points),
         }
     }
