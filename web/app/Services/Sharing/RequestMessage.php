@@ -64,6 +64,15 @@ final class RequestMessage implements AttributeSanitizerInterface
     /** The elements that may carry `dir` (Urdu and Arabic read right to left in their own blocks). */
     private const WITH_DIR = ['p', 'h2', 'h3', 'li', 'blockquote', 'td', 'th'];
 
+    /**
+     * They can hold parts with a direction of their own, which a browser's `auto` looks past: a list in Urdu had its
+     * numbers on the left. sided() reads their words instead.
+     */
+    private const HOLDERS = ['ul', 'ol', 'li', 'table', 'td', 'th', 'blockquote'];
+
+    /** A letter of a script that reads right to left. */
+    private const RIGHT_TO_LEFT = '/[\x{0590}-\x{08FF}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFC}\x{10800}-\x{10FFF}\x{1E800}-\x{1EFFF}]/u';
+
     /** Removed with everything inside them; any other element not allowed goes and keeps its text. */
     private const DROPPED = ['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'img',
         'picture', 'video', 'audio', 'canvas', 'form', 'template', 'noscript', 'head', 'title', 'meta', 'link', 'base'];
@@ -136,13 +145,46 @@ final class RequestMessage implements AttributeSanitizerInterface
     {
         // Character references are read by the sanitizer, so the direction controls go from its output as well.
         $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($readable)));
-        $boxes = implode('|', [...self::BOXES, ...array_keys(self::HEADINGS)]);
-        if ($clean === '' || preg_match('~<(?:a|'.$boxes.')[\s>]~', $clean) !== 1) {
+        $has = static fn (array $elements): bool => preg_match('~<(?:'.implode('|', $elements).')[\s>]~', $clean) === 1;
+        $shaped = $has(['a', ...self::BOXES, ...array_keys(self::HEADINGS)]);
+        $sided = $has(self::HOLDERS) && preg_match(self::RIGHT_TO_LEFT, $clean) === 1;
+        if (! $shaped && ! $sided) {
             return $clean;
         }
 
         // Only the sanitizer's own output is read again here: whole, closed elements.
-        return trim(self::shape(self::body($clean))->innerHTML);
+        $body = self::body($clean);
+        if ($shaped) {
+            self::shape($body);
+        }
+        if ($sided) {
+            self::sided($body);
+        }
+
+        return trim($body->innerHTML);
+    }
+
+    /**
+     * `dir="rtl"` on every list, item, table, cell and quote whose first letter reads right to left, so its numbers,
+     * columns and bar stand on that side in a browser, a mail and the apps. Each node is looked at once.
+     *
+     * @return bool|null whether the first letter in [$node] reads right to left; null when it has no letter
+     */
+    private static function sided(Node $node): ?bool
+    {
+        if ($node instanceof Text) {
+            return preg_match('/\p{L}/u', $node->data, $letter) === 1 ? preg_match(self::RIGHT_TO_LEFT, $letter[0]) === 1 : null;
+        }
+        $first = null;
+        for ($child = $node->firstChild; $child !== null; $child = $child->nextSibling) {
+            $side = self::sided($child);
+            $first ??= $side;
+        }
+        if ($first === true && $node instanceof Element && in_array(strtolower($node->localName), self::HOLDERS, true)) {
+            $node->setAttribute('dir', 'rtl');
+        }
+
+        return $first;
     }
 
     /**
