@@ -360,7 +360,7 @@ it('words classic\'s sidebar in Urdu with the locale set, and keeps its English'
 
     $ur = $sidebar('ur');
     foreach ([
-        '>کوئی صفحہ نہیں ملا۔<', 'placeholder="صفحہ تلاش کریں"', 'aria-label="صفحات"', 'aria-label="مرکزی"', 'aria-label="EchoLedger ہوم"',
+        '>کوئی صفحہ نہیں ملا۔<', 'placeholder="صفحہ تلاش کریں"', 'aria-label="صفحات"', 'aria-label="مرکزی"', "aria-label=\"\u{200F}EchoLedger ہوم\"",
         'aria-label="مینو بند کریں"', '>ہوم<', '>لائبریری<', '>پروجیکٹس<', '>سرگرمی<', '>اپ لوڈ کریں<', 'aria-label="سمارٹ فولڈرز"',
         "'وائس نوٹس، آڈیو یا ویڈیو فائلیں۔ آپ انہیں لائبریری پر بھی چھوڑ سکتے ہیں۔'", '<span class="el-sr">، آپ کی توجہ:</span>',
         '>مدد اور شارٹ کٹس<', '>ترتیبات<', "rail() ? 'ترتیبات' : null", '>سائیڈ بار چھوٹا کریں<',
