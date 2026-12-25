@@ -139,7 +139,7 @@ The same line while the person still speaks:
 | `dialect?` | only when the engine says it: `gulf`, `saudi`, `egypt`, `levant`, … |
 | `speaker?` | a label when one side has several voices: `s1`, `s2`. Never a name |
 | `echo?` | `true`: fewer than 3 words while the other side was loud at the same moment, so this may be a loudspeaker. Decided from the sound at `line.final`. Never a yes, never an answer |
-| `sound?` | `normal`, `quiet`, `clipped` or `gaps` |
+| `sound?` | `normal`, `quiet`, `clipped` or `gaps`: how the line itself reached ear 1. A pause between words is not `quiet`; `gaps` is a piece missing in a word of it, or a side that was muted all the time. Missing: nobody knows, and the line counts as `normal` |
 | `ears` | how many different engines heard the whole line. `1` until ear 2 has answered |
 | `ear2?` | `{"ms", "agrees", "text?"}`: how long ear 2 took after the end of the line, and whether it heard the same facts and words. Its `text` stands only in test calls and measurements |
 | `heard` | `{"text", "conf?"}`: the words as ear 1 finished them. Missing while the line is `moving` |
@@ -266,7 +266,7 @@ fact:  held ─► clear
   line goes white, grey and white again. The state of the line is there for the parts that use it.
 - **The state of a finished line** is the worst of its facts: `ask` > `checking` > `unsure` > `not_checked` > `held` > `clear`. A line without facts
   is `held` until `line.settled`, then `clear`.
-- `clear` with `ears: 1` is allowed only for a fact that sounds like no other value, or after an answer or a tap. Without an answer or a tap a `not`,
+- `clear` with `ears: 1` is allowed only for a fact that sounds like no other value in a line whose `sound` is good, or after an answer or a tap. Without an answer or a tap a `not`,
   a `yesno` and a name always need two. A date or a time sounds like another one when its day, hour or minute does (13 and 30 January, 4:15 and 4:50).
 - **An open question closes** when the side that said it says exactly one of the readings again, in a later line where it is clear and both ears heard
   it, or when our user taps one. The other side saying a reading closes nothing.
@@ -329,7 +329,8 @@ the other times and says in a note when a call misses them, all but the first ro
   at any time and is the last one.
 - **`changed`** in `line.settled`: `shown.text` is not the text of `line.final`. In `fact.clear`: the value is not the one ear 1 wrote; the `kind` may
   change with it.
-- At `line.settled` facts that agree are `clear`, or stay `held` for the quiet check when ear 1 was not sure of the word. Facts that differ are
+- At `line.settled` facts that agree are `clear`, or stay `held` for the quiet check when ear 1 was not sure of the word
+  or the `sound` of the line is `quiet`, `clipped` or `gaps`. Facts that differ are
   `checking`, and the first `fact.checking` follows at once. Facts whose ear is late stay `held` until the next engine answers; when ear 2 is not
   used, a fact that needs it may be `not_checked` already here. Only a fact of the kind `word` may be `held` with two readings that differ: that is
   the quiet check of section 5, and it ends as `clear` or `unsure`.
@@ -604,6 +605,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 | Version | Date | Why |
 |---|---|---|
 | 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
+| 1.7.0 | 2026-12-25 | Said exactly, no new field: what `sound` says, and that every fact of a line with bad sound gets the quiet check. Two ears can write the same wrong price when nobody could hear it well |
 | 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |
 | 1.5.0 | 2026-12-25 | The `text` of `say.ask` may be empty: "Help me" with an empty field did nothing |
