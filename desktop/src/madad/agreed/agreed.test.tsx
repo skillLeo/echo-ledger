@@ -121,6 +121,8 @@ describe("the read back", () => {
     const on = press();
     const { rerender } = render(<ReadBack agreed={agreed("waiting_them")} say={say} lang="en" name="James" assistant="Madad" {...on} />);
     expect(plain(screen.getByRole("status").textContent)).toBe("Waiting for James’s yes");
+    // Told when it changes, and a screen reader still finds it among the headings.
+    expect(plain(screen.getByRole("heading", { level: 2 }).textContent)).toBe("Waiting for James’s yes");
     expect(screen.queryByRole("button", { name: "I said it" })).toBeNull();
     expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
     rerender(<ReadBack agreed={agreed("waiting_them")} say={say} lang="en" name="James" assistant="Madad" cannotHear {...on} />);
