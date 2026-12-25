@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\AppRelease;
 use App\Support\ApkCheck;
 use App\Support\Formats;
+use App\Support\UpdaterSignature;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -22,7 +23,23 @@ beforeEach(function (): void {
     // These tests publish stand-in files; what the APK check refuses is in PublishReleaseApkCheckTest.
     app()->instance(ApkCheck::class, new class extends ApkCheck
     {
+        /** @var array{code: int, name: string}|null the version the stand-in APK carries (publishRelease names it) */
+        public ?array $carries = null;
+
         public function check(string $path): array
+        {
+            return [];
+        }
+
+        public function read(string $path): ?array
+        {
+            return $this->carries;
+        }
+    });
+    // The same for updater signatures: what their check refuses is in PublishReleaseSignatureTest.
+    app()->instance(UpdaterSignature::class, new class extends UpdaterSignature
+    {
+        public function check(string $path, string $signature, string $version): array
         {
             return [];
         }
@@ -40,9 +57,21 @@ function releaseFile(string $extension, string $contents = 'build bytes'): strin
     return $path;
 }
 
+/** The stand-in APKs carry version [$name], code [$code], as a real one does in its manifest. */
+function apkCarries(int $code, string $name): void
+{
+    $check = app(ApkCheck::class);
+    if (property_exists($check, 'carries')) {
+        $check->carries = ['code' => $code, 'name' => $name];
+    }
+}
+
 /** @param array<string, mixed> $options */
 function publishRelease(string $file, array $options): void
 {
+    if (($options['--platform'] ?? null) === 'android') {
+        apkCarries((int) $options['--code'], (string) $options['--app-version']);
+    }
     expect(Artisan::call('echoledger:publish-release', ['file' => $file, ...$options]))->toBe(0, Artisan::output());
 }
 
@@ -84,13 +113,13 @@ it('offers the highest version code, and publishing the same version again repla
         ->and($this->getJson('/downloads/android.json')->json('sha256'))->toBe(hash('sha256', 'second, fixed'));
 });
 
-it('refuses a wrong platform, version or file type, a missing file or code, and a signature on a phone build', function () {
+it('refuses a wrong platform, version or file type, a missing file, and a signature on a phone build', function () {
     $apk = releaseFile('apk');
     $exe = releaseFile('exe');
+    apkCarries(3, '1.5.0');
     $refused = [
         [$apk, ['--platform' => 'linux', '--app-version' => '1.5.0'], 'Unknown --platform'],
         [$apk, ['--platform' => 'android', '--app-version' => 'one'], 'must look like'],
-        [$apk, ['--platform' => 'android', '--app-version' => '1.5.0'], 'needs --code'],
         [$apk, ['--platform' => 'windows', '--app-version' => '1.5.0'], '.exe or .msi'],
         [$apk, ['--platform' => 'android', '--app-version' => '1.5.0', '--code' => 3, '--signature' => releaseFile('sig', 'abc')], 'no updater signature'],
         [$exe, ['--platform' => 'windows', '--app-version' => '1.5.0', '--updater-file' => releaseFile('app.tar.gz')], 'only for Mac'],
@@ -316,4 +345,24 @@ describe('the check after a release (QA-H04)', function () {
             ->expectsOutputToContain('OK       Desktop updater (desktop.json): offers 2.2.0')
             ->assertExitCode(1);
     });
+});
+
+it('says what the page is for until the first build, and how to check a file once there is one, in both designs', function () {
+    $lead = function (): string {
+        preg_match('~data-downloads-lead>(.*?)</p>~s', (string) $this->get('/downloads')->assertOk()->getContent(), $m);
+
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags($m[1] ?? '')));
+    };
+    $intro = 'Get '.\App\Support\Brand::name().' for Android, Windows and Mac.';
+
+    foreach ([false, true] as $v2) {
+        app(\App\Services\InterfaceFlags::class)->set('ui_v2.website', $v2, 0, [], [], $v2 ? 'everyone' : 'off');
+        AppRelease::query()->delete();
+        // Before the first build: no SHA-256 to check yet.
+        expect($lead())->toBe($intro);
+
+        publishRelease(releaseFile('apk', 'phone '.($v2 ? 'new' : 'classic')), ['--platform' => 'android', '--app-version' => '1.5.'.($v2 ? '2' : '1'), '--code' => $v2 ? 18 : 17]);
+        expect($lead())->toStartWith('Download a build, then check it: the SHA-256 of the file you got must match the one below.')
+            ->toContain('shasum -a 256')->not->toContain($intro);
+    }
 });

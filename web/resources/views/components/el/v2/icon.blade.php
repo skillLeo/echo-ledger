@@ -66,6 +66,12 @@
         'chevron-down' => '<path d="m7 10 5 5 5-5"/>',
         // Back to top (UX-25).
         'arrow-up' => '<path d="M12 19.5v-15M5.5 11 12 4.5l6.5 6.5"/>',
+        // Customize the sidebar (2.0.0-cg): Move down, the handle, shown or hidden, and an item that stays put.
+        'arrow-down' => '<path d="M12 4.5v15M18.5 13 12 19.5 5.5 13"/>',
+        'grip' => $dot(9, 5.5, 1.2).$dot(9, 12, 1.2).$dot(9, 18.5, 1.2).$dot(15, 5.5, 1.2).$dot(15, 12, 1.2).$dot(15, 18.5, 1.2),
+        'eye' => '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off' => '<path d="M10.7 5.1A9.7 9.7 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.2 3.1M6.6 6.6C3.9 8.4 2.5 12 2.5 12s3.5 7 9.5 7a9.4 9.4 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
+        'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         'play' => '<path d="M8 5.8v12.4a1 1 0 0 0 1.5.86l10-6.2a1 1 0 0 0 0-1.72l-10-6.2A1 1 0 0 0 8 5.8z" fill="currentColor" stroke="none"/>',
         'pin' => '<path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/>',
         // PIN-01: an on/off action's glyph while it is on, so a pinned recording never shows the pin it would pin with:
@@ -87,8 +93,13 @@
         'thumb-down' => '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z" fill="'.$fill.'"/>',
         'flag' => '<path d="M5.5 20.5V4.5M5.5 4.5h11l-2.2 4 2.2 4h-11" fill="'.$fill.'"/>',
         'list' => '<path d="M9 6.5h11M9 12h11M9 17.5h11"/>'.$dot(4.8, 6.5).$dot(4.8, 12).$dot(4.8, 17.5),
+        // A row menu's Select (row_menu_v2): the desktop's (Lucide "list-checks").
+        'list-checks' => '<path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
         'table' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
         'columns' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
+        // All projects (the apps' AllProjectsIcon) and a list's sort (Sort projects).
+        'grid' => '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+        'sort' => '<path d="m3.5 8.5 3.5-3.5 3.5 3.5M7 5v14M20.5 15.5 17 19l-3.5-3.5M17 19V5"/>',
         'group' => '<path d="M4 5.5h16M4 12.5h16"/><path d="M7 8.5h10M7 15.5h10M7 18.5h7"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
         'record' => '<circle cx="12" cy="12" r="8"/>'.$dot(12, 12, 4),

@@ -86,13 +86,14 @@
             }
         });
         // Selection mode: while something is selected a row click adds or takes away; Shift takes the range (the
-        // table's own Shift-click on the checkbox).
+        // table's own Shift-click on the checkbox); with row_menu_v2 Cmd/Ctrl-click starts it too.
+        const rowMenu = @js(\App\Filament\Support\ConsoleV2::rowMenu());
         document.addEventListener('click', (e) => {
             const row = e.target instanceof Element ? e.target.closest('.v2-library [data-recording]') : null;
             const lib = library();
             if (! lib) return;
-            const act = core.clickAction({ button: e.button, shiftKey: e.shiftKey, target: field(e.target) }, {
-                inRow: !! row, onControl: !! (row && e.target.closest('button, input')), checked: checked(lib).length,
+            const act = core.clickAction({ button: e.button, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, target: field(e.target) }, {
+                inRow: !! row, onControl: !! (row && e.target.closest('button, input')), checked: checked(lib).length, rowMenu,
             });
             const box = act && boxOf(row);
             if (! box) return;

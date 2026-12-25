@@ -2,12 +2,15 @@
 <resources>
     <!-- Dark theme window colours: the same tokens as ui/Tokens.kt (DarkColors). -->
     <color name="el_background">#FF111113</color>
+    <!-- The mark's own indigo: only the Android 12+ splash icon's tile (values-v31). -->
     <color name="el_brand">#FF3E63DD</color>
+    <!-- The interface accent: the brand's teal, as ui/Tokens.kt's accentStrong. -->
+    <color name="el_accent">#FF3FB8AF</color>
 
     <style name="Theme.EchoLedger" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/el_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:colorAccent">@color/el_brand</item>
+        <item name="android:colorAccent">@color/el_accent</item>
     </style>
 </resources>

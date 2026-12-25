@@ -65,6 +65,12 @@ data class UiFlags(
         /** The redesigned Projects (2.0.0-cd, plans/PROJECTS_REDESIGN.md): cards, project looks and the new menu. Off by default. */
         const val PROJECTS_V2 = "projects_v2"
 
+        /**
+         * The rows' one menu (owner, 24 Dec 2026; plans/ROW_MENU.md): a long press opens it where the finger is, the
+         * rows show their state (pin, unread, star, label dots) and Select starts choosing several. Off by default.
+         */
+        const val ROW_MENU_V2 = "row_menu_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

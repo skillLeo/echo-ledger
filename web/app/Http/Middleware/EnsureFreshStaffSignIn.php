@@ -49,7 +49,13 @@ final class EnsureFreshStaffSignIn
         if (is_array($signIn) && ($signIn['user'] ?? null) === $user->getAuthIdentifier() && is_int($at) && now()->getTimestamp() - $at <= self::HOURS * 3600) {
             return $next($request);
         }
-        Filament::auth()->logout();
+        // Only this browser: logout() would give the account a new "Keep me signed in" token and so sign out its others.
+        $guard = Filament::auth();
+        if ($guard instanceof SessionGuard) {
+            $guard->logoutCurrentDevice();
+        } else {
+            $guard->logout();
+        }
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         $request->session()->flash(self::AGAIN, true);

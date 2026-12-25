@@ -117,14 +117,32 @@ private fun darkLook(name: String?): EchoLabelLook? = with(EchoTokens.Dark) {
 fun EchoLabelDot(stored: String?, modifier: Modifier = Modifier) {
     val c = EchoV2.colors
     val look = labelLook(labelColourName(stored))
-    val own = if (look == null) stored?.let { runCatching { Color(android.graphics.Color.parseColor(it.trim())) }.getOrNull() } else null
     Box(
         modifier
             .size(EchoTokens.Component.statusDotSize)
             .then(if (look == null) Modifier.border(EchoTokens.Border.hairline, c.borderStrong, CircleShape) else Modifier)
-            .background(look?.dot ?: own ?: c.bgSubtle, CircleShape)
+            .background(labelDotColour(stored), CircleShape)
     )
 }
+
+/** A label's dot colour from its stored colour: one of the named looks, else the person's own colour, else a quiet grey. */
+@Composable
+fun labelDotColour(stored: String?): Color = storedDot(stored) ?: EchoV2.colors.bgSubtle
+
+/** The dot of one of the named looks, else the person's own colour; null for a label with no colour. */
+@Composable
+private fun storedDot(stored: String?): Color? {
+    val look = labelLook(labelColourName(stored))
+    val own = if (look == null) stored?.let { runCatching { Color(android.graphics.Color.parseColor(it.trim())) }.getOrNull() } else null
+    return look?.dot ?: own
+}
+
+/**
+ * A label's mark among a row's marks (D12), which has no ring around it: its dot colour, or for a label with no colour
+ * the secondary text colour, so the mark still reads at 3:1 on the page in light and dark (the quiet grey would not).
+ */
+@Composable
+fun rowMarkColour(stored: String?): Color = storedDot(stored) ?: EchoV2.colors.textSecondary
 
 /** A list's name is at most this many letters. */
 const val MAX_LIST_NAME = 40
