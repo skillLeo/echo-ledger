@@ -482,6 +482,11 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
   });
 
+  it("the desktop's tests on Linux start from a push to a ci/desk- branch or by hand, never from a working branch, v1.1 or a pull request", () => {
+    const trigger = on(read("workflows/desktop-tests.yml")).split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+    expect(trigger).toEqual(["on:", "  push:", "    branches: ['ci/desk-**']", "  workflow_dispatch:"]);
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
