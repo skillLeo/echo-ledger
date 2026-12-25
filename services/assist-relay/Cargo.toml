@@ -54,7 +54,11 @@ madad-checks = { version = "0.1.0", path = "../madad-checks" }
 madad-core = { version = "0.1.0", path = "../madad-core" }
 # The engines that hear a line of a call again.
 madad-engines = { version = "0.1.0", path = "../madad-engines" }
+# What of the last minute may be told to somebody who did not listen, and in which words. Pure code too.
+madad-missed = { version = "0.1.0", path = "../madad-missed" }
 madad-record = { version = "0.1.0", path = "../madad-record" }
+# The ready sentences for a card, and the check that every sentence of a model passes before anybody sees it.
+madad-say = { version = "0.1.0", path = "../madad-say" }
 # The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
 madad-sound = { version = "0.1.0", path = "../madad-sound" }
 # What a model gets to translate a line of a call, and the ready translations of a plain "yes". Pure code.

@@ -87,7 +87,7 @@ describe('the server', function () {
             ->and($tools['search']['inputSchema']['required'])->toBe(['query'])
             ->and($tools['search']['inputSchema']['properties']['limit']['maximum'])->toBe(25)
             ->and(array_keys($tools['get_recording']['inputSchema']['properties']))->toBe(['id', 'view', 'include_screens'])
-            ->and($tools['get_recording']['inputSchema']['properties']['view']['enum'])->toBe(['original', 'roman', 'english', 'urdu'])
+            ->and($tools['get_recording']['inputSchema']['properties']['view']['enum'])->toBe(['original', 'roman', 'english', 'urdu', 'arabic'])
             ->and($tools['get_project_brief']['inputSchema']['required'])->toBe(['project_id'])
             ->and(array_keys($tools['list_recent']['inputSchema']['properties']))->toBe(['n', 'project_id'])
             ->and($tools['list_recent']['inputSchema']['properties']['n']['maximum'])->toBe(50);

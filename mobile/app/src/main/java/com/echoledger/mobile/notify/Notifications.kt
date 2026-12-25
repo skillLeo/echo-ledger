@@ -914,6 +914,61 @@ object Notifications {
 
     private const val NO_AUDIO_ID = 7_431
 
+    /** A recording could not be saved when it was stopped (a full phone, usually): its sound is kept and tried again. */
+    fun notSavedYet(context: Context) {
+        val text = com.echoledger.mobile.notify.NoticeWords.say(
+            context,
+            "This phone may be full. The sound is kept on it, and EchoLedger tries again by itself."
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, "Recording not saved yet"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openLibrary(context))
+        postAs(context, NotifyCategory.READINESS, NOT_SAVED_ID) { builder.build() }
+    }
+
+    /** Every recording that waited is saved: the notice goes. */
+    fun savedAfterAll(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(NOT_SAVED_ID) }
+    }
+
+    private const val NOT_SAVED_ID = 7_444
+
+    /** A recording ended by itself (the microphone, the helper or the phone gave up): what it has is kept. */
+    fun stoppedEarly(context: Context) = recordingEnded(
+        context,
+        "Recording stopped early",
+        "The sound stopped coming in. What was recorded until then is kept. To go on, start a new recording.",
+        openLibrary(context)
+    )
+
+    /** This phone could not write any of a recording's sound: there is nothing to keep. */
+    fun nothingRecorded(context: Context) = recordingEnded(
+        context,
+        "Nothing was recorded",
+        "This phone could not write the sound. Restart the phone, then try again.",
+        openSetup(context)
+    )
+
+    private fun recordingEnded(context: Context, title: String, words: String, opens: PendingIntent) {
+        val text = com.echoledger.mobile.notify.NoticeWords.say(context, words)
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(opens)
+        postAs(context, NotifyCategory.READINESS, RECORDING_ENDED_ID) { builder.build() }
+    }
+
+    private const val RECORDING_ENDED_ID = 7_445
+
     /**
      * The Phone app recorded a call, but the phone does not say which app made the file (since v1.8, 0.3): it waits for
      * the person in Settings, where they import it or not. Quiet; a tap opens that page.

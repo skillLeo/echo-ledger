@@ -20,6 +20,8 @@ pub enum List {
     Yes,
     /// It sounds like a yes and is none: "got it", "yeah right".
     NeverYes,
+    /// Nice words that finished calls take for a yes when nothing else is said: "great", "زبردست". Beside a yes they are fine.
+    Praise,
     /// Words that may stand beside a yes: "that works for me".
     WithYes,
     Filler,
@@ -54,9 +56,10 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 24] = [
+    pub const ALL: [List; 25] = [
         List::Yes,
         List::NeverYes,
+        List::Praise,
         List::WithYes,
         List::Filler,
         List::Tags,
@@ -85,6 +88,7 @@ impl List {
         match self {
             List::Yes => &["yes_strong", "yes_weak"],
             List::NeverYes => &["never_yes"],
+            List::Praise => &["yes_strong", "yes_weak"],
             List::WithYes => &["with_yes"],
             List::Filler => &["filler"],
             List::Tags => &["tags"],
@@ -114,11 +118,23 @@ impl List {
     /// it (`not_in`). With each, whether Arabic letters may grow onto it.
     fn phrases(self, tables: &Tables, lang: &str) -> Vec<(String, bool)> {
         let mut out = Vec::new();
+        let words = number_words();
+        let yes = strings(&words["meaning"]["answer"]["yes"]);
+        if self == List::Praise {
+            for (key, writing) in self.keys().iter().flat_map(|key| LANGS.map(|w| (key, w))) {
+                let left_out = strings(&tables.live["leave_out"][key][writing]).into_iter();
+                out.extend(
+                    left_out
+                        .filter(|phrase| !yes.contains(phrase))
+                        .map(|phrase| (phrase, writing == "ar")),
+                );
+            }
+            return out;
+        }
         if self == List::Yes {
             // The shared list of answers does not say which language a phrase is in.
-            let words = number_words();
             let not_in = strings(&words["not_in"][lang]);
-            let yes = strings(&words["meaning"]["answer"]["yes"]).into_iter();
+            let yes = yes.into_iter();
             out.extend(
                 yes.filter(|phrase| !not_in.contains(phrase))
                     .map(|phrase| (phrase, true)),
@@ -273,8 +289,9 @@ impl<'a> Said<'a> {
                 .any(|hit| inside(hit) && begins(hit))
     }
 
-    /// One of these lists says no. "No problem" and "thanks a lot" do not, whatever words are in them.
-    pub fn speaks_against(&self, lists: &[List]) -> bool {
+    /// One of these lists says no. "No problem" and "thanks a lot" do not, whatever words are in them. Neither does a phrase
+    /// that begins inside one of the `names`: "the care plan is 500" has the words "plan is" and no doubt in it.
+    pub fn speaks_against(&self, lists: &[List], names: &[Range<usize>]) -> bool {
         let kind: Vec<_> = [List::Yes, List::Thanks]
             .into_iter()
             .flat_map(|list| self.hits(list))
@@ -283,9 +300,15 @@ impl<'a> Said<'a> {
             kind.iter()
                 .any(|kind| kind.start <= hit.start && hit.end <= kind.end)
         };
-        lists
-            .iter()
-            .any(|list| self.hits(*list).iter().any(|hit| !is_kind(hit)))
+        let is_name = |hit: &Range<usize>| {
+            names
+                .iter()
+                .any(|name| name.start < hit.start && hit.start < name.end)
+        };
+        lists.iter().any(|list| {
+            let mut hits = self.hits(*list).into_iter();
+            hits.any(|hit| !is_kind(&hit) && !is_name(&hit))
+        })
     }
 
     /// "Got it", "I'm with you": it is no yes, unless more words make it one: "I agree with you".

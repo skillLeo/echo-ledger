@@ -69,7 +69,7 @@ function PanelBoard() {
   const byYou: Agreed = { ...done.agreed, items: done.agreed.items.map((item) => ({ ...item, deal: item.deal && { ...item.deal, proof: [...item.deal.proof.slice(0, -1), { kind: "user", text: "", at: done.agreed.agreed_at! }] } })) };
   const base: Omit<AgreedPanelProps, "agreed"> = { lang, name: NAME, file: NAME, assistant: "Madad", readBack: true, onRemove: nothing, onSaidIt: nothing, onSendCard: nothing, onStop: nothing, onHeardYes: nothing };
   const when = "2027-01-05T08:14:00+03:00";
-  const answers: PageAnswer[] = [{ state: "sent", version: 1, at: when }, { state: "yes", version: 1, at: when }, { state: "different", version: 1, at: when, words: "The first payment was 40%, not 50%.\n<b>Please</b> check." }, { state: "taken_back" }, { state: "ended" }];
+  const answers: PageAnswer[] = [{ state: "ready", version: 1, at: when }, { state: "sent", version: 1, at: when }, { state: "yes", version: 1, at: when }, { state: "different", version: 1, at: when, words: "The first payment was 40%, not 50%.\n<b>Please</b> check." }, { state: "taken_back" }, { state: "ended" }];
   const shown: [string, React.ReactNode][] = [
     ["first", <AgreedPanel {...base} agreed={draft[0]} />],
     ["two-values", <AgreedPanel {...base} agreed={two} />],

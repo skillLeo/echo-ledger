@@ -315,6 +315,13 @@ label.el-set-row:hover {
     white-space: nowrap;
 }
 
+/* Urdu: a title or value on two lines keeps Nastaliq's room between them, and a value's "…" cuts no tall letter. The margin
+   takes back what the taller line adds above and below, so a row with one line keeps its height (BW-139). */
+html[lang='ur'] :is(.el-set-title, .el-set-value) {
+    margin-block: -4px;
+    line-height: var(--el-text-urdu-caption-line, 28px);
+}
+
 /* A value of a few words (the day consent was given) takes a second line on a narrow screen, not an ellipsis. */
 .el-set-row.wraps-value .el-set-value {
     white-space: normal;
@@ -967,6 +974,14 @@ label.el-set-row:hover {
     line-height: 20px;
 }
 
+html[lang='ur'] .el-matrix {
+    line-height: var(--el-text-urdu-caption-line, 28px);
+}
+
+html[lang='ur'] .el-matrix :is(th, td) {
+    padding-block: 6px;
+}
+
 .el-matrix th,
 .el-matrix td {
     padding: 10px 8px;
@@ -1225,8 +1240,18 @@ details.el-set-group[open] > summary .el-set-chevron {
     outline: none;
 }
 
+/* What is typed in Urdu keeps its top strokes (BW-147): a 30 px line, given back from the padding. */
+html[lang='ur'] .el-form-field :is(input, textarea, select) {
+    padding-block: 7px;
+    line-height: 30px;
+}
+
 .el-form-field textarea {
     resize: vertical;
+}
+
+html[lang='ur'] .el-feedback-text {
+    line-height: 30px;
 }
 
 .el-form-field input:focus,

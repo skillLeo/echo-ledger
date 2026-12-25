@@ -23,7 +23,7 @@
                     @endforeach
                 </select>
             @else
-                <input id="rule-value" class="el-field-input" style="flex: 1 1 12rem" maxlength="120" wire:model="ruleValue"
+                <input id="rule-value" class="el-field-input" style="flex: 1 1 12rem" maxlength="120" wire:model="ruleValue"{!! $this->ruleKind === 'contact' ? ' dir="ltr"' : '' !!}
                     placeholder="{{ $this->ruleKind === 'contact' ? __('+92 300 1234567 or name@example.com') : __('Words in the title, like Acme weekly') }}">
             @endif
             <button type="submit" class="el-pill el-pill-primary">{{ __('Add') }}</button>
@@ -43,7 +43,7 @@
                 <li class="el-row-item" wire:key="rule-{{ $rule->id }}">
                     <div class="el-row">
                         <span class="el-row-main">
-                            <span class="el-row-title">{{ $rule->kind === 'app' ? ($apps[$rule->value] ?? $rule->value) : $rule->value }}</span>
+                            <span class="el-row-title">{{ match ($rule->kind) { 'app' => $apps[$rule->value] ?? $rule->value, 'contact' => \App\Filament\Support\PhoneText::html($rule->value), default => $rule->value } }}</span>
                             <span class="el-row-sub"><span class="el-row-meta">{{ isset($kinds[$rule->kind]) ? __($kinds[$rule->kind]) : $rule->kind }}</span></span>
                         </span>
                         <button type="button" class="el-text-btn" wire:click="removeRule({{ $rule->id }})"

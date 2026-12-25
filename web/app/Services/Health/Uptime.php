@@ -132,7 +132,7 @@ final class Uptime
     private static function beatKeys(): array
     {
         $connection = (string) config('queue.default');
-        $queues = array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...DeployPreflight::OWN_QUEUES]);
+        $queues = array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...DeployPreflight::ownQueues()]);
 
         return [self::HEARTBEAT, ...array_map(fn (string $queue): string => self::WORKER.$queue, array_values($queues))];
     }

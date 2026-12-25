@@ -31,6 +31,10 @@ pub struct Said {
     /// A question ("can it be the fifteenth?"). It is no offer.
     #[serde(default)]
     pub asked: bool,
+    /// What the line does, in the word of the first look: `offer`, `refuse`, `accept` and so on. "Four thousand is too little for
+    /// us" says a value too, and it is no offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<String>,
 }
 
 /// A number of a line that counts, for one topic.
@@ -43,12 +47,24 @@ pub(crate) struct Counted<'a> {
     pub covers: Vec<&'a Topic>,
 }
 
+/// A number for a topic that cannot be used: nobody knows what it is, or it is a range, "around" something or has two meanings. It
+/// stands in the line all the same, so what is left beside it is not the whole of what was said: "nine, ten thousand riyals".
+struct Open<'a> {
+    fact: usize,
+    topic: &'a Topic,
+    value: Option<Worth>,
+}
+
+/// The rules of `unclear`.
+const UNCLEAR: [&str; 3] = ["range", "roughly", "two_meanings"];
+
 /// The numbers of line `at` that count by the rules of section 3, and the rules that kept the others back.
 pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'static str>) {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Default::default() };
     let mut kept_back = Vec::new();
     let mut numbers = Vec::new();
+    let mut open = Vec::new();
     let named = known.named(seen);
     let denied = seen.denied();
     for pointed in answer.facts.iter().filter(|pointed| value::is_number(&seen.line.facts[pointed.fact])) {
@@ -84,15 +100,22 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
         let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
+            if UNCLEAR.contains(&rule) {
+                open.push(Open { fact: pointed.fact, topic, value: stands_for(known, at, pointed.fact, topic) });
+            }
             continue;
         }
         match stands_for(known, at, pointed.fact, topic) {
+            Some(value) if quiet_when("for_another_time", is_for_another_time(known, at, topic, &value)) => kept_back.push("for_another_time"),
             Some(value) if quiet_when("another_value_in_doubt", seen.has_a_rival(pointed.fact, &value.kind)) => kept_back.push("another_value_in_doubt"),
             Some(value) => numbers.push(Counted { fact: pointed.fact, topic, value, covers }),
-            None => kept_back.push("number_of_an_unknown_kind"),
+            None => {
+                kept_back.push("number_of_an_unknown_kind");
+                open.push(Open { fact: pointed.fact, topic, value: None });
+            }
         }
     }
-    only_one_each(known, at, &mut numbers, &mut kept_back);
+    only_one_each(known, at, &mut numbers, &open, &mut kept_back);
     (numbers, kept_back)
 }
 
@@ -134,15 +157,28 @@ fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topi
     ]
 }
 
-/// Several values for one topic in one line: the last one counts when one of them is the deal, or when all are the same.
-fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, kept_back: &mut Vec<&'static str>) {
+/// Several values for one topic in one line: the last one counts when one of them is the deal, or when all are the same. "Twelve or
+/// ten?" says neither of the two.
+fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, open: &[Open], kept_back: &mut Vec<&'static str>) {
+    let seen = &known.lines[at];
+    let nos = words::find(List::No, &seen.words, seen.lang);
     let mut next = 0;
     while let Some(first) = numbers.get(next) {
         let all: Vec<usize> = (0..numbers.len()).filter(|i| numbers[*i].topic.id == first.topic.id).collect();
-        let deal = known.deal(first.topic, at).map(|deal| &deal.value);
-        let is_clear = all.iter().all(|i| value::same(&numbers[*i].value, &first.value)) || deal.is_some_and(|deal| all.iter().any(|i| value::same(&numbers[*i].value, deal)));
-        let keep = if quiet_when("several_values", !is_clear) { None } else { all.last().copied() };
-        kept_back.extend(all.iter().filter(|_| keep.is_none()).map(|_| "several_values"));
+        let last = all.last().map(|i| numbers[*i].fact);
+        // "Three, no, four thousand": the first one is taken back. "Three, no more than four thousand" takes nothing back.
+        let is_taken_back = |open: &&Open| last.is_some_and(|last| nos.iter().any(|(no, _)| seen.places[open.fact].end <= no.start && no.end == seen.places[last].start));
+        let beside: Vec<&Open> = open.iter().filter(|open| open.topic.id == first.topic.id && !is_taken_back(open)).collect();
+        let deal = known.deal(first.topic, at).map(|deal| known.in_code(&deal.value));
+        let is_deal = |value: &Worth| deal.as_ref().is_some_and(|deal| value::same(value, deal));
+        let has_deal = all.iter().any(|i| is_deal(&numbers[*i].value)) || beside.iter().any(|open| open.value.as_ref().is_some_and(is_deal));
+        let is_clear = has_deal || all.iter().all(|i| value::same(&numbers[*i].value, &first.value));
+        let is_beside_an_open_one = !beside.is_empty() && !(has_deal && beside.iter().all(|open| Some(open.fact) < last));
+        let facts: Vec<usize> = all.iter().map(|i| numbers[*i].fact).chain(beside.iter().map(|open| open.fact)).collect();
+        let rules = [("this_or_that", is_this_or_that(&known.lines[at], &facts)), ("several_values", !is_clear), ("beside_an_open_number", is_beside_an_open_one)];
+        let rule = rules.into_iter().find(|(rule, holds)| quiet_when(rule, *holds)).map(|(rule, _)| rule);
+        let keep = if rule.is_some() { None } else { all.last().copied() };
+        kept_back.extend(all.iter().filter_map(|_| rule));
         for i in all.into_iter().rev().filter(|i| Some(*i) != keep) {
             numbers.remove(i);
         }
@@ -150,14 +186,34 @@ fn only_one_each(known: &Known, at: usize, numbers: &mut Vec<Counted>, kept_back
     }
 }
 
+/// An "or" stands between two of these facts.
+fn is_this_or_that(seen: &Seen, facts: &[usize]) -> bool {
+    let places = || facts.iter().map(|fact| &seen.places[*fact]);
+    let (Some(from), Some(to)) = (places().map(|place| place.end).min(), places().map(|place| place.start).max()) else { return false };
+    words::find(List::Or, &seen.words, seen.lang).iter().any(|(at, _)| from <= at.start && at.end <= to)
+}
+
+/// What was agreed is a price a month, and this line speaks of two weeks, of a year or of a day without a "per" at its number:
+/// nobody can compare the two.
+fn is_for_another_time(known: &Known, at: usize, topic: &Topic, value: &Worth) -> bool {
+    let seen = &known.lines[at];
+    let Some(per) = known.deal(topic, at).and_then(|deal| deal.value.per.as_deref()) else { return false };
+    let is_other = |fact: &Fact| fact.kind == "duration" || (fact.kind == "per" && fact.value.as_ref().and_then(|value| value.as_str()) != Some(per));
+    value.per.is_none() && (seen.line.facts.iter().any(is_other) || seen.holds(List::Times))
+}
+
 /// The value as a card shows it: money with the code of this file, and a bare number with the kind and the money it stands
-/// for. `None`: nobody knows what this number is.
-fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Worth> {
+/// for. `None`: nobody knows what this number is, because it is less than a tenth of the deal or more than ten times as much.
+pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Worth> {
     let seen = &known.lines[at];
     let money = known.pack.as_ref().map(|pack| &pack.money);
     let place = &seen.places[fact];
     let fact = &seen.line.facts[fact];
+    let deal = known.deal(topic, at).map(|deal| &deal.value);
     let said = Worth { kind: fact.kind.clone(), value: fact.value.clone(), unit: fact.unit.clone(), per: fact.per.clone(), names: None };
+    if deal.is_some_and(|deal| value::is_out_of_reach(known, deal, &said)) {
+        return None;
+    }
     if fact.kind == "amount" {
         return Some(Worth { unit: said.unit.as_deref().map(|unit| known.money(unit).to_string()), ..said });
     }
@@ -173,7 +229,7 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
         let is_here = |(fact, at): &(&Fact, &Range<usize>)| fact.kind == "per" && sentence.words.contains(&at.start);
         seen.line.facts.iter().zip(&seen.places).find(is_here).and_then(|(fact, _)| fact.value.as_ref()?.as_str().map(str::to_string))
     });
-    let Some(like) = known.deal(topic, at).map(|deal| &deal.value).or_else(|| known.said_before(topic, at)) else {
+    let Some(like) = deal.or_else(|| known.said_before(topic, at)) else {
         // Nobody has named a value for it yet. For a price a number is money, for a payment it may as well be a part in percent.
         return match topic.kind {
             TopicKind::Quantity => Some(Worth { per, ..said }),
@@ -185,8 +241,7 @@ fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -> Option<Wo
         };
     };
     let size = value::number(like).filter(|_| matches!(like.kind.as_str(), "amount" | "percent" | "number" | "duration"))?;
-    let is_near = (size / 10.0..=size * 10.0).contains(&number);
-    is_near.then(|| Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said })
+    value::is_near(size, number).then(|| known.in_code(&Worth { kind: like.kind.clone(), unit: like.unit.clone(), per, ..said }))
 }
 
 /// "The fifteenth" with the month and the year it means on the day of the call, for the one who says it. As it was said when that is
@@ -216,6 +271,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
         topic: topic.label(),
         value,
         asked: seen.is_asked(words, is_question),
+        act: Some(answer.act.word().to_owned()),
     };
     let mut all: Vec<Said> = numbers.iter().map(|number| say(number.topic, Some(number.fact), number.value.clone(), &seen.places[number.fact])).collect();
     // What else the number pays for, and what the line puts inside the price or gives for free, is included.

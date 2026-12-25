@@ -167,3 +167,7 @@ Call Assistant (was Live Assist): short, natural answers on a card during your c
      calls (phone and computer), and the new "Record?" prompt (computer).
 3. Take out any line whose flag is not on for everyone that day (docs/runbooks/LAUNCH_DAY.md, step 4).
 4. Count the store texts again: at most 500 characters for each language on Google Play.
+5. On the day `ca_privacy_v2` goes on for everyone, take "(coming soon; not on yet)" and "Once it reaches your account:"
+   out of **Private in calls** in docs/USER_GUIDE.md, and the same in web/resources/help/user-guide.md: a test keeps the
+   two files the same, and Help shows the second. It goes out with the next web release. The guide's lines that wait for
+   the other flags are named in docs/runbooks/LAUNCH_DAY.md, step 4.

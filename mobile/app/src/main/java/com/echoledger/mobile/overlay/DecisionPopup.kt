@@ -80,7 +80,7 @@ object DecisionPopup {
     const val BACKSTOP_GRACE_MS = 2_000L
 
     private val handler = Handler(Looper.getMainLooper())
-    private var view: ComposeView? = null
+    private var view: WindowHost? = null
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
     private var timeout: Runnable? = null
@@ -370,12 +370,13 @@ object DecisionPopup {
             y = bottomInsetPx(app, wm)
             title = FloatingWindow.AFTER_CALL_CARD.title
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        val root = WindowHost(compose, lifecycleOwner)
+        if (!PrivateWindows.add(wm, root, params)) {
             lifecycleOwner.stop()
             screen = null
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         windowManager = wm
         current = rec

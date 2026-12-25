@@ -26,6 +26,8 @@ use stage::{App, CALL, Relay, claims, relay_made, says};
 use tokio::time::Instant;
 
 const OFFER: &str = "The website is 5,000 riyals.";
+const LESS: &str = "The website is 4,500 riyals.";
+const HOSTING: &str = "The hosting is 300 riyals.";
 const YES: &str = "Yes, that works.";
 const RIGHTS: &[&str] = &["ear2", "checks", "agreed"];
 /// Everything that was said is with the relay, and its answer is back.
@@ -48,14 +50,21 @@ impl Server {
     }
 }
 
+/// Whether one was left. Two at the same moment never take the same one.
+fn one_less(left: &AtomicUsize) -> bool {
+    let mut now = left.load(Ordering::SeqCst);
+    while now > 0 {
+        match left.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(other) => now = other,
+        }
+    }
+    false
+}
+
 async fn save(Of(server): Of<Arc<Server>>, body: String) -> Response {
     server.tries.fetch_add(1, Ordering::SeqCst);
-    let less = |left: usize| left.checked_sub(1);
-    if server
-        .faults
-        .try_update(Ordering::SeqCst, Ordering::SeqCst, less)
-        .is_ok()
-    {
+    if one_less(&server.faults) {
         return StatusCode::BAD_GATEWAY.into_response();
     }
     let body = serde_json::from_str(&body).expect("JSON");
@@ -69,13 +78,20 @@ async fn save(Of(server): Of<Arc<Server>>, body: String) -> Response {
 async fn pack() -> String {
     json!({"pack": "1.0", "version": 1, "workspace_id": "ws-1", "user_id": "user-1", "file_id": "p_1", "kind": "supplier",
            "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "names": [], "private": {"rules": []},
-           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}}]})
+           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}},
+                      {"id": "t-hosting", "kind": "price", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}, "words": {"en": ["hosting"]}}]})
     .to_string()
 }
 
-/// It says of every number that it is the whole price of the website.
-async fn model() -> String {
-    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}],
+/// It says of every number that it is a whole price: the 300 that of the hosting, and all others that of the website.
+async fn model(body: String) -> String {
+    // What was said before stands in the question too, and the newest line last.
+    let topic = if body.rfind(HOSTING) > body.rfind("The website is") {
+        "t-hosting"
+    } else {
+        "t-website"
+    };
+    let look = json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "covers": []}],
                       "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"});
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": look.to_string()}],
@@ -153,20 +169,48 @@ async fn say(relay: &Relay, app: &mut App, side: Side, text: &'static str) {
     app.pass(A_MOMENT).await;
 }
 
-/// The other side says a price, our user reads it back, and the other side says yes.
+/// A call in which both sides agree on the website.
 async fn agree(relay: &Relay) -> App {
     let mut app = App::with(relay, CALL, with_file(1, "p_1", 1)).await;
     app.pass(300).await;
-    say(relay, &mut app, Side::Them, OFFER).await;
-    assert_eq!(state(&app), "draft");
+    agree_on(relay, &mut app, OFFER).await;
+    app
+}
+
+/// The other side says a price, our user reads it back, and the other side says yes.
+async fn agree_on(relay: &Relay, app: &mut App, offer: &'static str) {
+    say(relay, app, Side::Them, offer).await;
+    assert_eq!(state(app), "draft");
     app.command("agreed.read_back", json!({})).await;
     app.pass(100).await;
-    assert_eq!(state(&app), "reading_back");
-    say(relay, &mut app, Side::Me, OFFER).await;
-    assert_eq!(state(&app), "waiting_them");
-    say(relay, &mut app, Side::Them, YES).await;
-    assert_eq!(state(&app), "agreed");
-    app
+    assert_eq!(state(app), "reading_back");
+    say(relay, app, Side::Me, offer).await;
+    assert_eq!(state(app), "waiting_them");
+    say(relay, app, Side::Them, YES).await;
+    assert_eq!(state(app), "agreed");
+}
+
+/// What the windows show of the deal: each point with its version and the agreed number.
+fn points(app: &App) -> Vec<(String, u64, f64)> {
+    let items = &newest(app, "agreed.changed").expect("a deal")["items"];
+    let point = |item: &Value| {
+        let number = item["deal"]["value"]["value"].as_f64();
+        let id = item["topic"]["id"].as_str().expect("an id");
+        (
+            id.to_owned(),
+            item["version"].as_u64().expect("a version"),
+            number.expect("a deal"),
+        )
+    };
+    items.as_array().expect("items").iter().map(point).collect()
+}
+
+/// The topics of a saved message.
+fn topics(of: &Value) -> Vec<&str> {
+    let items = of.as_array().into_iter().flatten();
+    items
+        .filter_map(|item| item.get("topic").unwrap_or(item)["id"].as_str())
+        .collect()
 }
 
 /// The clock goes on at once, and the call goes on with it. In steps: an app that answers nothing for a minute has gone away.
@@ -253,6 +297,95 @@ async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
     assert_eq!(server.tries.load(Ordering::SeqCst), 0);
 }
 
+/// The version went down again then, and the record of the app takes no lower one: "agreed" stayed on the screen.
+#[tokio::test]
+async fn a_new_yes_counts_after_one_that_was_taken_back() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    say(&relay, &mut app, Side::Them, "No wait, that is too much.").await;
+    assert_ne!(state(&app), "agreed");
+    agree_on(&relay, &mut app, LESS).await;
+    assert_eq!(points(&app), [("t-website".to_owned(), 2, 4_500.0)]);
+    later(&mut app, 10_000).await;
+    has_saved(&server, 1).await;
+}
+
+/// The relay is another one in the middle of the call. Nothing of it is lost, on the screen and with the server.
+#[tokio::test]
+async fn a_relay_that_begins_in_the_call_goes_on_with_the_deal() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let website = |version, number| ("t-website".to_owned(), version, number);
+    let hosting = ("t-hosting".to_owned(), 1, 300.0);
+    assert_eq!(
+        (state(&app), points(&app)),
+        ("agreed".to_owned(), vec![website(1, 5_000.0)])
+    );
+
+    // Another point: what was agreed before stays, and the server is told that it does.
+    agree_on(&relay, &mut app, HOSTING).await;
+    assert_eq!(points(&app), [website(1, 5_000.0), hosting.clone()]);
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(
+        (topics(&saved["items"]), topics(&saved["keeps"])),
+        (vec!["t-hosting"], vec!["t-website"])
+    );
+    assert!(
+        saved["keeps"][0].get("deal").is_none(),
+        "nobody here heard what it was"
+    );
+
+    // A new price for the first one: the record takes the new yes, as its version is higher.
+    agree_on(&relay, &mut app, LESS).await;
+    assert_eq!(points(&app), [website(2, 4_500.0), hosting.clone()]);
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 2).await.remove(1);
+    assert_eq!(
+        (topics(&saved["items"]).len(), saved.get("keeps")),
+        (2, None)
+    );
+}
+
+/// Our user takes out what was agreed before this relay was there: the server is told, though nothing else is agreed.
+#[tokio::test]
+async fn a_point_from_before_can_be_taken_out() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    let id = item_id(&app);
+    app.command("agreed.remove", json!({"item_id": id})).await;
+    app.pass(300).await;
+    assert_eq!(state(&app), "none");
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
+}
+
+/// He takes it out while a new yes still waits to be sent, and then the new one as well. The first is told all the same.
+#[tokio::test]
+async fn a_point_from_before_that_goes_beside_a_new_yes_is_told_too() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    agree_on(&relay, &mut app, HOSTING).await;
+    assert_eq!(points(&app).len(), 2);
+    for left in [1, 0] {
+        let id = item_id(&app);
+        app.command("agreed.remove", json!({"item_id": id})).await;
+        app.pass(300).await;
+        assert_eq!(points(&app).len(), left);
+    }
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!((&saved["items"], saved.get("keeps")), (&json!([]), None));
+}
+
 #[tokio::test]
 async fn the_end_of_the_call_sends_it_at_once() {
     let (relay, server) = world().await;
@@ -290,6 +423,110 @@ async fn what_is_taken_back_is_told_also_when_another_file_follows() {
     );
     let (said, over) = (&server.saved()[0]["agreed_at"], &taken_back["agreed_at"]);
     assert!(said.as_str() < over.as_str(), "{said} {over}");
+}
+
+/// The deal is saved, and only then our user sees that the wrong person is open.
+async fn saved_at_the_first() -> (Relay, Arc<Server>, App) {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    later(&mut app, 10_000).await;
+    has_saved(&server, 1).await;
+    (relay, server, app)
+}
+
+/// The server hears once that nothing is agreed at the first person any more, and nothing after it.
+async fn is_taken_back_at_the_first(server: &Server, app: &mut App) {
+    app.pass(200).await;
+    let taken_back = has_saved(server, 2).await.remove(1);
+    assert_eq!(
+        (&taken_back["items"], &taken_back["file_v"]),
+        (&json!([]), &json!(1))
+    );
+    let (said, over) = (&server.saved()[0]["agreed_at"], &taken_back["agreed_at"]);
+    assert!(said.as_str() < over.as_str(), "{said} {over}");
+    assert_ne!(state(app), "agreed");
+    later(app, 60_000).await;
+    assert_eq!(server.saved().len(), 2);
+}
+
+/// Else it would stay agreed in the file of somebody who never said it, and the next call with them is compared with that.
+#[tokio::test]
+async fn a_saved_deal_is_taken_back_when_somebody_else_is_picked() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+#[tokio::test]
+async fn it_is_taken_back_too_when_the_new_ticket_comes_before_the_word_of_the_app() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    app.pass(100).await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+#[tokio::test]
+async fn it_is_taken_back_too_when_nobody_is_picked() {
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    app.command("file.pick", json!({"file_id": null})).await;
+    is_taken_back_at_the_first(&server, &mut app).await;
+}
+
+/// Another relay saved it. It was never agreed with the person who was open by mistake, so it is told all the same.
+#[tokio::test]
+async fn a_deal_from_before_is_taken_back_too_when_somebody_else_is_picked() {
+    let (first, _) = world().await;
+    let mut app = agree(&first).await;
+    let (relay, server) = world().await;
+    app.moves_to(&relay, &with_file(2, "p_1", 1)).await;
+    app.pass(300).await;
+    assert_eq!(state(&app), "agreed");
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    app.renew(&with_file(3, "p_2", 2)).await;
+    app.pass(200).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(
+        (&saved["items"], saved.get("keeps"), &saved["file_v"]),
+        (&json!([]), None, &json!(1))
+    );
+    assert_ne!(state(&app), "agreed");
+    later(&mut app, 60_000).await;
+    assert_eq!(server.saved().len(), 1);
+}
+
+/// It was never saved, so there is nothing to take back.
+#[tokio::test]
+async fn a_deal_that_still_waits_is_not_told_when_somebody_else_is_picked() {
+    let (relay, server) = world().await;
+    let mut app = agree(&relay).await;
+    app.command("file.pick", json!({"file_id": "p_2"})).await;
+    app.renew(&with_file(2, "p_2", 2)).await;
+    later(&mut app, 60_000).await;
+    assert_eq!(server.tries.load(Ordering::SeqCst), 0);
+}
+
+/// The server took the file away, or the last message of the call leaves it out: nobody was picked, and a deal that both said yes
+/// to stays.
+#[tokio::test]
+async fn what_is_saved_stays_when_nobody_picked_somebody_else() {
+    let (relay, server, mut app) = saved_at_the_first().await;
+    relay.calls.take_file(CALL, 1);
+    app.pass(200).await;
+    app.renew(&with_file(2, "p_1", 1)).await;
+    later(&mut app, 30_000).await;
+    assert_eq!(server.saved().len(), 1);
+
+    let (_relay, server, mut app) = saved_at_the_first().await;
+    let mut over = newest(&app, "call.state").expect("a state").clone();
+    over["state"] = json!("ended");
+    over.as_object_mut().unwrap().remove("file_id");
+    let over =
+        json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": over});
+    app.send(&over).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(server.saved().len(), 1);
 }
 
 /// The right is taken away while the yes still waits, or while the server cannot take it: then it does not leave any more.

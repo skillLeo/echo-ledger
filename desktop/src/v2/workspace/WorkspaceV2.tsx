@@ -23,6 +23,7 @@ import { ancestors } from "../../lib/projects";
 import { notifyWhenAway } from "../../lib/notify";
 import { confirmAction } from "../../lib/confirm";
 import { noAiNotes } from "../../lib/plan";
+import { placeText } from "../../lib/placeNames";
 import { BRIEF_FIELDS, budgetLine, workspaceBusy } from "../../views/main/ClientWorkspace";
 import { NotesSections } from "../../views/main/CallNotes";
 import { LockedChip, PlanBadge, useLocked, useLockedTag } from "../../views/main/Upgrade";
@@ -152,7 +153,7 @@ export type WorkspaceV2Props = {
   /** Request files into it: a button in its header (UX-09); none without request links. */
   onRequest?: () => void;
   /** Open on a tab (the project menu's Instructions & memory… and Members…); each request has a new seq. */
-  startTab?: { tab: "memory" | "members"; seq: number } | null;
+  startTab?: { tab: "memory" | "members" | "files"; seq: number } | null;
   /** Filing rules are shown (a server with projects in folders). */
   rules?: boolean;
   /** request_messages (2.0.0-cc): a Submissions tab, what people sent through its request links. */
@@ -292,14 +293,14 @@ export function WorkspaceV2({
     // to one row in English at the usual sizes, and going between the two doesn't change the width. Its breadcrumb is the
     // way back (Projects › its folders), so the back button stays only where there's no breadcrumb.
     <div className={v2 ? "el-page" : "el-page el-page--narrow"} data-v2="workspace">
-      {!(v2 && onProjects) && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : t("Projects")}</Button>}
+      {!(v2 && onProjects) && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{parent ? parent.name : placeText("name")}</Button>}
       <header className={`el-page__head el-page__head--top${v2 ? " el-pv2-project__head" : ""}`}>
         <PanelToggle />
         {v2 && <ProjectIcon project={project} size="lg" />}
         <div className="el-page__titles">
           {/* Projects › the folders it sits in › this project: each step opens its page. */}
           {onProjects && <Breadcrumbs label={t("Where this project is")} crumbs={[
-            { label: t("Projects"), onOpen: onProjects },
+            { label: placeText("name"), onOpen: onProjects },
             ...ancestors(all, project.id).map((c) => ({ label: c.name, onOpen: onOpenProject ? () => onOpenProject(c.id) : undefined })),
             { label: project.name },
           ]} />}

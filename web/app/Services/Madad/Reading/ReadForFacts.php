@@ -1,0 +1,295 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Reading;
+
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Jobs\ReadForFactsJob;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\Transcript;
+use App\Models\User;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\DoubleCheck;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\ProjectFacts;
+use App\Services\ShortNoteCheck;
+use App\Services\Workspaces\PlanLimits;
+use Closure;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Which calls are read for facts, and when. By itself only what is finished from now on: a call or voice note of the
+ * person's own file, with the AI notes on and in their plan. One call of a file at a time, a minute after its words are
+ * there, or when a second engine has heard the unsure ones. Old calls only when the person asks and has seen the price.
+ *
+ * @phpstan-import-type Going from CallReader
+ */
+final class ReadForFacts
+{
+    /** People correct a line or two right after a call; one question is enough for all of that. */
+    private const WAIT_SECONDS = 60;
+
+    /** Longer than this nobody waits for the second engine. */
+    private const SECOND_HEARING_MINUTES = 15;
+
+    /** A busy provider is asked again after so long. */
+    private const BUSY_MINUTES = 10;
+
+    /** A call that is taken out of the Inbox so soon is a new one; an older one the person asks for. */
+    private const NEW_DAYS = 7;
+
+    /** So many files the nightly look starts, and so many calls it finds that nobody told us about. */
+    private const A_NIGHT = 200;
+
+    /** What an hour of talk costs, a little more than was measured. A sum the person sees first is never too low. */
+    private const USD_AN_HOUR = 0.40;
+
+    public function __construct(
+        private readonly InterfaceFlags $flags,
+        private readonly ClientWorkspace $workspace,
+        private readonly PlanLimits $plans,
+    ) {}
+
+    /** Transcript::saved: a call has words now, or other ones. */
+    public static function wordsSaved(Transcript $transcript): void
+    {
+        if ($transcript->kind !== TranscriptKind::Final || $transcript->status !== TranscriptStatus::Completed || ! self::isOpen()) {
+            return;
+        }
+        $isNew = $transcript->wasChanged(['status', 'kind']) || ($transcript->wasRecentlyCreated && $transcript->getChanges() === []);
+        if ($isNew || $transcript->wasChanged('segments')) {
+            self::later($transcript->capture_session_id, static fn (self $reading, CaptureSession $session) => $reading->heard($session, edited: ! $isNew));
+        }
+    }
+
+    /**
+     * CaptureSession::updated: a call was moved to another file, or shows other words. Whoever takes an earlier or a second
+     * version of the words touches the recording only (Retranscriber::choose, TranscriptImprover).
+     */
+    public static function callChanged(CaptureSession $session): void
+    {
+        $isMoved = $session->wasChanged('client_id');
+        $mayShowOthers = array_keys($session->getChanges()) === ['updated_at'] || $session->wasChanged('final_provider');
+        if ((! $isMoved && ! $mayShowOthers) || ! self::isOpen()) {
+            return;
+        }
+        $from = $isMoved ? $session->getOriginal('client_id') : null;
+        self::later($session->id, static fn (self $reading, CaptureSession $now) => $isMoved ? $reading->moved($now, $from) : $reading->heard($now));
+    }
+
+    /**
+     * One job of the queue: one part of one call, or one look at corrected words; then the next one of this file.
+     *
+     * @param  Going|null  $going
+     */
+    public function next(string $clientId, int $workspaceId, int $userId, ?array $going = null): void
+    {
+        $file = Client::acrossPeople()->whereKey($clientId)->where(['workspace_id' => $workspaceId, 'user_id' => $userId])->first();
+        $person = User::query()->find($userId);
+        if ($file === null || $person === null || ! self::isOpen() || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, $workspaceId)) {
+            return;
+        }
+        $door = ProjectFacts::of($clientId, $workspaceId, $userId);
+        $next = $going === null ? $door->nextToRead() : ['recording_id' => $going['taken']['links']['capture_session_id'], 'transcript_id' => $going['taken']['links']['transcript_id'], 'edited' => false];
+        $session = $next === null ? null : $this->ofFile($file, $next['recording_id']);
+        $transcript = $session?->finalTranscript()->first();
+        if ($next === null || $session === null || $transcript === null || $transcript->id !== $next['transcript_id'] || $transcript->status !== TranscriptStatus::Completed) {
+            return;
+        }
+        if ($next['edited']) {
+            app(CallReader::class)->lookAgain($door, $file, $person, $session, $transcript);
+        } else {
+            if (! $this->mayAsk($file, $person)) {
+                return;
+            }
+            if ($going === null && $this->isHeardAgain($transcript)) {
+                self::start($file, self::WAIT_SECONDS);
+
+                return;
+            }
+            $why = app(CallReader::class)->read($door, $file, $person, $session, $transcript, $going);
+            if ($why !== null && in_array($why, ['money', 'key', 'busy'], true)) {
+                // The next one would not be answered either.
+                $why === 'busy' ? self::start($file, self::BUSY_MINUTES * 60) : null;
+
+                return;
+            }
+        }
+        if ($door->nextToRead() !== null) {
+            self::start($file);
+        }
+    }
+
+    /** Once a night: files with a call that still waits, and calls of the last days that no job was told about. */
+    public function nightly(): void
+    {
+        if (! self::isOpen()) {
+            return;
+        }
+        $calls = CaptureSession::acrossPeople()->whereNotNull('client_id')->whereNull('origin')->where('ended_at', '>=', now()->subDays(2))->where('ended_at', '<=', now()->subHour())
+            ->whereHas('finalTranscript', fn ($words) => $words->where('status', TranscriptStatus::Completed))->orderByDesc('ended_at')->limit(self::A_NIGHT)->get();
+        foreach ($calls as $call) {
+            self::quietly($call->id, fn () => $this->heard($call));
+        }
+        foreach (ProjectFacts::whereCallsWait(self::A_NIGHT) as $n => $file) {
+            ReadForFactsJob::dispatch($file['client'], $file['workspace'], $file['user'])->delay(now()->addSeconds($n));
+        }
+    }
+
+    /**
+     * What it costs to read the calls of a file that nobody read: asked before anything is paid.
+     *
+     * @return array{calls: int, minutes: int, usd: float}
+     */
+    public function priceOf(Client $file): array
+    {
+        $calls = $this->door($file)->unreadCalls();
+        $minutes = (int) ceil(array_sum(array_column($calls, 'ms')) / 60_000);
+
+        return ['calls' => count($calls), 'minutes' => $minutes, 'usd' => $calls === [] ? 0.0 : max(0.01, ceil(round($minutes / 60 * self::USD_AN_HOUR * 100, 6)) / 100)];
+    }
+
+    /**
+     * The person asks for the old calls of their file, for the sum they saw: the newest first, one after the other.
+     *
+     * @return int|null how many wait now; null when it costs more by now than [$seenUsd]: show the new sum
+     */
+    public function readOld(Client $file, User $person, float $seenUsd): ?int
+    {
+        if ((int) $file->user_id !== (int) $person->id || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id) || ! $this->mayAsk($file, $person)) {
+            return 0;
+        }
+        if ($this->priceOf($file)['usd'] > $seenUsd) {
+            return null;
+        }
+        $door = $this->door($file);
+        $waiting = count(array_filter($door->unreadCalls(), static function (array $call) use ($door): bool {
+            unset($call['ms']);
+
+            return $door->waits($call, reason: 'asked', again: true);
+        }));
+        if ($waiting > 0) {
+            self::start($file);
+        }
+
+        return $waiting;
+    }
+
+    /** The person says which of the two voices of a recording is theirs. False: there is nothing to say about this one. */
+    public function iAm(CaptureSession $session, string $label): bool
+    {
+        $file = $this->workspace->projectOf($session);
+        $transcript = $session->finalTranscript()->first();
+        if ($file === null || $transcript === null || ! in_array($label, CallReader::voices($transcript->segments ?? []), true) || ! $this->door($file)->iAm($session->id, $transcript->id, $label)) {
+            return false;
+        }
+        self::start($file);
+
+        return true;
+    }
+
+    /** A call has words that nobody read, or [$edited] ones. */
+    private function heard(CaptureSession $session, bool $edited = false): void
+    {
+        $file = $this->workspace->projectOf($session);
+        $person = $file === null ? null : User::query()->find($session->user_id);
+        $transcript = $file === null ? null : $session->finalTranscript()->first();
+        if ($file === null || $person === null || $transcript === null || $transcript->status !== TranscriptStatus::Completed || ! $this->flags->active(InterfaceFlags::MD_PEOPLE, $person, (int) $file->workspace_id)) {
+            return;
+        }
+        $door = $this->door($file);
+        if ($edited && $door->wordsChanged($session->id, $transcript->id)) {
+            self::start($file);
+
+            return;
+        }
+        if (! $this->mayAsk($file, $person)) {
+            return;
+        }
+        // Nobody knows the day of a recording that was uploaded or sent, and without it no fact has its place.
+        if ($door->waits(CallReader::source($session, $transcript), skip: $session->origin === null ? null : 'date')) {
+            self::start($file, self::WAIT_SECONDS);
+        }
+    }
+
+    /** The old file forgets the call; the new one reads it when the old one had, or when it is a new call. */
+    private function moved(CaptureSession $session, ?string $from): void
+    {
+        $was = $from === null ? null : Client::acrossPeople()->whereKey($from)->where(['workspace_id' => $session->workspace_id, 'user_id' => $session->user_id])->first();
+        $isKnown = $was !== null && $this->door($was)->forgetCall($session->id);
+        if ($isKnown || ($session->ended_at ?? $session->started_at)->isAfter(now()->subDays(self::NEW_DAYS))) {
+            $this->heard($session);
+        }
+    }
+
+    /** As the call notes: the file has them on, and the plan of its person has them. */
+    private function mayAsk(Client $file, User $person): bool
+    {
+        return $file->ai_notes && $this->plans->allows((int) $file->workspace_id, 'ai_notes', (int) $person->id);
+    }
+
+    /** A second engine still hears the unsure words, and we know that it will. */
+    private function isHeardAgain(Transcript $transcript): bool
+    {
+        if (($transcript->completed_at ?? $transcript->updated_at)?->isBefore(now()->subMinutes(self::SECOND_HEARING_MINUTES)) ?? true) {
+            return false;
+        }
+        $double = app(DoubleCheck::class);
+
+        return app(ShortNoteCheck::class)->wanted($transcript)
+            || (! isset(($transcript->meta ?? [])['double_check']) && $double->wanted($transcript) && $double->checkerFor($transcript) !== null);
+    }
+
+    private function ofFile(Client $file, string $recordingId): ?CaptureSession
+    {
+        return CaptureSession::acrossPeople()->whereKey($recordingId)->where(['client_id' => $file->id, 'workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->first();
+    }
+
+    private function door(Client $file): ProjectFacts
+    {
+        return ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+    }
+
+    private static function start(Client $file, int $seconds = 0): void
+    {
+        ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id)->delay($seconds === 0 ? null : now()->addSeconds($seconds));
+    }
+
+    /** Something can read, and somebody has the page: while nobody has, a transcript costs not one question more. */
+    private static function isOpen(): bool
+    {
+        if (config('madad.open') !== true || ! app()->bound(FactModel::class)) {
+            return false;
+        }
+        $rule = app(InterfaceFlags::class)->rules()[InterfaceFlags::MD_PEOPLE] ?? null;
+
+        return $rule === null ? InterfaceFlags::defaultAvailability(InterfaceFlags::MD_PEOPLE) === 'everyone'
+            : InterfaceFlags::availabilityOf($rule) === 'everyone' || $rule->percent > 0 || ($rule->user_ids ?? []) !== [] || ($rule->workspace_ids ?? []) !== [];
+    }
+
+    /** @param  Closure(self, CaptureSession): void  $do  after the words are saved for good, with the recording as it is then */
+    private static function later(string $recordingId, Closure $do): void
+    {
+        DB::afterCommit(static fn () => self::quietly($recordingId, static function () use ($recordingId, $do): void {
+            $session = CaptureSession::acrossPeople()->find($recordingId);
+            if ($session !== null) {
+                $do(app(self::class), $session);
+            }
+        }));
+    }
+
+    /** Saving a call never fails because of this, and no word of the call gets into a log. */
+    private static function quietly(string $recordingId, Closure $do): void
+    {
+        try {
+            $do();
+        } catch (Throwable $e) {
+            Log::warning('A call does not wait to be read for facts', ['recording' => $recordingId, 'error' => $e::class]);
+        }
+    }
+}

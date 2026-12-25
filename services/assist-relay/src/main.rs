@@ -6,7 +6,7 @@ use std::sync::Arc;
 use assist_relay::config::{ProviderMode, RelayConfig, Settings, Shared};
 use assist_relay::internal::{InternalApi, NoReports, ProviderKeys, ReportSink, Reporter, spawn_provider_refresh};
 use assist_relay::pack::Pack;
-use assist_relay::provider::{Endpoints, MockStats, Providers, Retry};
+use assist_relay::provider::{Endpoints, Providers, Retry};
 use assist_relay::telemetry::LogSink;
 
 fn main() -> ExitCode {
@@ -60,7 +60,7 @@ async fn run(settings: Settings) -> ExitCode {
     let keys = Arc::new(ProviderKeys::default());
     let providers = match settings.providers {
         ProviderMode::Live => Providers::live(keys.clone(), &Endpoints::default(), Retry::default()),
-        ProviderMode::Mock => Providers::mock(&file, Arc::new(MockStats::default())).0,
+        ProviderMode::Mock => Providers::mock_service(&file),
     };
     let reports: Arc<dyn ReportSink> = match &settings.server_url {
         None => Arc::new(NoReports),
@@ -93,6 +93,10 @@ async fn run(settings: Settings) -> ExitCode {
     if let Some(Ok(api)) = settings.server_url.as_ref().map(|url| InternalApi::new(url, settings.secrets.clone())) {
         let api = Arc::new(api);
         state.calls.fetch_keys(api.clone());
+        // The website is where the server is: its page of a call reads along here.
+        if let Some(address) = &settings.server_url {
+            state.calls.for_website(address);
+        }
         state.calls.fetch_engine_rows(api.clone());
         state.calls.fetch_engine_keys(api.clone());
         state.calls.fetch_packs(api.clone());

@@ -297,6 +297,13 @@ impl Open {
         )
     }
 
+    /// The same, and why nobody could listen.
+    pub(super) fn stays_open_for(&self, why: &'static str) -> Option<Answer> {
+        let mut answer = self.stays_open()?;
+        answer.data["no_clip"] = json!(why);
+        Some(answer)
+    }
+
     fn says(&self, fact: Fact, words: Option<String>) -> Option<Answer> {
         let news = FactNews {
             line_id: self.line_id.clone(),
@@ -1111,6 +1118,21 @@ impl Again {
     /// The line was taken back.
     pub(super) fn gone(&mut self, line_id: &str) {
         self.stop_where(|open| open.line_id == line_id);
+    }
+
+    /// Whether a fact of this line is listened to.
+    pub(super) fn listens_to(&self, line_id: &str) -> bool {
+        let is_of = |running: &Running| running.open.line_id == line_id;
+        self.running.iter().any(is_of)
+    }
+
+    /// The sound of this line goes now: nobody listens to it any more. Gives its facts, which are as open as before.
+    pub(super) fn end(&mut self, line_id: &str) -> Vec<Open> {
+        let is_of = |running: &&Running| running.open.line_id == line_id;
+        let left = self.running.iter().filter(is_of);
+        let left: Vec<Open> = left.map(|running| running.open.clone()).collect();
+        self.gone(line_id);
+        left
     }
 
     /// Another record begins: the ids of its facts may be the same ones again.

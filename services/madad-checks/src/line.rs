@@ -7,6 +7,7 @@ use std::ops::Range;
 use madad_core::key_facts::{LANGS, guess_lang, language};
 use madad_core::text::{Token, tokens, utf16_offset};
 use madad_record::record::{Fact, Line, Proof, Side, State};
+use serde_json::Value;
 
 use crate::look::{Answer, Looked};
 use crate::said::Said;
@@ -35,6 +36,8 @@ pub(crate) struct Seen {
     pub held_back: Vec<&'static str>,
     /// How many cards it had, for their ids.
     pub cards: u32,
+    /// About the memory it takes.
+    pub bytes: usize,
 }
 
 pub(crate) struct Sentence {
@@ -43,11 +46,31 @@ pub(crate) struct Sentence {
     end: String,
 }
 
+impl Sentence {
+    pub fn has_question_mark(&self) -> bool {
+        self.end.contains(['?', '؟'])
+    }
+}
+
 const ENDS: [char; 8] = ['.', '!', '?', '؟', '۔', '…', '\n', '\r'];
 const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
 fn is_word(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "word" | "name")
+}
+
+/// Each value, each word and each fact takes room of its own, however short it is.
+fn bytes(line: &Line, words: usize) -> usize {
+    let mut line = line.clone();
+    // A state that nobody knows cannot be written, and the line would weigh nothing.
+    line.state = State::Clear;
+    line.facts.iter_mut().for_each(|fact| fact.state = State::Clear);
+    let json = serde_json::to_vec(&line).unwrap_or_default();
+    let values = |json: &[u8]| json.iter().filter(|sign| matches!(sign, b',' | b'[' | b'{')).count();
+    // The value of a fact may be any JSON, and there a small number takes as much room as the largest value.
+    let any = line.facts.iter().flat_map(|fact| fact.value.iter().chain(fact.also.iter().map(|also| &also.value)));
+    let any: usize = any.map(|value| values(&serde_json::to_vec(value).unwrap_or_default()) * size_of::<Value>()).sum();
+    size_of::<Seen>() + json.len() + 3 * line.shown.text.len() + 32 * values(&json) + any + 128 * words + line.facts.len() * size_of::<Fact>()
 }
 
 impl Seen {
@@ -71,6 +94,7 @@ impl Seen {
         (line.translation, line.heard, line.ear2) = (None, None, None);
         line.facts.iter_mut().for_each(|fact| fact.readings.clear());
         Seen {
+            bytes: bytes(&line, words.len()),
             lang,
             sentences: sentences(text, &words),
             places: line.facts.iter().map(place).collect(),
@@ -100,11 +124,6 @@ impl Seen {
         let mut values = facts().filter(|fact| !is_turn(fact)).peekable();
         let is_settled = facts().next().is_some() || !matches!(self.line.state, State::Held | State::NotChecked);
         self.is_spoken() && is_settled && facts().filter(is_turn).all(|fact| is_clear(&fact)) && (values.peek().is_none() || values.any(|fact| is_clear(&fact)))
-    }
-
-    /// Nothing in it is in doubt, but for words and names.
-    pub fn is_all_clear(&self) -> bool {
-        self.line.facts.iter().all(|fact| is_word(fact) || fact.state == State::Clear)
     }
 
     /// Beside fact `at`, a value of this kind, stands one in doubt that could be another value for the same topic: then nobody knows
@@ -176,7 +195,7 @@ impl Seen {
     /// The numbers that a "not" or a "no" takes away, as places in `line.facts`. The word itself says which side it looks at,
     /// because people mix languages:
     /// - "no", لا: the number before it. "No, four thousand" is a clear four thousand. But لا with a word behind it is a
-    ///   "do not": then the number behind that does not count.
+    ///   "do not": then the number behind that does not count, unless a comma stands before it.
     /// - نہیں, "nahi": the number before it, when no comma stands between.
     /// - "not", مو, ليس and all others: the number behind it, when no other word stands between.
     pub fn denied(&self) -> Vec<usize> {
@@ -196,7 +215,7 @@ impl Seen {
                 Some("ar") => {
                     let do_not = after.filter(|(i, _)| {
                         let number = self.places[*i].start;
-                        number > place.end && !self.has_sign_before(place.end, &COMMAS) && !sign(place.end, number, &[&ENDS])
+                        number > place.end && !sign(place.end, number, &[&COMMAS, &ENDS])
                     });
                     do_not.or(before)
                 }
@@ -212,8 +231,8 @@ impl Seen {
     /// `is_question`: what the first look says, for an engine that writes no question marks.
     pub fn is_asked(&self, words: &Range<usize>, is_question: bool) -> bool {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
-        let has_marks = self.sentences.iter().any(|sentence| sentence.end.contains(['?', '؟']));
-        let asks = if has_marks { sentence.end.contains(['?', '؟']) } else { is_question };
+        let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
+        let asks = if has_marks { sentence.has_question_mark() } else { is_question };
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| at.end == sentence.words.end && at.start > words.start);
         asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
@@ -221,9 +240,27 @@ impl Seen {
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
-        let question_words = [List::Asks, List::AsksFirst].map(|list| words::find(list, &self.words, self.lang));
-        let begins = |sentence: &Sentence| question_words.iter().flatten().any(|(at, _)| at.start == sentence.words.start);
-        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.end.contains(['?', '؟']) || begins(sentence)))
+        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.has_question_mark() || self.begins_a_question(sentence)))
+    }
+
+    fn begins_a_question(&self, sentence: &Sentence) -> bool {
+        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).any(|at| at.start == sentence.words.start)
+    }
+
+    /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
+    pub fn asks_anew(&self) -> bool {
+        const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
+        let known: Vec<Range<usize>> = words::places(&POINTS_BACK, &self.words, self.lang).collect();
+        let points: Vec<Range<usize>> = words::places(&POINTS_BACK[..2], &self.words, self.lang).collect();
+        let is_question = |sentence: &&Sentence| sentence.has_question_mark() || self.begins_a_question(sentence);
+        let is_back = |sentence: &Sentence| words::are_all_in(sentence.words.clone(), &known) && points.iter().any(|at| sentence.words.contains(&at.start));
+        self.sentences.iter().filter(is_question).any(|sentence| !is_back(sentence))
+    }
+
+    /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"
+    pub fn tail(&self, sentence: &Sentence, from: usize) -> Option<Range<usize>> {
+        let comma = (from..sentence.words.end).rev().find(|at| self.has_sign_before(*at, &COMMAS))?;
+        Some(comma..sentence.words.end)
     }
 
     /// The sentence with these words, word for word, as a proof from this call. A line has times only for its facts, so the times

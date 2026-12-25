@@ -33,6 +33,27 @@ pub fn turns_the_line(kind: &str) -> bool {
     matches!(kind, "not" | "yesno")
 }
 
+/// Whether the fact is open and may turn the whole line round: it is a "not" or a yes itself, or one ear heard a "not" in its
+/// place ("50% or not 50%?").
+pub fn is_line_open(fact: &Fact) -> bool {
+    let kinds = [fact.kind.as_str()].into_iter().chain(fact.readings.iter().filter_map(|reading| reading.kind.as_deref()));
+    fact.state != State::Clear && kinds.into_iter().any(turns_the_line)
+}
+
+/// Whether news about a fact brings a "not" or a yes that its record, `old`, does not have, or says that nobody said the one it has: a new
+/// reading, or more ears for another one than the value of a clear fact. A line for which such news cannot be kept is not as sure as it
+/// looks. An open question that holds the reading already is as open as before.
+pub fn may_turn(news: &Fact, old: Option<&Fact>) -> bool {
+    let before = old.map(|old| kind_of_readings(old, &news.kind)).unwrap_or_default();
+    let clear = old.filter(|old| old.state == State::Clear).and_then(reading_of);
+    let is_turning = |fact: &Fact| turns_the_line(&fact.kind);
+    let of_fact = is_turning(news) || old.is_some_and(is_turning);
+    add_readings(news, &before, &news.readings).iter().enumerate().any(|(k, reading)| {
+        let is_news = before.get(k).is_none_or(|known| clear.is_some_and(|clear| clear != k) && known.ears < reading.ears);
+        is_news && (of_fact || reading.kind.as_deref().is_some_and(turns_the_line))
+    })
+}
+
 /// Whether the fact has a value somebody said.
 pub fn is_said(fact: &Fact) -> bool {
     fact.value.as_ref().is_some_and(|value| !value.is_null())
@@ -85,6 +106,12 @@ fn is_same_words(words: &str, wanted: &str) -> bool {
     words == wanted || (!wanted.is_empty() && words.strip_suffix(wanted.as_str()).is_some_and(is_start))
 }
 
+/// Adds what was heard about a fact and is not in its record yet: how many ears each reading has now. Its value stays.
+pub fn add_votes(fact: &mut Fact, other: &Fact) {
+    fact.readings = add_readings(fact, &fact.readings, &kind_of_readings(other, &fact.kind));
+    fact.ears = reading_of(fact).map(|k| fact.readings[k].ears).or(fact.ears);
+}
+
 /// Whether the fact says something else than ear 1 wrote (`changed` in `fact.clear`).
 pub fn is_changed(fact: &Fact) -> bool {
     reading_of(fact) != Some(0)
@@ -123,7 +150,7 @@ fn add_readings(fact: &Fact, old: &[Reading], news: &[Reading]) -> Vec<Reading> 
 
 /// A fact from outside made safe for this line. `old` is the fact it is news about. Its places fit the texts, its value is
 /// one of its readings and no reading of `old` is lost. `None`: nothing can be done with it.
-pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str) -> Option<Fact> {
+pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: &str) -> Option<Fact> {
     let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
     fact.in_heard = old.and_then(|old| old.in_heard).or(fact.in_heard);
     if !KINDS.contains(&fact.kind.as_str()) || !fits(shown, fact.in_shown) || !fits(heard, fact.in_heard?) {
@@ -156,7 +183,7 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str) -> Opt
     let inside = |[from, to]: [u64; 2]| from < to && from >= start && to <= end;
     fact.sound = fact.sound.filter(|sound| inside(*sound)).or(old.and_then(|old| old.sound)).or(Some([start, end]));
 
-    if fact.state == State::Clear && !may_be_clear(&fact) {
+    if fact.state == State::Clear && !may_be_clear(&fact, lang) {
         fact.state = State::Held;
     }
     Some(fact)
@@ -174,8 +201,17 @@ fn kind_of_readings(fact: &Fact, kind: &str) -> Vec<Reading> {
     readings
 }
 
-/// Whether hearing alone may settle it, without an answer or a tap.
-pub fn may_be_clear(fact: &Fact) -> bool {
+/// Whether hearing alone may settle it, without an answer or a tap (section 5): more ears heard it than anything else in its place,
+/// and two of them, or one when it sounds like no other value.
+pub fn may_be_clear(fact: &Fact, lang: &str) -> bool {
+    let (ears, mine) = (fact.ears.unwrap_or(1), reading_of(fact));
+    let is_most = fact.readings.iter().enumerate().all(|(k, other)| Some(k) == mine || other.ears < ears);
+    fact.value.is_some() && is_most && (ears >= 2 || facts::sounds_like_no_other(fact, lang))
+}
+
+/// Whether it stays clear when our user asked again and nobody heard anything else. An answer or a tap may have settled it, but not
+/// for a kind that always needs two ears.
+pub fn may_stay_clear(fact: &Fact) -> bool {
     fact.value.is_some() && !(needs_two(&fact.kind) && fact.ears.unwrap_or(1) < 2)
 }
 
@@ -209,10 +245,24 @@ fn waits_for<'a>(fact: &'a Fact, facts: &'a [Fact]) -> Vec<&'a Fact> {
     waits
 }
 
+/// How often an amount is paid is what the fact beside it says ("a month"), so that changes only together with this one: "a
+/// year", or nobody said it. `before`: the same facts before the change.
+pub fn follow_per(before: &[Fact], facts: &mut [Fact]) {
+    let says = |fact: &Fact| fact.value.as_ref().and_then(Value::as_str).filter(|_| fact.kind == "per").map(str::to_string);
+    for k in 0..facts.len() {
+        let (Some(old), "amount", "amount") = (before.get(k), before[k].kind.as_str(), facts[k].kind.as_str()) else { continue };
+        let far = |other: &Fact| other.in_shown[0].abs_diff(old.in_shown[1]).min(old.in_shown[0].abs_diff(other.in_shown[1]));
+        let beside = before.iter().enumerate().filter(|(_, other)| old.per.is_some() && says(other) == old.per).min_by_key(|(_, other)| far(other));
+        if let Some((j, _)) = beside {
+            facts[k].per = says(&facts[j]);
+        }
+    }
+}
+
 /// Gives every fact the state it may be painted in beside the others. `own` is what each one would be by itself. One that
 /// is clear by itself and waits for another is painted like the other: `held` while that one is open, `not_checked` when it
-/// stayed open. A doubt that waits like this keeps its red line until then, and what was called "not checked" does not go
-/// back to grey. Returns the facts that wait.
+/// stayed open. A doubt that waits like this keeps its red line until then, and with two readings until it is a question itself.
+/// What was called "not checked" does not go back to grey. Returns the facts that wait.
 pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     let before: Vec<State> = facts.iter().map(|fact| fact.state).collect();
     for (fact, state) in facts.iter_mut().zip(own) {
@@ -221,6 +271,9 @@ pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     // One may wait for another that waits itself, so the news travels at most once through the list.
     for _ in 0..facts.len() {
         let states: Vec<State> = facts.iter().zip(own).map(|(fact, own)| if *own == State::Clear { beside(fact, facts) } else { *own }).collect();
+        if facts.iter().map(|fact| fact.state).eq(states.iter().copied()) {
+            break;
+        }
         for (fact, state) in facts.iter_mut().zip(states) {
             fact.state = state;
         }
@@ -229,7 +282,11 @@ pub fn with_partners(facts: &mut [Fact], own: &[State]) -> Vec<String> {
     for ((fact, own), before) in facts.iter_mut().zip(own).zip(before) {
         if *own == State::Clear && fact.state != State::Clear {
             waiting.push(fact.id.clone());
-            if fact.state == State::Held && matches!(before, State::Checking | State::NotChecked) {
+            let stays = match fact.state {
+                State::Held => matches!(before, State::Checking | State::NotChecked),
+                _ => before == State::Checking && fact.readings.len() > 1,
+            };
+            if stays {
                 fact.state = before;
             }
         }

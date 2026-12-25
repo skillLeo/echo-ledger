@@ -791,7 +791,7 @@ fn nothing_prints_what_it_holds() {
 #[test]
 fn every_table_of_words_is_there_and_used() {
     let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
-    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "things", "for_fine", "small", "urdu", "arabic", "known"];
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "things", "for_fine", "small", "urdu", "arabic", "known"];
     let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
     let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
     wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));

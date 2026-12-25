@@ -19,7 +19,7 @@ use tokio::time::sleep;
 /// The file of this person as it is at one choice: a word stands in it that is in no other file, and in no other choice of the
 /// same person. James sells, so 8,000 is worse than his 5,000; Sara buys, so 5,000 is worse than her 8,000.
 fn choice(n: u64) -> (&'static str, String, Value, u32) {
-    let (file_id, right, wrong) = if n % 2 == 0 { ("p_james", 5_000, 8_000) } else { ("p_sara", 8_000, 5_000) };
+    let (file_id, right, wrong) = if n.is_multiple_of(2) { ("p_james", 5_000, 8_000) } else { ("p_sara", 8_000, 5_000) };
     let mark = format!("CHOICE{n}X");
     let mut pack = pack(file_id, right);
     pack["version"] = json!(n + 1);
@@ -160,7 +160,9 @@ async fn a_name_that_only_the_app_says_opens_no_file() {
 async fn a_card_that_waited_for_the_next_connection_goes_with_its_person() {
     for deleted in [false, true] {
         let world = World::simple().await;
-        world.files.has(&pack("p_sara", 8_000));
+        let mut sara = pack("p_sara", 8_000);
+        sara["topics"][0]["deal"]["proof"][0]["quote"] = json!("Eight thousand for the website");
+        world.files.has(&sara);
         world.model.takes_ms.store(200, Ordering::SeqCst);
         let claims = |n: u64, file_id: &str| with_file(n, file_id, ticket("31", "12", "c-1"));
         let mut app = world.call(&claims(1, "p_james")).await;

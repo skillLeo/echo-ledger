@@ -228,7 +228,8 @@ final class DocumentText
         } finally {
             @unlink($path);
         }
-        $xml = (string) preg_replace(['~</w:p>~', '~<w:tab/>~', '~<w:br/>~'], ["\n", "\t", "\n"], $xml);
+        // A damaged file can hold bytes that are no letter. Each becomes a "?", so that the rest can still be searched and sent.
+        $xml = (string) preg_replace(['~</w:p>~', '~<w:tab/>~', '~<w:br/>~'], ["\n", "\t", "\n"], mb_scrub($xml, 'UTF-8'));
 
         return trim(html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8'));
     }

@@ -11,8 +11,8 @@ use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
@@ -29,6 +29,7 @@ use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
 use App\Support\Formats;
@@ -230,7 +231,7 @@ trait ManagesAccountPages
                 try {
                     app(Avatars::class)->store($this->account(), $file);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
 
                     return;
                 }
@@ -342,7 +343,7 @@ trait ManagesAccountPages
         try {
             $code = $deviceId === null ? $pairing->createCode($this->account()) : $pairing->createBoundCode($this->account(), $deviceId);
         } catch (ApiError|ValidationException $e) {
-            return ['pairing' => ['error' => $e->getMessage()]];
+            return ['pairing' => ['error' => Refusal::words($e)]];
         }
         $this->watchPairing($code);
 
@@ -529,7 +530,9 @@ trait ManagesAccountPages
         return Action::make('exportData')->label('Export my data')
             ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
             // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
-            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.')
+                // Only the server's operator has these, so nobody else reads about them.
+                .(ConsoleAccess::operator() ? ' '.__('The finished runs of “Compare engines” are in it too.') : ''))
                 .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])

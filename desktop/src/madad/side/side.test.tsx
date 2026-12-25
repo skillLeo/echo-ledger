@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import type { AgreedItem, CallEvent, Proof, Say } from "../store/events";
 import { LineStoreProvider } from "../store/hooks";
 import { createLineStore } from "../store/lineStore";
 import { fastCall } from "../store/testCall";
-import type { WindowLang } from "../words";
+import { word, type WindowLang } from "../words";
 import { AskPanel, FilePanel, proofId, ProofPanel, proofTitle, useAround, useOpenProof, useQuestions, type ProofPanelProps, type ProofSound, type Question } from ".";
 import { ANSWER_MS } from "./questions";
 
@@ -113,6 +113,47 @@ describe("an opened proof", () => {
     cleanup();
     open(call, { sound: null });
     expect(button(/^Hear it: /).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it.each(LANGS)("asks once whether an unknown device is a headset, with two answers of the same weight: %s", (lang) => {
+    const onAnswer = vi.fn();
+    open(call, { lang, sound: still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer } }) });
+    const question = screen.getByRole("group", { name: word("side.isHeadset", lang) });
+    expect(question.textContent).toContain("External Headphones");
+    // A wrong answer would let the other side hear it, so it says why it asks.
+    expect(document.getElementById(question.getAttribute("aria-describedby")!)!.textContent).toBe(word("side.headsetWhy", lang));
+    // The question stands in place of the reason.
+    expect(screen.queryByText(word("side.noHeadphones", lang))).toBeNull();
+    const [headset, speakers, ...more] = within(question).getAllByRole("button");
+    expect([headset.textContent, speakers.textContent, more.length]).toEqual([word("side.headset", lang), word("side.speakers", lang), 0]);
+    expect(headset.className).toBe(speakers.className);
+    fireEvent.click(speakers);
+    fireEvent.click(headset);
+    expect(onAnswer.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByRole("button", { name: new RegExp(word("L.hear", lang)) }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says when the answer could not be saved, and still asks", () => {
+    const asks = (unkept?: boolean) => still({ cannot: "headphones", ask: { device: "External Headphones", unkept, onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks() });
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<ProofPanel {...base} proof={call} sound={asks(true)} />);
+    expect(screen.getByRole("alert").textContent).toBe(word("after.notSaved", "en"));
+    expect(button("Headset")).toBeTruthy();
+  });
+
+  it("puts the keyboard on the play button after the answer, and leaves one that stands somewhere else", () => {
+    const asks = still({ cannot: "headphones", ask: { device: "External Headphones", onAnswer: () => {} } });
+    const { rerender } = open(call, { sound: asks });
+    const answer = () => { const headset = button("Headset"); headset.focus(); fireEvent.click(headset); };
+    answer();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button(/^Hear it: /));
+    rerender(<ProofPanel {...base} proof={call} sound={asks} />);
+    answer();
+    button("Close the proof").focus();
+    rerender(<ProofPanel {...base} proof={call} sound={still()} />);
+    expect(document.activeElement).toBe(button("Close the proof"));
   });
 
   it("names a website and when it was looked at, and leads nowhere", () => {
@@ -356,6 +397,52 @@ describe("Ask", () => {
     expect(list()[2]).toEqual(["Second?", "answered", "now"]);
   });
 
+  it("lets a question from the strip go off beside another one, and each waits its own time", () => {
+    vi.useFakeTimers();
+    const { ask, onAsk, list, result } = start();
+    ask("First?");
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    act(() => { result.current.add!("From the strip?"); });
+    expect(onAsk.mock.calls).toEqual([["First?"], ["From the strip?"]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "looking", undefined]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2 - 1); });
+    expect(list()[1][1]).toBe("looking");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(list()[1][1]).toBe("unsure");
+  });
+
+  it("keeps of its answers only the one that stands in a new whole call: another may have been taken back in between", () => {
+    const { ask, list, rerender } = start();
+    ask("First?");
+    rerender({ say: answer("a", to("k-1")) });
+    rerender({ say: answer("b") });
+    ask("Second?");
+    const all = [["First?", "answered", "a"], [undefined, "answered", "b"], ["Second?", "looking", undefined]];
+    expect(list()).toEqual(all);
+    rerender({ say: answer("b"), whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 200 });
+    expect(list()).toEqual(all.slice(2));
+    rerender({ say: answer("c", to("k-2")), whole: 200 });
+    expect(list()).toEqual([["Second?", "answered", "c"]]);
+  });
+
+  it("keeps the answers that came after a new whole call when an older question gets none", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    rerender({ whole: 1 });
+    ask("First?");
+    rerender({ whole: 2 });
+    act(() => { result.current.add!("From the strip?"); });
+    rerender({ say: answer("a", to("k-2")), whole: 2 });
+    rerender({ say: answer("b"), whole: 2 });
+    act(() => { vi.advanceTimersByTime(ANSWER_MS); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "answered", "a"], [undefined, "answered", "b"]]);
+  });
+
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {
     vi.useFakeTimers();
     const { ask, list, rerender } = start();
@@ -398,6 +485,23 @@ describe("Ask", () => {
   };
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Ask Madad. Only you see it." });
   const write = (words: string) => { fireEvent.change(field(), { target: { value: words } }); fireEvent.submit(field()); };
+
+  it("says at once that the suggested answers are used up, also under a question that still waits, and takes an answer that was on its way", () => {
+    vi.useFakeTimers();
+    const { ask, list, rerender, result } = start();
+    expect(ask("First?")).toBe(true);
+    rerender({ used: true, onAsk: null });
+    expect([list(), result.current.ask]).toEqual([[["First?", "used_up", undefined]], null]);
+    // Not "I am not sure" after a while: nobody looked it up.
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(list()).toEqual([["First?", "used_up", undefined]]);
+    render(<Panel questions={result.current.questions} onAsk={null} why="Suggested answers are used up for this call. Captions and checks go on." />);
+    expect(document.querySelector(".mdx-question")!.textContent).toBe("You asked: First?Suggested answers are used up for this call.");
+    expect(document.querySelector("form")!.textContent).toBe("Suggested answers are used up for this call. Captions and checks go on.");
+    expect([field().disabled, document.querySelector(".mdx-looking")]).toEqual([true, null]);
+    rerender({ used: true, onAsk: null, say: answer("late", { command_id: "k-1" }) });
+    expect(list()).toEqual([["First?", "answered", "late"]]);
+  });
 
   it("sends what was written, never nothing, and keeps the words while they cannot go", () => {
     const onAsk = vi.fn(() => true);

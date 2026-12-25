@@ -6,7 +6,8 @@ import "./captions.css";
  *  face first, and its line jumps when the right one is there. So they are read at once: every face in every weight. */
 const FACES: [face: string, letters: string, weights: number[]][] = [
   ["Inter", "a", [400]],
-  ["IBM Plex Sans Arabic", "ا", [400, 500, 600]],
+  ["IBM Plex Sans Arabic", "ا", [400, 500, 600, 700]],
   ["Noto Nastaliq Urdu", "ا", [400]],
+  ["Caption Signs", "\u2068", [400]],
 ];
 for (const [face, letters, weights] of FACES) for (const weight of weights) void document.fonts?.load(`${weight} 1em "${face}"`, letters).catch(() => {});

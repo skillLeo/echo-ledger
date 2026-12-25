@@ -1,5 +1,5 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CaptionLine, type PaintedLine } from "./CaptionLine";
 
 const draw = (line: PaintedLine) => render(<CaptionLine line={line} />).container.querySelector<HTMLElement>(".mdw-line")!;
@@ -10,6 +10,8 @@ const theirs: PaintedLine = {
   big: { lang: "ar", segments: [{ text: "أستطيع دفع " }, { text: "15%", look: "checking" }, { text: " أولًا." }] },
   note: { kind: "listening" },
 };
+
+afterEach(() => void vi.restoreAllMocks());
 
 describe("a caption line", () => {
   it("draws theirs with their words above and your language below", () => {
@@ -23,6 +25,8 @@ describe("a caption line", () => {
     const small = line.querySelector<HTMLElement>(".mdw-small")!;
     expect(small.dir).toBe("rtl");
     expect(small.querySelector(".mdw-hears")!.textContent).toContain("James");
+    // The words' own letters decide how high the row is, not the name's.
+    expect([small.dataset.face, small.dataset.words]).toEqual(["ar", "latin"]);
     const heard = small.querySelector<HTMLElement>("bdi[lang=en]")!;
     expect([heard.dir, heard.textContent]).toEqual(["ltr", "After 5:20 PM."]);
   });
@@ -84,6 +88,25 @@ describe("a caption line", () => {
     expect([...gone.children].map((el) => el.className)).toEqual(["mdw-small", "mdw-big"]);
     expect(gone.dataset.gone).toBe("");
     expect(gone.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("shows the end of a long line in smaller letters: … before each row, for the eye only", () => {
+    const mine: PaintedLine = { side: "me", uiLang: "ar", letters: 0.75, big: { lang: "ar", isEnd: true, segments: [{ text: "بعد المغرب." }] }, small: { lang: "en", isEnd: true, segments: [{ text: "After 5:20 PM." }] } };
+    const line = draw(mine);
+    expect([...line.querySelectorAll(".mdw-cut")].map((el) => [el.textContent, el.getAttribute("aria-hidden"), el.closest("bdi")])).toEqual([["…", "true", null], ["…", "true", null]]);
+    expect(line.style.getPropertyValue("--mdw-letters")).toBe("0.75");
+    expect([draw(theirs).querySelector(".mdw-cut"), draw(theirs).getAttribute("style")]).toEqual([null, null]);
+  });
+
+  it("opens with a click where it can, but not with the one that ends the marking of its words", () => {
+    const onOpen = vi.fn();
+    const line = render(<CaptionLine line={theirs} onOpen={onOpen} />).container.querySelector<HTMLElement>(".mdw-line")!;
+    const marked = vi.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: false } as Selection);
+    fireEvent.click(line);
+    expect(onOpen).not.toHaveBeenCalled();
+    marked.mockReturnValue({ isCollapsed: true } as Selection);
+    fireEvent.click(line);
+    expect([onOpen.mock.calls.length, line.dataset.opens, draw(theirs).dataset.opens]).toEqual([1, "", undefined]);
   });
 
   it("draws Urdu in Latin letters from left to right, never in the Urdu face", () => {

@@ -89,6 +89,22 @@ impl Written {
         (self.moved(start).0, self.moved(end.max(start)).1)
     }
 
+    /// Writes `word` where the old text has something else from `start` to `end`, unless a name was written there.
+    pub(crate) fn put(&mut self, (start, end): (usize, usize), word: &str) {
+        if self.changes.iter().any(|c| c.from.0 < end && c.from.1 > start) {
+            return;
+        }
+        let (from, to) = self.place(start, end);
+        let chars: Vec<char> = self.text.chars().collect();
+        let new_end = from + word.chars().count();
+        self.text = chars[..from].iter().chain(word.chars().collect::<Vec<_>>().iter()).chain(&chars[to..]).collect();
+        let at = self.changes.partition_point(|c| c.from.0 < start);
+        for c in &mut self.changes[at..] {
+            c.to = (c.to.0 + new_end - to, c.to.1 + new_end - to);
+        }
+        self.changes.insert(at, Change { from: (start, end), to: (from, new_end) });
+    }
+
     /// One position of the old text in the new one. Inside a changed name: both ends of the new name.
     fn moved(&self, at: usize) -> (usize, usize) {
         match self.changes.iter().rev().find(|c| c.from.0 < at) {
@@ -780,6 +796,16 @@ struct Known {
     names: HashMap<String, Vec<Entry>>,
     /// `ordinary_words`, in the same form: words that sound like a name of the list and are none (will, valid, کریں).
     ordinary: HashSet<String>,
+    /// `common_names` and `not_a_not`, folded: for a "not" that is written into a name ([`crate::glued`]).
+    common: HashSet<String>,
+    not_a_not: HashSet<String>,
+    with_heh: HashSet<String>,
+    perhaps_a_not: HashSet<String>,
+    glued_to: HashSet<String>,
+    a_not_behind: HashSet<String>,
+    a_name_before_ma: HashSet<String>,
+    ends_like_a_not: HashSet<String>,
+    ends_in_m: HashSet<String>,
 }
 
 fn known() -> &'static Known {
@@ -797,8 +823,88 @@ fn known() -> &'static Known {
             }
         }
         let ordinary = strings(&table["ordinary_words"]).iter().map(|w| word_key(&w.chars().collect::<Vec<_>>())).collect();
-        Known { names, ordinary }
+        let folded = |key: &str| strings(&table[key]).iter().map(|w| fold(w, "ar")).collect();
+        let with_heh = strings(&table["not_a_not"]).iter().filter(|w| w.ends_with('ه')).map(|w| fold(w, "ar")).collect();
+        Known {
+            names,
+            ordinary,
+            common: folded("common_names"),
+            not_a_not: folded("not_a_not"),
+            with_heh,
+            perhaps_a_not: folded("perhaps_a_not"),
+            glued_to: folded("glued_to"),
+            a_not_behind: folded("a_not_behind"),
+            a_name_before_ma: folded("a_name_before_ma"),
+            ends_like_a_not: folded("ends_like_a_not"),
+            ends_in_m: folded("ends_in_m"),
+        }
     })
+}
+
+/// A first name or a place that everybody knows, in Arabic letters.
+pub(crate) fn is_common_name(word: &str) -> bool {
+    known().common.contains(&fold(word, "ar"))
+}
+
+/// An everyday word that only looks like a "not" in front of a name: موهبة, "talent", is no مو هبة.
+/// With a ه it is one only with a ه: مساره is "his path", and مسارة nothing at all.
+pub(crate) fn is_not_a_not(word: &str) -> bool {
+    let known = known();
+    known.not_a_not.contains(&fold(word, "ar")) && !(word.ends_with('ة') && known.with_heh.contains(&fold(word, "ar")))
+}
+
+/// The same, but it may be one beside the names of a call: منورة, "bright", or مو نورة.
+pub(crate) fn is_perhaps_a_not(word: &str) -> bool {
+    known().perhaps_a_not.contains(&fold(word, "ar"))
+}
+
+/// A short word that a "not" is written into as well: موألف, "not a thousand".
+pub(crate) fn takes_a_not(word: &str) -> bool {
+    known().glued_to.contains(&fold(word, "ar"))
+}
+
+/// A word that a "not" is written behind: للكار and السعر with their article, السيارة with its last letter, and اللي.
+pub(crate) fn has_a_not_behind(word: &str) -> bool {
+    let folded = fold(word, "ar");
+    known().a_not_behind.contains(&folded) || is_long(word) && (word.ends_with('ة') || behind_article(&folded).is_some())
+}
+
+/// Three letters or more, without the article: with less النمو, "growth", would be a word and a "not".
+pub(crate) fn is_long(word: &str) -> bool {
+    let word = fold(word, "ar");
+    behind_article(&word).unwrap_or(&word).chars().count() >= 3
+}
+
+/// برومو and الدينمو end like a "not", and are none.
+pub(crate) fn ends_like_a_not(word: &str) -> bool {
+    let word = fold(word, "ar");
+    let known = &known().ends_like_a_not;
+    known.contains(&word) || behind_article(&word).is_some_and(|w| known.contains(w))
+}
+
+/// A verb or a noun whose last letter is a م: with the و of a plural it ends like a "not" too. كلمو is "they called", and
+/// مقدمو "the providers of".
+pub(crate) fn ends_in_m(word: &str) -> bool {
+    let word = fold(word, "ar");
+    let word = behind_article(&word).unwrap_or(&word);
+    known().ends_in_m.iter().filter_map(|stem| word.strip_suffix(stem.as_str())).any(|before| before.chars().all(|c| "وفسبيتناحهمل".contains(c)))
+}
+
+/// هنا is "here" and a name: only a ما that is written into it tells.
+pub(crate) fn is_name_before_ma(word: &str) -> bool {
+    known().a_name_before_ma.contains(&fold(word, "ar"))
+}
+
+/// A word without its article, as it was written.
+pub(crate) fn without_article(word: &str) -> &str {
+    word.strip_prefix("ال").unwrap_or(word)
+}
+
+/// What stands behind the article of a folded word: كار of للكار.
+fn behind_article(word: &str) -> Option<&str> {
+    let after = |w: &'_ str| ["ال", "لل", "بال", "كال", "هال", "عال"].iter().find_map(|article| w.strip_prefix(article).map(str::len));
+    let joined = word.strip_prefix(['و', 'ف']).and_then(after);
+    after(word).or(joined).map(|rest| &word[word.len() - rest..])
 }
 
 /// A word of a name in the form the table is asked with: folded, small letters, no accents on vowels.
@@ -1323,6 +1429,11 @@ impl NameList {
         let as_name = fit == Fit::Same && piece.written_as_name() && piece.spaces == row.spaces;
         let same_sounds = || row.slots.len() > 1 && piece.slots().iter().map(|s| s.sound).eq(row.slots.iter().map(|s| s.sound));
         ((row.len >= 5 && x >= 0.9) || (as_name && (known || same_sounds()))).then_some((fit, x))
+    }
+
+    /// Is this one word, in Arabic letters, surely a name of the list?
+    pub(crate) fn is_name(&self, word: &str) -> bool {
+        self.find(word, "ar").first().is_some_and(|f| f.how == "same" && f.start == 0 && f.end == word.chars().count())
     }
 
     /// The listed names in a line, in the order of the line.
