@@ -43,7 +43,7 @@ use Throwable;
  * @phpstan-import-type Taken from ProjectFacts
  *
  * @phpstan-type Part array{why: string|null, lines: list<Line>, sure: Closure(list<string>): list<Line>, from: int, to: int, last: bool, missed: bool}
- * @phpstan-type GoingPaper array{taken: Taken, part: int, key: string, missed?: bool, numbers?: int, sure?: int}
+ * @phpstan-type GoingPaper array{taken: Taken, part: int, key: string, pages?: list<int>|null, missed?: bool, numbers?: int, sure?: int}
  */
 final class PaperReader
 {
@@ -52,8 +52,8 @@ final class PaperReader
 
     private const LETTERS = 40_000;
 
-    /** More letters than this, about 300 full pages without a page break, is no paper of a project. */
-    private const MOST_LETTERS = 1_000_000;
+    /** The most letters of five pages in one question, the heads of their tables said again with every row. */
+    private const ON_PAGES = 100_000;
 
     /** So many lines before a part go with it: the heading over a price can stand on the page before. */
     private const BEFORE = 20;
@@ -71,7 +71,7 @@ final class PaperReader
     private const SHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
     /** Why a file could not be read, in the fixed words of a source. */
-    private const STATES = [PopplerTool::PASSWORD => 'password', PopplerTool::TOO_SLOW => 'slow', SheetText::TOO_LARGE => 'large', SheetText::OLD => 'old'];
+    private const STATES = [PopplerTool::NOT_AVAILABLE => 'no_reader', PopplerTool::PASSWORD => 'password', PopplerTool::TOO_SLOW => 'slow', SheetText::TOO_LARGE => 'large', SheetText::OLD => 'old'];
 
     public function __construct(
         private readonly FactModel $model,
@@ -118,16 +118,28 @@ final class PaperReader
             if ($bytes === null) {
                 return $over('failed', 'gone');
             }
-            // The pages of a PDF are asked about first of all; whatever else there is becomes lines without a question.
-            $why = $part === 0 && $paper->mime === self::PDF ? $this->tooMuch($file, $this->price->pagesOf($bytes), $allowed) : null;
-            if ($why !== null) {
-                return $over('waiting', $why, asked: false);
+            // Without the program that opens a PDF the server is not whole: once it is, the paper is read by itself.
+            $not = static fn (string $why): string => $why === 'no_reader' ? $over('waiting', $why, false) : $over($why === 'kind' ? 'skipped' : 'failed', $why);
+            // The pages of a PDF are asked about first of all; whatever else there is becomes lines without a question. Only
+            // the pages that were counted are ever asked about, and none when they could not be.
+            $pages = $going['pages'] ?? null;
+            if ($paper->mime === self::PDF && $pages === null) {
+                ['state' => $state, 'pages' => $pages, 'count' => $count] = $this->price->ofPdf($bytes);
+                if ($state !== PopplerTool::OK) {
+                    return $not(self::why($state));
+                }
+                if ($pages === []) {
+                    return $over('skipped', 'empty');
+                }
+                $why = $this->tooMuch($file, $count, $allowed);
+                if ($why !== null) {
+                    return $over('waiting', $why, asked: false);
+                }
             }
             $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
-            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pay('file')));
+            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages ?? [], $pay('file')));
             if ($read['why'] !== null) {
-                // Without the program that opens a PDF the server is not whole: once it is, the paper is read by itself.
-                return $read['why'] === 'no_reader' ? $over('waiting', 'no_reader', asked: false) : $over($read['why'] === 'kind' ? 'skipped' : 'failed', $read['why']);
+                return $not($read['why']);
             }
             ['lines' => $lines, 'from' => $from, 'to' => $to, 'last' => $isLast] = $read;
             $own = array_slice($lines, $from, $to - $from);
@@ -156,7 +168,7 @@ final class PaperReader
                 'numbers' => ($going['numbers'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null)),
                 'sure' => ($going['sure'] ?? 0) + count(array_filter($passed->facts, static fn (Found $found): bool => $found->value !== null && ! $found->value->check)),
             ];
-            $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => $taken, 'part' => $part + 1, 'key' => (string) Str::ulid(), ...$soFar]);
+            $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => $taken, 'part' => $part + 1, 'key' => (string) Str::ulid(), 'pages' => $pages, ...$soFar]);
             // Said once for the whole paper: some pages could not be read, or every number of it waits for the person's look.
             $reason = $soFar['missed'] ? 'pages' : ($soFar['numbers'] > 0 && $soFar['sure'] === 0 ? 'look' : null);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
@@ -193,14 +205,13 @@ final class PaperReader
 
     /**
      * `long`: the person has to see the price of so many pages first. `money`: it does not fit into what is left of the month,
-     * and half a paper helps nobody. Null for one that may be read, and for one that cannot be opened: why is said later.
+     * and half a paper helps nobody. Null for one that may be read.
      */
-    private function tooMuch(Client $file, ?int $pages, int $allowed): ?string
+    private function tooMuch(Client $file, int $pages, int $allowed): ?string
     {
         $budget = $this->workspace->budget((int) $file->workspace_id);
 
         return match (true) {
-            $pages === null => null,
             $pages > $allowed => 'long',
             PaperPrice::usd($pages) > $budget['budget_usd'] - $budget['spent_usd'] => 'money',
             default => null,
@@ -211,18 +222,19 @@ final class PaperReader
      * The lines of a paper, those from [from] up to [to] being this part's own; [sure] gives them once more, those with these
      * places with the numbers that are sure in them.
      *
+     * @param  list<int>  $pages  of a PDF: the pages that may be asked about
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
      * @return Part
      */
-    private function part(string $mime, string $bytes, int $part, Closure $pay): array
+    private function part(string $mime, string $bytes, int $part, array $pages, Closure $pay): array
     {
         if ($mime === self::PDF) {
-            return $this->pages($bytes, $part, $pay);
+            return $this->pages($bytes, array_slice($pages, $part * PageQuestion::PAGES, PageQuestion::PAGES), $pages, $pay);
         }
         if ($mime === self::WORD || $mime === self::SHEET) {
             $file = $mime === self::WORD ? WordText::read($bytes) : SheetText::read($bytes);
             if (! $file->ok()) {
-                return self::not(self::STATES[$file->state] ?? 'broken');
+                return self::not(self::why($file->state));
             }
 
             return self::ofLines(static fn (array $sure): array => $file instanceof WordFile ? DocumentLines::ofWord($file, $sure) : DocumentLines::ofSheet($file, $sure), $part);
@@ -231,33 +243,41 @@ final class PaperReader
             return self::not('kind');
         }
 
-        return strlen($bytes) > 4 * self::MOST_LETTERS || mb_strlen($bytes) > self::MOST_LETTERS ? self::not('large') : self::ofLines(static fn (array $sure): array => DocumentLines::ofText($bytes, $sure), $part);
+        return strlen($bytes) > 4 * PaperPrice::MOST_LETTERS || mb_strlen($bytes) > PaperPrice::MOST_LETTERS ? self::not('large') : self::ofLines(static fn (array $sure): array => DocumentLines::ofText($bytes, $sure), $part);
     }
 
     /**
      * Five pages: those that are not for code are read from their pictures, and the numbers of the others are seen a second
-     * time. The pages before them that code can read stand before them, for what a line goes back to.
+     * time. The pages before them that code can read stand before them, for what a line goes back to. A page that was counted
+     * as one without anything on it is that here too: nobody pays for a look at it.
      *
+     * @param  list<int>  $own
+     * @param  list<int>  $filled  all pages of the paper with something on them
      * @return Part
      */
-    private function pages(string $pdf, int $part, Closure $pay): array
+    private function pages(string $pdf, array $own, array $filled, Closure $pay): array
     {
-        $own = range($part * PageQuestion::PAGES + 1, ($part + 1) * PageQuestion::PAGES);
-        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $pay): array {
+        if ($own === []) {
+            return self::not('broken');
+        }
+        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $filled, $pay): array {
             $mine = array_values(array_intersect($pages, $own));
 
-            return $mine === [] ? [] : $this->words->of($pdf, $mine, $pay);
+            return array_fill_keys(array_diff($pages, $filled), '') + ($mine === [] ? [] : $this->words->of($pdf, $mine, $pay));
         });
         if (! $text->ok()) {
-            return self::not($text->state === PopplerTool::NOT_AVAILABLE ? 'no_reader' : self::STATES[$text->state] ?? 'broken');
+            return self::not(self::why($text->state));
         }
         ['text' => $text, 'seen' => $seen] = $this->numbers->check($pdf, $text, $pay, $own);
         // Later pages come with their own part.
-        $upTo = new PdfText($text->state, array_slice($text->pages, 0, ($part + 1) * PageQuestion::PAGES));
+        $upTo = new PdfText($text->state, array_values(array_filter($text->pages, static fn (PdfPage $page): bool => $page->number <= max($own))));
         $lines = DocumentLines::ofPdf($upTo, $seen, []);
         $from = count(array_filter($lines, static fn (Line $line): bool => (int) $line->page < $own[0]));
+        if (self::letters(array_slice($lines, $from)) > self::ON_PAGES) {
+            return self::not('large');
+        }
 
-        return ['why' => null, 'lines' => $lines, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => count($text->pages) <= ($part + 1) * PageQuestion::PAGES,
+        return ['why' => null, 'lines' => $lines, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && $page->state === PdfPage::BROKEN)];
     }
 
@@ -268,7 +288,7 @@ final class PaperReader
     private static function ofLines(Closure $all, int $part): array
     {
         $lines = $all([]);
-        if (array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) > self::MOST_LETTERS) {
+        if (self::letters($lines) > PaperPrice::MOST_LETTERS) {
             return self::not('large');
         }
         $from = 0;
@@ -294,6 +314,18 @@ final class PaperReader
     private static function readable(array $lines): array
     {
         return array_values(array_filter($lines, static fn (Line $line): bool => mb_strlen($line->text) <= DocumentLines::LONGEST));
+    }
+
+    /** @param  list<Line>  $lines */
+    private static function letters(array $lines): int
+    {
+        return (int) array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines));
+    }
+
+    /** Why a file in this state is not read. */
+    private static function why(string $state): string
+    {
+        return self::STATES[$state] ?? 'broken';
     }
 
     /** @return Part */

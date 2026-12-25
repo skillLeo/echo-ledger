@@ -118,42 +118,55 @@ final class PageText
     }
 
     /**
-     * How many pages of [$pdf] have words or a picture on them, counted by code: known before a model is asked about any.
-     * A page nobody had time to look at counts. Null when the file cannot be read here.
+     * The pages of [$pdf] with words or a picture on them, by number, each with how many signs it holds: counted by code,
+     * so known before a model is asked about any. A page nobody had time to look at is one of them.
+     *
+     * @return array{state: string, pages: array<int, int>}
      */
-    public function filled(string $pdf): ?int
+    public function filled(string $pdf): array
     {
-        if (! str_starts_with(ltrim(substr($pdf, 0, 1024)), '%PDF-') || ! $this->poppler->available()) {
-            return null;
+        if (! str_starts_with(ltrim(substr($pdf, 0, 1024)), '%PDF-')) {
+            return ['state' => PopplerTool::BROKEN, 'pages' => []];
+        }
+        if (! $this->poppler->available()) {
+            return ['state' => PopplerTool::NOT_AVAILABLE, 'pages' => []];
         }
 
-        return $this->poppler->withFile($pdf, function (string $path): ?int {
+        return $this->poppler->withFile($pdf, function (string $path): array {
             $end = microtime(true) + $this->seconds;
             $left = fn (): float => $end - microtime(true);
             $rows = $this->poppler->text($path, true, $left());
-            $sheets = $left() > 0 ? $this->poppler->seen($path, $left()) : null;
-            if ($rows['state'] !== PopplerTool::OK || $sheets === null || count($sheets) !== count($rows['pages'])) {
-                return null;
+            if ($rows['state'] !== PopplerTool::OK) {
+                return ['state' => $rows['state'], 'pages' => []];
             }
-            $wordless = array_keys(array_filter($rows['pages'], static fn (string $text): bool => trim($text) === ''));
-            $empty = 0;
+            $sheets = $left() > 0 ? $this->poppler->seen($path, $left()) : null;
+            if ($sheets === null || count($sheets) !== count($rows['pages'])) {
+                return ['state' => $sheets === null && $left() <= 0 ? PopplerTool::TOO_SLOW : PopplerTool::BROKEN, 'pages' => []];
+            }
+            $pages = [];
+            foreach ($rows['pages'] as $i => $text) {
+                $pages[$i + 1] = mb_strlen((string) preg_replace('/\s+/u', '', $text));
+            }
+            $wordless = array_keys($pages, 0, true);
             while ($wordless !== [] && $left() > 0) {
                 // Pages that follow each other are drawn in one run.
                 $run = [array_shift($wordless)];
                 while ($wordless !== [] && $wordless[0] === end($run) + 1 && count($run) < self::PICTURES) {
                     $run[] = array_shift($wordless);
                 }
-                $greys = $this->poppler->greys($path, $run[0] + 1, end($run) + 1, self::EDGE, $left());
+                $greys = $this->poppler->greys($path, $run[0], end($run), self::EDGE, $left());
                 $at = 0;
-                for ($page = 0; $page < count($run); $page++) {
+                foreach ($run as $page) {
                     $picture = $greys === null ? null : self::picture($greys, $at);
-                    // One grey all over: nothing is drawn there.
-                    $empty += (int) ($picture !== null && strlen(count_chars(substr($greys, $picture['at'], $picture['width'] * $picture['height']), 3)) === 1);
+                    if ($picture !== null && strlen(count_chars(substr($greys, $picture['at'], $picture['width'] * $picture['height']), 3)) === 1) {
+                        // One grey all over: nothing is drawn there.
+                        unset($pages[$page]);
+                    }
                 }
             }
 
-            return count($rows['pages']) - $empty;
-        });
+            return ['state' => PopplerTool::OK, 'pages' => $pages];
+        }) ?? ['state' => PopplerTool::BROKEN, 'pages' => []];
     }
 
     /**

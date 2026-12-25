@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Madad\Reading;
 
 use App\Services\Documents\PageText;
+use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetText;
 use App\Services\Madad\Facts\Line;
 
 /**
@@ -16,6 +18,14 @@ final class PaperPrice
     /** A new paper with at most so many pages is read by itself; of a longer one the person sees the price first. */
     public const BY_ITSELF = 10;
 
+    /** More letters than this, about 300 full pages, is no paper of a project, and no person reads so many on one page. */
+    public const MOST_LETTERS = 1_000_000;
+
+    private const MOST_ON_A_PAGE = 20_000;
+
+    /** A full page of a PDF, in small print; one with more counts as several. */
+    private const FULL_PAGE = 6000;
+
     /** USD for a page: its picture and its part of the question. Estimated, not measured yet. */
     private const USD_A_PAGE = 0.03;
 
@@ -24,10 +34,21 @@ final class PaperPrice
 
     public function __construct(private readonly PageText $pages) {}
 
-    /** How many pages of a PDF have something on them; null when it cannot be opened: then nothing of it is asked either. */
-    public function pagesOf(string $pdf): ?int
+    /**
+     * A PDF before anything of it is asked: the pages with something on them, the only ones that may be asked about, and as
+     * how many they count. In any other state than `ok` nothing of it may be asked: nobody knows what it would cost.
+     *
+     * @return array{state: string, pages: list<int>, count: int}
+     */
+    public function ofPdf(string $pdf): array
     {
-        return $this->pages->filled($pdf);
+        ['state' => $state, 'pages' => $pages] = $this->pages->filled($pdf);
+        if ($pages !== [] && (max($pages) > self::MOST_ON_A_PAGE || array_sum($pages) > self::MOST_LETTERS)) {
+            $state = SheetText::TOO_LARGE;
+        }
+
+        return $state !== PopplerTool::OK ? ['state' => $state, 'pages' => [], 'count' => 0]
+            : ['state' => $state, 'pages' => array_keys($pages), 'count' => (int) array_sum(array_map(static fn (int $letters): int => max(1, (int) ceil($letters / self::FULL_PAGE)), $pages))];
     }
 
     /**

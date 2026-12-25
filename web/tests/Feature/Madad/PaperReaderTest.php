@@ -10,10 +10,12 @@ use App\Models\ClientTopic;
 use App\Models\UsageLedgerEntry;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\Documents\PopplerTool;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PaperPrice;
+use App\Services\Madad\Reading\PaperReader;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -70,8 +72,68 @@ describe('what it may cost', function (): void {
         requirePoppler();
         $pages = [...array_fill(0, 9, paperSheet('The website is 5,000 riyals.')), "0 0 0 rg 72 600 200 40 re f\n", ...array_fill(0, 40, '')];
 
-        expect(app(PaperPrice::class)->pagesOf(pagePdf($pages)))->toBe(10)
-            ->and(app(PaperPrice::class)->pagesOf('%PDF-1.7 and nothing'))->toBeNull();
+        expect(app(PaperPrice::class)->ofPdf(pagePdf($pages)))->toBe(['state' => 'ok', 'pages' => range(1, 10), 'count' => 10])
+            ->and(app(PaperPrice::class)->ofPdf('%PDF-1.7 and nothing'))->toBe(['state' => 'broken', 'pages' => [], 'count' => 0]);
+    });
+
+    it('asks about no page that it did not count', function () {
+        requirePoppler();
+        $sheet = paperSheet('The website is 5,000 riyals.');
+        $picture = "0 0 0 rg 72 600 200 40 re f\n";
+        $paper = paperOf($this->w, pagePdf([...array_fill(0, 12, ''), $sheet, '', $picture, ...array_fill(0, 12, ''), $sheet, $sheet, $sheet, $sheet, '']));
+        $numbers = pageReader([[seenPage(13, ['5,000']), seenPage(28, ['5,000']), seenPage(29, ['5,000']), seenPage(30, ['5,000'])], [seenPage(31, ['5,000'])]]);
+        $words = wordReader([[wordsOfPage(15, 'The app is 7,000 riyals.')]]);
+
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => $numbers, 'words' => $words]), allowed: 6);
+
+        $shown = static fn (array $sent): array => array_map(static fn (array $question): array => array_column(array_filter($question['messages'][0]['content'], static fn (array $block): bool => $block['type'] === 'text'), 'text'), $sent);
+        expect($shown($words->sent))->toBe([['Page 15:']])
+            ->and($shown($numbers->sent))->toBe([['Page 13:', 'Page 28:', 'Page 29:', 'Page 30:'], ['Page 31:']])
+            ->and(paperState($paper))->toBe(['state' => 'read', 'reason' => null])
+            ->and(paperFacts($paper))->toBe(['P13:L2 website-price 5000 ok', 'P15:L1 app-price 7000 waiting', 'P28:L2 website-price 5000 ok', 'P29:L2 website-price 5000 ok', 'P30:L2 website-price 5000 ok', 'P31:L2 website-price 5000 ok'])
+            ->and($this->model->asked)->toHaveCount(2);
+    });
+
+    it('says that a PDF with nothing on its pages is empty, and asks nobody', function () {
+        requirePoppler();
+        $paper = paperOf($this->w, pagePdf(['', '', '']));
+
+        expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('empty')->and(paperState($paper))->toBe(['state' => 'skipped', 'reason' => 'empty'])->and(paperPaid())->toBe([]);
+    });
+
+    it('asks nobody about a PDF whose pages could not be counted, also when it could be read a moment later', function () {
+        requirePoppler();
+        $scripts = [];
+        foreach (['pdftotext', 'pdftohtml', 'pdftoppm', 'pdfinfo'] as $program) {
+            $scripts[$program] = 'exec '.trim((string) shell_exec("command -v {$program}")).' "$@"';
+        }
+        $once = tempnam(sys_get_temp_dir(), 'el-test-');
+        pretendPoppler([...$scripts, 'pdfinfo' => "if [ -e '{$once}' ]; then rm '{$once}'; exit 1; fi; ".$scripts['pdfinfo']]);
+        $paper = paperOf($this->w, pagePdf(array_fill(0, 11, paperSheet('The website is 5,000 riyals.'))));
+
+        expect(readPaper($this->w, $paper, paperReader($this->model), allowed: PaperPrice::BY_ITSELF))->toBe('broken')
+            ->and(file_exists((string) $once))->toBeFalse()->and(app(PaperPrice::class)->ofPdf(pagePdf([plainLines()]))['count'])->toBe(1)
+            ->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([]);
+    });
+
+    it('counts a page with more words than a full one as several, and asks nobody about one that no person could read', function (array $letters, int $count, string $why) {
+        app()->instance(PopplerTool::class, popplerSaying(...array_map(static fn (int $many): string => implode("\n", array_fill(0, intdiv($many, 60), str_repeat('words of an offer ', 4))), $letters)));
+        $paper = paperOf($this->w, '%PDF-1.7');
+
+        expect(app(PaperPrice::class)->ofPdf('%PDF-1.7')['count'])->toBe($count)
+            ->and(readPaper($this->w, $paper, paperReader($this->model), allowed: PaperPrice::BY_ITSELF))->toBe($why)->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([]);
+    })->with([
+        'ten pages, each with as much as two' => [array_fill(0, 10, 9000), 20, 'long'],
+        'a page with as much as seven' => [[300, 42_000], 0, 'large'],
+        'more words than a paper has' => [array_fill(0, 60, 18_000), 0, 'large'],
+    ]);
+
+    it('sends no question that grew too long because the head of a table goes with each of its rows', function () {
+        $head = "Service\t".trim(str_repeat('price in riyals for the shop ', 60));
+        app()->instance(PopplerTool::class, popplerSaying($head."\n".implode("\n", array_map(static fn (int $n): string => "Thing {$n}\t{$n}00", range(1, 100)))));
+        $paper = paperOf($this->w, '%PDF-1.7');
+
+        expect(readPaper($this->w, $paper, paperReader($this->model), allowed: PaperPrice::BY_ITSELF))->toBe('large')->and($this->model->asked)->toBe([]);
     });
 
     it('waits for money when it does not fit into what is left of the month', function (float $left, array $state) {
