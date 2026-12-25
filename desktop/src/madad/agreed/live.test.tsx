@@ -386,6 +386,19 @@ describe("the card for the client", () => {
     expect(reads("tab")).not.toContain("We said 40%.");
   });
 
+  it.each(["en", "ar", "ur"] as const)("names nobody as the one who confirmed, for anybody with the link could have pressed: %s", async (lang) => {
+    const at = "2026-12-25T08:30:00+00:00";
+    for (const [answer, words, says] of [["yes", null, "agreed.pageYes"], ["different", "We said 40%.", "agreed.pageWrote"]] as const) {
+      respond("madad_card", saved({}, { ...SENT, first_yes: answer === "yes" ? { version: 1, at } : null, answers: [{ version: 1, answer, words, at }] }));
+      const { unmount } = await agreed({ lang });
+      const text = plain(screen.getByTestId("tab").querySelector(".mdg-answer")?.textContent);
+      expect(text).toContain(word(says, lang));
+      expect(text).toContain(word("agreed.pageVersion", lang, { n: 1 }));
+      expect(text).not.toContain("James");
+      unmount();
+    }
+  });
+
   it("keeps an answer that comes late away from the next call", async () => {
     respond("madad_card", saved());
     respond("madad_card_link", URL_OF_CARD);
