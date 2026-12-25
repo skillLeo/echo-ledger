@@ -8,8 +8,8 @@
 //     small:  the small bar in its three states
 //     signs:  the privacy sign in its seven states
 //     looks:  the seven signs in one amber, beside the choice with a grey and a red one
-// The middle is a plain box with the newest line of each side until the caption box is there. The sample words are the
-// design's, not from any call.
+// With a saved call the middle is the caption box; without one it is a plain box with the newest line of each side, in the
+// design's words.
 import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
@@ -25,8 +25,10 @@ import { PRIVACY } from "../../src/madad/frame/privacy";
 import { word, type WindowLang } from "../../src/madad/words";
 import * as sample from "./madadPagesData";
 import { CallStrip, NO_ACTIONS, stripOpen, type StripActions } from "../../src/madad/strip";
+import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import type { CallEvent } from "../../src/madad/store/events";
-import { readStory } from "./madadStory";
+import { LineStoreProvider, useTalking } from "../../src/madad/store/hooks";
+import { readStory, type Story } from "./madadStory";
 import "./madadFrame.css";
 
 const params = new URLSearchParams(location.search);
@@ -58,9 +60,27 @@ const other = story?.state.sides.them.name ?? FILE[lang].them;
 const theirs: PaintedLine = { side: "them", uiLang: lang, small: { lang: "en", segments: [{ text: "I can pay 50% first, the rest on delivery." }] }, big: FILE[lang].line };
 const mine: PaintedLine = { side: "me", uiLang: lang, big: MINE[lang], small: { lang: "en", segments: [{ text: "Fifty percent first is fine." }] } };
 
-/** The caption box's place, with the newest line where it will stand, so its room can be measured. The two sides and the
- *  line between them stand here as the caption box will place them. */
-function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; onSplit: (split: number) => void; onSplitKept: (split: number) => void }) {
+interface MiddleProps {
+  choices: CallChoices;
+  onSplit: (split: number) => void;
+}
+
+/** A saved call: the caption box itself, with the frame's heads and the line between the sides. */
+function StoryMiddle({ story: { state: { sides }, me }, stacked, choices: { layout, letters, digits, original, translation, split }, onSplit }: MiddleProps & { story: Story; stacked: boolean }) {
+  const heads = {
+    me: <SideHead lang={lang} side="me" name={me} speaks={sides.me.lang} talking={useTalking("me")} />,
+    them: <SideHead lang={lang} side="them" name={other} speaks={sides.them.lang} talking={useTalking("them")} />,
+  };
+  return (
+    <div className="story-middle" data-testid="middle">
+      <CaptionBox layout={stacked && layout === "split" ? "column" : layout} uiLang={lang} letters={letters} digits={digits} original={original} translation={translation} split={split}
+        divider={<DragLine label={word("adjust.line", lang)} split={split} onMove={onSplit} onLetGo={onSplit} />} heads={heads} />
+    </div>
+  );
+}
+
+/** The caption box's place without a call, with one line of each side where it stands, so its room can be measured. */
+function PlainMiddle({ choices, onSplit }: MiddleProps) {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   React.useLayoutEffect(() => {
@@ -73,13 +93,10 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
   const talks = new URLSearchParams(location.search).get("moment") !== "paused";
   const two = choices.layout === "split" && width >= 560;
   const sideHead = (side: "me" | "them") => side === "me"
-    ? <SideHead lang={lang} side="me" name={story?.me ?? sample.before(lang, "ready").me.initial} speaks={story?.state.sides.me.lang ?? MINE[lang].lang} talking={false} />
-    : <SideHead lang={lang} side="them" name={other} speaks={story?.state.sides.them.lang ?? "en"} talking={talks} />;
+    ? <SideHead lang={lang} side="me" name={sample.before(lang, "ready").me.initial} speaks={MINE[lang].lang} talking={false} />
+    : <SideHead lang={lang} side="them" name={other} speaks="en" talking={talks} />;
   const lines = (side: "me" | "them") => {
-    const { original, translation, digits } = choices;
-    const here = story
-      ? story.lines(two ? side : "all", { uiLang: lang, hearsName: other, smallFirst: !two, localDigits: digits === "local", rows: original && translation ? "both" : translation ? "yours" : "spoken" })
-      : [mine, theirs].filter((l) => l.side === side);
+    const here = [mine, theirs].filter((l) => l.side === side);
     return <div className="plain-lines"><div className={`mdw-lines${side === "me" ? " mdw-lines--me" : ""}`}>{here.map((line, n) => <CaptionLine key={n} line={line} />)}</div></div>;
   };
   const size = choices.letters === null ? undefined : { "--mdw-size": `${choices.letters}px` } as React.CSSProperties;
@@ -87,7 +104,7 @@ function PlainMiddle({ choices, onSplit, onSplitKept }: { choices: CallChoices; 
     <div ref={box} className="plain-middle" data-testid="middle" data-two={two || undefined} style={size}>
       {two && <div className="plain-side" style={{ flex: `0 0 ${splitWithin(choices.split, width) * 100}%` }}>{sideHead("me")}{lines("me")}</div>}
       <div className="plain-side">
-        {two && <DragLine label={word("adjust.line", lang)} split={choices.split} onMove={onSplit} onLetGo={onSplitKept} />}
+        {two && <DragLine label={word("adjust.line", lang)} split={choices.split} onMove={onSplit} onLetGo={onSplit} />}
         {two && sideHead("them")}{lines("them")}
       </div>
     </div>
@@ -124,7 +141,7 @@ function WindowBoard() {
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}
           hidden={works ? { on: core.hidden, set: (hidden) => setCore({ ...core, hidden }) } : null} onTop={works ? { on: core.onTop, set: (onTop) => setCore({ ...core, onTop }) } : null} />
       )}>
-      {inCall ? <PlainMiddle choices={choices} onSplit={(split) => change({ split })} onSplitKept={(split) => change({ split })} /> : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
+      {inCall ? (size) => (story ? <LineStoreProvider value={story.store}><StoryMiddle story={story} stacked={size.stacked} choices={choices} onSplit={(split) => change({ split })} /></LineStoreProvider> : <PlainMiddle choices={choices} onSplit={(split) => change({ split })} />) : pages ? (size) => pageOf(size.strip) : <div className="plain-middle" data-testid="middle" />}
     </FrameView>
   );
 }

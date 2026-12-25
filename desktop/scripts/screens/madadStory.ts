@@ -1,9 +1,7 @@
-// A saved pretend call (docs/MADAD_CONTRACT.md) at one moment, for pictures only: its messages go through the window's own store and its lines
-// through the window's own painting. Nothing here adds a word.
-import type { PaintedLine } from "../../src/madad/CaptionLine";
+// A saved pretend call (docs/MADAD_CONTRACT.md) at one moment, for pictures only: its messages go through the window's own store, from which the
+// caption box and the strip draw. Nothing here adds a word.
 import type { CallEvent, CallState, Fact } from "../../src/madad/store/events";
-import { createLineStore, type CallView, type ListName } from "../../src/madad/store/lineStore";
-import { paintLine, type LineView } from "../../src/madad/store/paintLine";
+import { createLineStore, type CallView, type LineStore } from "../../src/madad/store/lineStore";
 
 export interface Story {
   at_ms: number;
@@ -13,7 +11,7 @@ export interface Story {
   call: CallView;
   /** The fact the open card is about. */
   fact?: Fact;
-  lines: (list: ListName, view: Omit<LineView, "call" | "old">) => PaintedLine[];
+  store: LineStore;
 }
 
 export function readStory(all: CallEvent[], at_ms: number): Story {
@@ -28,14 +26,8 @@ export function readStory(all: CallEvent[], at_ms: number): Story {
   const facts = (id = "") => store.line(id)?.record.facts as Fact[] | undefined;
   const name = store.lists.them.ids().flatMap((id) => facts(id) ?? []).find((fact) => fact.kind === "name");
   return {
-    at_ms, state, call,
+    at_ms, state, call, store,
     me: typeof name?.value === "string" ? name.value : "",
     fact: facts(card?.why?.line_id)?.find((fact) => fact.id === card?.why?.fact_id),
-    lines: (list, view) => {
-      const ids = store.lists[list].ids();
-      // The newest line of each side is big; the ones above it are not.
-      const newest = new Set((["me", "them"] as const).map((side) => store.lists[side].ids().slice(-1)[0]));
-      return ids.map((id) => paintLine(store.line(id)!, { ...view, call: state, old: !newest.has(id) }));
-    },
   };
 }
