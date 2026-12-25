@@ -3915,5 +3915,11 @@
     "A ZIP of yours is being made already. Try again once it is done.": "آپ کی ایک ZIP پہلے ہی بن رہی ہے۔ اس کے مکمل ہونے کے بعد دوبارہ کوشش کریں۔",
     "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔",
     "Live Translate needs the latest version of the app.": "لائیو ترجمہ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔",
-    "Left out, because nobody said this in the call:": "یہ شامل نہیں کیا گیا، کیونکہ کال میں یہ کسی نے نہیں کہا:"
+    "Left out, because nobody said this in the call:": "یہ شامل نہیں کیا گیا، کیونکہ کال میں یہ کسی نے نہیں کہا:",
+    "This is not in your plan": "یہ آپ کے پلان میں شامل نہیں",
+    "Madad in calls": "کالز میں مدد",
+    "This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: کالز میں مدد کا ہر کام، ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ سمیت۔ آف: کسی کال کو ان میں سے کچھ نہیں ملتا۔ جاری کالز میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔",
+    "While it is off, the switches below do nothing. They stay as they are.": "جب تک یہ آف ہے، نیچے کے سوئچ کچھ نہیں کرتے۔ وہ جیسے ہیں ویسے ہی رہتے ہیں۔",
+    "Changed by :name on :date": "تبدیلی: :name، :date",
+    "somebody who is gone": "کوئی جو اب یہاں نہیں"
 }
