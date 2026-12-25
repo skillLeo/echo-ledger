@@ -21,6 +21,15 @@ class BidiTest {
     }
 
     @Test
+    fun `no line ends inside a time or a phone number, but it may inside a long name`() {
+        fun drawn(text: String) = drawnRow(text, rtl = true).unbroken().filterNot { it in '\u2066'..'\u2069' }
+        assertEquals("ریاض میں 5:20\u00A0PM کے بعد", drawn("ریاض میں 5:20 PM کے بعد"))
+        assertEquals("رقم +971\u00A050\u00A0123\u00A04567", drawn("رقم +971 50 123 4567"))
+        val others = listOf("میں Harbor Foods سے ہوں", "Harbor Foods Trading Company 2026 کی فائل", "جی ہاں")
+        assertEquals(others, others.map(::drawn))
+    }
+
+    @Test
     fun `a left-to-right row is drawn as it is`() {
         val row = drawnRow("We agreed 5,000 riyals.", rtl = false)
         assertEquals("We agreed 5,000 riyals.", row.text)

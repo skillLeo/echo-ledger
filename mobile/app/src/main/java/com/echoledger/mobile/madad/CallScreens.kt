@@ -70,26 +70,28 @@ internal class CallAround(
 internal fun CallScreen(now: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
     val app = CallLook.colors.app
     val state = now.state
-    BoxWithConstraints(modifier.fillMaxSize().background(app.bgCanvas)) {
-        val room = maxHeight * HELP_SHARE
-        Column(Modifier.fillMaxSize()) {
-            CallHead(state, around, actions)
-            Notice(state)
-            if (state?.state == "before") {
-                Before(now, around, Modifier.weight(1f))
-                OpenAndCall(state, actions)
+    Column(modifier.fillMaxSize().background(app.bgCanvas)) {
+        CallHead(state, around, actions)
+        Notice(state)
+        if (state?.state == "before") {
+            Before(now, around, Modifier.weight(1f))
+            OpenAndCall(state, actions)
+        } else {
+            val yes = now.card?.takeIf { it.check == CHECK_BOTH_YES && it.known }
+            val newest = now.lines.lastOrNull()?.line?.id
+            val since = remember(yes?.id) { newest }
+            if (yes != null && newest == since && now.agreed.items.any { it.deal != null }) {
+                BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
-                val yes = now.card?.takeIf { it.check == CHECK_BOTH_YES && it.known }
-                val newest = now.lines.lastOrNull()?.line?.id
-                val since = remember(yes?.id) { newest }
-                if (yes != null && newest == since && now.agreed.items.any { it.deal != null }) {
-                    BothSaidYes(yes, now, actions, Modifier.weight(1f))
-                } else {
-                    CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
-                    Help(now, around, actions, Modifier.heightIn(max = room))
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val room = maxHeight * HELP_SHARE
+                    Column(Modifier.fillMaxSize()) {
+                        CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
+                        Help(now, around, actions, Modifier.heightIn(max = room))
+                    }
                 }
-                CallBar(now, actions)
             }
+            CallBar(now, actions)
         }
     }
 }
@@ -147,7 +149,8 @@ private fun StatusWords(state: CallState?, around: CallAround) {
     val style = EchoTokens.Phone.callStatus
     BoxWithConstraints {
         val wide = rememberTextMeasurer().measure(whole, Letters.plain(words.code).of(style, words.code), softWrap = false).size.width
-        Word(if (wide <= constraints.maxWidth) whole else text, style, CallLook.colors.app.textSecondary, maxLines = 1)
+        val lines = if (largeText()) 2 else 1
+        Word(if (wide <= constraints.maxWidth) whole else text, style, CallLook.colors.app.textSecondary, maxLines = lines)
     }
 }
 
@@ -171,8 +174,11 @@ private fun OnlyYou() {
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Sign(EchoIcons.PrivateWindow, ink, Modifier.size(EchoTokens.Icon.sm))
-        Word(CallLook.words.word("phone.onlyYou"), EchoTokens.Phone.callStatus, ink, maxLines = 1)
+        // With large letters the lock stands alone, so the words beside it are not cut: that it records, and how long.
+        val words = CallLook.words.word("phone.onlyYou")
+        val alone = largeText()
+        Icon(EchoIcons.PrivateWindow, words.takeIf { alone }, Modifier.size(EchoTokens.Icon.sm), tint = ink)
+        if (!alone) Word(words, EchoTokens.Phone.callStatus, ink, maxLines = 1)
     }
 }
 
@@ -355,5 +361,5 @@ private val HelpSign: ImageVector by lazy {
     ).build()
 }
 
-/** The captions keep the larger part of the screen, whatever stands under them. */
-private const val HELP_SHARE = 0.55f
+/** The most of the room between the head and the bar for the help: a third stays for the captions, whatever comes. */
+private const val HELP_SHARE = 0.66f

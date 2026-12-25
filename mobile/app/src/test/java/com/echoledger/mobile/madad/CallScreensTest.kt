@@ -79,7 +79,7 @@ class CallScreensTest {
     private fun words(key: String, vararg fill: Pair<String, String>) = SavedCall.words(language).word(key, *fill)
 
     /** The words as they are read, without the invisible marks around numbers and names. */
-    private fun plain(text: String) = text.filterNot { it in '\u2066'..'\u2069' }
+    private fun plain(text: String) = text.filterNot { it in '\u2066'..'\u2069' }.replace('\u00A0', ' ')
 
     private fun reads(text: String) = SemanticsMatcher("reads $text") { node ->
         node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { plain(text) in plain(it.text) }
@@ -232,6 +232,9 @@ class CallScreensTest {
         language = "en"
         compose.waitForIdle()
         assertEquals(Inter, letters(words("bar.9")))
+        // The other side's name is written in Arabic letters in this story.
+        val name = compose.onAllNodes(reads("جيمس"), useUnmergedTree = true).onFirst().fetchSemanticsNode().layouts().first()
+        assertEquals(listOf(PlexArabic), name.layoutInput.text.spanStyles.map { it.item.fontFamily })
     }
 
     @Test

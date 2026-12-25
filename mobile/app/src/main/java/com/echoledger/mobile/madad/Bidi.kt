@@ -10,6 +10,17 @@ package com.echoledger.mobile.madad
 internal class DrawnRow(val text: String, val runs: List<IntRange>, private val at: IntArray?) {
     /** The place in [text] of a place in the row's own text. */
     fun place(own: Int): Int = at?.get(own.coerceIn(0, at.size - 1)) ?: own
+
+    /** [text], where no line ends inside "5:20 PM" or "+971 50 123 4567". A long name of several words may still break. */
+    fun unbroken(): String {
+        val short = runs.filter { run -> run.last - run.first < SHORT && run.any { text[it].isDigit() } }
+        if (short.isEmpty()) return text
+        return StringBuilder(text).apply { for (run in short) for (i in run) if (this[i] == ' ') this[i] = '\u00A0' }.toString()
+    }
+
+    private companion object {
+        const val SHORT = 20
+    }
 }
 
 /** In a left-to-right row nothing needs a place of its own. */
@@ -37,6 +48,9 @@ internal fun drawnRow(text: String, rtl: Boolean): DrawnRow {
 
 /** Words from outside (a name, a place) keep their own direction inside a sentence. */
 internal fun own(text: String): String = "$ISOLATE_FIRST$text$ISOLATE_END"
+
+/** Arabic letters inside a left-to-right row, as in a name. */
+internal val ARABIC_RUN = Regex("""\p{script=Arabic}+(?:\s+\p{script=Arabic}+)*""")
 
 private const val ISOLATE_LTR = '\u2066'
 private const val ISOLATE_FIRST = '\u2068'
