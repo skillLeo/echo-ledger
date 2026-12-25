@@ -15,7 +15,7 @@ use assist_relay::hearing::Until;
 use assist_relay::hearing::numbers::NUMBERS_PATH;
 use assist_relay::hearing::ticket::CallClaims;
 use axum::http::Method;
-use checks::{A_MOMENT, World, cards, pack, state, with_file};
+use checks::{A_MOMENT, World, came_until, cards, file_is_there, pack, state, with_file};
 use hearing::{App, Says, Server, number, signed, ticket};
 use madad_core::key_facts::guess_lang;
 use madad_core::names::NameList;
@@ -348,9 +348,10 @@ async fn a_rule_and_a_promise_of_the_old_file_say_nothing_after_a_change() {
 
     app.say("call.state", state(Some("p_james"))).await;
     app.say("ticket", json!({"token": signed(&claims(2, "p_james"))})).await;
-    let came = app.stay(A_MOMENT).await;
+    let came = file_is_there(&mut app, "p_james").await;
     let ends = cards(&came);
     assert!(ends.len() >= 2 && ends.iter().all(|end| end == "file_changed"), "{came:?}");
+    let is_his = |message: &Value| message.to_string().contains("OTHERRULE");
     let mut came = say(&mut app, "me", 3, "When will you pay for the logo?").await;
     came.extend(say(&mut app, "them", 4, "I can pay 4,000 riyals for the website.").await);
     drop(app);
@@ -358,9 +359,12 @@ async fn a_rule_and_a_promise_of_the_old_file_say_nothing_after_a_change() {
     let mut app = world.relay.open(&number(3, claims(2, "p_james"))).await.expect("its place");
     app.at_ms = 9_500;
     app.say("call.state", state(Some("p_james"))).await;
+    // His own rule speaks, and nothing of hers comes behind it.
+    if !came.iter().any(is_his) {
+        came.extend(came_until(&mut app, is_his).await);
+    }
     came.extend(app.stay(A_MOMENT * 2).await);
     assert_eq!(of_check(&came, 5), Vec::<Value>::new(), "James promised nothing");
-    assert!(came.iter().any(|message| message.to_string().contains("OTHERRULE")), "his own rule speaks: {came:?}");
     assert!(!came.iter().any(|message| message.to_string().contains("MARKRULE")), "{came:?}");
 }
 
