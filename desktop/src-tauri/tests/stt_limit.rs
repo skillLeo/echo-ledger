@@ -99,7 +99,7 @@ async fn run(grant: Grant, stop_after: Option<Duration>, within: Duration) -> (R
 }
 
 fn soniox_config() -> Vec<Value> {
-    vec![json!({"api_key": "temp:key", "model": "stt-rt-v3", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1})]
+    vec![json!({"api_key": "temp:key", "model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1})]
 }
 
 #[test]

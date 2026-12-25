@@ -23,6 +23,7 @@ use App\Stt\Data\SubmitResult;
 use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\DialectHint;
+use App\Stt\EngineNames;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
@@ -41,7 +42,7 @@ use Throwable;
 
 /**
  * Soniox async transcription (docs checked 2026-10-27: soniox.com/docs/stt/api-reference):
- * - `POST /v1/files` (multipart `file`) → file id; `POST /v1/transcriptions` with `model` (`stt-async-v5`), `file_id`,
+ * - `POST /v1/files` (multipart `file`) → file id; `POST /v1/transcriptions` with `model` (`stt-async-v6`), `file_id`,
  *   `language_hints` (+ `language_hints_strict` when the user chose the language), `context.terms`, `webhook_url`
  *   and `webhook_auth_header_name` / `_value`; the webhook body is `{id, status}` with status completed or error.
  * - `GET /v1/transcriptions/{id}` (status queued | processing | completed | error), `GET …/{id}/transcript`
@@ -151,7 +152,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     public function transcriptionBody(string $fileId, FinalJobRequest $request, bool $diarize, string $rid): array
     {
         $body = [
-            'model' => (string) $this->settings->get('soniox.async_model', 'stt-async-v5'),
+            'model' => $this->fileModel(),
             'file_id' => $fileId,
             'client_reference_id' => $rid,
         ];
@@ -350,7 +351,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             TranscriptNormalizer::plainText($segments),
             $segments,
             LanguageChoice::normalize($language) ?? $detected,
-            ['model' => (string) $this->settings->get('soniox.async_model', 'stt-async-v5'), 'audio_channels' => $perChannel ? 2 : 1],
+            ['model' => $this->fileModel(), 'audio_channels' => $perChannel ? 2 : 1],
         );
     }
 
@@ -473,7 +474,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         $fileId = $this->upload($path, str_ends_with($path, '.wav') ? 'audio/wav' : 'audio/flac');
         $job = null;
         try {
-            $body = ['model' => (string) $this->settings->get('soniox.async_model', 'stt-async-v5'), 'file_id' => $fileId];
+            $body = ['model' => $this->fileModel(), 'file_id' => $fileId];
             $codes = LanguageChoice::codes($language);
             if ($codes === []) {
                 $body['enable_language_identification'] = true;
@@ -577,6 +578,12 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         }
 
         return $failed;
+    }
+
+    /** The model of every recording and note. */
+    private function fileModel(): string
+    {
+        return EngineNames::current((string) $this->settings->get('soniox.async_model', SettingsRepository::DEFAULTS['soniox.async_model']));
     }
 
     /** @return list<string> */

@@ -585,7 +585,7 @@ class SttStreamerTest {
         SttStreamer(grant, { events += it }, terms = terms, onEnd = { ends += it })
 
     private val sonioxConfig =
-        """{"api_key":"temp:""" + "k".repeat(12) + """","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
+        """{"api_key":"temp:""" + "k".repeat(12) + """","model":"stt-rt-v6","audio_format":"pcm_s16le","sample_rate":16000,""" +
             """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
 
     private fun soniox() = grant(protocol = SttCapacity.SONIOX, initMessages = listOf(sonioxConfig))

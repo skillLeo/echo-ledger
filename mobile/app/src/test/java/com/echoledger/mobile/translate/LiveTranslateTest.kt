@@ -54,7 +54,7 @@ class LiveTranslateTest {
         apiKey = "temp:abc",
         expiresAt = expiresAt,
         websocketUrl = server.url("/transcribe-websocket").toString().replaceFirst("http", "ws"),
-        model = "stt-rt-v5",
+        model = "stt-rt-v6",
         translation = LiveTranslation("one_way", "en"),
         languageHints = listOf("ar"),
         grantId = grantId
@@ -111,7 +111,7 @@ class LiveTranslateTest {
         // From 15 January 2027 Soniox refuses a key sent only in the first message (MA-01): it goes with the connection.
         assertNull(json["api_key"])
         assertFalse(frame, frame.contains("temp:abc"))
-        assertEquals("stt-rt-v5", json["model"]!!.jsonPrimitive.content)
+        assertEquals("stt-rt-v6", json["model"]!!.jsonPrimitive.content)
         assertEquals("pcm_s16le", json["audio_format"]!!.jsonPrimitive.content)
         assertEquals(16_000, json["sample_rate"]!!.jsonPrimitive.int)
         assertEquals(500, json["max_endpoint_delay_ms"]!!.jsonPrimitive.int)
@@ -161,7 +161,7 @@ class LiveTranslateTest {
         assertTrue(opened.await(10, TimeUnit.SECONDS))
         waitFor("the configuration and the audio") { received.size >= 3 }
 
-        assertTrue("the configuration comes first", (received[0] as String).contains("\"model\":\"stt-rt-v5\""))
+        assertTrue("the configuration comes first", (received[0] as String).contains("\"model\":\"stt-rt-v6\""))
         assertFalse("no frame carries the key", received.any { it is String && (it.contains("api_key") || it.contains("temp:abc")) })
         assertEquals("the key goes with the connection", "Bearer temp:abc", server.takeRequest().headers["Authorization"])
         assertEquals(3_200, (received[1] as ByteArray).size)

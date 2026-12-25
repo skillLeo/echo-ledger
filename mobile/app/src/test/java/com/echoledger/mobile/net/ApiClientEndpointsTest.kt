@@ -227,7 +227,7 @@ class ApiClientEndpointsTest {
         assertEquals("wss://stt-rt.soniox.com/transcribe-websocket", grant.wsUrl)
         assertEquals(null, grant.maxSessionSeconds)
         assertEquals(50, grant.audio!!.frameMs)
-        assertEquals("stt-rt-v5", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
+        assertEquals("stt-rt-v6", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
     }
 
     /**
@@ -243,7 +243,7 @@ class ApiClientEndpointsTest {
             FakeServer.json(
                 200,
                 """{"provider":"soniox","api_key":"temp:abc","expires_at":"2026-12-23T10:10:00+00:00",""" +
-                    """"websocket_url":"wss://stt-rt.soniox.com/transcribe-websocket","model":"stt-rt-v5",""" +
+                    """"websocket_url":"wss://stt-rt.soniox.com/transcribe-websocket","model":"stt-rt-v6",""" +
                     """"translation":{"type":"one_way","target_language":"en"},"language_hints":["ar"],"grant_id":"01kxsamplegrant0000000000b"}"""
             )
         )
@@ -298,7 +298,7 @@ class ApiClientEndpointsTest {
             val token = json.decodeFromString(com.echoledger.mobile.data.SttTokenResponse.serializer(), body)
             for (printed in listOf(token.toString(), token.grants.first().toString(), "${token.grants}")) {
                 assertFalse(printed, printed.contains("temp:") || printed.contains("token=") || printed.contains("wss://"))
-                assertFalse(printed, printed.contains("api_key") || printed.contains("keyterms_prompt") || printed.contains("stt-rt-v5"))
+                assertFalse(printed, printed.contains("api_key") || printed.contains("keyterms_prompt") || printed.contains("stt-rt-v6"))
             }
             assertTrue(token.toString(), token.toString().contains(token.provider!!) && token.toString().contains("2 grants"))
             assertTrue(token.grants.first().toString(), token.grants.first().toString().contains(token.grants.first().protocol!!))

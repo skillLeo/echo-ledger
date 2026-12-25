@@ -10,9 +10,14 @@ final class EngineNames
 {
     /**
      * Universal-3.5 Pro closes on 2027-03-01 and is then answered by AssemblyAI-STT-3.7 (docs, 2026-12-25:
-     * pre-recorded-audio/select-the-speech-model).
+     * pre-recorded-audio/select-the-speech-model). Soniox v5 closes on 2027-02-01 and is then answered by v6, "fully
+     * compatible with the existing v5 models" (docs, 2026-12-25: soniox.com/docs/stt/models).
      */
-    private const RENAMED = ['universal-3-5-pro' => 'assemblyai-stt-3-7'];
+    public const RENAMED = [
+        'universal-3-5-pro' => 'assemblyai-stt-3-7',
+        'stt-rt-v5' => 'stt-rt-v6',
+        'stt-async-v5' => 'stt-async-v6',
+    ];
 
     public static function current(string $name): string
     {

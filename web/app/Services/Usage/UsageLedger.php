@@ -116,7 +116,7 @@ final class UsageLedger
                     'capture_session_id' => $sessionId,
                     'source' => UsageLedgerEntry::SOURCE_DEVICE,
                     ...$priced,
-                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider, $useCase),
+                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
                     'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
                 ];
             },
@@ -483,14 +483,12 @@ final class UsageLedger
     }
 
     /** The streaming model configured when the report arrived (informational), when no grant of the recording says. */
-    private function streamingModel(SttProviderKey $provider, SttUseCase $useCase): ?string
+    private function streamingModel(SttProviderKey $provider): ?string
     {
         $model = match ($provider) {
             SttProviderKey::AssemblyAi => AssemblyAiDriver::storedStreamingModel($this->settings->get('assemblyai.streaming_model')),
             SttProviderKey::ElevenLabs => $this->settings->get('elevenlabs.realtime_model_id'),
-            // Live Translate's own model; live captions and dictation stream from Soniox only as CA-A9's fallback.
-            SttProviderKey::Soniox => in_array($useCase, [SttUseCase::GameTranslate, SttUseCase::WatchTranslate], true)
-                ? $this->settings->get('live_translate.model') : SonioxFallback::model(),
+            SttProviderKey::Soniox => SonioxFallback::model(),
             default => null,
         };
 

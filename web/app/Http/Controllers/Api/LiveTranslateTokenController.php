@@ -11,7 +11,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\CredentialVault;
 use App\Services\LiveTranslate\LiveTranslateBudget;
-use App\Services\SettingsRepository;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\BudgetGuard;
@@ -19,6 +18,7 @@ use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Stt\SonioxFallback;
 use App\Stt\SonioxKey;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -65,7 +65,7 @@ final class LiveTranslateTokenController extends Controller
 
     private const TEMPORARY_KEY_URL = 'https://api.soniox.com/v1/auth/temporary-api-key';
 
-    public function __invoke(Request $request, CredentialVault $vault, SettingsRepository $settings, LiveTranslateBudget $budget, StreamingGrants $grants, SttGrants $sttGrants): JsonResponse
+    public function __invoke(Request $request, CredentialVault $vault, LiveTranslateBudget $budget, StreamingGrants $grants, SttGrants $sttGrants): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -152,7 +152,7 @@ final class LiveTranslateTokenController extends Controller
             'api_key' => $temporary,
             'expires_at' => is_string($answer['expires_at'] ?? null) ? $answer['expires_at'] : now()->addSeconds($lengths['key_seconds'])->toAtomString(),
             'websocket_url' => self::WEBSOCKET_URL,
-            'model' => (string) $settings->get('live_translate.model', 'stt-rt-v5'),
+            'model' => SonioxFallback::model(),
             'translation' => ['type' => 'one_way', 'target_language' => $data['target_language']],
             'language_hints' => array_values(array_unique($data['language_hints'] ?? [])),
             'budget' => $spending,

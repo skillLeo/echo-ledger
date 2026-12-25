@@ -58,7 +58,7 @@ async fn fallback_captions_open_the_real_soniox_with_the_key_on_the_connection()
         max_session_seconds: Some(60),
         redeem_by: None,
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: 50 }),
-        init_messages: vec![json!({"model": "stt-rt-v5", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1,
+        init_messages: vec![json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1,
             "enable_endpoint_detection": true, "language_hints": ["en"]})],
         api_key: Some(key),
     };
@@ -85,7 +85,7 @@ async fn live_translate_opens_the_real_soniox_with_the_key_on_the_connection() {
         api_key: temporary_key().await,
         expires_at: String::new(),
         websocket_url: WS_URL.into(),
-        model: "stt-rt-v5".into(),
+        model: "stt-rt-v6".into(),
         translation: TranslationConfig { kind: "one_way".into(), target_language: "en".into() },
         language_hints: vec!["ar".into()],
         grant_id: None,

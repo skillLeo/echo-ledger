@@ -20,7 +20,7 @@ class TranslateUsageReportsTest : AppTest() {
         apiKey = "temp:abc",
         expiresAt = "2099-01-01T00:00:00Z",
         websocketUrl = "wss://example.test/transcribe-websocket",
-        model = "stt-rt-v5",
+        model = "stt-rt-v6",
         translation = LiveTranslation("one_way", "en"),
         grantId = grantId
     )
