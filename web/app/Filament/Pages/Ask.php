@@ -125,7 +125,7 @@ class Ask extends Page
                 fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
-            $this->askError = $e->getMessage();
+            $this->askError = $e->said();
         }
     }
 
