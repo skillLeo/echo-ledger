@@ -15,8 +15,9 @@ return [
     // `php artisan route:cache` again (the deploy does both).
     'open' => filter_var(env('MADAD_OPEN', false), FILTER_VALIDATE_BOOL),
 
-    // Accounts and keys.
-    'MA-02a' => [
+    // The companies' keys for calls (App\Services\Madad\EngineKeys): nothing to set here, they are typed in Admin › Keys
+    // for calls. Which company may be used stands in MA-04d.
+    'MA-14b' => [
     ],
 
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
