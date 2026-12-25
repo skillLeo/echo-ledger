@@ -38,6 +38,7 @@ The tests of the server make this pack, and the tests of the checks read it from
   "version": 1798185600000,
   "workspace_id": 12, "user_id": 31, "file_id": "p_james",
   "kind": "client",
+  "them": {"country": "GB", "city": "london", "tz": "Europe/London"},
   "made_at": "2026-12-25T11:00:00+03:00",
   "read": {"done": 4, "of": 4},
   "money": {"bare": "SAR", "riyal": "SAR"},
@@ -90,6 +91,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 |---|---|
 | `version` | grows with every pack of this file (the server's clock in milliseconds). The relay keeps the highest |
 | `kind?` | what the file is: `client`, `supplier`, `developer`, `team`, `project`, `interview`. Says whose good a change is: money of a `client` is better higher, of a `supplier` or `developer` better lower, otherwise not known |
+| `them?` | where the other side is, once our user has said it: `country`, `city?` (an `id` of `services/madad-days/data/cities.json`), `tz?`. It has the shape of `sides.them` in the call record. Missing: nobody said it, and what a phone number suggests is never here. Then only our own user's days off count, and there is no clock of the other side. `tz` is missing for a country with several clocks as long as no city is known |
 | `read` | how many calls, voice notes and documents are read, of all |
 | `money` | which money a word means **in this file**: plain name to ISO 4217 code. `bare` is the money of a number without a money word; it stands there only when every amount of the file has the same money, and is the plain name while no code is known. What is not sure is missing |
 | `topics[].id` | short and stable for this file; the same in the next pack. The first look and the cards use it. At most 40 letters, never a value |
@@ -164,4 +166,4 @@ Two values are **the same** when the shared comparison (`services/madad-core`) s
 | Version | Date | Why |
 |---|---|---|
 | 1.0 | 2026-12-25 | First version |
-| 1.1 | 2026-12-25 | Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. The example is made by the server's test |
+| 1.1 | 2026-12-25 | Where the other side is (`them`). Every topic of the file is in `topics`, also one that only a rule knows. The id of a topic is its short name (`website`). `due`, `words` and `last.by` can be missing; `due` is the last day that fits the words. A later call that nobody read leaves no older deal. The example is made by the server's test |

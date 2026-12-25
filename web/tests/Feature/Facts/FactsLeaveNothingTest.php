@@ -19,7 +19,7 @@ require_once __DIR__.'/Support/fact_world.php';
 
 /** Goes with the project, every row, by the database itself. */
 const GOES_WITH_PROJECT = ['assist_prep_documents', 'call_notes', 'client_agreements', 'client_briefs', 'client_contacts', 'client_fact_sources', 'client_facts', 'client_files',
-    'client_keyterms', 'client_memory_items', 'client_rules', 'client_topic_covers', 'client_topics', 'filing_rules', 'sent_items', 'share_link_views', 'share_links'];
+    'client_keyterms', 'client_memory_items', 'client_places', 'client_rules', 'client_topic_covers', 'client_topics', 'filing_rules', 'sent_items', 'share_link_views', 'share_links'];
 
 /** Stays, and why: the person is told before they delete that their recordings stay. */
 const STAYS_WITHOUT_PROJECT = [
@@ -120,7 +120,7 @@ it('leaves nothing of a deleted project, and touches no other one', function () 
     $ids = leaveNothingIds($gone);
     $others = array_map(fn (array $w): array => factsCounts($w['client']->id), array_diff_key($files, ['A1X' => true]));
     // The search finds what is there: the project in every table it fills.
-    expect(leaveNothingFound($ids))->toBe(['capture_sessions', 'client_agreements', 'client_fact_sources', 'client_facts', 'client_files', 'client_rules', 'client_topic_covers', 'client_topics', 'clients']);
+    expect(leaveNothingFound($ids))->toBe(['capture_sessions', 'client_agreements', 'client_fact_sources', 'client_facts', 'client_files', 'client_places', 'client_rules', 'client_topic_covers', 'client_topics', 'clients']);
 
     app(ProjectTree::class)->delete($gone['client'], $gone['user']);
 

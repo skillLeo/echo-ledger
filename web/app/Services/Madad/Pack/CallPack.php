@@ -7,6 +7,7 @@ namespace App\Services\Madad\Pack;
 use App\Models\Client;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Where;
 use Illuminate\Support\Carbon;
 
 /**
@@ -58,6 +59,7 @@ final readonly class CallPack
             'user_id' => (int) $file->user_id,
             'file_id' => $file->id,
             'kind' => $file->kind,
+            'them' => Where::of($file),
             'made_at' => $this->known->at(now()),
             'read' => ['done' => $this->known->reading['done'], 'of' => $this->known->reading['of']],
             'money' => (object) $this->money(),

@@ -6,6 +6,7 @@ namespace App\Services\Madad\Pack;
 
 use App\Models\Client;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Where;
 
 /**
  * What the page before a call shows of one person or project (docs/MADAD_API.md, MM-05): what was agreed last and what is
@@ -32,6 +33,7 @@ final readonly class BeforeCall
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],
+            ...Where::page($file),
             'read' => ['done' => $known->reading['done'], 'of' => $known->reading['of']],
             'last_agreed' => $deals === [] ? null : [...$page->fact($deals[0]), 'closed_by' => $deals[0]['closed_by']],
             'open' => array_slice([...$page->promises(late: true), ...$page->yesWaits(), ...$page->promises(late: false), ...$page->offers()], 0, self::MAX_OPEN),

@@ -96,6 +96,7 @@ sent version, its text and one answer to it (`App\Services\Madad\AgreementOnPage
 | `client_fact_sources` | Which calls, voice notes and files were read for facts: waiting, reading, read, failed or skipped, with counts of what was kept and thrown away, never words. | One row per recording and per file. |
 | `client_rules` | The person's own rules ("not below 4,500"), private by default. | A table of their own, so no query of facts returns one. |
 | `client_agreements` | A deal both sides said yes to: its exact text in all its languages, the read-back and both yes lines. A change is a new version. | Unique `(root_id, version)`. The text of a version never changes: `text_hash` is its SHA-256, a yes carries the hash it was said to (`yes_hash`), and the database refuses a yes under another text. A text exchanged past the application no longer fits its hash and is not given out. Stays when the call it was agreed in is deleted. |
+| `client_places` | Where the person of a project is (country, and a city when it is in the list), as our user said it, for the days off and the clock on their side. Without a country they were asked and did not say. | One row per project. Read and written by `App\Services\Madad\Where` only. What a phone number suggests is never stored. |
 
 One closed fact stands for each topic: the `agreed` or `cancelled` one that was said last, whatever order the calls are read in.
 `ProjectFacts` marks the others as replaced when it saves one (`addFact`) and when the person taps "Right" (`confirm`), and

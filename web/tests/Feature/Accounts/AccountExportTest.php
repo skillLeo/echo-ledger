@@ -14,6 +14,7 @@ use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
 use App\Services\Accounts\WebProof;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Where;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ScreenStore;
 use App\Services\Views\TranscriptViews;
@@ -76,6 +77,7 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $user = Fx::user(['email' => 'keeper@example.test']);
     [$device, $token] = $this->enroll($user);
     $made = exportLibrary($this, $device);
+    Where::say(Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole(), ['country' => 'PK', 'city' => 'karachi']);
     $other = Fx::user();
     CaptureSession::factory()->create(['user_id' => $other->id, 'title' => 'SOMEONE-ELSES-CALL']);
 
@@ -116,7 +118,8 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
         ->and($manifest['account']['email'])->toBe('keeper@example.test')
         ->and($manifest['recordings'])->toHaveCount(1)
         ->and($manifest['recordings'][0]['project'])->toBe('Acme Builders')
-        ->and($manifest['projects'][0]['name'])->toBe('Acme Builders');
+        ->and($manifest['projects'][0]['name'])->toBe('Acme Builders')
+        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi']);
     $all = '';
     foreach ($names as $name) {
         $all .= (string) $zip->getFromName($name);

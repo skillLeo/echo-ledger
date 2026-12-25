@@ -38,6 +38,9 @@ it('shows what was agreed last and what is open, each with where it was said', f
 
     beforeAsk($story)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertExactJson([
         'file' => ['id' => $story['file']->id, 'name' => 'James · Harbor Foods', 'kind' => 'client'],
+        'where' => ['country' => 'GB', 'city' => 'london', 'tz' => 'Europe/London', 'country_names' => ['en' => 'United Kingdom', 'ar' => 'المملكة المتحدة', 'ur' => 'سلطنت متحدہ'],
+            'city_names' => ['en' => 'London', 'ar' => 'لندن', 'ur' => 'لندن']],
+        'where_guess' => null, 'where_ask' => false,
         'read' => ['done' => 4, 'of' => 4],
         'last_agreed' => [
             'id' => $story['facts']['website']->id, 'topic' => ['id' => 'website', 'kind' => 'price', 'names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']],
@@ -102,7 +105,7 @@ it('says how much of the file is read, and nothing more of a file nobody read', 
         ->and($answer->json('open'))->toHaveCount(2);
 
     $empty = Client::factory()->create(['user_id' => $story['user']->id, 'name' => 'New Person']);
-    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'read' => ['done' => 0, 'of' => 0], 'last_agreed' => null, 'open' => []]);
+    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0], 'last_agreed' => null, 'open' => []]);
 });
 
 it('shows nothing of a private rule, also not that there is one', function () {

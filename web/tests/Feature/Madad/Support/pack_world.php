@@ -15,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Providers\MadadServiceProvider;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\Where;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
@@ -111,6 +112,7 @@ function packStory(): array
     ClientFactSource::query()->create(['client_id' => $file->id, 'source_type' => 'document', 'client_file_id' => $paper->id, 'state' => 'read']);
     $file->contacts()->create(['name' => 'James Carter', 'phone' => '+44 20 7946 0000', 'language' => 'en']);
     $file->keyterms()->create(['term' => 'Harbor Foods']);
+    Where::say($file, ['country' => 'GB', 'city' => 'london']);
     $topics = [
         'website' => packTopic($file, 'website', 'price', ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ'], ['en' => ['website', 'site'], 'ar' => ['الموقع', 'الويب سايت'], 'ur' => ['ویب سائٹ', 'سائٹ']]),
         'app' => packTopic($file, 'mobile-app', 'price', ['en' => 'Mobile app', 'ar' => 'التطبيق', 'ur' => 'موبائل ایپ'], ['en' => ['app', 'mobile app'], 'ar' => ['التطبيق'], 'ur' => ['ایپ']]),
@@ -149,7 +151,7 @@ function packDoor(): void
     config(['madad.open' => true]);
     MadadServiceProvider::load(base_path('routes/madad'));
     Route::getRoutes()->refreshNameLookups();
-    foreach ([InterfaceFlags::MD_CHECK, InterfaceFlags::MD_WINDOW] as $flag) {
+    foreach ([InterfaceFlags::MD_CHECK, InterfaceFlags::MD_WINDOW, InterfaceFlags::MD_PEOPLE] as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }
 }
