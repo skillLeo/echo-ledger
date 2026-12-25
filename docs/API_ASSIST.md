@@ -78,7 +78,8 @@ own); the phone and desktop builds follow. Additions only: a relay token without
 1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
 session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
 new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox grant in the
-same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"` after AssemblyAI
+same shape (`provider: "soniox"`, `protocol: "soniox_rt"`; since docs/API.md 2.0.0-ck `soniox_rt_header`, with the key in
+the connection's header, and from 15 January 2027 only that) instead of waiting, and `fallback: "soniox"` after AssemblyAI
 refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`, `Retry-After`,
 `retry_after_ms`). The card says "Starting…" while it waits and never "Failed". The hint counts only within 2 minutes
 of that device's own AssemblyAI start, once; a Soniox key goes only to a device held back or refused in the last minute,

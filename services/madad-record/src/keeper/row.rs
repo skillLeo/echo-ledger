@@ -51,10 +51,10 @@ impl Row {
 
     /// The last word has waited long enough. Only this word is added: the message itself counts once.
     pub fn tick(&mut self, now: u64) {
-        if let Some(half) = self.half.take_if(|half| half.until <= now) {
-            if half.at == self.line.words.len() {
-                self.line.words.push(Word::new(&half.word, false));
-            }
+        if let Some(half) = self.half.take_if(|half| half.until <= now)
+            && half.at == self.line.words.len()
+        {
+            self.line.words.push(Word::new(&half.word, false));
         }
     }
 
