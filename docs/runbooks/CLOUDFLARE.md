@@ -9,16 +9,17 @@ sign-up, signed DNS (DNSSEC), and one place to switch it all off again.
 ## Read first: what must be true before the switch
 
 1. **The server must see each visitor's real address.** Behind Cloudflare every request arrives from a Cloudflare
-   address. Until the server is told to trust Cloudflare (Laravel's trusted proxies, a web change that must be deployed first),
-   it would treat everyone as one visitor: the sign-in limits, the "new accounts a day from one network" limit and the
-   sign-in alerts would hit all users together. **Don't change the name servers until the trusted
-   proxies change is live.**
+   address. Until the server is told to trust Cloudflare, it would treat everyone as one visitor: the sign-in limits,
+   the "new accounts a day from one network" limit and the sign-in alerts would hit all users together. The switch is
+   `TRUSTED_PROXIES=cloudflare` in the server's `.env`, then `php artisan optimize`; web/config/trustedproxy.php says
+   what it does and what else belongs with it. **Don't change the name servers until the live web release has that file
+   and the switch is set.**
 2. **The apps must not pin the certificate.** Admin → Settings → Privacy & security → Certificate pins: the list must
-   be **empty**, and must have been empty since the apps were first signed in. Cloudflare changes its certificates
-   often and does not support pinning them; a device that holds pins stops connecting after the switch. Emptying the
-   list later does not reach those devices: the desktop app replaces its pins only with a new non-empty set, and the
-   phone keeps the pins from its sign-in QR code. If the list is, or ever was, not empty, stop: the switch waits for an
-   app release in which an empty list clears the pins on the device (planned, desktop and phone). Once it is out, make it
+   be **empty**. Cloudflare changes its certificates often and does not support pinning them; a device that holds pins
+   stops connecting after the switch. If the list was empty since the apps were first signed in, no device holds any.
+   If it is, or ever was, not empty, it depends on the app: a version after 2.2.0 clears its pins when it reads an empty
+   list. In 2.2.0 and older the desktop app replaces its pins only with a new non-empty set, and the phone keeps the
+   pins from its sign-in QR code. So wait until a version after 2.2.0 is out for the desktop and the phone, and make it
    the lowest version in Admin panel → App versions with "Refuse older apps" on, so every device that still connects
    runs it; then empty the list, wait until each device has opened the app since, and only then change the name
    servers.
@@ -94,8 +95,8 @@ signed records from the old name servers would make the new ones fail. On the da
      webhook gets through);
    - Claude or ChatGPT's EchoLedger connector answers;
    - send a test email (Admin → Settings → Email) and receive one at `<alerts-address>`;
-   - the sign-in alert email, or the list of signed-in browsers in Profile → Security, shows your real address, not a
-     Cloudflare one.
+   - the sign-in alert email, or the list in Settings → Sign-in & security → Signed-in browsers, shows your real
+     address, not a Cloudflare one.
 3. **Origin certificate (two days after "Active", within the first week).** Some networks keep the old name servers
    for up to 48 hours and still reach the hosting directly, so wait that long; then:
    - Cloudflare → SSL/TLS → Origin Server → **Create Certificate**: RSA, hostname `<server>`, 15 years. It shows a

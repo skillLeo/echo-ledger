@@ -334,15 +334,19 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 `curl -s https://<server>/.well-known/security.txt` returns text starting `Contact: mailto:`.
 
 ## Updating
-1. Upload the new code.
+1. While the site is up, upload the new code beside the live one, with its `public/build`, and `vendor/` if composer.lock
+   changed. Then `php artisan down`, wait until `pgrep -u "$(id -u)" -f "artisan queue:work"` prints nothing, and swap the
+   new code in. `.env`, `public/.htaccess` and `storage/` stay.
 2. Count its migrations before any of them runs. The first line lists them, the second prints how many there are: write
    that number down, going back needs it.
    ```
    php artisan migrate:status --pending
    php artisan migrate:status | grep -c Pending
    ```
-3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`. The count is 0 after it.
-4. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
+3. `php artisan migrate --force && php artisan optimize:clear && php artisan optimize && php artisan up`. The count is 0
+   after it. If a migration fails, the site stays down: see "Going back" below.
+4. Wait 2 minutes, then `php artisan echoledger:preflight` until it ends with "Ready".
+5. `bash <release folder>/check-php.sh --php <CLI PHP> --url https://<console host>` in the app folder (both PHPs; the
    script is in the repository's `deploy/`, copied to the server with the release; see Requirements).
 
 **Going back:** while the new code is still there, undo exactly the number you wrote down, with
