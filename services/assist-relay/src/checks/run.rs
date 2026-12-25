@@ -48,6 +48,7 @@ use super::try_it::TRIES_AT_ONCE;
 use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
 use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
+use crate::hearing::lines::MAX_ID_BYTES;
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
 use crate::internal::InternalApi;
@@ -466,7 +467,7 @@ impl CallChecks {
         }
         self.began.get_or_insert_with(|| now.checked_sub(Duration::from_millis(at_ms)).unwrap_or(now));
         let has_line = !matches!(&*kind, "line.words" | "line.gone") && (kind.starts_with("line.") || kind.starts_with("fact."));
-        let line = if has_line { read(data).map(|WithLine { line }| line) } else { None };
+        let line = if has_line { read(data).map(|WithLine { line }| line).filter(has_short_ids) } else { None };
         // The last minute needs no checks, only the right to sentences.
         if let Some(line) = &line {
             self.minute.line(line, at_ms);
@@ -1091,6 +1092,11 @@ fn read<T: DeserializeOwned>(data: &str) -> Option<T> {
     serde_json::from_str(data).ok()
 }
 
+/// A line stays for the whole call, with its id. Whoever read the message before does not look into one of a kind it does not know.
+fn has_short_ids(line: &Line) -> bool {
+    line.id.len() <= MAX_ID_BYTES && line.facts.iter().all(|fact| fact.id.len() <= MAX_ID_BYTES)
+}
+
 fn text(data: &str, at: &str) -> Option<String> {
     read::<Value>(data)?.pointer(at)?.as_str().map(str::to_owned)
 }
@@ -1197,6 +1203,28 @@ mod tests {
             said.push(data.clone());
         }
         assert_eq!(said, ["card-2", "say-2"]);
+    }
+
+    /// An app of ours names a line `them-7`. A name of any length would stay for the whole call, and nobody counts it.
+    #[test]
+    fn a_line_with_a_name_that_no_line_has_is_kept_nowhere() {
+        let mut checks = with_james();
+        let long = format!("them-{}", "7".repeat(60_000));
+        let (mut of_the_line, mut of_its_fact) = (price(1, 7_000), price(2, 7_000));
+        of_the_line["id"] = json!(long);
+        of_its_fact["facts"][0]["id"] = json!(format!("{long}/f1"));
+        for (unread, line) in [(3, of_the_line), (6, of_its_fact)] {
+            // Also in a message that only a later app knows: the first reader of a message lets it through.
+            for kind in ["line.settled", "line.of_tomorrow", "fact.of_tomorrow"] {
+                checks.message(json!({"type": kind, "data": {"line": line}}).to_string().as_bytes(), 9_000, Instant::now());
+            }
+            assert_eq!((checks.checks.kept_bytes(), checks.unread), (0, unread));
+        }
+        assert_eq!((checks.facts.end_of(&long), checks.facts.end_of("them-2")), (None, None));
+        assert!(format!("{:?}", checks.minute).contains("lines: 0"), "{:?}", checks.minute);
+
+        they_say(&mut checks, 3, 7_000);
+        assert_eq!((checks.facts.end_of("them-3"), checks.unread), (Some(7_000), 6), "the next one counts");
     }
 
     #[test]

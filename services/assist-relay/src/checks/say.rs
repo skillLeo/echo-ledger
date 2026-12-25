@@ -44,6 +44,7 @@ use serde_json::{Map, Value, json};
 use tokio::time::{Instant, Sleep, sleep_until};
 
 use super::look::{FAULTS_IN_A_ROW, PAUSE};
+use super::missed::MOST_BYTES as LONGEST_LINE;
 use super::used::{self, Asker, Books, Costs, Door, Kind, Leave, Sent, WhyNot as NoAnswer};
 use crate::config::{Price, RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
@@ -381,6 +382,10 @@ impl Facts {
     pub fn line(&mut self, line: &Line, is_settled: bool) {
         if !matches!(line.side, Side::Me | Side::Them) || line.state == LineState::Moving {
             return;
+        }
+        if line.shown.text.len() > LONGEST_LINE {
+            // As in the checks: nobody reads it, and what it was before is not what was said.
+            return self.line_gone(&line.id);
         }
         self.known.take();
         match self.lines.iter_mut().rev().find(|known| known.id == line.id) {
@@ -1929,6 +1934,24 @@ mod tests {
         for (text, other) in [("", ar), ("One.", ar), ("One.\nTwo.\nThree.", ar), ("", en), ("One.\nTwo.", en)] {
             assert_eq!(read(text, en, other), None, "{text:?}");
         }
+    }
+
+    /// The checks do not read it either (`madad-checks`). It would stay for the whole call.
+    #[test]
+    fn a_line_longer_than_anybody_speaks_is_not_kept_nor_what_it_was_before() {
+        let mut facts = Facts::new();
+        let line = |n: u32, letters: usize| {
+            let line = json!({"id": format!("them-{n}"), "side": "them", "n": n, "rev": 1, "state": "clear", "start_ms": n * 1_000, "end_ms": n * 1_000 + 900,
+                              "lang": "en", "ears": 1, "shown": {"text": "a".repeat(letters), "from": "ear1"}, "facts": []});
+            serde_json::from_value::<Line>(line).expect("a line")
+        };
+        facts.line(&line(1, 6_000), true);
+        facts.line(&line(2, 20), true);
+        assert!(facts.is_to_answer("them-2"));
+        facts.line(&line(2, 6_001), true);
+        facts.line(&line(3, 60_000), true);
+        assert_eq!((facts.end_of("them-1"), facts.end_of("them-2"), facts.end_of("them-3")), (Some(1_900), None, None));
+        assert!(facts.is_to_answer("them-1"), "nothing is said to a line that nobody read");
     }
 
     /// A rule about everything is also about its parts, and one about a part also about everything.

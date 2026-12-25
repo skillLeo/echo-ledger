@@ -38,7 +38,7 @@ const MAX_FACTS: usize = 32;
 const NAME: &str = "c_";
 const MAX_NAME: usize = 64;
 /// The longest id that is given back in an answer.
-pub(super) const MAX_ID_BYTES: usize = 40;
+pub(crate) const MAX_ID_BYTES: usize = 40;
 
 /// One message of the recording app.
 pub(super) struct Sent {
