@@ -20,11 +20,13 @@ from pathlib import Path
 
 CRATE = "services/madad-core"
 LOOP = 'writeln!(out, "{}", json!({ "i": i, "out": got }))?;'
+LIST = "serde_json::from_str(NAMES)"             # the program knows one names list, the one its tests use. The bench gives it the list of the call
+OWN = '{ let text = match std::env::var("MADAD_NAMES") { Ok(p) => std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?, Err(_) => NAMES.to_string() }; serde_json::from_str(&text) }'
 
 
 def build(commit: str, repo: Path, keep: Path) -> Path:
     sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
-    program = keep / sha[:12] / "dump"
+    program = keep / sha[:12] / "dump-names"
     if program.exists():
         return program
     with tempfile.TemporaryDirectory() as t:
@@ -35,7 +37,10 @@ def build(commit: str, repo: Path, keep: Path) -> Path:
         if "out.flush()?;" not in text:                  # older versions answer only when the input ends
             if text.count(LOOP) != 1:
                 raise SystemExit(f"{source.name} looks different: it must answer line by line")
-            source.write_text(text.replace(LOOP, LOOP + "\n        out.flush()?;"), encoding="utf-8")
+            text = text.replace(LOOP, LOOP + "\n        out.flush()?;")
+        if text.count(LIST) != 1:
+            raise SystemExit(f"{source.name} looks different: it must take the names list of the call")
+        source.write_text(text.replace(LIST, OWN), encoding="utf-8")
         target = Path(os.environ.get("CARGO_TARGET_DIR", Path(tempfile.gettempdir()) / "madad-rules-target"))
         subprocess.run([os.environ.get("CARGO", "cargo"), "build", "--quiet", "--release", "--example", "dump", "--manifest-path", str(Path(t) / CRATE / "Cargo.toml"), "--target-dir", str(target)], check=True)
         program.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +78,13 @@ class Rules:
         return got
 
 
+class Names:
+    """The names list of the call as the program holds it: it read the file of MADAD_NAMES at its start."""
+
+    def __init__(self, r: Rules):
+        self.write = lambda text, lang: r.ask("names_write", text=text, lang=lang)
+
+
 def take_over(program: str) -> Rules:
     """Puts the program's answers in the place of the Python functions. Call it before anything else imports them."""
     import key_facts
@@ -90,9 +102,9 @@ def take_over(program: str) -> Rules:
     import settle
 
     def settled(ear1, ear2, lang, confidence=None, show_from=None, names=None):
-        if show_from or names:
-            raise NotImplementedError("the bench settles without a names list, and with the shipped start values")
-        s = r.ask("settle", ear1=ear1, ear2=ear2, lang=lang, confidence=confidence or {})
+        if show_from:
+            raise NotImplementedError("the bench settles with the shipped start values")
+        s = r.ask("settle", ear1=ear1, ear2=ear2, lang=lang, confidence=confidence or {}, **({"names": True} if names else {}))
         return settle.Settled(s["shown"], s["came_from"], [doubt(d) for d in s["doubts"]], doubt(s["word"]), [fact(f) for f in s["quiet"]], [fact(f) for f in s["clear"]], s["note"])
     settle.settle = settled
     return r

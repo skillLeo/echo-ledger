@@ -245,7 +245,7 @@ it('sends the chosen model to the engine', function (string $driver, string $mod
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
     useAzure();
     Http::fake([
-        'api.elevenlabs.io/*' => Http::response(['transcription_id' => 't1', 'text' => 'مرحبا', 'language_code' => 'ar', 'words' => []]),
+        'api.elevenlabs.io/*' => Http::response(['transcription_id' => 't1', 'text' => 'مرحبا', 'language_code' => 'ar', 'words' => [['text' => 'مرحبا', 'start' => 0.0, 'end' => 0.9, 'type' => 'word']]]),
         'speech.example.cognitiveservices.azure.com/*' => Http::response(['phrases' => [['offsetMilliseconds' => 0, 'durationMilliseconds' => 900, 'text' => 'مرحبا', 'words' => []]]]),
         '*' => Http::response([]),
     ]);
@@ -273,7 +273,7 @@ it('runs a comparison\'s model only on the comparison run: as the transcript, it
     $audio = tempnam(sys_get_temp_dir(), 'gulf-model');
     file_put_contents($audio, str_repeat("\0", 64));
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
-    Http::fake(['*' => Http::response(['transcription_id' => 't1', 'text' => 'x', 'language_code' => 'ar', 'words' => []])]);
+    Http::fake(['*' => Http::response(['transcription_id' => 't1', 'text' => 'x', 'language_code' => 'ar', 'words' => [['text' => 'x', 'start' => 0.0, 'end' => 0.9, 'type' => 'word']]])]);
     $final = (new Transcript)->forceFill(['id' => '01gulfmodelrun0000000000002', 'kind' => TranscriptKind::Final, 'meta' => ['model_choice' => 'scribe_v3']]);
 
     try {

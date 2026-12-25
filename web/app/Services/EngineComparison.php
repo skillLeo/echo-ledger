@@ -86,12 +86,12 @@ final class EngineComparison
             }
             $pick = $pick->named($this->settings);
             if (! $this->hears($pick, $session)) {
-                throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
+                throw new RuntimeException(__(':engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.', ['engine' => $pick->modelLabel() ?? $pick->engine->getLabel()]));
             }
             $picks[$pick->key()] = $pick;
         }
         if ($picks === []) {
-            throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
+            throw new RuntimeException(__('None of these engines can transcribe :language here. Add their keys on API Credentials.', ['language' => __(LanguageChoice::label($language))]));
         }
         $picks = array_slice(array_values($picks), 0, self::MAX_ENGINES);
         [$ids, $running] = DB::transaction(function () use ($session, $picks, $language): array {
@@ -104,7 +104,7 @@ final class EngineComparison
                 $previous = $session->trials()->where('provider', $pick->engine->value)->lockForUpdate()->first();
                 if ($previous instanceof Transcript && EngineRuns::version($previous) === (string) $pick->model) {
                     if (EngineRuns::atEngine($previous)) {
-                        $running[] = $pick->label().' · '.LanguageChoice::label($previous->language);
+                        $running[] = $pick->label().' · '.__(LanguageChoice::label($previous->language));
 
                         continue;
                     }
@@ -266,18 +266,22 @@ final class EngineComparison
     {
         $this->assertRun($run);
         DB::transaction(function () use ($run): void {
-            // The transcripts before the recording, as in start(). Both are read here, so a second try starts from what is stored.
-            Transcript::query()->where('capture_session_id', $run->capture_session_id)->orderBy('id')->lockForUpdate()->get(['id']);
+            // The transcripts before the recording, as in start(), all of them as they are now: a second try starts from what is
+            // stored, and a version the person chooses at this moment (Retranscriber::choose) is the transcript to keep, not the
+            // second version to throw away.
+            $now = Transcript::query()->where('capture_session_id', $run->capture_session_id)
+                ->whereIn('kind', [TranscriptKind::Alternate->value, TranscriptKind::Final->value, TranscriptKind::Trial->value])->orderBy('id')->lockForUpdate()->get();
             $session = $this->runs->lock($run->capture_session_id);
             $run = ($session !== null ? $this->runs->take($session, $run->id) : null) ?? throw new RuntimeException('That comparison run is gone. Open “Engine results” again.');
             if ($run->status !== TranscriptStatus::Completed) {
                 throw new RuntimeException('Only a finished run can become the transcript.');
             }
-            $alternate = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
+            $now->each(fn (Transcript $one) => $one->setRelation('captureSession', $session));
+            $alternate = $now->firstWhere('kind', TranscriptKind::Alternate);
             if ($alternate instanceof Transcript) {
                 $this->discard($alternate);
             }
-            $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->first();
+            $final = $now->firstWhere('kind', TranscriptKind::Final);
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => TranscriptKind::Alternate->value, 'updated_at' => now()]);
             }
@@ -288,7 +292,7 @@ final class EngineComparison
             }
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
-        }, 3);
+        }, attempts: 3); // Retranscriber::choose takes the same rows one after the other.
         $final = Transcript::query()->find($run->id);
         if ($final !== null && ! $final->revisions()->exists()) { // a run from before has the rules in its words already
             $this->store->applyVocabulary($final);

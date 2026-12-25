@@ -21,8 +21,8 @@ Changes apply to the next token request or job; nothing in flight is interrupted
 separate channel files (Azure MAI, whisper.cpp), `GET /api/config` tells devices to upload `channel_1` and
 `channel_2` in addition to the stereo recording.
 
-**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost) or
-`off`.
+**Captions channels** (`captions.channels`): `both` (Me + Client), `client_only` (halves the live-caption cost of a
+call; a note on the microphone keeps its one side) or `off`.
 
 ## Credentials
 
@@ -241,15 +241,15 @@ tighter one applies. At the limit:
 Self-hosted engines (whisper.cpp, Parakeet) are not billable and are never blocked by the limit.
 ## Cost per recorded hour
 
-List prices as researched on 2026-10-24 for a two-channel call (Me + Client). Providers bill each channel
-separately, and streaming sessions bill for the time the connection is open, including silence. Check the
-providers' pricing pages before budgeting; promotions change.
+List prices as researched on 2026-10-24 (ElevenLabs on 2026-12-25) for a two-channel call (Me + Client). Providers
+bill each channel separately, and streaming sessions bill for the time the connection is open, including silence.
+Check the providers' pricing pages before budgeting; promotions change.
 
 | Lane | AssemblyAI | ElevenLabs | Azure MAI-Transcribe-2 |
 |---|---|---|---|
-| Final transcript, 2 channels + keyterms | (0.21 + 0.05) × 2 ≈ **$0.52** | (0.22 + 0.05) × 2 ≈ **$0.54** | 0.10 × 2 ≈ **$0.20** (launch promotion until 2026-12-31) |
-| Live captions, both channels | 2 × 0.45 ≈ **$0.90** (`universal-3-6-pro`) · ≈ $0.38 (`universal-streaming-english`) | 2 × (0.39 + 0.08) ≈ **$0.94** | — |
-| Live captions, Client only | ≈ $0.45 | ≈ $0.47 | — |
+| Final transcript, 2 channels + keyterms | (0.21 + 0.05) × 2 ≈ **$0.52** | (0.20 + 0.05) × 2 = **$0.50** | 0.10 × 2 ≈ **$0.20** (launch promotion until 2026-12-31) |
+| Live captions, both channels | 2 × 0.45 ≈ **$0.90** (`universal-3-6-pro`) · ≈ $0.38 (`universal-streaming-english`) | — (recordings only) | — |
+| Live captions, Client only | ≈ $0.45 | — | — |
 
 whisper.cpp and Parakeet have no per-minute cost beyond your own hardware.
 

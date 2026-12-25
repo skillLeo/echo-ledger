@@ -1,0 +1,135 @@
+//! The other side has stopped speaking for a moment: a second engine starts then, and the line, which the live engine
+//! finishes up to a second later, finds its answers there.
+//!
+//! Only for the other side: a clip that is thrown away is paid too, and of our user's lines only those with a fact are heard
+//! again. A person who goes on takes the question back at once.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Duration;
+
+use madad_sound::{Loudness, Message, Side};
+use tokio::time::Instant;
+
+use super::ears::{Speech, Started};
+use super::lines::{Line, SecondEar};
+use super::pause::{Pauses, Turn, is_the_line};
+
+/// Without a finished line after this long, there is none for this pause.
+const LINE_WAIT: Duration = Duration::from_secs(6);
+
+/// The pauses of the other side in one call, and the clip that is being heard since the last one.
+#[derive(Default)]
+#[allow(
+    missing_debug_implementations,
+    reason = "it holds sound, which is never printed"
+)]
+pub(super) struct Pausing {
+    loudness: Loudness,
+    pauses: Pauses,
+    /// Where the last line of this side ends, and how it was spoken: the next one is probably the same.
+    last: Option<(u64, Speech)>,
+    ear1: Option<String>,
+    running: Option<Running>,
+}
+
+struct Running {
+    /// First and last voice.
+    voice: (u64, u64),
+    speech: Speech,
+    started: Started,
+    until: Instant,
+}
+
+impl Pausing {
+    /// The next piece of the call's sound. When the other side has just stopped speaking: their first and last voice.
+    pub(super) fn hear(&mut self, piece: &Message) -> Option<(u64, u64)> {
+        if piece.side() != Side::Them {
+            return None;
+        }
+        // Without a line before it nobody knows the language.
+        self.last.as_ref()?;
+        let loudness = &mut self.loudness;
+        // As for a clip: whatever a packet does to the decoder, the call goes on.
+        let levels = catch_unwind(AssertUnwindSafe(|| loudness.of(piece)));
+        let Ok(Ok(levels)) = levels else {
+            self.forget();
+            return None;
+        };
+        match self.pauses.hear(piece.start_ms(), &levels)? {
+            Turn::Paused { from_ms, to_ms } => Some((from_ms, to_ms)),
+            Turn::GoesOn => {
+                self.running = None;
+                None
+            }
+        }
+    }
+
+    /// How the person who paused speaks, by their last line.
+    pub(super) fn speech(&self) -> Option<&Speech> {
+        self.last.as_ref().map(|(_, speech)| speech)
+    }
+
+    pub(super) fn started(
+        &mut self,
+        voice: (u64, u64),
+        speech: Speech,
+        started: Started,
+        now: Instant,
+    ) {
+        self.running = Some(Running {
+            voice,
+            speech,
+            started,
+            until: now + LINE_WAIT,
+        });
+    }
+
+    /// The app has a finished line, or says it again with a change.
+    pub(super) fn line(&mut self, line: &Line) {
+        if line.side != Side::Them || self.last.as_ref().is_some_and(|last| line.end_ms <= last.0) {
+            return;
+        }
+        self.pauses.line_ended(line.end_ms);
+        self.last = Some((line.end_ms, self.speech_of(line)));
+    }
+
+    fn speech_of(&self, line: &Line) -> Speech {
+        Speech::of(line.lang.as_deref(), &line.heard, self.ear1.as_deref())
+    }
+
+    /// What was started for this line, when that is the whole of it and nothing else. Any other is thrown away: the live
+    /// engine is further than that pause.
+    pub(super) fn take(&mut self, asked: &SecondEar) -> Option<Started> {
+        let line = &asked.line;
+        if line.side != Side::Them {
+            return None;
+        }
+        self.ear1.clone_from(&asked.ear1);
+        let speech = self.speech_of(line);
+        if let Some((_, last)) = self.last.as_mut().filter(|last| last.0 == line.end_ms) {
+            // Only a job says which engine writes the words live.
+            last.clone_from(&speech);
+        }
+        let running = self.running.take()?;
+        let fits = is_the_line(running.voice, (line.start_ms, line.end_ms))
+            && running.speech.is_good_for(&speech);
+        if !fits && running.voice.0 >= line.end_ms {
+            // It is for the next line, which is still to come.
+            self.running = Some(running);
+            return None;
+        }
+        fits.then_some(running.started)
+    }
+
+    /// Once a second.
+    pub(super) fn age(&mut self, now: Instant) {
+        self.running.take_if(|running| running.until <= now);
+    }
+
+    /// All sound goes now, and what was heard of it.
+    pub(super) fn forget(&mut self) {
+        self.running = None;
+        self.loudness = Loudness::new();
+        self.pauses = Pauses::default();
+    }
+}

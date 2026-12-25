@@ -89,6 +89,25 @@ class SubmissionsListTest : ScreenTest() {
         assertEquals(listOf("sub1"), opened)
     }
 
+    /** The server sends no text for a send of files only, and leaves a very long message's HTML out of the list. */
+    @Test
+    fun aSendWithoutAMessageAndAVeryLongOneListLikeTheOthers() {
+        fun sent(id: String, name: String, html: String, text: String, cut: Boolean) = """{"id":"$id","request_link_id":"r1",
+            "request_link_title":"Send me your files","client_id":null,"sender":{"name":"$name","email":null},
+            "message_html":$html,"message_text":$text,"message_cut":$cut,"message_chars":0,
+            "counts":{"voice_notes":0,"recordings":0,"screenshots":0,"files":2},"parts":[],"created_at":"2026-12-24T10:00:00Z"}"""
+        val rows = listOf(
+            sent("sub1", "Ahmed", "null", "null", cut = false),
+            sent("sub2", "Sara", "null", "\"The first words…\"", cut = true),
+            sent("sub3", "Bilal", "\"<p>Hi</p>\"", "\"Hi\"", cut = false)
+        )
+        showList(first = """{"data":[${rows.joinToString(",")}],"next_cursor":null}""")
+        pumpUntil("the list") { has("Ahmed") }
+        assertTrue(has("Sara"))
+        assertTrue(has("Bilal"))
+        assertFalse(has("Couldn't load"))
+    }
+
     @Test
     fun noSubmissionsSaysWhereTheyComeFrom() {
         showList(first = """{"data":[],"next_cursor":null}""")

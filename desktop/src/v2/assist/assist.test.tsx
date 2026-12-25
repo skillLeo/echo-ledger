@@ -16,7 +16,7 @@ import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { sampleEntitlements } from "../../test/fixtures";
-import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
+import { keepsFlagsAsSet, oldNameNow, runHas } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -933,9 +933,18 @@ describe("Keep running", () => {
 
   it("sits next to End it and start this one and keeps the running session", async () => {
     await ask();
-    // Nothing above the banner: its × is at the banner's end.
-    const buttons = within(screen.getByRole("alert")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(buttons).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
+    const buttons = (root: HTMLElement) => within(root).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    const bar = screen.getByTestId("assist-card").querySelector<HTMLElement>(".el-assist__bar");
+    if (runHas("ca_privacy_v2")) {
+      // The card's screen-share switch keeps the bar above the banner, and × sits there beside it.
+      expect(buttons(screen.getByRole("alert"))).toEqual(["End it and start this one", "Keep running"]);
+      expect(within(bar!).getByRole("switch", { name: "Hide this window from screen shares" })).toBeInTheDocument();
+      expect(buttons(bar!)).toEqual(["Hide the card"]);
+    } else {
+      // Nothing above the banner: its × is at the banner's end.
+      expect(bar).toBeNull();
+      expect(buttons(screen.getByRole("alert"))).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
+    }
     fireEvent.click(screen.getByRole("button", { name: "Keep running" }));
     await act(flushAsync);
     expect(callsOf("assist_keep_running")).toHaveLength(1);

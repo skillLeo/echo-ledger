@@ -2,13 +2,15 @@
 //!
 //! A price in a hint makes an engine hear the old price, and then no second engine can find the mistake. So a term that
 //! holds a digit of any script, or in which the key-facts reader finds an amount, a percent, a number, a duration, a
-//! time, a date or a code in any of its languages, is never sent. A name that is also a number word (Wahid, واحد) is
-//! lost as a hint by this; it is still heard.
+//! time, a date or a code in any of its languages, is never sent. One number word from zero to ten is mostly a name
+//! (Khalid Three, سبعة) and stays. The server has taken the numbers out before (`HintNumbers` in web/app/Stt); this is the
+//! second lock, and both are held to the same terms, `hint_terms.json` of madad-core.
 
 use std::fmt;
 
-use madad_core::key_facts::{self, LANGS};
-use madad_core::text::{digit_value, is_alpha, is_decimal, is_word_letter};
+use madad_core::key_facts::{self, Fact, LANGS};
+use madad_core::text::{digit_value, is_alpha, is_decimal, is_word_letter, tokens};
+use madad_core::value::is_int;
 
 /// Longer than this is no name.
 const MAX_CHARS: usize = 50;
@@ -18,6 +20,8 @@ const MAX_WORDS: usize = 5;
 const FORBIDDEN: &str = "<>{}[]\\";
 /// The facts that must never stand in a hint.
 const FACTS: [&str; 7] = ["amount", "percent", "number", "duration", "time", "date", "code"];
+/// Up to here a number of one word stays.
+const SMALL: f64 = 10.0;
 
 /// How much one engine takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +92,27 @@ fn is_a_name(term: &str, forbidden: &str) -> bool {
 pub fn holds_a_number(term: &str) -> bool {
     let digit = |c: char| is_decimal(c) || digit_value(c).is_some() || (is_word_letter(c) && !is_alpha(c));
     term.chars().any(digit)
-        || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| FACTS.contains(&fact.kind.as_str())))
+        || LANGS.iter().any(|lang| key_facts::read(term, Some(lang)).iter().any(|fact| never_in_a_hint(fact, term, lang)))
+}
+
+/// The rule of `HintNumbers::goes()` in web/app/Stt/HintNumbers.php. "A week" is no length anybody could mishear.
+fn never_in_a_hint(fact: &Fact, term: &str, lang: &str) -> bool {
+    let one_word = || tokens(&fact.text, lang).len() == 1;
+    let small = || fact.value.num().is_some_and(|value| value <= SMALL && is_int(value)) && one_word();
+    let stays = match fact.kind.as_str() {
+        "number" => small(),
+        "time" => one_word() && is_written_as_a_name(fact, term),
+        _ => false,
+    };
+    !fact.soft && FACTS.contains(&fact.kind.as_str()) && !stays
+}
+
+/// Noon, Noon Academy, Cafe Noon: a time of one word with a capital. Not "noon", and not behind a small word: "Lunch at Noon".
+fn is_written_as_a_name(fact: &Fact, term: &str) -> bool {
+    let first = |word: &str| word.chars().find(|c| is_alpha(*c));
+    let before: String = term.chars().take(usize::try_from(fact.start).unwrap_or(0)).collect();
+    let small_before = before.split_whitespace().last().and_then(first).is_some_and(char::is_lowercase);
+    first(&fact.text).is_some_and(char::is_uppercase) && !small_before
 }
 
 #[cfg(test)]

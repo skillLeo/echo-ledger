@@ -110,7 +110,14 @@ final class ReconcileTranscripts extends Command
             ->limit($limit)->get()
             ->each(fn (Transcript $t) => $store->failWith($t, TranscriptErrorCode::Interrupted));
 
-        // 5. Comparison runs that wait for a version of their engine which has ended or is gone.
+        // 5. Callbacks that came before our start was answered: once another engine has the recording, the copy goes.
+        try {
+            $copies->settleEarlyCallbacks($limit);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        // 6. Comparison runs that wait for a version of their engine which has ended or is gone.
         try {
             app(EngineRuns::class)->startWaiting($limit);
         } catch (Throwable $e) {
