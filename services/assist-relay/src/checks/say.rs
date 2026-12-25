@@ -1050,6 +1050,8 @@ impl Stream {
             input_tokens: read("input_tokens", self.usage.input_tokens),
             cached_input_tokens: read("cache_read_input_tokens", self.usage.cached_input_tokens),
             cache_write_tokens: read("cache_creation_input_tokens", self.usage.cache_write_tokens),
+            // The question asks for a cache of five minutes, so nothing is kept for an hour.
+            cache_write_hour_tokens: 0,
             output_tokens: read("output_tokens", self.usage.output_tokens),
         };
     }
@@ -1853,7 +1855,7 @@ mod tests {
         assert_eq!(stream.used(), None, "the answer is not there yet");
         stream.event(&json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 50}}).to_string()).expect("it goes on");
         assert!(!stream.is_over);
-        assert_eq!(stream.used(), Some(Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 0, output_tokens: 50 }));
+        assert_eq!(stream.used(), Some(Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 0, cache_write_hour_tokens: 0, output_tokens: 50 }));
     }
 
     /// Nobody sees the end of a question that is stopped. What the company said until then is known, and the rest is never counted too low.
@@ -1882,7 +1884,7 @@ mod tests {
     /// Also when the server has given a new price list, or one without this model: its list never has the price of the fast way.
     #[test]
     fn the_fast_way_costs_what_the_relays_own_list_says() {
-        let usage = Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 10, output_tokens: 50 };
+        let usage = Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 10, cache_write_hour_tokens: 0, output_tokens: 50 };
         let config = Arc::new(Shared::new(RelayConfig::built_in()));
         let model = SayModel::new("http://127.0.0.1:9", Arc::new(Shared::new(None)), config.clone(), Arc::new(used::LogCosts));
         let price = |name: &str| model.books().price(name, &usage);
