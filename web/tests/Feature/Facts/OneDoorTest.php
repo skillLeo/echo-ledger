@@ -32,13 +32,15 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
+    // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
+    'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
 ];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
  * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
  */
-const ONE_DOOR_PAGE = [];
+const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
