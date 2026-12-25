@@ -11,6 +11,7 @@ use App\Models\ClientBrief;
 use App\Models\ClientMemoryItem;
 use App\Services\Library\LibraryFilters;
 use App\Services\SettingsRepository;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -24,6 +25,32 @@ final class ProjectPageV2
 {
     /** At most this many recent recordings, open questions and decisions (the contract's Overview). */
     public const MAX = 5;
+
+    /**
+     * The Recordings tab's groups, newest first (the apps' dayGroup, desktop/src/lib/library.ts): English, as the keys of
+     * their words in the console's language.
+     */
+    public const PERIODS = ['today' => 'Today', 'yesterday' => 'Yesterday', 'week' => 'This week', 'earlier' => 'Earlier'];
+
+    /**
+     * The group a recording made at [$at] sits in on the Recordings tab, by calendar days in the console's time zone, as
+     * the apps count them: today, yesterday, the 5 days before (This week), else Earlier.
+     */
+    public static function period(CarbonInterface $at, ?CarbonInterface $now = null): string
+    {
+        $zone = app(SettingsRepository::class)->consoleTimezone();
+        $day = Carbon::instance($at)->setTimezone($zone)->startOfDay();
+        $today = Carbon::instance($now ?? now())->setTimezone($zone)->startOfDay();
+        // Whole days, so a day of 23 or 25 hours (a clock change) still counts as one.
+        $days = (int) round($day->diffInDays($today, false));
+
+        return match (true) {
+            $days <= 0 => 'today',
+            $days === 1 => 'yesterday',
+            $days < 7 => 'week',
+            default => 'earlier',
+        };
+    }
 
     /**
      * What the project is (the brief's goal) and its open questions and decisions, pinned first, then the newest; null

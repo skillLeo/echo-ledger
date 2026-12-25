@@ -708,6 +708,8 @@ class ViewClient extends ViewRecord
                 'v2Rows' => ConsoleV2::library(),
                 // Sorted by date, the rows sit under the Library's day headings (its row shows the time alone).
                 'byDay' => in_array($this->sort, ['newest', 'oldest'], true),
+                // projects_v2 (PROJECTS_REDESIGN.md 3): under Today, Yesterday, This week and Earlier instead, as the apps.
+                'byPeriod' => ConsoleV2::projectsV2() && in_array($this->sort, ['newest', 'oldest'], true),
                 'subfolders' => Client::query()->where('parent_id', $client->id)->withCount('captureSessions')->orderBy('name')->get(),
                 'canNest' => ConsoleV2::library(),
                 'sorts' => self::SORTS,

@@ -112,6 +112,43 @@ it('shows three first steps while a project holds nothing', function () {
     expect(($this->page)('/app/clients/'.$this->empty->id))->toContain('data-step="record"')->not->toContain('data-step="rule"');
 });
 
+it('groups the Recordings tab under Today, Yesterday, This week and Earlier, as the apps', function () {
+    Fx::session($this->owner, $this->device, ['title' => 'Acme today', 'source_app' => SourceApp::Zoom, 'client_id' => $this->acme->id, 'started_at' => now()->subHours(2)]);
+    Fx::session($this->owner, $this->device, ['title' => 'Acme in November', 'source_app' => SourceApp::Zoom, 'client_id' => $this->acme->id, 'started_at' => now()->subDays(30)]);
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=recordings');
+
+    preg_match_all('~data-period="([a-z]+)"\s*>\s*<h3 class="el-row-day">(.*?)</h3>~s', $html, $m);
+    expect($m[1])->toBe(['today', 'yesterday', 'week', 'earlier'])->and($m[2])->toBe(['Today', 'Yesterday', 'This week', 'Earlier'])
+        // Oldest first: the same groups the other way round.
+        ->and(preg_match_all('~data-period="([a-z]+)"~', ($this->page)('/app/clients/'.$this->acme->id.'?tab=recordings&sort=oldest'), $o))->toBe(4)
+        ->and($o[1])->toBe(['earlier', 'week', 'yesterday', 'today'])
+        // By title: one list, without headings, as before.
+        ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=recordings&sort=title'))->not->toContain('data-period')->not->toContain('el-row-day');
+
+    // By calendar days in the person's time zone (Asia/Karachi: 20:00 now), as the apps' dayGroup counts them.
+    $this->owner->forceFill(['timezone' => 'Asia/Karachi'])->save();
+    $this->actingAs($this->owner->fresh(), 'web');
+    $at = fn (string $local): Carbon => Carbon::parse($local, 'Asia/Karachi');
+    expect(ProjectPageV2::period($at('2026-12-24 00:05')))->toBe('today')
+        ->and(ProjectPageV2::period($at('2026-12-23 23:55')))->toBe('yesterday')
+        ->and(ProjectPageV2::period($at('2026-12-22 12:00')))->toBe('week')
+        ->and(ProjectPageV2::period($at('2026-12-18 00:00')))->toBe('week')
+        ->and(ProjectPageV2::period($at('2026-12-17 23:59')))->toBe('earlier')
+        ->and(ProjectPageV2::period($at('2026-12-25 09:00')))->toBe('today');
+});
+
+it('says the Recordings tab\'s groups in Urdu, and keeps the day headings with the flag off', function () {
+    Shell::remember($this->owner, 'app_language', 'ur');
+    preg_match_all('~<h3 class="el-row-day">(.*?)</h3>~s', ($this->page)('/app/clients/'.$this->acme->id.'?tab=recordings'), $m);
+    expect($m[1])->toBe(['کل', 'اس ہفتے']);
+
+    Shell::remember($this->owner, 'app_language', 'en');
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=recordings');
+    preg_match_all('~<h3 class="el-row-day">(.*?)</h3>~s', $html, $m);
+    expect($html)->not->toContain('data-period')->and($m[1])->toHaveCount(6)->and($m[1][0])->toBe('Yesterday');
+});
+
 it('makes the summary from the brief\'s goal and the memory\'s open questions and decisions', function () {
     $brief = new ClientBrief(['sections' => ['goal' => '  Launch the shop in March  '] + ClientBrief::emptySections()]);
     $memory = collect([
