@@ -8,6 +8,8 @@ use App\Models\ClientFile;
 use App\Models\Plan;
 use App\Models\Recording;
 use App\Models\RequestLink;
+use App\Models\RequestSend;
+use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
@@ -256,6 +258,24 @@ it('counts what is still coming to the owner\'s storage through their links in e
         'status' => 'ready', 'path' => 'request-held/'.$there->id.'/held.elr', 'chunk_size_bytes' => 1024, 'total_chunks' => 1]);
 
     heldStart($this, $doc, 'scope.txt')->assertStatus(507)->assertJsonPath('code', 'storage_full');
+});
+
+it('deletes an ended send once nothing of it is left to clear, never one that made its submission', function () {
+    heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
+    $unsent = RequestSend::query()->sole();
+    $this->sendToken = $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
+    $this->withHeaders([RequestSends::HEADER => $this->sendToken])->postJson($this->path.'/submissions', ['message_html' => '<p>Hi</p>'])->assertCreated();
+    $sent = RequestSend::query()->whereKeyNot($unsent->id)->sole();
+
+    app(TempFileSweeper::class)->sweep();
+    expect(RequestSend::query()->count())->toBe(2);
+
+    $this->travel(RequestSends::HOURS)->hours();
+    $this->travel(1)->minutes();
+    app(TempFileSweeper::class)->sweep();
+    expect(RequestSend::query()->pluck('id')->all())->toBe([$sent->id])
+        ->and(RequestUpload::query()->count())->toBe(0)
+        ->and(RequestSubmission::acrossPeople()->sole()->request_send_id)->toBe($sent->id);
 });
 
 it('counts a held file in the link\'s files and leaves the files page of a link without the flag as it was', function () {

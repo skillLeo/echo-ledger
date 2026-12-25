@@ -113,6 +113,17 @@ final class TempFileSweeper
         }
         RequestSubmission::acrossPeople()->whereNotNull('message_removed_at')->where('message_removed_at', '<=', $over)->whereNotNull('message_text')
             ->update(['message_html' => null, 'message_text' => null]);
+        // A send whose token has ended, once nothing of it is left to clear and it made no submission: it goes, with the
+        // rows of its files that were refused or cleared.
+        $spent = RequestSend::query()->where('expires_at', '<=', now())
+            ->whereNotIn('id', RequestSubmission::acrossPeople()->whereNotNull('request_send_id')->select('request_send_id'))
+            ->whereNotIn('id', RequestUpload::query()->whereNotNull('request_send_id')
+                ->where(fn ($q) => $q->where('status', 'uploading')->orWhereNotNull('path')->orWhereNotNull('request_submission_id'))->select('request_send_id'))
+            ->orderBy('expires_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->pluck('id');
+        if ($spent->isNotEmpty()) {
+            RequestUpload::query()->whereIn('request_send_id', $spent)->delete();
+            $removed += RequestSend::query()->whereIn('id', $spent)->delete();
+        }
 
         $files = app(RecordingFiles::class);
         $disk = $files->disk();
