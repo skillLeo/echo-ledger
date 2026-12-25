@@ -93,6 +93,7 @@
     <string name="ca_err_voice_too_long">Voice notes can be up to %1$s.</string>
     <string name="ca_err_voice_too_long_plain">This voice note is too long.</string>
     <string name="ca_err_voice_unreadable">I couldn\'t hear this voice note. Try again.</string>
+    <string name="ca_err_voice_not_set_up">Voice notes are not set up on the server yet.</string>
     <string name="ca_err_budget_minutes">This month\'s minutes are used.</string>
     <string name="ca_err_budget_prep">This month’s preparing is used up. It starts again next month.</string>
     <string name="ca_err_prep_busy">Wait a moment: your other prep or files are still being read.</string>

@@ -199,6 +199,8 @@ class GetReadyRulesTest {
         )
         assertEquals(res.getString(R.string.ca_err_corrections_used), words(429, """{"code":"corrections_used"}"""))
         assertEquals(res.getString(R.string.ca_err_too_many), words(429, """{"code":"rate_limited"}"""))
+        assertEquals("Voice notes are not set up on the server yet.", words(503, """{"code":"voice_not_set_up"}"""))
+        assertEquals(res.getString(R.string.ca_err_not_set_up), words(503, """{"code":"prep_not_set_up"}"""))
         assertEquals("fallback", words(500, """{"code":"server_error"}"""))
         assertEquals("fallback", PrepRules.refusalWords(res, java.io.IOException("offline")) { "fallback" })
     }
