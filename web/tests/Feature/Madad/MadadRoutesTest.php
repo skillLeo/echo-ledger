@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/madad_routes.php';
 uses(ApiClient::class);
 
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
-const MADAD_PUBLIC_FILES = [];
+const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
 
 afterEach(function (): void {
     foreach ($this->madadFolders ?? [] as $folder) {
@@ -480,8 +480,8 @@ it('counts the wrong links of a network, an IPv6 one by its /64, and always open
     $open($links['ended'], '2001:db8:1:1::1')->assertNotFound();
 });
 
-it('never counts a link that opened, not even with a form sent back, and counts one that ends in an error', function (): void {
-    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(request('do') === 'form', 422);\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
+it('never counts a link that opened, whatever the card says to it, and counts one that ends in an error', function (): void {
+    $card = madadCard($this, ['routes/ZZ-01.public.php' => madadMistake(MADAD_PUBLIC, "return response('<p>", "abort_if(in_array(request('do'), ['409', '422', '429'], true), (int) request('do'));\n    abort_if(request('do') === 'break', 500);\n\n    return response('<p>")]);
     madadOpen($card['routes']);
     madadFlag('md_agreed', true);
     config(['madad.ZZ-01.wrong_links' => 2]);
@@ -489,7 +489,7 @@ it('never counts a link that opened, not even with a form sent back, and counts 
     $open = fn (string $address) => $this->api()->call('GET', '/m/'.$address, [], [], [], ['REMOTE_ADDR' => '203.0.113.9'])->status();
 
     foreach (range(1, 5) as $n) {
-        expect($open($right))->toBe(200)->and($open($right.'?do=form'))->toBe(422);
+        expect($open($right))->toBe(200)->and($open($right.'?do=422'))->toBe(422)->and($open($right.'?do=409'))->toBe(409)->and($open($right.'?do=429'))->toBe(429);
     }
     expect([$open($right.'?do=break'), $open('wrong'), $open('wrong'), $open($right.'?do=break'), $open($right)])->toBe([500, 404, 429, 429, 200]);
 });
