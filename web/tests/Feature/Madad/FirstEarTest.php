@@ -220,8 +220,7 @@ describe('what the engine is told', function (): void {
 
         $chars = array_sum(array_map(mb_strlen(...), $context['terms'])) * 3;
         expect($chars)->toBeLessThanOrEqual(9000)->toBeGreaterThan(8800)
-            // The project's own name comes before its vocabulary (PackNames).
-            ->and($context['terms'])->toBe(array_slice(['Harbour Works', ...$names], 0, count($context['terms'])));
+            ->and($context['terms'])->toBe(array_slice($names, 0, count($context['terms'])));
     });
 
     it('hears only the sides the server\'s settings leave on', function (string $setting, ?array $sides): void {

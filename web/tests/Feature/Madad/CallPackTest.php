@@ -246,10 +246,10 @@ it('gives the ears names, and never one with a number in it', function () {
     $names = array_map(fn (array $name): array => array_diff_key($name, ['id' => 0]), packOf($file)['names']);
     expect($names)->toBe([
         ['kind' => 'person', 'ur' => 'بلال أحمد'],
-        ['kind' => 'person', 'ar' => 'خالد'],
-        ['kind' => 'company', 'en' => 'Blue Dunes'],
         ['kind' => 'person', 'en' => 'Nadia Hussain', 'ar' => 'نادية حسين'],
         ['kind' => 'person', 'en' => 'Sara Malik'],
+        ['kind' => 'person', 'ar' => 'خالد'],
+        ['kind' => 'product', 'en' => 'Blue Dunes'],
         ['kind' => 'product', 'en' => 'Falcon CRM'],
     ])->and(array_unique(array_column(packOf($file)['names'], 'id')))->toHaveCount(6);
 });
