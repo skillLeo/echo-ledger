@@ -56,7 +56,7 @@ internal val TheirVoice: ImageVector get() = Icons.AutoMirrored.Outlined.VolumeU
 @Composable
 internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, modifier: Modifier = Modifier) {
     val tone = toneOf(card.level)
-    Part(tone, modifier) {
+    Part(tone, modifier, closes = true) {
         PartTitle(signOf(card.check), text.title, tone.ink, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Cross { actions.send(CallCommand.closeCard(card.id)) }
         }
@@ -168,7 +168,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
         sentence == null -> "L.whatT"
         else -> "L.sayT"
     }
-    Part(plainTone(), modifier) {
+    Part(plainTone(), modifier, closes = true) {
         PartTitle(EchoIcons.Ask, words.word(title), app.accentText, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Cross { actions.send(CallCommand.closeSay(say.id)) }
         }

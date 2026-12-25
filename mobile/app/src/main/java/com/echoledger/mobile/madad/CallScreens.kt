@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.theme.largeText
@@ -126,19 +128,27 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
     Edge()
 }
 
-/** Alone, so only this small text is drawn again each second. */
+/**
+ * Alone, so only this small text is drawn again each second. The app's name stands there whole or not at all: "Goo…" says
+ * nothing, and the clock is what is read.
+ */
 @Composable
 private fun StatusWords(state: CallState?, around: CallAround) {
     val words = CallLook.words
     val key = when (state?.state) {
         null, "before" -> "L.none"
-        "live" -> "L.rec"
+        "live" -> "phone.recording"
         "paused" -> "L.paused"
         else -> "L.ended"
     }
     val clock = if (key == "L.none") null else around.elapsedMs()?.let(::minute)
-    val text = listOfNotNull(words.word(key), clock, state?.app?.let(::own)).joinToString(" · ")
-    Word(text, EchoTokens.Phone.callStatus, CallLook.colors.app.textSecondary, maxLines = 1)
+    val text = listOfNotNull(words.word(key), clock).joinToString(" ")
+    val whole = listOfNotNull(text, state?.app?.takeIf { key != "L.none" }?.let(::own)).joinToString(" · ")
+    val style = EchoTokens.Phone.callStatus
+    BoxWithConstraints {
+        val wide = rememberTextMeasurer().measure(whole, Letters.plain(words.code).of(style, words.code), softWrap = false).size.width
+        Word(if (wide <= constraints.maxWidth) whole else text, style, CallLook.colors.app.textSecondary, maxLines = 1)
+    }
 }
 
 /** Drawn only while the system really hides this screen. */
@@ -183,28 +193,28 @@ private fun Notice(state: CallState?) {
     )
 }
 
-private class BarItem(val icon: ImageVector, val word: String, val ground: Color, val ink: Color, val tap: (() -> Unit)?)
+/** One place of the bar. One with a ground of its own has the stronger words too. */
+private class BarItem(val icon: ImageVector, val word: String, val ground: Color?, val ink: Color, val tap: (() -> Unit)?)
 
 @Composable
 private fun CallBar(now: CallNow, actions: CallActions) {
     val app = CallLook.colors.app
-    val clear = app.clear
     val ink = app.textPrimary
     val isPaused = now.state?.state == "paused"
     // There is something to read back only once a value was said, and only while the call runs.
     val isDraft = now.state?.state == "live" && now.agreed.state == "draft"
     val canReadBack = isDraft && now.agreed.items.any { it.deal != null || it.offer != null }
     val items = listOfNotNull(
-        actions.languages?.let { BarItem(EchoIcons.Translate, "bar.2", clear, ink, it) },
+        actions.languages?.let { BarItem(EchoIcons.Translate, "bar.2", null, ink, it) },
         if (canReadBack) {
             BarItem(BothYes, "bar.7", app.accent, app.textOnAccent) { actions.send(CallCommand.READ_BACK) }
         } else {
             BarItem(BothYes, "bar.7", app.bgSubtle, app.textSecondary, null)
         },
         if (isPaused) {
-            actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", clear, ink, it) }
+            actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", null, ink, it) }
         } else {
-            actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", clear, ink, it) }
+            actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", null, ink, it) }
         },
         actions.stop?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
     )
@@ -232,16 +242,20 @@ private fun BarButton(item: BarItem, modifier: Modifier) {
         modifier
             .heightIn(min = EchoTokens.Phone.callBarHeight)
             .clip(shape)
-            .background(item.ground, shape)
+            .background(item.ground ?: CallLook.colors.app.clear, shape)
             .clickable(enabled = item.tap != null, role = Role.Button) { item.tap?.invoke() }
             .padding(vertical = EchoTokens.Space.s4),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Sign(item.icon, item.ink)
-        Word(CallLook.words.word(item.word), EchoTokens.Phone.callStatus, item.ink, align = TextAlign.Center, maxLines = 1)
+        val style = strong(item.tap != null && item.ground != null)
+        Word(CallLook.words.word(item.word), style, item.ink, align = TextAlign.Center, maxLines = 1)
     }
 }
+
+/** Small words; stronger where they are what is chosen or what to press. */
+private fun strong(on: Boolean): TextStyle = EchoTokens.Phone.callStatus.run { if (on) copy(fontWeight = FontWeight.SemiBold) else this }
 
 // The help under the captions
 
@@ -325,8 +339,7 @@ private fun LevelSwitch(level: String?, actions: CallActions) {
                 .selectable(on, role = Role.RadioButton) { actions.send(CallCommand.level(value)) },
             contentAlignment = Alignment.Center
         ) {
-            val style = if (on) EchoTokens.Phone.callStatus.copy(fontWeight = FontWeight.SemiBold) else EchoTokens.Phone.callStatus
-            Word(CallLook.words.word(word), style, if (on) app.textPrimary else app.textSecondary, align = TextAlign.Center)
+            Word(CallLook.words.word(word), strong(on), if (on) app.textPrimary else app.textSecondary, align = TextAlign.Center)
         }
     }
 }

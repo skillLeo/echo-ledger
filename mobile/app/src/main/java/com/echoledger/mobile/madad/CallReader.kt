@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -230,7 +231,8 @@ class CallReader(
             return if (at.isEmpty()) emptyList() else listOf(Moment.Soft(at))
         }
         if (type != "fact.clear") return emptyList()
-        val factId = data.text("fact_id")
+        // Without its fact there is no moment to show; the line itself is whole all the same.
+        val factId = (data["fact_id"] as? JsonPrimitive)?.contentOrNull ?: return emptyList()
         val wasRed = before?.facts.orEmpty().any { it.id == factId && it.look.red }
         return listOfNotNull(
             if (changed) Moment.Corrected(factId) else null,

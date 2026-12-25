@@ -58,7 +58,7 @@ internal fun CaptionLines(lines: List<StoredLine>, call: CallState?, modifier: M
         state = list,
         reverseLayout = true,
         contentPadding = PaddingValues(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8),
-        verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap)
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Phone.callLineGap, Alignment.Bottom)
     ) {
         items(shown, key = { it.line.id }) { CaptionLine(it, call, newest = it.line.id == newest) }
     }

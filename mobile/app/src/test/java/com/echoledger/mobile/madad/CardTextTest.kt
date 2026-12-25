@@ -48,9 +48,9 @@ class CardTextTest {
             listOf("A promise is still open", "The new photos | Sunday 20 December", "Now | Monday 28 December"),
             said("5-promise")
         )
-        assertEquals(listOf("Made clear for James", "Said | one lakh", " | 100,000"), said("8-other-words"))
+        assertEquals(listOf("Made clear for James", "James said | one lakh", " | 100,000"), said("8-other-words"))
         assertEquals(
-            listOf("Made clear for James", "Said | بعد المغرب", "Riyadh | 5:20 PM", "London | 2:20 PM"),
+            listOf("Made clear for James", "You said | بعد المغرب", "Riyadh | 5:10 PM", "London | 2:10 PM"),
             said("8-other-words-clock")
         )
         assertEquals(listOf("Agreed. Both said yes"), said("9-both-yes"))

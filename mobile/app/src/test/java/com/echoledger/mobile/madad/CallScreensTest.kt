@@ -148,6 +148,25 @@ class CallScreensTest {
     }
 
     @Test
+    fun `the head names the app of the call whole or not at all, and only in a call`() {
+        show(CallNow(live.copy(app = "Zoom")))
+        assertTrue(has("${words("phone.recording")} 2:08 · Zoom"))
+        now = CallNow(live.copy(app = "The meeting room of the company"))
+        compose.waitForIdle()
+        assertTrue(has("${words("phone.recording")} 2:08") && !has("meeting"))
+        now = CallNow(live.copy(state = "before", app = "Zoom"))
+        compose.waitForIdle()
+        assertTrue(has(words("L.none")) && !has("· Zoom"))
+    }
+
+    @Test
+    fun `a few lines stand right above the help, not at the top`() {
+        show(CallNow(live, lines = listOf(StoredLine(line("them-1", "clear")))))
+        val room = box(words("level.whenNeeded")).top - box("آج قیمت").bottom
+        assertTrue("$room dp between them", room in 0f..160f)
+    }
+
+    @Test
     fun `a new line comes into sight, unless an older one is being read`() {
         fun lines(n: Int) = (1..n).map { StoredLine(line("them-$it", "clear", "الجملة رقم $it مع 4,000 ريال", it * 1_000L)) }
         show(CallNow(live, lines = lines(20)))
@@ -183,7 +202,8 @@ class CallScreensTest {
         for (look in looks) {
             now = look
             compose.waitForIdle()
-            assertEquals("${look.lines.single()}", first, placed())
+            // "Now 4,000" may come under the line; what stood there stays where it was.
+            assertEquals("${look.lines.single()}", first, placed().take(first.size))
         }
     }
 

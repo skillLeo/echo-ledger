@@ -85,16 +85,17 @@ internal fun SignButton(icon: ImageVector, words: String, tint: Color, onClick: 
     contentAlignment = Alignment.Center
 ) { Icon(icon, contentDescription = null, modifier = Modifier.size(EchoTokens.Icon.lg), tint = tint) }
 
-/** A part of a screen on its own ground. */
+/** A part of a screen on its own ground. [closes]: its first line has a cross, which brings the room above it along. */
 @Composable
-internal fun Part(tone: Tone, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun Part(tone: Tone, modifier: Modifier = Modifier, closes: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
     Column(
         modifier
             .fillMaxWidth()
             .background(tone.ground, shape)
             .border(BorderStroke(EchoTokens.Border.hairline, tone.line), shape)
-            .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s12),
+            .padding(horizontal = EchoTokens.Space.s16)
+            .padding(top = if (closes) EchoTokens.Space.s2 else EchoTokens.Space.s12, bottom = EchoTokens.Space.s12),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
         content = content
     )
@@ -119,8 +120,7 @@ internal fun <T> RowsPart(rows: List<T>, row: @Composable (T) -> Unit) {
 }
 
 @Composable
-internal fun Edge(line: Color = CallLook.colors.app.borderDefault) =
-    Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(line))
+internal fun Edge() = Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(CallLook.colors.app.borderDefault))
 
 /** The first line of a part: its sign and its title, and a cross where it can be closed. */
 @Composable

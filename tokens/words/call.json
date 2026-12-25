@@ -999,6 +999,12 @@
       "ur": "واپس",
       "note": "ur from the design (Phone-live); en and ar are new"
     },
+    "phone.recording": {
+      "en": "Recording",
+      "ar": "تسجيل",
+      "ur": "ریکارڈنگ",
+      "note": "As in the design (picture 27); the computer's longer sentence does not fit beside the clock"
+    },
     "phone.onlyYou": {
       "en": "Only you",
       "ar": "أنت فقط",

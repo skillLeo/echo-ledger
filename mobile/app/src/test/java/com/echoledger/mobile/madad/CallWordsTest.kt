@@ -82,7 +82,9 @@ class CallWordsTest {
     @Test
     fun `every word the call screens ask for is there in three languages`() {
         val folders = listOf("src/main/java", "src/debug/java").map { File(it, "com/echoledger/mobile/madad") }
-        val asked = folders.flatMap { it.listFiles().orEmpty().toList() }
+        // The names of messages and commands look like words, and stand in these two files only.
+        val names = setOf("CallReader.kt", "CallCommands.kt")
+        val asked = folders.flatMap { it.listFiles().orEmpty().toList() }.filter { it.name !in names }
             .flatMap { KEY.findAll(it.readText()).map { m -> m.groupValues[1] }.toList() }
             .distinct()
         assertTrue("the words are found in the sources", asked.size > 10)

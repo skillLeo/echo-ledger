@@ -112,6 +112,7 @@ private fun ReadyLine(row: ReadyRow) = Row(
 internal fun OpenAndCall(state: CallState, actions: CallActions) {
     val open = actions.openAndCall ?: return
     val name = state.app ?: return
+    Edge()
     Box(Modifier.fillMaxWidth().background(CallLook.colors.panel).padding(EchoTokens.Space.s16)) {
         CallButton(
             CallLook.words.word("phone.openAndCall", "app" to own(name)),
@@ -151,7 +152,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
             }
             for (item in now.agreed.items) {
                 val deal = item.deal ?: continue
-                Edge(tone.line)
+                Edge()
                 SideBySide(listOfNotNull(words.code, theirs)) { language, place -> Point(item.topic, deal.value, language, place) }
             }
             // Their yes, in their own words; or that our user heard it, while nobody else could.
