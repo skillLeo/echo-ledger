@@ -209,7 +209,7 @@ final class ValueGate
             return Refusal::Use;
         }
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
-            if (($kinds === null || in_array($kind, $kinds, true)) && ($values === null || in_array($fact->kind, $values, true)) && Nearby::stands($list, $here, $where)) {
+            if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where)) {
                 return $why;
             }
         }
@@ -247,6 +247,16 @@ final class ValueGate
     }
 
     // ---- Words that take a value back ------------------------------------------------------------------------------
+
+    /**
+     * A row of the table is for these kinds only, or for every one (null).
+     *
+     * @param  list<string>|null  $kinds
+     */
+    private static function isFor(string $kind, ?array $kinds): bool
+    {
+        return $kinds === null || in_array($kind, $kinds, true);
+    }
 
     /** A second engine heard other words in this line: the value counts only when it stands there too. */
     private static function isHeardTwice(string $second, Fact $fact, string $lang): bool

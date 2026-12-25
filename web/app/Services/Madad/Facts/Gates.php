@@ -18,7 +18,7 @@ use Illuminate\Support\Carbon;
  */
 final class Gates
 {
-    /** What a fact can be about (ClientFact::KINDS). */
+    /** What a fact can be about, in the words the table of facts allows. */
     public const KINDS = ['price', 'payment', 'date', 'promise', 'quantity', 'scope', 'condition', 'person', 'place', 'other'];
 
     private const SOURCES = ['call', 'voice_note', 'document', 'web'];
