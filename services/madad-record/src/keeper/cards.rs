@@ -12,10 +12,15 @@ use super::places::{at, overlap, units};
 use super::{Keeper, Phase};
 use crate::facts;
 use crate::input::{Away, By, FromChecks, MadeFrom, Reason};
-use crate::record::{Agreed, AgreedState, Card, CardLevel, Fact, Level, Line, Moment, Names, OfferState, Proof, Purpose, Say, State, Why, Worth};
+use crate::record::{
+    Agreed, AgreedState, Card, CardLevel, Checks, Deal, Fact, Level, Line, Moment, Names, Offer, OfferState, Proof, Purpose, Say, Side, State, Why, Worth,
+};
 
 /// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait.
 const BETWEEN_MS: u64 = 20_000;
+/// "What did I miss?" looks back so far, and has so many points at most.
+const MISSED_MS: u64 = 60_000;
+const MISSED_POINTS: usize = 3;
 
 pub struct Help {
     card: Option<OpenCard>,
@@ -163,6 +168,11 @@ impl<'a> Step<'a> {
         Step { before, next, changed: before.facts.iter().filter(is_changed).collect() }
     }
 
+    /// "What did I miss?" tells of whole lines: a clear fact of one of them that is doubted now is enough.
+    fn takes_points(&self, say: &Say) -> bool {
+        say.points.iter().any(|point| point.line_id == self.before.id) && self.next.is_none_or(|next| next.shown.text != self.before.shown.text || self.changed.iter().any(|fact| fact.state == State::Clear))
+    }
+
     /// Whether something that stands on this ground has to go first.
     fn takes(&self, ground: Ground) -> bool {
         if ground.line_id != self.before.id {
@@ -179,6 +189,14 @@ impl<'a> Step<'a> {
                 place.is_some_and(|place| self.changed.iter().any(|fact| overlap(fact.in_shown, place))) || !next.shown.text.contains(quote)
             }
         }
+    }
+}
+
+/// Nothing is read back or agreed any more: the points are as good as when they were said.
+fn nothing_is_agreed(deal: &mut Agreed) {
+    (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+    for offer in deal.items.iter_mut().filter_map(|item| item.offer.as_mut()) {
+        offer.state = OfferState::Proposed;
     }
 }
 
@@ -392,11 +410,32 @@ impl Keeper {
         is_open
     }
 
+    /// Another day of the week on the card: only one that is there, and that is good for both sides.
+    pub(super) fn may_take_day(&self, card_id: &str, date: &str) -> bool {
+        let days = self.help.card().filter(|card| card.id == card_id && card.check == 4).and_then(|card| card.vars.as_ref()?.get("days")?.as_array());
+        days.is_some_and(|days| days.iter().any(|day| day.get("date").and_then(Value::as_str) == Some(date) && day.get("off").and_then(Value::as_bool) == Some(false)))
+    }
+
     // ---- sentences
+
+    /// The points of "What did I miss?" that may be shown, with the line of the newest one.
+    fn missed(&self, say: &mut Say, made_from: &[MadeFrom]) -> bool {
+        let line_of = |id: &str| self.by_id.get(id).map(|i| &self.lines[*i]).filter(|entry| entry.phase == Phase::Settled).map(|entry| &entry.line);
+        say.points.retain(|point| {
+            line_of(&point.line_id).is_some_and(|line| {
+                let is_recent = line.end_ms.is_some_and(|end| end + MISSED_MS >= self.at_ms);
+                is_recent && made_from.iter().all(|made| made.line_id != line.id || made.text == line.shown.text)
+            })
+        });
+        say.points.sort_by_key(|point| line_of(&point.line_id).map(|line| line.start_ms));
+        let Some(newest) = say.points.last() else { return false };
+        say.why = Why { line_id: newest.line_id.clone(), fact_id: None };
+        say.text.is_none() && say.note.is_none() && say.lang.is_some() && say.points.len() <= MISSED_POINTS && say.points.iter().all(|point| !point.text.trim().is_empty())
+    }
 
     /// A sentence to say, whole and checked.
     pub(super) fn say(&mut self, from: FromChecks<Say>) {
-        let FromChecks { made_from, item: say } = from;
+        let FromChecks { made_from, item: mut say } = from;
         // What our user asked for comes also when he wants no cards.
         let is_wanted = self.wants_help() || (say.purpose != Purpose::Reply && self.state.level == Level::Captions && self.state.state != Moment::After);
         if !is_wanted {
@@ -406,8 +445,16 @@ impl Keeper {
         if !self.is_of_this_file(say.file_id.as_ref()) {
             return;
         }
+        if say.purpose == Purpose::Missed {
+            if self.missed(&mut say, &made_from) && !self.help.said.contains(&say.id) && !self.tells_secret(&say) {
+                self.show_say(say);
+            } else {
+                self.counts.old_text += 1;
+            }
+            return;
+        }
         let ground = Ground::from(&say.why);
-        let has_words = say.text.is_some() || say.note.is_some();
+        let has_words = (say.text.is_some() || say.note.is_some()) && say.points.is_empty();
         // A sentence may stand on a page, a document or a call, never on one of our user's own rules (section 6.2).
         let is_right =
             has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some() && !say.sources.iter().any(is_rule);
@@ -493,7 +540,8 @@ impl Keeper {
 
     fn tells_secret(&self, say: &Say) -> bool {
         let more = say.meaning.iter().chain(&say.note).map(|words| (words.text.as_str(), Some(words.lang.as_str())));
-        let mut texts = say.text.iter().map(|text| (text.as_str(), say.lang.as_deref())).chain(more);
+        let own = say.text.iter().chain(say.points.iter().map(|point| &point.text)).map(|text| (text.as_str(), say.lang.as_deref()));
+        let mut texts = own.chain(more);
         texts.any(|(text, lang)| self.is_secret(text, lang, |number| self.was_said(number)))
     }
 
@@ -556,6 +604,39 @@ impl Keeper {
         self.help.deal = deal;
     }
 
+    /// Our user heard their yes himself, which only counts while ear 2 cannot hear it. It is done here, so it works while the
+    /// relay is away; the relay is told as well.
+    pub(super) fn they_said_yes(&mut self) -> bool {
+        if self.checks_now() == Checks::On || self.help.deal.state != AgreedState::WaitingThem {
+            return false;
+        }
+        let at = self.wall();
+        let mut deal = self.help.deal.clone();
+        // Their yes covers what was read back. What was said later stays an offer.
+        for item in &mut deal.items {
+            if let Some(Offer { value, mut proof, .. }) = item.offer.take_if(|offer| offer.state != OfferState::Proposed) {
+                proof.push(Proof::User { text: "Our user heard the other side say yes.".to_string(), at: at.clone(), said_by: Some(Side::Them) });
+                item.deal = Some(Deal { value, proof });
+                item.version += 1;
+            }
+        }
+        let is_all = deal.items.iter().all(|item| item.offer.is_none());
+        (deal.state, deal.agreed_at) = if is_all { (AgreedState::Agreed, Some(at)) } else { (AgreedState::Draft, None) };
+        self.set_deal(deal);
+        true
+    }
+
+    /// Our user ends the read back, or does not wait for their yes any more.
+    pub(super) fn stop_reading_back(&mut self) -> bool {
+        if !matches!(self.help.deal.state, AgreedState::ReadingBack | AgreedState::WaitingThem | AgreedState::WaitingMe) {
+            return false;
+        }
+        let mut deal = self.help.deal.clone();
+        nothing_is_agreed(&mut deal);
+        self.set_deal(deal);
+        true
+    }
+
     // ---- before something changes
 
     /// A line gets another record: what stands on something that changes goes first.
@@ -583,7 +664,7 @@ impl Keeper {
             let id = card.id.clone();
             self.close_card(&id, reason);
         }
-        if let Some(say) = self.help.sentence().filter(|say| step.takes(Ground::from(&say.why))) {
+        if let Some(say) = self.help.sentence().filter(|say| step.takes(Ground::from(&say.why)) || step.takes_points(say)) {
             let id = say.id.clone();
             self.close_say(&id, reason);
         }
@@ -616,12 +697,8 @@ impl Keeper {
         if !is_other {
             return None;
         }
-        // Nothing is read back or agreed any more: the points are as good as when they were said.
-        (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+        nothing_is_agreed(&mut deal);
         for item in &mut deal.items {
-            if let Some(offer) = &mut item.offer {
-                offer.state = OfferState::Proposed;
-            }
             if item.offer.as_ref().is_some_and(|offer| offer.proof.is_empty()) {
                 item.offer = None;
             }
@@ -663,6 +740,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::keeper::testing::Call;
+    use crate::output::Job;
 
     const RULE: &str = "Never below 4,300 riyals.";
 
@@ -822,5 +900,142 @@ mod tests {
                 assert_eq!(was_ever_shown, is_shown || !is_first, "{k}");
             }
         }
+    }
+
+    fn command(call: &mut Call, at: u64, name: &str, data: Value) {
+        let id = format!("k-{at}-{name}-{data}");
+        call.put(at, "command", json!({"command": name, "command_id": id, "call": "c_1", "data": data}));
+    }
+
+    /// The commands that others got.
+    fn handed_on(call: &Call) -> Vec<String> {
+        let name = |job: &Job| match job {
+            Job::Command(command) => Some(command.command.clone()),
+            _ => None,
+        };
+        call.jobs.iter().filter_map(name).collect()
+    }
+
+    /// Two prices were read back, and our user has read them aloud; a third one was said after that.
+    fn waiting(call: &mut Call, at: u64, state: &str) {
+        let offer = |state: &str| {
+            json!({"value": {"kind": "amount", "value": 4_000, "unit": "SAR"}, "by": "them", "state": state, "proof": [quote(2, 3_000, "Now it is 4,000 riyals.")]})
+        };
+        let item = |k: u64, state: &str| json!({"id": format!("ag-{k}"), "version": 1, "topic": {"id": format!("t-{k}"), "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}}, "offer": offer(state)});
+        call.put(at, "agreed", json!({"made_from": [], "item": {"state": state, "items": [item(1, "yes_me"), item(2, "yes_me")]}}));
+    }
+
+    #[test]
+    fn a_yes_by_hand_counts_only_while_ear_2_cannot_hear_it() {
+        let mut call = call();
+        waiting(&mut call, 6_000, "waiting_them");
+        let before = call.sent.len();
+        command(&mut call, 6_100, "agreed.they_said_yes", json!({}));
+        assert_eq!((call.kinds(before), handed_on(&call)), (vec![], vec![]), "ear 2 is there and hears the yes itself");
+
+        call.put(6_200, "relay", json!("away"));
+        command(&mut call, 6_300, "agreed.they_said_yes", json!({}));
+        let deal = call.newest("agreed.changed");
+        assert_eq!((&deal["state"], &deal["agreed_at"]), (&json!("agreed"), &json!("2026-12-22T11:00:06.300+03:00")));
+        for item in deal["items"].as_array().expect("items") {
+            assert_eq!((&item["version"], item.get("offer")), (&json!(2), None));
+            let proof = item["deal"]["proof"].as_array().expect("a proof");
+            assert_eq!((&proof[0]["kind"], &proof[1]["kind"], &proof[1]["said_by"]), (&json!("this_call"), &json!("user"), &json!("them")));
+            assert!(proof[1].get("quote").is_none(), "nobody shows it as their words");
+        }
+        assert_eq!(handed_on(&call), ["agreed.they_said_yes"], "the relay is told when it is back");
+        let before = call.sent.len();
+        command(&mut call, 6_400, "agreed.they_said_yes", json!({}));
+        assert_eq!(call.kinds(before), [""; 0], "it is agreed already");
+    }
+
+    #[test]
+    fn a_yes_by_hand_covers_only_what_was_read_back() {
+        let mut call = call();
+        waiting(&mut call, 6_000, "waiting_them");
+        let mut deal = call.newest("agreed.changed").clone();
+        deal["items"][1]["offer"]["state"] = json!("proposed");
+        call.put(6_050, "agreed", json!({"made_from": [], "item": deal}));
+        call.put(6_100, "relay", json!("away"));
+        command(&mut call, 6_300, "agreed.they_said_yes", json!({}));
+        let deal = call.newest("agreed.changed");
+        assert_eq!((&deal["state"], deal.get("agreed_at")), (&json!("draft"), None), "nothing is agreed while an offer is open");
+        assert!(deal["items"][0].get("offer").is_none() && deal["items"][0].get("deal").is_some());
+        assert!(deal["items"][1].get("deal").is_none());
+        assert_eq!(deal["items"][1]["offer"]["state"], "proposed");
+    }
+
+    #[test]
+    fn a_read_back_can_be_stopped() {
+        for state in ["reading_back", "waiting_them"] {
+            let mut call = call();
+            waiting(&mut call, 6_000, state);
+            command(&mut call, 6_100, "agreed.stop", json!({}));
+            let deal = call.newest("agreed.changed");
+            assert_eq!(deal["state"], "draft");
+            assert!(deal["items"].as_array().expect("items").iter().all(|item| item["offer"]["state"] == "proposed" && item.get("deal").is_none()));
+            let before = call.sent.len();
+            command(&mut call, 6_200, "agreed.stop", json!({}));
+            assert_eq!((call.kinds(before), handed_on(&call)), (vec![], vec!["agreed.stop".to_string()]), "once");
+        }
+    }
+
+    #[test]
+    fn another_day_is_taken_only_when_it_is_on_the_card_and_good_for_both() {
+        let mut call = call();
+        let days: Vec<Value> = (11..18).map(|day| json!({"date": format!("2027-01-{day}"), "off": day >= 15})).collect();
+        let vars = json!({"date": "2027-01-15", "country": "SA", "reason": "holiday", "expected": true, "better": "2027-01-14", "days": days});
+        let calendar = json!({"kind": "calendar", "country": "SA", "date": "2027-01-15", "source": "https://example.org"});
+        let card = json!({"id": "card-4", "check": 4, "level": "amber", "title_key": "check.day_off", "vars": vars, "proof": [calendar], "why": {"line_id": "them-2"}});
+        call.put(6_000, "card", json!({"made_from": [], "item": card}));
+        assert_eq!(call.newest("check.card")["card"]["vars"]["expected"], true);
+        for (card, date) in [("card-4", "2027-01-16"), ("card-4", "2027-01-20"), ("card-4", ""), ("card-1", "2027-01-13")] {
+            command(&mut call, 6_100, "card.day", json!({"card_id": card, "date": date}));
+        }
+        assert!(handed_on(&call).is_empty());
+        command(&mut call, 6_200, "card.day", json!({"card_id": "card-4", "date": "2027-01-13"}));
+        assert_eq!(handed_on(&call), ["card.day"]);
+    }
+
+    fn missed(call: &mut Call, at: u64, id: &str, points: &[(&str, &str)]) {
+        let points: Vec<Value> = points.iter().map(|(line, text)| json!({"line_id": line, "text": text})).collect();
+        let say = json!({"id": id, "purpose": "missed", "lang": "en", "points": points, "why": {"line_id": "them-1"}});
+        call.put(at, "say", json!({"made_from": [{"line_id": "them-2", "text": "Now it is 4,000 riyals."}], "item": say}));
+    }
+
+    #[test]
+    fn what_was_missed_holds_only_lines_of_the_last_minute_and_goes_when_one_is_doubted() {
+        let mut call = call();
+        command(&mut call, 6_000, "say.missed", json!({}));
+        assert_eq!(handed_on(&call), ["say.missed"]);
+        // Line 1 ended at 2 s, line 2 at 4 s.
+        missed(&mut call, 63_000, "say-1", &[("them-2", "The price is 4,000 riyals now."), ("them-1", "The price was 5,000 riyals."), ("them-9", "Nobody said this.")]);
+        let say = call.newest("say.text");
+        assert_eq!(say["points"], json!([{"line_id": "them-2", "text": "The price is 4,000 riyals now."}]));
+        assert_eq!((&say["why"], say.get("text"), say.get("note")), (&json!({"line_id": "them-2"}), None, None));
+
+        let before = call.sent.len();
+        command(&mut call, 63_500, "line.listen_again", json!({"line_id": "them-2", "at": [10, 22]}));
+        assert_eq!(call.kinds(before), ["say.gone", "fact.checking"]);
+
+        call.until(70_000);
+        let before = call.sent.len();
+        missed(&mut call, 70_000, "say-2", &[("them-1", "The price was 5,000 riyals.")]);
+        assert_eq!(call.kinds(before), [""; 0], "without a point nothing comes");
+    }
+
+    #[test]
+    fn what_was_missed_stands_in_the_order_it_was_said_and_never_tells_a_rule() {
+        let mut call = call();
+        let points = [("them-2", "The price is 4,000 riyals now."), ("them-1", "The price was 5,000 riyals.")];
+        missed(&mut call, 6_000, "say-1", &points);
+        assert_eq!(call.newest("say.text")["points"][0]["line_id"], "them-1");
+        assert_eq!(call.newest("say.text")["why"]["line_id"], "them-2");
+        price(&mut call, 6_100);
+        private(&mut call, 6_200, true);
+        let before = call.sent.len();
+        missed(&mut call, 6_300, "say-2", &[("them-2", "4,000 riyals, which is under your 4,300.")]);
+        missed(&mut call, 6_400, "say-3", &[("them-2", "1"), ("them-2", "2"), ("them-2", "3"), ("them-1", "4")]);
+        assert_eq!(call.kinds(before), [""; 0]);
     }
 }

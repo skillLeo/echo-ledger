@@ -1,4 +1,4 @@
-//! The shapes of docs/MADAD_CONTRACT.md 1.2.0, sections 4 to 6.4: a line and its facts, a card and its proof, a sentence to say,
+//! The shapes of docs/MADAD_CONTRACT.md 1.3.0, sections 4 to 6.4: a line and its facts, a card and its proof, a sentence to say,
 //! the deal, the state of the call. Only shapes, no rules, and nothing here needs the rest of this crate: the checks, the
 //! relay and the windows use this module alone.
 //!
@@ -388,6 +388,9 @@ pub enum Proof {
     User {
         text: String,
         at: String,
+        /// Whose yes our user tells us about, when the proof is a yes by hand.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said_by: Option<Side>,
     },
     #[serde(other, skip_serializing)]
     Unknown,
@@ -412,7 +415,7 @@ pub struct Recording {
 pub struct Say {
     pub id: String,
     pub purpose: Purpose,
-    /// At least one of `text` and `note` is there; `lang` belongs to `text`.
+    /// At least one of `text`, `note` and `points` is there; `lang` belongs to `text` and to `points`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -428,6 +431,16 @@ pub struct Say {
     pub why: Why,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Proof>,
+    /// Only with `missed`: what was said in the last minute, the oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<Point>,
+}
+
+/// One thing that was said. It opens its line.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub line_id: String,
+    pub text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -436,6 +449,8 @@ pub enum Purpose {
     Reply,
     ReadBack,
     Answer,
+    /// "What did I miss?"
+    Missed,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -591,6 +606,9 @@ pub struct SideOf {
     pub tz: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// An `id` of services/madad-days/data/cities.json: in one time zone the sun does not set at the same time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
