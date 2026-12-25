@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const [adjust, pages] = [join(here, "../adjust"), join(here, "../pages")];
-const css = [join(here, "frame.css"), join(adjust, "adjust.css"), join(pages, "pages.css")].map((f) => readFileSync(f, "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+const [adjust, pages, strip] = [join(here, "../adjust"), join(here, "../pages"), join(here, "../strip")];
+const css = [join(here, "frame.css"), join(adjust, "adjust.css"), join(pages, "pages.css"), join(strip, "strip.css")].map((f) => readFileSync(f, "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("the frame's styles", () => {
   it("have no raw colour and no raw size or time", () => {
@@ -17,7 +17,7 @@ describe("the frame's styles", () => {
   });
 
   it("name only tokens that exist", () => {
-    const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../captions.css"), "utf8") + css;
+    const known = readFileSync(join(here, "../../tokens.css"), "utf8") + readFileSync(join(here, "../captions.css"), "utf8") + readFileSync(join(here, "../cards/cards.css"), "utf8") + css;
     const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
     expect(used.size).toBeGreaterThan(40);
     expect([...used].filter((name) => !new RegExp(`${name}\\s*:`).test(known))).toEqual([]);
@@ -28,7 +28,7 @@ describe("the frame's styles", () => {
   });
 
   it("are the only styles: no part of the frame sets one itself", () => {
-    const parts = [here, adjust, pages].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
+    const parts = [here, adjust, pages, strip].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
     expect(parts.length).toBeGreaterThan(8);
     for (const f of parts) expect(readFileSync(f, "utf8"), f).not.toMatch(/style=\{|\btitle=/);
   });

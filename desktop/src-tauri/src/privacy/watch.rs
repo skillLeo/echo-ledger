@@ -881,7 +881,7 @@ mod tests {
     #[test]
     fn the_demo_the_setting_one_window_and_the_guided_test_turn_the_safety_net_off() {
         use crate::settings::ShareHiding::*;
-        let choice = |hiding, demo, shown: bool, main_hidden| super::super::Choice { hiding, demo, in_call: true, private: true, main_hidden, show_pill: shown, show_card: shown, show_captions: shown };
+        let choice = |hiding, demo, shown: bool, main_hidden| super::super::Choice { hiding, demo, in_call: true, private: true, main_hidden, show_pill: shown, show_card: shown, show_captions: shown, call: None };
         assert!(allowed(&choice(All, false, false, false), false, false));
         assert!(allowed(&choice(Floating, false, false, false), false, false), "the floating windows still leave");
         assert!(allowed(&choice(Off, false, false, false), false, false), "the card and the captions are hidden whatever the setting");

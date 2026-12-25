@@ -13,6 +13,8 @@ export interface CallCore {
 }
 
 const quiet = () => undefined;
+/** So long an old answer may stand while a new one is asked for. A later answer still counts. */
+export const ANSWER_MS = 1000;
 
 export function useCallCore(): CallCore {
   const [facts, setFacts] = useState<CallFacts | null>(null);
@@ -20,7 +22,10 @@ export function useCallCore(): CallCore {
   const asked = useRef(0);
   const take = useCallback((ask: () => Promise<CallFacts>) => {
     const mine = ++asked.current;
-    ask().then((now) => { if (mine === asked.current) setFacts(now); }, quiet);
+    // Something changed and nobody can say what. The window keeps its place, but nothing may go on promising that nobody else sees it.
+    const unknown = () => { if (mine === asked.current) setFacts((old) => old && { ...old, line: "not_checked", lineWords: "" }); };
+    const late = setTimeout(unknown, ANSWER_MS);
+    ask().then((now) => { if (mine === asked.current) setFacts(now); }, unknown).finally(() => clearTimeout(late));
   }, []);
 
   useEffect(() => {

@@ -407,6 +407,8 @@
   --el-role-bg-subtle: #F4F4F2;
   --el-role-bg-overlay: #FFFFFF;
   --el-role-bg-panel: #F4F4F2;
+  --el-role-bg-call: #F4F4F2;
+  --el-role-bg-call-raised: #FFFFFF;
   --el-role-border-default: #E4E4E0;
   --el-role-border-strong: #B8B8B2;
   --el-role-border-control: #B8B8B2;
@@ -513,6 +515,8 @@
     --el-role-bg-subtle: #1F1F23;
     --el-role-bg-overlay: #1F1F23;
     --el-role-bg-panel: #141416;
+    --el-role-bg-call: #111113;
+    --el-role-bg-call-raised: #141416;
     --el-role-border-default: #2C2C31;
     --el-role-border-strong: #6E6E73;
     --el-role-border-control: #2C2C31;
@@ -619,6 +623,8 @@
   --el-role-bg-subtle: #1F1F23;
   --el-role-bg-overlay: #1F1F23;
   --el-role-bg-panel: #141416;
+  --el-role-bg-call: #111113;
+  --el-role-bg-call-raised: #141416;
   --el-role-border-default: #2C2C31;
   --el-role-border-strong: #6E6E73;
   --el-role-border-control: #2C2C31;

@@ -1,0 +1,45 @@
+{
+    "about": "One finished ticket for a captioned call, the same file on both sides. The key is test 1 of RFC 8032, section 7.1: known to everybody, used nowhere.",
+    "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "keys": [
+        {
+            "kid": "example-1",
+            "alg": "EdDSA",
+            "public": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+        }
+    ],
+    "now": 1800000060,
+    "header": {
+        "alg": "EdDSA",
+        "typ": "JWT",
+        "kid": "example-1"
+    },
+    "claims": {
+        "iss": "echoledger",
+        "aud": "madad-call",
+        "sub": "42",
+        "ws": "7",
+        "sid": "01JEXAMPLECALL000000000001",
+        "dev": "311",
+        "n": 3,
+        "rights": [
+            "ear2",
+            "again",
+            "checks",
+            "sentences",
+            "web",
+            "agreed"
+        ],
+        "iat": 1800000000,
+        "exp": 1800000900,
+        "jti": "01JEXAMPLETICKET0000000003",
+        "langs": {
+            "me": "ur",
+            "them": "en"
+        },
+        "file_id": "55",
+        "file_v": 2,
+        "cents": 150
+    },
+    "ticket": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImV4YW1wbGUtMSJ9.eyJpc3MiOiJlY2hvbGVkZ2VyIiwiYXVkIjoibWFkYWQtY2FsbCIsInN1YiI6IjQyIiwid3MiOiI3Iiwic2lkIjoiMDFKRVhBTVBMRUNBTEwwMDAwMDAwMDAwMDEiLCJkZXYiOiIzMTEiLCJuIjozLCJyaWdodHMiOlsiZWFyMiIsImFnYWluIiwiY2hlY2tzIiwic2VudGVuY2VzIiwid2ViIiwiYWdyZWVkIl0sImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwOTAwLCJqdGkiOiIwMUpFWEFNUExFVElDS0VUMDAwMDAwMDAwMyIsImxhbmdzIjp7Im1lIjoidXIiLCJ0aGVtIjoiZW4ifSwiZmlsZV9pZCI6IjU1IiwiZmlsZV92IjoyLCJjZW50cyI6MTUwfQ.mnRGcKKfhvPSpv_eHbEOFT9zC2GRN19YaRIHSXp9eMuejlHjraherOkWMzGg1axzZDNV6ywozmAen7-VW81lCg"
+}
