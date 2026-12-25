@@ -181,12 +181,13 @@ pub fn decided(recording: &str) -> bool {
 }
 
 /// What is said outside the call window when `recording` was stopped and deleted. None: somebody said no, and the window says it.
-pub fn deleted_notice(recording: &str) -> Option<&'static str> {
+/// `by_rule`: the words for a recording that no answer of a person stopped, but a rule.
+pub fn deleted_notice(recording: &str, by_rule: &'static str) -> Option<&'static str> {
     let mut held = held();
     if held.must_tell(recording) {
         return Some(in_language(&DELETED, &crate::words::language()));
     }
-    (!held.stopped(recording)).then_some(crate::call_rules::STOPPED_TEXT)
+    (!held.stopped(recording)).then_some(by_rule)
 }
 
 /// Whether `message` is only that a start waits: the window that came with the question says it.
