@@ -1462,6 +1462,13 @@
     /** How far a menu keeps from every edge of the window, and from what it opened on (row_menu_v2, ROW_MENU.md 4). */
     const MARGIN = 8;
     const GAP = 4;
+    /** A sub-menu takes no pick this soon after it opened (ms): the tap that opened it lands on its item, never in it. */
+    const SUB_SETTLE = 400;
+
+    /** Whether a pick in a sub-menu opened at `openedAt` comes too soon to be meant (BW-79). */
+    function tooSoon(openedAt, now) {
+        return Number.isFinite(openedAt) && now - openedAt < SUB_SETTLE;
+    }
 
     /**
      * Where a menu of w × h opens inside a window of W × H (window px, as getBoundingClientRect gives them), at least
@@ -1470,7 +1477,10 @@
      * towards the line's end and down. A sub-menu (item: its parent item's box): beside the item, overlapping the parent
      * by GAP, its top level with the item's. Each way first; the other way (flipped, up) where the first would cross the
      * margin and the other does not; with no room either way, the side that crosses less, kept inside from the margin.
-     * Returns {x, y, up, flipped}.
+     * A sub-menu is never over its own item (BW-79): with no room beside it on either side (a long project name at 390
+     * px), it opens just under the item, start edges level (over it when there is more room above), and is no taller than
+     * that room (`maxHeight` when less than h; it scrolls), so a tap on the item never lands in it. Returns {x, y, up,
+     * flipped}, with `under: true` and `maxHeight` (a number or null) for a sub-menu under or over its item.
      */
     function position({ w, h, W, H, rtl = false, anchor = null, point = null, item = null }) {
         const num = (v) => (Number.isFinite(v) ? v : MARGIN);
@@ -1498,12 +1508,23 @@
             ys = [py, py - h];
         }
         const [x, flipped] = pick(xs, w, W);
+        if (item && x < num(item.right) - GAP && x + w > num(item.left) + GAP) {
+            const [left, right, top, bottom] = [num(item.left), num(item.right), num(item.top), num(item.bottom)];
+            // Touching the item, with no gap: a pointer going from the item into it crosses no other item on the way.
+            const below = H - MARGIN - bottom;
+            const above = top - MARGIN;
+            const down = below >= h || below >= above;
+            const tall = Math.max(0, Math.min(h, down ? below : above));
+
+            return { x: Math.max(MARGIN, Math.min(rtl ? right - w : left, W - MARGIN - w)), y: down ? bottom : top - tall,
+                up: ! down, flipped: false, under: true, maxHeight: tall < h ? tall : null };
+        }
         const [y, up] = pick(ys, h, H);
 
         return { x, y, up, flipped };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position };
+    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, SUB_SETTLE, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position, tooSoon };
 });
 
 
@@ -1635,6 +1656,8 @@
             const at = core.position({ w: box.width, h: box.height, W: page.clientWidth, H: page.clientHeight, rtl: rtl(), ...how });
             el.style.left = at.x + 'px';
             el.style.top = at.y + 'px';
+            // Under or over its item with less room than it needs: as tall as the room, scrolling (BW-79).
+            el.style.maxHeight = Number.isFinite(at.maxHeight) ? at.maxHeight + 'px' : '';
             el.classList.toggle('is-up', at.up);
         }
 
@@ -1651,6 +1674,7 @@
             sub.id = 'el-ctx-sub-' + (++subNumber);
             open.layer.append(sub);
             open.sub = sub;
+            open.subAt = Date.now();
             row.setAttribute('aria-expanded', 'true');
             row.setAttribute('aria-controls', sub.id);
             // Beside its item, on the reading side, turned over when there is no room; never off the window.
@@ -1662,6 +1686,9 @@
                 const after = rtl() ? r.left - w + 4 : r.right - 4;
                 const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
                 placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+                // Kept inside the window it may slide over its own item (BW-79): then under or over it instead.
+                const s = sub.getBoundingClientRect();
+                if (s.left < r.right - 4 && s.right > r.left + 4) placeBy(sub, { item: r });
             }
             if (focusFirst) focusAt(sub, 0);
         }
@@ -1754,6 +1781,8 @@
             layer.addEventListener('keydown', onKey);
             layer.addEventListener('click', (e) => {
                 const row = e.target instanceof Element ? e.target.closest('.v2-ctx-item') : null;
+                // The tap or click that opened a sub-menu (pointerover) is never a pick in it (BW-79).
+                if (row && open.sub && open.sub.contains(row) && core.tooSoon(open.subAt, Date.now())) return;
                 if (row) pick(row);
             });
             layer.addEventListener('pointerover', (e) => {

@@ -139,6 +139,8 @@
             const at = core.position({ w: box.width, h: box.height, W: page.clientWidth, H: page.clientHeight, rtl: rtl(), ...how });
             el.style.left = at.x + 'px';
             el.style.top = at.y + 'px';
+            // Under or over its item with less room than it needs: as tall as the room, scrolling (BW-79).
+            el.style.maxHeight = Number.isFinite(at.maxHeight) ? at.maxHeight + 'px' : '';
             el.classList.toggle('is-up', at.up);
         }
 
@@ -155,6 +157,7 @@
             sub.id = 'el-ctx-sub-' + (++subNumber);
             open.layer.append(sub);
             open.sub = sub;
+            open.subAt = Date.now();
             row.setAttribute('aria-expanded', 'true');
             row.setAttribute('aria-controls', sub.id);
             // Beside its item, on the reading side, turned over when there is no room; never off the window.
@@ -166,6 +169,9 @@
                 const after = rtl() ? r.left - w + 4 : r.right - 4;
                 const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
                 placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+                // Kept inside the window it may slide over its own item (BW-79): then under or over it instead.
+                const s = sub.getBoundingClientRect();
+                if (s.left < r.right - 4 && s.right > r.left + 4) placeBy(sub, { item: r });
             }
             if (focusFirst) focusAt(sub, 0);
         }
@@ -258,6 +264,8 @@
             layer.addEventListener('keydown', onKey);
             layer.addEventListener('click', (e) => {
                 const row = e.target instanceof Element ? e.target.closest('.v2-ctx-item') : null;
+                // The tap or click that opened a sub-menu (pointerover) is never a pick in it (BW-79).
+                if (row && open.sub && open.sub.contains(row) && core.tooSoon(open.subAt, Date.now())) return;
                 if (row) pick(row);
             });
             layer.addEventListener('pointerover', (e) => {

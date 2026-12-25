@@ -258,6 +258,55 @@ test('BW-78: with the row menu on, a click at a row\'s start edge opens it and a
     await expect(chosen).toHaveCount(0);
 });
 
+// At phone width a sub-menu wider than the room on either side of its item slid over the item: the tap that opened it
+// (pointerover) landed on its first line, and Move to project › No project moved the recording unseen. With E2E_ROW_MENU=1
+// the menu comes from the row's arrow; without, from a right-click (the classic menu, which placed sub-menus the same way).
+for (const touch of [false, true]) {
+    test.describe(touch ? 'by touch' : 'by mouse', () => {
+        test.use({ hasTouch: touch });
+
+        test(`BW-79: at phone width the first ${touch ? 'tap' : 'click'} on Move to project only opens its list, never over its item`, async ({ page, language }, testInfo) => {
+            test.skip(! testInfo.project.name.startsWith('phone'), 'phone width only');
+            const rowMenu = process.env.E2E_ROW_MENU === '1';
+            const moves: string[] = [];
+            page.on('request', (r) => { if ((r.postData() ?? '').includes('menuAction')) moves.push(r.url()); });
+            await page.goto('/app/sessions');
+            await settle(page);
+            // A long project name in the page's own menu data only (nothing is saved): the Move list is then wider than
+            // the room on either side of its item, as with "Northwind Traders Quarterly Review".
+            await page.evaluate(() => {
+                const el = document.querySelector('[data-v2-menu-data]') as HTMLElement;
+                const data = JSON.parse(el.textContent ?? '{}');
+                data.projects = [{ value: 'e2e-long', label: 'Northwind Traders Quarterly Review' }, ...(data.projects ?? [])];
+                el.textContent = JSON.stringify(data);
+            });
+            const row = page.locator('.v2-library .fi-ta-record').nth(1);
+            await row.scrollIntoViewIfNeeded();
+            // The row's arrow with the row menu; a right-click on the row without (its ⋯ shows only on hover).
+            if (rowMenu) {
+                const more = row.locator('[data-row-more]');
+                await (touch ? more.tap() : more.click());
+            } else {
+                await row.locator('[data-recording]').first().click({ button: 'right' });
+            }
+            const item = page.locator('.v2-ctx:not(.is-sub) .v2-ctx-item[aria-haspopup="menu"]').filter({ hasText: say(language, 'Move to project') });
+            await expect(item).toBeVisible();
+            const at = (await item.boundingBox())!;
+            if (touch) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+            else await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+            const list = page.locator('.v2-ctx.is-sub');
+            await expect(list).toBeVisible();
+            await expect(list).toContainText('Northwind Traders Quarterly Review');
+            const sub = (await list.boundingBox())!;
+            const across = sub.x < at.x + at.width - 4 && sub.x + sub.width > at.x + 4;
+            const down = sub.y < at.y + at.height && sub.y + sub.height > at.y;
+            expect(across && down, 'the list is over its own item').toBe(false);
+            await page.waitForTimeout(500);
+            expect(moves, 'nothing is moved by the tap that opened the list').toEqual([]);
+        });
+    });
+}
+
 test.describe('admin', () => {
     test.use({ who: 'admin' });
 
