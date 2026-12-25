@@ -1,4 +1,4 @@
-import { createRef } from "react";
+import { createRef, StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { people } from "../../../scripts/screens/madadPagesData";
@@ -29,6 +29,17 @@ describe("the focus and a pop-up", () => {
     fireEvent.click(screen.getAllByRole("option")[1]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(button("James"));
+  });
+
+  it("starts there in strict mode too, so the arrow keys and Enter choose a person", () => {
+    const onPick = vi.fn();
+    render(<StrictMode><FrameView {...base} picker={(close) => <FilePicker lang="en" assistant="Madad" people={people("en")} picked={null} onPick={(id) => { onPick(id); close(); }} onAdd={null} />} /></StrictMode>);
+    fireEvent.click(button("James"));
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(people("en")[0].id);
+    expect([screen.queryByRole("dialog"), document.activeElement]).toEqual([null, button("James")]);
   });
 
   it("goes back to More after one of its presses, and to the button of Adjust after its X", () => {
