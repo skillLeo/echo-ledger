@@ -12,6 +12,8 @@
    which float outside this element. Urdu keeps Nastaliq: neither is ever drawn in the other's letters. */
 .el-root .el-people:lang(ar), .el-root .el-people [lang="ar"], .el-root.el-layer:lang(ar) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-root .el-people [lang="ur"] { font-family: var(--el-text-urdu-body-font); }
+/* A field with words from right to left takes the face of an Urdu field (v2.css); on an Arabic page it takes the page's. */
+:is(.el-root .el-people:lang(ar), .el-root.el-layer:lang(ar)) .el-input > :is(input, textarea):dir(rtl) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
 .el-people__in { display: flex; flex-direction: column; gap: var(--el-space-20); min-block-size: 100%; }
 .el-people__in:focus-visible { outline: none; }
 /* A title takes the letters of its page: the app gives every h1 to h3 a face of its own (styles.css), which draws Arabic in Nastaliq. */
@@ -132,6 +134,8 @@
 .el-people-fact { min-block-size: calc(var(--el-space-64) + var(--el-space-8)); }
 .el-people-fact__what { flex: 0 0 30%; min-inline-size: 0; display: flex; flex-direction: column; text-align: start; overflow-wrap: anywhere; }
 .el-people-fact__what > b { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
+/* The name of a point and its value do not touch. */
+.el-people:lang(ur) .el-people-fact__what { gap: var(--el-space-4); }
 .el-people:lang(ur) .el-people-fact__what > b { line-height: var(--el-text-urdu-title-s-line); }
 .el-people-fact__what > [dir="auto"] { text-align: start; }
 .el-people-fact__why { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
@@ -204,6 +208,15 @@
 .el-people-source__state { flex: none; font-size: var(--el-text-mono-size); font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-secondary); }
 .el-people-source__state[data-state="read"] { color: var(--el-role-success-default); }
 .el-people-source__state[data-state="unread"] { color: var(--el-role-warning-default); }
+/* Earlier calls: the offer with its price, then how far the reading is. */
+.el-people-old { padding: var(--el-space-16); display: flex; flex-direction: column; gap: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
+.el-people-old__title { display: flex; align-items: center; gap: var(--el-space-8); }
+.el-people-old__title > .el-icon { color: var(--el-role-text-secondary); }
+.el-people-old [data-tone="warn"] { color: var(--el-role-warning-default); }
+.el-people-old__title[data-tone="good"], .el-people-old__title[data-tone="good"] > .el-icon { color: var(--el-role-success-default); }
+.el-people-old__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
+.el-people-which__me { font-size: var(--el-text-label-size); line-height: var(--el-text-label-line); font-weight: var(--el-text-label-weight); color: var(--el-role-accent-text); }
+.el-people-which__one.el-people-choice__one { flex-direction: column; align-items: stretch; justify-content: flex-start; overflow-wrap: anywhere; }
 .el-people-choice { padding: var(--el-space-16); display: flex; flex-direction: column; gap: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-call-line-warn); border-radius: var(--el-radius-lg); background: var(--el-role-warning-soft); }
 .el-people-choice__title { display: flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-warning-default); font-weight: var(--el-text-body-strong-weight); }
 .el-people-choice__one { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); padding: var(--el-space-8) var(--el-space-12); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-4) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-control); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); text-align: start; cursor: pointer; }

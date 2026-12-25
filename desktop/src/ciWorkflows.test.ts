@@ -76,7 +76,7 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
   it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
     const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
       .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
-    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "relay.yml"]);
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-tests.yml", "desktop-update-dryrun.yml", "desktop-windows.yml", "madad-crates.yml", "madad-night.yml", "relay.yml"]);
     const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
     for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(new Set(versions).size, "one version in all of them").toBe(1);
@@ -481,6 +481,23 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
     });
   }
 
+  it("relay.yml: a change in any crate that the relay is built from starts it", () => {
+    // From the relay's own Cargo.toml through the crates that its crates need.
+    const crates = new Set(["services/assist-relay"]);
+    for (const crate of crates) {
+      const needs = readFileSync(join(root, crate, "Cargo.toml"), "utf8").matchAll(/\bpath = "\.\.\/([\w-]+)"/g);
+      for (const [, name] of needs) crates.add(`services/${name}`);
+    }
+    expect(crates.size).toBeGreaterThan(1);
+    const listed = paths(read("workflows/relay.yml")).map((path) => new RegExp(`^${path.replaceAll("**", "\0").replaceAll("*", "[^/]*").replaceAll("\0", ".*")}$`));
+    for (const crate of crates) expect(listed.some((path) => path.test(`${crate}/src/lib.rs`)), crate).toBe(true);
+    // And every file outside of the crates that its code and its tests read.
+    const own = ["src", "tests"].flatMap((folder) => readdirSync(join(root, "services/assist-relay", folder), { recursive: true, encoding: "utf8" }).map((name) => join(root, "services/assist-relay", folder, name)));
+    const reads = own.filter((name) => name.endsWith(".rs")).flatMap((name) => [...readFileSync(name, "utf8").matchAll(/"(?:\.\.\/){2,}((?:deploy|docs|tools)\/[\w./-]+)"/g)].map((read) => read[1]));
+    expect(reads.length).toBeGreaterThan(1);
+    for (const file of new Set(reads)) expect(listed.some((path) => path.test(file)), file).toBe(true);
+  });
+
   it.runIf(process.platform !== "win32")("the comparison reads the workflow's own paths and compares with where the branch left v1.1, not with its tip", () => {
     for (const name of Object.keys(HEAVY)) {
       const workflow = read(`workflows/${name}`);
@@ -613,6 +630,7 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
       ["Tests", "env.NIGHT != 'true'"],
       ["Clippy", "env.NIGHT != 'true'"],
       ["Speed", "env.NIGHT != 'true'"],
+      ["Three hours", "env.NIGHT != 'true'"],
       ["Ten thousand random runs", "env.NIGHT == 'true'"],
     ]);
   });
@@ -688,7 +706,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     for (const line of ["for try in 1 2 3; do", "sudo timeout 150 "]) expect(script).toContain(line);
     for (const name of workflows) {
       for (const step of steps(read(`workflows/${name}`)).filter((s) => /apt-(get|install)/.test(s.text))) {
-        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w ]+(\n|$)/);
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}run: bash \.github\/scripts\/apt-install\.sh [\w .-]+(\n|$)/);
         expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 10\n/);
       }
     }
@@ -731,7 +749,9 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   });
 
   it("the fast checks still run on every branch's push", () => {
-    for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+    expect(on(read("workflows/repo-checks.yml"))).toContain("branches: ['**']");
+    // A cc/ branch holds one commit for the second test place (.circleci/config.yml), which runs the relay's tests itself.
+    expect(on(read("workflows/relay.yml"))).toContain("branches: ['**', '!cc/**']");
   });
 
   it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk-, ci/maria- or ci/e2e- one, and by hand, not on a working branch's push", () => {
@@ -744,7 +764,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   it("the phone's call screens: a run by hand takes names of test classes and nothing else", () => {
     const step = steps(read("workflows/madad-phone.yml")).find((one) => one.name.startsWith("Compile the app"))!;
     // The names reach the script through the environment, never as text put into it.
-    expect(step.text).toContain("CLASSES: ${{ inputs.classes }}");
+    expect(step.text).toMatch(/\n {10}CLASSES: \$\{\{ inputs\.classes( \|\| [^\n]*)? \}\}\n/);
     const script = step.text.slice(step.text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
     expect(script).not.toContain("${{");
     const dir = scratch("madad-phone-");

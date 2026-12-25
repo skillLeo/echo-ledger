@@ -1,6 +1,6 @@
 // The small parts every screen of People & projects draws: the square with a letter, the state of a fact, the words of a
 // proof, words in their own language, and the page's answers when something is loading, empty or failed.
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
 import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
 import { timestamp } from "../../lib/format";
@@ -11,8 +11,10 @@ import type { WordKey, Words } from "./words";
 
 const runs = (text: string, rtl: boolean) => bidiRuns(text, rtl).map((run, i) => (run.isolate ? <bdi key={i}>{run.text}</bdi> : run.text));
 const RTL_FIRST = /^\P{L}*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+/** A number and the short word after it ("3,200 SAR", "4,000 ريال") stay on one line. */
+const withUnit = (text: string) => text.replace(/(\p{Nd}) (?=\p{L}{1,5}(?!\p{L}))/gu, "$1\u00a0");
 /** Words whose language nobody told us, for a place with `dir="auto"`: a number in an Arabic or Urdu line keeps its own order ("50%"). */
-export const inOrder = (text: string) => runs(text, RTL_FIRST.test(text));
+export const inOrder = (text: string) => runs(withUnit(text), RTL_FIRST.test(text));
 
 /** The language of a quote, for the voice that reads it and the letters it stands in. What is not known is told by its letters. */
 export const saidIn = ({ text, lang }: { text: string; lang: string }) => lang || (/[ٹڈڑںےہھگچپژکی]/.test(text) ? "ur" : RTL_FIRST.test(text) ? "ar" : "en");
@@ -107,11 +109,11 @@ export function Waiting({ cards = 6, rows = false }: { cards?: number; rows?: bo
 }
 
 /** A page's own failure; what else can be wrong is said where it was pressed. */
-export function Failed({ why, onAgain }: { why: PeopleError["why"]; onAgain: () => void }) {
+export function Failed({ why, onAgain, menu }: { why: PeopleError["why"]; onAgain: () => void; /** The app's own menu of this place. */ menu?: ReactNode }) {
   const { w } = useWords();
   return (
     <EmptyState tone="error" icon={why === "offline" ? Icons.WebIcon : Icons.WarningIcon} title={w(why === "offline" ? "offline" : "failed")} body={w(why === "offline" ? "offlineAbout" : "failedAbout")}
-      action={<Button variant="primary" onClick={onAgain}>{w("again")}</Button>} />
+      action={<><Button variant="primary" onClick={onAgain}>{w("again")}</Button>{menu}</>} />
   );
 }
 
@@ -124,4 +126,16 @@ export function Quiet({ title, children, action }: { title: string; children?: R
       {action}
     </div>
   );
+}
+
+/** One press at a time: a second one, before the first is answered, does nothing. */
+export function useOnce(): [boolean, (work: () => Promise<unknown>) => void] {
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  return [busy, (work) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    void work().finally(() => { running.current = false; setBusy(false); });
+  }];
 }

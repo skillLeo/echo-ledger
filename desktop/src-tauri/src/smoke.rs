@@ -8,6 +8,8 @@
 //! (the single-instance hand-over is not installed, so the test is its own process). `run()` in lib.rs returns from
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
+pub mod stands;
+
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -535,7 +537,7 @@ fn front_app() -> Option<u32> {
         let mut process = 0u32;
         // SAFETY: both take any handle (none in front: 0) and only read.
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
-        return (process != 0).then_some(process);
+        (process != 0).then_some(process)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     None
@@ -601,14 +603,28 @@ impl Tone {
 
 pub fn drive_call_window(app: tauri::AppHandle) {
     let Some(dir) = DIR.get().cloned() else { return };
+    let asked = match stands::asked(std::env::args(), crate::package::TEST_APP) {
+        Ok(asked) => asked,
+        Err(mistake) => {
+            say(&format!("call window failed: {mistake}"));
+            finish(&dir, EXIT_CALL_WINDOW);
+        }
+    };
+    if asked.slow > 1 {
+        say(&format!("  every limit is {} times as long: this computer is kept busy on purpose", asked.slow));
+    }
     let watched = dir.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(TIMEOUT);
+        std::thread::sleep(TIMEOUT * asked.slow + asked.stands.unwrap_or_default());
         say("call window failed: not done in time");
         finish(&watched, EXIT_TIMED_OUT);
     });
     std::thread::spawn(move || {
-        let code = match call_window_holds(&app, &dir) {
+        let done = match asked.stands {
+            Some(stands) => call_window_stands(&app, &dir, stands, asked),
+            None => call_window_holds(&app, &dir, asked.slow),
+        };
+        let code = match done {
             Ok(()) => 0,
             Err(problem) => {
                 say(&format!("call window failed: {problem}"));
@@ -619,12 +635,38 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     });
 }
 
-fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
-    use crate::overlay::call::{self, BAR, CALL, state::{Shows, Why}};
+/// What a recording tells the app, by the call window's test.
+fn tell_recording(app: &tauri::AppHandle, active: bool) {
     use tauri::Emitter;
-    let tell = |active: bool| {
-        let _ = app.emit("recording:state", serde_json::json!({ "active": active, "paused": false, "mode": crate::audio::RecordingMode::Call }));
-    };
+    let _ = app.emit("recording:state", serde_json::json!({ "active": active, "paused": false, "mode": crate::audio::RecordingMode::Call }));
+}
+
+/// `--stands`: the window stays open with a call of made-up lines ([`stands`]). What is done to the computer meanwhile, and
+/// whether the window bore it, is judged from outside; the recording is judged here, as always.
+fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked: stands::Asked) -> Result<(), String> {
+    use crate::overlay::call::{self, state::Shows};
+    let tone = Tone::start(dir)?;
+    stands::begin_made_up_call(app);
+    let from = Instant::now();
+    while !matches!(call::standing(), call::Standing { shows: Shows::Window, drawn: (true, _), .. }) {
+        if from.elapsed() > CALL_WINDOW_FIRST * asked.slow {
+            return Err(format!("the window did not open in time ({:?})", call::standing()));
+        }
+        tell_recording(app, true);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
+    stands::dress(app, asked)?;
+    stands::keep_standing(app, long, &|active| tell_recording(app, active));
+    tell_recording(app, false);
+    say(&format!("ok: the recording ran through it all, {:.1} s without a gap", tone.end()?.as_secs_f32()));
+    Ok(())
+}
+
+fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<(), String> {
+    use crate::overlay::call::{self, BAR, CALL, state::{Shows, Why}};
+    let tell = |active: bool| tell_recording(app, active);
+    let (first_within, back_within) = (CALL_WINDOW_FIRST * slow, CALL_WINDOW_BACK * slow);
     // Told every second, as a recording does; how long it took until `done`.
     let wait = |what: &str, within: Duration, done: &dyn Fn(call::Standing) -> bool| -> Result<Duration, String> {
         let (from, mut told) = (Instant::now(), Instant::now());
@@ -649,7 +691,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
     let tone = Tone::start(dir)?;
     let front = front_app();
     tell(true);
-    let first = wait("the first open", CALL_WINDOW_FIRST, &|s| window(s) && s.drawn.1)?;
+    let first = wait("the first open", first_within, &|s| window(s) && s.drawn.1)?;
     say(&format!("call window: open {} ms after the recording started", first.as_millis()));
     // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
     let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
@@ -658,9 +700,9 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
     let mut slowest = Duration::ZERO;
     for _ in 0..CALL_WINDOW_TIMES {
         call::press(false);
-        slowest = slowest.max(wait("closing", CALL_WINDOW_BACK, &bar)?);
+        slowest = slowest.max(wait("closing", back_within, &bar)?);
         call::press(true);
-        slowest = slowest.max(wait("opening again", CALL_WINDOW_BACK, &window)?);
+        slowest = slowest.max(wait("opening again", back_within, &window)?);
         // Long enough for the window to really come and go on the screen.
         std::thread::sleep(Duration::from_millis(150));
         quiet("as it was opened again")?;
@@ -682,7 +724,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
         let within = |what: &str, done: &dyn Fn() -> bool| {
             let from = Instant::now();
             while !done() {
-                if from.elapsed() > CALL_WINDOW_BACK {
+                if from.elapsed() > back_within {
                     return Err(format!("{what} did not happen"));
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -695,10 +737,10 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
             return Err("a press in the call window brought another app to the front".into());
         }
         call::press(false);
-        wait("closing after a press", CALL_WINDOW_BACK, &bar)?;
+        wait("closing after a press", back_within, &bar)?;
         within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
         call::press(true);
-        wait("opening after a press", CALL_WINDOW_BACK, &window)?;
+        wait("opening after a press", back_within, &window)?;
         std::thread::sleep(Duration::from_millis(150));
         quiet("as it was opened after a press")?;
         say("ok: a press in it gives it the keyboard, the app in front stays in front, and closed it gives the keyboard back");
@@ -726,16 +768,16 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
         if !call::kill_page(app) {
             return Err("the page's process could not be found".into());
         }
-        let back = wait("the page after its process was killed", CALL_WINDOW_BACK, &|s| window(s) && s.pages == pages + time)?;
+        let back = wait("the page after its process was killed", back_within, &|s| window(s) && s.pages == pages + time)?;
         say(&format!("ok: page process killed, the window was back after {} ms", back.as_millis()));
     }
     if !call::kill_page(app) {
         return Err("the page's process could not be found".into());
     }
-    wait("the small bar after the third loss", CALL_WINDOW_BACK, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
+    wait("the small bar after the third loss", back_within, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
     say("ok: the third loss in a minute leaves the small bar");
     call::press(true);
-    wait("opening it again after that", CALL_WINDOW_FIRST, &window)?;
+    wait("opening it again after that", first_within, &window)?;
 
     tell(false);
     let long = tone.end()?;

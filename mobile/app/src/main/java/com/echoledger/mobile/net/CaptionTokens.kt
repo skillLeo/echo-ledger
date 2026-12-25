@@ -34,7 +34,11 @@ class CaptionTokens(
         data class Token(val token: SttTokenResponse, override val sessionId: String?, val names: AssistTerms.Listener? = null) : Outcome
 
         /** [lowestPlan]: refused for the plan, the key of the plan that has live captions, when the server names one. */
-        data class Refused(val why: Why, override val sessionId: String?, val lowestPlan: String? = null) : Outcome
+        data class Refused(val why: Why, override val sessionId: String?, val lowestPlan: String? = null) : Outcome {
+            /** Refused only for now ([againMs]): asked for again after the captions' plan's wait, and not before this one. */
+            var againMs: Long? = null
+                internal set
+        }
 
         /** The recording stopped, was discarded or its call ended while the server queued it: nothing more was asked. */
         data class Abandoned(override val sessionId: String?) : Outcome
@@ -68,7 +72,7 @@ class CaptionTokens(
         var retried = false
         fun refused(why: Why, e: IOException, lowestPlan: String? = null): Outcome {
             if (sessionId == null) onUnopened(e)
-            return Outcome.Refused(why, sessionId, lowestPlan)
+            return Outcome.Refused(why, sessionId, lowestPlan).also { it.againMs = againMs(e) }
         }
         suspend fun openSession(): String =
             api.openSession(open.copy(clientId = clientId, language = language())).session.id.also(onSession)
@@ -118,6 +122,24 @@ class CaptionTokens(
     }
 
     companion object {
+        /**
+         * What the server's silence means for the next ask, as the desktop's `open_failure`: nobody answered (the network is
+         * still away after a stream was lost), or the server failed, is asked again as after a dropped stream; its limit on
+         * asking names the shortest wait. Null: refused for good.
+         */
+        fun againMs(e: IOException): Long? = when {
+            e is NotPairedException -> null
+            e !is ApiException -> 0
+            e.code == "provider_not_configured" -> null
+            e.status == 429 -> (e.retryAfterSeconds ?: THROTTLED_S).coerceIn(1, MAX_THROTTLED_S) * 1_000
+            e.status == 408 || e.status >= 500 -> 0
+            else -> null
+        }
+
+        /** The server's limit on asking without a time of its own, and the longest it is waited for. */
+        private const val THROTTLED_S = 15L
+        private const val MAX_THROTTLED_S = 60L
+
         /** The caption bubble's words for [why] (strings_v2_captions.xml), in the app's language. */
         fun words(why: Why): Int = when (why) {
             Why.BUDGET -> R.string.v2_cap_notice_budget

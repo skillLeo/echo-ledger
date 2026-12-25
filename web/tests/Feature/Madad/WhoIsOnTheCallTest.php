@@ -76,6 +76,16 @@ it('gives a file its name, its kind and the reason, and nothing else', function 
         ->assertExactJson(['files' => [['id' => $file->id, 'name' => 'Harbor Foods', 'kind' => 'client', 'why' => 'name']], 'more' => false]);
 });
 
+it('never takes a number of another country for the person: only one written without its country can be two', function () {
+    whoFile($this->me, 'Dubai', ['phone' => '+971 50 123 4567'], 90);
+    expect(whoNames($this->me, ['number' => '+966 50 123 4567']))->toBe([])
+        ->and(whoNames($this->me, ['number' => '00971 50 123 4567']))->toBe(['Dubai: number'])
+        ->and(whoNames($this->me, ['number' => '050 123 4567']))->toBe(['Dubai: number']);
+    whoFile($this->me, 'Riyadh', ['phone' => '+966 50 123 4567'], 60);
+    expect(whoNames($this->me, ['number' => '+966 50 123 4567']))->toBe(['Riyadh: number'])
+        ->and(collect(whoNames($this->me, ['number' => '050 123 4567']))->sort()->values()->all())->toBe(['Dubai: number', 'Riyadh: number']);
+});
+
 it('takes the number first, then an address, then the whole name, then a name in the title', function () {
     whoFile($this->me, 'By number', ['phone' => '0300 1234567'], 90);
     whoFile($this->me, 'By name', ['name' => 'Sara Khan'], 1);

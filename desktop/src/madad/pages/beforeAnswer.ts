@@ -72,7 +72,7 @@ export function beforeFrom(answer: BeforeAnswer, lang: WindowLang): Pick<BeforeD
   const last = answer.last_agreed;
   const agreed = last ? valueOf(last) : undefined;
   return {
-    them: { name, initial: initial(name) },
+    them: { id: file.id, name, initial: initial(name) },
     file: { state: read.done < read.of ? "reading" : "ready", read: read.done, of: read.of },
     where: whereFrom(answer, lang),
     lastAgreed: (last && known(last, agreed && `${last.topic.names[lang]}: ${agreed}`)[0]) ?? null,

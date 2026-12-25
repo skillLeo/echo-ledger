@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // The call in the window: from the core's messages to what the frame gets. The words of the lines and the look of the frame
 // have their own tests; here it is the joining, and that nothing of a call is lost, doubled or left behind.
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallMessage } from "../../lib/ipc";
-import { NORMAL } from "../adjust/choices";
+import { NORMAL, type CallChoices } from "../adjust/choices";
 import type { CallEvent, CallState, CheckCard, LineRecord } from "../store/events";
 import { cardOf, fastCall, snapshotParts } from "../store/testCall";
 import { follow, type Follower } from "../web/follow";
@@ -118,6 +119,24 @@ describe("the call around the frame", () => {
     expect(live.captionsOn).toBe(false);
   });
 
+  it.each<[string, () => void]>([
+    ["a click on it", () => fireEvent.click(document.querySelector(".mdw-line")!)],
+    ["the Up key", () => fireEvent.keyDown(document.body, { key: "ArrowUp" })],
+  ])("opens the whole of the last line in the normal view with %s, and there the keys read on", (_, ask) => {
+    function Own() {
+      const [choices, choose] = useState<CallChoices>({ ...NORMAL, layout: "focus" });
+      return <LiveCall of={follower}>{(now) => now.moment !== "before" && <CallLines lang="en" them={now.them} stacked={false} choices={choices} onChange={(change) => choose((before) => ({ ...before, ...change }))} />}</LiveCall>;
+    }
+    render(<Own />);
+    give(...CALL);
+    const layout = () => document.querySelector<HTMLElement>(".mdb")!.dataset.layout;
+    expect([layout(), shown().length]).toEqual(["focus", 1]);
+    act(ask);
+    expect(layout()).toBe("split");
+    expect(document.activeElement?.closest<HTMLElement>("[data-list]")?.dataset.list).toMatch(/^(me|them)$/);
+    expect(shown().length).toBeGreaterThan(1);
+  });
+
   it("shows the lines as they come and says who talks", () => {
     render(page());
     // Both speak: the other side counts. Their line ends at 3 s, then it is only ours.
@@ -138,10 +157,10 @@ describe("the call around the frame", () => {
     const card = cardOf("card-1", "amber", line.id, line.facts[0].id);
     give({ ...first, seq: lines.length + 1, type: "check.card", data: { card } });
     expect(live.call.card).toEqual(card);
-    expect(live.fact).toEqual(line.facts[0]);
+    expect([live.fact, live.spoken]).toEqual([line.facts[0], line.lang]);
     expect(live.lineStart(line.id)).toBe(line.start_ms);
     give({ ...first, seq: lines.length + 2, type: "check.gone", data: { card_id: "card-1", reason: "closed" } });
-    expect([live.call.card, live.fact]).toEqual([undefined, undefined]);
+    expect([live.call.card, live.fact, live.spoken]).toEqual([undefined, undefined, undefined]);
   });
 
   it("goes on while the window is closed, and stands at now when it opens again", () => {

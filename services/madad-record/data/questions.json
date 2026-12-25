@@ -29,7 +29,7 @@
   "weekday": {"monday": "Monday", "tuesday": "Tuesday", "wednesday": "Wednesday", "thursday": "Thursday", "friday": "Friday", "saturday": "Saturday", "sunday": "Sunday"},
   "day": {"today": "today", "tomorrow": "tomorrow", "yesterday": "yesterday", "day after tomorrow": "the day after tomorrow", "next week": "next week", "next month": "next month"},
   "prayer": {"fajr": "Fajr", "dhuhr": "Dhuhr", "asr": "Asr", "maghrib": "Maghrib", "isha": "Isha"},
-  "event": {"ramadan": "Ramadan", "eid": "Eid", "national day": "National Day"},
+  "event": {"ramadan": "Ramadan", "eid": "Eid", "national day": "National Day", "q1": "the first quarter", "q2": "the second quarter", "q3": "the third quarter", "q4": "the fourth quarter"},
   "before": "before {}", "after": "after {}",
   "yesno": {"yes": "yes", "no": "no", "not yet": "not yet"},
   "percent": "percent",
@@ -69,7 +69,7 @@
   "weekday": {"monday": "الاثنين", "tuesday": "الثلاثاء", "wednesday": "الأربعاء", "thursday": "الخميس", "friday": "الجمعة", "saturday": "السبت", "sunday": "الأحد"},
   "day": {"today": "اليوم", "tomorrow": "غدًا", "yesterday": "أمس", "day after tomorrow": "بعد غد", "next week": "الأسبوع القادم", "next month": "الشهر القادم"},
   "prayer": {"fajr": "الفجر", "dhuhr": "الظهر", "asr": "العصر", "maghrib": "المغرب", "isha": "العشاء"},
-  "event": {"ramadan": "رمضان", "eid": "العيد", "national day": "اليوم الوطني"},
+  "event": {"ramadan": "رمضان", "eid": "العيد", "national day": "اليوم الوطني", "q1": "الربع الأول", "q2": "الربع الثاني", "q3": "الربع الثالث", "q4": "الربع الرابع"},
   "before": "قبل {}", "after": "بعد {}",
   "yesno": {"yes": "نعم", "no": "لا", "not yet": "ليس بعد"},
   "percent": "بالمئة",
@@ -109,10 +109,17 @@
   "weekday": {"monday": "پیر", "tuesday": "منگل", "wednesday": "بدھ", "thursday": "جمعرات", "friday": "جمعہ", "saturday": "ہفتہ", "sunday": "اتوار"},
   "day": {"today": "آج", "tomorrow": "آنے والا کل", "yesterday": "گزرا ہوا کل", "kal": "کل", "parson": "پرسوں", "day after tomorrow": "پرسوں", "next week": "اگلے ہفتے", "next month": "اگلے مہینے"},
   "prayer": {"fajr": "فجر", "dhuhr": "ظہر", "asr": "عصر", "maghrib": "مغرب", "isha": "عشاء"},
-  "event": {"ramadan": "رمضان", "eid": "عید", "national day": "قومی دن"},
+  "event": {"ramadan": "رمضان", "eid": "عید", "national day": "قومی دن", "q1": "پہلی سہ ماہی", "q2": "دوسری سہ ماہی", "q3": "تیسری سہ ماہی", "q4": "چوتھی سہ ماہی"},
   "before": "{} سے پہلے", "after": "{} کے بعد",
   "yesno": {"yes": "ہاں", "no": "نہیں", "not yet": "ابھی نہیں"},
   "percent": "فیصد",
+  "ones": [
+   "صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو", "دس", "گیارہ", "بارہ", "تیرہ", "چودہ", "پندرہ", "سولہ", "سترہ", "اٹھارہ", "انیس",
+   "بیس", "اکیس", "بائیس", "تئیس", "چوبیس", "پچیس", "چھبیس", "ستائیس", "اٹھائیس", "انتیس", "تیس", "اکتیس", "بتیس", "تینتیس", "چونتیس", "پینتیس", "چھتیس", "سینتیس", "اڑتیس", "انتالیس",
+   "چالیس", "اکتالیس", "بیالیس", "تینتالیس", "چوالیس", "پینتالیس", "چھیالیس", "سینتالیس", "اڑتالیس", "انچاس", "پچاس", "اکاون", "باون", "ترپن", "چون", "پچپن", "چھپن", "ستاون", "اٹھاون", "انسٹھ",
+   "ساٹھ", "اکسٹھ", "باسٹھ", "تریسٹھ", "چونسٹھ", "پینسٹھ", "چھیاسٹھ", "سڑسٹھ", "اڑسٹھ", "انہتر", "ستر", "اکہتر", "بہتر", "تہتر", "چوہتر", "پچھتر", "چھہتر", "ستتر", "اٹھہتر", "اناسی",
+   "اسی", "اکیاسی", "بیاسی", "تراسی", "چوراسی", "پچاسی", "چھیاسی", "ستاسی", "اٹھاسی", "نواسی", "نوے", "اکانوے", "بانوے", "ترانوے", "چورانوے", "پچانوے", "چھیانوے", "ستانوے", "اٹھانوے", "ننانوے"
+  ],
   "scales": {"100": "سو", "1000": "ہزار", "100000": "لاکھ", "10000000": "کروڑ"}
  },
  "ur-Latn": {
@@ -142,10 +149,17 @@
   "weekday": {"monday": "Peer", "tuesday": "Mangal", "wednesday": "Budh", "thursday": "Jumerat", "friday": "Juma", "saturday": "Hafta", "sunday": "Itwar"},
   "day": {"today": "aaj", "tomorrow": "aane wala kal", "yesterday": "guzra hua kal", "kal": "kal", "parson": "parson", "day after tomorrow": "parson", "next week": "agle hafte", "next month": "agle mahine"},
   "prayer": {"fajr": "Fajr", "dhuhr": "Zuhr", "asr": "Asr", "maghrib": "Maghrib", "isha": "Isha"},
-  "event": {"ramadan": "Ramzan", "eid": "Eid", "national day": "National Day"},
+  "event": {"ramadan": "Ramzan", "eid": "Eid", "national day": "National Day", "q1": "pehli sehmahi", "q2": "doosri sehmahi", "q3": "teesri sehmahi", "q4": "chothi sehmahi"},
   "before": "{} se pehle", "after": "{} ke baad",
   "yesno": {"yes": "haan", "no": "nahi", "not yet": "abhi nahi"},
   "percent": "fisad",
+  "ones": [
+   "sifar", "ek", "do", "teen", "char", "panch", "chay", "saat", "aath", "nau", "das", "gyarah", "barah", "terah", "chaudah", "pandrah", "solah", "satrah", "atharah", "unnees",
+   "bees", "ikkees", "baees", "teis", "chaubees", "pachees", "chabbees", "sattaees", "atthaees", "untees", "tees", "ikattees", "battees", "taintees", "chauntees", "paintees", "chattees", "saintees", "artees", "untalees",
+   "chalees", "iktalees", "bayalees", "taintalees", "chawalees", "paintalees", "chiyalees", "saintalees", "artalees", "unchas", "pachas", "ikawan", "bawan", "tarpan", "chawan", "pachpan", "chappan", "sattawan", "atthawan", "unsath",
+   "saath", "iksath", "basath", "tirsath", "chonsath", "painsath", "chiyasath", "sarsath", "arsath", "unhattar", "sattar", "ikhattar", "bahattar", "tihattar", "chohattar", "pichattar", "chihattar", "satattar", "athattar", "unasi",
+   "assi", "ikyasi", "bayasi", "tirasi", "chaurasi", "pachasi", "chiyasi", "sattasi", "atthasi", "nawasi", "nabbe", "ikanway", "banway", "tiranway", "chauranway", "pachanway", "chiyanway", "sattanway", "atthanway", "ninanway"
+  ],
   "scales": {"100": "sau", "1000": "hazar", "100000": "lakh", "10000000": "crore"}
  }
 }

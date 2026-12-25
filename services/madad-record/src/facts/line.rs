@@ -2,12 +2,11 @@
 //! writes them.
 
 use madad_core::names::NameList;
-use madad_core::settle::NOT_SURE;
 
-use super::read::{Piece, Span, overlap, rewritten};
+use super::read::{Piece, Span, overlap, spellings};
 use super::say;
 use super::text::Text;
-use super::{HeardLine, value};
+use super::{HeardLine, ears, value};
 use crate::input::HeardWord;
 use crate::record::{Ear, Fact, Place, Range, Reading, Shown, State};
 
@@ -22,7 +21,7 @@ impl Screen {
     pub fn new(heard: &Text, names: &NameList) -> Self {
         let mut text = String::with_capacity(heard.raw.len());
         let (mut changes, mut at) = (Vec::new(), 0);
-        for (span, words) in rewritten(heard, names) {
+        for (span, words) in spellings(heard.raw, heard.lang, names) {
             text.push_str(&heard.slice((at, span.0)));
             text.push_str(&words);
             changes.push((span, heard.place(span), words.encode_utf16().count()));
@@ -104,16 +103,14 @@ impl Sounds {
 
     /// Whether ear 1 was not sure of a word at this place.
     pub fn unsure(&self, span: Span) -> bool {
-        self.at(span).any(|w| w.conf.is_some_and(|conf| conf < NOT_SURE))
+        self.words.iter().any(|(at, w)| ears::sure(w) == Some(false) && overlap(*at, span))
     }
 
-    /// Whether ear 1 was sure of every word at this place. Without its confidence nobody knows.
-    pub fn sure(&self, span: Span) -> bool {
-        self.at(span).next().is_some() && self.at(span).all(|w| w.conf.is_some_and(|conf| conf >= NOT_SURE))
-    }
-
-    fn at(&self, span: Span) -> impl Iterator<Item = &HeardWord> {
-        self.words.iter().filter(move |(at, _)| overlap(*at, span)).map(|(_, w)| w)
+    /// Whether ear 1 said of every word at this place that it was sure. Without its confidence, or without the word, nobody knows.
+    pub fn sure(&self, text: &Text, span: Span) -> bool {
+        let said = |k: usize| self.words.iter().any(|(at, w)| at.0 <= k && k < at.1 && ears::sure(w) == Some(true));
+        let mut letters = (span.0..span.1).filter(|k| text.chars.get(*k).is_some_and(|c| c.is_alphanumeric())).peekable();
+        letters.peek().is_some() && letters.all(said)
     }
 }
 
@@ -194,9 +191,10 @@ pub(super) fn finished(line: &HeardLine, names: &NameList) -> (Shown, Vec<Fact>)
 pub(super) fn alone(line: &HeardLine, mut facts: Vec<Fact>) -> Vec<Fact> {
     let text = Text::new(line.text, line.lang);
     let sounds = Sounds::new(&text, line.words, line.start_ms, line.end_ms);
+    let waits = ears::waits_alone(&text, line.words);
     for fact in facts.iter_mut().filter(|f| f.state == State::Held) {
-        let at = fact.in_heard.and_then(|p| text.span(p));
-        if at.is_some_and(|at| sounds.sure(at)) && enough_alone(fact, text.lang) {
+        let Some(at) = fact.in_heard.and_then(|p| text.span(p)) else { continue };
+        if sounds.sure(&text, at) && !waits.iter().any(|w| overlap(*w, at)) && enough_alone(fact, text.lang) {
             fact.state = State::Clear;
         }
     }
@@ -204,26 +202,8 @@ pub(super) fn alone(line: &HeardLine, mut facts: Vec<Fact>) -> Vec<Fact> {
     facts
 }
 
-/// Whether one ear is enough for this fact: it sounds like no other value.
-fn enough_alone(fact: &Fact, lang: &str) -> bool {
-    use super::ears::{number_sounds_alike, word_sounds_alike};
-    let Some(value) = fact.value.as_ref().filter(|v| !v.is_null()) else { return false };
-    let number = |v: Option<&serde_json::Value>| v.and_then(serde_json::Value::as_f64);
-    let alike = |v: Option<f64>| v.is_some_and(|v| number_sounds_alike(v, lang));
-    match fact.kind.as_str() {
-        "not" | "yesno" | "name" | "word" => false,
-        kind if value::counts(kind) => !alike(value.as_f64()),
-        "time" => {
-            let Some(min) = number(value.get("min")) else { return false };
-            let hour = (min / 60.0).trunc();
-            !alike(Some(if hour == 0.0 { 12.0 } else { hour })) && !alike(Some(min % 60.0))
-        }
-        "date" => {
-            let month = value.get("month").is_some_and(|m| word_sounds_alike("month", m));
-            !month && !alike(number(value.get("day"))) && !alike(number(value.get("year")))
-        }
-        "code" => value.as_str().is_some_and(|code| !code.chars().any(|c| c.to_digit(10).is_none_or(|d| alike(Some(f64::from(d)))))),
-        kind @ ("weekday" | "month") => !word_sounds_alike(kind, value),
-        _ => true,
-    }
+/// See [`super::sounds_like_no_other`].
+pub(super) fn enough_alone(fact: &Fact, lang: &str) -> bool {
+    let two_ears = matches!(fact.kind.as_str(), "not" | "yesno" | "name" | "word" | "date" | "time");
+    !two_ears && value::whole(fact).is_some_and(|core| !ears::sounds_alike(&core, lang))
 }

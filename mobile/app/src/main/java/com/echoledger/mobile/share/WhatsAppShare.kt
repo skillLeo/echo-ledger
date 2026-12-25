@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.ViewChecks
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ object WhatsAppShare {
     ) {
         text
     } else {
-        text.take(MAX_TEXT) + "\n… (cut: the whole transcript is in EchoLedger)"
+        ViewChecks.cut(text.take(MAX_TEXT), text) + "\n… (cut: the whole transcript is in EchoLedger)"
     }
 
     fun textIntent(text: String, pkg: String?): Intent = Intent(Intent.ACTION_SEND)

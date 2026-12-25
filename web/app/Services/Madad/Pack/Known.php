@@ -31,6 +31,7 @@ final readonly class Known
      * @param  list<FactRow>  $replaced  what stood before and does not stand any more, newest said first
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
+     * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
      */
     private function __construct(
         public ProjectFacts $door,
@@ -40,11 +41,14 @@ final readonly class Known
         public array $replaced,
         public array $deals,
         public array $reading,
+        private array $dismissed,
     ) {}
 
     public static function of(Client $file): self
     {
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+        // First of all: what is read from a call after this is not here yet, and then no deal is sure (ProjectFacts::deal).
+        $reading = $door->reading();
         $facts = array_filter($door->facts(), static fn (array $fact): bool => $fact['proof'] !== []);
         $stands = static fn (array $fact): bool => $fact['replaced_at'] === null;
 
@@ -54,15 +58,22 @@ final readonly class Known
             topics: array_column($door->topics(), null, 'id'),
             facts: array_values(array_filter($facts, $stands)),
             replaced: array_values(array_filter($facts, static fn (array $fact): bool => ! $stands($fact))),
-            deals: array_filter($door->deal(), static fn (array $deal): bool => $deal['proof'] !== []),
-            reading: $door->reading(),
+            deals: array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []),
+            reading: $reading,
+            dismissed: $door->dismissedPromises(),
         );
     }
 
-    /** @return list<Promise> the promises nobody kept yet, newest first */
+    /** @return OpenPoints<FactRow> what is still open: the same for the pack, the page before a call and the page of the file */
+    public function points(): OpenPoints
+    {
+        return new OpenPoints($this->facts, $this->dismissed);
+    }
+
+    /** @return list<Promise> the promises that are still open, newest first */
     public function promises(): array
     {
-        return array_map($this->promise(...), (new OpenPoints($this->facts))->promises());
+        return array_map($this->promise(...), $this->points()->promises());
     }
 
     /**
@@ -111,6 +122,7 @@ final readonly class Known
             'topic' => isset($this->topics[$fact['topic_id'] ?? '']) ? self::topic($this->topics[$fact['topic_id']]) : null,
             'by' => $fact['said_by'],
             'value' => $fact['value'] === null ? null : self::value($fact['value']),
+            'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
             'at' => $this->at($fact['happened_at'] ?? $fact['confirmed_at']),
             'proof' => $fact['proof'],

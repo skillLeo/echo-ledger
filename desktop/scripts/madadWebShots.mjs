@@ -29,7 +29,7 @@ const checks = process.argv.includes("--check");
 const calls = join(desktop, "../tools/madad-pretend-call/calls");
 await mkdir(out, { recursive: true });
 
-/** name, query, the window's size. */
+/** name, query, the window's size, what is pressed before the picture. */
 const SHOTS = [
   // The strip's width is the window's without the side panel.
   ["cards-1440", "board=cards&buttons=1", 1116, 900],
@@ -37,11 +37,22 @@ const SHOTS = [
   ["cards-web", "board=cards&digits=local", 1116, 900],
   ["cards-row", "board=cards&place=row", 1024, 700],
   ["cards-side", "board=cards&place=side&buttons=1", 418, 860],
+  // The same window with letters at 200%: half as much room.
+  ["cards-side-200", "board=cards&place=side&buttons=1", 209, 430],
   // The page at the moment of picture 32, in the story of each language.
   ["page-1440", "board=page", 1440, 900],
   ["page-1024", "board=page", 1024, 700],
   ["page-390", "board=page", 390, 844],
   ["page-low", "board=page", 1024, 560],
+  // The same call when it is over: what both said yes to stays.
+  ["end-1440", "board=page&end=1", 1440, 900],
+  ["end-1024", "board=page&end=1", 1024, 700],
+  ["end-390", "board=page&end=1", 390, 844],
+  ["end-low", "board=page&end=1", 1024, 560],
+  ["end-six", "board=page&end=1&points=6", 1440, 900],
+  ["end-six-390", "board=page&end=1&points=6", 390, 844],
+  // The side panel's page with the deal, while the call goes on.
+  ["page-agreed", "board=page", 1440, 900, ".mdf-tabs button >> nth=1"],
 ];
 /** The message at which picture 32 stands. */
 const MOMENT = 147;
@@ -59,16 +70,42 @@ function measure() {
       const b = el.getBoundingClientRect();
       if (b.width < 1 || b.height < 1 || el.closest("svg") !== null && el.tagName !== "svg") continue;
       if (b.bottom > box.bottom + 0.5 || b.top < box.top - 0.5 || b.left < box.left - 0.5 || b.right > box.right + 0.5) {
-        // A line that ends in "…" is longer than its box, and that is said below.
-        if (el.tagName !== "BDI" || !el.parentElement || getComputedStyle(el.parentElement).textOverflow !== "ellipsis") problems.push(`${name}: ${el.className || el.tagName} leaves the card (${Math.round(b.bottom - box.bottom)} below)`);
+        // What a line hides behind its "…" is longer than the line, and that is said below. Above and below nothing may leave.
+        let line = el.parentElement;
+        while (line !== null && line !== card && getComputedStyle(line).textOverflow !== "ellipsis") line = line.parentElement;
+        const hidden = line !== null && line !== card && b.bottom <= box.bottom + 0.5 && b.top >= box.top - 0.5;
+        if (!hidden) problems.push(`${name}: ${el.className || el.tagName} leaves the card (${Math.round(b.bottom - box.bottom)} below)`);
       }
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") {
         if (getComputedStyle(el).textOverflow === "ellipsis") shortened.push(`${name}: ${el.textContent.slice(0, 40)}`);
         else problems.push(`${name}: ${el.className || el.tagName} is wider than its place`);
       }
     }
+    // A title breaks between its words, never inside of one.
+    for (const title of card.querySelectorAll(".mdc-title")) {
+      const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      while (text.nextNode()) for (const word of text.currentNode.data.matchAll(/\S+/g)) {
+        const letters = document.createRange();
+        letters.setStart(text.currentNode, word.index);
+        letters.setEnd(text.currentNode, word.index + word[0].length);
+        const lines = new Set([...letters.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        if (lines.size > 1) { problems.push(`${name}: "${word[0]}" in the title is broken into ${lines.size} lines`); break; }
+      }
+    }
+    // "· page 2" and a minute stand whole: not cut, and not under the button beside them.
+    for (const place of card.querySelectorAll(".mdc-source-place")) {
+      const b = place.getBoundingClientRect();
+      const line = place.closest(".mdc-proof-text").getBoundingClientRect();
+      if (b.width >= 1 && (b.right > line.right + 0.5 || b.left < line.left - 0.5)) problems.push(`${name}: "${place.textContent.trim()}" is cut`);
+    }
     const parts = [...card.querySelectorAll(".mdc-main > *, .mdc-proofs > *")].map((el) => [el, el.getBoundingClientRect()]);
     for (const [a, r] of parts) for (const [b, q] of parts) if (a !== b && a.parentElement === b.parentElement && r.top < q.top && r.bottom > q.top + 0.5) problems.push(`${name}: ${a.className} lies on ${b.className}`);
+  }
+  // The deal as rows: every value begins at one edge, also "50%", which has no letter that says where it begins.
+  for (const deal of document.querySelectorAll(".mdww-tiles")) {
+    const values = [...deal.querySelectorAll(".mds-tile-value")].filter((el) => getComputedStyle(el.parentElement).display === "contents");
+    const starts = values.map((el) => { const words = document.createRange(); words.selectNodeContents(el); const r = words.getBoundingClientRect(); return getComputedStyle(deal).direction === "rtl" ? r.right : r.left; });
+    if (Math.max(...starts) - Math.min(...starts) > 1) problems.push(`the deal: its values begin at ${[...new Set(starts.map(Math.round))].join(", ")}`);
   }
   return { problems: [...new Set(problems)], shortened };
 }
@@ -91,16 +128,18 @@ const server = await preview({ root: desktop, base: "/", logLevel: "error", buil
 const base = server.resolvedUrls.local[0];
 const report = [];
 
-async function shoot(browser, engine, theme, lang, [name, query, width, height]) {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1.5, colorScheme: theme, reducedMotion: "reduce" });
+async function shoot(browser, engine, theme, lang, [name, query, width, height, press]) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: engine === "webkit" ? 2 : 1.5, colorScheme: theme, reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  const call = query.includes("board=page") ? await pretend(lang, { now: MOMENT }) : null;
+  const call = query.includes("board=page") ? await pretend(lang, query.includes("end=1") ? { speed: Infinity } : { now: MOMENT }) : null;
   try {
     await page.goto(`${base}scripts/screens/madadWeb.html?${query}&lang=${lang}&theme=${theme}${call ? `&source=${encodeURIComponent(call.address)}` : ""}`);
     // A board that breaks never draws: say why, not only that it is late.
     await page.waitForSelector(call ? ".mdw-line" : ".mdc", { timeout: 30000 }).catch((e) => { throw new Error(`${name} ${lang} ${theme} ${engine}: ${errors.join(" | ") || e.message.split("\n")[0]}`); });
+    if (query.includes("end=1")) await page.waitForSelector('.mdf[data-moment="after"]', { timeout: 30000 });
+    if (press) await page.locator(press).click();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(120);
     const picture = `${name}-${lang}-${theme}-${engine}.png`;

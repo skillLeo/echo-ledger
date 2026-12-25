@@ -16,6 +16,11 @@ final class Sentences
     /** Longer words that are written with a point in front of a number. */
     private const SHORTENED = ['approx', 'incl', 'excl'];
 
+    private const TEXTS_KEPT = 200;
+
+    /** @var array<string, array{chars: list<string>, ends: array<int, true>, commas: array<int, true>, parts: list<array{0: int, 1: int}>|null}> */
+    private static array $texts = [];
+
     /**
      * The sentence (or, with [$clauses], the part between commas) that holds the characters [$from, $to).
      *
@@ -23,15 +28,14 @@ final class Sentences
      */
     public static function around(string $text, int $from, int $to, bool $clauses): array
     {
-        $chars = mb_str_split($text, 1, 'UTF-8');
-        $marks = $clauses ? [...self::ENDS, ...self::PARTS] : self::ENDS;
+        ['chars' => $chars, 'ends' => $ends, 'commas' => $commas] = self::cut($text);
         $start = $from;
-        while ($start > 0 && ! self::endsAt($chars, $start - 1, $marks)) {
+        while ($start > 0 && ! isset($ends[$start - 1]) && ! ($clauses && isset($commas[$start - 1]))) {
             $start--;
         }
         $end = $to;
         $count = count($chars);
-        while ($end < $count && ! self::endsAt($chars, $end, $marks)) {
+        while ($end < $count && ! isset($ends[$end]) && ! ($clauses && isset($commas[$end]))) {
             $end++;
         }
         if ($end < $count && ! $clauses && $chars[$end] !== "\n") {
@@ -54,7 +58,11 @@ final class Sentences
      */
     public static function parts(string $text): array
     {
-        $length = mb_strlen($text, 'UTF-8');
+        $cut = self::cut($text);
+        if ($cut['parts'] !== null) {
+            return $cut['parts'];
+        }
+        $length = count($cut['chars']);
         $parts = [];
         for ($at = 0; $at < $length; $at = $end + 1) {
             [$from, $end] = self::around($text, $at, $at, clauses: true);
@@ -64,16 +72,41 @@ final class Sentences
             $end = max($end, $at);
         }
 
-        return $parts;
+        return self::$texts[$text]['parts'] = $parts;
+    }
+
+    /**
+     * The letters of a text and which of them end a sentence or only a part of it. The gates ask a hundred things about one
+     * line, so the last ones are kept.
+     *
+     * @return array{chars: list<string>, ends: array<int, true>, commas: array<int, true>, parts: list<array{0: int, 1: int}>|null}
+     */
+    private static function cut(string $text): array
+    {
+        if (! isset(self::$texts[$text])) {
+            $chars = mb_str_split($text, 1, 'UTF-8');
+            $ends = $commas = [];
+            foreach ($chars as $i => $char) {
+                if (self::endsAt($chars, $i, self::ENDS)) {
+                    $ends[$i] = true;
+                } elseif (self::endsAt($chars, $i, self::PARTS)) {
+                    $commas[$i] = true;
+                }
+            }
+            self::$texts = count(self::$texts) < self::TEXTS_KEPT ? self::$texts : [];
+            self::$texts[$text] = ['chars' => $chars, 'ends' => $ends, 'commas' => $commas, 'parts' => null];
+        }
+
+        return self::$texts[$text];
     }
 
     /** Whether the sentence that goes on after character [$at] ends with a question mark. */
     public static function isAsked(string $text, int $at): bool
     {
-        $chars = mb_str_split($text, 1, 'UTF-8');
+        ['chars' => $chars, 'ends' => $ends] = self::cut($text);
         // The mark can already be the last character of the piece itself.
-        for ($i = max(0, $at - 1); $i < count($chars); $i++) {
-            if (self::endsAt($chars, $i, self::ENDS)) {
+        for ($i = max(0, $at - 1), $count = count($chars); $i < $count; $i++) {
+            if (isset($ends[$i])) {
                 return in_array($chars[$i], self::QUESTION, true);
             }
         }

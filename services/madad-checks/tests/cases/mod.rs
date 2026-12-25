@@ -13,6 +13,8 @@ pub struct Rows {
     files: Value,
     topics: Value,
     pub rows: Vec<Value>,
+    /// The deals of the files stand in the word that was said ("5000 riyal"), as in docs/MADAD_PACK.md, and not in the code.
+    pub in_words: bool,
 }
 
 pub fn text<'a>(row: &'a Value, field: &str) -> &'a str {
@@ -68,7 +70,7 @@ impl Rows {
     pub fn read() -> Self {
         let mut table: Value = serde_json::from_str(TABLE).expect("data/cases.json is valid JSON");
         let rows = table["rows"].as_array_mut().map(std::mem::take).expect("rows");
-        Rows { files: table["files"].take(), topics: table["topics"].take(), rows }
+        Rows { files: table["files"].take(), topics: table["topics"].take(), rows, in_words: false }
     }
 
     /// The pack of this file. Every deal and everything that is apart gets a proof that opens.
@@ -84,7 +86,11 @@ impl Rows {
             assert!(topic.is_object(), "no topic {id}");
             topic.as_object_mut().expect("a topic").extend(change);
             topic["id"] = json!(id);
-            if let Some(deal) = topic["deal"].as_str().map(worth) {
+            if let Some(mut deal) = topic["deal"].as_str().map(worth) {
+                let word = file["money"].as_object().into_iter().flatten().find(|(word, code)| *word != "bare" && **code == deal["unit"]);
+                if let Some((word, _)) = word.filter(|_| self.in_words) {
+                    deal["unit"] = json!(word);
+                }
                 topic["deal"] = json!({"value": deal, "proof": [{"kind": "call", "recording_id": "r_old", "start_ms": 1_000, "end_ms": 2_000, "said_by": "them",
                                        "quote": format!("the deal about {id}"), "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]});
             }

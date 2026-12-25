@@ -33,7 +33,11 @@ function factDeals(array $story): array
 /** @return list<string> the ids of the facts that still ask the person something, on the page before a call */
 function factAsks(array $story): array
 {
-    return array_column(array_filter(BeforeCall::of($story['file']->fresh())['open'], fn (array $open): bool => $open['what'] === 'yes_waits'), 'id');
+    $page = BeforeCall::of($story['file']->fresh());
+
+    // A yes beside a deal is asked as "Which one is right?", any other one as "Right?": never the same one twice.
+    return array_column([...array_filter($page['which']['facts'] ?? [], fn (array $fact): bool => $fact['status'] === 'accepted'),
+        ...array_filter($page['open'], fn (array $open): bool => $open['what'] === 'yes_waits')], 'id');
 }
 
 it('makes a yes in the call the deal once the person says it is right, and not before', function () {
@@ -196,11 +200,12 @@ it('lets the person say later, and asks again on their next day', function () {
     topicAnswer($story, $topic, ['later' => true])->assertOk()->assertExactJson(['fact' => null]);
 
     $asks = fn (): bool => TwoValues::ask(Known::of($story['file']->fresh())) !== null;
-    expect($asks())->toBeFalse()->and(factAsks($story))->toBe([$story['heard']['website']->id]);
+    // Later is for the whole day: its yes is not asked in another form either.
+    expect($asks())->toBeFalse()->and(factAsks($story))->toBe([]);
     $this->travelTo(packTime('2026-12-25 23:59:00'));
-    expect($asks())->toBeFalse();
+    expect($asks())->toBeFalse()->and(factAsks($story))->toBe([]);
     $this->travelTo(packTime('2026-12-26 00:01:00'));
-    expect($asks())->toBeTrue();
+    expect($asks())->toBeTrue()->and(factAsks($story))->toBe([$story['heard']['website']->id]);
 });
 
 it('takes no answer about a fact of another topic, and none without a choice', function () {

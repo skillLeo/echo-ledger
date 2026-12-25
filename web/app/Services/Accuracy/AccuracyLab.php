@@ -9,6 +9,7 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\ScoreAccuracyJob;
 use App\Models\CaptureSession;
+use App\Models\EngineRun;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
@@ -31,7 +32,7 @@ use RuntimeException;
  *
  * Arabic (`ar`) and mixed Arabic and English (`ar+en`) are categories too; the mixed one has no engine list of its own,
  * so its winner is shown and changes no list. A comparison run may name the exact model of its engine (EnginePick): each
- * model is scored as an engine of its own. When it wins, its engine goes first only if that is the model set on Settings,
+ * model is scored as an engine of its own, also two of them on one recording (EngineRun). When it wins, its engine goes first only if that is the model set on Settings,
  * the one new recordings run; otherwise the winner is shown with the reason (`winner_note`), and no list changes.
  */
 final class AccuracyLab
@@ -59,8 +60,14 @@ final class AccuracyLab
     /** The spoken words of a transcript, line by line (the default reference before the owner corrects it). */
     public static function spokenText(?Transcript $transcript): string
     {
+        return self::spokenLines($transcript->segments ?? []);
+    }
+
+    /** @param  list<array<string, mixed>>  $segments */
+    private static function spokenLines(array $segments): string
+    {
         return implode("\n", array_values(array_filter(array_map(
-            fn ($s): string => trim((string) ($s['text'] ?? '')), $transcript->segments ?? []), fn (string $t): bool => $t !== '')));
+            fn ($s): string => trim((string) ($s['text'] ?? '')), $segments), fn (string $t): bool => $t !== '')));
     }
 
     /**
@@ -127,6 +134,9 @@ final class AccuracyLab
      * Scores every finished comparison run of the recording that has no score for the current references: the original
      * transcript against the original reference, its Roman Urdu view against the Roman Urdu one. A run whose Roman Urdu
      * view is not made yet has it made; the recording is scored again when it is ready (MakeTranscriptViewsJob).
+     *
+     * A comparison is about the engines, so the words are those the engine wrote, before any vocabulary rule: a rule added
+     * between two runs would give the same words two numbers. A score from before that is made again (`as_written`).
      */
     public function scoreSession(CaptureSession $session): int
     {
@@ -135,25 +145,61 @@ final class AccuracyLab
         }
         $hash = self::referenceHash($session);
         $scored = 0;
-        foreach ($session->trials()->with('captureSession')->where('status', TranscriptStatus::Completed->value)->get() as $run) {
-            $previous = $run->meta['score'] ?? null;
-            if (is_array($previous) && ($previous['reference'] ?? null) === $hash && ($previous['roman_pending'] ?? false) !== true) {
-                continue;
+        foreach ([$session->trials(), $session->engineRuns()] as $runs) {
+            foreach ($runs->with('captureSession')->where('status', TranscriptStatus::Completed->value)->get() as $run) {
+                if (self::isScored($session, $run)) {
+                    continue;
+                }
+                $roman = $session->reference_roman !== null ? $this->romanView($run) : null;
+                $seconds = $run->completed_at !== null ? max(0, $run->created_at->diffInSeconds($run->completed_at, true)) : null;
+                $audioMinutes = max(1 / 60, (int) ($session->duration_ms ?? 0) / 60000);
+                $run->forceFill(['meta' => [...($run->meta ?? []), 'score' => array_filter([
+                    'reference' => $hash,
+                    'as_written' => true,
+                    'original' => $session->reference_text !== null ? self::rates($session->reference_text, self::spokenLines(EngineRuns::written($run)['segments'] ?? []), false) : null,
+                    'roman' => is_string($roman) ? self::rates((string) $session->reference_roman, $roman, true) : null,
+                    'roman_pending' => $roman === false ? true : null,
+                    'seconds_per_audio_minute' => $seconds !== null ? round($seconds / $audioMinutes, 1) : null,
+                ], fn ($value): bool => $value !== null)]])->save();
+                $scored++;
             }
-            $roman = $session->reference_roman !== null ? $this->romanView($run) : null;
-            $seconds = $run->completed_at !== null ? max(0, $run->created_at->diffInSeconds($run->completed_at, true)) : null;
-            $audioMinutes = max(1 / 60, (int) ($session->duration_ms ?? 0) / 60000);
-            $run->forceFill(['meta' => [...($run->meta ?? []), 'score' => array_filter([
-                'reference' => $hash,
-                'original' => $session->reference_text !== null ? self::rates($session->reference_text, self::spokenText($run), false) : null,
-                'roman' => is_string($roman) ? self::rates((string) $session->reference_roman, $roman, true) : null,
-                'roman_pending' => $roman === false ? true : null,
-                'seconds_per_audio_minute' => $seconds !== null ? round($seconds / $audioMinutes, 1) : null,
-            ], fn ($value): bool => $value !== null)]])->save();
-            $scored++;
         }
 
         return $scored;
+    }
+
+    /** Whether [$run] has its whole score against the references [$session] has now. */
+    public static function isScored(CaptureSession $session, Transcript $run): bool
+    {
+        $score = $run->meta['score'] ?? null;
+
+        return is_array($score) && ($score['reference'] ?? null) === self::referenceHash($session)
+            && ($score['as_written'] ?? false) === true && ($score['roman_pending'] ?? false) !== true;
+    }
+
+    /**
+     * The score of a finished run against the references [$session] has now; null while it has none.
+     *
+     * @return array{wer: float|null, cer: float|null, roman_wer: float|null, roman_cer: float|null, roman_pending: bool, seconds_per_audio_minute: float|null}|null
+     */
+    public static function scoreOf(CaptureSession $session, Transcript $run): ?array
+    {
+        $score = $run->meta['score'] ?? null;
+        if (! $session->hasReference() || ! is_array($score) || ($score['reference'] ?? null) !== self::referenceHash($session)) {
+            return null;
+        }
+        // A score from before v1.5 has the original's rates at the top.
+        $original = is_array($score['original'] ?? null) ? $score['original'] : (isset($score['wer']) ? $score : null);
+        $roman = is_array($score['roman'] ?? null) ? $score['roman'] : null;
+
+        return [
+            'wer' => $original !== null ? (float) $original['wer'] : null,
+            'cer' => $original !== null ? (float) $original['cer'] : null,
+            'roman_wer' => $roman !== null ? (float) $roman['wer'] : null,
+            'roman_cer' => $roman !== null ? (float) $roman['cer'] : null,
+            'roman_pending' => ($score['roman_pending'] ?? false) === true,
+            'seconds_per_audio_minute' => is_numeric($score['seconds_per_audio_minute'] ?? null) ? (float) $score['seconds_per_audio_minute'] : null,
+        ];
     }
 
     /**
@@ -172,50 +218,41 @@ final class AccuracyLab
             ->where(fn (Builder $q) => $q->whereNotNull('reference_text')->orWhereNotNull('reference_roman'))
             ->with('client')->orderByDesc('reference_set_at')->get();
         $runs = Transcript::query()->whereIn('capture_session_id', $sessions->pluck('id'))->where('kind', TranscriptKind::Trial->value)
-            ->where('status', TranscriptStatus::Completed->value)->get();
+            ->where('status', TranscriptStatus::Completed->value)->get()->toBase()
+            // Those beside another version of their engine; without their words, which are not needed to add up scores.
+            ->concat(EngineRun::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->pluck('id'))
+                ->where('status', TranscriptStatus::Completed->value)->get(['id', 'capture_session_id', 'provider', 'version', 'status', 'meta']));
         $costs = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('transcript_id', $runs->pluck('id'))
             ->selectRaw('transcript_id, SUM(cost_usd) as cost')->groupBy('transcript_id')->pluck('cost', 'transcript_id');
 
         $groups = [];
         $recordings = [];
         foreach ($sessions as $session) {
-            $hash = self::referenceHash($session);
             $hours = max(1 / 3600, (int) ($session->duration_ms ?? 0) / 3_600_000);
             $category = $this->category($session);
             $row = ['id' => $session->id, 'title' => $session->displayTitle(), 'language' => self::categoryLabel($category), 'scores' => []];
             foreach ($runs->where('capture_session_id', $session->id) as $run) {
-                $score = $run->meta['score'] ?? null;
+                $score = self::scoreOf($session, $run);
                 $pick = self::pickOf($run);
                 $id = $pick?->key() ?? $run->provider;
-                if (! is_array($score) || ($score['reference'] ?? null) !== $hash) {
-                    $row['scores'][$id] = null; // being scored
-
-                    continue;
+                $row['scores'][$id] = $score;
+                if ($score === null) {
+                    continue; // being scored
                 }
-                // A score from before v1.5 has the original's rates at the top.
-                $original = is_array($score['original'] ?? null) ? $score['original'] : (isset($score['wer']) ? $score : null);
-                $roman = is_array($score['roman'] ?? null) ? $score['roman'] : null;
                 $engine = $groups[$category][$id] ?? ['original' => [], 'roman' => [], 'speed' => [], 'cost_per_hour' => [], 'label' => $pick?->label() ?? $run->provider, 'model' => $pick?->model];
-                if ($original !== null) {
-                    $engine['original'][] = [(float) $original['wer'], (float) $original['cer']];
+                if ($score['wer'] !== null) {
+                    $engine['original'][] = [$score['wer'], $score['cer']];
                 }
-                if ($roman !== null) {
-                    $engine['roman'][] = [(float) $roman['wer'], (float) $roman['cer']];
+                if ($score['roman_wer'] !== null) {
+                    $engine['roman'][] = [$score['roman_wer'], $score['roman_cer']];
                 }
-                if (is_numeric($score['seconds_per_audio_minute'] ?? null)) {
-                    $engine['speed'][] = (float) $score['seconds_per_audio_minute'];
+                if ($score['seconds_per_audio_minute'] !== null) {
+                    $engine['speed'][] = $score['seconds_per_audio_minute'];
                 }
                 if (isset($costs[$run->id])) {
                     $engine['cost_per_hour'][] = (float) $costs[$run->id] / $hours;
                 }
                 $groups[$category][$id] = $engine;
-                $row['scores'][$id] = [
-                    'wer' => $original !== null ? (float) $original['wer'] : null,
-                    'cer' => $original !== null ? (float) $original['cer'] : null,
-                    'roman_wer' => $roman !== null ? (float) $roman['wer'] : null,
-                    'roman_cer' => $roman !== null ? (float) $roman['cer'] : null,
-                    'roman_pending' => ($score['roman_pending'] ?? false) === true,
-                ];
             }
             $recordings[] = $row;
         }

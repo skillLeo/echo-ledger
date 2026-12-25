@@ -12,6 +12,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\StaffDownload;
 use App\Mail\MailServerChangedMail;
 use App\Mail\TestMail;
 use App\Models\User;
@@ -771,6 +772,7 @@ class Settings extends Page
     public function exportSettings(): StreamedResponse
     {
         $document = app(SettingsTransfer::class)->export();
+        StaffDownload::note('Settings');
 
         return response()->streamDownload(
             function () use ($document): void {

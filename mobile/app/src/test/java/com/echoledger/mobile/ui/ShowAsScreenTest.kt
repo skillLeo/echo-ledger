@@ -121,6 +121,12 @@ class ShowAsScreenTest : ScreenTest() {
         assertNull(ShowAs.lines(segments, ShowAs.ROMAN, ready.copy(status = "making")))
         assertEquals("The view could not be made: no key", ShowAs.status(ShowAs.ENGLISH, ready.copy(status = "failed", error = "no key")))
         assertNull(ShowAs.status(ShowAs.ORIGINAL, ready))
+
+        // An English or Urdu call in Arabic, where the server offers it; an answer without it has no such lines.
+        assertEquals(listOf("مرحبا", "شكرا"), ShowAs.lines(segments, ShowAs.ARABIC, ready.copy(arabic = listOf("مرحبا", "شكرا"))))
+        assertNull(ShowAs.lines(segments, ShowAs.ARABIC, ready))
+        assertEquals("العربية view. The transcript itself is unchanged.", ShowAs.status(ShowAs.of("arabic"), ready))
+        assertEquals("Arabic", ShowAs.languageName("arabic"))
     }
 
     @Test

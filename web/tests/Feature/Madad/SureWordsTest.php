@@ -212,6 +212,8 @@ it('knows every place that reads the words of a call', function (): void {
         'Models/Transcript.php' => 'the transcript', 'Services/Accounts/AccountExporter.php' => 'the account\'s export', 'Services/Accuracy/AccuracyLab.php' => 'scores of engines',
         'Services/AiExport/AiExportBuilder.php' => 'the export for an AI', 'Services/ClientAi/ClientWorkspace.php' => 'notes and brief, with (verify)', 'Services/ClientAi/PassageSearch.php' => 'passages for Ask',
         'Services/Connector/ConnectorLibrary.php' => 'the connector', 'Services/DoubleCheck.php' => 'a second engine', 'Services/LibrarySearch.php' => 'the search', 'Services/Screens/MeetingPack.php' => 'the meeting pack',
+        'Services/Madad/Reading/CallReader.php' => 'reads a call for facts: its lines say what is unsure, and the gates take no value from that',
+        'Services/Madad/Reading/ReadForFacts.php' => 'asks which voices the call has, and no word',
         'Services/Sharing/Teammates.php' => 'a copy for a teammate', 'Services/Sharing/WhatsAppMessage.php' => 'a message a person sends', 'Services/ShortNoteCheck.php' => 'a second engine',
         'Services/TranscriptEditor.php' => 'the editor', 'Services/TranscriptExporter.php' => 'the exports', 'Services/TranscriptStore.php' => 'keeps the transcript', 'Services/Views/SureWords.php' => 'only sure words',
         'Services/Views/TranscriptViews.php' => 'makes the views',

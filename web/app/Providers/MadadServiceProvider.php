@@ -15,7 +15,10 @@ use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\RefuseUnsavedCalls;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
+use App\Models\CaptureSession;
+use App\Models\Transcript;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Madad\Reading\ReadForFacts;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -59,6 +62,9 @@ final class MadadServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Event::listen(ResponseReceived::class, [CompanyRoom::class, 'heard']); // the companies' "too many" also counts for calls
+        // Calls are read for facts once their words are there, or are other ones; each looks first whether Madad is open.
+        Transcript::saved(ReadForFacts::wordsSaved(...));
+        CaptureSession::updated(ReadForFacts::callChanged(...));
         // With the routes cached (php artisan route:cache) they are read from there, as the door was when it was made.
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));
