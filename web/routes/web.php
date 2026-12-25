@@ -253,7 +253,7 @@ Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(funct
 });
 // Since the security review of 2.0.0-l: the old address's "Put my address back" after an email change; signed, 7 days,
 // no sign-in (whoever changed the address may hold the account). The link shows a page; its button does it.
-Route::middleware(['signed', 'throttle:account'])->group(function (): void {
+Route::middleware(['signed', 'throttle:account', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/account/email/restore/{user}', [EmailRestoreController::class, 'show'])->whereNumber('user')->name('account.email.restore');
     Route::post('/account/email/restore/{user}', [EmailRestoreController::class, 'restore'])->whereNumber('user')->name('account.email.restore.store');
 });
@@ -272,8 +272,8 @@ Route::get('/ai-exports/{export}/download', AiExportDownloadController::class)
 
 // The apps' browser sign-in (v1.5, docs/API.md "Signing in with an account"): PKCE S256, the approval page behind the
 // console's sign-in, then the app's echoledger://signed-in link with a one-time code. With the console's session check:
-// a session it has ended (the password changed since) gets the sign-in here too.
-Route::middleware([AuthenticateSession::class, 'throttle:device-sign-in'])->group(function (): void {
+// a session it has ended (the password changed since) gets the sign-in here too. In the reader's language.
+Route::middleware([AuthenticateSession::class, 'throttle:device-sign-in', VisitorLanguage::class, AccountLanguage::class])->group(function (): void {
     Route::get('/device/sign-in', [DeviceSignInController::class, 'show'])->name('device.sign-in');
     Route::post('/device/sign-in', [DeviceSignInController::class, 'approve'])->middleware('auth:web')->name('device.sign-in.approve');
 });
