@@ -126,7 +126,9 @@ fun V2AskScreen(
     /** Search's "Ask about “…”": the question to start from, written in and not yet asked (as on the computer). */
     start: String? = null,
     /** [start] is in the field: the shell forgets it, so coming back to Ask later starts empty again. */
-    onStarted: () -> Unit = {}
+    onStarted: () -> Unit = {},
+    /** A project's Overview Ask box: [start] is asked at once, in the [fixedProject] (the web's and the desktop's). */
+    askAtStart: Boolean = false
 ) {
     val all by vm.clients.collectAsState()
     val projects = fixedProject?.let { listOf(it) } ?: all
@@ -134,18 +136,36 @@ fun V2AskScreen(
     var selected by rememberSaveable { mutableStateOf(if (fixedProject == null) EVERYWHERE else fixedProject.id) }
     var question by rememberSaveable { mutableStateOf(start.orEmpty()) }
     var state by remember { mutableStateOf<AskState>(AskState.Idle) }
-    LaunchedEffect(start) {
-        if (start != null) {
-            question = start
-            state = AskState.Idle
-            onStarted()
-        }
-    }
     // The language the app speaks (the account's while signed in), never the phone's own.
     val appLanguage = if (com.echoledger.mobile.ui.v2.account.appLocale().language == "ur") EchoLanguage.Urdu else EchoLanguage.English
     var answerIn by rememberSaveable { mutableStateOf(AskLanguage.from(appLanguage)) }
     val scope = rememberCoroutineScope()
     val res = LocalResources.current
+    val ask: (String) -> Unit = { id ->
+        state = AskState.Asking
+        scope.launch {
+            val target = if (id == EVERYWHERE) AskScope.Everywhere else AskScope.Project(id)
+            when (val outcome = vm.askOutcome(target, question.trim(), answerIn.wire)) {
+                is AskOutcome.Answer -> state = AskState.Answer(outcome.answer)
+
+                // The connection sentence only when offline; else the core's plain words, or ours when they're generic.
+                is AskOutcome.Failed -> state = failure(res, outcome)
+            }
+        }
+    }
+    LaunchedEffect(start) {
+        if (start != null) {
+            question = start
+            state = AskState.Idle
+            onStarted()
+            if (askAtStart && fixedProject != null && start.isNotBlank()) ask(fixedProject.id)
+        }
+    }
+    // Whether the server has AI set up (one answer for every project), read from a project's workspace and said before
+    // anything is asked, as on the desktop; unknown (no project, or it could not be read) asks as before.
+    val probe = selected.takeIf { it != EVERYWHERE } ?: projects.firstOrNull()?.id
+    var aiReady by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(probe) { aiReady = probe?.let { vm.aiConfigured(it) } }
     V2AskContent(
         projects = projects,
         selectedId = selected,
@@ -157,18 +177,7 @@ fun V2AskScreen(
         question = question,
         onQuestion = { question = it },
         state = state,
-        onAsk = { id ->
-            state = AskState.Asking
-            scope.launch {
-                val target = if (id == EVERYWHERE) AskScope.Everywhere else AskScope.Project(id)
-                when (val outcome = vm.askOutcome(target, question.trim(), answerIn.wire)) {
-                    is AskOutcome.Answer -> state = AskState.Answer(outcome.answer)
-
-                    // The connection sentence only when offline; else the core's plain words, or ours when they're generic.
-                    is AskOutcome.Failed -> state = failure(res, outcome)
-                }
-            }
-        },
+        onAsk = ask,
         everywhere = fixedProject == null,
         onOpenAt = onOpenAt,
         answerIn = answerIn,
@@ -177,7 +186,8 @@ fun V2AskScreen(
         inProject = fixedProject != null,
         onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) },
         onClear = { state = AskState.Idle },
-        onOpenFile = onOpenFile
+        onOpenFile = onOpenFile,
+        aiReady = aiReady
     )
 }
 
@@ -204,7 +214,9 @@ fun V2AskContent(
     /** Clear the answer: back to the empty page, the question kept. */
     onClear: () -> Unit = {},
     /** A file source opens the project asked about; across all recordings no one project is known, so it doesn't. */
-    onOpenFile: ((projectId: String) -> Unit)? = null
+    onOpenFile: ((projectId: String) -> Unit)? = null,
+    /** False: the server has no AI set up, so Ask waits and says why; null: not known, Ask as usual. */
+    aiReady: Boolean? = null
 ) {
     val c = EchoV2.colors
     val fileProject = selectedId?.takeIf { it != EVERYWHERE }
@@ -265,10 +277,11 @@ fun V2AskContent(
                     stringResource(R.string.v2_ask_ask_button),
                     { onAsk(chosen.id) },
                     Modifier.fillMaxWidth(),
-                    enabled = question.isNotBlank(),
+                    enabled = question.isNotBlank() && aiReady != false,
                     loading = state == AskState.Asking,
                     loadingText = stringResource(R.string.v2_ask_asking)
                 )
+                if (aiReady == false) EchoBanner(stringResource(R.string.v2_ask_no_ai), EchoBannerKind.Warning)
             }
             when (state) {
                 AskState.Idle -> EchoEmptyState(
