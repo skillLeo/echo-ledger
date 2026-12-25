@@ -1,6 +1,9 @@
 package com.echoledger.mobile.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
 
 /**
@@ -43,3 +46,11 @@ object PlaceNames {
     /** The name on the classic screens, which are in English only. */
     fun classic(flags: Map<String, Boolean>): String = if (isNew(flags)) "People & projects" else "Projects"
 }
+
+/** Whether the screens inside say the new name: the shell sets it once, from the flags it opened with. */
+val LocalPeopleNames = staticCompositionLocalOf { false }
+
+/** [line] in the screen's language, by [LocalPeopleNames], with its [values] filled in. */
+@Composable
+fun placeText(line: PlaceNames.Line, vararg values: Any): String =
+    stringResource(if (LocalPeopleNames.current) line.on else line.off, *values)

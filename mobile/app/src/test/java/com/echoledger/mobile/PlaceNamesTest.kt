@@ -2,6 +2,9 @@ package com.echoledger.mobile
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -13,9 +16,11 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.ClientWorkspaceScreen
+import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.PlaceNames.Line
 import com.echoledger.mobile.ui.ProjectsScreen
+import com.echoledger.mobile.ui.placeText
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
@@ -125,6 +130,18 @@ class PlaceNamesTest : ScreenTest() {
         assertEquals(emptyList<String>(), said().filter(oldName::containsMatchIn))
         // A project is still a project.
         assertTrue(said().toString(), said().contains("New project"))
+    }
+
+    @Test
+    fun `a line inside the shell says the name the shell set, with its values`() {
+        show {
+            Column {
+                Text(placeText(Line.Pinned, "Acme"))
+                CompositionLocalProvider(LocalPeopleNames provides true) { Text(placeText(Line.Pinned, "Acme")) }
+            }
+        }
+        val pinned = listOf("“Acme” is pinned at the top of Projects.", "“Acme” is pinned at the top of People & projects.")
+        assertEquals(pinned, said())
     }
 
     @Test
