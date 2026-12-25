@@ -1,6 +1,7 @@
 """Tests with pretend engines: no key, no net, nothing is paid.
     MADAD_STARTER=... python3 -m unittest test_match   (from this folder)
 Without MADAD_STARTER a simple counter for English takes the place of the bench's rules, and the test of the real ones is skipped and says so."""
+import hashlib
 import json
 import math
 import os
@@ -33,7 +34,6 @@ def drivers() -> list[dict]:
 
 
 def pretend(args: list[str]) -> int:
-    import hashlib
     if args == ["--list"]:
         print("\n".join(map(json.dumps, drivers())))
         return 0
@@ -71,6 +71,10 @@ import match  # noqa: E402
 import winner  # noqa: E402
 
 needs_the_rules = unittest.skipUnless(RULES, "needs the rule files (MADAD_STARTER)")
+
+
+def tearDownModule():
+    EMPTY.cleanup()
 
 
 class Simple:
@@ -290,6 +294,36 @@ class Match(unittest.TestCase):
         self.assertEqual((t["clips"], t["compared"], t["left out for all"]), (48, 47, {"hole": 1}))
         self.assertEqual({s["words wrong %"]["of"] for s in t["alone"].values()}, {t["alone"]["usual"]["words wrong %"]["of"]})
         self.assertIn("hole gave no answer to 1 of 48 clips: they are left out for all.", page)
+        # One in 48 is more than one in a hundred: whoever reads that it wins, or why it does not, reads this too.
+        v = t["verdict"]["other family"]
+        self.assertEqual((v["winner"], v["says"]), ("hole", "hole takes the place of usual, but it gave no answer to 1 of 48 clips, more than 1 in 100"))
+        self.assertTrue(v["why"]["hole"].endswith("; it gave no answer to 1 of 48 clips"), v["why"]["hole"])
+        self.assertIn("**hole takes the place of usual, but it gave no answer to 1 of 48 clips, more than 1 in 100**", page)
+
+    def test_a_loser_and_the_engine_of_today_do_not_hide_what_they_left_out(self):
+        self.go("run", "usual", "hole", more=("--usd", "1"), today={"other family": "hole"})
+        v = self.table()["verdict"]["other family"]
+        self.assertEqual((v["winner"], v["says"]), (None, "no winner, keep hole. It gave no answer to 1 of 48 clips, more than 1 in 100"))
+        self.assertNotIn("gave no answer", v["why"]["usual"])
+
+    # ------------------------------------------------------------ whose rules have counted
+    def test_every_table_says_whose_rules_have_counted(self):
+        before = os.environ.pop("MADAD_RULES", None)
+        self.addCleanup(lambda: os.environ.pop("MADAD_RULES", None) if before is None else os.environ.update(MADAD_RULES=before))
+        self.go("run", "usual", "perfect", more=("--usd", "1"))
+        for program, says in ((None, "the bench's Python rules, not those of the app: MADAD_RULES is not set"),
+                              ("/bench/rules/0123456789ab/dump-names", "the app's, commit 0123456789ab"),
+                              (str(self.program), f"the program {hashlib.sha256(self.program.read_bytes()).hexdigest()[:12]}, of no known commit")):
+            with self.subTest(says):
+                os.environ.pop("MADAD_RULES", None) if program is None else os.environ.update(MADAD_RULES=program)
+                _, page, err = self.go("count", "usual", "perfect")
+                self.assertIn(f"\n**Rules that counted:** {says}.", page.split("\n## ")[0])
+                self.assertEqual({t["rules"] for t in json.loads((self.d / "table.json").read_text(encoding="utf-8")).values()}, {says})
+                self.assertEqual("MADAD_RULES" in err, program is None, err)          # said aloud too: the table may be read much later
+
+    def test_the_page_says_that_nobody_is_asked_a_second_time(self):
+        _, page, _ = self.go("run", "usual", "second", more=("--usd", "1"), jobs=("ear 1", "ear 2"), today={"ear 1": "usual", "ear 2": "second"})
+        self.assertIn("In a call an ear is asked again about a red line, here nobody is: more red lines stay than in a call, for every engine alike.", page)
 
     def test_an_engine_that_does_not_answer_ends_and_is_not_compared(self):
         code, page, err = self.go("run", "usual", "fails", more=("--usd", "1"))
