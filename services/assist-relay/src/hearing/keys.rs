@@ -47,6 +47,9 @@ pub struct EngineConfig {
     pub model: Option<String>,
     /// How long it may take before the next engine is asked too: the time in which it answers 95 of 100 clips.
     pub patience_ms: Option<u64>,
+    /// Our account at this company does not teach its models, and somebody has checked that. Without it an engine whose
+    /// company learns from what it hears unless told otherwise stays closed.
+    pub opted_out: bool,
 }
 
 impl EarsConfig {
@@ -199,7 +202,7 @@ impl Engines {
             .find(|(_, vendor)| *vendor == info.vendor)?;
         let given = keys.get(*company)?;
         let own = self.config.engines.get(id).cloned().unwrap_or_default();
-        let settings = for_calls(own.model, given.region.clone());
+        let settings = for_calls(own.model, given.region.clone(), own.opted_out);
         match (self.make)(id, &Key::new(&given.key), &settings) {
             Ok(engine) => Some(Seat {
                 engine,
@@ -218,12 +221,13 @@ impl Engines {
 
 /// Real calls: an engine whose company keeps or learns from a clip in a way nobody has settled yet then hears nothing,
 /// whatever relay.toml says.
-fn for_calls(model: Option<String>, region: Option<String>) -> Settings {
+fn for_calls(model: Option<String>, region: Option<String>, opted_out: bool) -> Settings {
     Settings {
         enabled: true,
         model,
         region,
         sound: Sound::Customers,
+        opted_out,
         ..Settings::default()
     }
 }
@@ -292,11 +296,13 @@ mod tests {
 
     #[test]
     fn an_engine_gets_the_sound_of_real_calls_and_never_passes_as_a_test() {
-        let settings = for_calls(None, None);
-        assert_eq!(
-            (settings.enabled, settings.sound, settings.opted_out),
-            (true, Sound::Customers, false)
-        );
+        for opted_out in [false, true] {
+            let settings = for_calls(None, None, opted_out);
+            assert_eq!(
+                (settings.enabled, settings.sound, settings.opted_out),
+                (true, Sound::Customers, opted_out)
+            );
+        }
     }
 
     /// Munsit is closed for real calls (nobody has settled what it keeps). A key in Admin does not open it.

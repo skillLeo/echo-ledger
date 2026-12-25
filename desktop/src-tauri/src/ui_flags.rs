@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 34] = [
+pub const KNOWN: [&str; 42] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -77,6 +77,17 @@ pub const KNOWN: [&str; 34] = [
     "request_messages",
     // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (crate::sidebar, the window's rail).
     "sidebar_custom",
+    // Madad (docs/MADAD_CONTRACT.md), all off until it is ready: translated captions, the red line under words that were
+    // not heard surely, the translation read aloud in the person's own headphones, and "Read only".
+    "gt_captions",
+    "gt_doubt",
+    "gt_voice",
+    "gt_read_only",
+    // The new call window, its strip with Check and What to say, People & projects, and agreements both sides confirm.
+    "md_window",
+    "md_check",
+    "md_people",
+    "md_agreed",
 ];
 
 /// The event the window hears when the cached flags change.

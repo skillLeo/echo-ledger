@@ -11,7 +11,7 @@
                 <x-el.v2.icon name="folder" class="v2-empty-icon" />
                 <p class="v2-empty-title">{{ __('No projects yet') }}</p>
                 <p class="v2-empty-text">{{ __('Ask works on a project\'s recordings. Put recordings in a project from Library first.') }}</p>
-                <a class="v2-btn v2-btn-secondary" href="{{ \App\Filament\Resources\Clients\ClientResource::getUrl('index') }}">{{ __('Projects') }}</a>
+                <a class="v2-btn v2-btn-secondary" href="{{ \App\Filament\Resources\Clients\ClientResource::getUrl('index') }}">{{ \App\Support\PlaceNames::t('name') }}</a>
             </div>
         @else
             <form class="v2-card v2-stack-s" wire:submit="ask">

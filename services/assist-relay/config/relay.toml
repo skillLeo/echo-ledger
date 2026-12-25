@@ -145,6 +145,9 @@ patience_ms = 900
 patience_ms = 900
 [ears.engines.scribe-v3]
 patience_ms = 900
+# ElevenLabs learns from what it hears until the account says no. It hears nothing before somebody has checked that switch
+# in our account and writes true here.
+opted_out = false
 [ears.engines.groq-whisper]
 patience_ms = 900
 

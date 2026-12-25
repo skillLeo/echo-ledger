@@ -27,15 +27,56 @@ Example, "them" from 61.9 s, two (much too small) Opus packets:
 01 01 00 00 00 00 00 00 f1 cc 00 02 48 aa 00 03 48 bb cc
 ```
 
+## From the microphone to an engine
+
+```
+Encoder::encode   20 ms of samples      -> one packet          one encoder for each side
+frame::write      up to 5 packets       -> one message
+frame::read       one message           -> the same, checked
+Ring::push        keeps the last 90 seconds of both sides
+Ring::cut         a line and its margins -> a clip, or the reason why there is none
+```
+
+- **The caller names the margins.** Nothing here has a default for them.
+- **The cut is exact.** An Opus packet lags 6.5 ms behind the sound that went in. The cutter takes that out again, so
+  the first and the last sample of a clip are the ones asked for. A clip near the start of the call begins at 0.
+- **Nothing is filled in, moved, cleaned or made louder**, and the two sides are never mixed.
+- `Clip::heard` says how the line sounds: normal, too quiet, or clipped. Both limits are start values, to be set by
+  measuring.
+
+### When there is no clip
+
+| Code | Meaning | What the caller does |
+|---|---|---|
+| `not_yet` | This side's sound is there only up to `until_ms` | Asks again a little later |
+| `gap` | A piece from `from_ms` to `to_ms` never came, or could not be read | Marks the line as not checked |
+| `too_old` | The line starts more than 90 seconds ago | Marks the line as not checked |
+| `empty` | The line ends before it starts | A mistake of the caller |
+
+A side that is muted stays `not_yet`, because the ring cannot tell a pause from sound that is late. So the caller needs
+a time limit of its own. A message that comes late still fills its own gap.
+
+**The ring believes the start of a message.** One start far ahead moves the time of both sides on: all sound is gone, and
+every real piece after it is `TooOld`. `clear` does not set the time back. So the caller compares the start with the time
+of the call before it hands a message over.
+
+`Ring::tick` moves the time on when no sound comes. Call it about once a second, or old sound stays longer than it
+should.
+
 ## Rules the code keeps
 
 - Sound is only ever in a `Sound`. It cannot be printed, cloned or serialized, and it is zero in memory once dropped.
 - An error says what is wrong with a message, never what was in it.
 - `Loudness` says how loud each packet is, one number for 20 ms, and keeps the samples to itself.
+- The state of the Opus library lies in memory of this crate, which is zero once dropped. While the library packs or
+  unpacks a packet it also makes working copies of those 20 ms and the 20 ms before, and frees them without zeros. The
+  relay wipes every freed block for that reason (card MA-04b).
+- `unsafe` is allowed in `src/opus.rs` only.
 
 ## Tests
 
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --release --test speed -- --ignored     # cuts 4 s of sound in under 10 ms
 ```

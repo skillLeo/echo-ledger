@@ -22,6 +22,7 @@ const SETTLE_MS: u64 = 80;
 pub struct Ring {
     me: VecDeque<Message>,
     them: VecDeque<Message>,
+    bytes: usize,
     now_ms: u64,
 }
 
@@ -102,6 +103,7 @@ impl Ring {
             return Err(NotKept::Twice);
         }
         let end_ms = message.end_ms();
+        self.bytes += message.bytes();
         pieces.insert(at, message);
         self.tick(end_ms);
         Ok(())
@@ -113,7 +115,7 @@ impl Ring {
         let since_ms = self.since_ms();
         for pieces in [&mut self.me, &mut self.them] {
             while pieces.front().is_some_and(|piece| piece.end_ms() <= since_ms) {
-                pieces.pop_front();
+                self.bytes -= pieces.pop_front().map_or(0, |old| old.bytes());
             }
         }
     }
@@ -122,11 +124,12 @@ impl Ring {
     pub fn clear(&mut self) {
         self.me = VecDeque::new();
         self.them = VecDeque::new();
+        self.bytes = 0;
     }
 
     /// The bytes of sound it holds.
     pub fn bytes(&self) -> usize {
-        self.me.iter().chain(&self.them).map(Message::bytes).sum()
+        self.bytes
     }
 
     /// One side from `before_ms` before a line to `after_ms` after it. A line in the first moments of the recording has
@@ -243,8 +246,8 @@ pub(crate) fn unpack(format: Format, decoder: &mut Option<Decoder>, packet: &[u8
             decoder.decode(packet, out)
         }
         Format::Plain => {
-            for (sample, bytes) in out.iter_mut().zip(packet.chunks_exact(2)) {
-                *sample = i16::from_le_bytes([bytes[0], bytes[1]]);
+            for (sample, bytes) in out.iter_mut().zip(packet.as_chunks().0) {
+                *sample = i16::from_le_bytes(*bytes);
             }
             Ok(())
         }

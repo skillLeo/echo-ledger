@@ -70,8 +70,8 @@ impl Clip {
             head[34..36].copy_from_slice(&16u16.to_le_bytes());
             head[36..40].copy_from_slice(b"data");
             head[40..].copy_from_slice(&(data as u32).to_le_bytes());
-            for (to, sample) in body.chunks_exact_mut(2).zip(&self.samples) {
-                to.copy_from_slice(&sample.to_le_bytes());
+            for (to, sample) in body.as_chunks_mut().0.iter_mut().zip(&self.samples) {
+                *to = sample.to_le_bytes();
             }
         })
     }

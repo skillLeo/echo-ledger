@@ -340,6 +340,12 @@ final class UsageLedger
         }
     }
 
+    /** Forgets it: the call is gone and nothing of it stays, its id included (App\Services\UnsavedCalls). */
+    public static function forgetStreamingModel(string $sessionId): void
+    {
+        Cache::forget('stt-granted-model:'.$sessionId);
+    }
+
     /** The model the recording's grant used, when it was an AssemblyAI grant this server remembers. */
     private static function grantedStreamingModel(SttProviderKey $provider, ?string $sessionId): ?string
     {
