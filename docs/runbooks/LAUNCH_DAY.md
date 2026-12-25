@@ -112,13 +112,21 @@ it off reaches the apps the next time they read their settings.
 | `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
 | `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
 | `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
+| `projects_v2` | The redesigned Projects in the apps and the console | **Everyone**, after the check below |
+| `labels_v2` | Labels with their own look and Settings › Labels | **Everyone**, once the phone's Settings search finds Labels |
+| `sidebar_custom` | Hide, show and reorder the sidebar's items, and choose the phone's bottom-bar tabs | **Everyone**, after the check below |
+| `row_menu_v2` | Desktop rows with one menu, and selection mode | **Everyone**, after the check below |
+| `ui_compact_floating` | The desktop's windows in calls small by default, in sizes S, M and L | **Everyone** |
+| `export_proof` | Export my data asks for the password or a code first | **Everyone**, once the app release that sends the proof is out |
+| `request_messages` | Request links: a message, voice notes, screenshots and files, sent together | Off until its last security point (SW-48) is fixed and checked |
+| `card_payments` | Pay by card on an upgrade request | Off until the card provider's account is set up |
 | `v21_win_titlebar` | The desktop's own title row on Windows | Off until the Windows title row pictures pass and the Microsoft Store certifies the app |
 
 The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
 `live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
 same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
 
-**Before these four go to Everyone:**
+**Before these go to Everyone:**
 
 - `ca_screen_help`: `https://<server>/privacy` has a section "Screen help" (the owner's decision of 23 Dec 2026), and
   `sqlite3 --version` answers on the relay server (services/assist-relay/DEPLOY.md §1). Then one test account's list
@@ -139,6 +147,9 @@ same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and 
   recording's title. EchoLedger knows a share only by the meeting app's sharing bar. If it misses one, add that bar to
   web/resources/data/share-bars.json (the apps read it from the server, no app release) and check again. The flag does
   not wait for that: without it EchoLedger holds back no notification at all.
+- `projects_v2`, `sidebar_custom` and `row_menu_v2`: with the flag on for one test account, use it once on the phone, on
+  the computer and in the browser. All three must show the same: the projects, the order of the sidebar's items, and
+  what each row's menu offers.
 - `ca_project_folder`: the flag has only lists or Everyone. Which plans get the folder is set in Admin › Plans, in each
   plan's Call Assistant section, **Project folder**: until someone changes it there, it is on for Business and for
   Personal. Before the flag goes on, check that it is on for Business and off for every other plan.
