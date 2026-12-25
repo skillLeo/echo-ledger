@@ -69,7 +69,7 @@ final class NewProjectV2
                         try {
                             FilingRules::normalise('contact', $value);
                         } catch (ApiError $e) {
-                            $fail(__($e->getMessage()));
+                            $fail($e->said());
                         }
                     }),
             ])
@@ -90,7 +90,7 @@ final class NewProjectV2
                         app(FilingRules::class)->add($project, 'contact', $from);
                     }
                 } catch (ApiError $e) {
-                    Notice::make()->title(__($e->getMessage()))->url(NoticeTargets::forError($e))->danger()->send();
+                    Refusal::notice($e)->send();
                     $action->halt();
 
                     return;

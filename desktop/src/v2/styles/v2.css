@@ -4083,6 +4083,13 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-pv2-summary h3 { margin: 0 0 var(--el-space-4); }
 .el-pv2-overview__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-pv2-overview__item { display: flex; align-items: baseline; gap: var(--el-space-8); flex-wrap: wrap; }
+/* Open at a line's call: a caption-size link in the accent, never heavier than the line (Urdu's too). */
+.el-pv2-overview__open {
+  border: 0; padding: 0; background: transparent; cursor: pointer;
+  font-family: inherit; font-weight: var(--el-text-caption-weight); color: var(--el-role-accent-text);
+}
+.el-pv2-overview__open:hover { text-decoration: underline; }
+.el-pv2-overview__open:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); border-radius: var(--el-radius-sm); }
 .el-pv2-ask { display: flex; align-items: flex-end; gap: var(--el-space-8); }
 .el-pv2-ask > .el-field { flex: 1; min-inline-size: 0; }
 .el-pv2-settings__looks { display: flex; align-items: center; gap: var(--el-space-16); flex-wrap: wrap; }
@@ -4142,10 +4149,5 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 /* An Urdu window's text is a step bigger, so small and large keep a step either side of it. */
 :lang(ur) .msg-size-small { font-size: var(--el-text-urdu-caption-size); }
 :lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
-.msg-colour-gray { color: var(--el-role-label-grey-text); }
-.msg-colour-red { color: var(--el-role-label-red-text); }
-.msg-colour-amber { color: var(--el-role-label-amber-text); }
-.msg-colour-green { color: var(--el-role-label-green-text); }
-.msg-colour-blue { color: var(--el-role-label-blue-text); }
-/* The sixth colour a sender may pick is drawn in the pink label's words (lib/messageHtml.tsx says why). */
-.msg-colour-pink { color: var(--el-role-label-pink-text); }
+/* A sender's colour: the label preset of that name (.el-label--<name>, a data colour of lib/dataColours) sets the shade. */
+.msg-colour { color: var(--label-text); }
