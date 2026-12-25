@@ -38,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $icon a name from ProjectLooks::ICONS; null = the initials (2.0.0-cd)
  * @property string|null $color_token a name from ProjectLooks::COLOR_TOKENS; null = the one picked from the name (2.0.0-cd)
  * @property string|null $description one line of at most 140 characters (2.0.0-cd)
+ * @property string|null $kind one of KINDS, shown next to the name; it changes nothing in how the project works (People & projects)
  */
 class Client extends Model
 {
@@ -47,7 +48,10 @@ class Client extends Model
     /** Projects nest at most this many levels (docs/API.md "Projects", `too_deep`). */
     public const MAX_DEPTH = 4;
 
-    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'keep_forever', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls', 'icon', 'color_token', 'description'];
+    /** What a file is (People & projects), shown next to its name; null = not said. */
+    public const KINDS = ['client', 'supplier', 'developer', 'team', 'project', 'interview'];
+
+    protected $fillable = ['workspace_id', 'user_id', 'parent_id', 'name', 'color', 'avatar', 'pinned', 'language', 'retention_days', 'keep_forever', 'notes', 'speaker_names', 'replacements', 'ai_notes', 'screens', 'transcribe_calls', 'icon', 'color_token', 'description', 'kind'];
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
@@ -95,6 +99,30 @@ class Client extends Model
     public function captureSessions(): HasMany
     {
         return $this->hasMany(CaptureSession::class);
+    }
+
+    /** @return HasMany<ClientTopic, $this> what its facts are about */
+    public function topics(): HasMany
+    {
+        return $this->hasMany(ClientTopic::class);
+    }
+
+    /** @return HasMany<ClientFact, $this> its facts, each with its proof */
+    public function facts(): HasMany
+    {
+        return $this->hasMany(ClientFact::class);
+    }
+
+    /** @return HasMany<ClientRule, $this> the person's own rules, private by default */
+    public function rules(): HasMany
+    {
+        return $this->hasMany(ClientRule::class);
+    }
+
+    /** @return HasMany<ClientAgreement, $this> deals both sides said yes to */
+    public function agreements(): HasMany
+    {
+        return $this->hasMany(ClientAgreement::class);
     }
 
     /** @return list<string> */
