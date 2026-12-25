@@ -415,14 +415,14 @@ export default function OverlayApp() {
     const notes = [languageError, assistError, missing].filter((note): note is string => !!note);
     // Auto-hide fades it out as it does the full window, and its clicks go through meanwhile.
     return (
-      <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-testid="caption-card">
+      <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-faded={idle || undefined} data-testid="caption-card">
         <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} offer={state.plan} whoSays={whoSays}
           shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={floatingPlatform()} onDrag={drag} onResize={resize} />
       </div>
     );
   }
   return (
-    <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
+    <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} data-faded={idle || undefined} style={captionStyleVars(style)}>
       <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
         {/* The header drags the window from anywhere but its buttons. */}
         <div className="overlay-head" data-testid="caption-header" data-hit={hit} onPointerDown={(e) => { if (dragsFromHeader(e.target, e.button)) drag(); }}>

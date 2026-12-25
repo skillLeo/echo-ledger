@@ -60,7 +60,7 @@ trait ImprovesTranscript
     #[Locked]
     public bool $improveWatched = false;
 
-    /** Why this page's last start or Try again was refused (busy, cannot_retranscribe, rate_limited, needs_transcription_key, budget_exceeded, later), or null. */
+    /** Why this page's last start or Try again was refused (busy, cannot_retranscribe, rate_limited, improved_often, needs_transcription_key, budget_exceeded, later), or null. */
     #[Locked]
     public ?string $improveRefusal = null;
 
@@ -176,7 +176,7 @@ trait ImprovesTranscript
             return ['kind' => 'running', 'progress' => max(0, min(99, (int) $job->progress)), 'cancellable' => $job->previous_transcript_id !== null];
         }
         if ($this->improveRefusal !== null) {
-            return ['kind' => 'failed', 'why' => __(self::refusalWords($this->improveRefusal)), 'key' => $this->improveRefusal === 'needs_transcription_key' ? 'add' : null,
+            return ['kind' => 'failed', 'why' => __(self::refusalWords($this->improveRefusal), ['count' => TranscriptImprover::STARTS_A_DAY]), 'key' => $this->improveRefusal === 'needs_transcription_key' ? 'add' : null,
                 'retry' => in_array($this->improveRefusal, ['busy', 'rate_limited', 'later'], true)];
         }
         $ended = $job?->finished_at;
@@ -328,7 +328,8 @@ trait ImprovesTranscript
             $this->improveRefusal = in_array($e->errorCode, ['busy', 'cannot_retranscribe'], true) ? $e->errorCode : 'later';
         } catch (ApiError $e) {
             // An audio-only recording starts as Transcribe does: no key yet on a plan that needs one, or the month's limit.
-            $this->improveRefusal = in_array($e->apiCode(), ['needs_transcription_key', 'budget_exceeded', 'rate_limited'], true) ? $e->apiCode() : 'later';
+            // Any recording: as often as one is improved in a day.
+            $this->improveRefusal = in_array($e->apiCode(), ['needs_transcription_key', 'budget_exceeded', 'rate_limited', 'improved_often'], true) ? $e->apiCode() : 'later';
         } catch (RuntimeException) {
             $this->improveRefusal = 'later';
         }
@@ -369,6 +370,7 @@ trait ImprovesTranscript
             'busy' => 'Another change to this recording is still being made. Try again in a moment.',
             'cannot_retranscribe' => "This recording can't be improved yet.",
             'rate_limited' => 'Too many tries. Wait a minute, then try again.',
+            'improved_often' => TranscriptImprover::TOO_OFTEN,
             'needs_transcription_key' => TranscriptErrorCode::plainWords(TranscriptErrorCode::NeedsTranscriptionKey),
             'budget_exceeded' => TranscriptErrorCode::plainWords(TranscriptErrorCode::BudgetExceeded),
             default => 'Try again in a moment.',

@@ -10,6 +10,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Exceptions\ApiError;
 use App\Exceptions\RetranscribeRefused;
 use App\Jobs\EngineFallbackJob;
 use App\Models\CaptureSession;
@@ -62,6 +63,12 @@ final class TranscriptImprover
      */
     public const FALLBACK_WAIT_SECONDS = 900;
 
+    /** How often one recording is improved in 24 hours. */
+    public const STARTS_A_DAY = 3;
+
+    /** What a start over that says, in the apps and in the console. */
+    public const TOO_OFTEN = 'You can improve a recording :count times a day. Try again tomorrow.';
+
     /** Speakers: null = Auto, 2, or 3 for "3 or more". */
     public const SPEAKERS = [2, 3];
 
@@ -84,6 +91,9 @@ final class TranscriptImprover
             $speakers = in_array($choice['speakers'] ?? null, self::SPEAKERS, true) ? $choice['speakers'] : null;
             $final = $session->finalTranscript;
             $previous = $final?->status === TranscriptStatus::Completed ? $final : null;
+            if ($previous !== null) {
+                self::assertNotTooOften($session);
+            }
             // An earlier version the console or an older app left as the second version stays one, and the run takes
             // the second version's place: only once every check has passed, so a refused start leaves it as it was.
             $run = app(Retranscriber::class)->startAs($session, $language, $actor, $speakers !== null ? ['speakers' => $speakers] : [],
@@ -109,6 +119,20 @@ final class TranscriptImprover
 
             return [$this->refresh($job), true];
         });
+    }
+
+    /**
+     * An engine is paid for each run, also for one that was stopped, so one recording starts at most STARTS_A_DAY of them
+     * in 24 hours. A run that failed gave the person nothing and is not counted; nor does this ever stand in the way of a
+     * recording that has no finished transcript yet.
+     */
+    private static function assertNotTooOften(CaptureSession $session): void
+    {
+        $started = RetranscribeJob::query()->where('capture_session_id', $session->id)->where('started_at', '>', now()->subDay())
+            ->where('status', '!=', RetranscribeStatus::Failed->value)->count();
+        if ($started >= self::STARTS_A_DAY) {
+            throw new ApiError(409, 'improved_often', self::TOO_OFTEN, values: ['count' => self::STARTS_A_DAY]);
+        }
     }
 
     /** The job waiting or running for [$session] now, brought up to date; null when there is none. */

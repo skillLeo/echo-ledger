@@ -42,6 +42,13 @@ class SkippedCallsTest {
     }
 
     @Test
+    fun `a call whose sound broke off is never a short one`() {
+        fun broken(answered: Boolean) = SkippedCalls.reason(true, answered, 4_000, 10, listOf(4_000L, 0L), brokeOff = true)
+        assertNull(broken(answered = true))
+        assertEquals("one that only rang is still none", SkippedCalls.Reason.NOT_ANSWERED, broken(answered = false))
+    }
+
+    @Test
     fun `skipped calls expire after a day and the line counts them`() {
         val now = Instant.parse("2026-11-05T12:00:00Z")
         val all = listOf(

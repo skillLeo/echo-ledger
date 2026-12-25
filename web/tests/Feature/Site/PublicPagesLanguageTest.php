@@ -222,6 +222,8 @@ describe('a share link\'s pages', function () {
             // Each fact is isolated, so the time zone stays with its time and not with the length after it.
             ->and((string) $page->getContent())->toContain('<bdi>24 اکتوبر 2026، 09:00 UTC</bdi>')->toContain('<bdi>1:02:05</bdi>')
             ->toContain('<audio controls')->toContain('Qeemat theek hai')
+            // The time, the name and the words stand apart: Urdu letters that touch join, and a copied line needs its spaces.
+            ->toMatch('#</span> <span class="who [^"]+">[^<]+</span> <span>Qeemat theek hai#')
             ->and($page->headers->get('Vary'))->toContain('Accept-Language');
         // The preview a chat app shows reads in the visitor's language too.
         expect((string) $page->getContent())->toContain('<meta property="og:title" content="'.$brand.' پر شیئر کیا گیا">')

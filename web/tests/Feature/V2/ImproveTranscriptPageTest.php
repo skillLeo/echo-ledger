@@ -256,6 +256,16 @@ it('stops starting after 30 tries a minute, as the apps\' API does', function ()
     expect(RetranscribeJob::query()->where('capture_session_id', $this->call->id)->exists())->toBeFalse();
 });
 
+it('says when a recording was improved as often as a day allows', function () {
+    foreach (range(1, 3) as $_) {
+        RetranscribeJob::query()->create(['capture_session_id' => $this->call->id, 'user_id' => $this->owner->id, 'status' => 'cancelled', 'progress' => 0, 'started_at' => now()->subHour(), 'finished_at' => now()->subHour()]);
+    }
+
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto'])->assertSet('improveRefusal', 'improved_often')
+        ->assertSee('You can improve a recording 3 times a day. Try again tomorrow.')->assertDontSee('data-improve-retry', false);
+    expect(RetranscribeJob::query()->where('capture_session_id', $this->call->id)->count())->toBe(3);
+});
+
 it('offers nothing in a read-only console, or for a recording without its audio', function () {
     $workspace = Workspace::query()->findOrFail($this->owner->current_workspace_id);
     $member = Fx::user();
