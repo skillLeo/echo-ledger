@@ -81,6 +81,7 @@ final class WorkspaceEraser
         RequestLink::acrossPeople()->where('workspace_id', $id)->get()->each(function (RequestLink $link): void {
             RequestUpload::query()->where('request_link_id', $link->id)->where('status', 'uploading')->get()
                 ->each(fn (RequestUpload $upload) => $this->requestLinks->abandon($upload));
+            $this->requestLinks->eraseHeld($link);
             $link->delete();
         });
         Device::query()->withoutGlobalScopes()->where('workspace_id', $id)->get()->each(fn (Device $device) => $device->delete());

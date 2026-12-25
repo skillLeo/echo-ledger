@@ -12,6 +12,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\LibraryOrganiser;
+use App\Services\Projects\ProjectLooks;
 use App\Services\Projects\ProjectTree;
 use App\Services\Sharing\Teammates;
 use App\Services\Views\TranscriptViews;
@@ -190,7 +191,7 @@ final class OrganiseController extends Controller
         $session->refresh();
     }
 
-    /** PATCH /api/clients/{id}: rename, colour, avatar or pin a project, or move it into another one (since v1.5). */
+    /** PATCH /api/clients/{id}: rename, colour, avatar or pin a project, or move it into another one (since v1.5); its look (2.0.0-cd). */
     public function updateClient(Request $request, string $id): JsonResponse
     {
         $client = $this->client($request, $id);
@@ -270,6 +271,10 @@ final class OrganiseController extends Controller
             'screens' => ['sometimes', 'boolean'],
             // Since v1.8 (contract 1.8.0-e): "Always transcribe calls in this project".
             'transcribe_calls' => ['sometimes', Rule::in(['ask', 'always'])],
+            // Since 2.0.0-cd: its icon, colour token (null = the one picked from the name) and one-line description.
+            'icon' => ['sometimes', 'nullable', 'string', Rule::in(ProjectLooks::ICONS)],
+            'color_token' => ['sometimes', 'nullable', 'string', Rule::in(ProjectLooks::COLOR_TOKENS)],
+            'description' => ProjectLooks::descriptionRules(),
         ];
     }
 
@@ -309,6 +314,14 @@ final class OrganiseController extends Controller
         }
         if (array_key_exists('keep_forever', $data)) {
             $values['keep_forever'] = (bool) $data['keep_forever'];
+        }
+        foreach (['icon', 'color_token'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $values[$field] = $data[$field] === null ? null : (string) $data[$field];
+            }
+        }
+        if (array_key_exists('description', $data)) {
+            $values['description'] = ProjectLooks::description($data['description']);
         }
 
         return $values;
