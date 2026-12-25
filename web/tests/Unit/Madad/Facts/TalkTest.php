@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Lines;
+use Illuminate\Support\Carbon;
 
 require_once __DIR__.'/Support/gate_world.php';
 
@@ -12,10 +13,10 @@ require_once __DIR__.'/Support/gate_world.php';
 | How people talk about a price, a day and what is in it: more than two thousand invented lines in English, Arabic, Urdu and
 | Roman Urdu (Support/talk_cases.json). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
 | the claims [line, quote, kind, words for the topic, line of the yes, quote of the yes], "x" the fact that must come out
-| ("-" none, "+" any). A row marked "open" still comes out wrong: that number may only go down.
+| ("-" none, "+" any), "on" the day of the call where it matters. A row marked "open" still comes out wrong: that number may only go down.
 */
 
-const TALK_STILL_OPEN = 17;
+const TALK_STILL_OPEN = 16;
 
 /** @return array<string, list<array<string, mixed>>> the rows by what they show */
 function talkRows(): array
@@ -36,7 +37,7 @@ function talkRows(): array
 function talkMiss(array $row): ?string
 {
     $claims = array_map(fn (array $claim): Claim => new Claim($claim[0], $claim[1], $claim[2], 'offered', topic: 'T1', topicWords: $claim[3] ?? [], yesRef: $claim[4] ?? null, yesQuote: $claim[5] ?? null), $row['c']);
-    $outcome = gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null)), $claims));
+    $outcome = gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null)), $claims, isset($row['on']) ? Carbon::parse($row['on']) : null));
     $facts = implode(' | ', array_filter(explode(' | ', $outcome), fn (string $part): bool => preg_match('/^(?:said|offered|accepted) /', $part) === 1));
     $isRight = match ($row['x']) {
         '-' => $facts === '',

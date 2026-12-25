@@ -3,7 +3,7 @@
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
  "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة", "إلا"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
- "weekdays": {"before": ["يوم", "نهار", "ليوم", "بيوم", "ويوم"], "names": {"الاثنين": "monday", "الاتنين": "monday", "الثلاث": "tuesday", "التلات": "tuesday", "الأربع": "wednesday", "الربوع": "wednesday", "الحد": "sunday"}},
+ "weekdays": {"before": ["يوم", "نهار", "ليوم", "بيوم", "ويوم"], "names": {"الاثنين": "monday", "الاتنين": "monday", "ثنين": "monday", "اتنين": "monday", "تنين": "monday", "الثلاث": "tuesday", "التلات": "tuesday", "الأربع": "wednesday", "الربوع": "wednesday", "الحد": "sunday"}},
  "lists": {
   "included": {
    "en": ["included", "includes", "include", "including", "inclusive", "comes with", "part of the price", "throw in", "thrown in", "comes with it", "come with", "part of it", "covered", "in the price", "in the package", "part of the package", "part of the offer", "part of the deal", "part of the contract", "built in", "built into", "built-in", "bundled", "bundled in", "baked in", "rolled in", "rolled into", "in the deal", "in the quote", "in the offer", "in the total", "in that price", "in this price", "in the bundle", "in the plan", "in the monthly fee", "in the fee", "in that", "throws in", "throwing in", "as part of the package", "as part of the price", "as part of it", "as part of that", "as part of the deal", "part of that", "part of this", "part of the bundle", "part of the plan", "part of the quote", "part of the total", "part of the monthly fee", "as standard", "comes standard", "taken care of", "goes with it", "goes with the package", "come with it", "came with it", "within the price", "within the package", "in with it", "in with the package", "covers", "cover", "covering", "includes the", "part of what you're paying", "part of what you are paying", "part of what you pay", "part of your", "in what you're paying", "in what you pay", "part of the same price", "within that price", "in the same price", "in the rent", "in the booking", "in the ticket", "in the membership", "in the subscription", "in the tuition", "in the room rate", "in the rate", "in the cost", "in the monthly payment", "part of the rent", "part of the booking", "part of the ticket", "part of the membership", "part of the subscription", "part of the tuition", "part of the room rate", "part of the rate", "part of the cost", "part of the monthly payment", "with the rent", "with the booking", "with the ticket", "with the membership", "with the subscription", "with the tuition", "with the room rate", "with the rate", "with the cost", "with the monthly payment", "within the rent", "within the booking", "within the ticket", "within the membership", "within the subscription", "within the tuition", "within the room rate", "within the rate", "within the cost", "within the monthly payment"],
@@ -109,7 +109,7 @@
   },
   "harmless": {
    "en": ["was thinking", "were thinking", "was hoping", "were hoping", "was going to say", "were going to say", "was wondering", "were wondering", "had in mind", "had thought", "if that is okay", "if that's okay", "if that is ok", "if that works", "if that is fine", "if you agree", "if you don't mind", "if you do not mind", "if i may", "if possible", "a lot of", "thanks a lot", "thank you a lot", "as was agreed", "no more", "no less", "not more", "not less", "nothing more", "why not", "can cancel", "cancel any time", "cancel anytime", "feel free", "free to", "free demo", "free trial", "free call", "free time", "free consultation", "can include", "could include", "not only", "no cancellation", "what i can do", "what we can do", "what we do", "what you get", "when you are ready", "how it works", "is all", "call you with", "what we said", "no changes", "every time", "everything", "each other", "every day of", "nothing less", "at least you", "to start", "if you have any questions", "if you have questions", "if you have any question", "if you need anything", "if you need help", "if anything", "if you want to know", "if you ask me", "if i remember", "if i am not wrong", "if i'm not wrong", "it was nice", "was nice meeting", "was nice talking", "was a pleasure", "you had asked", "you asked", "had asked me", "i had a look", "had a look", "we had a look", "as i told you", "as i was saying", "will cost you", "would cost you", "i got it", "i got you", "we did the math", "do this a lot", "we never delay", "never late", "not expensive", "not too expensive", "not that expensive", "not so expensive", "nothing expensive", "don't worry", "do not worry", "no worries", "will not change", "won't change", "not change", "can't do less", "cannot do less", "can't go lower", "cannot go lower", "can't go below", "can't go any lower", "don't take a deposit", "no deposit", "don't forget", "won't regret", "will not regret", "no hidden", "not negotiable", "no later than", "not later than", "no rush", "hard work", "the wrong number", "the rest to us", "the rest is on us", "leave the rest", "by the way", "we make it", "we make the", "we make a", "we make you", "we make your", "and then nothing", "then nothing", "nothing else", "nothing extra", "had a chat", "had a talk", "had a call", "had a meeting", "had a word", "will not find", "won't find", "not find a better", "can't find a better", "can i see", "could i see", "may i see", "when i see", "when can i see", "i said", "as i said", "like i said", "we said", "as we said", "we do the rest", "do the rest", "handle the rest", "take care of the rest", "sorry for the", "sorry about the", "sorry to", "sorry for being", "pay it off", "pay them off", "pay this off", "paid off", "pay off", "as low as", "off the top of my head", "way off", "no strings", "can come down to", "come down to", "can go down to", "bring it down to", "can bring it down to", "get it down to", "down to", "off you go", "knock it out", "get off the ground", "took a look", "took the time", "we took", "had to say", "be honest", "was saying", "was told by my manager", "i was thinking", "we were thinking", "last price", "my last price", "final price", "last and final", "what was that", "as always", "so as i said", "to be honest", "would be great", "more than happy", "more than welcome", "more than enough", "one more thing", "once more", "some more", "no more than that", "what is more", "only thing", "the only thing", "not only that", "last thing", "you like", "if you like", "whenever you like", "lowest i can do", "lowest i can go", "lowest we can do", "lowest we can go", "best i can do", "best we can do", "least i can do", "the least i can do", "the least we can do", "after the discount", "after discount", "with the discount", "with discount", "including the discount", "after your discount", "with your discount", "discount included", "discounted price", "the discounted price"],
-   "ar": ["لو سمحت", "لو سمحتي", "لو سمحتوا", "لو تكرمت", "لو تكرمتي", "لو تفضلت", "كنت أفكر", "كنت افكر", "كنت أقول", "كنا نفكر", "كان ودي", "كان بودي", "حسب الاتفاق", "حسب ما اتفقنا", "حسب العقد", "شكرا كثير", "شكرا كثيرا", "مشكور كثير", "يعطيك العافية كثير", "لا أكثر", "مو أكثر", "مو أقل", "لا أقل", "ليش لا", "نقدر نلغي", "تقدر تلغي", "تقدرون تلغون", "أقدر ألغي", "ممكن تلغي", "شامل لكل", "شاملة لكل", "شامل كل", "عرض شامل", "يا غالي", "ما عندي كلام", "كل شي", "كل شيء", "كل هذا", "كل ذا", "كل مرة", "كل الشغل", "إذا عندك سؤال", "إذا عندك أي سؤال", "إذا احتجت شي", "إذا تحتاج شي", "إذا ما عليك أمر", "لو عندك سؤال", "لو احتجت شي", "حسب طلبك", "حسب الطلب", "كنت تسأل", "كان سؤالك", "كنت سألت", "كنت أبغى أقول", "كان ودي أقول", "كنا نقول", "مو غالي", "مش غالي", "مب غالي", "ليس غالي", "ما هو غالي", "إنك غالي علينا", "إنك غالي", "انك غالي", "أنت غالي", "بعد قليل", "ناس كثير", "كثير طلبوه", "لا تشيل هم", "لا تخاف", "لا تقلق", "ما عليك", "ما فيها نقاش", "ما فيه نقاش", "ما راح يتغير", "ما يتغير", "ما راح تتغير", "ما نختلف", "ما أقدر أنزل", "ما نقدر ننزل", "ما أقدر أقل", "ما راح نختلف", "ما تندم", "ما يحتاج", "مو كثير", "دفعة واحدة", "ما يتأخر", "والباقي علينا", "الباقي علينا", "ما نطول", "ما نطول عليك", "ما أطول عليك", "ما نبي نطول", "أقل من كذا ما نقدر", "أقل من كذا ما أقدر", "أقل ما نقدر", "أقل ما أقدر", "أقول لك", "آسف على التأخير", "آسف على الإزعاج", "ما يزيد ولا ينقص", "لا يزيد ولا ينقص", "ثابت ما يتغير", "كل حاجة", "كل دا", "كل ده", "ممكن تقسط", "ممكن تقسطها", "ممكن تقسطه", "ممكن تقسم", "ممكن تقسمها", "ممكن تقسمه", "ممكن نقسم", "ممكن نقسمها", "ممكن نقسمه", "ممكن نقسط", "ممكن نقسطها", "تقدر تقسط", "تقدر تقسطها", "تقدر تقسمها", "تقدر تقسم", "تقدرون تقسطونها", "نقدر نقسمها", "نقدر نقسطها", "نقدر نقسم", "ممكن تدفع على", "ممكن تدفعها على", "تقدر تدفع على", "تقدر تدفعها على", "ممكن تدفعوا على", "ممكن تدفعهم على", "آخر كلام", "آخر كلامي", "آخر سعر", "آخر حاجة", "آخر شي", "آخره", "لو تحب", "لو حابب", "إذا حاب", "زي ما قلت لك", "مثل ما قلت لك", "ولا يهمك", "ما يهمك", "ما تقلق", "متقلقش", "ما تشيل هم", "لا تشيلون هم", "ما فيه أحسن", "أقل شي أقدر عليه", "أقل شي أقدر", "أقل شي ممكن", "أقل سعر عندي", "أقل سعر أقدر", "أقل سعر ممكن", "أقل حاجة أقدر", "أقل حاجة ممكن", "أقل حاجة عندي", "لا تحاتي", "لا تفكر", "بعد الخصم", "بعد التخفيض", "مع الخصم", "بالخصم", "بعد خصمك", "مع خصمك", "بعد خصم الـ", "السعر بعد الخصم"],
+   "ar": ["لو سمحت", "لو سمحتي", "لو سمحتوا", "لو تكرمت", "لو تكرمتي", "لو تفضلت", "كنت أفكر", "كنت افكر", "كنت أقول", "كنا نفكر", "كان ودي", "كان بودي", "حسب الاتفاق", "حسب ما اتفقنا", "حسب العقد", "شكرا كثير", "شكرا كثيرا", "مشكور كثير", "يعطيك العافية كثير", "لا أكثر", "مو أكثر", "مو أقل", "لا أقل", "ليش لا", "نقدر نلغي", "تقدر تلغي", "تقدرون تلغون", "أقدر ألغي", "ممكن تلغي", "شامل لكل", "شاملة لكل", "شامل كل", "عرض شامل", "يا غالي", "ما عندي كلام", "كل شي", "كل شيء", "كل هذا", "كل ذا", "كل مرة", "كل الشغل", "إذا عندك سؤال", "إذا عندك أي سؤال", "إذا احتجت شي", "إذا تحتاج شي", "إذا ما عليك أمر", "لو عندك سؤال", "لو احتجت شي", "حسب طلبك", "حسب الطلب", "كنت تسأل", "كان سؤالك", "كنت سألت", "كنت أبغى أقول", "كان ودي أقول", "كنا نقول", "مو غالي", "مش غالي", "مب غالي", "ليس غالي", "ما هو غالي", "إنك غالي علينا", "إنك غالي", "انك غالي", "أنت غالي", "بعد قليل", "ناس كثير", "كثير طلبوه", "لا تشيل هم", "لا تخاف", "لا تقلق", "ما عليك", "ما فيها نقاش", "ما فيه نقاش", "ما راح يتغير", "ما يتغير", "ما راح تتغير", "ما نختلف", "ما أقدر أنزل", "ما نقدر ننزل", "ما أقدر أقل", "ما راح نختلف", "ما تندم", "ما يحتاج", "مو كثير", "دفعة واحدة", "ما يتأخر", "والباقي علينا", "الباقي علينا", "ما نطول", "ما نطول عليك", "ما أطول عليك", "ما نبي نطول", "أقل من كذا ما نقدر", "أقل من كذا ما أقدر", "أقل ما نقدر", "أقل ما أقدر", "أقول لك", "آسف على التأخير", "آسف على الإزعاج", "ما يزيد ولا ينقص", "لا يزيد ولا ينقص", "ثابت ما يتغير", "كل حاجة", "كل دا", "كل ده", "ممكن تقسط", "ممكن تقسطها", "ممكن تقسطه", "ممكن تقسم", "ممكن تقسمها", "ممكن تقسمه", "ممكن نقسم", "ممكن نقسمها", "ممكن نقسمه", "ممكن نقسط", "ممكن نقسطها", "تقدر تقسط", "تقدر تقسطها", "تقدر تقسمها", "تقدر تقسم", "تقدرون تقسطونها", "نقدر نقسمها", "نقدر نقسطها", "نقدر نقسم", "ممكن تدفع على", "ممكن تدفعها على", "تقدر تدفع على", "تقدر تدفعها على", "ممكن تدفعوا على", "ممكن تدفعهم على", "آخر كلام", "آخر كلامي", "آخر سعر", "آخر حاجة", "آخر شي", "آخره", "لو تحب", "لو حابب", "إذا حاب", "زي ما قلت لك", "مثل ما قلت لك", "ولا يهمك", "ما يهمك", "ما تقلق", "متقلقش", "ما تشيل هم", "لا تشيلون هم", "ما فيه أحسن", "أقل شي أقدر عليه", "أقل شي أقدر", "أقل شي ممكن", "أقل سعر عندي", "أقل سعر أقدر", "أقل سعر ممكن", "أقل حاجة أقدر", "أقل حاجة ممكن", "أقل حاجة عندي", "لا تحاتي", "لا تفكر", "بعد الخصم", "بعد التخفيض", "مع الخصم", "بالخصم", "بعد خصمك", "مع خصمك", "بعد خصم الـ", "السعر بعد الخصم", "لما توصل", "لما يوصل", "وقت ما توصل", "وقت ما يوصل", "أول ما توصل", "أول ما يوصل", "بعد ما توصل", "بعد ما يوصل", "عند ما توصل", "يوم توصل", "يوم يوصل"],
    "ur": ["سوچ رہا تھا", "سوچ رہی تھی", "سوچ رہے تھے", "کہنا چاہتا تھا", "کہنا چاہتی تھی", "چاہ رہا تھا", "چاہ رہی تھی", "چاہتا تھا", "چاہتی تھی", "چاہتے تھے", "سے پہلے", "اس سے زیادہ نہیں", "کیوں نہیں", "کینسل کر سکتے", "کینسل کر سکتا", "منسوخ کر سکتے", "کر دیں گے", "دے دیں گے", "نہ صرف", "کیوں کہ", "کیونکہ", "ہر چیز", "ہر طرح", "ہر بار", "اگر کوئی سوال ہو تو", "اگر کوئی سوال", "اگر کچھ پوچھنا ہو", "اگر کوئی مسئلہ ہو تو", "اگر مناسب ہو", "قیمت پوچھی تھی", "نے قیمت پوچھی تھی", "نے قیمت پوچھی", "نے پوچھا", "پوچھا تھا", "پوچھی تھی", "نے کہا تھا نا", "بات کی ہے", "نے بات کی", "نے دیکھا", "نے دیکھ لیا", "نے حساب", "فکر نہ کریں", "فکر نہ کرو", "فکر مت کریں", "پریشان نہ ہوں", "مہنگا نہیں", "مہنگی نہیں", "زیادہ نہیں", "اس سے کم نہیں", "اس سے کم نہیں ہوگی", "کم نہیں ہو سکتی", "بدلے گی نہیں", "تبدیل نہیں ہوگی", "دیر نہیں", "مشکل نہیں", "باقی ہم پر", "باقی ہم پر چھوڑ دیں", "باقی باتیں", "باقی باتیں بعد میں", "باقی سب", "اس سے کم نہیں ہو سکتا", "اس سے بہتر قیمت نہیں", "دیر کے لیے معذرت", "تاخیر کے لیے معذرت", "نہ کم نہ زیادہ", "سب کچھ", "سب کچھ ملا کر", "تک آ سکتا", "تک آ سکتی", "تک آ سکتے", "تک آ جاتا", "تک آ جاتے", "تک لا سکتا", "تک لا سکتے", "آخری قیمت", "آخری بات", "ایک اور بات", "کم سے کم وقت", "ویسے بھی", "کچھ بھی نہیں", "اور کچھ نہیں", "پہلے ہی", "سب سے پہلے", "فکر کی بات نہیں", "فکر نہیں", "ٹینشن نہ لیں", "پریشانی کی بات نہیں", "آپ چاہیں تو", "اگر آپ چاہیں", "ہو سکتا ہے آپ", "کم سے کم جو کر سکتا", "کم سے کم جو کر سکتے", "ڈسکاؤنٹ کے بعد", "ڈسکاؤنٹ کے ساتھ", "رعایت کے بعد", "رعایت کے ساتھ", "ڈسکاؤنٹ کر کے", "ڈسکاؤنٹ لگا کر", "کم کر کے"],
    "ur-Latn": ["soch raha tha", "soch rahi thi", "soch rahe the", "kehna chahta tha", "kehna chahti thi", "chah raha tha", "chah rahi thi", "chahta tha", "chahti thi", "se pehle", "se pahle", "is se zyada nahi", "kyun nahi", "cancel kar sakte", "cancel kar sakta", "kar dein ge", "kar dein gay", "kar denge", "de denge", "de dein ge", "na sirf", "kyun ke", "kyunke", "kyunki", "kyon ke", "is mein", "is se", "is ke", "is ka", "is ki", "is liye", "har cheez", "har tarah", "har baar", "agar koi sawal ho to", "agar koi sawal", "agar kuch poochna ho", "agar koi masla ho to", "agar munasib ho", "price poochi thi", "ne poocha", "poocha tha", "poochi thi", "ne price poochi thi", "baat ki hai", "ne baat ki", "ne dekha", "ne dekh liya", "ne hisab", "fikar na karein", "fikar na karo", "fikr na karein", "fikar mat karein", "pareshan na hon", "mehnga nahi", "mehngi nahi", "zyada nahi", "is se kam nahi", "is se kam nahi hogi", "kam nahi ho sakti", "badlegi nahi", "tabdeel nahi hogi", "der nahi", "mushkil nahi", "nai website", "nai site", "nai app", "nai wali", "dein na", "dekhein na", "karein na", "lein na", "batayein na", "yeh kam", "ye kam", "mein kam", "kam ho jayega", "kam kar dete", "kam mukammal", "baqi hum par", "baqi hum par chhor dein", "baqi baatein", "baqi baatein baad mein", "baqi sab", "is se kam nahi ho sakta", "is se behtar price nahi", "der ke liye maazrat", "der ke liye sorry", "sorry der", "na kam na zyada", "sab kuch", "sab kuch mila kar", "tak aa sakta", "tak aa sakti", "tak aa sakte", "tak aa jata", "tak aa jate", "tak la sakta", "tak la sakte", "aakhri price", "akhri price", "aakhri baat", "ek aur baat", "waise bhi", "kuch bhi nahi", "aur kuch nahi", "pehle hi", "sab se pehle", "fikar ki baat nahi", "tension na lein", "pareshani ki baat nahi", "aap chahein to", "agar aap chahein", "kam se kam jo kar sakta", "kam se kam jo kar sakte", "discount ke baad", "discount ke saath", "riayat ke baad", "riayat ke saath", "discount kar ke", "discount laga kar", "kam kar ke"]
   },
@@ -808,6 +808,222 @@
    "ar": ["والله", "وين", "وش", "وايد", "واجد", "واحد", "وحدة", "وحده", "وقت", "وصل", "وصلني", "وصلت", "وصلك", "وافق", "وافقت", "وقع", "وعد", "ورق", "ورقة", "وسط", "وزن", "وضع", "وجه", "ولد", "ولا", "والا", "ولكن", "ويكند", "ودي", "ودنا", "ورا", "وراء", "وظيفة", "وكيل", "وليد", "وسام", "وفاء", "وردة", "وقفة", "وقفوا", "وقف", "وبس"],
    "ur": [],
    "ur-Latn": []
+  },
+  "weak_counts": {
+   "en": ["two"],
+   "ar": ["عشر", "مية", "ميه", "مئة", "مائة", "ألف", "متين"],
+   "ur": ["دو", "نو", "ستر", "ڈھائی"],
+   "ur-Latn": ["do", "dou", "nau", "nou", "das", "dus", "char", "teen", "tin", "bees", "bis", "tees", "tis", "solah", "sola", "sattar", "dhai", "chapan", "bais", "teis"]
+  },
+  "no_thing": {
+   "en": ["of", "to", "or", "and", "is", "are", "was", "were", "be", "for", "in", "at", "on", "per", "am", "pm", "percent", "more", "less", "times", "the", "we", "you", "i", "they", "he", "she", "it", "us", "them", "with", "without", "from", "by", "if", "then", "now", "today", "tomorrow", "please", "okay", "ok", "yes", "no", "not", "maybe", "that", "this", "which", "who", "as", "but", "so", "starts", "start", "begins", "needs", "need", "comes", "come", "goes", "go", "will", "can", "could", "would", "should", "has", "have", "had", "thirds", "because", "when", "where", "what", "how", "too", "also", "again", "only", "thanks", "sir", "instead", "both", "each", "way", "do", "does", "did", "works", "looks", "gets", "ends", "opens", "went", "came", "started", "finished", "and a half", "good", "great", "fine", "right", "sure", "exactly", "perfect", "sorry"],
+   "ar": ["من", "في", "إلى", "الى", "أو", "او", "ولا", "على", "عن", "بس", "فقط", "لكن", "يعني", "بالمية", "بالمئة", "في المية", "مبروك", "شكر", "عافية", "تحية", "سلامة", "هلا", "مرحبا", "معدنية", "باردة", "سخنة", "ساخنة", "شرب", "غاز", "ونص", "وربع", "إلا", "يا", "والله", "تمام", "طيب", "زين", "إذا", "لو", "كان", "كانت", "يكون", "تكون", "مو", "مب", "مش", "ما", "لا", "هو", "هي", "هذا", "هذي", "هذه", "اللي", "عشان", "لأن", "كل", "بعد", "قبل", "عند", "مع", "يوم", "صباحا", "مساء", "دقيقة", "وبعدين", "والباقي", "تقريبا", "كفاية", "أكثر", "أقل", "غيرها", "أوكي", "اوكي", "ماشي", "حلو", "كويس", "مناسب", "بالضبط", "أكيد", "ايه", "إي", "نعم", "شكرا"],
+   "ur": ["نا", "گے", "گا", "گی", "تو", "اور", "یا", "کہ", "پھر", "نہ", "نہیں", "مجھے", "ہمیں", "اسے", "انہیں", "ان", "اس", "یہ", "وہ", "میں", "ہم", "آپ", "تم", "جی", "بھائی", "یار", "صاحب", "سر", "باجی", "ابھی", "آج", "کل", "پہلے", "بعد", "جلدی", "ذرا", "بس", "ورنہ", "لیکن", "مگر", "کو", "سے", "پر", "پہ", "تک", "کا", "کی", "کے", "فیصد", "گنا", "ایک", "ہے", "ہیں", "ہوں", "ہو", "تھا", "تھے", "تھی", "پلیز", "شکریہ", "ٹھیک", "اچھا", "کیونکہ", "اگر", "جب", "سب", "کچھ", "پرابلم", "ٹینشن", "ایشو", "پارکنگ", "بھی", "ہی", "چاہیے", "چاہییں", "بجے", "واپس", "دن", "والا", "والی", "والے", "طرفہ", "ٹوک", "اوکے", "بالکل", "صحیح", "درست"],
+   "ur-Latn": ["na", "ge", "ga", "gi", "gay", "to", "aur", "ya", "ke", "ki", "ka", "ko", "se", "par", "pe", "tak", "nahi", "nahin", "mujhe", "hamein", "humein", "use", "usay", "unhein", "un", "us", "is", "ye", "yeh", "wo", "woh", "main", "hum", "aap", "tum", "ji", "bhai", "yaar", "sahab", "sir", "abhi", "aaj", "kal", "pehle", "baad", "jaldi", "zara", "bas", "warna", "lekin", "magar", "phir", "agar", "jab", "kyunke", "percent", "guna", "ek", "aik", "hai", "hain", "ho", "hoon", "tha", "thay", "the", "thi", "please", "plz", "shukriya", "theek", "acha", "achha", "sab", "kuch", "bhi", "hi", "chahiye", "chahiyen", "baje", "wapas", "wala", "wali", "wale", "you", "we", "they", "i", "he", "she", "it", "not", "this", "that", "a", "an", "your", "my", "and", "or"]
+  },
+  "no_count_before": {
+   "en": ["at", "around", "by", "until", "till", "before", "after", "number", "no", "option", "phase", "version", "room", "floor", "part", "step", "level", "day", "page", "chapter", "gate", "line", "plan", "team", "group", "the", "these", "those", "one", "half past", "quarter to", "quarter past", "type", "class", "zone", "block", "stage", "week", "round", "section", "table"],
+   "ar": ["يوم", "نهار", "ليوم", "بيوم", "ليلة", "كل", "الساعة", "رقم", "واحد", "غرفة", "مرحلة", "المرحلة", "الدور", "الطابق", "صفحة", "نسخة", "ولا"],
+   "ur": ["دے", "بھیج", "کر", "لکھ", "بتا", "رکھ", "چھوڑ", "بنا", "لا", "لگا", "اٹھا", "ڈال", "دکھا", "پہنچا", "کروا", "بھجوا", "دلا", "دلوا", "سنا", "روک", "کاٹ", "توڑ", "کھول", "ہٹا", "جانے", "رہنے", "آنے", "کرنے", "ہونے", "سونے", "پیسے", "پیسہ", "رقم", "جواب", "چابی", "وقت", "موقع", "توجہ", "نمبر", "کمرہ نمبر", "فون کر", "ہٹنے", "واپس", "پکڑا", "سمجھا", "چلا", "گرا", "نکال", "اتار", "بدل", "بند کر", "لگوا", "بنوا", "منگوا"],
+   "ur-Latn": ["de", "bhej", "kar", "likh", "bata", "rakh", "chhor", "chor", "bana", "la", "laga", "utha", "daal", "dal", "dikha", "pohancha", "karwa", "bhijwa", "dila", "suna", "rok", "kaat", "tor", "khol", "hata", "jane", "rehne", "aane", "karne", "hone", "paise", "paisa", "raqam", "jawab", "chabi", "waqt", "mauqa", "number", "wapas", "pakra", "samjha", "chala", "gira", "nikal", "utar", "badal", "lagwa", "banwa", "mangwa", "what", "how", "who", "why", "we", "you", "i", "they", "please", "can", "to"]
+  },
+  "wanted_behind": {
+   "en": ["in total", "altogether", "will do", "are enough", "is enough"],
+   "ar": ["بس", "فقط", "تكفي", "يكفي", "كفاية"],
+   "ur": ["چاہیے", "چاہییں", "چاہئیں", "چاہئے", "چاہیئے", "چاہیے ہوں گے", "درکار", "عدد", "ہیں", "ہوں گے", "ہوں گی", "لگیں گے", "لگیں گی", "کافی ہیں", "دے دیں", "لے لیں", "رکھ دیں"],
+   "ur-Latn": ["chahiye", "chahiyen", "chahiye hain", "darkar", "adad", "hain", "honge", "hongi", "lagenge", "lagengi", "kafi hain", "de dein", "le lein", "rakh dein"]
+  },
+  "two_parts": {
+   "en": ["two parts", "two payments", "two halves", "two goes"],
+   "ar": ["مرحلتين", "جزئين", "جزأين", "قسمين", "على مرتين", "شطرين", "نصين"],
+   "ur": ["دو حصوں", "دو قسطوں", "دو قسطیں", "دو حصے", "دو بار میں", "دو دفعہ میں"],
+   "ur-Latn": ["do hisson", "do hisse", "do qiston", "do qistein", "do baar mein", "do dafa mein"]
+  },
+  "two_things": {
+   "en": [],
+   "ar": ["فرعين", "محلين", "مكتبين", "مطعمين", "مخزنين", "مستودعين", "مصنعين", "معرضين", "موقعين", "تطبيقين", "تصميمين", "شعارين", "حسابين", "رقمين", "جهازين", "كمبيوترين", "لابتوبين", "جوالين", "تلفونين", "خطين", "سيرفرين", "بابين", "شباكين", "دورين", "طابقين", "بيتين", "مبنيين", "برجين", "حمامين", "مطبخين", "مجلسين", "صالونين", "سريرين", "كرسيين", "دولابين", "رفين", "كيلوين", "كيلين", "مترين", "لترين", "طنين", "كرتونين", "كيسين", "صندوقين", "قلمين", "كتابين", "ملفين", "عقدين", "عرضين", "نوعين", "لونين", "مقاسين", "صنفين", "شكلين", "نموذجين", "خيارين", "حلين", "جزئين", "قسمين", "فصلين", "درسين", "كورسين", "اجتماعين", "موعدين", "مشروعين", "إعلانين", "فيديوين", "بوستين", "ريلين", "شخصين", "رجلين", "ولدين", "طفلين", "عريسين", "مسبحين", "ملعبين", "موقفين", "قفلين", "مفتاحين", "بلوكين", "عمودين", "جدارين", "سقفين", "مكيفين", "تكييفين", "ثلاجين", "فرنين", "غازين", "برادين", "مغسلين", "مرشين", "خزانين", "مولدين", "محركين", "بئرين", "لوحين", "علمين", "بنرين", "ستاندين", "رولين", "لفين", "قدرين", "صحنين", "طبقين", "كوبين", "فنجانين", "كأسين", "إبريقين", "ثوبين", "قميصين", "فستانين", "حذائين", "خاتمين", "عطرين", "باصين", "شاحنين", "تريلين", "قاربين", "يختين", "حصانين", "خروفين", "تيسين", "جملين", "عجلين", "فندقين", "جناحين", "قسيمين", "صكين", "توقيعين", "ختمين", "نسختين", "لوقوين", "لوجوين", "تقريرين", "تمرينين", "اختبارين", "بارتشنين", "راوترين", "سويتشين", "سماعين", "ميكروفونين", "مايكين", "بروجكترين", "مصعدين", "درجين", "حوضين", "بانوين", "سخانين", "مدخلين", "مخرجين", "شارعين", "كيبلين", "سلكين", "مسمارين", "برميلين", "جالونين", "دبابين", "أسطوانين", "قناتين", "مباراتين", "فتاتين", "صلاتين"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "no_dual": {
+   "en": [],
+   "ar": ["ساكتين", "ثابتين", "صامتين", "بساتين", "روتين", "متين", "موقتين", "مثبتين", "ملتفتين", "متفاوتين", "فايتين", "فائتين", "بايتين", "لافتين", "فساتين", "كبريتين", "بلاتين", "جيلاتين", "كيراتين", "كرياتين", "لاتين", "نيكوتين", "قانتين", "مشتتين", "متشتتين", "متثبتين", "كاتين", "مارتين", "كونستانتين", "فلنتين", "فالنتين", "سكيتين", "مبهوتين", "مفتتين", "منصتين", "متهافتين", "مسكتين", "معنتين", "ليتين", "فورتين", "سفنتين", "ففتين", "سكستين", "نايتين", "إيتين", "مرحبتين", "أهلتين"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "two_alone": {
+   "en": [],
+   "ar": ["اثنين", "ثنين", "اتنين", "تنين", "ثنتين", "تنتين", "اثنتين", "اثنان", "اثنتان", "واثنين", "باثنين"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "one_behind": {
+   "en": [],
+   "ar": ["واحد", "واحدة", "وحدة", "وحده"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "metres": {
+   "en": ["metre", "metres", "meter", "meters"],
+   "ar": ["متر", "أمتار", "امتار", "مترين"],
+   "ur": ["میٹر", "میٹرز"],
+   "ur-Latn": ["meter", "metre", "meters"]
+  },
+  "halves": {
+   "en": ["half"],
+   "ar": ["نص", "نصف", "نصهم", "نصه", "نصها", "نصفه", "نصفها"],
+   "ur": ["آدھا", "آدھے", "آدھی", "نصف", "ہاف"],
+   "ur-Latn": ["aadha", "aadhe", "aadhi", "adha", "adhe", "adhi", "aadhay", "half"]
+  },
+  "half_of": {
+   "en": ["of the", "of it", "of that", "of", "the", "your", "our", "my"],
+   "ar": ["من"],
+   "ur": ["میں سے"],
+   "ur-Latn": ["mein se", "the"]
+  },
+  "half_when": {
+   "en": ["when", "once", "after", "before", "on", "at", "upon", "by", "in advance", "in cash", "today", "tomorrow", "down", "will be", "is due", "at the beginning", "at the end", "as soon as", "during", "up", "and half", "and the other half", "and the rest", "paid", "due"],
+   "ar": ["لما", "عند", "بعد", "قبل", "وقت", "أول", "أول ما", "اليوم", "بكرة", "باجر", "بمجرد", "كاش", "نقد", "تحويل", "يوم", "مع", "على", "بالبداية", "في البداية", "ونص", "والنص", "والباقي", "والنصف", "إذا", "متى ما", "عقب", "نهاية", "آخر", "بالنهاية", "المبلغ", "القيمة", "الفلوس", "الحساب", "الأجرة", "العقد", "ندفعه", "تدفعه", "تحوله"],
+   "ur": ["دے دیں", "دے دو", "دیں", "دے", "دوں گا", "دیں گے", "ہو گا", "ہوگا", "ہوگی", "ہو گی", "ملنے", "آرڈر", "شروع", "کام کے", "کام شروع", "کیش", "نقد", "آج", "پیسے", "رقم", "پیمنٹ", "ادا", "ادائیگی", "اور آدھا", "اور آدھے", "وصول", "جب", "لے لیں", "لیں گے"],
+   "ur-Latn": ["de dein", "de do", "dein", "de", "dunga", "denge", "hoga", "hogi", "order", "shuru", "cash", "naqad", "aaj", "paise", "raqam", "payment", "ada", "aur aadha", "aur aadhe", "aur half", "jab", "le lein", "lenge", "kaam ke baad", "kaam se pehle"]
+  },
+  "on_doing": {
+   "en": ["on delivery", "on completion", "on signing", "on arrival", "on receipt"],
+   "ar": ["عند التسليم", "عند الاستلام", "عند التوقيع", "عند الانتهاء"],
+   "ur": ["ہونے پر", "ہونے پہ", "ملنے پر", "ملنے پہ", "کرنے پر", "کرنے پہ", "آنے پر", "آنے پہ", "پہنچنے پر", "پہنچنے پہ", "لینے پر", "دینے پر", "لگنے پر", "کھلنے پر", "کے بعد", "سے پہلے", "کے وقت", "لیتے وقت", "دیتے وقت", "کرتے وقت", "اٹھاتے وقت", "پر", "پہ"],
+   "ur-Latn": ["hone par", "hone pe", "milne par", "milne pe", "karne par", "karne pe", "aane par", "aane pe", "pohanchne par", "lene par", "dene par", "ke baad", "se pehle", "ke waqt", "lete waqt", "dete waqt", "karte waqt", "uthate waqt", "par", "pe"]
+  },
+  "first_day": {
+   "en": [],
+   "ar": ["أول", "غرة", "فاتح"],
+   "ur": ["یکم", "پہلی"],
+   "ur-Latn": ["yakum", "yakam", "yekum", "pehli", "pahli"]
+  },
+  "day_numbers": {
+   "en": ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty first", "twenty second", "twenty third", "twenty fourth", "twenty fifth", "twenty sixth", "twenty seventh", "twenty eighth", "twenty ninth", "thirtieth", "thirty first"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "of_month_name": {
+   "en": ["of", "of the month of"],
+   "ar": ["من", "من شهر"],
+   "ur": ["آف"],
+   "ur-Latn": ["of"]
+  },
+  "month_word": {
+   "en": ["of"],
+   "ar": ["شهر", "من شهر"],
+   "ur": ["ماہ", "تاریخ"],
+   "ur-Latn": ["mah", "tareekh"]
+  },
+  "before_rank": {
+   "en": ["the"],
+   "ar": [],
+   "ur": ["کی"],
+   "ur-Latn": ["ki", "the"]
+  },
+  "before_day": {
+   "en": ["on", "by", "until", "till", "before", "from", "for", "is", "make it", "latest"],
+   "ar": ["يوم", "قبل", "لين"],
+   "ur": ["بروز"],
+   "ur-Latn": ["baroz", "on", "by"]
+  },
+  "on_day": {
+   "en": [],
+   "ar": [],
+   "ur": ["کو", "تاریخ", "تاریخ کو"],
+   "ur-Latn": ["ko", "tareekh", "tareekh ko"]
+  },
+  "no_day_before": {
+   "en": ["these", "those", "all"],
+   "ar": ["هذول", "كل"],
+   "ur": ["ان", "سب", "انہی", "باقی", "صرف", "والے", "پورے", "دوسرے", "اور", "کم از کم", "تقریبا", "تقریباً", "نے", "ہر", "بچوں", "لوگ", "لوگوں"],
+   "ur-Latn": ["un", "in", "sab", "unhi", "baqi", "sirf", "wale", "poore", "doosre", "kam az kam", "taqreeban", "ne", "har", "logon"]
+  },
+  "of_the_month": {
+   "en": ["of the month", "of each month", "of every month", "of that month", "of this month", "of next month"],
+   "ar": ["الشهر", "من الشهر", "من كل شهر", "كل شهر", "من هالشهر", "من هذا الشهر"],
+   "ur": ["تاریخ ہر مہینے", "تاریخ"],
+   "ur-Latn": ["tareekh har mahine", "tareekh"]
+  },
+  "month_of": {
+   "en": [],
+   "ar": [],
+   "ur": ["مہینے کی", "ہر مہینے کی", "ہر ماہ کی", "تاریخ"],
+   "ur-Latn": ["mahine ki", "har mahine ki", "har mah ki", "tareekh"]
+  },
+  "that_is": {
+   "en": ["that is", "that is the", "which is", "which is the", "the", "i mean", "so"],
+   "ar": ["اللي هو", "الموافق", "يعني", "يوم", "هو", "اللي يوافق", "تاريخ"],
+   "ur": ["یعنی", "جو کہ", "بتاریخ", "تاریخ"],
+   "ur-Latn": ["yani", "jo ke", "tareekh", "matlab"]
+  },
+  "every_month": {
+   "en": ["of each month", "of every month", "each month", "every month", "monthly"],
+   "ar": ["كل شهر", "من كل شهر", "شهريا", "شهري"],
+   "ur": ["ہر مہینے", "ہر مہینے کی", "ہر ماہ", "ہر ماہ کی", "ماہانہ"],
+   "ur-Latn": ["har mahine", "har mahine ki", "har mah", "mahana"]
+  },
+  "one_unit": {
+   "en": [],
+   "ar": ["دقيقة", "ساعة", "يوم", "أسبوع", "شهر", "سنة", "عام"],
+   "ur": ["منٹ", "گھنٹہ", "دن", "ہفتہ", "مہینہ", "سال"],
+   "ur-Latn": ["ghanta", "din", "hafta", "mahina", "maheena", "saal"]
+  },
+  "takes": {
+   "en": [],
+   "ar": ["ياخذ", "ياخد", "تاخذ", "تاخد", "يأخذ", "تأخذ", "بياخذ", "بياخد", "بتاخد", "بتاخذ", "هياخد", "هتاخد", "يستغرق", "تستغرق", "بيستغرق", "يبيله", "يبيلها", "يبي له", "يبي لها", "يحتاج له", "يحتاج لها", "خلال", "في خلال", "في غضون", "مدته", "مدتها", "المدة", "ياخذ منا", "ياخذ لنا", "ياخذ لي"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "takes_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["لگے گا", "لگ جائے گا", "لگتا ہے", "لگے گا جی", "چاہیے ہوگا", "کے اندر", "کا کام ہے", "لگ جاتا ہے"],
+   "ur-Latn": ["lagega", "lagay ga", "lag jayega", "lagta hai", "ke andar", "ka kaam hai", "lag jata hai"]
+  },
+  "from_day": {
+   "en": ["from", "starting from", "starting", "as of", "beginning"],
+   "ar": ["من", "ابتداء من", "اعتبارا من", "من يوم", "بداية من", "من بداية"],
+   "ur": [],
+   "ur-Latn": ["from"]
+  },
+  "from_day_behind": {
+   "en": ["onwards", "onward"],
+   "ar": ["وطالع"],
+   "ur": ["سے"],
+   "ur-Latn": ["se"]
+  },
+  "begins": {
+   "en": ["start", "starts", "starting", "begin", "begins", "beginning", "valid", "applies", "apply", "effective", "in force", "opens", "open", "prices from", "rates from", "new prices", "new rates", "yearly prices", "monthly prices", "runs"],
+   "ar": ["يبدأ", "تبدأ", "نبدأ", "أبدأ", "يبدا", "تبدا", "نبدا", "بيبدأ", "بتبدأ", "هيبدأ", "هنبدأ", "ساري", "سارية", "يسري", "تسري", "الأسعار", "أسعارنا", "نفتح", "يفتح", "نداوم", "البداية", "يشتغل", "نشتغل"],
+   "ur": ["شروع", "لاگو", "نافذ", "نئی قیمتیں", "نئے ریٹ", "کھلے گا", "کھلے گی"],
+   "ur-Latn": ["shuru", "start", "lagu", "nafiz", "naye rate", "nayi qeematein", "khulega", "khulegi"]
+  },
+  "money_day": {
+   "en": ["pay", "pays", "paying", "payment", "payments", "the rest", "balance", "the balance", "instalment", "installment", "instalments", "installments", "deposit", "advance", "invoice", "transfer", "settle", "remainder", "final payment", "the money", "the remaining", "is paid", "down payment"],
+   "ar": ["الدفع", "والدفع", "ندفع", "تدفع", "أدفع", "يدفع", "تدفعون", "تدفعوا", "الباقي", "والباقي", "القسط", "قسط", "الدفعة", "دفعة", "التحويل", "نحول", "تحول", "أحول", "تحولون", "تحولوا", "السداد", "نسدد", "تسدد", "الفلوس", "العربون", "المستحقات", "المبلغ", "الحساب", "الفاتورة"],
+   "ur": ["ادائیگی", "ادا", "پیسے", "باقی", "بقایا", "قسط", "رقم", "پیمنٹ", "ایڈوانس", "بیانہ", "انوائس", "ادھار"],
+   "ur-Latn": ["payment", "paise", "paisay", "baqi", "baqaya", "qist", "raqam", "advance", "adaigi", "ada", "bayana", "invoice", "udhaar"]
+  },
+  "at_latest": {
+   "en": ["at the latest", "at latest", "the latest"],
+   "ar": ["بالكثير", "كحد أقصى", "بحد أقصى", "آخر شي", "على الأكثر"],
+   "ur": ["زیادہ سے زیادہ"],
+   "ur-Latn": ["zyada se zyada", "ziyada se ziyada"]
+  },
+  "make_it": {
+   "en": ["make it", "let us say", "say", "how about", "can it be", "could it be"],
+   "ar": ["يصير", "خلوه", "خليه", "خله", "خلها", "خليها", "نخليه", "نخليها", "ينفع", "ممكن", "خلنا نقول"],
+   "ur": ["کر لیں", "رکھ لیں", "کر دیں", "رکھ دیں", "کر لیتے ہیں"],
+   "ur-Latn": ["kar lein", "rakh lein", "kar dein", "rakh dein", "kar lete hain"]
+  },
+  "each_one": {
+   "en": ["each one"],
+   "ar": ["كل واحد", "كل وحدة", "كل واحدة", "لكل واحد", "لكل وحدة", "الواحد", "الواحدة"],
+   "ur": ["ہر ایک", "فی کس"],
+   "ur-Latn": ["har ek", "har aik"]
   }
  }
 }

@@ -21,7 +21,7 @@ final class ValueGate
     /** What the reader may find for each kind of fact. The first group with something in it counts. */
     private const WANTED = [
         'price' => [['amount'], ['percent'], ['number']],
-        'payment' => [['amount'], ['percent'], ['duration'], ['number']],
+        'payment' => [['amount'], ['percent'], ['duration'], ['number'], ['date'], ['weekday'], ['day']],
         'date' => [['date'], ['day'], ['weekday'], ['month'], ['duration'], ['time']],
         'quantity' => [['number'], ['duration'], ['percent']],
     ];
@@ -113,9 +113,10 @@ final class ValueGate
      * @param  list<string>  $topicWords  what the source calls the topic: "included" says something only about what it names
      * @param  bool  $answered  the other side's yes is there, so the offer may be a question
      * @param  Carbon|null  $on  the day it was said, to compare a weekday with its date
+     * @param  list<Line>  $before  what was said before this line
      * @return Value|Refusal|null null: the kind has no value of its own (a person, a place, a condition)
      */
-    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null): Value|Refusal|null
+    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null, array $before = []): Value|Refusal|null
     {
         if (! $answered && (self::isAsked($quote) || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
             return Refusal::Question;
@@ -126,14 +127,52 @@ final class ValueGate
         if (! isset(self::WANTED[$kind])) {
             return $kind === 'promise' ? self::promise($quote, $answered, $on) : self::words($quote, $kind);
         }
+        $quote = self::withMore($quote, $kind, $before, $on);
         $fact = self::only($quote, self::WANTED[$kind], $on);
 
         if ($fact instanceof Refusal) {
             return $fact;
         }
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind);
+        $here = self::withWeekday($quote->line, $fact);
+        $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && Days::begins($here, $before);
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $begins);
+        $isUsed = match (true) {
+            $value instanceof Refusal => true,
+            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)),
+            $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
+            default => true,
+        };
 
-        return $kind !== 'date' || $value instanceof Refusal || Days::counts(new Span($quote->line, $fact->start, $fact->end), $fact, $topicWords) ? $value : Refusal::Use;
+        return $isUsed ? $value : Refusal::Use;
+    }
+
+    /** "Thursday the seventeenth" is one day: what stands before or behind it stands beside both words. */
+    private static function withWeekday(Line $line, Fact $fact): Span
+    {
+        $from = $fact->start;
+        foreach ($fact->kind === 'date' ? $line->facts() : [] as $other) {
+            $from = $other->kind === 'weekday' && $other->end <= $fact->start && trim(mb_substr($line->text, $other->end, $fact->start - $other->end, 'UTF-8'), ' ,،') === '' ? $other->start : $from;
+        }
+
+        return new Span($line, $from, $fact->end);
+    }
+
+    /**
+     * The quote in a line that knows the numbers and days its reader leaves out, each only for the kind of fact it can be.
+     *
+     * @param  list<Line>  $before
+     */
+    public static function withMore(Span $quote, string $kind, array $before, ?Carbon $on): Span
+    {
+        $line = $quote->line;
+        $full = match ($kind) {
+            'quantity' => $line->with(MoreNumbers::ofQuantity($line)),
+            'payment' => $line->with(MoreDays::of($line, $before, $on, MoreNumbers::ofPayment($line, $before))),
+            'date' => $line->with(MoreDays::of($line, $before, $on, MoreNumbers::add($line->facts(), MoreDays::lengths($line)))),
+            default => $line,
+        };
+
+        return new Span($full, $quote->from, $quote->to);
     }
 
     /**
@@ -243,7 +282,7 @@ final class ValueGate
     }
 
     /** What stands around the fact: does it hold, and for what? */
-    private static function around(Span $quote, Fact $fact, string $kind): Value|Refusal
+    private static function around(Span $quote, Fact $fact, string $kind, bool $begins = false): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
@@ -259,28 +298,29 @@ final class ValueGate
         }
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
             if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where) && ! ($list === 'past' && self::isCounted($here))
-                && ! ($list === 'condition' && $kind === 'payment' && self::isDue($here))) {
+                && ! ($list === 'condition' && $kind === 'payment' && self::isDue($here)) && ! ($begins && in_array($list, ['day_before', 'day_after'], true))
+                && ! ($list === 'rejected' && in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
                 return $why;
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here)) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
             return Refusal::Condition;
         }
         // "The website is 80% done": a percentage is a part of the price only when something says so.
-        if ($money && $fact->kind === 'percent' && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && self::isPaid($here))) {
+        if ($money && $fact->kind === 'percent' && $line->isRead($fact) && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && self::isPaid($here))) {
             return Refusal::Use;
         }
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
             return Refusal::Unclear;
         }
-        if ($money && $fact->kind === 'number' && self::isBare($here, $fact)) {
+        if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind)) {
             return Refusal::Bare;
         }
-        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) ? Belongs::per($here, $fact) : null;
+        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact) : null;
         $tax = $money && $fact->kind !== 'percent' ? Belongs::tax($here->sentence(PHP_INT_MAX)) : null;
         if ($per instanceof Refusal || $tax instanceof Refusal) {
             return Refusal::Doubt;
@@ -289,11 +329,23 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
+            soft: $fact->soft || self::isRoughly($here, $fact) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 
         return $next === null ? $value : Belongs::with($value, $next);
+    }
+
+    /** "About five thousand", "Sunday or so". In "the ninth, around noon" the word is for the hour, not for the day. */
+    private static function isRoughly(Span $here, Fact $fact): bool
+    {
+        if (! in_array($fact->kind, self::DAYS, true)) {
+            return Nearby::stands('roughly', $here, [1, 0]);
+        }
+        $clause = $here->clause();
+
+        return Nearby::stands('roughly', $here, [1, null])
+            || array_filter(Nearby::free('roughly', $here->line), static fn (array $span): bool => $span[0] >= $here->to && $clause->holds($span[0], $span[1]) && Nearby::words($here->line, $here->to, $span[0]) === 0 && Nearby::wordAfter($clause, $span[1]) === null) !== [];
     }
 
     // ---- Words that take a value back ------------------------------------------------------------------------------
@@ -319,6 +371,19 @@ final class ValueGate
         $lang = $here->line->lang();
 
         return Words::has('counted', $before, $lang) && Words::has('comes_to', $before, $lang);
+    }
+
+    /** "الأحد بالكثير" is "Sunday at the latest", though the same word says "too much": nothing else there turns the day down. */
+    private static function isLatest(Span $here): bool
+    {
+        $line = $here->line;
+        $latest = Words::spans('at_latest', $line->text, $line->lang());
+        $clause = $here->clause();
+        $next = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $clause->to);
+        $area = new Span($line, $clause->from, $next === null || $next[1] > $here->sentence(PHP_INT_MAX)->to ? $clause->to : $next[1]);
+        $others = array_filter(Nearby::free('rejected', $line), static fn (array $span): bool => $area->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $latest));
+
+        return $others === [] && array_filter($latest, static fn (array $span): bool => $area->holds($span[0], $span[1])) !== [];
     }
 
     /** "Forty percent when you order", "بمجرد التوقيع", "order dene par": for a part that is paid this is the day it is due, no condition. */
@@ -354,7 +419,7 @@ final class ValueGate
      * something ("5,000 customers"): only words of our list may follow a price. In Arabic what is counted never has "the"
      * on it, so "خمسة آلاف والاستضافة" is a price too.
      */
-    private static function isBare(Span $here, Fact $fact): bool
+    private static function isBare(Span $here, Fact $fact, string $kind): bool
     {
         $value = $fact->value;
         if (! is_int($value) && ! is_float($value)) {
@@ -371,8 +436,19 @@ final class ValueGate
         $after = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
         $next = Text::tokens($after, $lang)[0] ?? null;
 
+        if ($kind === 'payment' && ($next === null || self::isPaymentWord($line, $here->to, $here->to + $next->start))) {
+            return false;
+        }
+
         return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
+    }
+
+    /** "Three thousand deposit", "بیس ہزار ابھی", "تیس ہزار یکم کو": when or as what it is paid, no thing that is counted. */
+    private static function isPaymentWord(Line $line, int $at, int $next): bool
+    {
+        return array_any(['share', 'pays', 'for_the_moment'], static fn (string $list): bool => MoreNumbers::startsWith($line, $list, $at))
+            || array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next && in_array($fact->kind, self::DAYS, true));
     }
 
     // ---- Words that belong to a value -------------------------------------------------------------------------------

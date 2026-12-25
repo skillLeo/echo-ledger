@@ -272,6 +272,10 @@ final class Nearby
         $isBehind = ! isset(Book::for('en')->not[$not]) && ! isset(Book::for('ar')->not[$not]);
         foreach ($line->facts() as $value) {
             $isBeside = $isBehind ? $value->end <= $from && self::words($line, $value->end, $from) === 0 : $value->start >= $to && self::words($line, $to, $value->start) === 0;
+            // "آدھا کل نہیں ہوگا": the day belongs to the half, and the "not" to both.
+            if ($isBeside && $isBehind && in_array($value->kind, ['day', 'weekday'], true) && $value->start >= $here->to && self::words($line, $here->to, $value->start) === 0) {
+                return false;
+            }
             if ($isBeside && ! in_array($value->kind, ['not', 'per'], true)) {
                 return ! $here->touches($value->start, $value->end);
             }

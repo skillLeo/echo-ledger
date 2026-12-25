@@ -280,11 +280,16 @@ it('has every word of its lists in four writings, and finds each of them in a li
     }
 
     // These serve the grammar of the other languages only: a verb form, a copula, "of", a "their" that is a word of its own,
-    // an "and" that is written onto the next word.
+    // an "and" that is written onto the next word, a "two" that is only an ending, the English "twelfth".
     $notNeeded = [
         'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'note_down en', 'is_words ar', 'will_words en', 'will_words ar',
         'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar',
         'no_and en', 'no_and ur', 'no_and ur-Latn',
+        'two_things en', 'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn',
+        'two_alone en', 'two_alone ur', 'two_alone ur-Latn', 'one_behind en', 'one_behind ur', 'one_behind ur-Latn',
+        'first_day en', 'day_numbers ar', 'day_numbers ur', 'day_numbers ur-Latn', 'before_rank ar', 'on_day en',
+        'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes en', 'takes ur',
+        'takes ur-Latn', 'takes_behind en', 'takes_behind ar', 'from_day ur',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });
