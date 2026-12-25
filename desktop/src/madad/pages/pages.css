@@ -64,6 +64,8 @@
 .mdp-sentence { flex: 1 0 auto; max-block-size: calc(var(--el-space-64) + var(--el-space-48)); }
 .mdp-say { font-weight: 600; }
 .mdp-meaning { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+/* Nastaliq reaches far above and below its own line, into the row of the other language. */
+.mdp-sentence .mdp-meaning[data-face="ur"], .mdp-sentence .mdp-say[data-face="ur"] + .mdp-meaning { margin-block-start: var(--el-space-8); }
 /* Their own direction, but on the side where the window's reading starts. */
 [dir="ltr"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: left; }
 [dir="rtl"] :is(.mdp-say, .mdp-meaning, .mdp-message > span) { text-align: right; }

@@ -2502,6 +2502,12 @@
       "ar": "تحقّق مرة أخرى: {words}",
       "ur": "دوبارہ جانچیں: {words}",
       "note": "New text. The button's name for people who listen to the screen, with the words of the line"
+    },
+    "after.gone": {
+      "en": "This call is not here any more.",
+      "ar": "لم تعد هذه المكالمة موجودة هنا.",
+      "ur": "یہ کال اب یہاں نہیں ہے۔",
+      "note": "New text, not in the design"
     }
   }
 }
