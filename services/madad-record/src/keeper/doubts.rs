@@ -1095,8 +1095,8 @@ mod tests {
     }
 
     fn round(call: &Call) -> u64 {
-        let rounds = call.jobs.iter().filter_map(|job| if let Job::ListenAgain(job) = job { Some(u64::from(job.round)) } else { None });
-        rounds.last().expect("a job to listen again")
+        let mut rounds = call.jobs.iter().filter_map(|job| if let Job::ListenAgain(job) = job { Some(u64::from(job.round)) } else { None });
+        rounds.next_back().expect("a job to listen again")
     }
 
     /// The words, the value and the state of the fact now.
@@ -1167,7 +1167,7 @@ mod tests {
         // A word that only our user doubted is not red for good. One that was red before still is.
         let mut call = Call::new();
         call.line(1_000, "Let us begin now.", json!([]));
-        let mut again = |call: &mut Call, at: u64| command(call, at, "line.listen_again", json!({"line_id": "them-1", "at": [7, 12]}));
+        let again = |call: &mut Call, at: u64| command(call, at, "line.listen_again", json!({"line_id": "them-1", "at": [7, 12]}));
         again(&mut call, 3_000);
         assert_eq!(call.newest("fact.checking")["line"]["facts"][0]["kind"], "word");
         assert_eq!(not_again(&mut call, 3_100, None), "not_checked");
