@@ -2,7 +2,7 @@
   "country": "GB",
   "name": {"en": "United Kingdom", "ar": "المملكة المتحدة", "ur": "برطانیہ"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["gb-rules"]}],
+  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["cldr-weekend", "gb-rules"]}],
   "moved": {"given_back": "listed", "says": "the substitute days stand in the rows", "sources": ["gb-rules"]},
   "days": {
     "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},

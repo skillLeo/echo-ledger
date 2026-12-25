@@ -2,7 +2,7 @@
   "country": "SA",
   "name": {"en": "Saudi Arabia", "ar": "السعودية", "ur": "سعودی عرب"},
   "years": [2026, 2028],
-  "weekend": [{"from": "2013-06-29", "days": ["fri", "sat"], "by_law": ["fri"], "sources": ["sa-weekend-2013", "sa-sama-holidays"]}],
+  "weekend": [{"from": "2013-06-29", "days": ["fri", "sat"], "by_law": ["fri"], "sources": ["cldr-weekend", "sa-weekend-2013", "sa-sama-holidays"]}],
   "moved": {"given_back": "maybe", "says": "a holiday on a weekend is given back: private firms choose the day, banks move Friday to Thursday and Saturday to Sunday", "sources": ["sa-hrsd-leave", "sa-sama-holidays", "sa-sama-gazette"]},
   "days": {
     "founding_day": {"en": "Founding Day", "ar": "يوم التأسيس", "ur": "یومِ تاسیس"},
