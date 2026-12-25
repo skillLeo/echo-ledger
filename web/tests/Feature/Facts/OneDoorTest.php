@@ -262,11 +262,13 @@ it('lets the deal that was said last stand, whatever order the calls are read in
     }
     $standing = ClientFact::query()->whereNull('replaced_at')->pluck('id')->all();
 
-    expect($door->deal()[$topic]['value']['value'] ?? null)->toBe($deal)
+    expect(array_map(fn (array $row): mixed => $row['value']['value'], $door->deal()))->toBe($deal === null ? [] : [$topic => $deal])
         ->and($standing)->toBe([$ids[max(array_keys($ids))]]);
 
-    // The newest one goes, with its call or because somebody marks it: Madad is quiet, no older price comes back.
+    // The newest one goes with its call: Madad is quiet. No older price comes back, also not from a call read after it.
     ClientFact::query()->findOrFail($standing[0])->delete();
+    expect($door->deal())->toBe([]);
+    $door->addFact(oneDoorDeal($w, $topic, 0, ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'SAR']]));
     expect($door->deal())->toBe([]);
 })->with([
     'in their order' => [[[1, 5000], [20, 6000]], 6000],
@@ -277,7 +279,7 @@ it('lets the deal that was said last stand, whatever order the calls are read in
     'agreed again after it was cancelled' => [[[9, null], [20, 7000], [1, 5000]], 7000],
 ]);
 
-it('takes a corrected value of the same moment in place of the one it corrects, and no deal that the person marked', function () {
+it('takes a corrected value of the same moment in place of the one it corrects, and gives no weight to one the person marked', function () {
     $w = factsWorld();
     $door = oneDoor($w);
     $topic = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
@@ -287,10 +289,13 @@ it('takes a corrected value of the same moment in place of the one it corrects, 
         'source_type' => 'user', 'made_by' => 'user', 'happened_at' => $deal['happened_at'], 'confirmed_at' => now()]);
     expect($door->deal()[$topic]['id'])->toBe($fixed)->and(ClientFact::query()->findOrFail($wrong)->replaced_by)->toBe($fixed);
 
-    // "Not important": it is no deal, so it takes no other one's place, also of a call that is read after it.
-    ClientFact::query()->findOrFail($fixed)->update(['verdict' => 'not_important']);
-    $older = $door->addFact(oneDoorDeal($w, $topic, 3));
-    expect($door->deal()[$topic]['id'])->toBe($older);
+    // "Not important": it is no deal and takes no other one's place, also of a call that is read after it.
+    $app = $door->saveTopic('app-price', 'price', ['en' => 'App'], 'code');
+    $marked = $door->addFact(oneDoorDeal($w, $app, 9));
+    ClientFact::query()->findOrFail($marked)->update(['verdict' => 'not_important']);
+    expect($door->deal())->not->toHaveKey($app);
+    $older = $door->addFact(oneDoorDeal($w, $app, 3));
+    expect($door->deal()[$app]['id'])->toBe($older);
 
     // What the person types without a day counts from now.
     $typed = $door->addFact(['topic_id' => $topic, 'kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'quote' => '6,000', 'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'source_type' => 'user', 'made_by' => 'user']);

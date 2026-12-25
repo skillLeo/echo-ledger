@@ -217,18 +217,19 @@ final class ProjectFacts
 
     /**
      * One closed fact stands for a topic: the one that was said last, whatever order the calls are read in; at the same
-     * moment the one that came last ("Fix"). What was only said, offered or accepted replaces nothing, and what was
-     * replaced once stays so.
+     * moment the one that came last ("Fix"). What was only said, offered or accepted replaces nothing. What was replaced
+     * stays so, and nothing that was said before it stands again: an old price would come back when a newer one goes.
      */
     private function settle(ClientFact $new): void
     {
         if ($new->topic_id === null || $new->replaced_at !== null || ! in_array($new->status, ClientFact::DEAL_STATUSES, true)) {
             return;
         }
-        $others = $this->rows(ClientFact::class)->standing()->where('topic_id', $new->topic_id)->whereKeyNot($new->id)->newestFirst()->lockForUpdate()->get();
-        $last = $others->first(fn (ClientFact $other): bool => $other->happened_at > $new->happened_at) ?? $new;
-        $others->push($new)->reject(fn (ClientFact $fact): bool => $fact->is($last))
-            ->each(fn (ClientFact $fact) => $fact->update(['replaced_at' => now(), 'replaced_by' => $last->id]));
+        $closed = $this->rows(ClientFact::class)->closed()->where('topic_id', $new->topic_id)->whereKeyNot($new->id)->newestFirst()->lockForUpdate()->get();
+        $later = $closed->first(fn (ClientFact $other): bool => $other->happened_at > $new->happened_at);
+        foreach ($later === null ? $closed->whereNull('replaced_at') : [$new] as $old) {
+            $old->update(['replaced_at' => now(), 'replaced_by' => ($later ?? $new)->id]);
+        }
     }
 
     /** One deal of a topic after the other, so that each sees the one before. */

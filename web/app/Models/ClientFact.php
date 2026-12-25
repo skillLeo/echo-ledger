@@ -239,17 +239,27 @@ class ClientFact extends Model
     }
 
     /**
-     * What was closed and stands: agreed or cancelled, never replaced, not marked "Not important". The newest one of a
-     * topic says what the deal is: this price, or none any more.
+     * What was closed, agreed or cancelled, and is not marked "Not important".
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeClosed(Builder $query): Builder
+    {
+        return $query->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES)
+            ->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+    }
+
+    /**
+     * What was closed and stands, never replaced. The newest one of a topic says what the deal is: this price, or none any
+     * more.
      *
      * @param  Builder<static>  $query
      * @return Builder<static>
      */
     public function scopeStanding(Builder $query): Builder
     {
-        return $query->whereIn($query->qualifyColumn('status'), self::DEAL_STATUSES)
-            ->whereNull($query->qualifyColumn('replaced_at'))
-            ->where(fn (Builder $q) => $q->whereNull($q->qualifyColumn('verdict'))->orWhere($q->qualifyColumn('verdict'), '!=', 'not_important'));
+        return $query->closed()->whereNull($query->qualifyColumn('replaced_at'));
     }
 
     /**
