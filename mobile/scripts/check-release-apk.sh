@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that an APK is a release build fit for people's phones (mobile/RELEASE.md, "Before publishing").
-# Usage: check-release-apk.sh <apk> [--unsigned-ok] [--library <SHA256SUMS>]
+# Usage: check-release-apk.sh <apk> [--unsigned-ok] [--library <release.sha256>]
 #   --unsigned-ok  for CI, which builds without the release key: the signature checks are skipped when unsigned.
 #   --library      the list services/madad-phone/build.sh wrote in this run: the APK must carry exactly those libraries.
 # Needs the Android SDK's build-tools (aapt2, apksigner) and unzip and strings. Exits 1 on the first failure.

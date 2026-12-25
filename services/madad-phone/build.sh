@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the phone's library from source (README.md). Nothing it writes is ever committed.
 #
-#   build.sh            the release's two processors   → out/release/<abi>/libmadad_phone.so and out/release/SHA256SUMS
+#   build.sh            the release's two processors   → out/release/<abi>/libmadad_phone.so and out/release.sha256
 #   build.sh --debug    the virtual phone's, for debug builds only                        → out/debug/x86_64/
 #   build.sh --here     this computer's, for unit tests, with the crate's own answers     → out/here/
 #   build.sh --inputs   one number for everything that goes in: the key under which GitHub keeps a result
@@ -63,7 +63,8 @@ rust() {
   [ $# = 0 ] || rustup target add --toolchain "$RUST" "$@"
 }
 
-sums() { (cd "$1" && find . -name '*.so' | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS && cat SHA256SUMS); }
+# Beside the folder: Gradle packs everything inside, and with two folders it stops at two files of one name.
+sums() { (cd "$1" && find . -name '*.so' | LC_ALL=C sort | xargs shasum -a 256 > "$1.sha256" && cat "$1.sha256"); }
 
 case "${1:-}" in
   '')

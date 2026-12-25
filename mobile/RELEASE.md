@@ -67,7 +67,7 @@ ignored); without them the release APK is unsigned, which Android will not insta
 ### Before publishing
 
 ```bash
-bash scripts/check-release-apk.sh app-full-release.apk --library SHA256SUMS   # the run's EchoLedger-android-library-checksums
+bash scripts/check-release-apk.sh app-full-release.apk --library release.sha256 # the run's EchoLedger-android-library-checksums
 apksigner verify --print-certs app-full-release.apk     # publish the certificate digest next to the download
 ```
 
