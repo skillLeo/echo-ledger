@@ -14,6 +14,9 @@ use RuntimeException;
  */
 final class Words
 {
+    /** The writings a line can be read in. */
+    public const READINGS = ['ar', 'ur', 'en', 'ur-Latn'];
+
     /** So many letters of a word must be left in a line that is read as Urdu. */
     private const STEM = 3;
 
@@ -50,7 +53,7 @@ final class Words
      */
     public static function hasInAnyReading(string $list, string $text): bool
     {
-        foreach (['ar', 'ur', 'en', 'ur-Latn'] as $lang) {
+        foreach (self::READINGS as $lang) {
             if (self::has($list, $text, $lang)) {
                 return true;
             }

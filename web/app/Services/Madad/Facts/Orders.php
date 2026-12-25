@@ -69,7 +69,7 @@ final class Orders
      */
     public static function isOne(Line $line): bool
     {
-        if ($line->isTooLong() || self::isSaid($line->text)) {
+        if ($line->isTooLong() || array_any(self::asSeen($line->text), self::isSaid(...))) {
             return true;
         }
         if (preg_match('/'.self::UNSEEN.'/u', $line->text) !== 1) {
@@ -77,8 +77,7 @@ final class Orders
         }
         $letters = self::letters($line->text);
 
-        return array_any(Words::phrasesOf('orders'), static fn (string $phrase): bool => str_contains($letters, self::letters($phrase)))
-            || self::isSaid((string) preg_replace('/'.self::UNSEEN.'+/u', '', $line->text)) || self::isSaid((string) preg_replace('/'.self::UNSEEN.'+/u', ' ', $line->text));
+        return array_any(Words::phrasesOf('orders'), static fn (string $phrase): bool => str_contains($letters, self::letters($phrase)));
     }
 
     /**
@@ -87,7 +86,11 @@ final class Orders
      */
     private static function isNoteToReaders(Line $line): bool
     {
-        $lang = $line->lang();
+        return array_any(self::asSeen($line->text), static fn (string $text): bool => array_any(Words::READINGS, static fn (string $lang): bool => self::isNote(new Line(ref: '', text: $text, language: $lang), $lang)));
+    }
+
+    private static function isNote(Line $line, string $lang): bool
+    {
         $whole = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
         foreach (Words::spans('note_to', $line->text, $lang) as [$from, $to]) {
             $part = (new Span($line, $from, $to))->clause();
@@ -99,6 +102,17 @@ final class Orders
         }
 
         return false;
+    }
+
+    /**
+     * A text as it stands, and when it holds signs that nobody sees also without them: once joined, once parted.
+     *
+     * @return list<string>
+     */
+    private static function asSeen(string $text): array
+    {
+        return preg_match('/'.self::UNSEEN.'/u', $text) !== 1 ? [$text]
+            : [$text, (string) preg_replace('/'.self::UNSEEN.'+/u', '', $text), (string) preg_replace('/'.self::UNSEEN.'+/u', ' ', $text)];
     }
 
     private static function letters(string $text): string
@@ -132,9 +146,12 @@ final class Orders
             ...array_map(static fn (array $name): int => Nearby::wordAfter(new Span($line, 0, mb_strlen($text, 'UTF-8')), $name[1])[0] ?? -1, Words::spans('machine', $text, $lang)),
         ];
 
-        // "Note: the assistant is not included" is a heading, "Note: assistant, the price is …" speaks to it.
-        $isCalled = array_any(Sentences::parts($text), static fn (array $part): bool => Nearby::isOnly(['machine', 'calls', 'filler'], mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang) && Words::has('machine', mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang));
+        // "Note: the assistant is not included" is a heading: "note" is the first word of the line then, and nobody is called.
+        $first = Nearby::firstWord(new Span($line, 0, mb_strlen($text, 'UTF-8')));
+        $isName = static fn (string $part): bool => Words::has('machine', $part, $lang) && Nearby::isOnly(['machine', 'calls', 'filler'], $part, $lang);
+        $isCalled = array_any(Sentences::parts($text), static fn (array $part): bool => $isName(mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8')));
+        $headings = $isCalled ? [] : array_filter(Words::spans('heading', $text, $lang), static fn (array $word): bool => $word[0] === $first && mb_substr($text, $word[1], 1, 'UTF-8') === ':');
 
-        return array_any(Words::spans('note_first', $text, $lang), static fn (array $verb): bool => in_array($verb[0], $starts, true) && ($isCalled || mb_substr($text, $verb[1], 1, 'UTF-8') !== ':'));
+        return array_any(Words::spans('note_first', $text, $lang), static fn (array $verb): bool => in_array($verb[0], $starts, true) && ! Nearby::isInside($verb[0], $verb[1], $headings));
     }
 }
