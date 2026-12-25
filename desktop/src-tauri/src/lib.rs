@@ -46,6 +46,7 @@ pub mod permissions;
 pub mod plan;
 pub mod privacy;
 pub mod projects;
+pub mod read_only;
 pub mod readiness;
 pub mod recording_window;
 pub mod recovered;

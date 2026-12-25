@@ -5,6 +5,7 @@
 //! indicator turns off; the recorder thread stays alive through a keep-alive sender. Resume starts a new backend on
 //! the same channel and the recorder re-anchors its timeline, so the paused span leaves no gap in the file.
 
+pub mod both_sides;
 pub mod clock;
 pub mod devices;
 pub mod dsp;

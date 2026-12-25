@@ -1,0 +1,646 @@
+//! "Read only, keep nothing": the captions of a call run and nothing of it is saved. This file is its rules only (pure:
+//! no window, no clock, no network, no device): what is on, what each event does, and what is refused meanwhile. The app
+//! carries the [`Step`]s out, in their order. The one thing on the disk is the note of the open call ([`left`]).
+//!
+//! The order at the start never changes, and each step waits for the one before: everybody said yes, the server opened
+//! a call that keeps nothing, the captions are there, and only then the microphone and the computer's sound. So
+//! whatever fails or is taken back on the way, nobody was heard. At the end it is the other way round: the sound first.
+//!
+//! Answers come late. Each start has a number ([`ReadOnly::run`]) and each answer says which start it is for; one that
+//! nobody waits for any more is undone, never used.
+
+use crate::start_log::StartedBy;
+
+pub mod left;
+
+/// Where it stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum State {
+    #[default]
+    Off,
+    /// Chosen; the person has not yet said that everybody agreed.
+    WaitingForYes,
+    Opening(Opening),
+    /// The captions run.
+    Reading,
+    /// The microphone and the computer's sound are closed until the person goes on.
+    Paused,
+}
+
+/// What the start waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Opening {
+    /// The server, to open a call that keeps nothing.
+    Call,
+    /// The captions' streams.
+    Captions,
+    /// The devices.
+    Sound,
+}
+
+/// What the app has to do, in this order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The step before a call: "Everybody said yes".
+    AskForYes { run: u64 },
+    /// `POST /api/sessions` with `keep: "nothing"`; answered by [`ReadOnly::call_opened`] or [`ReadOnly::call_refused`].
+    OpenCall { run: u64 },
+    /// Writes down that this call is open on the server (its id and the sign-in, nothing else), so it is ended there at
+    /// the next start of the app even after a crash.
+    NoteCall { call: String },
+    /// The captions of the call (at once when they are still open after a pause); answered by
+    /// [`ReadOnly::captions_open`] or [`ReadOnly::captions_refused`].
+    OpenCaptions { run: u64, call: String },
+    /// The microphone and the computer's sound, if [`ReadOnly::wants_sound`] still says so; answered by
+    /// [`ReadOnly::sound_open`] or [`ReadOnly::sound_failed`].
+    OpenSound { run: u64 },
+    CloseSound { run: u64 },
+    /// The captions stay ready through a pause; they hear nothing.
+    HoldCaptions { run: u64 },
+    CloseCaptions { run: u64 },
+    /// Every word of the call leaves the window and the memory.
+    ForgetWords,
+    /// `DELETE /api/sessions/{call}`; the note of [`Step::NoteCall`] goes once the server says that it is gone (204,
+    /// or 404), and stays for the next try otherwise.
+    EndCall { call: String },
+    Say(Why),
+}
+
+/// Why it did not start, or ended by itself. The words are the window's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Why {
+    /// A call that is recorded cannot become one that keeps nothing.
+    Recording,
+    /// The Call Assistant is on, and keeps what it hears.
+    AssistantOn,
+    /// Turned off for this person or by the admin.
+    TurnedOff,
+    /// This server does not know it.
+    ServerTooOld,
+    NoConnection,
+    /// The server refused it for another reason.
+    Refused,
+    /// No captions: refused at the start, or gone for good.
+    NoCaptions,
+    /// The microphone or the computer's sound did not open.
+    NoSound,
+}
+
+/// What runs when the person chooses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub recording: bool,
+    pub assistant: bool,
+}
+
+/// The answer to a recording that wants to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Record {
+    Go,
+    /// A person asked: "Stop reading and record?" first, once.
+    AskFirst,
+    /// It starts by itself: it does not, and nothing is said.
+    StayQuiet,
+}
+
+/// How long no app may use the microphone before a call that was read only is over: an app lets it go for a moment too
+/// (muted, another headset). Until then nothing records that call by itself.
+pub const OVER_AFTER_MS: u64 = 15_000;
+
+/// The call that was read only and may still go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Before {
+    /// Since when no app uses the microphone.
+    free_since_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ReadOnly {
+    state: State,
+    run: u64,
+    /// The server's id of the call that is open now.
+    call: Option<String>,
+    before: Option<Before>,
+}
+
+impl ReadOnly {
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    /// The number of the newest start.
+    pub fn run(&self) -> u64 {
+        self.run
+    }
+
+    /// From the choice to the end: notes, Ask, screens, agreements, checks, the second ear and the Call Assistant are
+    /// off, and say so.
+    pub fn is_on(&self) -> bool {
+        self.state != State::Off
+    }
+
+    fn waits_for(&self, run: u64, what: Opening) -> bool {
+        self.run == run && self.state == State::Opening(what)
+    }
+
+    /// Asked right before the devices open: it may have ended while the app was on its way there.
+    pub fn wants_sound(&self, run: u64) -> bool {
+        self.waits_for(run, Opening::Sound)
+    }
+
+    /// The person chose "Read only".
+    pub fn choose(&mut self, running: Running) -> Vec<Step> {
+        if self.is_on() {
+            return Vec::new();
+        }
+        if running.recording {
+            return vec![Step::Say(Why::Recording)];
+        }
+        if running.assistant {
+            return vec![Step::Say(Why::AssistantOn)];
+        }
+        self.run += 1;
+        self.state = State::WaitingForYes;
+        vec![Step::AskForYes { run: self.run }]
+    }
+
+    /// Everybody said yes, in the step of start `run`.
+    pub fn yes(&mut self, run: u64) -> Vec<Step> {
+        if self.run != run || self.state != State::WaitingForYes {
+            return Vec::new();
+        }
+        self.state = State::Opening(Opening::Call);
+        vec![Step::OpenCall { run }]
+    }
+
+    /// The server opened `call`; `keeps_nothing`: its answer says so (`keep: "nothing"`). A server that does not know
+    /// it opens a normal recording instead, which goes again at once.
+    pub fn call_opened(&mut self, run: u64, call: String, keeps_nothing: bool) -> Vec<Step> {
+        let mut steps = vec![Step::NoteCall { call: call.clone() }];
+        if !self.waits_for(run, Opening::Call) {
+            steps.push(Step::EndCall { call });
+        } else if keeps_nothing {
+            self.call = Some(call.clone());
+            self.state = State::Opening(Opening::Captions);
+            steps.push(Step::OpenCaptions { run, call });
+        } else {
+            self.call = Some(call);
+            steps.extend(self.end_for(Why::ServerTooOld));
+        }
+        steps
+    }
+
+    pub fn call_refused(&mut self, run: u64, why: Why) -> Vec<Step> {
+        if self.waits_for(run, Opening::Call) { self.end_for(why) } else { Vec::new() }
+    }
+
+    /// The captions listen.
+    pub fn captions_open(&mut self, run: u64) -> Vec<Step> {
+        if !self.waits_for(run, Opening::Captions) {
+            return Vec::new();
+        }
+        self.state = State::Opening(Opening::Sound);
+        vec![Step::OpenSound { run }]
+    }
+
+    /// The captions were refused, or are gone for good (one that connects again by itself is no end): without them
+    /// nobody has to be heard.
+    pub fn captions_refused(&mut self, run: u64) -> Vec<Step> {
+        if self.run == run && self.call.is_some() { self.end_for(Why::NoCaptions) } else { Vec::new() }
+    }
+
+    /// The devices are open. Were it over meanwhile, they close again.
+    pub fn sound_open(&mut self, run: u64) -> Vec<Step> {
+        if !self.wants_sound(run) {
+            return vec![Step::CloseSound { run }];
+        }
+        self.state = State::Reading;
+        Vec::new()
+    }
+
+    /// The devices did not open, or stopped for good.
+    pub fn sound_failed(&mut self, run: u64) -> Vec<Step> {
+        if self.wants_sound(run) || (self.run == run && self.state == State::Reading) { self.end_for(Why::NoSound) } else { Vec::new() }
+    }
+
+    pub fn pause(&mut self) -> Vec<Step> {
+        if self.state != State::Reading {
+            return Vec::new();
+        }
+        self.state = State::Paused;
+        vec![Step::CloseSound { run: self.run }, Step::HoldCaptions { run: self.run }]
+    }
+
+    /// Goes on after a pause, in the order of the start: the captions, then the sound.
+    pub fn go_on(&mut self) -> Vec<Step> {
+        let (State::Paused, Some(call)) = (self.state, self.call.clone()) else { return Vec::new() };
+        self.state = State::Opening(Opening::Captions);
+        vec![Step::OpenCaptions { run: self.run, call }]
+    }
+
+    /// It ends, from wherever it is: the person ends it, somebody said no, the call is over, its window closed, sign-out,
+    /// the app quits.
+    pub fn end(&mut self) -> Vec<Step> {
+        if !self.is_on() {
+            return Vec::new();
+        }
+        let mut steps = Vec::new();
+        if matches!(self.state, State::Opening(Opening::Sound) | State::Reading) {
+            steps.push(Step::CloseSound { run: self.run });
+        }
+        if let Some(call) = self.call.take() {
+            steps.extend([Step::CloseCaptions { run: self.run }, Step::ForgetWords, Step::EndCall { call }]);
+        }
+        self.state = State::Off;
+        self.before = Some(Before { free_since_ms: None });
+        steps
+    }
+
+    fn end_for(&mut self, why: Why) -> Vec<Step> {
+        let mut steps = self.end();
+        steps.push(Step::Say(why));
+        steps
+    }
+
+    /// Something wants to record. While a call is read only nothing does; and once that has ended nothing records the
+    /// rest of the same call by itself. A person can, always: this forgets that the call was read only.
+    pub fn record(&mut self, by: StartedBy) -> Record {
+        let by_itself = match by {
+            StartedBy::Auto | StartedBy::Backup => true,
+            StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::Chip | StartedBy::LiveAssist | StartedBy::Unnamed => false,
+        };
+        match (self.state, by_itself) {
+            (State::Off, true) if self.before.is_none() => Record::Go,
+            (_, true) => Record::StayQuiet,
+            // Nothing runs yet: recording is the other choice in the same step.
+            (State::Off | State::WaitingForYes, false) => {
+                self.state = State::Off;
+                self.before = None;
+                Record::Go
+            }
+            (_, false) => Record::AskFirst,
+        }
+    }
+
+    /// "Stop reading and record?": yes. The steps first, then the recording.
+    pub fn stop_and_record(&mut self) -> Vec<Step> {
+        let steps = self.end();
+        self.before = None;
+        steps
+    }
+
+    /// Whether an app uses the microphone for a call, each time the app looks (`now_ms`: any clock that only goes on).
+    pub fn calls_seen(&mut self, any: bool, now_ms: u64) {
+        let Some(before) = self.before.as_mut() else { return };
+        if any {
+            before.free_since_ms = None;
+        } else if now_ms.saturating_sub(*before.free_since_ms.get_or_insert(now_ms)) >= OVER_AFTER_MS {
+            self.before = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeSet, HashSet};
+
+    const EVERYBODY: [StartedBy; 9] = [
+        StartedBy::Press,
+        StartedBy::Menu,
+        StartedBy::Shortcut,
+        StartedBy::JumpList,
+        StartedBy::Chip,
+        StartedBy::Auto,
+        StartedBy::Backup,
+        StartedBy::LiveAssist,
+        StartedBy::Unnamed,
+    ];
+
+    fn by_itself(by: StartedBy) -> bool {
+        matches!(by, StartedBy::Auto | StartedBy::Backup)
+    }
+
+    /// Reading, with the call "c1".
+    fn reading() -> ReadOnly {
+        let mut it = ReadOnly::default();
+        assert_eq!(it.choose(Running::default()), [Step::AskForYes { run: 1 }]);
+        assert_eq!(it.yes(1), [Step::OpenCall { run: 1 }]);
+        assert_eq!(it.call_opened(1, "c1".into(), true), [Step::NoteCall { call: "c1".into() }, Step::OpenCaptions { run: 1, call: "c1".into() }]);
+        assert_eq!(it.captions_open(1), [Step::OpenSound { run: 1 }]);
+        assert!(it.sound_open(1).is_empty());
+        assert_eq!(it.state(), State::Reading);
+        it
+    }
+
+    #[test]
+    fn the_end_closes_the_sound_first_and_the_server_s_call_last() {
+        assert_eq!(reading().end(), [Step::CloseSound { run: 1 }, Step::CloseCaptions { run: 1 }, Step::ForgetWords, Step::EndCall { call: "c1".into() }]);
+    }
+
+    #[test]
+    fn a_pause_closes_the_devices_and_going_on_opens_them_last() {
+        let mut it = reading();
+        assert_eq!(it.pause(), [Step::CloseSound { run: 1 }, Step::HoldCaptions { run: 1 }]);
+        assert!(it.pause().is_empty());
+        assert_eq!(it.go_on(), [Step::OpenCaptions { run: 1, call: "c1".into() }]);
+        assert_eq!(it.captions_open(1), [Step::OpenSound { run: 1 }]);
+        assert!(it.sound_open(1).is_empty());
+        assert_eq!(it.state(), State::Reading);
+        it.pause();
+        assert_eq!(it.end(), [Step::CloseCaptions { run: 1 }, Step::ForgetWords, Step::EndCall { call: "c1".into() }], "the devices are closed already");
+    }
+
+    #[test]
+    fn it_does_not_begin_beside_what_keeps_a_call() {
+        let mut it = ReadOnly::default();
+        assert_eq!(it.choose(Running { recording: true, assistant: false }), [Step::Say(Why::Recording)]);
+        assert_eq!(it.choose(Running { recording: false, assistant: true }), [Step::Say(Why::AssistantOn)]);
+        assert_eq!(it, ReadOnly::default(), "nothing changed");
+    }
+
+    #[test]
+    fn an_older_server_s_recording_goes_again_and_nobody_was_heard() {
+        let mut it = ReadOnly::default();
+        it.choose(Running::default());
+        it.yes(1);
+        let steps = it.call_opened(1, "c1".into(), false);
+        assert_eq!(steps.last(), Some(&Step::Say(Why::ServerTooOld)));
+        assert!(steps.contains(&Step::EndCall { call: "c1".into() }));
+        assert!(!steps.iter().any(|s| matches!(s, Step::OpenCaptions { .. } | Step::OpenSound { .. })));
+        assert!(!it.is_on());
+    }
+
+    #[test]
+    fn nothing_records_while_a_call_is_read_only_whoever_asks() {
+        // Every state, by every way a recording can start.
+        let mut waiting = ReadOnly::default();
+        waiting.choose(Running::default());
+        let mut call = waiting.clone();
+        call.yes(1);
+        let mut captions = call.clone();
+        captions.call_opened(1, "c1".into(), true);
+        let mut sound = captions.clone();
+        sound.captions_open(1);
+        let mut paused = reading();
+        paused.pause();
+        for (it, name) in [(&call, "call"), (&captions, "captions"), (&sound, "sound"), (&reading(), "reading"), (&paused, "paused")] {
+            for by in EVERYBODY {
+                let mut now = it.clone();
+                let answer = now.record(by);
+                assert_eq!(answer, if by_itself(by) { Record::StayQuiet } else { Record::AskFirst }, "{name}, {by:?}");
+                assert_eq!(&now, it, "asking changes nothing: {name}, {by:?}");
+            }
+        }
+        for by in EVERYBODY {
+            assert_eq!(ReadOnly::default().record(by), Record::Go, "off: as today, {by:?}");
+            let mut before_the_yes = waiting.clone();
+            assert_eq!(before_the_yes.record(by), if by_itself(by) { Record::StayQuiet } else { Record::Go }, "{by:?}");
+            assert_eq!(before_the_yes.is_on(), by_itself(by), "a person who records instead has chosen: {by:?}");
+        }
+    }
+
+    #[test]
+    fn the_rest_of_the_call_is_not_recorded_by_itself_but_the_next_call_is() {
+        let mut it = reading();
+        it.end();
+        assert_eq!((it.record(StartedBy::Auto), it.record(StartedBy::Backup)), (Record::StayQuiet, Record::StayQuiet));
+        // The call app lets the microphone go for a moment, and takes it again.
+        it.calls_seen(false, 1_000);
+        it.calls_seen(false, 1_000 + OVER_AFTER_MS - 1);
+        it.calls_seen(true, 1_000 + OVER_AFTER_MS);
+        it.calls_seen(false, 90_000);
+        assert_eq!(it.record(StartedBy::Backup), Record::StayQuiet);
+        it.calls_seen(false, 90_000 + OVER_AFTER_MS);
+        assert_eq!(it.record(StartedBy::Auto), Record::Go, "that call is over");
+        // A person who records the rest wants it: also what starts by itself later.
+        let mut it = reading();
+        it.end();
+        assert_eq!(it.record(StartedBy::Menu), Record::Go);
+        assert_eq!(it.record(StartedBy::Backup), Record::Go);
+        let mut it = reading();
+        assert_eq!(it.stop_and_record().last(), Some(&Step::EndCall { call: "c1".into() }));
+        assert_eq!(it.record(StartedBy::Press), Record::Go);
+    }
+
+    // Every order of events. A small world carries the steps out as the app does; each answer can come at any time, or
+    // for a start that is long over, and can be good or bad. The walk visits every world that can come of it.
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    enum Waits {
+        Call(u64),
+        Captions(u64),
+        Sound(u64),
+        End(u64),
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+    struct World {
+        it: ReadOnly,
+        /// The starts whose step got a yes.
+        yes: BTreeSet<u64>,
+        sound: BTreeSet<u64>,
+        captions: BTreeSet<u64>,
+        /// Whether the captions' stream is held (a pause).
+        held: bool,
+        words: bool,
+        /// The calls open on the server (each named by its start), those that keep nothing, and those written down.
+        server: BTreeSet<u64>,
+        keeps_nothing: BTreeSet<u64>,
+        noted: BTreeSet<u64>,
+        waits: BTreeSet<Waits>,
+    }
+
+    fn named(call: &str) -> u64 {
+        call.strip_prefix('c').expect("a call").parse().expect("its number")
+    }
+
+    impl World {
+        fn carry_out(&mut self, steps: Vec<Step>) {
+            for step in steps {
+                match step {
+                    Step::AskForYes { .. } | Step::Say(_) => {}
+                    Step::OpenCall { run } => {
+                        self.waits.insert(Waits::Call(run));
+                    }
+                    Step::NoteCall { call } => {
+                        self.noted.insert(named(&call));
+                    }
+                    Step::OpenCaptions { run, .. } => {
+                        self.waits.insert(Waits::Captions(run));
+                    }
+                    Step::OpenSound { run } => {
+                        self.waits.insert(Waits::Sound(run));
+                    }
+                    Step::CloseSound { run } => {
+                        self.sound.remove(&run);
+                    }
+                    Step::HoldCaptions { .. } => self.held = true,
+                    Step::CloseCaptions { run } => {
+                        self.captions.remove(&run);
+                        self.held = false;
+                    }
+                    Step::ForgetWords => {
+                        assert!(self.sound.is_empty(), "the sound closes before the words go, or new ones come");
+                        self.words = false;
+                    }
+                    Step::EndCall { call } => {
+                        self.waits.insert(Waits::End(named(&call)));
+                    }
+                }
+            }
+            // The captions hear only while they are not held, and only what the devices give them.
+            self.words |= !self.held && self.captions.iter().any(|run| self.sound.contains(run));
+        }
+
+        /// Every world that can come next, and what happened.
+        fn next(&self) -> Vec<(String, World)> {
+            let mut all = Vec::new();
+            let mut then = |what: String, change: &dyn Fn(&mut World)| {
+                let mut world = self.clone();
+                change(&mut world);
+                all.push((what, world));
+            };
+            if self.it.run() < 2 {
+                then("choose".into(), &|w| {
+                    let steps = w.it.choose(Running::default());
+                    w.carry_out(steps);
+                });
+            }
+            then("yes".into(), &|w| {
+                let run = w.it.run();
+                if w.it.state() == State::WaitingForYes {
+                    w.yes.insert(run);
+                }
+                let steps = w.it.yes(run);
+                w.carry_out(steps);
+            });
+            then("pause".into(), &|w| {
+                let steps = w.it.pause();
+                w.carry_out(steps);
+            });
+            then("go on".into(), &|w| {
+                let steps = w.it.go_on();
+                w.carry_out(steps);
+            });
+            then("end".into(), &|w| {
+                let steps = w.it.end();
+                w.carry_out(steps);
+            });
+            then("record instead".into(), &|w| {
+                let steps = w.it.stop_and_record();
+                w.carry_out(steps);
+            });
+            for run in 1..=self.it.run() {
+                then(format!("the captions of {run} are gone"), &|w| {
+                    w.captions.remove(&run);
+                    let steps = w.it.captions_refused(run);
+                    w.carry_out(steps);
+                });
+            }
+            for wait in self.waits.clone() {
+                let answered = |w: &mut World| w.waits.remove(&wait);
+                match wait {
+                    Waits::Call(run) => {
+                        for keeps in [true, false] {
+                            then(format!("call {run} opened, keeps nothing: {keeps}"), &|w| {
+                                answered(w);
+                                w.server.insert(run);
+                                if keeps {
+                                    w.keeps_nothing.insert(run);
+                                }
+                                let steps = w.it.call_opened(run, format!("c{run}"), keeps);
+                                w.carry_out(steps);
+                            });
+                        }
+                        then(format!("call {run} refused"), &|w| {
+                            answered(w);
+                            let steps = w.it.call_refused(run, Why::NoConnection);
+                            w.carry_out(steps);
+                        });
+                    }
+                    Waits::Captions(run) => {
+                        then(format!("captions {run} open"), &|w| {
+                            answered(w);
+                            // The one stream opens nothing for a start that is over.
+                            if w.it.run() == run && w.it.is_on() {
+                                w.captions.insert(run);
+                                w.held = false;
+                            }
+                            let steps = w.it.captions_open(run);
+                            w.carry_out(steps);
+                        });
+                    }
+                    Waits::Sound(run) => {
+                        then(format!("sound {run} open"), &|w| {
+                            answered(w);
+                            // It ended between the app's last look and the devices' opening: the worst case.
+                            w.sound.insert(run);
+                            let steps = w.it.sound_open(run);
+                            w.carry_out(steps);
+                        });
+                        then(format!("sound {run} failed"), &|w| {
+                            answered(w);
+                            let steps = w.it.sound_failed(run);
+                            w.carry_out(steps);
+                        });
+                    }
+                    Waits::End(run) => {
+                        then(format!("the server ended {run}"), &|w| {
+                            answered(w);
+                            w.server.remove(&run);
+                            w.keeps_nothing.remove(&run);
+                            w.noted.remove(&run);
+                        });
+                        then(format!("no connection to end {run}"), &|w| {
+                            answered(w);
+                        });
+                    }
+                }
+            }
+            all
+        }
+
+        /// What must be true in every world.
+        fn check(&self, way: &str) {
+            for run in &self.sound {
+                assert!(self.yes.contains(run), "heard without a yes: {way}");
+                assert!(self.keeps_nothing.contains(run), "heard with no call that keeps nothing: {way}");
+                assert!(self.captions.contains(run), "heard with no captions to read: {way}");
+                assert_eq!(self.it.state(), State::Reading, "the devices are open: {way}");
+            }
+            assert!(self.server.is_subset(&self.noted), "a call on the server that a crash would leave there: {way}");
+            if !self.it.is_on() {
+                assert!(self.captions.is_empty() && !self.words, "something stayed: {way}");
+                for left in &self.server {
+                    assert!(self.waits.contains(&Waits::End(*left)) || self.noted.contains(left), "nobody ends {left}: {way}");
+                }
+            }
+            if !matches!(self.it.state(), State::Off | State::WaitingForYes) {
+                for by in EVERYBODY {
+                    assert_ne!(self.it.clone().record(by), Record::Go, "{by:?}: {way}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn in_every_order_of_events_nobody_is_heard_too_early_and_nothing_stays() {
+        let mut seen = HashSet::new();
+        let mut open = vec![(World::default(), String::new())];
+        let mut read = 0;
+        while let Some((world, way)) = open.pop() {
+            for (what, next) in world.next() {
+                let way = format!("{way} › {what}");
+                next.check(&way);
+                if seen.insert(next.clone()) {
+                    read += usize::from(next.words);
+                    open.push((next, way));
+                }
+            }
+        }
+        // The walk went somewhere: two starts, and worlds in which something was read.
+        assert!(seen.len() > 500 && read > 50, "{} worlds, {read} with words", seen.len());
+        assert!(seen.iter().any(|w| w.it.run() == 2 && w.it.state() == State::Reading));
+    }
+}
