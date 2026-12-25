@@ -110,7 +110,8 @@ final class RequestSubmissionFiling
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
             DB::transaction(function () use ($submission, $project, $upload, $plain): void {
-                $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id);
+                // Its bytes are counted already, held with the submission (StorageMeter): moving them adds nothing.
+                $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id, $upload->size_bytes);
                 $file->update(['request_submission_id' => $submission->id]);
                 $upload->update(['client_file_id' => $file->id, 'path' => null]);
             });
