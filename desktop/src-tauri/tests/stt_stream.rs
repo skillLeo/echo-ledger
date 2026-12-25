@@ -448,6 +448,84 @@ async fn events_reach_the_caller_in_order() {
     );
 }
 
+/// The events of a stream whose words are kept or not, from its start until `done` of them were finals and it was stopped.
+async fn heard_with(words: bool, grant: Grant, done: usize) -> Vec<SttEvent> {
+    let (_pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let events: Arc<Mutex<Vec<SttEvent>>> = Arc::default();
+    let sink = events.clone();
+    let task = tokio::spawn(run_session_with(grant, pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), SessionOptions::LIVE.with_words(words)));
+    let finals = || events.lock().unwrap().iter().filter(|event| matches!(event, SttEvent::Final { .. })).count();
+    wait_for("its start and finals", Duration::from_secs(5), || events.lock().unwrap().contains(&SttEvent::Started) && finals() >= done).await;
+    stop.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(8), task).await.expect("it ends").unwrap().unwrap();
+    events.lock().unwrap().clone()
+}
+
+/// Each event by its kind; the words of a line with their times.
+fn kinds(events: &[SttEvent]) -> Vec<String> {
+    let kind = |event: &SttEvent| match event {
+        SttEvent::Line(line) => format!("words {}", line.words.iter().map(|w| format!("{}@{:?}", w.text, w.start_ms.unwrap_or(0))).collect::<Vec<_>>().join(" ")),
+        SttEvent::Partial { text } => format!("partial {text}"),
+        SttEvent::Final { text, .. } => format!("final {text}"),
+        other => format!("{other:?}"),
+    };
+    events.iter().map(kind).collect()
+}
+
+#[tokio::test]
+async fn assemblyai_s_words_come_right_before_their_caption_and_only_when_they_are_kept() {
+    let turn = |end: bool, text: &str, words: Value| json!({"type": "Turn", "end_of_turn": end, "turn_is_formatted": end, "transcript": text, "words": words}).to_string();
+    let extras = vec![
+        turn(false, "good", json!([{"text": "good", "start": 200, "end": 400, "confidence": 0.9, "word_is_final": true}])),
+        turn(true, "Good morning.", json!([{"text": "Good", "start": 200, "end": 400, "confidence": 0.9, "word_is_final": true}, {"text": "morning.", "start": 450, "end": 900, "confidence": 0.8, "word_is_final": true}])),
+    ];
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let extras = extras.clone();
+        let (port, _server) = serve(move |ws| assemblyai_server(ws, Arc::default(), Duration::ZERO, true, extras)).await;
+        told.push(heard_with(words, grant("assemblyai_v3", port, 50, vec![]), 1).await);
+    }
+    assert_eq!(kinds(&told[0]), ["Started", "words good@200", "partial good", "words Good@200 morning.@450", "final Good morning.", "Terminated"]);
+    told[0].retain(|event| !matches!(event, SttEvent::Line(_)));
+    assert_eq!(told[0], told[1], "without them the stream says exactly what it always said");
+}
+
+#[tokio::test]
+async fn elevenlabs_last_words_after_the_stop_come_with_their_caption() {
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let (port, _server) = serve(move |ws| elevenlabs_server(ws, Arc::default(), true)).await;
+        told.push(heard_with(words, grant("elevenlabs_realtime", port, 100, vec![]), 0).await);
+    }
+    assert_eq!(kinds(&told[0]), ["Started", "words That@0 is@0 all.@0", "final That is all."]);
+    assert_eq!(kinds(&told[1]), ["Started", "final That is all."]);
+}
+
+#[tokio::test]
+async fn soniox_s_words_are_told_only_when_they_are_kept() {
+    let mut told = Vec::new();
+    for words in [true, false] {
+        let (port, _server) = serve(move |mut ws: Ws| async move {
+            while let Some(Ok(message)) = ws.next().await {
+                // Its configuration begins it, an empty message ends it.
+                let reply = match message {
+                    Message::Text(text) if text.as_str().is_empty() => json!({"tokens": [], "finished": true}),
+                    Message::Text(_) => json!({"tokens": [{"text": "Good", "start_ms": 200, "end_ms": 400, "confidence": 0.9, "is_final": true}, {"text": "<end>", "is_final": true}]}),
+                    Message::Binary(bytes) if bytes.is_empty() => json!({"tokens": [], "finished": true}),
+                    _ => continue,
+                };
+                ws.send(Message::text(reply.to_string())).await.unwrap();
+            }
+        })
+        .await;
+        told.push(heard_with(words, grant("soniox_rt", port, 50, vec![json!({"model": "stt-rt-v6"})]), 1).await);
+    }
+    assert_eq!(kinds(&told[0]).iter().filter(|kind| kind.starts_with("words")).collect::<Vec<_>>(), ["words Good@200"]);
+    told[0].retain(|event| !matches!(event, SttEvent::Line(_) | SttEvent::Translated { .. }));
+    assert_eq!(told[0], told[1]);
+}
+
 #[tokio::test]
 async fn a_provider_error_is_reported_and_does_not_end_the_session() {
     let log: Log = Arc::default();
