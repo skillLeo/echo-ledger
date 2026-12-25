@@ -14,7 +14,8 @@ use assist_relay::provider::{MockStats, Providers};
 use assist_relay::telemetry::LogSink;
 use assist_relay::{Parts, app_state, logging, runtime, server};
 use madad_engines::testing::{KEY, PretendVendor};
-use madad_engines::{Key, Settings as EngineSettings, SetupError, registry};
+use madad_engines::quota::Quota;
+use madad_engines::{Info, Key, Settings as EngineSettings, SetupError, registry};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let settings = Settings::from_env()?;
@@ -43,7 +44,7 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
     // are, as always; what goes out is the made-up one, as nobody can read a key back.
     let judges = companies.clone();
     let make = move |id: &str, _: &Key, settings: &EngineSettings| {
-        let info = registry::info(id).ok_or(SetupError::UnknownEngine)?;
+        let info = paid(registry::info(id).ok_or(SetupError::UnknownEngine)?);
         Ok(companies.engine_of(info, KEY, settings))
     };
     let make_judge = move |id: &str, _: &Key, settings: &EngineSettings| {
@@ -62,6 +63,16 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
     tracing::info!(event = "listening", addr = %settings.bind);
     server::serve(listener, state, stopped()).await?;
     Ok(())
+}
+
+/// Groq with a paid plan, as server/start.php has it. The driver keeps to the limit of the free one, 4 clips a minute for us,
+/// whatever the server says: that is a fault of its own, and here it would leave the second half of the call with one ear.
+fn paid(info: &'static Info) -> &'static Info {
+    if info.vendor != "groq" {
+        return info;
+    }
+    let quota = Quota { a_minute: Some(400), a_day: Some(20_000), ..info.quota };
+    Box::leak(Box::new(Info { quota, ..*info }))
 }
 
 /// SIGTERM, as the real relay gets it.

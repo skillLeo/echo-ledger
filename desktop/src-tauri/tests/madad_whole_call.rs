@@ -188,13 +188,19 @@ async fn a_whole_call() {
     let _ = stop.send(true);
     let streams = listening.await.unwrap();
     let _ = app.over.set(());
-    door.put(Order::Recorded(None, app.time()));
+    let ended = app.time();
+    let duration_ms = ended.steady_ms;
+    door.put(Order::Recorded(None, ended));
     // The desk waits for the last results before it says that the call has ended.
     tokio::time::timeout(Duration::from_secs(20), closed).await.expect("the last message of the call").unwrap();
     door.put(Order::Stop);
 
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let sides = json!({"me": {"lang": plan.sides.me.reads}, "them": {"lang": plan.sides.them.speaks}});
+    let head = json!({"madad_call": "1.3.0", "name": plan.name, "title": plan.title, "duration_ms": duration_ms, "sides": sides, "invented": true});
+    let messages = std::fs::read_to_string(&plan.messages).unwrap();
+    std::fs::write(&plan.messages, format!("{head}\n{messages}")).unwrap();
     let report = json!({
         "session": session,
         "streams": streams,
@@ -525,9 +531,7 @@ struct Window {
 
 impl Window {
     fn new(plan: &Plan) -> (Self, oneshot::Receiver<()>) {
-        let mut file = std::fs::File::create(&plan.messages).unwrap();
-        let sides = json!({"me": {"lang": plan.sides.me.reads}, "them": {"lang": plan.sides.them.speaks}});
-        writeln!(file, "{}", json!({"madad_call": "1.3.0", "name": plan.name, "title": plan.title, "sides": sides, "invented": true})).unwrap();
+        let file = std::fs::File::create(&plan.messages).unwrap();
         let (closed, waits) = oneshot::channel();
         (Self { file, closed: Mutex::new(Some(closed)) }, waits)
     }

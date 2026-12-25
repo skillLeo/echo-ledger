@@ -25,8 +25,9 @@ return (static function (): Application {
     $app = require $web.'/bootstrap/app.php';
     $app->useEnvironmentPath($run);
     $app->booted(static function (): void {
-        // Several requests at once write into one file: they wait for each other, as in a real database.
-        config(['database.connections.sqlite.busy_timeout' => 10_000, 'database.connections.sqlite.journal_mode' => 'wal']);
+        // Several requests at once write into one file: they wait for each other, as in a real database. A transaction takes
+        // its turn at its start: one that reads first and then writes is refused at once, however long it may wait.
+        config(['database.connections.sqlite' => ['busy_timeout' => 10_000, 'journal_mode' => 'wal', 'transaction_mode' => 'IMMEDIATE'] + config('database.connections.sqlite')]);
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
         config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
