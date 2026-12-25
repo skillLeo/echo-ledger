@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { LEGACY_SECTIONS, SettingsView, settingsAvailability, settingsPages, signOutBody } from "./SettingsView";
 import { errorMessage, type Account, type AppStatus, type Entitlements, type Settings } from "../../lib/ipc";
-import { callsOf, emitEvent, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, emitEvent, flushAsync, listenerCount, resetTauriMock, respond, respondShareSwitches, respondWith } from "../../test/tauri";
 import { makePrivacyStatus, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../test/fixtures";
 import { findSetting, HELP_ARTICLES, SETTINGS, setting } from "../../lib/settingsRegistry";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { answerConfirm } from "../../test/confirm";
+import { keepsFlagsAsSet, runHas } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -252,6 +253,34 @@ describe("search", () => {
     expect(await screen.findByRole("heading", { name: "Notifications", level: 1 })).toBeInTheDocument();
   });
 
+  it("finds Live Translate's own choice by \"live translate\", and with ca_privacy_v2 Private during calls, which decides it then", async () => {
+    const found = (words: string) => {
+      search(words);
+      return within(screen.getByTestId("settings-results")).getAllByRole("option");
+    };
+    const ids = (words: string) => found(words).map((o) => o.getAttribute("data-result"));
+    respondShareSwitches(false);
+    const before = await setup();
+    await act(flushAsync);
+    for (const words of ["live translate", "tarjuma", "ترجمہ"]) {
+      expect(ids(words), words).toContain("share_privacy.hiding");
+      expect(ids(words), words).not.toContain("share_privacy.calls");
+    }
+    before.unmount();
+    respondShareSwitches(true);
+    await setup();
+    await act(flushAsync);
+    for (const words of ["live translate", "tarjuma", "ترجمہ"]) {
+      expect(ids(words), words).toContain("share_privacy.calls");
+      expect(ids(words), words).not.toContain("share_privacy.hiding");
+    }
+    const row = found("live translate").find((o) => o.getAttribute("data-result") === "share_privacy.calls")!;
+    expect(row).toHaveTextContent("Private during calls");
+    fireEvent.click(row);
+    expect(await screen.findByRole("heading", { name: "Screen-share privacy", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById("setting-share_privacy.calls")).toHaveClass("is-highlighted"));
+  });
+
   it("says when nothing matches, with no made-up suggestions, and offers Help", async () => {
     await setup();
     search("xyzzy");
@@ -290,7 +319,8 @@ describe("every row comes from the registry, and every entry has its row", () =>
     // Pro with a key of its own: screen moments unlocked, the key page with its saved key, Business above to upgrade to.
     const e = { ...sampleEntitlements("pro"), transcription_key: { provider: "groq", set: true, last4: "3f9a" } };
     const { container } = await setup({ e });
-    const available = settingsAvailability({ platform: "windows", account: ACCOUNT, entitlements: e, role: "owner" });
+    // As the view asks it, with ca_privacy_v2 where this run has it.
+    const available = settingsAvailability({ platform: "windows", account: ACCOUNT, entitlements: e, role: "owner", privacyV2: runHas("ca_privacy_v2") });
     const seen = new Set<string>();
     for (const id of ["calls", "calls.sites", "mic", "captions", "captions.style", "screen", "screen.excluded", "voice", "voice.replacements", "voice.snippets", "voice.history",
       "transcription.language", "words", "key", "appearance", "notifications", "lock", "storage", "shortcuts", "profile", "plan", "security", "security.activity", "devices",
@@ -357,20 +387,25 @@ describe("rows that save", () => {
     expect(live).toHaveAttribute("aria-checked", "false");
   });
 
-  it("chooses whether Live Translate (the other floating windows before FIX-01) is hidden from screen sharing on the Screen-share privacy page", async () => {
-    await setup({ settings: { hideFromSharing: "floating" } });
-    await go("Screen-share privacy");
-    const select = await screen.findByLabelText("Live Translate");
-    expect(select).toHaveValue("all");
-    expect([...(select as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Hidden from screen shares", "Shown in screen shares"]);
-    fireEvent.change(select, { target: { value: "off" } });
-    await waitFor(() => expect(callsOf("update_settings").at(-1)).toEqual({ patch: { hideFromSharing: "off" } }));
-    // The main window, the Live Assist card and the captions each have their own row, never this choice.
-    expect(screen.getByText("Main window")).toBeInTheDocument();
-    expect(screen.getByText("Live Assist card")).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: "Show during screen share" })).toBeNull();
-    expect(screen.getByText("Share one window or a tab for the strongest privacy.")).toBeInTheDocument();
-    expect(screen.getByText("Not hidden from cameras, projectors, Remote Desktop, or monitoring software on your computer.")).toBeInTheDocument();
+  // With the flag Live Translate follows Private during calls (src/components/privacyV2.test.tsx: the classic page).
+  describe("Live Translate's own choice, without ca_privacy_v2", () => {
+    keepsFlagsAsSet(["ca_privacy_v2"]);
+
+    it("chooses whether Live Translate (the other floating windows before FIX-01) is hidden from screen sharing on the Screen-share privacy page", async () => {
+      await setup({ settings: { hideFromSharing: "floating" } });
+      await go("Screen-share privacy");
+      const select = await screen.findByLabelText("Live Translate");
+      expect(select).toHaveValue("all");
+      expect([...(select as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Hidden from screen shares", "Shown in screen shares"]);
+      fireEvent.change(select, { target: { value: "off" } });
+      await waitFor(() => expect(callsOf("update_settings").at(-1)).toEqual({ patch: { hideFromSharing: "off" } }));
+      // The main window, the Live Assist card and the captions each have their own row, never this choice.
+      expect(screen.getByText("Main window")).toBeInTheDocument();
+      expect(screen.getByText("Live Assist card")).toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Show during screen share" })).toBeNull();
+      expect(screen.getByText("Share one window or a tab for the strongest privacy.")).toBeInTheDocument();
+      expect(screen.getByText("Not hidden from cameras, projectors, Remote Desktop, or monitoring software on your computer.")).toBeInTheDocument();
+    });
   });
 
   it("sends clientId null for None and the project's id otherwise", async () => {

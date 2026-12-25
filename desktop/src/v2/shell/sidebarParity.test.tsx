@@ -15,7 +15,7 @@ import { shellChip, shellStatus } from "./status";
 import { HomeV2 } from "../home/HomeV2";
 import { sourceAppLabel } from "../../lib/format";
 import { loadCollapsed } from "../../lib/shell";
-import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
+import { keepsFlagsAsSet, oldNameNow, runHas } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -322,7 +322,9 @@ describe("Help & shortcuts in the new design", () => {
     fireEvent.keyDown(document.body, { key: "?" });
     await act(flushAsync);
     await act(flushAsync);
-    expect(await screen.findByTestId("capture-help")).toHaveTextContent(oldNameNow("only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
+    expect(await screen.findByTestId("capture-help")).toHaveTextContent(runHas("ca_privacy_v2")
+      ? "EchoLedger's windows are private: left out of screenshots, screen shares and recordings. Each has its own Private toggle. For support, send Copy diagnostics"
+      : oldNameNow("only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
     fireEvent.click(screen.getByRole("button", { name: "Open Screen-share privacy" }));
     await act(flushAsync);
     await act(flushAsync);
