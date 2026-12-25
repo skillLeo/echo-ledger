@@ -39,6 +39,11 @@
     <!-- A recording could not be saved when it was stopped: its sound is kept and saved a little later. -->
     <string name="n_not_saved_yet">Recording not saved yet</string>
     <string name="n_not_saved_yet_text">This phone may be full. The sound is kept on it, and EchoLedger tries again by itself.</string>
+    <!-- A recording ended by itself: the microphone, the capture helper or the phone gave up. -->
+    <string name="n_stopped_early">Recording stopped early</string>
+    <string name="n_stopped_early_text">The sound stopped coming in. What was recorded until then is kept. To go on, start a new recording.</string>
+    <string name="n_nothing_recorded">Nothing was recorded</string>
+    <string name="n_nothing_recorded_text">This phone could not write the sound. Restart the phone, then try again.</string>
     <string name="n_to_check_text">Your call at %1$s: the phone doesn\'t say which app made its recording file. Open Settings to import it if it is that call\'s.</string>
     <string name="n_to_check_title">Import the Phone app\'s recording?</string>
     <string name="n_imported_one">Call recording brought in</string>

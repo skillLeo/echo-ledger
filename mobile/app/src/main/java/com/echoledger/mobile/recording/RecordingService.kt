@@ -189,6 +189,14 @@ class RecordingService : LifecycleService() {
         @Volatile
         internal var capacityPlan: () -> com.echoledger.mobile.net.SttCapacity.Plan = { com.echoledger.mobile.net.SttCapacity.Plan() }
 
+        /**
+         * The end of the helper's pipe is the end of its sound. Only tests turn this off: Robolectric's pipe is a file, and
+         * a file ends as soon as what is in it has been read, however long the call still goes on.
+         */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        internal var pipeEndEndsRecording = true
+
         const val ACTION_CAPTIONS = "com.echoledger.mobile.CAPTIONS"
         const val ACTION_DISCARD_NOW = "com.echoledger.mobile.DISCARD_NOW"
         const val ACTION_UNDO_DISCARD = "com.echoledger.mobile.UNDO_DISCARD"
@@ -1157,24 +1165,27 @@ class RecordingService : LifecycleService() {
         )
         if (fromCall && !recordingAskedCall) waitForAnswer(session, phone)
         session.readerThread = thread(name = "el-pipe-reader") {
-            java.io.DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(pipe[0])).use { input ->
-                // Whole 20 ms stereo frames only, so the two channels never swap when a read ends mid-frame.
-                val block = ByteArray(Pcm.CAPTURE_RATE / 50 * 4)
-                while (session.active) {
-                    val n = runCatching {
-                        input.readFully(block)
-                        block.size
-                    }.getOrElse { 0 }
-                    if (n <= 0) break
-                    if (session.channels == 1) {
-                        val left = Pcm.deinterleave(Pcm.fromLittleEndianBytes(block, n)).first
-                        val bytes = Pcm.toLittleEndianBytes(left)
-                        session.consume(bytes, bytes.size)
-                    } else {
-                        session.consume(block, n)
+            val failure = runCatching {
+                java.io.DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(pipe[0])).use { input ->
+                    // Whole 20 ms stereo frames only, so the two channels never swap when a read ends mid-frame.
+                    val block = ByteArray(Pcm.CAPTURE_RATE / 50 * 4)
+                    while (session.active) {
+                        val n = runCatching {
+                            input.readFully(block)
+                            block.size
+                        }.getOrElse { 0 }
+                        if (n <= 0) break
+                        if (session.channels == 1) {
+                            val left = Pcm.deinterleave(Pcm.fromLittleEndianBytes(block, n)).first
+                            val bytes = Pcm.toLittleEndianBytes(left)
+                            session.consume(bytes, bytes.size)
+                        } else {
+                            session.consume(block, n)
+                        }
                     }
                 }
-            }
+            }.exceptionOrNull()
+            if (failure != null || pipeEndEndsRecording) soundEnded(session, failure)
         }
         session.helperStop = { runCatching { helper.stopCapture() } }
         session.viaHelper = true
@@ -1264,6 +1275,8 @@ class RecordingService : LifecycleService() {
         CaptureHealth.preferredDevice(this, settings.inputDevice)?.let { record.setPreferredDevice(it) }
         session.readerThread = thread(name = "el-mic-reader") {
             val shorts = ShortArray(frames * 4)
+            var heard = false
+            var failed: Throwable? = null
             try {
                 record.startRecording()
                 if (BluetoothMic.inUse(this@RecordingService, record)) session.bluetoothMic = true
@@ -1272,6 +1285,7 @@ class RecordingService : LifecycleService() {
                     val n = record.read(shorts, 0, shorts.size)
                     if (n > 0) {
                         failedReads = 0
+                        heard = true
                         session.consume(Pcm.toLittleEndianBytes(shorts.copyOf(n)), n * 2)
                     } else if (n < 0 && ++failedReads >= MAX_FAILED_MIC_READS) {
                         CaptureProblems.record(
@@ -1282,18 +1296,44 @@ class RecordingService : LifecycleService() {
                         break
                     }
                 }
-            } catch (failure: RuntimeException) {
-                CaptureProblems.record(
-                    this@RecordingService,
-                    "The microphone could not start: ${failure.message ?: failure.javaClass.simpleName}"
-                )
-                CaptureLog.add(this@RecordingService, "microphone failed", failure.javaClass.simpleName)
+            } catch (failure: Exception) {
+                failed = failure
+                // After its first sound the microphone works: what failed is the writing of it.
+                if (!heard) {
+                    CaptureProblems.record(
+                        this@RecordingService,
+                        "The microphone could not start: ${failure.message ?: failure.javaClass.simpleName}"
+                    )
+                    CaptureLog.add(this@RecordingService, "microphone failed", failure.javaClass.simpleName)
+                }
             } finally {
                 runCatching { record.stop() }
                 record.release()
             }
+            soundEnded(session, failed)
         }
         afterStart(session)
+    }
+
+    /**
+     * From a recording's reader: its sound has ended. When nobody stopped it, the microphone or the helper gave up, or
+     * this phone could not write the sound ([failure]): what was recorded until then is saved as at Stop, and the person
+     * is told, never a recording that goes on with its clock standing still.
+     */
+    private fun soundEnded(session: Capture, failure: Throwable?) {
+        if (!session.active) return
+        failure?.let {
+            Log.e(TAG, "the recording's sound failed", it)
+            CaptureLog.add(this, "sound failed", it.javaClass.simpleName)
+        }
+        main.post {
+            if (capture !== session) return@post
+            session.endedEarly = true
+            // The call may still go on, and its end is not heard from a helper that has gone: one that is back, or the next
+            // call, starts a recording of its own.
+            if (session.fromCall) callState = CallState.Idle
+            stopCapture(fromCall = session.fromCall, reason = "its sound ended by itself")
+        }
     }
 
     /** A recorder this phone would not open: said in the log and to the person, and nothing is left running. */
@@ -2454,6 +2494,15 @@ class RecordingService : LifecycleService() {
             if (!isCall && stored != null && !silent && skip == null && deleteAtMs == null && !settings.recordedOnce) {
                 graph.scope.launch { runCatching { graph.settings.update { it.copy(recordedOnce = true) } } }
             }
+            // Nothing asked for its end, or no sound of it could be written: said once, never left to be found out. Not for
+            // one being deleted, nor for a call whose Phone app recording takes its place.
+            if (deleteAtMs == null && !silent && !held) {
+                if (stored == null && !later && skip == null && !phoneAppCovers) {
+                    Notifications.nothingRecorded(this)
+                } else if (session.endedEarly && (stored != null || later)) {
+                    Notifications.stoppedEarly(this)
+                }
+            }
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire
@@ -2671,6 +2720,9 @@ class RecordingService : LifecycleService() {
 
         /** Discarded (by you, or a call shorter than 3 s): a caption session that opens after this is deleted. */
         @Volatile var discarded = false
+
+        /** Its sound ended by itself, not at Stop nor at the call's end ([soundEnded]). */
+        @Volatile var endedEarly = false
         var readerThread: Thread? = null
         var helperStop: (() -> Unit)? = null
 

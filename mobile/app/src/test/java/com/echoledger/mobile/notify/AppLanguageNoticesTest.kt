@@ -43,6 +43,10 @@ class AppLanguageNoticesTest : AppTest() {
         Notifications.discardedWithUndo(ctx.applicationContext, rec.copy(id = "rec-2", callerName = null))
         Notifications.captureNotReady(ctx)
         Notifications.noAudio(ctx, callNotRecorded = true)
+        // Both ends of a recording that nobody stopped use one place on the phone.
+        Notifications.stoppedEarly(ctx)
+        shown += shadowOf(manager).allNotifications
+        Notifications.nothingRecorded(ctx)
         Notifications.phoneAppRecordingToCheck(ctx, 0L)
         Notifications.phoneAppImported(ctx, 3)
         Notifications.phoneAppCopyWaiting(ctx, 0L)
