@@ -7,7 +7,9 @@ namespace App\Filament\Support;
 use App\Enums\SourceApp;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\SharedWithMe;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Livewire\Submissions;
 use App\Models\User;
 use App\Services\Library\LibraryFacets;
 use App\Services\Library\LibraryFilters;
@@ -261,6 +263,13 @@ final class LibraryFilterBar
             $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'url' => $sharedTabs[0]['url'],
                 'count' => SharedWithMe::canAccess() ? app(Teammates::class)->sharedCount($user) : 0,
                 'active' => collect(SharedTabs::pages())->contains(fn (string $page): bool => $page::canAccess() && $here === rtrim((string) parse_url($page::getUrl(), PHP_URL_PATH), '/'))];
+        }
+        // Since 2.0.0-cc (request_messages): Submissions, what came through request links with no project (a project's
+        // are on its own tab), right after Shared as in the apps' Library (LibraryNav), with how many there are.
+        if (SubmissionsPage::canAccess()) {
+            $shared[] = ['key' => 'submissions', 'label' => __('Submissions'), 'icon' => 'inbox', 'url' => SubmissionsPage::getUrl(),
+                'count' => Submissions::query(null)->count(),
+                'active' => rtrim($path, '/') === rtrim((string) parse_url(SubmissionsPage::getUrl(), PHP_URL_PATH), '/')];
         }
 
         $views = [];

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Pages\SubmissionsPage;
+use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\Shell;
 use App\Livewire\Submissions;
@@ -85,6 +86,26 @@ it('puts the Submissions tab right after Files, as the apps, in both project lay
         expect($files)->not->toBeFalse()->and($tabs[$files + 1] ?? null)->toBe('submissions');
     }
     expect($redesigned)->toContain('settings');
+});
+
+it('keeps the Library\'s Submissions in the Library: its rail place and panel, the row right after Shared', function () {
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    consoleSubmission($this, null);
+    $row = fn (string $html): ?string => preg_match('/<a [^>]*data-place="submissions"[^>]*>.*?<\/a>/s', $html, $m) ? $m[0] : null;
+
+    // On its own page: the Library is the open place, and its row is the current one.
+    $page = $this->get(SubmissionsPage::getUrl(panel: 'app'))->assertOk()->getContent();
+    expect($page)->toContain('data-place="library"')
+        ->and($row($page))->toContain('aria-current="page"')->toContain('Submissions')->toContain('>1</span>');
+
+    // From any Library page, after Shared when there is one.
+    $library = $this->get(CaptureSessionResource::getUrl('index', panel: 'app'))->assertOk()->getContent();
+    expect($row($library))->not->toBeNull()->not->toContain('aria-current');
+    if (str_contains($library, 'data-place="shared"')) {
+        expect(strpos($library, 'data-place="submissions"'))->toBeGreaterThan(strpos($library, 'data-place="shared"'));
+    }
 });
 
 it('shows a message only as the allow-list keeps it, even if what was stored had more', function () {
