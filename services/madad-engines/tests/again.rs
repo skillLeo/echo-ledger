@@ -33,6 +33,8 @@ use serde_json::Value as J;
 struct PretendClock {
     now: Mutex<i64>,
     waiting: Mutex<Vec<i64>>,
+    /// How much later it wakes up the next time: a machine that was asleep.
+    oversleeps: Mutex<i64>,
 }
 
 impl Clock for PretendClock {
@@ -75,7 +77,7 @@ impl PretendClock {
                 continue; // one part has woken another one: that happens now, not later
             }
             let next = self.waiting.lock().unwrap().iter().copied().min().expect("somebody waits for a moment");
-            *self.now.lock().unwrap() = next;
+            *self.now.lock().unwrap() = next.saturating_add(std::mem::take(&mut *self.oversleeps.lock().unwrap()));
         }
     }
 }
@@ -1088,6 +1090,7 @@ fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
     }
     println!("{asked} asked, {too_many} too many at once, {no_money} without money; {} of {whole} spent", everything.micro_usd());
     assert_eq!(too_many + no_money + asked, 1_080);
+    // Every answer takes a millisecond or more, so nobody makes room while the 90 of the first round ask one after another.
     assert!(too_many >= 30, "60 at the same time, and 90 wanted to");
     assert!(no_money > 100 && asked > 10 && everything.micro_usd() > whole / 2);
     assert_eq!(everything.micro_usd(), calls.iter().map(Limit::micro_usd).sum::<u64>());
@@ -1175,6 +1178,23 @@ fn a_line_that_is_longer_than_a_clip_may_be_is_not_checked() {
     assert_eq!(run(46_400), (State::Clear, None, vec![30_000], true, false));
     assert_eq!(run(46_401), (State::NotChecked, Some(Why::TooLong), vec![], false, true));
     assert_eq!(run(i64::MAX), (State::NotChecked, Some(Why::TooLong), vec![], false, true));
+}
+
+#[test]
+fn an_answer_that_is_read_after_the_end_is_no_vote() {
+    // The answer came in time, but the machine slept until long after the six seconds: too late is too late.
+    let run = |oversleeps: i64| {
+        let bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).engine("gpt-transcribe", [(700, words(NINE))]);
+        *bench.clock.oversleeps.lock().unwrap() = oversleeps;
+        let (done, _) = bench.listen(&place("en", SEVEN, NINE));
+        let listens: Vec<_> = done.counts.listens.iter().map(|listen| (listen.answer, listen.micro_usd > 0)).collect();
+        (done.news.state, listens, bench.limit.loops())
+    };
+    assert_eq!(run(0).0, State::Clear);
+    assert_eq!(run(LIMIT_MS - 400).0, State::Clear, "read in the last millisecond");
+    let (state, listens, loops) = run(LIMIT_MS - 399);
+    assert_eq!((state, loops), (State::Ask, 0));
+    assert!(listens.iter().all(|listen| *listen == ("late", true)), "no vote, but on the bill: {listens:?}");
 }
 
 #[test]

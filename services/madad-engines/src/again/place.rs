@@ -154,6 +154,11 @@ impl<'a> Sameness<'a> {
         Sameness { lang, letters }
     }
 
+    #[cfg(test)]
+    pub(super) fn plain(lang: &'a str) -> Self {
+        Sameness { lang, letters: false }
+    }
+
     pub(super) fn same(self, one: &Fact, two: &Fact) -> bool {
         if !is_words(one) && !is_words(two) {
             return same(one, two);

@@ -41,10 +41,12 @@ impl Group<'_> {
     pub(super) fn fact(&self, sameness: Sameness<'_>) -> Vote {
         let heard_by = |fact: &Fact| self.facts.iter().filter(|other| sameness.same(other, fact) && says_all(other, fact)).count();
         let full = self.facts.iter().rev().copied().max_by_key(|fact| (heard_by(fact).min(2), details(fact)))?;
-        let mut fact = full.clone();
-        if self.facts.len() > 1 && heard_by(full) < 2 {
-            fact.unit = None;
+        if self.facts.len() == 1 || heard_by(full) > 1 {
+            return Some(full.clone());
         }
+        // Each says something that no other one says: "before the 15th" and "15 January". What both say is the 15th.
+        let mut fact = self.facts.iter().min_by_key(|fact| days(fact)).map(|fact| (*fact).clone())?;
+        fact.unit = None;
         Some(fact)
     }
 
@@ -133,5 +135,34 @@ impl<'a> Ballot<'a> {
 
     pub(super) fn sameness(&self) -> Sameness<'a> {
         self.sameness
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_only_one_of_two_voters_heard_is_not_in_the_reading() {
+        let riyals = Fact::new("amount", 9_000.0, Some("riyal"));
+        let bare = Fact::new("amount", 9_000.0, None);
+        let before = Fact::new("date", "15", Some("before"));
+        let month = Fact::new("date", "15-1", None);
+        let read = |facts: &[&Fact]| {
+            let group = Group { first: 0, facts: facts.to_vec(), voters: vec!["voter"; facts.len()] };
+            group.fact(Sameness::plain("en")).map(|fact| (fact.value.py_str(), fact.unit))
+        };
+        let is = |value: &str, unit: Option<&str>| Some((value.to_owned(), unit.map(str::to_owned)));
+        for (facts, want) in [
+            (vec![&riyals], is("9000", Some("riyal"))),
+            (vec![&riyals, &bare], is("9000", None)),
+            (vec![&bare, &riyals, &riyals], is("9000", Some("riyal"))),
+            (vec![&month, &month, &before], is("15-1", None)),
+            // Neither of the two says all that the other one says.
+            (vec![&month, &before], is("15", None)),
+            (vec![&before, &month], is("15", None)),
+        ] {
+            assert_eq!(read(&facts), want, "{facts:?}");
+        }
     }
 }
