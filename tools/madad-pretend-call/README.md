@@ -39,14 +39,17 @@ What happens in `all-wrong`, in this order. `trouble.mjs` is its script; read it
 | The first ear heard another price | it is heard again and changes; a card, a sentence, then a private card from a rule |
 | The microphone hears the loudspeaker | a short word is marked `echo`; a whole line goes, and the card made from it goes first |
 | A "not" is lost, and one is there that nobody said | the fact comes at `line.settled`; the other one ends with the value `null` |
-| The second ear is late, hears something else, or never comes | clear later, a doubt, `not_checked`; Listen again finds nothing new |
+| The second ear is late, hears something else, or never comes | clear later, a doubt, `not_checked`. Our user taps Listen again: each message of that round names his command, and nobody hears more |
+| Nobody can hear a line again | what one ear is enough for is clear, and a name is `not_checked` at once |
 | The translation says another number, or a "yes" nobody said | it stands there with a `doubt` |
+| No translation comes | after six seconds the line has none (`settled`, and empty) |
 | Nobody can tell what was said | a question, answered by the other side, by a tap, or never; an ordinary word is only marked |
-| The connection is lost in the middle of a line | `reconnecting`, facts are not checked, the translation waits |
-| A late ear doubts a price that is already used | the card, the sentence and the offer go first, and return with the right price |
+| The connection is lost in the middle of a line | `reconnecting`, facts are not checked, half a translation has to do until the whole one comes |
+| Our user asks about a price, and then he wants another sentence | each answer names its command (`command_id`), and the first one stays only in the side panel |
+| A late ear doubts this price, which is already used | the card, the sentence, the earlier answer and the offer go first; the right price brings a new card |
 | A day on which the other office is closed | a card; our user takes another day of the week on it, so the same card comes again, and then another sentence |
 | Our user looked away and asks what was said | three points, each with its line; then a late ear doubts one of these lines, and the points go first |
-| The file of the wrong person was open | the card, the sentence and the deal go, then another file is read |
+| The file of the wrong person was open | the card, the sentence, the answers from that file and the deal go, then another file is read |
 | A pause while a line is still being finished | its last messages come while the recording stands still (`wait_ms`) |
 | One microphone hears everybody | lines of `both`: a price and a "yes" that nobody may use |
 | The read back is stopped | its points are only proposed again, and nothing is agreed |
@@ -114,7 +117,8 @@ node tools/madad-pretend-call/cli.mjs state story-en > tools/madad-pretend-call/
 - [docs/madad-samples/](../../docs/madad-samples/) has one small file for every message, every command, every kind of fact
   and every card. A reader must be able to read all of them.
 - `docs/madad-samples/bad/` has one mistake in each file. `"wrong"` says where it is and why. A program that makes messages
-  must never make one like these.
+  must never make one like these. The schema refuses all of them but `more-ears-than-the-line`: no schema can compare two
+  numbers, so only `check` sees that one.
 
 ## Tests
 

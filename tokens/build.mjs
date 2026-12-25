@@ -14,11 +14,12 @@ export const OUTPUTS = {
   web: 'web/resources/css/tokens.css',
   desktop: 'desktop/src/tokens.css',
   android: 'mobile/app/src/main/java/com/echoledger/mobile/ui/v2/tokens/EchoTokens.kt',
-  // The label and project icons (icons/labels.json), copied as they are: the desktop app bundles its copy, and the web's
-  // is the server's list (App\Support\IconsAndColours) and the console's drawings (App\Support\IconDrawings) at once.
-  // The phone reads the same file and adds its copy here when its picker lands.
+  // The label and project icons (icons/labels.json), copied as they are: the desktop app bundles its copy, the web's is the
+  // server's list (App\Support\IconsAndColours) and the console's drawings (App\Support\IconDrawings) at once, and the phone
+  // reads its copy from the app's assets.
   desktopLabelIcons: 'desktop/src/v2/labels/iconList.json',
   webLabelIcons: 'web/resources/data/icons.json',
+  androidLabelIcons: 'mobile/app/src/main/assets/label_icons.json',
 };
 
 async function tokensFor(theme) {
@@ -180,12 +181,14 @@ ${labels}
 
 export async function render() {
   const [light, dark] = await Promise.all([tokensFor('light'), tokensFor('dark')]);
+  const icons = readFileSync(resolve(here, 'icons/labels.json'), 'utf8');
   return {
     [OUTPUTS.web]: css(light, dark, { tailwind: true }),
     [OUTPUTS.desktop]: css(light, dark, { tailwind: false }),
     [OUTPUTS.android]: kotlin(light, dark),
-    [OUTPUTS.desktopLabelIcons]: readFileSync(resolve(here, 'icons/labels.json'), 'utf8'),
-    [OUTPUTS.webLabelIcons]: readFileSync(resolve(here, 'icons/labels.json'), 'utf8'),
+    [OUTPUTS.desktopLabelIcons]: icons,
+    [OUTPUTS.webLabelIcons]: icons,
+    [OUTPUTS.androidLabelIcons]: icons,
   };
 }
 

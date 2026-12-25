@@ -12,7 +12,7 @@
     <string name="v2_set_desc_setup">کال ریکارڈنگ کا سیٹ اپ اور جانچ</string>
     <string name="v2_set_desc_about">مدد، فون کی جانچ اور ورژن</string>
     <string name="v2_set_usage_title">اس مہینے</string>
-    <string name="v2_set_usage_of">%2$d میں سے %1$d منٹ استعمال ہوئے</string>
+    <string name="v2_set_usage_left">%2$d میں سے %1$d منٹ باقی ہیں</string>
     <string name="v2_set_usage_unlimited">%1$d منٹ استعمال ہوئے، کوئی حد نہیں</string>
     <string name="v2_set_wallpaper_help">صرف کلاسک ڈیزائن کی اسکرینیں بدلتی ہیں: وہ آپ کے وال پیپر کے رنگ لیتی ہیں۔ نیا ڈیزائن EchoLedger کے اپنے رنگ رکھتا ہے۔</string>
     <string name="v2_set_item_appearance_textsize">متن کا سائز</string>
