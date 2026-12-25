@@ -46,7 +46,7 @@ final class ValueGate
     private const AGAINST = [
         ['condition', 'sentence', Refusal::Condition, null, null],
         ['elsewhere', 'sentence', Refusal::Use, null, null],
-        ['usual', 'before', Refusal::Use, null, null],
+        ['usual', 'before', Refusal::Use, ['price', 'payment', 'quantity', 'date'], null],
         ['past', 'clause', Refusal::Use, null, null],
         ['has_done', 'clause', Refusal::Use, null, null],
         ['later', 'clause', Refusal::Use, self::MONEY, null],
@@ -63,7 +63,7 @@ final class ValueGate
         ['change_in_clause', 'clause', Refusal::Use, self::MONEY, self::SUMS],
         ['tax', 'clause', Refusal::Use, self::MONEY, ['percent']],
         ['counts', 'clause', Refusal::Bare, self::MONEY, ['number']],
-        ['fraction', [1, null], Refusal::Use, null, null],
+        ['fraction', [1, null], Refusal::Use, null, [...self::SUMS, 'duration']],
         ['instead_before', [1, null], Refusal::Use, null, null],
         ['instead_after', [null, 0], Refusal::Use, null, null],
         ['day_before', [1, null], Refusal::Range, null, self::DAYS],
@@ -177,6 +177,9 @@ final class ValueGate
             if ($found === []) {
                 continue;
             }
+            // "A thousand cards for four thousand five hundred": the price is the one with nothing counted behind it.
+            $prices = $kinds === ['number'] && $groups === self::WANTED['price'] ? array_values(array_filter($found, static fn (Fact $fact): bool => ! self::isBare(new Span($quote->line, $fact->start, $fact->end), $fact))) : [];
+            $found = $prices === [] ? $found : $prices;
             foreach ($found as $other) {
                 if (! KeyFacts::same($found[0], $other)) {
                     return Refusal::Many;
@@ -186,7 +189,7 @@ final class ValueGate
                 return Refusal::Doubt;
             }
 
-            return self::isTorn($found[0], $quote->line->lang()) ? Refusal::Cut : self::sure($found[0], $quote->line);
+            return self::isTorn($found[0], $quote->line) ? Refusal::Cut : self::sure(self::inFull($found[0]), $quote->line);
         }
 
         return Refusal::NoValue;
@@ -194,11 +197,35 @@ final class ValueGate
 
     /**
      * "تمن تلاف" is eight thousand, but the reader takes "تمن" for "price" and gives one thousand: "thousands" never begins a
-     * number.
+     * number. And people write the "half" of "saadhay chaar hazaar" in more ways than the reader knows: left out, it is 4,000.
      */
-    private static function isTorn(Fact $fact, string $lang): bool
+    private static function isTorn(Fact $fact, Line $line): bool
     {
-        return in_array($fact->kind, ['amount', 'number'], true) && Words::startsWith('thousands', $fact->text, $lang);
+        if (! in_array($fact->kind, ['amount', 'number', 'duration'], true)) {
+            return false;
+        }
+        $before = Nearby::wordBefore(new Span($line, 0, mb_strlen($line->text, 'UTF-8')), $fact->start);
+
+        return Words::startsWith('thousands', $fact->text, $line->lang()) || ($before !== null && Words::startsWith('half_before', mb_substr($line->text, $before[0], $before[1] - $before[0], 'UTF-8'), $line->lang()));
+    }
+
+    /**
+     * "ایک لاکھ ستر", "one lakh seventy" is 170,000: nobody names a price of 100,070. "Three lakh five" can be two sums, so it
+     * is left as unsure.
+     */
+    private static function inFull(Fact $fact): Fact
+    {
+        if (! in_array($fact->kind, ['amount', 'number'], true) || ! is_int($fact->value) || $fact->value < 100_000 || preg_match('/\p{Nd}/u', $fact->text) === 1) {
+            return $fact;
+        }
+        $size = $fact->value >= 10_000_000 ? 10_000_000 : 100_000;
+        $rest = $fact->value % $size;
+        if ($rest === 0 || $rest >= 100) {
+            return $fact;
+        }
+        $value = $fact->value - $rest + $rest * intdiv($size, 100);
+
+        return new Fact($fact->kind, $value, $fact->unit, $fact->text, $fact->start, $fact->end, also: $rest < 10 ? [[$fact->kind, $fact->value]] : $fact->also);
     }
 
     /** "Three payments", "تین قسطیں": for a payment the number says in how many parts it is paid. */
@@ -269,7 +296,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here)) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
@@ -305,8 +332,9 @@ final class ValueGate
 
     /**
      * What takes back no value in this place, by its list: "more than that" in front of a price says what the price is for
-     * ("any wire above that is 45 a metre"), an insurance is a price where the insurance is what is sold, and "I told them
-     * 6,000" is an offer, where "I gave them 6,000" is money that is gone.
+     * ("any wire above that is 45 a metre"), an insurance is a price where the insurance is what is sold, "if you want the
+     * battery" asks for nothing but the battery, and "I told them 6,000" is an offer, where "I gave them 6,000" is money that
+     * is gone.
      *
      * @param  list<string>  $topicWords
      * @return array<string, list<array{0: int, 1: int}>>
@@ -317,9 +345,11 @@ final class ValueGate
         $clause = $here->clause()->text();
         $topics = Words::places($topicWords, $text, $lang);
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
+        $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 
         return [
+            'condition' => $condition,
             'change' => $more,
             'limit_before' => $more,
             'no_price' => array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))),
@@ -370,6 +400,12 @@ final class ValueGate
         $clause = $here->clause();
 
         return Nearby::stands('pays', $here, 'clause') || self::isDue($here) || (Nearby::stands('share', $here, 'sentence') && Nearby::isOnly(['filler', 'links', 'with_yes'], $clause->text(), $here->line->lang(), [[$here->from - $clause->from, $here->to - $clause->from]]));
+    }
+
+    /** "On the 11th. At the latest.", "بالكثير": no "too much" when it stands behind a day. */
+    private static function isLatest(Span $here): bool
+    {
+        return Words::startsWith('at_latest', mb_substr($here->line->text, $here->clause()->to, null, 'UTF-8'), $here->line->lang());
     }
 
     /** A second engine heard other words in this line: the value counts only when it stands there too. */
@@ -468,7 +504,7 @@ final class ValueGate
             if (Nearby::asks($quote)) {
                 return Refusal::Question;
             }
-            if (Nearby::isDenied($quote)) {
+            if (self::isNotThis($quote)) {
                 return Refusal::Not;
             }
         }
@@ -484,6 +520,43 @@ final class ValueGate
     }
 
     /**
+     * "Not at the back", "my brother, no, my cousin". "From the back, not the front door" says what it is, and what it is not.
+     */
+    private static function isNotThis(Span $quote): bool
+    {
+        $line = $quote->line;
+        $part = (new Span($line, $quote->from, $quote->from))->clause();
+        if (Nearby::isDenied(new Span($line, $quote->from, min($quote->to, $part->to)))) {
+            return true;
+        }
+        // The part right behind the quote can take it back too: "My brother – no, my cousin."
+        do {
+            $part = self::nextPart($line, $part->to);
+            if ($part !== null && self::isOnlyNo($part)) {
+                return true;
+            }
+        } while ($part !== null && $part->to < $quote->to);
+
+        return false;
+    }
+
+    private static function nextPart(Line $line, int $at): ?Span
+    {
+        $rest = mb_substr($line->text, $at, null, 'UTF-8');
+        $word = Text::tokens($rest, $line->lang())[0] ?? null;
+
+        return $word === null ? null : (new Span($line, $at + $word->start, $at + $word->end))->clause();
+    }
+
+    /** The part of the sentence is nothing but a "no". */
+    private static function isOnlyNo(Span $part): bool
+    {
+        $nots = array_map(static fn (array $not): array => [$not[0] - $part->from, $not[1] - $part->from], Nearby::nots($part));
+
+        return $nots !== [] && Nearby::isOnly(['filler', 'not_words', 'take_back', 'friends', 'thanks'], $part->text(), $part->line->lang(), $nots);
+    }
+
+    /**
      * What somebody will do, and the day of it when exactly one is said; a promise without a day is one too. It is used
      * later without anybody confirming it, so "I can't promise", "maybe" and what was done already are none.
      */
@@ -495,15 +568,16 @@ final class ValueGate
         if (Nearby::isDenied($quote) || Nearby::isTurnedDown($quote)) {
             return Refusal::Not;
         }
+        $isGuarantee = Conditions::isTrouble($quote);
         foreach (self::NO_PROMISE as [$list, $where, $why]) {
-            if (Nearby::stands($list, $quote, $where)) {
+            if (Nearby::stands($list, $quote, $where) && ! ($list === 'condition' && $isGuarantee)) {
                 return $why;
             }
         }
-        if (! PlainWords::areInFront($quote, $answered)) {
+        if (! $isGuarantee && ! PlainWords::areInFront($quote, $answered)) {
             return Refusal::Doubt;
         }
-        $fact = self::only($quote, self::WANTED['date'], $on);
+        $fact = $isGuarantee ? Refusal::NoValue : self::only($quote, self::WANTED['date'], $on);
         $value = $fact instanceof Refusal ? $fact : self::around($quote, $fact, 'promise');
 
         return $value instanceof Refusal ? null : $value;

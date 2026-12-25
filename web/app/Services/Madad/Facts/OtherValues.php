@@ -87,6 +87,9 @@ final class OtherValues
     {
         $lang = $line->lang();
         $sentence = (new Span($line, $fact->start, $fact->end))->sentence(PHP_INT_MAX);
+        if (self::isGivenUp($line, $sentence, $fact)) {
+            return true;
+        }
         foreach ($line->facts() as $next) {
             if ($next->start < $fact->end || ! in_array($next->kind, self::NUMBERS, true)) {
                 continue;
@@ -108,6 +111,23 @@ final class OtherValues
         }
 
         return false;
+    }
+
+    /** "That makes 5,000. But as you take two, I give you both for 4,500.": the next sentence makes a better offer for the same. */
+    private static function isGivenUp(Line $line, Span $sentence, Fact $fact): bool
+    {
+        if (! in_array($fact->kind, ['amount', 'number'], true) || ! is_numeric($fact->value)) {
+            return false;
+        }
+        $lang = $line->lang();
+        $first = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $sentence->to);
+        if ($first === null) {
+            return false;
+        }
+        $next = (new Span($line, $first[0], $first[1]))->sentence(PHP_INT_MAX);
+
+        return Words::startsWith('but_then', $next->text(), $lang) && Words::has('gives_for', $next->text(), $lang)
+            && array_any($line->facts(), static fn (Fact $other): bool => $next->holds($other->start, $other->end) && $other->kind === $fact->kind && is_numeric($other->value) && $other->value < $fact->value && $other->value >= $fact->value / 2);
     }
 
     /** "But for you I make it": and then the second value follows. "And we can do the app for" names another thing. */
