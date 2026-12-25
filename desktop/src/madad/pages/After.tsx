@@ -16,7 +16,8 @@ export interface AfterProps {
   data: AfterData;
   /** What the person wanted from this call; empty when nothing was typed. */
   goal: string;
-  onStep: (id: string, done: boolean) => void;
+  /** Null: a step cannot be ticked off yet, so it stands there without a box. */
+  onStep: ((id: string, done: boolean) => void) | null;
   /** Null: not built yet, and the button says so. */
   onRemind: ((id: string) => void) | null;
   onWhatsApp: (() => void) | null;
@@ -35,6 +36,8 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
   const { card, message } = data;
   const why = card.state !== "agreed" ? w("after.needsYes") : null;
   const built = (work: unknown) => why ?? (work ? null : w("after.notYet"));
+  // No steps, no card and nothing to send: a call that was only read says that once, and nothing beside it.
+  if (data.keptNothing) return <div className="mdp mdp--after"><section className="mdp-side"><div className="mdp-empty"><p role="status">{w("after.keptNothing", { assistant })}</p></div></section></div>;
   return (
     <div className="mdp mdp--after">
       <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-next`}>
@@ -43,9 +46,10 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
         {data.reading && <p className="mdp-quiet" role="status">{w("after.reading", { assistant })}</p>}
         {!data.reading && data.steps.length === 0 && <p className="mdp-quiet">{w("after.noSteps")}</p>}
         <div className="mdp-list">
-          {data.steps.map((s) => (
-            <label key={s.id} className="mdp-step" data-done={s.done || undefined}><input type="checkbox" checked={s.done} onChange={(e) => onStep(s.id, e.target.checked)} /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{s.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{s.from}</Words></span></span></label>
-          ))}
+          {data.steps.map((s) => {
+            const words = <span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{s.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{s.from}</Words></span></span>;
+            return onStep ? <label key={s.id} className="mdp-step" data-done={s.done || undefined}><input type="checkbox" checked={s.done} onChange={(e) => onStep(s.id, e.target.checked)} />{words}</label> : <div key={s.id} className="mdp-step"><FrameIcon name="clock" />{words}</div>;
+          })}
         </div>
         {data.open.length > 0 && <h2 className="mdp-big-title">{w("L.openT")}</h2>}
         <div className="mdp-list">
