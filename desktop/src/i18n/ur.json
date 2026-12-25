@@ -4206,5 +4206,7 @@
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔",
   "Send :amount to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt. Reference :reference.": ":amount ادائیگی کی تفصیل میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔ حوالہ :reference۔",
   "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
-  "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔"
+  "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
+  "Show call window": "کال ونڈو دکھائیں",
+  "Show Call Window": "کال ونڈو دکھائیں"
 }
