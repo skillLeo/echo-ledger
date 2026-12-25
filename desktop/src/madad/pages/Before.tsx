@@ -102,7 +102,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
         <>
           {which && onWhich ? <Fresh key={which.id}><WhichOne lang={lang} which={which} onWhich={(answer) => answered(() => onWhich(which.id, answer))} /></Fresh>
             : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
-            : where?.state === "ask" && onWhere && <Fresh key={name}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
+            : where?.state === "ask" && onWhere && <Fresh key={them.id}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
           {nothing && <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p>}
           {!nothing && <div className="mdp-two">
             {(all || lasts.length > 0) && <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={lasts} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />}

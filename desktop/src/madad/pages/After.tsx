@@ -1,6 +1,6 @@
 // The page after a call: your next steps, what is still open, and the agreement card in both languages, ready to send. Nothing is
 // called agreed that both sides did not say yes to, and nothing goes out by itself.
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -29,6 +29,12 @@ export interface AfterProps {
   learned: Pick<LearnedCardsProps, "onAnswer"> | null;
 }
 
+/** One sentence in place of the page. */
+const Only = ({ children }: { children: ReactNode }) => <div className="mdp mdp--after"><section className="mdp-side"><div className="mdp-empty"><p role="status">{children}</p></div></section></div>;
+
+/** The call was deleted, or this person may not see it. */
+export const AfterGone = ({ lang }: { lang: WindowLang }) => <Only>{word("after.gone", lang)}</Only>;
+
 export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned }: AfterProps) {
   const id = useId();
   const name = data.them?.name ?? word("before.they", lang);
@@ -37,7 +43,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
   const why = card.state !== "agreed" ? w("after.needsYes") : null;
   const built = (work: unknown) => why ?? (work ? null : w("after.notYet"));
   // No steps, no card and nothing to send: a call that was only read says that once, and nothing beside it.
-  if (data.keptNothing) return <div className="mdp mdp--after"><section className="mdp-side"><div className="mdp-empty"><p role="status">{w("after.keptNothing", { assistant })}</p></div></section></div>;
+  if (data.keptNothing) return <Only>{w("after.keptNothing", { assistant })}</Only>;
   return (
     <div className="mdp mdp--after">
       <section className="mdp-side mdp-side--me" aria-labelledby={`${id}-next`}>

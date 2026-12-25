@@ -231,13 +231,20 @@ async function side(browser, engine) {
       await page.evaluate((answer) => window.madadLive.give("say.text", { ...answer, id: "say-mine", command_id: window.madadLive.told.at(-1).command_id }), JSON.parse(await readFile(join(desktop, "../docs/madad-samples/say.text-answer-to-our-user.json"), "utf8")).data);
       await page.waitForFunction(() => document.querySelectorAll(".mdx-question").length === 2 && !document.querySelector(".mdx-looking"));
     }],
-    ["proof", 259_000, async (page) => { await page.locator(".mdf-strip-cards").getByRole("button", { name: { en: "Hear it", ur: "سنیں" }[page.lang] }).first().click(); await page.waitForSelector(".mdf-proof"); }],
+    ["proof", 259_000, async (page) => {
+      // In a low window the card is one row, and its buttons come with a press on it.
+      if (await page.locator(".mds-row > button").count()) await page.locator(".mds-row > button").first().click();
+      await page.locator(".mdf-strip-cards").getByRole("button", { name: { en: "Hear it", ur: "سنیں" }[page.lang] }).first().click();
+      await page.waitForSelector(".mdf-proof");
+    }],
   ];
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);
     for (const [part, at, act] of parts.filter(([part]) => looks.length === 0 || looks.includes(part))) {
-      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [430, 860, "dark"]]) {
+      // The last one is a window of 1024 x 700 with its text at 200%.
+      for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [430, 860, "dark"], [512, 350, "dark"]]) {
         if (theme === "light" && name === "ar") continue;
+        if (height === 350 && !["nocall", "before", "proof"].includes(part)) continue;
         // In the narrow window the panel opens over the page: its own pictures are the frame's.
         if (width === 430 && !["nocall", "before"].includes(part)) continue;
         // Before the first word: what comes after this moment is not said yet.

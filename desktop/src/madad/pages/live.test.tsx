@@ -35,7 +35,7 @@ describe("what the page before a call knows from the core", () => {
     expect(beforeLive({}, "en")).toEqual({ me: { initial: "Y" }, checks: [], unheard: true, them: null, file: { state: "none" }, lastAgreed: null, open: [], sentences: null });
     const { checks, them, file } = beforeLive({ state: state() }, "en");
     expect(checks).toEqual([{ kind: "my_language", value: "Arabic", state: "ok" }, { kind: "their_language", value: "English", state: "ok" }]);
-    expect([them, file]).toEqual([{ name: "James", initial: "J" }, { state: "none" }]);
+    expect([them, file]).toEqual([{ id: "p_james", name: "James", initial: "J" }, { state: "none" }]);
     // A name that is not known is not made up.
     expect(beforeLive({ state: state({ sides: callState.sides }) }, "en").them).toBeNull();
   });

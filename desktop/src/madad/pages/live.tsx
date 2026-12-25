@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/ipc";
 import { initial, languageName } from "../frame/SideHead";
 import type { AgreedItem, Proof } from "../store/events";
-import { useCall } from "../store/hooks";
+import { useCall, useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Before } from "./Before";
@@ -50,7 +50,7 @@ export function beforeLive({ state, agreed }: Pick<CallView, "state" | "agreed">
     me: { initial: initial(word("L.you", lang)) },
     checks: [...speaks("my_language", me), ...speaks("their_language", them)],
     unheard: true,
-    them: name ? { name, initial: initial(name) } : null,
+    them: name ? { id: state?.file_id ?? "", name, initial: initial(name) } : null,
     file: pack?.state === "reading" && pack.read !== undefined && pack.of ? { state: "reading", read: pack.read, of: pack.of } : { state: "none" },
     lastAgreed: lastAgreed()[0] ?? null,
     open: items.flatMap(openOf).flatMap((one) => ("what" in one ? open(one) : { id: one.id, text: one.topic.names[lang], from: "" })),
@@ -72,6 +72,6 @@ export function LiveBefore({ lang, assistant, oneColumn }: { lang: WindowLang; a
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
 function BeforeNow({ call, ...page }: { call: CallView } & Parameters<typeof LiveBefore>[0]) {
-  const { goal, onGoal, keep } = useGoal(GOAL);
+  const { goal, onGoal, keep } = useGoal(useLineStore().callId() ?? null, GOAL);
   return <Before {...page} data={beforeLive(call, page.lang)} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} onCheck={null} onPick={null} onHear={null} />;
 }

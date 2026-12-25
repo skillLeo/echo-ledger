@@ -54,7 +54,7 @@ export interface BeforeData {
   /** Nobody listens to the voices yet: a check that is missing is then not on its way either. */
   unheard?: boolean;
   /** Nobody picked: null. */
-  them: { name: string; initial: string } | null;
+  them: { /** The file's: two people can have one name. */ id: string; name: string; initial: string } | null;
   /** Left out: not known, and not to be asked (again). */
   where?: Where;
   /** How much of the file is read. What is read already can be used. `none`: nobody has said all that is in the file, so what is
