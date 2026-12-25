@@ -1,0 +1,217 @@
+//! What goes in: the question, the call pack and what was said and agreed in this call. Fields that are not needed here are ignored,
+//! an entry with another shape counts as missing. None of these types prints what it holds.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use madad_say::{Names, Rule, Topic, Worth};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value as J;
+
+/// Who said or asked something: our user, or the other side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum By {
+    Me,
+    Them,
+}
+
+/// One bad entry never takes the others with it.
+fn each<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    let J::Array(list) = J::deserialize(d)? else { return Ok(Vec::new()) };
+    Ok(list.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
+fn maybe<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(J::deserialize(d)?).ok())
+}
+
+/// A question. `lang` is the language of `text` (`ar-SA`, `ur-Latn`), empty when it is not known.
+#[derive(Clone, Copy)]
+pub struct Question<'a> {
+    /// `Me`: our user typed it and nobody else hears the answer.
+    pub by: By,
+    pub text: &'a str,
+    pub lang: &'a str,
+    /// The first look's answer for a spoken line. Without one a spoken line gets no answer.
+    pub look: Option<&'a Look>,
+}
+
+/// The first look at a line (docs/MADAD_PACK.md, 4). A model wrote it, so it only points: nothing of it is ever shown.
+#[derive(Clone, Default, Deserialize)]
+pub struct Look {
+    #[serde(default)]
+    pub act: String,
+    #[serde(default, rename = "use")]
+    pub time: String,
+    #[serde(default, deserialize_with = "each")]
+    pub facts: Vec<LookFact>,
+    #[serde(default, deserialize_with = "each")]
+    pub new_topics: Vec<J>,
+    #[serde(default)]
+    pub asks_me: bool,
+    #[serde(default)]
+    pub answer_from: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct LookFact {
+    #[serde(default)]
+    pub topic: String,
+}
+
+/// Everything that is known when the question comes. `today` is the day where our user is, `2026-12-25`.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    pub pack: Option<&'a Pack>,
+    pub call: &'a Call,
+    pub today: &'a str,
+}
+
+/// What this call holds so far, oldest first.
+#[derive(Clone, Default, Deserialize)]
+pub struct Call {
+    /// The checks' `Said`, each with its line as a proof entry.
+    #[serde(default, deserialize_with = "each")]
+    pub said: Vec<Said>,
+    /// `items` of the deal of this call (docs/MADAD_CONTRACT.md, 6.3).
+    #[serde(default, deserialize_with = "each")]
+    pub agreed: Vec<Item>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Said {
+    pub side: By,
+    pub topic: Topic,
+    pub value: Worth,
+    /// It was a question: "is it 4,000?" says nothing.
+    #[serde(default)]
+    pub asked: bool,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Item {
+    pub topic: Topic,
+    #[serde(default, deserialize_with = "maybe")]
+    pub deal: Option<Deal>,
+}
+
+/// What both sides said yes to.
+#[derive(Clone, Deserialize)]
+pub struct Deal {
+    pub value: Worth,
+    #[serde(default, deserialize_with = "maybe")]
+    pub at: Option<String>,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
+}
+
+/// The newest value that only one side said.
+#[derive(Clone, Deserialize)]
+pub struct Last {
+    pub value: Worth,
+    pub by: By,
+    #[serde(default, deserialize_with = "maybe")]
+    pub at: Option<String>,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
+}
+
+/// It is not part of another price.
+#[derive(Clone, Deserialize)]
+pub struct Apart {
+    pub how: String,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct PackTopic {
+    pub id: String,
+    #[serde(default)]
+    pub names: Names,
+    #[serde(default)]
+    pub words: BTreeMap<String, Vec<String>>,
+    #[serde(default, deserialize_with = "maybe")]
+    pub deal: Option<Deal>,
+    #[serde(default, deserialize_with = "maybe")]
+    pub last: Option<Last>,
+    #[serde(default, deserialize_with = "maybe")]
+    pub apart: Option<Apart>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Promise {
+    pub id: String,
+    pub by: By,
+    pub what: Names,
+    pub due: String,
+    #[serde(default, deserialize_with = "each")]
+    pub proof: Vec<J>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct Private {
+    #[serde(default, deserialize_with = "each")]
+    pub rules: Vec<Rule>,
+}
+
+/// The call pack, version 1.
+#[derive(Clone, Deserialize)]
+pub struct Pack {
+    pack: String,
+    #[serde(default, deserialize_with = "each")]
+    pub topics: Vec<PackTopic>,
+    #[serde(default, deserialize_with = "each")]
+    pub promises: Vec<Promise>,
+    /// People, companies and products.
+    #[serde(default, deserialize_with = "each")]
+    pub names: Vec<Names>,
+    /// Goes into the check of a sentence and nowhere else.
+    #[serde(default)]
+    pub private: Private,
+}
+
+impl Pack {
+    /// None for another main version: the rules of that one are not known here.
+    pub fn read(pack: J) -> Option<Pack> {
+        serde_json::from_value::<Pack>(pack).ok().filter(|p| p.pack.split('.').next() == Some("1"))
+    }
+}
+
+/// Something that opens, plays or can be read, with its words. A rule of the person is no proof for an answer.
+pub(crate) fn opens(proof: &[J]) -> bool {
+    let text = |p: &J, key: &str| p.get(key).and_then(J::as_str).is_some_and(|t| !t.trim().is_empty());
+    let good = |p: &J| match p.get("kind").and_then(J::as_str) {
+        Some("this_call" | "call" | "voice_note" | "document") => text(p, "quote"),
+        Some("user") => text(p, "text"),
+        _ => false,
+    };
+    !proof.is_empty() && proof.iter().all(good)
+}
+
+macro_rules! prints_no_content {
+    ($($t:ident),*) => {$(
+        impl fmt::Debug for $t {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(stringify!($t))
+            }
+        }
+    )*};
+}
+prints_no_content!(Look, LookFact, Call, Said, Item, Deal, Last, Apart, PackTopic, Promise, Private, Pack);
+
+impl fmt::Debug for Question<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Question")
+    }
+}
+
+impl fmt::Debug for Known<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Known")
+    }
+}

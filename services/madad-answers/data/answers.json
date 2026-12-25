@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "about": "Every answer code can give, and every word it looks for in a question. {x} is filled in by code, {x?} may be missing. needs_native_check lists the languages that no native speaker has read yet: take a language out when one has. In the words, one line is one phrase: a|b is a or b, a word that ends with * may have any ending, _ stands for up to three words. Arabic words are also found when a small word has grown onto them.",
+  "on": {
+    "date": {
+      "en": "on {date}",
+      "ar": "في {date}",
+      "ur": "{date} کو"
+    },
+    "today": {"en": "earlier today", "ar": "اليوم", "ur": "آج"},
+    "call": {"en": "earlier in this call", "ar": "قبل قليل", "ur": "اسی کال میں"}
+  },
+  "has": {"one": "has its own price", "many": "have their own price"},
+  "set": {"one": "طے ہوا تھا", "many": "طے ہوئے تھے"},
+  "told": {"one": "بتایا تھا", "many": "بتائے تھے"},
+  "say": [
+    {
+      "key": "deal.count",
+      "needs_native_check": "ar ur",
+      "en": "We agreed {v} {for} {on?}.",
+      "ar": "اتفقنا على {v} {for} {on?}.",
+      "ur": "{for} {on?} {v} {set}۔"
+    },
+    {
+      "key": "deal.date",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کی تاریخ طے ہوئی تھی۔"
+    },
+    {
+      "key": "deal.weekday",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا دن طے ہوا تھا۔"
+    },
+    {
+      "key": "deal.month",
+      "needs_native_check": "ar ur",
+      "en": "We agreed on {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا مہینہ طے ہوا تھا۔"
+    },
+    {
+      "key": "deal.time",
+      "needs_native_check": "ar ur",
+      "en": "We agreed {v} {for}.",
+      "ar": "اتفقنا على {v} {for}.",
+      "ur": "{for} {v} کا وقت طے ہوا تھا۔"
+    },
+    {
+      "key": "they.call",
+      "needs_native_check": "ar ur",
+      "en": "Earlier in this call you said {v} {for}.",
+      "ar": "قلت لي قبل قليل {v} {for}.",
+      "ur": "اسی کال میں آپ نے {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "they.file",
+      "needs_native_check": "ar ur",
+      "en": "You said {v} {for} {on?}.",
+      "ar": "قلت لي {v} {for} {on?}.",
+      "ur": "آپ نے {on?} {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "we.call",
+      "needs_native_check": "ar ur",
+      "en": "Our offer was {v} {for}.",
+      "ar": "كان عرضنا {v} {for}.",
+      "ur": "ہم نے {for} {v} {told}۔"
+    },
+    {
+      "key": "we.file",
+      "needs_native_check": "ar ur",
+      "en": "Our offer was {v} {for} {on?}.",
+      "ar": "كان عرضنا {v} {for} {on?}.",
+      "ur": "ہم نے {on?} {for} {v} {told}۔"
+    },
+    {
+      "key": "apart.own_price",
+      "needs_native_check": "ar ur",
+      "en": "{topic} {has}.",
+      "ar": "{for} سعر منفصل.",
+      "ur": "{topic} کی قیمت الگ ہے۔"
+    },
+    {
+      "key": "apart.not_included",
+      "needs_native_check": "ar ur",
+      "en": "The price is without {topic}.",
+      "ar": "السعر بدون {topic}.",
+      "ur": "یہ قیمت {topic} کے بغیر ہے۔"
+    },
+    {
+      "key": "not_sure",
+      "needs_native_check": "ar ur",
+      "en": "I want to check this first. Shall I confirm it in writing?",
+      "ar": "أحب أن أتأكد من ذلك أولًا. هل أؤكده لك كتابيًا؟",
+      "ur": "میں پہلے یہ دیکھ لوں۔ کیا میں لکھ کر تصدیق کر دوں؟"
+    }
+  ],
+  "note": [
+    {
+      "key": "they.call",
+      "needs_native_check": "ar ur",
+      "en": "They said {v} {for}, in this call.",
+      "ar": "الطرف الآخر ذكر {v} {for} في هذه المكالمة.",
+      "ur": "دوسری طرف نے اسی کال میں {for} {v} کہا۔"
+    },
+    {
+      "key": "they.file",
+      "needs_native_check": "ar ur",
+      "en": "They said {v} {for} {on?}.",
+      "ar": "الطرف الآخر ذكر {v} {for} {on?}.",
+      "ur": "دوسری طرف نے {on?} {for} {v} کہا تھا۔"
+    },
+    {
+      "key": "not_sure",
+      "needs_native_check": "ar ur",
+      "en": "I am not sure. Say you will confirm it in writing.",
+      "ar": "هذه النقطة تحتاج إلى تأكيد. قل إنك ستؤكدها كتابيًا.",
+      "ur": "اس بات کا یقین نہیں۔ کہیں کہ آپ لکھ کر بھیج دیں گے۔"
+    }
+  ],
+  "words": {
+    "limit": {
+      "en": ["lowest|minimum|min|maximum|max|highest", "best|final|last price|offer|rate|number", "go|goes|come|get _ lower|down|below|under|higher|up", "any|bit|little lower|cheaper|less", "how low|far|flexible", "how much less|lower|cheaper", "cheaper|discount*|reduc*|budget*|limit*", "at least|most", "the|absolute|very least|most", "bottom line|price", "room for|to|in", "less than|for less", "drop|lower|cut|bring|knock _ price|down|off|it|that", "walk away", "better price|offer|rate|deal", "special price|offer|rate", "what is it worth", "rule|rules", "wiggle|some|any room", "negotiat*|flexib*|bargain*", "sharpen|stretch", "do|does any|better", "as low|high as", "highest|most you|we|i", "can|could you|we match"],
+      "ar": ["أقل|أدنى|أقصى|أعلى|أرخص|آخر سعر|شي|شيء|مبلغ|حد|عرض|رقم|كلام", "أقل من", "حد|الحد|حدك|حدكم|حدود|حدودك|حدودكم", "تنزل*|ننزل*|نزل|نزلوا|ينزل|أنزل|تنزيل", "خصم|الخصم|خصومات|تخفيض*|تخفض*|نخفض|تخفيف", "ميزانية|الميزانية|ميزانيتك|ميزانيتكم", "أرخص", "راعنا|راعينا|راعوني|تراعينا|تراعوني|تراعوننا", "مجال", "سعر أفضل|أحسن|خاص|نهائي", "أفضل|أحسن سعر|عرض", "السعر النهائي|الأخير", "قاعدة|قاعدتك|قاعدتكم|قواعدك|قواعدكم|قواعد", "تفاوض|نتفاوض|تتفاوض|مفاوضة|التفاوض|قابل للتفاوض", "مرن|مرونة|مرنين", "تساعدنا|ساعدنا|تساعدوننا|ساعدونا في|ب|بالسعر|السعر", "سعر خاص|زين|حلو", "بأقل|أقل", "نهائي|النهائي", "تخفضون|تخفض|ينزل|ينخفض", "تخصم*|تخصمون*|يخصم*|نخصم*"],
+      "ur": ["کم سے کم", "زیادہ سے زیادہ", "سب سے کم", "آخری|فائنل قیمت|ریٹ|رقم|آفر", "کم _ کر|کریں|کرو|ہو|ہوگا|ہوگی|سکتی|سکتا|سکتے|قیمت", "کتنا|کتنے|کتنی کم|نیچے", "سے کم|نیچے", "رعایت|ڈسکاؤنٹ|چھوٹ|بجٹ|حد|لمٹ|گنجائش|سستا|سستی|سستے", "بہتر|خاص|اچھی|بہترین قیمت|ریٹ|آفر", "اصول", "نیچے|اوپر آ|جا|لا", "گفت و شنید|شنید", "مول تول", "لچک", "حتمی|فائنل قیمت|ریٹ|آفر|رقم|کتنا|کتنی|کیا|ہے|بتا*|دے*|کر*|لگا*", "کم سے|از کم", "گھٹا*"],
+      "ur-Latn": ["kam se kam", "zyada se zyada", "sab se kam", "akhri|aakhri|final price|rate|qeemat", "kam _ kar*|ho*|sakt*", "discount|riayat|budget|limit|gunjaish|sasta|sasti|had", "neeche|niche", "final price|rate|qeemat|offer|raqam|kitna|kitni|kya|hai|bata*|de*|kar*|laga*", "mol tol", "ghata*"]
+    },
+    "offer": {
+      "en": ["can|could|would|will|shall|should you|we|i|it _ do|make|take|accept|give|agree|settle|have|pay|start|finish|deliver|move|add|be", "what if", "let us|lets do|make|take|say|start|go|add", "are|would you|we _ okay|ok|fine|happy|good", "is|would that|it|this|be _ okay|ok|fine|possible|enough", "would _ work|suit", "do we have a deal", "can|could|would|will|shall|should you|we|i|it _ include|throw|put|do|go", "meet you|me|us _ middle|half", "call it|that", "done|deal|agreed", "split the difference", "throw _ in", "should i|we take|accept|hold"],
+      "ar": ["ممكن|تقدر|تقدرون|نقدر|يمكن|تستطيع|تستطيعون _ تسوي*|تسوون*|تخلي*|تخلون*|نخلي*|تاخذ*|تأخذ*|تعطي*|تعطون*|تضيف*|نضيف*|تبدأ*|نبدأ*|تسلم*|نسوي*|يكون", "وش|ايش|إيش|شو رأيك|رايك|رأيكم|رايكم", "ما رأيك|رايك|رأيكم", "تقبل*|توافق*|تناسبك|يناسبك|يناسبكم", "خلها|خلنا|خلينا|نخليها", "هل توافق*|تقبل*", "نقول|نخليها|خليها|خلنا نقول", "ممكن|تقدر|تقدرون|يمكن _ تشمل*|تدخل*|تحط*", "اتفقنا؟", "نقسم|نتقاسم الفرق", "يجي|تجي|يصير|تصير هدية|هديه|مجاني|مجانا|ببلاش", "ممكن|تقدر|تقدرون _ تخلص*"],
+      "ur": ["کر|دے|لے|رکھ|بنا|آ|ہو سکتے|سکتی|سکتا|دیں|لیں", "کیا خیال", "کیسا رہے|رہےگا", "منظور|قبول", "مان جائیں|لیں|جاؤ", "کر دو|دیں|لیں", "ٹھیک رہے|رہےگا", "چلیں|چلو", "ڈن", "ٹھیک رہے|رہیں|رہیگا", "چھوڑ دوں|دیں|دو", "فرق آدھا", "اس کے بدلے"],
+      "ur-Latn": ["kar|de|le|rakh|bana sakt*|dein|lein|do", "kya khayal", "manzoor|qabool", "chalega|chalegi", "chalein|chalo", "done", "lete|dete|karte hain", "chhor|chor|chod dun|doon|dein|do", "is ke badle"]
+    },
+    "recall": {
+      "en": ["agree|agreed|agreement|said|say|told|was|were|did|mentioned|discussed|settled|decided|planned|promised|fixed|remember|again", "last|other time|week|month|call|meeting|day", "a second|moment|minute", "how much|many|long", "first place"],
+      "ar": ["اتفقنا|اتفقت|اتفاق|اتفاقنا|الاتفاق|متفقين|قلنا|قلت|قلتوا|قلتم|قال|قالوا|ذكرت|ذكرتوا|ذكرنا|كان|كانت|حددنا|وعدت|وعدتوا|تكلمنا|تذكر", "مرة ثانية|أخرى|اخرى|آخر", "آخر|المرة مرة|الماضية|اللي|الأخيرة", "ذيك|هذيك|المرة المرة|الماضية", "في البداية", "المرة _ فاتت|راحت"],
+      "ur": ["طے|کہا|کہی|بتایا|بتائی|بتائے|تھا|تھی|تھے|وعدہ|یاد", "ایک بار|دفعہ پھر|اور", "پچھلی بار|دفعہ|کال", "کون سا|سی|سے", "فائنل|حتمی ہوا|ہوئی|ہوئے|تھا|تھی|تھے"],
+      "ur-Latn": ["tay|tai|kaha|kahi|bataya|batayi|tha|thi|the|wada|yaad", "ek bar|baar|dafa phir|aur", "pichli|pichle|last bar|baar|dafa|call|hafte|meeting", "final hua|hui|hue|tha|thi|the"]
+    },
+    "include": {
+      "en": ["includ*|inclusive|extra|separate|separately", "part of", "in|within|inside the|that|this|our price|deal|offer|quote|amount", "cover|covers|covered", "come|comes with", "for free", "free", "come|comes|came|goes|go with", "on top", "throw|thrown|throws in", "cover|covers|covered|covering", "bundled|bundle|package", "charge|charged extra", "costs|cost|pay extra", "besides|plus", "own|separate price"],
+      "ar": ["شامل*|الشامل|يشمل*|تشمل*|مشمول*", "ضمن|داخل", "مجانا|مجاني|مجانية|ببلاش|بلاش", "منفصل|منفصلة|لحاله|لحالها", "مع|في السعر|العرض|المبلغ|الاتفاق", "محسوب|محسوبة|ينحسب|تنحسب|حسابه|حسابها", "داخل|داخلة|يدخل|تدخل", "معه|معها|معاه|معاها|وياه", "زيادة|إضافي|إضافية|اضافي|اضافية", "لوحده|لوحدها|لحاله|لحالها"],
+      "ur": ["شامل", "مفت|فری", "الگ|علیحدہ|جدا", "ساتھ", "قیمت|رقم میں", "اندر", "اضافی|علاوہ", "الگ سے", "ساتھ ہی|میں", "پیکج|پیکیج"],
+      "ur-Latn": ["shamil", "muft|free", "alag|alehda", "sath|saath", "andar", "alag se", "extra|izafi", "package"]
+    },
+    "elsewhere": {
+      "en": ["last|previous|past year|project|contract|customer|client", "year ago|before", "old|other|another|different project|contract|deal|customer|client|company|website|app", "his|her|their brother|sister|friend|company", "for example|instance", "someone|somebody|others|competitor|competitors", "another|second|new|next|other|different website|site|app|logo|video|hosting|training|support|one|project", "other|another people|guy|client|clients|companies", "competitor*", "someone|somebody else"],
+      "ar": ["السنة|العام|المشروع|العقد الماضي|الماضية|الأول|القديم|السابق|اللي فات|فاتت", "سنة|عام ثاني|ماضي", "عميل|عملاء|زبون|شركة ثاني|ثانية|آخر|آخرين|أخرى|غيرنا|غيركم", "أخوك|أخوه|صاحبك|صديقك", "مثلا", "الثاني|الثانية|الجديد|الجديدة|ثاني|ثانية|جديد|جديدة", "المنافس*|منافس*", "ناس|شركات"],
+      "ur": ["پچھلے|گزشتہ|پرانے|پرانا|دوسرے|دوسری|کسی سال|پروجیکٹ|کانٹریکٹ|معاہدے|کلائنٹ|گاہک|کمپنی|اور", "پہلے والے|والا|والی", "بھائی|دوست|بہن|کزن نے|کا|کی|کو|والی|والا|والے", "مثلا|مثال", "ایک اور|دوسرا|دوسری", "نیا|نئی|نئے|دوسرا|دوسری|دوسرے", "کسی|کسی اور", "مقابل*|حریف"],
+      "ur-Latn": ["pichle|purane|purana|dusre saal|project|client|company", "bhai|dost|behan ne|ka|ki|ko|wali|wala|wale", "misal|maslan", "ek aur|dusra|dusri", "naya|nayi|naye|dusra|dusri|dusre", "kisi aur"]
+    },
+    "i_said": {
+      "en": ["i|me _ say|said|told|offered|offer|asked|promised|promise|mentioned", "my offer|price|number|proposal", "we offered|quoted|proposed|asked", "our offer|quote|proposal"],
+      "ar": ["قلت|ذكرت|عرضت|طلبت|وعدت لك|لكم|عليك|عليكم|منك|منكم", "أنا|انا _ قلت|ذكرت|عرضت|طلبت|وعدت", "عرضي|سعري|طلبي|كلامي", "عرضنا|طلبنا|اقترحنا", "عرضنا|سعرنا"],
+      "ur": ["میں نے", "میرا|میری آفر|ریٹ|قیمت|مطالبہ|بات", "ہم نے _ _ مانگا|مانگی|مانگے|آفر|بتایا|بتائی|بتائے|کہا|کہے|دی", "ہماری آفر|قیمت|ریٹ"],
+      "ur-Latn": ["maine|meine|main|mene ne", "maine|meine|mene", "meri offer|qeemat|baat", "hum|ham ne _ _ manga|mangi|mange|offer|bataya|kaha"]
+    },
+    "you_said": {
+      "en": ["you _ say|said|told|offered|offer|asked|promised|promise|mentioned|quoted|quote", "your offer|price|number|proposal|quote|quotation", "you _ want|wanted|ask|asking|charge|charging"],
+      "ar": ["قلتوا|قلتم|قلتوه|ذكرتوا|ذكرتم|عرضتوا|عرضتم|طلبتوا|طلبتم|وعدتوا|وعدتم", "قلت|ذكرت|عرضت|وعدت لي|لنا|علي|علينا", "أنت|انت|إنت _ قلت|ذكرت|عرضت|وعدت", "عرضك|عرضكم|سعرك|سعركم|كلامك|كلامكم", "تبون|تبغون|تبي|تبغى|تريدون|طلبت|طلبتوا|تحسبون", "عندكم"],
+      "ur": ["آپ|تم نے", "آپ کی|کا آفر|ریٹ|قیمت|بات", "آپ لوگوں نے", "آپ _ مانگ*"],
+      "ur-Latn": ["aap|ap|tum ne", "aapne|apne|tumne", "aap|ap ki|ka offer|rate|qeemat|baat", "aap|ap _ maang*"]
+    },
+    "they_said": {
+      "en": ["he|she|they _ say|said|told|offered|offer|asked|promised|promise|mentioned|want|wanted", "his|her|their offer|price|number|proposal", "james|client _ say|said|offer|offered|promise|promised|want|wanted"],
+      "ar": ["قال|قالوا|قالت|ذكر|ذكروا|ذكرت|عرض|عرضوا|طلب|طلبوا|وعد|وعدوا|وعدت", "عرضه|عرضهم|سعره|سعرهم|كلامه|كلامهم", "هو|هي|العميل _ يبي|يبغى|تبي|تبغى", "يبي|يبغى يدفع"],
+      "ur": ["انہوں|اس|ان|اُس|اُن نے", "ان|اس کی|کا آفر|ریٹ|قیمت|بات"],
+      "ur-Latn": ["unhon|us|un ne", "usne|unhone|unhonne", "un|us ki|ka offer|rate|qeemat|baat"]
+    },
+    "fine": {"en": "a about actually again agree agreed agreement ah ahead all alright already also am amount an and any anyway are arrangement as ask asked at back based be been before between book both but by call can check confirm contract correct cost costs could date day days deal decide decided did didnt discuss discussed do does doesnt done dont earlier exactly expect figure file fine for from good got ha had hang has have he hello help her here hey hi him his hold i id if im in is isnt it its itself just know last let line long look main many may maybe me mean meant meeting mention mentioned might mind minute moment month months much my no not note noted notes now number of off offer offered oh ok okay on once one only or our over part pay paying pays per place plan planned please point price priced prices project promise promised quick quickly quotation quote quoted rate really recall remember remind right said same say saying second set settle settled shall she should side so some sorry still such sure talk talked tell than thank thanks that thats the their them then there these they thing things think this those though thought through time to today together told too total true two understand understanding understood up us value very was wasnt way we week weeks well were what whats when whether which while will wish with wondering would written wrote yeah year yearly yes yesterday yet you your yours youre hmm um uh er like kind sort sir monthly each every wait gave honestly ever put finally ago given give", "ar": "أنا انا أنت انت أنتم انتم نحن احنا إحنا ما ماذا وش ايش إيش ايه شو متى كم بكم هل أي اي أيش في على عن إلى الى مع عند عندي عندك عندكم عندنا كان كانت كنا كنت هو هي هم هذا هذه هاذي هذي هاذا ذلك ذاك تلك اللي الذي التي لو سمحت سمحتوا ممكن تذكر تذكرني تذكرون ذكرني ذكرنا ذكروني فكرني نسيت ناسي تقول تقولون تقولوا قلنا قلت قلتوا قلتم قال قالوا قالت قلناه قلته ذكرت ذكرتوا ذكر ذكروا عرضت عرضتوا عرض العرض عرضك عرضكم عرضنا اتفقنا اتفقت اتفاق اتفاقنا الاتفاق متفقين متفق حددنا حددناه تكلمنا حكينا سعر السعر سعره سعرها أسعار تكلفة التكلفة مبلغ المبلغ رقم الرقم قيمة قيمته القيمة موعد الموعد موعدنا تاريخ التاريخ يوم اليوم أيام شهر شهري شهريا الشهرية الشهري بالشهر أسبوع وقت الوقت دفع الدفع ندفع تدفعون تدفع أدفع علي علينا الحين الآن الان تو تونا توه قبل قليل شوي شوية بعد بعدها يعني أبغى ابغى أبي ابي أريد نبي نبغى نريد أعرف اعرف نعرف نتأكد أتأكد اتأكد تأكد بالضبط تمام طيب نعم ايوه لا أو ولا و ثم لكن بس لي لك لكم لنا له لها لهم بيننا بينا كله كل كلها شيء شي صار صارت كلام كلامنا كلامكم الملف المكالمة مكالمة نقطة نقطتنا أيضا كمان برضو وعد وعدت وعدتوا وعدتم وعدوا بخصوص بالنسبة حق حقت حول حسب الله يعافيك يعطيك العافية يسلمك إن ان شاء والله صح صحيح أخي اخي أستاذ استاذ يا طال عمرك معليش عفوا لحظة سؤال سؤالي أسأل اسأل اسألك فاهم فهمت فهمتها أظن اظن أعتقد اعتقد المتفق عليه عليها وعليه الإجمالي المجموع مجموع ريال ريالات كويس زين أكيد اكيد طبعا أوكي اوكي وكم وأي ثانية أخبرني خبرني قلي هلا أهلا اهلا مرحبا السلام عليكم من عطينا عطيناه عطيناهم أعطينا اعطينا تفاهمنا رسينا استقرينا بأي حساب وافق وافقنا", "ur": "کیا کب کتنا کتنی کتنے کونسا کونسی ہم ہمارا ہماری ہمارے ہمیں میں مجھے میرا میری میرے آپ آپکا آپکی آپکے نے کو کا کی کے پر سے تک اور یا یہ وہ یہی وہی اس ان ہے ہیں تھا تھی تھے ہوا ہوئی ہوئے ہو ہوں گا گی گے طے طےشدہ بات باتیں کہا کہی کہے کہنا کہہ بتایا بتائی بتائے بتائیں بتائیے بتا دیں دیجیے دیجئے دیا دی دے لیے لئے بارے متعلق حوالے قیمت قیمتیں ریٹ رقم پیسے تاریخ دن وقت مہینہ مہینے مہینوں ماہانہ ہفتہ ہفتے آج کل ابھی پھر دوبارہ ایک بار دفعہ ذرا پلیز براہ کرم یاد معلوم پتا پتہ جی ہاں نہیں نہ تو ہی بھی پہلے بعد معاہدہ معاہدے آفر وعدہ ادا ادائیگی دینا دینے دینی دینے ٹوٹل کال فائل جاننا چاہتا چاہتی چاہتے ٹھیک صحیح سوال بھائی صاحب جناب سنیں اچھا اوکے بس ہر فی سمجھ سمجھا سمجھی رہا رہی رہے کہ مطلب یعنی شاید لگ لگا بھول گیا گئی گئے بنتا بنتی بنتے بنے بن ہوتا ہوتی ہوتے ایسا ویسے اصل کر کریں سا سی لوگ لوگوں مل ملا کر چکا چکی چکے ہوگا ہوگی ریال نا اسی بولا بولی بولے فرمایا رکھا رکھی رکھے مانا دلا دلائیں دلاؤ دلانا والا والی والے", "ur-Latn": "kya kab kitna kitni kitne konsa konsi hum ham hamara hamari hamare main mein mujhe mera meri mere aap ap aapka aapki aapke ne ko ka ki ke par pe se tak aur ya ye yeh wo woh wohi is us un hai hain tha thi the hua hui hue ho hoon ga gi ge tay tai tey baat baatein kaha kahi kahe bataya batayi bataye batao bataen batain bata dein dijiye diya di de liye lie bare baare mutaliq qeemat price rate raqam paise tareekh date din waqt time mahina mahine mahana hafta hafte aaj kal abhi phir dobara ek bar baar dafa zara please yaad maloom pata ji haan nahi nahin na to tu hi bhi pehle baad offer wada total call file agree agreed deal bhai sahab acha ok okay bas har samajh raha rahi rahe matlab yani shayad bhool gaya gayi banta banti bante hota hoti hote waise kar karein sa si log hoga hogi riyal kiya bola boli bole rakha rakhi rakhe isi karna dila dilaen dilao wala wali wale thay humne hamne karwa"},
+    "tax": {
+      "en": ["vat|tax|taxes|taxed"],
+      "ar": ["ضريبة|ضرائب|ضريبي|القيمة المضافة"],
+      "ur": ["ٹیکس|ٹیکسز", "وی اے ٹی"],
+      "ur-Latn": ["tax|vat"]
+    },
+    "when": {
+      "en": ["when", "what|which|whats day|date|time|month|week", "until|till when", "what|which weekday", "falls|fall on"],
+      "ar": ["متى", "أي|اي يوم|تاريخ|شهر|أسبوع|وقت", "تاريخ|موعد|الموعد", "أي|اي|بأي|باي يوم|تاريخ|شهر|أسبوع|وقت", "أيام الأسبوع"],
+      "ur": ["کب", "کس|کون|کونسی|کونسا دن|تاریخ|مہینے|ہفتے|سی|سا|وقت", "تاریخ", "والا|والے دن"],
+      "ur-Latn": ["kab", "kis|konsi|konsa din|tareekh|date|mahine", "tareekh|date"]
+    },
+    "when_agreed": {
+      "en": ["when _ agree|agreed"],
+      "ar": ["متى اتفقنا"],
+      "ur": ["کب طے"],
+      "ur-Latn": ["kab tay"]
+    },
+    "how_long": {
+      "en": ["how long", "how many days|weeks|months|years|hours|minutes"],
+      "ar": ["كم يوم|يوما|أسبوع|اسبوع|شهر|شهرا|سنة|ساعة|مدة", "كم المدة|مدة", "المدة|مدة"],
+      "ur": ["کتنے|کتنا دن|دنوں|ہفتے|مہینے|سال|گھنٹے|وقت|عرصہ", "کب تک"],
+      "ur-Latn": ["kitne|kitna din|hafte|mahine|saal|ghante|waqt|time"]
+    },
+    "how_much": {
+      "en": ["how much", "what|whats _ price|cost|figure|amount|rate|charge", "price|cost"],
+      "ar": ["كم", "بكم", "سعر|السعر|سعره|سعرها|تكلفة|التكلفة|مبلغ|المبلغ"],
+      "ur": ["کتنا|کتنی|کتنے", "قیمت|ریٹ|رقم|پیسے"],
+      "ur-Latn": ["kitna|kitni|kitne", "qeemat|price|rate|raqam|paise"]
+    },
+    "follow": {
+      "en": ["what|how about", "and _ what|how"],
+      "ar": ["وش|ايش|إيش عن", "و _ كم"],
+      "ur": ["اور _ کا|کی|کے"],
+      "ur-Latn": ["aur _ ka|ki|ke"]
+    },
+    "noise": {
+      "en": ["line|connection|sound|audio|voice|internet dropped|drops|broke|breaks|cut|cuts|froze|lagged", "hear|heard|catch|caught|missed|miss that|it|you|this|what", "lost|losing you", "for a second|moment", "you|it|that were|was breaking", "in the|your|our file|quotation|quote|contract", "to be|make sure", "at the end of the day", "before we go|move on", "write|writing|put this|it|that down", "let me write|note", "i|ive lost|misplaced my notes|file|papers", "land|landed|shook|shake on|hands", "in front of me", "my calendar|diary"],
+      "ar": ["الخط|الصوت|الاتصال|النت قطع|انقطع|يقطع|ضعيف|راح", "ما سمعت*|سمعتك|لقطت*", "قبل لا ننسى|أنسى", "عشان|علشان|لأجل _ أتأكد|نتأكد|أكتبها|أسجلها", "أكتب|اكتب|أسجل|اسجل عندي|هذا|هالشي"],
+      "ur": ["آواز|لائن|نیٹ|کال کٹ|کٹی|ٹوٹ|رک|گئی|گیا", "سن|سنا|سنائی نہیں|نہ", "ایک سیکنڈ|منٹ|سیکنڈز", "نوٹ کر"],
+      "ur-Latn": ["awaz|line|net|call kat|toot|ruk|gayi|gaya", "sun|suna|sunai nahi|nahin", "ek second|minute|min", "note kar"]
+    },
+    "client": {
+      "en": ["the|our|my client|customer", "client|customer"],
+      "ar": ["العميل|الزبون|عميلنا|عميلي"],
+      "ur": ["کلائنٹ|گاہک|کسٹمر"],
+      "ur-Latn": ["client|customer"]
+    }
+  }
+}
