@@ -3,7 +3,7 @@
 // only reports "close", and only Stop stops.
 //
 // The middle is the caption box's, the strip and the side panel are filled from outside. Empty, they keep their size.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { word, type WindowLang, type WordKey } from "../words";
 import { BarButton, IconButton } from "./BarButton";
 import { Bars } from "./Bars";
@@ -58,6 +58,8 @@ export interface FrameViewProps {
   panel: (tab: PanelTab) => ReactNode;
   /** The panel's pages, when not all three: a page that only follows a call has nothing to ask with. */
   tabs?: readonly PanelTab[];
+  /** An opened proof. It takes the place of the panel's page, over the window where no panel stands, until it is closed. */
+  proof?: { id: string; label: string; body: ReactNode; onClose: () => void } | null;
   /** Beside the privacy sign. */
   signs?: ReactNode;
   /** In place of the bottom bar, for a page that only follows a call and has nothing to press for it. */
@@ -142,6 +144,8 @@ export function FrameView(props: FrameViewProps) {
   const tabs = TABS.filter((t) => props.tabs?.includes(t.tab) ?? true);
   const shows = tabs.find((t) => t.tab === tab) ?? tabs[0];
   const wide = size.panel === "beside";
+  const proof = props.proof ?? null;
+  const [proofFrom, notePress, onProofLeft] = useWayBack(proof?.id);
   // After the call the page has the whole width: what the file says stands in its cards.
   const hasPanel = moment !== "after" && !size.side;
   // Focus is only the newest line: the panel then opens over the page.
@@ -155,16 +159,23 @@ export function FrameView(props: FrameViewProps) {
   };
   const close = () => setOpen(null);
   const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom };
+  const overOpen = hasPanel && panelOpen;
   const body = (
     <>
-      <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
-        {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={t === shows} onClick={() => setTab(t.tab)}>{w(t.name)}</button>)}
-      </div>
-      <div className="mdf-panel-body">{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
+      {(beside || overOpen) && (
+        <>
+          <div className="mdf-tabs" role="group" aria-label={w("adjust.sidePanel")}>
+            {tabs.map((t) => <button key={t.tab} type="button" className="mdf-tab" aria-pressed={!proof && t === shows} onClick={() => { setTab(t.tab); proof?.onClose(); }}>{w(t.name)}</button>)}
+          </div>
+          {/* It stays while a proof lies over it: the proof may have been opened from here. */}
+          <div className="mdf-panel-body" hidden={proof !== null}>{panel(shows.tab) ?? <p className="mdf-hold-about">{w(shows.empty, { assistant })}</p>}</div>
+        </>
+      )}
+      {proof && <OpenedProof key={proof.id} label={proof.label} onClose={proof.onClose} onLeft={onProofLeft}>{proof.body}</OpenedProof>}
     </>
   );
   return (
-    <div ref={box} className="mdw mdf" {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
+    <div ref={box} className="mdw mdf" onClickCapture={notePress} {...menuProps(lang)} data-moment={moment} data-edge={PRIVACY[props.privacy].tone} data-stacked={stacked || undefined} data-side={size.side ?? undefined} data-strip={size.strip} data-panel={size.panel}>
       {size.side ? <SideTopBar {...shared} words={size.side === "words"} /> : (
         <TopBar {...shared} stacked={stacked} wide={wide} panelButton={beside || !hasPanel ? null : (
           <span ref={panelButton}>
@@ -193,7 +204,8 @@ export function FrameView(props: FrameViewProps) {
           )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
-        {!beside && hasPanel && panelOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => setPanelOpen(false)} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && !overOpen && proof && <PopUp id={panelId} label={proof.label} from={proofFrom} onClose={proof.onClose} className="mdf-panel mdf-panel--over">{body}</PopUp>}
       </div>
       {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
       {open === "adjust" && adjust && (
@@ -203,6 +215,34 @@ export function FrameView(props: FrameViewProps) {
       <span className="mdf-edge" aria-hidden="true" />
     </div>
   );
+}
+
+/** The button that a proof was opened from, and the keyboard's way back to it when the proof closes. When the button has left with its
+ *  card, the keyboard goes to the card's place. */
+function useWayBack(id: string | undefined) {
+  const pressed = useRef<HTMLElement | null>(null);
+  const from = useRef<HTMLElement | null>(null);
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (id !== undefined) { from.current = pressed.current; back.current = false; return; }
+    if (!back.current) return;
+    back.current = false;
+    const button = from.current?.isConnected ? from.current.querySelector("button") : null;
+    (button ?? document.querySelector<HTMLElement>(".mdf-strip-cards [tabindex], .mdf-strip-cards button"))?.focus();
+  }, [id]);
+  const notePress = (e: MouseEvent) => { pressed.current = (e.target as Element).closest("button")?.parentElement ?? null; };
+  const onLeft = useCallback(() => { back.current = true; }, []);
+  return [from, notePress, onLeft] as const;
+}
+
+function OpenedProof({ label, onClose, onLeft, children }: { label: string; onClose: () => void; /** It closed while the keyboard was in it. */ onLeft: () => void; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const own = box.current!;
+    own.focus({ preventScroll: true });
+    return () => { if (own.contains(document.activeElement)) onLeft(); };
+  }, [onLeft]);
+  return <section ref={box} className="mdf-panel-body mdf-proof" aria-label={label} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } }}>{children}</section>;
 }
 
 /** The strip before anything came: where the checks and the answers will stand. */

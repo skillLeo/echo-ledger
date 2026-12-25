@@ -7,7 +7,7 @@ import { inDigits, type Digits } from "./shown";
 
 export const TILES = 4;
 
-interface Tile {
+export interface Tile {
   value?: string;
   state: string;
   icon: FrameIconName;
@@ -24,7 +24,8 @@ function shortly(value: CardValue, lang: WindowLang) {
   return valueText(value, lang);
 }
 
-function tileOf({ deal, offer }: AgreedItem, lang: WindowLang, name: string): Tile {
+/** The value of a point and where it is from, in few words. */
+export function tileOf({ deal, offer }: Pick<AgreedItem, "deal" | "offer">, lang: WindowLang, name: string): Tile {
   const who = offer && (offer.by === "me" ? word("L.you", lang) : name);
   if (deal) {
     const value = shortly(deal.value, lang);
