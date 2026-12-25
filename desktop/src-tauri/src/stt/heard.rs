@@ -7,7 +7,7 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use madad_core::shared::names::NameList;
+use madad_core::names::NameList;
 use madad_ear::AsCaption;
 use madad_ear::heard as ear;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -219,14 +219,14 @@ impl Recording {
 
     /// `words`, a cut half that waited for the rest of its turn in vain, was kept on its own, and `heard` became of it.
     pub fn kept(&self, channel: Channel, words: &seam::Words, heard: &Heard) {
-        let loud = self.other_side_was_loud(channel, words.start_ms, words.end_ms);
+        let loud = self.was_loud(channel, self.of.asks_for(words));
         self.ears.step(Instant::now(), |ears, now| ears.kept(&self.of, channel, words, heard, &|_, _| loud, now));
         self.ears.watch();
     }
 
-    /// Asked before the ears are held: the answer waits for the capture.
-    fn other_side_was_loud(&self, channel: Channel, start_ms: u64, end_ms: u64) -> bool {
-        self.other_side.as_ref().is_some_and(|loud| loud(channel, end_ms.saturating_sub(start_ms)))
+    /// Asked before the ears are held, and only when they want to know it (`ms`): the answer waits for the capture.
+    fn was_loud(&self, channel: Channel, ms: Option<u64>) -> bool {
+        ms.zip(self.other_side.as_ref()).is_some_and(|(ms, loud)| loud(channel, ms))
     }
 }
 
@@ -261,11 +261,7 @@ impl Ear {
 
     /// The caption of `part` went its way: `treat` is what the hand-over made of it, `became` what the echo filter did.
     pub fn became(&self, part: Part, treat: &Treat, became: &Became, moved_on: bool, now: Instant) {
-        let (start_ms, end_ms) = match treat {
-            Treat::Joined { kept, .. } => (kept.start_ms, kept.end_ms),
-            _ => (part.start_ms, part.end_ms),
-        };
-        let loud = part.line.closed && self.of.other_side_was_loud(self.channel, start_ms, end_ms);
+        let loud = self.of.was_loud(self.channel, self.of.of.asks_for_end(&part, treat));
         if let Some(ear) = self.hears().as_ref() {
             self.of.ears.step(now, |ears, now| ear.became(ears, part, treat, became, moved_on, &|_, _| loud, now));
         }
