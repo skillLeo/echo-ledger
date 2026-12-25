@@ -268,8 +268,8 @@ class CallEngines extends Page
             TextInput::make("rows.{$key}.seconds")->label('Time limit')->suffix('seconds')->integer()->required()
                 ->minValue(Engines::MIN_SECONDS)->maxValue(Engines::MAX_SECONDS)
                 ->helperText('Slower answers are not used.'),
-            // The theme greys every text, also one with a colour of its own.
-            Text::make('On, but shut: no check goes there while something is missing.')->extraAttributes(['style' => 'color: var(--el-role-warning-default)'])->columnSpanFull()
+            // The theme greys every text; this one has to be seen.
+            Text::make('On, but shut: no check goes there while something is missing.')->extraAttributes(['style' => 'color: var(--text)'])->columnSpanFull()
                 ->visible(fn (Engines $engines): bool => ($engines->row($id)['on'] ?? false) && self::isShut($id, $engines)),
             ...self::points(fn (Engines $engines): array => self::sentences($id, array_diff($engines->missing($id), self::COMPANY_PARTS, self::OWN_PARTS), $engines)),
             Text::make(fn (Engines $engines): string => self::changed($engines->row($id) ?? []))
