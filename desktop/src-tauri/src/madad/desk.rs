@@ -29,6 +29,7 @@ use serde::Deserialize;
 
 use super::apart::{Apart, Broke};
 use super::door::{Door, FromRelay, Next, Order, Orders, Reader, Told, queue};
+use super::last_records::Last;
 use super::recorded::{Place, Recorded, Time, changed};
 use super::relay::{Link, Links};
 
@@ -48,6 +49,9 @@ const KEPT_MS: u64 = 10 * 60_000;
 
 /// What the app records now: `None` when it can't say (a call takes over from a voice note), `Some(None)`: no call.
 pub type Look = Box<dyn Fn() -> Option<Option<Recorded>> + Send>;
+
+/// Takes the lines of a call that is over. It never waits.
+pub type Keep = Box<dyn Fn(Last) + Send>;
 
 /// The record of a call with its line to the relay. Both are used on their own thread only.
 struct Record {
@@ -217,6 +221,7 @@ pub struct Desk {
     look: Look,
     /// The time of day with its offset, now.
     wall: fn() -> String,
+    keep: Option<Keep>,
     readers: Vec<(String, Box<dyn Reader>)>,
     call: Option<Call>,
     /// The switch went on, and no call that counts was heard of yet.
@@ -231,11 +236,18 @@ impl Desk {
             links,
             look,
             wall,
+            keep: None,
             readers: Vec::new(),
             call: None,
             fresh: true,
             heard_ms: 0,
         }
+    }
+
+    /// Every call that ends hands its lines to `keep`.
+    pub fn keeps(mut self, keep: Keep) -> Self {
+        self.keep = Some(keep);
+        self
     }
 
     /// When [`Self::tick`] is due, on the steady clock. `None`: nothing happens by itself.
@@ -306,8 +318,10 @@ impl Desk {
         }
     }
 
-    /// The switch went off: a call that runs gets its last message, then nobody follows any more.
+    /// The switch went off: a call that runs gets its last message, then nobody follows any more. Its lines are not kept:
+    /// without the switch nothing of this is there.
     pub fn stop(&mut self, time: Time) {
+        self.keep = None;
         self.close(time);
         self.readers.clear();
         self.call = None;
@@ -450,6 +464,26 @@ impl Desk {
             "[echoledger] the record of a call ended: {counts:?}, words left out: {}, broke: {}",
             call.left_out, call.breaks
         );
+        self.keep_lines();
+    }
+
+    /// The lines of the call as they stand after its last message. When the record broke, what was said before is in no
+    /// record any more, and half a call must not stand for the whole one: then the recording has its live captions alone.
+    fn keep_lines(&mut self) {
+        let (Some(keep), Some(call)) = (&self.keep, &mut self.call) else {
+            return;
+        };
+        if call.breaks > 0 {
+            return;
+        }
+        let whole = |record: &mut Record| record.missed(None, None);
+        if let Some(Ok(parts)) = call.record.as_mut().map(|record| record.with(whole)) {
+            keep(Last {
+                recording: call.recorded.recording.clone(),
+                contract: call.told.contract.clone(),
+                parts,
+            });
+        }
     }
 
     fn give(&mut self, time: Time, what: What) {

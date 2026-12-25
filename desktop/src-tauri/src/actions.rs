@@ -3388,6 +3388,9 @@ async fn run_upload_cycle(app: &AppHandle) {
     crate::storage::release_held(app);
     let Round { signed, checked, read_for, mut usage, mut discards, mut ends, mut uploads, waiting } = read_round(&state);
     crate::screens::sweep(app, waiting);
+    // The lines of calls that are over wait for their recordings (madad); some go without being sent.
+    let last_records = crate::madad::last_records::here(&data_dir);
+    last_records.tidy(&uploads.items, &discards, std::time::SystemTime::now());
     // The client and its sign-in, read with the queues: an account read with it counts only in that sign-in, and nothing
     // of the round goes once another sign-in is here.
     let Ok((api, sign_in)) = signed else { return };
@@ -3402,7 +3405,8 @@ async fn run_upload_cycle(app: &AppHandle) {
     let others_waiting = uploads.held(current.as_ref()) > 0;
     let known_v1 = state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|c| !c.is_v1_1());
     let usage_to_send = !usage.is_empty() && !known_v1;
-    if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
+    let lines_to_send = |current: Option<&crate::owner::Owner>| crate::madad::is_on() && last_records.is_due(current, Instant::now());
+    if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !lines_to_send(current.as_ref()) && !(unknown && others_waiting) {
         return;
     }
     let config = match api.config().await {
@@ -3522,6 +3526,7 @@ async fn run_upload_cycle(app: &AppHandle) {
         }
     }
 
+    let workspace = config.workspace.as_ref().and_then(|w| w.name.as_deref());
     let mut uploaded = 0usize;
     let mut duplicates = 0usize;
     // The storage said full this cycle: no more new recordings are sent until it has room (those verifying still are).
@@ -3572,6 +3577,10 @@ async fn run_upload_cycle(app: &AppHandle) {
         if let (Some(old), None) = (client_before.as_deref(), item.client_id.as_deref()) {
             forget_client(app, old);
         }
+        // The folder of the recording goes next: the lines of the call wait for its session from here on.
+        if let Ok(UploadOutcome::Ready { session_id }) = &result {
+            last_records.uploaded(&item, session_id, current.as_ref(), workspace);
+        }
         match after_attempt(&mut item, was_verifying, &result) {
             // Every artifact is ready (the server holds the encrypted copy now), or the session was deleted there.
             AfterAttempt::Remove => finish_item(app, &item),
@@ -3604,6 +3613,7 @@ async fn run_upload_cycle(app: &AppHandle) {
         if undone {
             let reached = result.as_ref().ok().map(|o| o.session_id().to_string()).filter(|s| !s.is_empty()).or_else(|| item.server_session());
             if let Some(session) = reached {
+                last_records.forget(&session);
                 let _ = discard_reached(app, session, &sign_in);
             }
             crate::screens::forget(app, &id);
@@ -3645,6 +3655,10 @@ async fn run_upload_cycle(app: &AppHandle) {
     // Screen moments of the recordings that reached the server (this cycle or before), as this sign-in's account while
     // it is still the one here.
     let screens_sent = if still_signed_in(&state, sign_in.number) { crate::screens::send(app, &api, current.as_ref()).await } else { 0 };
+    // And the lines of their calls, the same way.
+    if lines_to_send(current.as_ref()) && still_signed_in(&state, sign_in.number) {
+        last_records.send(&api, current.as_ref(), workspace).await;
+    }
     // One notice for the cycle (a second toast would replace the first).
     let mut notices = Vec::new();
     if uploaded > 0 || screens_sent > 0 {
@@ -5146,7 +5160,7 @@ mod upload_round_tests {
         assert!(at(cycle, "read_round(&state);") < at(cycle, "let Ok((api, sign_in)) = signed else { return };"));
         assert!(cycle.contains("let mut current = sign_in.owner.clone();"), "{cycle}");
         // Right before each drain and the screens: that sign-in still the one here.
-        for drain in ["drain_usage(&api, &usage)", "drain_discards_erasing(&api, &discards, &purge)", "drain_ends(&api, &ends)", "crate::screens::send(app, &api, current.as_ref())"] {
+        for drain in ["drain_usage(&api, &usage)", "drain_discards_erasing(&api, &discards, &purge)", "drain_ends(&api, &ends)", "crate::screens::send(app, &api, current.as_ref())", "last_records.send(&api, current.as_ref(), workspace)"] {
             let sent = at(cycle, drain);
             let check = cycle[..sent].rfind("still_signed_in(&state, sign_in.number)").unwrap_or_else(|| panic!("{drain}"));
             assert!(!cycle[check..sent].contains(".await"), "{drain}: checked right before it");

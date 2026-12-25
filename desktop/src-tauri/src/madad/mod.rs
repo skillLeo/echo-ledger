@@ -6,6 +6,7 @@
 //! - [`door`]: the queue into it. Nobody who puts something in waits, so the recording never does.
 //! - [`recorded`]: what the app records, as the state of a call.
 //! - [`apart`]: a fault in the record ends the record, never the app or the recording.
+//! - [`last_records`]: the lines of a call that is over, until its recording is on the server and they are too.
 //! - [`relay`]: where the relay will be joined. Until then it counts as one that can't be reached.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -17,6 +18,7 @@
 pub mod apart;
 pub mod desk;
 pub mod door;
+pub mod last_records;
 pub mod recorded;
 pub mod relay;
 
@@ -54,6 +56,11 @@ fn runs() -> MutexGuard<'static, Option<Runs>> {
     RUNS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Whether the switch is on.
+pub fn is_on() -> bool {
+    runs().is_some()
+}
+
 /// Follows the switch, at the app's start and whenever it changes (`ui_flags::announce`). This is the only place where the
 /// worker starts.
 pub fn follow_flag(app: &AppHandle, on: bool) {
@@ -66,12 +73,16 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         ran.door.put(Order::Stop);
         return;
     }
-    let looks = app.clone();
+    let (looks, keeps) = (app.clone(), app.clone());
     let desk = Desk::new(
         Arc::new(|_| Box::new(Unreachable)),
         Box::new(move || recorded_now(&looks)),
         wall,
-    );
+    )
+    .keeps(Box::new(move |last| {
+        let kept = last_records::here(&keeps.state::<crate::AppState>().data_dir);
+        last_records::keep_apart(kept, last);
+    }));
     let door = match desk::start(desk, time) {
         Ok(door) => door,
         // Tried again with the next change of the flags; the recording and today's captions know nothing of it.

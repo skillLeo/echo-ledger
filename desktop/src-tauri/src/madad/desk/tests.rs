@@ -849,6 +849,81 @@ fn when_the_switch_goes_off_the_call_has_its_last_message() {
     assert_eq!(rig.desk.due(), None);
 }
 
+// ---- what stays after the call
+
+/// What the desk hands over at the end of every call: the recording, and the lines as a late window would paint them.
+type Kept = Arc<Mutex<Vec<(String, Vec<(String, Value)>)>>>;
+
+fn keeps(rig: Rig) -> (Rig, Kept) {
+    let kept = Kept::default();
+    let to = kept.clone();
+    let keep = move |last: Last| {
+        assert_eq!(last.contract, "1.3.0");
+        let window = Window::default();
+        assert!(last.parts.iter().all(|part| window.give(part)));
+        lock(&to).push((last.recording.to_string(), window.lines()));
+    };
+    let desk = rig.desk.keeps(Box::new(keep));
+    (Rig { desk, ..rig }, kept)
+}
+
+#[test]
+fn a_call_that_is_over_leaves_its_lines_once_as_the_window_has_them() {
+    let (rig, window) = Rig::with_call();
+    let (mut rig, kept) = keeps(rig);
+    rig.line(1_100, "Good morning to all of you");
+    rig.line(4_100, "We can begin now");
+    rig.end(6_100);
+    assert!(
+        lock(&kept).is_empty(),
+        "the last words can still change them"
+    );
+    rig.until(30_000);
+    assert_eq!(window.state()["state"], "ended");
+    let lines = window.lines();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(*lock(&kept), [("r1".to_string(), lines)]);
+    // Not a second time, however long the call stays for a late window, nor when the switch goes off.
+    rig.until(6_100 + KEPT_MS + 60_000);
+    rig.put(6_100 + KEPT_MS + 61_000, Order::Stop);
+    assert_eq!(lock(&kept).len(), 1);
+}
+
+#[test]
+fn a_new_recording_leaves_the_lines_of_the_call_before_it() {
+    let (rig, _window) = Rig::with_call();
+    let (mut rig, kept) = keeps(rig);
+    rig.line(1_100, "Good morning");
+    rig.record(3_100, "r2");
+    let kept = lock(&kept);
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].0.as_str(), kept[0].1.len()), ("r1", 1));
+}
+
+#[test]
+fn when_the_switch_goes_off_no_lines_stay() {
+    let (rig, window) = Rig::with_call();
+    let (mut rig, kept) = keeps(rig);
+    rig.line(1_100, "Good morning");
+    rig.put(3_000, Order::Stop);
+    assert_eq!(window.state()["state"], "ended");
+    assert!(lock(&kept).is_empty());
+}
+
+#[test]
+fn half_a_call_never_stands_for_the_whole_one() {
+    let (rig, window) = Rig::with_call();
+    let (mut rig, kept) = keeps(rig);
+    rig.line(1_100, "Good morning");
+    lock(&rig.far).breaks_on = Some(("Poison".into(), 1));
+    rig.line(3_100, "Poison is the first word here");
+    rig.line(6_100, "And we go on");
+    rig.end(8_100);
+    rig.until(30_000);
+    assert_eq!((window.calls().len(), window.lines().len()), (2, 1));
+    assert!(lock(&kept).is_empty());
+}
+
 // ---- the user and the relay
 
 #[test]
