@@ -213,6 +213,8 @@ export interface ProofText {
   source?: string;
   /** The end of the source, with the point before it: the minute or the page. It is never cut off. */
   place?: string;
+  /** The source is a file's name: it runs in its own direction, or an Arabic row would cut off its beginning. */
+  named?: boolean;
 }
 
 const quoted = (text: string) => `“${text.replace(TURNS, "")}”`;
@@ -231,7 +233,7 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "voice_note":
       return { icon: "phone", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([places[proof.kind][lang], whenText(proof.at, lang, true)], minuteIn(proof.start_ms, lang)) };
     case "document":
-      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
+      return { icon: "doc", quote: { text: quoted(proof.quote), lang: proof.quote_lang }, named: true, ...from([own(proof.name)], proof.page === undefined ? undefined : places.page[lang].replace("{n}", String(proof.page))) };
     case "rule":
       return { icon: "lock", quote: { text: quoted(proof.text), lang: "" }, source: word("proof.rule", lang) };
     case "calendar": {
