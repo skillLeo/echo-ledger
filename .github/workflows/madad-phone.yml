@@ -53,7 +53,7 @@ jobs:
 
       # GitHub compares a new branch's first push with main, which has no call screens, so every new branch would start
       # them. This asks what changed since the branch left madad/main instead: nothing of theirs, nothing to run.
-      # By hand with test classes named, only those run.
+      # By hand with test classes named, only those run; the virtual phone too when all of the call's are among them.
       - name: Is there something to run
         id: changed
         env:
@@ -67,7 +67,9 @@ jobs:
           this=':(top).github/workflows/madad-phone.yml'
           screens=false library=false
           if changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/**' "$this"; then screens=true; fi
-          if [ -z "$CLASSES" ] && changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/keeper/**' \
+          all_of_the_call=false
+          case " $CLASSES " in '  ' | *' com.echoledger.mobile.madad.* '*) all_of_the_call=true ;; esac
+          if [ "$all_of_the_call" = true ] && changed ':(top,glob)mobile/app/src/*/java/com/echoledger/mobile/madad/keeper/**' \
             ':(top)services/madad-phone' ':(top)services/madad-record' ':(top)services/madad-core' ':(top)services/madad-sound' "$this"; then
             library=true
           fi
@@ -293,7 +295,14 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 6144 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 240 "$ADB" wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; df -h / | tail -1; exit 1; }
           timeout 420 sh -c 'until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
-          "$ADB" root > /dev/null; sleep 3; timeout 60 "$ADB" wait-for-device
+          # Android starts its side of the connection again right after the boot: asked in that moment, "root" is refused.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            "$ADB" root > /dev/null 2>&1 || true
+            sleep 3
+            timeout 60 "$ADB" wait-for-device || true
+            if [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then break; fi
+          done
+          [ "$("$ADB" shell id -u | tr -d '\r')" = 0 ] || { echo "the virtual phone gives no root"; exit 1; }
           echo "Android $("$ADB" shell getprop ro.build.version.release), pages of $("$ADB" shell getconf PAGE_SIZE) bytes"
           [ "$("$ADB" shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]
 
