@@ -79,7 +79,7 @@ const box = {
   }),
   watch: () => { stop = watchBox(box.seen); },
   stop: () => stop(),
-  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], off: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0 },
+  seen: { frames: [] as number[], down: [] as string[], jumps: [] as string[], off: [] as string[], hidden: [] as string[], moves: 0, words: [] as string[], across: 0, lines: 0, sizes: 0, cuts: 0 },
 };
 export type BoxPage = typeof box;
 (window as unknown as { box: BoxPage }).box = box;

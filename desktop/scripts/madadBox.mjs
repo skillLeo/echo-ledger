@@ -6,8 +6,8 @@
 // All: [--engines=webkit,chromium] [--themes=dark,light] [--size=1440x534] [--css=<styles to try>] [--name=<end of the
 // file names>]. A saved call is a .jsonl of the pretend call (its first line says what it is); without one the made-up
 // call of the store's tests is played. calm opens the window in the middle of the call, with more lines than the page
-// holds, plays on from there, and ends with 1 when a row came down or jumped, a word moved, or the box left the newest
-// words by itself. calm --one: one page after the other, for the times. calm --reading: the reader has scrolled up, so
+// holds, plays on from there, and ends with 1 when a row came down or jumped, a word moved, the box left the newest words
+// by itself, or the only line of "focus" was not seen from its name to its newest word. calm --one: one page after the other, for the times. calm --reading: the reader has scrolled up, so
 // nothing at all may move.
 import { execFileSync } from "node:child_process";
 import { createServer } from "vite";
@@ -103,11 +103,11 @@ async function calm(engine, browser) {
       return { ...box.seen, busy: [...box.busy], skipped: box.store.skipped(), count: box.store.lists.all.ids().length };
     }, { from, seconds, speed, isReading });
     if (isReading) seen.off.length = 0;
-    failed ||= seen.down.length + seen.jumps.length + seen.words.length + seen.off.length > 0;
+    failed ||= seen.down.length + seen.jumps.length + seen.words.length + seen.off.length + seen.hidden.length > 0;
     const busy = seen.busy.sort((a, b) => a - b);
     const frames = seen.frames.sort((a, b) => a - b);
-    console.log(`${engine} ${call.name} ${layout}, ${seen.count} lines: down ${seen.down.length}, jumps ${seen.jumps.length}, off the end ${seen.off.length}, words moved ${seen.words.length} (and ${seen.across} that run the other way), moving frames ${seen.moves} of ${frames.length}; paint ms median ${part(busy, 0.5)} p95 ${part(busy, 0.95)} longest ${part(busy, 1)} (${busy.length}); frame ms median ${part(frames, 0.5)} p99 ${part(frames, 0.99)} longest ${part(frames, 1)}; lines in the page ${seen.lines}; skipped ${seen.skipped}`);
-    for (const [name, list] of [["down", seen.down], ["jump", seen.jumps], ["off", seen.off], ["word", seen.words]]) for (const one of list.slice(0, 6)) console.log(`   ${name}: ${one}`);
+    console.log(`${engine} ${call.name} ${layout}, ${seen.count} lines: down ${seen.down.length}, jumps ${seen.jumps.length}, off the end ${seen.off.length}, ${layout === "focus" ? `not seen ${seen.hidden.length}, smaller letters ${seen.sizes}, first rows gone ${seen.cuts}, ` : ""}words moved ${seen.words.length} (and ${seen.across} that run the other way), moving frames ${seen.moves} of ${frames.length}; paint ms median ${part(busy, 0.5)} p95 ${part(busy, 0.95)} longest ${part(busy, 1)} (${busy.length}); frame ms median ${part(frames, 0.5)} p99 ${part(frames, 0.99)} longest ${part(frames, 1)}; lines in the page ${seen.lines}; skipped ${seen.skipped}`);
+    for (const [name, list] of [["down", seen.down], ["jump", seen.jumps], ["off", seen.off], ["not seen", seen.hidden], ["word", seen.words]]) for (const one of list.slice(0, 6)) console.log(`   ${name}: ${one}`);
     await page.close();
   });
 }

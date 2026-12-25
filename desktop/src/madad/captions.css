@@ -11,7 +11,8 @@
 .mdw {
   /* Inter first: it has no Arabic letters, so Arabic and Urdu letters go to their own face while digits and Latin
      words inside them stay in Inter. */
-  --mdw-face-latin: Inter, system-ui, "Segoe UI", sans-serif;
+  /* With the Arabic face too: a computer left to choose one for a name in an English window may take Nastaliq. */
+  --mdw-face-latin: Inter, "IBM Plex Sans Arabic", system-ui, "Segoe UI", sans-serif;
   --mdw-face-ar: Inter, "IBM Plex Sans Arabic", system-ui, "Segoe UI", sans-serif;
   --mdw-face-ur: Inter, "Noto Nastaliq Urdu", serif;
   /* The size of the newest line: the user's pick (--mdw-size, 22 to 44) or the default of the row's language. */
@@ -60,7 +61,8 @@
 :is(.mdw-small, .mdw-top) + .mdw-big[data-face="ur"] { --mdw-room: var(--el-call-caption-rows-them); }
 
 .mdw-small { margin: 0; color: var(--el-role-text-secondary); font-size: var(--mdw-small); line-height: var(--mdw-small-line); min-block-size: var(--mdw-small-line); }
-.mdw-small[data-face="ur"] { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
+/* Urdu needs its own height also behind "{name} hears:", which is written in the window's language. */
+.mdw-small:is([data-face="ur"], [data-words="ur"]) { --mdw-small-line: calc(1em * var(--el-call-caption-urdu-line)); }
 /* The small row lines up with the big one: right under right-to-left captions. When it runs the other way, its words make
    room for each new one; with --mdw-small-align: start it stands on its own side and they do not. */
 .mdw-line[data-big-dir="rtl"] .mdw-small { text-align: var(--mdw-small-align, var(--mdw-align, right)); }
