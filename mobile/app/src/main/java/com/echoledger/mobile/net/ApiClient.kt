@@ -29,6 +29,7 @@ import com.echoledger.mobile.data.RegisterResponse
 import com.echoledger.mobile.data.RequestLinkDto
 import com.echoledger.mobile.data.RequestLinkResponse
 import com.echoledger.mobile.data.RequestLinksResponse
+import com.echoledger.mobile.data.RequestSettings
 import com.echoledger.mobile.data.SavedSharedAnswer
 import com.echoledger.mobile.data.SearchResponse
 import com.echoledger.mobile.data.SecurityResponse
@@ -614,6 +615,8 @@ class ApiClient(
             put("language_hints", buildJsonArray { languageHints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
             put("reports_all", true)
+            // API 2.0.0-ck: the key goes with the connection (SttCapacity.SONIOX_HEADER).
+            put("protocols", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(SttCapacity.SONIOX_HEADER)) })
         }.toString().toRequestBody(jsonType)
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
@@ -1314,13 +1317,28 @@ class ApiClient(
     suspend fun requestLinks(): List<RequestLinkDto> =
         call(request("request-links").get().build(), RequestLinksResponse.serializer())!!.data
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): RequestLinkDto {
+    /** [settings] only while request_messages is on (2.0.0-cc); without them the server keeps its defaults. */
+    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?, settings: RequestSettings? = null): RequestLinkDto {
         val body = buildJsonObject {
             put("title", title)
             put("client_id", clientId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
             expiresAt?.let { put("expires_at", it) }
+            settings?.let { putRequestSettings(it) }
         }.toString().toRequestBody(jsonType)
         return call(request("request-links").post(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    /** `PATCH /api/request-links/{id}` (2.0.0-cc): a link's message settings. */
+    suspend fun updateRequestLink(id: String, settings: RequestSettings): RequestLinkDto {
+        val body = buildJsonObject { putRequestSettings(settings) }.toString().toRequestBody(jsonType)
+        return call(request("request-links/$id").patch(body).build(), RequestLinkResponse.serializer())!!.data
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putRequestSettings(settings: RequestSettings) {
+        put("message_max_chars", settings.messageMaxChars)
+        put("voice_note_max_minutes", settings.voiceNoteMaxMinutes)
+        put("name_required", settings.nameRequired)
+        put("email_required", settings.emailRequired)
     }
 
     suspend fun revokeRequestLink(id: String) {
@@ -2016,6 +2034,18 @@ class ApiClient(
     suspend fun setRetentionScope(scope: String): com.echoledger.mobile.data.RetentionDto = call(
         request("settings/retention").put(jsonBody { put("scope", scope) }).build(),
         com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `GET /api/settings/sidebar` (contract 2.0.0-cg, while `sidebar_custom` is on): the bottom bar's tabs. */
+    suspend fun sidebar(): com.echoledger.mobile.data.SidebarDto =
+        call(request("settings/sidebar").get().build(), com.echoledger.mobile.data.SidebarDto.serializer())!!
+
+    /** `PUT /api/settings/sidebar {phone_tabs}`: only the bottom bar's tabs; the computer's sidebar stays as it is. */
+    suspend fun setPhoneTabs(tabs: List<String>): com.echoledger.mobile.data.SidebarDto = call(
+        request("settings/sidebar").put(
+            jsonBody { put("phone_tabs", kotlinx.serialization.json.JsonArray(tabs.map { kotlinx.serialization.json.JsonPrimitive(it) })) }
+        ).build(),
+        com.echoledger.mobile.data.SidebarDto.serializer()
     )!!
 
     /** `GET /api/settings/retention/preview?days&scope`: what [days] and [scope] would move to Trash at the next run. */

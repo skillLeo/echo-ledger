@@ -6,8 +6,9 @@
 //! - EchoLedger's own updater stays off (the real check, which must say the Store updates it);
 //! - start at login: the StartupTask turned off and on again through the setting's own path, and Windows saying so;
 //! - a global shortcut: a test key held as every shortcut is, then pressed by sent key strokes, and heard;
-//! - the tray icon: Windows tells where it is in the notification area, asked again for up to [`TRAY_WAIT`] (a busy or
-//!   starting taskbar places it late); a session with no taskbar at all says [`NO_TRAY_HOST`];
+//! - the tray icon: Windows has it, in the notification area or in its hidden part behind the small arrow ([`TrayPlace`]:
+//!   Windows picks at every start), asked again for up to [`TRAY_WAIT`]; a session with no taskbar at all says
+//!   [`NO_TRAY_HOST`];
 //! - sound (with a virtual sound card that plays a tone, [`TONE_PID_ENV`] the player's process): one app's sound
 //!   (Windows 11's per-app loopback), all sound (Windows 10's), a recording's system sound and the microphone;
 //! - a notification is taken by Windows (not on the Store list, but every call result needs it).
@@ -41,9 +42,13 @@ pub const LISTEN: Duration = Duration::from_secs(3);
 pub const HEARD: f32 = 0.01;
 /// The test key: held by no shortcut of EchoLedger's (shortcuts.rs) and pressed only by this check.
 pub const TEST_KEY: &str = "Ctrl+Alt+Shift+F9";
-/// How long the tray row asks Windows for the icon's place: Explorer can take the icon late when it was busy as the app
-/// started, and a taskbar made after the app started has it added again (TaskbarCreated).
+/// How long the tray row asks Windows for the icon before it fails: a taskbar made after the app started has it added
+/// again (TaskbarCreated).
 pub const TRAY_WAIT: Duration = Duration::from_secs(30);
+/// Windows knows an icon by its window and a number, which tray-icon keeps to itself: it counts up from 1, and the app makes
+/// one icon as it starts. The numbers up to this one are asked; the window is the icon's alone, so any it has is this icon.
+#[cfg(windows)]
+const TRAY_NUMBERS: u32 = 16;
 /// How the tray row's detail starts when this session has no taskbar at all: nothing an icon could be placed in. The
 /// script reports that row as info only when it finds no taskbar either (desktop/scripts/msix-check.ps1).
 pub const NO_TRAY_HOST: &str = "no tray host";
@@ -85,20 +90,48 @@ pub fn sound_row(name: &str, level: Result<f32, String>) -> Check {
     )
 }
 
-/// The tray row when Windows gave the icon a place (pure): where, and after how long when it was not at once.
-pub fn tray_placed(position: &str, size: &str, waited: Duration) -> String {
-    let late = if waited >= Duration::from_secs(1) { format!(" (placed after {:.1} s)", waited.as_secs_f32()) } else { String::new() };
-    format!("in the notification area at {position}, size {size}{late}")
+/// Where Windows has the tray icon. It shows a new program's icon for a while or puts it behind the small arrow at once,
+/// and which one changes from start to start on the same machine (Server 2022, run 51751041369). It is there, and
+/// answers clicks, in both.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrayPlace {
+    /// Shown in the notification area.
+    Shown { position: String, size: String },
+    /// In the hidden part, behind the small arrow (^) at this place.
+    BehindTheArrow { x: i32, y: i32 },
 }
 
-/// The tray row when Windows gave no place within `waited` (pure): no taskbar in this session is [`NO_TRAY_HOST`]; a
-/// taskbar that has no place for the icon, or one not known, stays the failure.
+/// The tray row when Windows has the icon (pure): where, and after how long when it was not at once.
+pub fn tray_placed(place: &TrayPlace, waited: Duration) -> String {
+    let late = if waited >= Duration::from_secs(1) { format!(" (placed after {:.1} s)", waited.as_secs_f32()) } else { String::new() };
+    match place {
+        TrayPlace::Shown { position, size } => format!("in the notification area at {position}, size {size}{late}"),
+        TrayPlace::BehindTheArrow { x, y } => format!("in the hidden part of the notification area, behind the small arrow at ({x}, {y}){late}"),
+    }
+}
+
+/// The tray row when Windows did not have the icon within `waited` (pure): no taskbar in this session is
+/// [`NO_TRAY_HOST`]; a taskbar without the icon, or one not known, stays the failure.
 pub fn tray_unplaced(taskbar: Option<bool>, waited: Duration) -> String {
     let seconds = waited.as_secs();
     match taskbar {
         Some(false) => format!("{NO_TRAY_HOST} in this session: no taskbar (Shell_TrayWnd) after {seconds} s"),
-        Some(true) => format!("Windows knows no place for it after {seconds} s, with the taskbar there"),
-        None => format!("Windows knows no place for it after {seconds} s"),
+        Some(true) => format!("Windows knows no place for it after {seconds} s, not behind the small arrow either, with the taskbar there"),
+        None => format!("Windows knows no place for it after {seconds} s, not behind the small arrow either"),
+    }
+}
+
+/// The tray row: `look` asked every 250 ms until Windows has the icon, for up to `wait`. An icon Windows never has fails.
+fn tray_row(wait: Duration, mut look: impl FnMut() -> Result<Option<TrayPlace>, String>, taskbar: impl FnOnce() -> Option<bool>) -> Result<String, String> {
+    let started = Instant::now();
+    loop {
+        if let Some(place) = look()? {
+            return Ok(tray_placed(&place, started.elapsed()));
+        }
+        if started.elapsed() >= wait {
+            return Err(tray_unplaced(taskbar(), wait));
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
@@ -258,21 +291,43 @@ fn press_test_key() -> Result<(), String> {
     Err("the package check runs on Windows".into())
 }
 
-/// Windows says where the icon is in the notification area (it knows none for an icon it never added). The icon is
-/// added as the app starts, and a failure there is not an error (tray-icon adds it again when the taskbar says
-/// TaskbarCreated): Windows is asked again until [`TRAY_WAIT`], so an icon placed late passes and one never placed fails.
+/// Whether Windows has the icon, and where. It is added as the app starts, and a failure there is not an error (tray-icon
+/// adds it again when the taskbar says TaskbarCreated), so Windows is asked: tray-icon's `rect` for the icon's own place,
+/// and without one whether it is behind the small arrow. One that is in neither place through [`TRAY_WAIT`] fails.
 fn tray(app: &AppHandle) -> Result<String, String> {
     let icon = app.tray_by_id(crate::tray::TRAY_ID).ok_or("no tray icon was made")?;
-    let started = Instant::now();
-    loop {
-        if let Some(rect) = icon.rect().map_err(|e| e.to_string())? {
-            return Ok(tray_placed(&format!("{:?}", rect.position), &format!("{:?}", rect.size), started.elapsed()));
-        }
-        if started.elapsed() >= TRAY_WAIT {
-            return Err(tray_unplaced(taskbar_in_session(), TRAY_WAIT));
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
+    let look = || match icon.rect().map_err(|e| e.to_string())? {
+        Some(rect) => Ok(Some(TrayPlace::Shown { position: format!("{:?}", rect.position), size: format!("{:?}", rect.size) })),
+        None => behind_the_arrow(&icon),
+    };
+    tray_row(TRAY_WAIT, look, taskbar_in_session)
+}
+
+/// The small arrow's place while the icon is in the hidden part behind it, or none.
+#[cfg(windows)]
+fn behind_the_arrow(icon: &tauri::tray::TrayIcon) -> Result<Option<TrayPlace>, String> {
+    let window = icon.with_inner_tray_icon(|inner| inner.window_handle() as isize).map_err(|e| e.to_string())?;
+    Ok(arrow_of(window))
+}
+
+#[cfg(not(windows))]
+fn behind_the_arrow(_icon: &tauri::tray::TrayIcon) -> Result<Option<TrayPlace>, String> {
+    Ok(None)
+}
+
+/// `Shell_NotifyIconGetRect` for the icon of `window`: S_OK with the icon's own place, S_FALSE with the small arrow's while
+/// the icon is behind it, and an error (E_FAIL) for an icon Windows does not have. tray-icon's `rect` takes only S_OK, so
+/// what is left here is the arrow's.
+#[cfg(windows)]
+fn arrow_of(window: isize) -> Option<TrayPlace> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect};
+    (1..=TRAY_NUMBERS).find_map(|number| {
+        let icon = NOTIFYICONIDENTIFIER { cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: HWND(window as *mut _), uID: number, ..Default::default() };
+        // SAFETY: a fully built identifier with its own size, which Windows only reads.
+        let arrow = unsafe { Shell_NotifyIconGetRect(&icon) }.ok()?;
+        Some(TrayPlace::BehindTheArrow { x: arrow.left, y: arrow.top })
+    })
 }
 
 /// Whether this session has a taskbar: the window Windows adds notification area icons to (`Shell_TrayWnd`).
@@ -342,13 +397,43 @@ mod tests {
     }
 
     #[test]
+    fn a_tray_icon_shown_or_behind_the_small_arrow_passes_and_one_windows_does_not_have_fails() {
+        let shown = TrayPlace::Shown { position: "(835, 728)".into(), size: "(24, 40)".into() };
+        let behind = TrayPlace::BehindTheArrow { x: 835, y: 728 };
+        assert_eq!(tray_placed(&shown, Duration::from_millis(300)), "in the notification area at (835, 728), size (24, 40)");
+        assert_eq!(tray_placed(&shown, Duration::from_millis(2500)), "in the notification area at (835, 728), size (24, 40) (placed after 2.5 s)");
+        assert_eq!(tray_placed(&behind, Duration::from_millis(300)), "in the hidden part of the notification area, behind the small arrow at (835, 728)");
+
+        let taskbar = || Some(true);
+        assert_eq!(tray_row(TRAY_WAIT, || Ok(Some(behind.clone())), taskbar), Ok(tray_placed(&behind, Duration::ZERO)), "found at once, never waited for");
+        // Added late (the taskbar came after the app): asked again until Windows has it.
+        let mut looks = 0;
+        let late = || {
+            looks += 1;
+            Ok((looks == 3).then(|| shown.clone()))
+        };
+        let found = tray_row(TRAY_WAIT, late, taskbar).unwrap();
+        assert!(found.starts_with("in the notification area at (835, 728), size (24, 40)"), "{found}");
+        assert_eq!(looks, 3);
+        // In neither place when the wait is over: missing, a failure.
+        assert_eq!(tray_row(Duration::ZERO, || Ok(None), taskbar), Err(tray_unplaced(Some(true), Duration::ZERO)));
+        assert_eq!(tray_row(TRAY_WAIT, || Err("not asked".into()), taskbar), Err("not asked".into()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_has_no_place_for_an_icon_that_was_never_added() {
+        // SAFETY: asks for the desktop's own window, which has no icon.
+        let window = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+        assert_eq!(arrow_of(window.0 as isize), None);
+    }
+
+    #[test]
     fn the_tray_row_says_no_tray_host_only_without_a_taskbar_and_a_taskbar_with_no_place_fails() {
-        assert_eq!(tray_placed("(835, 728)", "(24, 40)", Duration::from_millis(300)), "in the notification area at (835, 728), size (24, 40)");
-        assert_eq!(tray_placed("(835, 728)", "(24, 40)", Duration::from_millis(2500)), "in the notification area at (835, 728), size (24, 40) (placed after 2.5 s)");
         assert_eq!(tray_unplaced(Some(false), TRAY_WAIT), format!("{NO_TRAY_HOST} in this session: no taskbar (Shell_TrayWnd) after 30 s"));
         for taskbar in [Some(true), None] {
             let detail = tray_unplaced(taskbar, TRAY_WAIT);
-            assert!(detail.starts_with("Windows knows no place for it after 30 s"), "{detail}");
+            assert!(detail.starts_with("Windows knows no place for it after 30 s, not behind the small arrow either"), "{detail}");
             assert!(!detail.contains(NO_TRAY_HOST), "{detail}");
         }
         // The script makes only that row info, and only when it finds no taskbar either; the wait fits the whole check.

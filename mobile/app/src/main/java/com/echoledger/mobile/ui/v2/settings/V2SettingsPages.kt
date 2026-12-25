@@ -83,7 +83,9 @@ fun AppearancePage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     /** Signed in: the language is the account's, so a choice goes to the server (every device), never "as on the phone". */
-    onAccountLanguage: (String) -> Unit = {}
+    onAccountLanguage: (String) -> Unit = {},
+    /** Opens Settings › Bottom bar; null while `sidebar_custom` is off (no row). */
+    onBottomBar: (() -> Unit)? = null
 ) {
     // Light, Dark, System: the account sheet's order (DES-08).
     val modes = com.echoledger.mobile.ui.v2.shell.AccountSheetThemes
@@ -127,6 +129,21 @@ fun AppearancePage(
                 supporting = stringResource(R.string.v2_set_swipes_help),
                 modifier = Modifier.highlightedIf(highlight == "appearance.swipes")
             )
+        }
+        onBottomBar?.let { open ->
+            // The bar's tabs as they are now, in order (2.0.0-cg).
+            val words = com.echoledger.mobile.ui.v2.shell.barWords()
+            val names = com.echoledger.mobile.ui.v2.shell.BottomBar.tabs(settings.phoneTabs)
+                .mapNotNull(com.echoledger.mobile.ui.v2.shell.V2Tab::of)
+                .joinToString(stringResource(R.string.v2_chp_list_sep)) { words.getValue(it) }
+            EchoGroupCard {
+                com.echoledger.mobile.ui.v2.components.EchoSettingRow(
+                    stringResource(R.string.v2_bar_title),
+                    subtitle = names,
+                    onClick = open,
+                    lineModifier = Modifier.highlightedIf(highlight == "appearance.bottom_bar")
+                )
+            }
         }
         Column(Modifier.highlightedIf(highlight == "appearance.textsize")) {
             EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_textsize))

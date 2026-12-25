@@ -79,8 +79,22 @@ data class ServerConfig(
     /** Since 2.1: how to reach support outside the app; null on an older server. */
     val support: SupportDto? = null,
     /** Since 2.0.0-x, behind `call_rules`: the choices kept for the account (only `preferences` is read here). */
-    @SerialName("call_rules") val callRules: CallRulesConfigDto? = null
+    @SerialName("call_rules") val callRules: CallRulesConfigDto? = null,
+    /** Since 2.0.0-cg, only while `sidebar_custom` is on: the version of the person's sidebar and bottom bar. */
+    val sidebar: SidebarConfigDto? = null
 )
+
+/** `sidebar` of `GET /api/config` (since 2.0.0-cg): a [version] the phone doesn't hold means its tabs are read again. */
+@Serializable
+data class SidebarConfigDto(val version: Int = 0)
+
+/**
+ * `GET` and `PUT /api/settings/sidebar` (since 2.0.0-cg, docs/API.md "Customizing the sidebar"): what the phone reads
+ * of it, its bottom bar's tabs ([phoneTabs], 1 to 4 ids, already normalized by the server) and the [version] they are
+ * at. The computer's order, hidden items and names are left alone: the bar never changes them.
+ */
+@Serializable
+data class SidebarDto(@SerialName("phone_tabs") val phoneTabs: List<String> = emptyList(), val version: Int = 0)
 
 /** `call_rules` of `GET /api/config`: [preferences] (`hide_live_words`, `private_calls_migrated`…), read leniently. */
 @Serializable
@@ -342,8 +356,9 @@ data class AudioSpec(
 )
 
 /**
- * One stream of a speech token. Its address holds the provider's token and its init messages may hold a key (Soniox's
- * configuration): neither is ever printed ([toString]), as [AssistRelayDto]'s token isn't.
+ * One stream of a speech token. Its address holds the provider's token, [apiKey] Soniox's key (API 2.0.0-ck, sent with
+ * the connection) and, from an older server, its init messages may hold that key (Soniox's configuration): none is ever
+ * printed ([toString]), as [AssistRelayDto]'s token isn't.
  */
 @Serializable
 data class Grant(
@@ -353,7 +368,9 @@ data class Grant(
     @SerialName("ws_url") val wsUrl: String? = null,
     @SerialName("max_session_seconds") val maxSessionSeconds: Long? = null,
     val audio: AudioSpec? = null,
-    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList()
+    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
+    /** Soniox's temporary key (`soniox_rt_header` grants): it goes with the connection, never in a message (MA-01). */
+    @SerialName("api_key") val apiKey: String? = null
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }
@@ -1358,8 +1375,43 @@ data class RequestLinkDto(
     @SerialName("max_files") val maxFiles: Int? = null,
     @SerialName("max_mb") val maxMb: Int? = null,
     val received: Int = 0,
-    @SerialName("revoked_at") val revokedAt: String? = null
-)
+    @SerialName("revoked_at") val revokedAt: String? = null,
+    /** Since 2.0.0-cc (flag request_messages): the longest message, in characters (1,000 to 50,000). */
+    @SerialName("message_max_chars") val messageMaxChars: Int? = null,
+    /** Since 2.0.0-cc: the longest voice note, in minutes (1 to 60). */
+    @SerialName("voice_note_max_minutes") val voiceNoteMaxMinutes: Int? = null,
+    @SerialName("name_required") val nameRequired: Boolean? = null,
+    @SerialName("email_required") val emailRequired: Boolean? = null,
+    /** Since 2.0.0-cc: how many submissions the link received (read only). */
+    val submissions: Int? = null
+) {
+    /** Its message settings, as the server has them (the contract's defaults where an older server says nothing). */
+    fun settings() = RequestSettings(
+        messageMaxChars ?: RequestSettings.DEFAULT.messageMaxChars,
+        voiceNoteMaxMinutes ?: RequestSettings.DEFAULT.voiceNoteMaxMinutes,
+        nameRequired ?: false,
+        emailRequired ?: false
+    )
+}
+
+/**
+ * A request link's message settings (2.0.0-cc, plans/REQUEST_MESSAGES.md D6): the longest message and voice note, and
+ * whether the sender must give a name and an email address.
+ */
+data class RequestSettings(
+    val messageMaxChars: Int = 20_000,
+    val voiceNoteMaxMinutes: Int = 30,
+    val nameRequired: Boolean = false,
+    val emailRequired: Boolean = false
+) {
+    companion object {
+        val DEFAULT = RequestSettings()
+
+        /** The choices offered, inside the contract's ranges (1,000 to 50,000 characters, 1 to 60 minutes). */
+        val MESSAGE_CHARS = listOf(1_000, 5_000, 10_000, 20_000, 50_000)
+        val VOICE_MINUTES = listOf(1, 5, 10, 15, 30, 60)
+    }
+}
 
 @Serializable
 data class RequestLinksResponse(val data: List<RequestLinkDto> = emptyList())
@@ -1446,7 +1498,9 @@ data class ActivityItemDto(
      * initials take the kind's icon's place for [com.echoledger.mobile.ui.v2.activity.ActivityPeople.KINDS]. Null for
      * every other item, from an older server (no key) and for one that can't be read, which never costs the item.
      */
-    @Serializable(with = LenientActor::class) val actor: ActorDto? = null
+    @Serializable(with = LenientActor::class) val actor: ActorDto? = null,
+    /** Since 2.0.0-cc, on `request_received` items: the submission it is about (null on every other kind). */
+    @SerialName("request_submission_id") val requestSubmissionId: String? = null
 )
 
 /** The person an Activity item is about (contract 2.0.0-aa), as the API shows people (2.0.0-l and 2.0.0-r §6). */
