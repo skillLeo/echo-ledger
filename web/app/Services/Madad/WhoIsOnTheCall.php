@@ -148,7 +148,7 @@ final readonly class WhoIsOnTheCall
         uksort($reasons, static fn (string $a, string $b): int => [$rank[$reasons[$a]], (string) $spoken->get($b), $b] <=> [$rank[$reasons[$b]], (string) $spoken->get($a), $a]);
 
         return [
-            'files' => array_values(array_map(static fn (string $file): array => self::entry($files[$file], $reasons[$file]), array_slice(array_keys($reasons), 0, self::MOST))),
+            'files' => array_map(static fn (string $file): array => self::entry($files[$file], $reasons[$file]), array_slice(array_keys($reasons), 0, self::MOST)),
             'more' => count($reasons) > self::MOST,
         ];
     }
