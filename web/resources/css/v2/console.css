@@ -4256,7 +4256,7 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
    shade, over 3:1 on the dot and the backgrounds (tokens test RINGED_DOTS). */
 .v2-lbl--yellow.v2-lbl-dot,
 .v2-lbl--yellow .v2-lbl-dot {
-    box-shadow: inset 0 0 0 var(--el-border-hairline) var(--lbl-text);
+    border: var(--el-border-hairline) solid var(--lbl-text);
 }
 
 .v2-lbl-chip {
@@ -4390,6 +4390,8 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     display: grid;
     grid-template-columns: repeat(7, max-content);
     gap: var(--el-space-8);
+    /* Closer together where seven of them would not fit, as on a phone of 320 px. */
+    column-gap: clamp(var(--el-space-2), calc((100% - 7 * (var(--el-space-24) + 2 * var(--el-space-4))) / 6), var(--el-space-8));
 }
 
 .v2-swatch {

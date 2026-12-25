@@ -233,7 +233,7 @@ describe('the label editor', function () {
 
     it('draws yellow\'s dot with a ring in its text shade, a chip\'s dot in the text shade, and the colours in two rows of seven', function () {
         $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
-        expect($css)->toContain('.v2-lbl--yellow.v2-lbl-dot, .v2-lbl--yellow .v2-lbl-dot { box-shadow: inset 0 0 0 var(--el-border-hairline) var(--lbl-text); }')
+        expect($css)->toContain('.v2-lbl--yellow.v2-lbl-dot, .v2-lbl--yellow .v2-lbl-dot { border: var(--el-border-hairline) solid var(--lbl-text); }')
             ->toContain('.v2-lbl-chip .v2-lbl-dot { background-color: var(--lbl-text); }')
             ->toContain('.v2-swatches { display: grid; grid-template-columns: repeat(7, max-content);');
         // The 12 presets, grey and Custom: the two rows are full.
