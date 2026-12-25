@@ -51,16 +51,13 @@ use crate::clip::Clip;
 use crate::engine::{Ask, ClipEngine, Pending, Told};
 use crate::error::EngineError;
 use crate::info::Info;
-use crate::judge::{Bill, Choice, Judge, JudgeAsk};
+use crate::judge::{Bill, Choice, Judge, JudgeAsk, MAX_OUTPUT_TOKENS};
 use crate::language::Language;
 use crate::price::Rate;
 
 /// At most this many names go with a clip.
 const NAMES: usize = 100;
 
-/// More tokens than a judge writes in one answer with its thinking. The vendors name no highest number for a request
-/// without a limit of its own, so this one is assumed.
-const JUDGE_OUTPUT: u64 = 2_000;
 /// More tokens than the judge's instruction has without the sentence and the two readings.
 const JUDGE_INPUT: u64 = 1_000;
 
@@ -600,7 +597,7 @@ fn judge_price(info: &Info, clip: &Clip, bytes: usize) -> u64 {
     };
     let sound = clip.ms().saturating_mul(sound_per_second).div_ceil(1000);
     let input = sound.saturating_add(JUDGE_INPUT).saturating_add(bytes as u64);
-    info.price.token_cost(input, JUDGE_OUTPUT).saturating_mul(2)
+    info.price.token_cost(input, u64::from(MAX_OUTPUT_TOKENS)).saturating_mul(2)
 }
 
 /// Asks only when the highest price fits, and counts what it really was. An engine without a price is never asked.
