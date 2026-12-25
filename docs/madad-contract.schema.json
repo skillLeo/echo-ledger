@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.4.0",
+  "title": "Madad contract 1.6.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -679,7 +679,7 @@
         "card_id": {"$ref": "#/$defs/id"},
         "file_id": {"$ref": "#/$defs/id"},
         "why": {"$ref": "#/$defs/why"},
-        "sources": {"type": "array", "items": {"$ref": "#/$defs/proof", "properties": {"kind": {"enum": ["web", "document", "call"]}}}},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/proof", "properties": {"kind": {"enum": ["web", "document", "call", "voice_note"]}}}},
         "note": {"$ref": "#/$defs/words"},
         "points": {
           "description": "What was said in the last 60 seconds, the oldest first.",
@@ -744,6 +744,7 @@
         "state": {"enum": ["before", "live", "paused", "after", "ended"]},
         "captions": {"enum": ["on", "reconnecting", "off"]},
         "checks": {"enum": ["on", "paused", "off"]},
+        "sentences": {"description": "off: nobody can write a sentence now. Missing means on.", "enum": ["on", "off"]},
         "wall": {"$ref": "#/$defs/moment"},
         "level": {"$ref": "#/$defs/level"},
         "sides": {
@@ -823,7 +824,7 @@
         },
         {
           "if": {"properties": {"command": {"const": "say.ask"}}},
-          "then": {"properties": {"data": {"required": ["text"], "properties": {"text": {"type": "string", "minLength": 1}}}}}
+          "then": {"properties": {"data": {"required": ["text"], "properties": {"text": {"description": "Empty: any good answer to the other side's newest line.", "type": "string"}}}}}
         },
         {
           "if": {"properties": {"command": {"const": "level.set"}}},

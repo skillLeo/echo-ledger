@@ -23,6 +23,18 @@
 حصتك {percent} من الـ profit. | Your share is {percent} of the profit.
 الـ launch يوم {date}. | The launch is on {date}.
 [ما|not] نوافق على {en:amount}. | We [don't|not] agree to {amount}.
+الـ logo {amount} والـ printing {en:amount2}. | The logo is {amount} and the printing is {amount2}.
+الـ ticket {en:amount} والـ hotel {amount2}. | The ticket costs {amount} and the hotel {amount2}.
+ندفع للـ driver {amount} وللـ translator {amount2}. | We pay the driver {amount} and the translator {amount2}.
+الـ share حقك {en:amount} والـ commission حقنا {en:amount2}. | Your share is {amount} and our commission is {amount2}.
+الـ machine الصغيرة {amount} والكبيرة {amount2}. | The small machine is {amount} and the big one is {amount2}.
+أرسل الـ invoice إلى {name}. | Send the invoice to {name}.
+الـ meeting مع {name} يوم {weekday}. | The meeting with {name} is on {weekday}.
+الـ project حق {en:company} مع {name}. | {name} has the project of {company}.
+سوي call مع {name} [مو|not] {name2}. | Call {name}, [not|not] {name2}.
+الـ quote من {name} هو {en:amount}. | The quote from {name} is {amount}.
+الـ office في {place}. | The office is in {place}.
+الـ contract مع {en:company}. | The contract is with {company}.
 # ordinary
 الـ design حلو. | The design is nice.
 سوي screen share لو سمحت. | Please share the screen.
