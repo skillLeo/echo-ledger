@@ -42,7 +42,7 @@ try {
         await page.addInitScript((urdu) => {
           if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
         }, urdu);
-        const flags = [FLAGS, ...(urdu ? ["v21_urdu"] : [])].join(",");
+        const flags = `${FLAGS},${LAUNCH_FLAGS}${urdu ? ",v21_urdu" : ""}`;
         await page.goto(`${base}scripts/screens/index.html?screen=controls-card&ux12=1&mic=${mic}&theme=${theme}&uiflags=${flags}${urdu ? "&applang=ur" : ""}`);
         try {
           // The prompt's page sets its own direction, right to left in Urdu (the fixture shows its window alone).
