@@ -352,7 +352,7 @@
   {"id": "L19 one word more", "file": "client", "lines": [["them", "I can't afford four thousand riyals for the website.", "late"]], "rule": "late_other_words"},
   {"id": "L20 one word more", "file": "client", "lines": [["them", "ما أقدر أدفع أربعة آلاف ريال للموقع.", "late"]], "rule": "late_other_words"},
   {"id": "L21 one word more", "file": "client", "lines": [["them", "My boss would never pay four thousand riyals for a website.", "late"]], "rule": "late_other_words"},
-  {"id": "L22 one word more", "file": "client", "lines": [["them", "Would four thousand riyals even be possible for a website in this city?", "late"]], "rule": "late_other_words"},
+  {"id": "L22 one word more", "file": "client", "lines": [["them", "Would four thousand riyals even be possible for a website in this city?", "late"]], "rule": "late_asked"},
   {"id": "L23 one word more", "file": "client", "lines": [["them", "هل ممكن أربعة آلاف ريال للموقع أصلا", "late"]], "rule": "late_asked"},
   {"id": "L24 one word more", "file": "client", "lines": [["them", "My brother got his website for four thousand riyals.", "late"]], "rule": "late_other_words"},
   {"id": "L25 one word more", "file": "client", "lines": [["them", "The photos on the website cost four thousand riyals.", "late"]], "rule": "late_other_words"},
