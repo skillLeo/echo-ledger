@@ -1333,12 +1333,17 @@ class ApiClient(
         call(request("request-submissions/$id").delete().build(), null as KSerializer<Unit>?)
     }
 
-    /** `GET /api/request-submissions/{id}/zip`: the message and the originals, with the server's file name. */
-    suspend fun submissionZip(id: String): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
+    /**
+     * `GET /api/request-submissions/{id}/zip`: the message and the originals, written straight into [dir] under the
+     * server's file name (no folder in it). Never held in memory: a ZIP holds every original, each up to the link's size.
+     */
+    suspend fun submissionZip(id: String, dir: File): File = withContext(Dispatchers.IO) {
         http.newCall(request("request-submissions/$id/zip").get().build()).execute().use { resp ->
             if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
-            val name = ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: "Submission.zip"
-            resp.body.bytes() to name
+            val name = ExportNames.fromDisposition(resp.header("Content-Disposition"))
+                ?.replace('/', '_')?.replace('\\', '_')
+                ?.takeUnless { it.isBlank() || it.all { c -> c == '.' } }
+            saveBody(resp, dir, name ?: "Submission.zip")
         }
     }
 
