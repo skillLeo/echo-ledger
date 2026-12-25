@@ -624,6 +624,7 @@ impl Facts {
             file_id: self.file_id.clone(),
             rules: self.rules(),
             wish: None,
+            beside: Vec::new(),
         }
     }
 
@@ -634,7 +635,8 @@ impl Facts {
         let line = newest(Counts::Yes).or_else(|| newest(Counts::NotYet))?;
         let made_from = vec![MadeFrom { line_id: line.id.clone(), text: line.text.clone() }];
         let about = self.about(Form::Wish, Purpose::Answer, None, Why { line_id: line.id.clone(), fact_id: None }, made_from);
-        Some(About { wish: Some(wish.clone()), ..about })
+        let beside = self.cards.iter().filter(|card| card.left.is_none()).map(|card| card.from.item.clone()).collect();
+        Some(About { wish: Some(wish.clone()), beside, ..about })
     }
 
     /// `None`: it is not open, or it is one that no sentence belongs to. A card about a rule is only for our user's own eyes.
@@ -756,6 +758,8 @@ struct About {
     rules: Arc<[Rule]>,
     /// Only of [`Form::Wish`].
     wish: Option<Wish>,
+    /// The cards that are open beside it: their words stay here too.
+    beside: Vec<Card>,
 }
 
 impl About {
@@ -782,6 +786,9 @@ impl About {
         if self.waits {
             allowed = allowed.waits();
         }
+        if let Some(wish) = &self.wish {
+            allowed = allowed.typed(&wish.0, &self.rules, &self.cards_beside());
+        }
         match self.them.as_ref().and_then(read_as::<Names>) {
             Some(name) => allowed.name(&name),
             None => allowed,
@@ -796,7 +803,7 @@ impl About {
     /// The same card, values, names and rules: a check would say the same again. Rules that nobody has read are never the same.
     fn allows_the_same(&self, other: &About) -> bool {
         let is_same_rules = Arc::ptr_eq(&self.rules, &other.rules) || (self.rules.is_empty() && other.rules.is_empty());
-        is_same_rules && self.waits == other.waits && self.card == other.card && self.known == other.known && self.apart == other.apart && self.today == other.today && self.them == other.them
+        is_same_rules && self.waits == other.waits && self.wish == other.wish && self.beside == other.beside && self.card == other.card && self.known == other.known && self.apart == other.apart && self.today == other.today && self.them == other.them
     }
 
     /// No sentence of a model could pass: there is a rule without a value, and nobody can prove that a sentence does not hint at it.
@@ -806,7 +813,11 @@ impl About {
 
     /// What our user typed tells a rule or speaks of a limit. Then nothing of it leaves.
     fn keeps_its_wish(&self) -> bool {
-        self.wish.as_ref().is_some_and(|wish| tells_a_rule(&wish.0, &self.today, &self.rules))
+        self.wish.as_ref().is_some_and(|wish| tells_a_rule(&wish.0, &self.today, &self.rules, &self.cards_beside()))
+    }
+
+    fn cards_beside(&self) -> Vec<madad_say::Card> {
+        self.beside.iter().filter_map(card_of).collect()
     }
 
     /// Its ready sentences, the best one first. Not checked yet.

@@ -26,6 +26,7 @@ mod rule;
 mod table;
 #[cfg(test)]
 mod tests;
+mod typed;
 mod value;
 mod view;
 pub mod write;

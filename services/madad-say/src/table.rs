@@ -329,7 +329,6 @@ impl Phrases {
 macro_rules! words_of_the_check {
     ($($name:ident),* $(,)?) => {
         /// The tables of phrases in `data/words.json`.
-        #[cfg(test)]
         pub(crate) const TABLES: &[&str] = &[$(stringify!($name)),*];
 
         pub(crate) struct Words {
@@ -416,15 +415,17 @@ macro_rules! words_of_the_check {
 }
 
 words_of_the_check!(
-    limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
+    limit, typed_calm, typed_limit, undo, gives_in, gives_in_fine, about_fine, today_fine, yes_first, yes_alone, praise_first, praise_alone, yes_any, yes_day, promise, promise_fine, promise_calm, can, can_fine, tone,
     about_us, agreed, you_said, asks_why, wants, others, keep, earlier, off, less, more, less_than, more_than, gap, everything, both_fine, settled, ahead, tax, soft_before, soft_after, day_before, day_after, long_before, long_after, your_time, my_time, include, include_with,
     apart, without, or, and, not_a_not, what, not_sure, not_heard, not_clear, doubt, maybe, asks, vague_day, title, title_after, title_free, per_piece, tag, link, offers, calm, calm_ask, calm_not, risky, strict, strict_ask,
     you_gave, takes, which, asks_which, it, keeps_deal, same, holds
 );
 
+pub(crate) const WORDS: &str = include_str!("../data/words.json");
+
 pub(crate) fn words() -> &'static Words {
     static TABLE: OnceLock<Words> = OnceLock::new();
-    TABLE.get_or_init(|| Words::read(&serde_json::from_str(include_str!("../data/words.json")).expect("data/words.json is valid")))
+    TABLE.get_or_init(|| Words::read(&serde_json::from_str(WORDS).expect("data/words.json is valid")))
 }
 
 /// `{"week": "أسبوع أسبوعا"}`: each word with its key.

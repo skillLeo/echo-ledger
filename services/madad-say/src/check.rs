@@ -7,11 +7,12 @@ use madad_core::key_facts::{Fact, guess_lang, read, said_numbers};
 use madad_core::text::is_alpha;
 
 use crate::allowed::{Allowed, Part, Role, Val};
-use crate::input::{Lang, Names, Rule};
+use crate::input::{Card, Lang, Names, Rule};
 use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
 use crate::rule::{Calendar, tells};
 use crate::table::{Known, Phrases, bare, cover, words};
+use crate::typed::{has_more_than_plain_words, stem};
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -221,7 +222,7 @@ fn long(c: &Ctx) -> Option<Reason> {
 }
 
 /// "deposits" and "deposited" are known when "deposit" is.
-fn known(word: &str) -> bool {
+pub(crate) fn known(word: &str) -> bool {
     let known = &words().known;
     let stem = |end: &str, add: &str| word.strip_suffix(end).filter(|w| w.len() > 2).is_some_and(|w| known.contains(&format!("{w}{add}")));
     known.contains(word) || [("s", ""), ("es", ""), ("ed", ""), ("d", ""), ("ing", ""), ("ing", "e"), ("ly", ""), ("er", ""), ("est", ""), ("ies", "y")].iter().any(|(end, add)| stem(end, add))
@@ -396,54 +397,26 @@ fn heard(c: &Ctx) -> Heard {
 const MOST_NUMBERS: usize = 20;
 
 /// What our user typed may go to a model only when this says no. Nobody has checked those words, and they can hold what no sentence may
-/// say: "tell them no, our lowest is 3,000". So it is a yes for a value or the words of a rule, for any word about a limit, also when
-/// there is no rule at all, and for everything while a rule stands that no code can compare. People type in the letters they like and
-/// make words shorter, so the text is read as every language and a second time as it is meant.
-pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
+/// say: "tell them no, our lowest is 3,000". So it is a yes for any word about a limit, also when there is no rule at all. While a rule
+/// stands or one of these open cards is about money, it is a yes for every word that is not known as plain, and for everything when no
+/// code can compare a rule. People type in the letters they like, so the text is read as every language.
+pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule], cards: &[Card]) -> bool {
     // Each number is compared with every rule. Nobody says so many in one sentence.
-    if text.split(|c: char| !c.is_numeric()).filter(|number| !number.is_empty()).count() > MOST_NUMBERS {
+    if text.split(|c: char| !c.is_numeric()).filter(|number| !number.is_empty()).count() > MOST_NUMBERS || has_more_than_plain_words(text, rules, cards) {
         return true;
     }
     let allowed = Allowed::new(today);
-    let cal = Calendar::new(&allowed);
-    let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
-    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).collect();
-    [text, &spelled(text)].into_iter().any(|text| {
-        let reads = |lang: Lang| Ctx { v: View::new(text, lang, &allowed), allowed: &allowed, rules, table: false, read_back: false, aloud: true, most: 0 };
-        let guards: [Guard; 4] = [private_value, private_open, private_text, limit];
-        // A sentence of a model never has Urdu in Latin letters, so the guard for values does not know "bees tareekh", the 20th.
-        let days = || READERS.iter().flat_map(|(lang, _)| read(text, Some(lang))).filter_map(|f| What::read(&f)).filter(|what| !matches!(what, What::Count { .. }));
-        Lang::ALL.into_iter().map(reads).any(|c| guards.iter().any(|guard| guard(&c).is_some())) || days().any(|what| told.iter().any(|rule| tells(rule, &what, &cal)))
-    })
+    let reads = |lang: Lang| Ctx { v: View::new(text, lang, &allowed), allowed: &allowed, rules, table: false, read_back: false, aloud: true, most: 0 };
+    let guards: [Guard; 5] = [private_value, private_open, private_text, limit, typed_limit];
+    Lang::ALL.into_iter().map(reads).any(|c| guards.iter().any(|guard| guard(&c).is_some()))
 }
 
-/// "Not on fri.", "20.01.", "them4500": as somebody means it who types in a hurry.
-fn spelled(text: &str) -> String {
-    let mut all = String::with_capacity(text.len() + 16);
-    for word in text.split_whitespace() {
-        let word = word.trim_end_matches(['.', ',', '!', '?']);
-        let day = match word.to_lowercase().as_str() {
-            "mon" => "monday",
-            "tue" | "tues" => "tuesday",
-            "wed" | "weds" => "wednesday",
-            "thu" | "thur" | "thurs" => "thursday",
-            "fri" => "friday",
-            "sat" => "saturday",
-            "sun" => "sunday",
-            _ => "",
-        };
-        let is_date = word.split('.').count() == 2 && word.split('.').all(|part| matches!(part.len(), 1 | 2) && part.bytes().all(|b| b.is_ascii_digit()));
-        let mut before = ' ';
-        for letter in if day.is_empty() { word } else { day }.chars() {
-            if letter.is_numeric() && before.is_alphabetic() {
-                all.push(' ');
-            }
-            all.push(if is_date && letter == '.' { '/' } else { letter });
-            before = letter;
-        }
-        all.push(' ');
-    }
-    all
+/// "I would take 3,000", "3,000 is the least I can do": a number that somebody would accept is a limit.
+fn typed_limit(c: &Ctx) -> Option<Reason> {
+    let t = words();
+    let roman = |l: &Line| t.typed_limit.any_roman(&c.v.words, l.at.from, l.at.to);
+    let number = !c.v.values.is_empty() || c.v.left_over;
+    (number && (c.any(&t.typed_limit) || c.v.lines.iter().any(roman))).then_some(Reason::Limit)
 }
 
 /// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.
@@ -813,6 +786,7 @@ fn not(c: &Ctx) -> Option<Reason> {
 /// them beside a value (`#`) or a name (`@`): harmless words alone can be joined to "we will look at the price again". What praises a
 /// value or goes by it stands only beside a day (`#day`) or a value that is not just their wish (`#ours`). `calm_not` are the hints that
 /// harmless words make together: "that was the first price". A refused sentence costs little, the ready one of the card takes its place.
+/// The plain words that our user typed for this sentence are known as well, but for those of `risky`.
 fn unexplained(c: &Ctx) -> Option<Reason> {
     let t = words();
     let money = c.allowed.open && c.allowed.values.iter().any(|a| matches!(a.what, What::Count { kind: Kind::Amount | Kind::Percent, .. }));
@@ -821,13 +795,16 @@ fn unexplained(c: &Ctx) -> Option<Reason> {
         None if c.v.pers.iter().any(|p| p.at.has(i)) => Known::VALUE.and(Known::OURS, true),
         None if w.named.is_some() => Known::NAME,
         None if w.latin && t.proper.contains(w.plain()) => Known::FINE,
+        None if w.forms.iter().any(|form| c.allowed.typed.contains(stem(form))) => Known::FINE,
         None => Known::NO,
     };
     let known: Vec<Known> = c.v.words.iter().enumerate().map(what).collect();
     let open = |l: &Line| {
         let asks = if l.question { 2 } else { 1 };
         let (plain, strict) = (&[&t.calm, &t.calm_ask][..asks], &[&t.strict, &t.strict_ask][..asks]);
-        c.has(&t.calm_not, l.at) || !cover(plain, strict, &t.risky, c.v.lang, &c.v.words, (l.at.from, l.at.to), &known)
+        // The small words around those that our user typed: "Could you please send us the logo?"
+        let around = [strict, &[&t.typed_calm][..usize::from(!c.allowed.typed.is_empty())]].concat();
+        c.has(&t.calm_not, l.at) || !cover(plain, &around, &t.risky, c.v.lang, &c.v.words, (l.at.from, l.at.to), &known)
     };
     (c.aloud && !c.table && !c.read_back && (money || !c.rules.is_empty()) && c.v.lines.iter().any(open)).then_some(Reason::Limit)
 }

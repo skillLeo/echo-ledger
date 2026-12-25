@@ -1,0 +1,21 @@
+# What our user types, and a good sentence for it. How many of them may be shown while a rule about a price stands?
+how do I tell them the photos are not ready yet and ask if that is okay | Sorry, the photos are not ready yet. Is that okay for you?
+how do I tell them the photos will be late | The photos will be late. I am sorry about that.
+how do I tell them the photos will come later than planned | I am sorry, the photos will come later than planned.
+how do I say that the photos need more time and we send them later | The photos need more time. Can we send them later?
+how do I tell them the photos come later | The photos come later. Is that okay for you?
+how do I ask them to send us the logo | Could you please send us the logo?
+how do I say that we can speak about the mobile app next time | Could we speak about the mobile app next time?
+how do I tell them the mobile app is not part of this price | The mobile app is not part of this price.
+how do I ask if something has changed for them | We agreed 5,000 riyals for the website. Has something changed for you?
+how do I tell them I have to ask my team first | I have to ask my team first. Can I come back to you?
+how do I say I want to check this first | I would like to check this first and then come back to you.
+how do I tell them we are still working on it | Thank you for waiting. We are still working on it.
+how do I say I did not understand | I did not understand that. Could you say it again?
+how do I tell them we cannot do that | I am sorry, we cannot do that.
+how do I ask when they can make the payment | When can you make the payment?
+how do I ask them to pay before we start | Could you pay the first half before we start?
+how do I tell them I am not happy with the logo and want it changed | I am not happy with the logo. Could you change it?
+how do I politely end the call | Let us end the call here. Thank you for your time.
+how do I ask them to explain the problem once more | Could you explain the problem once more?
+how do I ask which colours they would like for the logo | Which colours would you like for the logo?

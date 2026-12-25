@@ -468,6 +468,17 @@
     "ur-Latn": ["kam az kam", "kam se kam", "ziada|zyada|zyda se ziada|zyada|zyda", "se kam|neeche|nichay|neechay|upar|ooper", "neeche|neechay|nichay", "aakhri|akhri|aakhri|akhiri qeemat|qimat|rate|raqam|offer|baat|had", "final qeemat|qimat", "sab se kam|neeche", "hamari|humari|meri had",
       "munafa|munafay", "laagat|lagat", "nuqsan|nuksan", "gunjaish|gunjaaish", "bohat|bahut|bohot kam|ziada|zyada", "ijazat", "usool|asool", "kam nahi|nahin", "nahi|nahin kar|le|de|ho sakta|sakte|sakti", "aqal|aqall se3r|sir|had|shay", "al had al adna", "akher|akhir se3r|seer|kalam"]
   },
+  "typed_calm": {
+    "en": ["can|could|would|will you please?", "please", "i|we am|are|was|were", "i|we have|need|want to", "i|we would like to", "would you like", "when|which|who|what|why|how|where", "can|could|may i|we", "let us|me", "thank|thanks you? for", "sorry", "is|are|was|were it|that|this|they|there?", "it|they|this|that|you|i|we", "the|a|an|and|then|here|there|now|yet|still|also|very|so|to|of|for|with|about|from|on|in|at", "your|my|our time|patience|team|message|side", "once more", "need|needs|needed a? bit|little? more time", "come|get|call back to? you", "again"],
+    "ar": ["هل يمكنك|يمكنكم|تستطيع|ممكن أن?", "من فضلك|فضلكم", "لو سمحت|سمحتم", "أنا|نحن|هو|هي|هم|هذا|هذه|ذلك", "متى|ما|ماذا|لماذا|كيف|أين|من", "دعنا|دعني|خلنا|خلني", "شكرا لك|لكم? على?", "عذرا|آسف|أعتذر|نعتذر عن?", "أن|إن|و|ثم|هنا|الآن|بعد|أيضا|جدا|في|من|إلى|على|عن|مع|لنا|لي|لك|لكم", "مرة أخرى|ثانية"],
+    "ur": ["کیا آپ", "براہ کرم|مہربانی", "پلیز", "ہم|میں|آپ|وہ|یہ|اس|ان", "کب|کیا|کیوں|کیسے|کہاں|کون|کس", "آپ کا|کے شکریہ|لیے", "معذرت|معاف", "کے|کی|کا|کو|سے|میں|پر|اور|پھر|ابھی|یہاں|بھی|بہت|نے|ہے|ہیں|ہوں|تھا|تھی|تھے|کہ|تو|لیے", "سکتے|سکتی ہیں", "ایک? بار|دفعہ پھر", "دوبارہ"]
+  },
+  "typed_limit": {
+    "en": ["least|minimum|lowest i|we|you|they?", "would|could|can|will|might|should|to accept|take|settle", "not a|one|single _ less", "and|but no|not less", "happy|fine|okay|ok with|at"],
+    "ar": ["أقبل|نقبل|أرضى|نرضى|آخذ|ناخذ|نأخذ|يكفيني|يكفينا|يكفي", "ولا ريال|درهم|واحد _ أقل"],
+    "ur": ["لے|مان|رکھ لوں|لیں|لونگا|لینگے", "قبول", "ایک روپیہ|ریال|درہم _ کم"],
+    "ur-Latn": ["le|maan|man|rakh loon|lun|lein|len|lunga|lungi|lenge", "qabool|qubool|kabool", "ek|aik rupay|rupaya|riyal|dirham _ kam"]
+  },
   "undo": {
     "en": ["cancel*|withdraw*|withdrew|disagree*|undo|undone|revers*|delet*|abandon*|scrap*|remov*", "stop|stops|stopped|stopping", "no longer", "call|called off", "take|took|taken back",
       "could|may|might|must be wrong|mistaken", "heard|understood|remember|remembered _ wrong|incorrectly", "maybe|perhaps|possibly _ wrong|mistaken"],

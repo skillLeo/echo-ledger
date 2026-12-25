@@ -1,12 +1,14 @@
 //! What a sentence may say: the values, days and names of one card, each with its part in the deal, so that a right number at the
 //! wrong place is still a wrong number.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use crate::date::Day;
-use crate::input::{Card, Lang, Names, Topic, When, Worth};
+use crate::input::{Card, Lang, Names, Rule, Topic, When, Worth};
 use crate::read_back::Sort;
 use crate::table::{bare, sentences};
+use crate::typed::plain_words;
 use crate::value::What;
 use crate::view::{is_name, words_of};
 use crate::write::{go_live, short_holiday};
@@ -98,6 +100,8 @@ pub struct Allowed {
     pub(crate) expected: bool,
     /// Is what they want now less or more than what was agreed or said before?
     pub(crate) gap: Option<Part>,
+    /// The plain words that our user typed for this sentence.
+    pub(crate) typed: HashSet<String>,
 }
 
 impl fmt::Debug for Allowed {
@@ -110,7 +114,7 @@ impl Allowed {
     /// `today` is the day of the call where our user is, `2026-12-25`, taken at the start of the call. When a call runs over midnight
     /// it stays that day: "tomorrow" is then refused rather than wrong.
     pub fn new(today: &str) -> Allowed {
-        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, waits: false, deal: false, off: false, expected: false, gap: None }
+        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, waits: false, deal: false, off: false, expected: false, gap: None, typed: HashSet::new() }
     }
 
     /// The values, days and names of the card, each with its part. A private card gives nothing.
@@ -223,6 +227,13 @@ impl Allowed {
     /// A card is open that this sentence is not about: "Great, thank you" would be a yes to it all the same.
     pub fn waits(mut self) -> Allowed {
         (self.open, self.waits) = (true, true);
+        self
+    }
+
+    /// What our user typed for this sentence, when [`tells_a_rule`](crate::tells_a_rule) has said no with the same rules and cards. Its
+    /// plain words need no explanation then. No value, no name, no yes and no word of a rule becomes allowed by it.
+    pub fn typed(mut self, text: &str, rules: &[Rule], cards: &[Card]) -> Allowed {
+        self.typed = plain_words(text, rules, cards);
         self
     }
 

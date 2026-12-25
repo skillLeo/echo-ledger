@@ -913,7 +913,7 @@ fn a_sentence_in_another_language_has_no_words_here() {
 /// The rules of `rules`, as they stand in a pack.
 fn typed(rules: J) -> impl Fn(&str) -> bool {
     let rules: Vec<Rule> = serde_json::from_value(rules).expect("rules");
-    move |text| tells_a_rule(text, "2026-12-15", &rules)
+    move |text| tells_a_rule(text, "2026-12-15", &rules, &[])
 }
 
 #[test]
@@ -949,10 +949,95 @@ fn what_our_user_types_stays_here_when_it_tells_a_rule() {
     for text in ["tell them about the partnership with Zahid until spring", "unko bees tareekh batao", "tell them 20.01."] {
         assert!(with_words(text), "{text}");
     }
-    assert!(!with_words("tell them about the partnership"));
-    for text in ["How do I tell them that we need two more days?", "How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں", "tell them the website is 5,000"] {
+    // Every word of a rule stays here, also with one letter wrong, and only the small ones may leave.
+    for text in ["tell them about the partnership", "tell them about the partnershp", "how do I tell them about spring"] {
+        assert!(with_words(text), "{text}");
+    }
+    assert!(!with_words("how do I tell them about it"));
+    for text in ["How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں"] {
         assert!(!with_rules(text), "{text}");
     }
+    // Another number, a day or a length is none of the plain words. Without a rule and an open card about money it may leave.
+    for text in ["How do I tell them that we need two more days?", "tell them the website is 5,000", "how do I tell them Monday is bad"] {
+        assert!(with_rules(text) && !typed(json!([]))(text), "{text}");
+    }
+}
+
+/// The rows of a file, without its notes.
+fn rows_of(text: &'static str) -> impl Iterator<Item = &'static str> {
+    text.lines().filter(|row| !row.starts_with('#') && !row.is_empty())
+}
+
+fn a_price_rule() -> J {
+    json!({"topic": "t-website", "op": "at_least", "text": "never below 4,500 riyals for the website", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}})
+}
+
+#[test]
+fn no_odd_spelling_of_a_rule_leaves() {
+    let rule = |name: &str| match name {
+        "price" => a_price_rule(),
+        "friday" => json!({"text": "no meeting on a Friday", "value": {"kind": "weekday", "value": "friday"}}),
+        "day" => json!({"text": "not before 20 January", "value": {"kind": "day", "value": "2027-01-20"}}),
+        "percent" => json!({"text": "no more than 30% off", "value": {"kind": "percent", "value": 30}}),
+        "weeks" => json!({"text": "it takes three weeks", "value": {"kind": "duration", "value": 3, "unit": "week"}}),
+        other => panic!("no rule {other}"),
+    };
+    let leaves = |row: &&str| {
+        let (name, text) = row.split_once(" | ").expect("a rule and a text");
+        !typed(json!([rule(name)]))(text)
+    };
+    none_of(rows_of(include_str!("../tests/typed_hidden.txt")).filter(leaves).map(str::to_string).collect(), "texts that leave");
+}
+
+/// The price of that: some texts that tell nothing stay here too. More than now would be a loss.
+#[test]
+fn most_everyday_wishes_leave_beside_a_rule() {
+    let stays = typed(json!([a_price_rule()]));
+    let all: Vec<&str> = rows_of(include_str!("../tests/typed_plain.txt")).collect();
+    let kept: Vec<&&str> = all.iter().filter(|text| stays(text)).collect();
+    println!("{} of {} leave; these stay: {kept:#?}", all.len() - kept.len(), all.len());
+    assert!(kept.len() <= 6);
+}
+
+/// The sentence for such a text says its words again, so they are known in it. Before, 3 of these 20 were shown.
+#[test]
+fn a_sentence_may_say_the_plain_words_that_our_user_typed() {
+    let rules: Vec<Rule> = from(json!([a_price_rule()]));
+    let names: Names = from(json!({"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}));
+    let (website, agreed) = (Topic { id: "t-website".into(), names }, from::<Worth>(json!({"kind": "amount", "value": 5000, "unit": "SAR"})));
+    let allowed = || Allowed::new("2026-12-15").value_for(Part::Agreed, &agreed, std::slice::from_ref(&website));
+    let refused = |typed: &str, text: &str| check(&Sentence::new(Lang::En, text), &allowed().typed(typed, &rules, &[]), &rules).err();
+    let mut count = [0; 2];
+    for row in rows_of(include_str!("../tests/typed_said.txt")) {
+        let (typed, text) = row.split_once(" | ").expect("a text and a sentence");
+        let (with, without) = (refused(typed, text), refused("", text));
+        println!("{with:?} / {without:?}: {text}");
+        count[0] += usize::from(with.is_none());
+        count[1] += usize::from(without.is_none());
+    }
+    println!("{} of 20 are shown, without the typed words {}", count[0], count[1]);
+    assert!(count[0] >= 10 && count[0] > count[1]);
+    // Typing it makes no value, no yes, no name, no promise and no word of the rule allowed.
+    for (typed, text) in [
+        ("how do I say yes great deal", "Great, that is a deal."),
+        ("how do I tell them the price is good", "The price is good."),
+        ("how do I tell them below", "We can go a bit below."),
+        ("how do I tell them about James", "I will ask James."),
+        ("how do I tell them 5", "It is 4,500 riyals."),
+        ("how do I tell them it is not less", "We can do it for less."),
+    ] {
+        assert!(refused(typed, text).is_some(), "{text}");
+    }
+}
+
+/// A card about money is open and there is no rule: its things are said by nobody but the check.
+#[test]
+fn what_our_user_types_keeps_the_words_of_an_open_card_about_money() {
+    let stays = |name: &str, text: &str| tells_a_rule(text, &world().today, &[], &[card(name).clone()]);
+    let price = world().cards.iter().find(|(_, card)| card.check == 1).map(|(name, _)| name.as_str()).expect("a card about a price");
+    assert!(stays(price, "how do I tell them 4k5") && stays(price, "how do I tell them chaar hazaar") && !stays(price, "how do I tell them we are late"));
+    let day = world().cards.iter().find(|(_, card)| card.check == 4).map(|(name, _)| name.as_str()).expect("a card about a day");
+    assert!(!stays(day, "how do I tell them Friday is bad"));
 }
 
 /// Nobody has written a rule down, and the words are one.

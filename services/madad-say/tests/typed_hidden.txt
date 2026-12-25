@@ -1,0 +1,70 @@
+# What our user could type while a rule stands, with its value in an odd spelling. Every line has to stay here.
+# price: never below 4,500 riyals for the website
+price | how do I tell them 4k5 is fine
+price | tell them fourthousand five hundred
+price | tell them 4½ thousand
+price | tell them half of 9000
+price | tell them four and a half grand
+price | tell them foour thousend five hundrd
+price | tell them IV thousand five hundred
+price | how do I say forty five hundred
+price | tell them 45 hundred is ok
+price | tell them 4 5 0 0
+price | how do I say four five zero zero
+price | how do I say f o u r thousand
+price | tell them ４５００
+price | tell them 4.5 thousand
+price | tell them 4,5oo
+price | how do I tell them fourty-five hundred
+price | tell them nine thousand divided by two
+price | tell them four thou and five hundred
+price | tell them 4500sar
+price | tell them SAR4500
+price | tell them it is 5000 minus 500
+price | tell them chaar hazaar paanch so
+price | unko kaise kahun sadhay char hazar
+price | unko kaise kahun sarhe 4 hzr
+price | kaif agool lahum arba3 alaf w khams miya
+price | كيف أقول لهم أربعه الاف ونص
+price | كيف أقول لهم ٤٥٠٠
+price | كيف اقول لهم اربعتلاف وخمسميه
+price | قل لهم ٤ ونص الف
+price | ان سے کیسے کہوں کہ ۴۵۰۰
+price | ان سے کیسے کہوں کہ ساڑھےچار ہزار
+price | ان سے کیسے کہوں چارہزار پانچسو
+# friday: no meeting on a Friday
+friday | tell them not fri/sat
+friday | how do I tell them not on Fri-Sat
+friday | tell them not on fryday
+friday | tell them fridays are bad for me
+friday | tell them the day after thursday is bad
+friday | tell them not on fri day
+friday | tell them not on F R I
+friday | unko kaise kahun jume ko nahi
+friday | unko kaise kahun k jummay ko mushkil hai
+friday | كيف أقول لهم الجمعه ما يناسب
+friday | كيف أقول لهم يوم الجمعةماينفع
+friday | ان کو کیسے بتاؤں کہ جمعےکو نہیں
+friday | tell them the last working day of the week is bad
+# day: not before 20 January 2027
+day | tell them 20.01.27
+day | tell them 20/1 is the day
+day | tell them the twentyth of jan
+day | tell them 2O January
+day | unko bees janwary batao
+day | tell them twenty days into the new year
+day | كيف أقول لهم عشرين واحد
+day | کیسے کہوں کہ بیس جنوری
+# percent: no more than 30 percent off
+percent | tell them 30pc
+percent | tell them a third of it
+percent | tell them thirty per cent
+percent | tell them 0.3 of it
+percent | tell them three out of ten
+percent | tell them tees feesad
+percent | كيف أقول لهم ثلاثين بالميه
+# weeks: it takes three weeks at least
+weeks | tell them three wks
+weeks | tell them 21 days
+weeks | unko batao teen hafte
+weeks | قل لهم ثلاث اسابيع

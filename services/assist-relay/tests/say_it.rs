@@ -1654,7 +1654,7 @@ async fn a_short_reply_after_every_line() {
 
 // ---- "How do I tell them …"
 
-const TELL: &str = "how do I tell them MARKTELL I did not get it";
+const TELL: &str = "how do I tell them I did not get your message about the invoice";
 const SAY_AGAIN: &str = "I did not understand that. Could you say it again?\nلم أفهم ذلك. هل يمكنك أن تعيده؟";
 
 /// What our user typed is what the sentence is about, whatever is open and whoever spoke last. "Another" is one for the same wish.
