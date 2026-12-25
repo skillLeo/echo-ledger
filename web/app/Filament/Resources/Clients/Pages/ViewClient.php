@@ -47,6 +47,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Projects\FilingRules;
 use App\Services\Projects\ProjectLooks as Looks;
+use App\Services\Projects\ProjectOverview;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -811,13 +812,20 @@ class ViewClient extends ViewRecord
             'screensBadge' => PlanLock::badge('screen_moments'),
         ];
 
-        if (ConsoleV2::projectsV2() && in_array($this->tab, ['overview', 'settings'], true)) {
-            return $data + ($this->tab === 'overview' ? $this->overviewV2($client, $service) : [
+        if (ConsoleV2::projectsV2() && $this->tab === 'overview') {
+            $overview = $this->overviewV2($client);
+            // Its summary being written (the first brief may start as the Overview opens): the page refreshes until it is.
+            $data['pending'] = $data['pending'] || ($overview['summary']['status'] ?? null) === 'working';
+
+            return $data + $overview;
+        }
+        if (ConsoleV2::projectsV2() && $this->tab === 'settings') {
+            return $data + [
                 'rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all(),
                 'editUrl' => ClientResource::canEdit($client) ? ClientResource::getUrl('edit', ['record' => $client->id]) : null,
                 'readOnly' => ConsoleAccess::readOnly(),
-            ]);
+            ];
         }
 
         return $data + match ($this->tab) {
@@ -863,18 +871,19 @@ class ViewClient extends ViewRecord
      *
      * @return array<string, mixed>
      */
-    private function overviewV2(Client $client, ClientWorkspace $service): array
+    private function overviewV2(Client $client): array
     {
         $ids = $this->withDescendants();
         $recordings = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $ids);
         $total = (clone $recordings)->count();
-        $aiOn = $client->ai_notes && PlanLock::allows('ai_notes') && $service->configured();
         $empty = $total === 0 && ! ClientFile::query()->whereIn('client_id', $ids)->exists();
         $open = ! ConsoleAccess::readOnly() && $client->archived_at === null;
+        // PD3: the server's summary (GET /api/clients/{id}/overview, the apps' too), from the brief and memory its AI
+        // keeps, null while that AI can't run; opening it may start the first brief, once a day, for one who may write.
+        $summary = app(ProjectOverview::class)->payload($client, $open)['summary'];
 
         return [
-            'summary' => $aiOn ? ProjectPageV2::summary(ClientBrief::query()->where('client_id', $client->id)->first(),
-                ClientMemoryItem::query()->ofProjectMaker($client)->whereIn('kind', ['question', 'decision'])->limit(300)->get()) : null,
+            'summary' => ProjectPageV2::summary($summary),
             'recent' => ProjectPageV2::recent((clone $recordings)->latest('started_at')->limit(ProjectPageV2::MAX)->get()),
             'total' => $total,
             'canAsk' => $total > 0 || ! $empty,

@@ -3527,6 +3527,34 @@ button.v2-pp-name:focus-visible,
     color: var(--el-role-text-primary);
 }
 
+/* A summary line's day and its call, after it in the caption size. */
+.v2-po-line-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+    margin-inline-start: var(--el-space-8);
+}
+
+.v2-po-at {
+    color: var(--el-role-accent-text);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-po-at:hover {
+    text-decoration: underline;
+}
+
+.v2-po-at:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+html[lang='ur'] .v2-po-at {
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 .v2-po-lines {
     margin: 0;
     padding-inline-start: var(--el-space-16);

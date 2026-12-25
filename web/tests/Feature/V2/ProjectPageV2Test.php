@@ -3,17 +3,23 @@
 declare(strict_types=1);
 
 use App\Enums\SourceApp;
+use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Filament\Support\ProjectPageV2;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
+use App\Jobs\RefreshClientBriefJob;
 use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\FilingRule;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -160,17 +166,61 @@ it('says the Recordings tab\'s groups in Urdu, and keeps the day headings with t
     expect($html)->not->toContain('data-period')->and($m[1])->toHaveCount(6)->and($m[1][0])->toBe('Yesterday');
 });
 
-it('makes the summary from the brief\'s goal and the memory\'s open questions and decisions', function () {
-    $brief = new ClientBrief(['sections' => ['goal' => '  Launch the shop in March  '] + ClientBrief::emptySections()]);
-    $memory = collect([
-        new ClientMemoryItem(['kind' => 'question', 'text' => 'Who signs the contract?', 'happened_on' => '2026-12-20', 'pinned' => false]),
-        new ClientMemoryItem(['kind' => 'question', 'text' => 'Which courier?', 'happened_on' => '2026-12-10', 'pinned' => true]),
-        new ClientMemoryItem(['kind' => 'decision', 'text' => 'Pay in two parts', 'happened_on' => '2026-12-22', 'pinned' => false]),
-        new ClientMemoryItem(['kind' => 'scope', 'text' => 'Not shown', 'happened_on' => '2026-12-22', 'pinned' => false]),
-    ]);
+it('shows the server\'s summary while the project\'s AI runs: what it is, its open questions and decisions, a call\'s line linked to its moment', function () {
+    Queue::fake();
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $call = Fx::session($this->owner, $this->device, ['title' => 'Courier call', 'source_app' => SourceApp::WhatsApp, 'client_id' => $this->acme->id, 'started_at' => now()->subDays(8)]);
+    ClientBrief::query()->create(['workspace_id' => $this->acme->workspace_id, 'client_id' => $this->acme->id, 'status' => 'ready',
+        'sections' => ['goal' => 'Launch the shop in March'] + ClientBrief::emptySections()]);
+    $line = fn (string $kind, string $text, string $on, array $source = ['source_type' => 'user', 'source_id' => null, 'at_ms' => null], bool $pinned = false) => ClientMemoryItem::query()->create(
+        ['workspace_id' => $this->acme->workspace_id, 'client_id' => $this->acme->id, 'kind' => $kind, 'text' => $text, 'happened_on' => $on, 'pinned' => $pinned] + $source);
+    $line('question', 'Who signs the contract?', '2026-12-20');
+    $line('question', 'Which courier?', '2026-12-10', ['source_type' => 'call', 'source_id' => $call->id, 'at_ms' => 75000], true);
+    $line('decision', 'Pay in two parts', '2026-12-22');
+    $line('scope', 'Not shown', '2026-12-22');
 
-    expect(ProjectPageV2::summary($brief, $memory))->toBe(['what' => 'Launch the shop in March', 'open' => ['Which courier?', 'Who signs the contract?'], 'decisions' => ['Pay in two parts']])
-        ->and(ProjectPageV2::summary(null, collect()))->toBeNull();
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+    $at = CaptureSessionResource::getUrl('view', ['record' => $call->id]).'?t=75000';
+    expect($html)->toContain('data-project-summary="ready"')->toContain('<p class="v2-po-what" dir="auto">Launch the shop in March</p>')
+        // Pinned first, then the newest; a call's line opens the call at its moment.
+        ->toMatch('~data-summary="open">.*?Which courier\?</span>.*?href="'.preg_quote($at, '~').'"[^>]*>From the call at '.preg_quote(ClientWorkspace::clock(75000), '~').'</a>.*?Who signs the contract\?~s')
+        ->toMatch('~data-summary="decisions">.*?Pay in two parts</span>\s*<span class="v2-po-line-meta">\s*<time class="v2-po-muted">22 Dec</time>~s')
+        ->not->toContain('Not shown')->not->toContain('data-summary-working');
+
+    // The project's AI off: no summary; the recent recordings and the Ask box stay.
+    $this->acme->forceFill(['ai_notes' => false])->save();
+    expect(($this->page)('/app/clients/'.$this->acme->id))->not->toContain('data-project-summary')->toContain('data-project-recent')->toContain('data-project-ask');
+});
+
+it('says the summary is being written while its first brief is, once a day, and refreshes until it is', function () {
+    Queue::fake();
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    // Scope.pdf is read: something to write a brief from.
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    expect($html)->toContain('data-project-summary="working"')->toContain('data-summary-working')->toContain('Writing the summary. This updates by itself.')
+        ->toMatch('~wire:poll\.[0-9a-z]+="refreshWorkspace"~');
+    Queue::assertPushed(RefreshClientBriefJob::class, 1);
+    // Only one who may write starts it: never a read-only console, never an archived project.
+    $this->acme->forceFill(['archived_at' => now()])->save();
+    ClientBrief::query()->where('client_id', $this->acme->id)->delete();
+    Cache::flush();
+    ($this->page)('/app/clients/'.$this->acme->id);
+    Queue::assertPushed(RefreshClientBriefJob::class, 1);
+});
+
+it('draws the server\'s summary lines with their day and their call, and nothing while it has nothing to say', function () {
+    expect(ProjectPageV2::summary(null))->toBeNull()
+        ->and(ProjectPageV2::summary(['status' => 'none', 'what_it_is' => null, 'open_items' => [], 'decisions' => []]))->toBeNull()
+        ->and(ProjectPageV2::summary(['status' => 'working', 'what_it_is' => null, 'open_items' => [], 'decisions' => []]))
+        ->toBe(['status' => 'working', 'what' => null, 'open' => [], 'decisions' => []])
+        ->and(ProjectPageV2::summary(['status' => 'ready', 'what_it_is' => 'Shop', 'open_items' => [], 'decisions' => [
+            ['id' => 'a', 'text' => 'Old one', 'happened_on' => '2025-11-02', 'source' => ['type' => 'file', 'id' => null, 'at_ms' => null]],
+            ['id' => 'b', 'text' => 'Call one', 'happened_on' => null, 'source' => ['type' => 'call', 'id' => 'sess-1', 'at_ms' => null]],
+        ]])['decisions'])->sequence(
+            fn ($d) => $d->toMatchArray(['text' => 'Old one', 'day' => '2 Nov 2025', 'url' => null, 'from' => null]),
+            fn ($d) => $d->toMatchArray(['text' => 'Call one', 'day' => null, 'from' => 'From the call'])->url->toEndWith('/sess-1'),
+        );
 });
 
 it('keeps the recordings forever from Settings, with the filing rules there', function () {

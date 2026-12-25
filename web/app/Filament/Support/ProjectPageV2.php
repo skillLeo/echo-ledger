@@ -7,8 +7,7 @@ namespace App\Filament\Support;
 use App\Enums\SourceApp;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Models\CaptureSession;
-use App\Models\ClientBrief;
-use App\Models\ClientMemoryItem;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Library\LibraryFilters;
 use App\Services\SettingsRepository;
 use Carbon\CarbonInterface;
@@ -53,22 +52,37 @@ final class ProjectPageV2
     }
 
     /**
-     * What the project is (the brief's goal) and its open questions and decisions, pinned first, then the newest; null
-     * when there is nothing to say.
+     * The Overview's summary as the page draws it, from the server's (ProjectOverview, docs/API.md "GET
+     * /api/clients/{id}/overview"): what the project is, its open questions and its decisions (with their day), each
+     * line from a call linked to that moment of it. Null while its AI can't run; `working` while its first brief is
+     * written; null too when it has nothing to say yet.
      *
-     * @param  Collection<int, ClientMemoryItem>  $memory
-     * @return array{what: ?string, open: list<string>, decisions: list<string>}|null
+     * @param  array<string, mixed>|null  $summary
+     * @return array{status: string, what: ?string, open: list<array{text: string, day: ?string, url: ?string, from: ?string}>, decisions: list<array{text: string, day: ?string, url: ?string, from: ?string}>}|null
      */
-    public static function summary(?ClientBrief $brief, Collection $memory): ?array
+    public static function summary(?array $summary, ?CarbonInterface $now = null): ?array
     {
-        $goal = is_array($brief?->sections) && is_string($brief->sections['goal'] ?? null) ? trim($brief->sections['goal']) : '';
-        $pick = fn (string $kind): array => $memory->where('kind', $kind)
-            ->sortBy([fn (ClientMemoryItem $a, ClientMemoryItem $b): int => ((int) $b->pinned <=> (int) $a->pinned)
-                ?: strcmp((string) $b->happened_on, (string) $a->happened_on)])
-            ->take(self::MAX)->map(fn (ClientMemoryItem $i): string => (string) $i->text)->values()->all();
-        $summary = ['what' => $goal !== '' ? $goal : null, 'open' => $pick('question'), 'decisions' => $pick('decision')];
+        if ($summary === null) {
+            return null;
+        }
+        $zone = app(SettingsRepository::class)->consoleTimezone();
+        $year = Carbon::instance($now ?? now())->setTimezone($zone)->year;
+        $line = function (array $item) use ($year): array {
+            $source = is_array($item['source'] ?? null) ? $item['source'] : [];
+            $call = ($source['type'] ?? null) === 'call' && is_string($source['id'] ?? null) ? $source['id'] : null;
+            $ms = is_int($source['at_ms'] ?? null) ? $source['at_ms'] : null;
+            $day = is_string($item['happened_on'] ?? null) ? Carbon::parse($item['happened_on']) : null;
 
-        return $summary['what'] !== null || $summary['open'] !== [] || $summary['decisions'] !== [] ? $summary : null;
+            return ['text' => (string) ($item['text'] ?? ''),
+                'day' => $day?->locale(app()->getLocale())->translatedFormat($day->year === $year ? 'j M' : 'j M Y'),
+                'url' => $call !== null ? CaptureSessionResource::getUrl('view', ['record' => $call]).($ms !== null ? '?t='.$ms : '') : null,
+                'from' => $call === null ? null : ($ms !== null ? __('From the call at :time', ['time' => ClientWorkspace::clock($ms)]) : __('From the call'))];
+        };
+        $drawn = ['status' => (string) ($summary['status'] ?? 'none'), 'what' => is_string($summary['what_it_is'] ?? null) ? $summary['what_it_is'] : null,
+            'open' => array_map($line, array_values((array) ($summary['open_items'] ?? []))),
+            'decisions' => array_map($line, array_values((array) ($summary['decisions'] ?? [])))];
+
+        return $drawn['status'] === 'working' || $drawn['what'] !== null || $drawn['open'] !== [] || $drawn['decisions'] !== [] ? $drawn : null;
     }
 
     /**
