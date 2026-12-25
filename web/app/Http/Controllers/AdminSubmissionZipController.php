@@ -33,40 +33,46 @@ final class AdminSubmissionZipController extends Controller
         // A HEAD request sends no ZIP (its callback never runs), so it takes no turn.
         $turn = $request->isMethod('HEAD') ? null : RequestSubmissionZip::lock($model->user_id);
         if ($turn !== null && ! $turn->get()) {
-            return $this->back($model, __('A ZIP of yours is being made already. Try again once it is done.'));
+            return $this->back($request, $model, __('A ZIP of yours is being made already. Try again once it is done.'));
         }
         try {
+            // Planned before anything is sent: a submission too large is refused, and its turn let go at once.
             $plan = $zip->plan($model);
+            // Kept running when the browser leaves, so the writer notices, stops and lets the next one go.
+            ignore_user_abort(true);
+
+            return response()->streamDownload(function () use ($zip, $model, $plan, $turn): void {
+                try {
+                    @set_time_limit(600);
+                    $out = fopen('php://output', 'wb');
+                    if ($out !== false) {
+                        $zip->write($model, $plan, $out);
+                        fclose($out);
+                    }
+                } finally {
+                    $turn?->release();
+                }
+            }, $plan['name'], ['Content-Type' => 'application/zip']);
         } catch (ApiError $e) {
             $turn?->release();
 
-            return $this->back($model, __($e->getMessage()));
+            return $this->back($request, $model, __($e->getMessage()));
         } catch (Throwable $e) {
             $turn?->release();
 
             throw $e;
         }
-        // Kept running when the browser leaves, so the writer notices, stops and lets the next one go.
-        ignore_user_abort(true);
-
-        return response()->streamDownload(function () use ($zip, $model, $plan, $turn): void {
-            try {
-                @set_time_limit(600);
-                $out = fopen('php://output', 'wb');
-                if ($out !== false) {
-                    $zip->write($model, $plan, $out);
-                    fclose($out);
-                }
-            } finally {
-                $turn?->release();
-            }
-        }, $plan['name'], ['Content-Type' => 'application/zip']);
     }
 
-    /** Back to the submission's list (its project's Submissions tab, or the Library's), never to an address the request names. */
-    private function back(RequestSubmission $submission, string $notice): RedirectResponse
+    /**
+     * Back to the submission's list (its project's Submissions tab, or the Library's), never to an address the request
+     * names, with a notice of why; a HEAD request (a link checker, a download manager) leaves no notice behind.
+     */
+    private function back(Request $request, RequestSubmission $submission, string $notice): RedirectResponse
     {
-        Notification::make()->title($notice)->warning()->send();
+        if (! $request->isMethod('HEAD')) {
+            Notification::make()->title($notice)->warning()->send();
+        }
 
         return redirect()->to($submission->client_id !== null
             ? ClientResource::getUrl('view', ['record' => $submission->client_id, 'tab' => 'submissions'])

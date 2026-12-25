@@ -262,6 +262,13 @@ it('downloads a submission as one ZIP from the console, and lets the next one go
         @unlink($path);
     }
     expect((string) $response->headers->get('Content-Disposition'))->toContain('Ahmed');
+
+    // A HEAD request (a link checker) takes no turn: one being made meanwhile is not in its way, nor it in theirs.
+    $turn = RequestSubmissionZip::lock($this->admin->id);
+    expect($turn->get())->toBeTrue();
+    $this->call('HEAD', route('admin.submissions.zip', $submission->id))->assertOk()->assertHeader('Content-Type', 'application/zip');
+    $turn->release();
+    expect(RequestSubmissionZip::lock($this->admin->id)->get())->toBeTrue();
 });
 
 it('says so instead of a second ZIP while one is being made, and lets a refused one\'s turn go at once', function () {

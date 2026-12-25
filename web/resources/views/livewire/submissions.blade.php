@@ -44,15 +44,15 @@
                                 <button type="button" class="el-pill" x-data="{ copied: null }" data-copy-message
                                     x-on:click="(async () => { const text = $wire.messageText(@js($submission['id'])); try { if (window.ClipboardItem && navigator.clipboard.write) { await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]) } else { await navigator.clipboard.writeText(await text) } copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000) })()">
                                     <span x-show="copied === null">{{ __('Copy message') }}</span>
-                                    <span x-show="copied === 'ok'" x-cloak role="status">{{ __('Copied') }}</span>
-                                    <span x-show="copied === 'failed'" x-cloak role="status">{{ __('Copy failed') }}</span>
+                                    {{-- Always there, so a screen reader hears "Copied" when its words change. --}}
+                                    <span role="status" x-text="copied === 'ok' ? @js(__('Copied')) : (copied === 'failed' ? @js(__('Copy failed')) : '')"></span>
                                 </button>
                             @endif
                             {{-- A download, not a page: a refusal (one being made, too large) comes back here with a notice. --}}
                             <a class="el-pill" href="{{ route('admin.submissions.zip', $submission['id']) }}" data-submission-zip aria-label="{{ __('Download the submission from :name as a ZIP', ['name' => $name]) }}">{{ __('Download ZIP') }}</a>
                             @if ($changes)
-                                <button type="button" class="el-pill" wire:click="mountAction('move', { submission: @js($submission['id']) })" aria-label="{{ __('Move the submission from :name', ['name' => $name]) }}">{{ __('Move') }}</button>
-                                <button type="button" class="el-pill" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })" aria-label="{{ __('Delete the submission from :name', ['name' => $name]) }}">{{ __('Delete') }}</button>
+                                <button type="button" class="el-pill" wire:click="mountAction('move', { submission: @js($submission['id']) })" aria-label="{{ __('Move the submission from :name', ['name' => $name]) }}">{{ __('Move to project…') }}</button>
+                                <button type="button" class="el-pill" wire:click="mountAction('deleteSubmission', { submission: @js($submission['id']) })" aria-label="{{ __('Delete the submission from :name', ['name' => $name]) }}">{{ __('Delete…') }}</button>
                             @endif
                         </div>
                     </header>
@@ -89,7 +89,7 @@
                                         @if ($part['removed_at'] !== null)
                                             <button type="button" class="el-icon-btn" wire:click="restorePart(@js($submission['id']), @js($part['id']))" aria-label="{{ __('Restore :name', ['name' => $part['name']]) }}" title="{{ __('Restore') }}">@svg('heroicon-o-arrow-uturn-left', ['aria-hidden' => 'true'])</button>
                                         @else
-                                            <button type="button" class="el-icon-btn" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Move :name', ['name' => $part['name']]) }}" title="{{ __('Move') }}">@svg('heroicon-o-arrow-right-circle', ['aria-hidden' => 'true'])</button>
+                                            <button type="button" class="el-icon-btn" wire:click="mountAction('move', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Move :name', ['name' => $part['name']]) }}" title="{{ __('Move to project…') }}">@svg('heroicon-o-arrow-right-circle', ['aria-hidden' => 'true'])</button>
                                             <button type="button" class="el-icon-btn" wire:click="mountAction('removePart', { submission: @js($submission['id']), part: @js($part['id']) })" aria-label="{{ __('Remove :name', ['name' => $part['name']]) }}" title="{{ __('Remove') }}">@svg('heroicon-o-trash', ['aria-hidden' => 'true'])</button>
                                         @endif
                                     </span>

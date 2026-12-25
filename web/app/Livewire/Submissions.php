@@ -28,6 +28,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Throwable;
 
@@ -96,11 +97,11 @@ class Submissions extends Component implements HasActions, HasSchemas
             ->visible(fn (): bool => self::changesShown())
             ->modalHeading(fn (array $arguments): string => isset($arguments['part']) ? __('Move :name', ['name' => $this->partName($arguments)]) : __('Move this submission'))
             ->modalDescription(fn (array $arguments): string => isset($arguments['part'])
-                ? __('Only this part moves; the rest of the submission stays where it is.')
-                : __('The message and every part that is with it move together. Parts you moved before stay where they are.'))
+                ? __('Only this part moves. The rest stays where it is.')
+                : __('Its message, voice notes, screenshots and files move together.'))
             ->modalSubmitActionLabel(__('Move'))
             ->schema([
-                Select::make('project')->label(__('Project'))->required()->native()->options(fn (): array => $this->projectChoices()),
+                Select::make('project')->label(__('Move to'))->required()->native()->options(fn (): array => $this->projectChoices()),
             ])
             ->action(function (array $arguments, array $data): void {
                 $submission = $this->submission($arguments);
@@ -145,7 +146,7 @@ class Submissions extends Component implements HasActions, HasSchemas
             ->requiresConfirmation()
             ->color('danger')
             ->modalHeading(__('Delete this submission?'))
-            ->modalDescription(fn (): string => __('Its voice notes and recordings go to Trash for :time. Its message, screenshots and files are deleted now. Parts you moved to another project stay there.', ['time' => CaptureSession::binWords()]))
+            ->modalDescription(fn (): string => __('Its recordings go to Trash for :time. Its message, screenshots and files are deleted now. Parts you moved to another project stay there.', ['time' => CaptureSession::binWords()]))
             ->modalSubmitActionLabel(__('Delete'))
             ->action(function (array $arguments): void {
                 $submission = $this->submission($arguments);
@@ -153,7 +154,8 @@ class Submissions extends Component implements HasActions, HasSchemas
             });
     }
 
-    /** The message as plain text, for Copy message. */
+    /** The message as plain text, for Copy message: nothing on the page changes, so nothing is drawn again. */
+    #[Renderless]
     public function messageText(string $submission): string
     {
         abort_unless(self::shownTo(), 404);
