@@ -9,7 +9,15 @@ final class Doubt
         public readonly string $kind,
         public readonly ?Fact $first,
         public readonly ?Fact $second,
-        /** differs, only first, only second */
+        /** differs, only first, only second; odd: both have it, written as nobody says it */
         public readonly string $reason,
     ) {}
+
+    /** A "per" that the other text says as one month, one day is none. */
+    public function isForOne(Line $a, Line $b): bool
+    {
+        [$per, $other] = $this->second === null ? [$this->first, $b] : ($this->first === null ? [$this->second, $a] : [null, $b]);
+
+        return $per !== null && $per->kind === 'per' && $other->saysOne($per);
+    }
 }

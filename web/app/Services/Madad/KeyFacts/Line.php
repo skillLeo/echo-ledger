@@ -6,6 +6,12 @@ namespace App\Services\Madad\KeyFacts;
 final class Line
 {
     /**
+     * More words than any line has: an engine that says the same words again and again. Lining them up would cost minutes,
+     * so nothing is compared and every fact of the first text is a doubt.
+     */
+    private const LONGEST = 1_000;
+
+    /**
      * @param  list<Token>  $toks
      * @param  list<Fact>  $every  the facts and the weak ones, in the order of the line
      * @param  array<int, string>  $numbers  the words that are a number or a part of one: "digits" or "number"
@@ -32,6 +38,30 @@ final class Line
     public function of(array $kinds): array
     {
         return array_values(array_filter($this->every, static fn (Fact $f): bool => in_array($f->kind, $kinds, true)));
+    }
+
+    public function isTooLong(): bool
+    {
+        return count($this->toks) > self::LONGEST;
+    }
+
+    /**
+     * Every fact as a doubt, for two texts that cannot be compared.
+     *
+     * @return list<Doubt>
+     */
+    public function doubts(): array
+    {
+        return array_values(array_map(
+            static fn (Fact $f): Doubt => new Doubt($f->kind, $f, null, 'only first'),
+            array_filter($this->every, static fn (Fact $f): bool => ! $f->weak && ! $f->soft),
+        ));
+    }
+
+    /** "50,000 for a month" is 50,000 a month: whether this line says that "per" as one month, one day. */
+    public function saysOne(Fact $per): bool
+    {
+        return array_any($this->every, static fn (Fact $f): bool => $f->kind === 'duration' && Text::same($f->value, 1) && $f->unit === $per->value);
     }
 
     /**

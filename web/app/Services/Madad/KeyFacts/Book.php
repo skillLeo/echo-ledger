@@ -38,6 +38,12 @@ final class Book
     /** @var list<string> what makes a word its opposite: un-, غير */
     public readonly array $notPrefix;
 
+    /** @var list<array{0: Phrases, 1: array<string, int>}> paisa, fils, cents: the words, and how many of them make one of each money */
+    public readonly array $smallMoney;
+
+    /** @var array<string, string> الساعة 5 م and 5 ص: pm and am */
+    public readonly array $clockLetter;
+
     public static function useDirectory(string $dir): void
     {
         self::$dir = rtrim($dir, '/');
@@ -123,6 +129,21 @@ final class Book
         $make = static fn (array $table): Phrases => new Phrases($table, $lang, $notIn);
         // The list of this language and the English one: an Urdu speaker says "not" and "until" too.
         $both = static fn (array $lists): array => $lang === 'en' ? $lists['en'] : array_merge($lists[$lang], $lists['en']);
+        // A "not" written into the next word or the one before (ماندفع, نہیںہے), and "not" only right before a word (نا کریں).
+        $joined = $rough = $apart = [];
+        foreach ($m['joined_not'][$lang] ?? [] as $group) {
+            foreach ($group['first'] as $first) {
+                foreach ($group['then'] as $then) {
+                    if ($group['apart'] ?? false) {
+                        $apart[] = $first.' '.$then;
+                    } elseif ($group['rough'] ?? false) {
+                        $rough[] = $first.$then; // a form that people do not write: مموافق
+                    } else {
+                        $joined[] = $first.$then;
+                    }
+                }
+            }
+        }
         $this->words = new Words($lang, $d);
         $this->en = $lang === 'en' ? $this->words : new Words('en', $d);
         $this->phrases = [
@@ -131,14 +152,22 @@ final class Book
             'percent' => $make($true($u['percent'])),
             'duration' => $make(self::flip($u['duration'])),
             'duration_dual' => $make($u['duration_dual']),
+            // a half, a third: in percent; and the words about paying that must stand beside it
+            'payment_part' => $make($m['part_of_payment']['parts']),
+            'payment' => $make($true($m['part_of_payment']['beside'])),
             'clock_before' => $make($true(array_slice($u['clock_before'], 0, 2))),
             'clock_after' => $make($true($u['clock_after'])),
+            'clock_named' => $make($u['clock_named']), // midnight, noon: a time without a number
+            'clock_hours' => $make($lang === 'ar' ? $u['clock_hours'] : []), // الساعة السابعة: the hours by their names
             'am' => $make($to($u['am'], 'am')),
             'pm' => $make($to($u['pm'], 'pm')),
+            'night' => $make($to($u['night'], 'night')),
             'weekday' => $make(self::flip($w['weekday'])),
             'month' => $make(self::flip($w['month'])),
             'per' => $make(self::flip($w['per'])),
             'per_after_amount' => $make(self::flip($w['per_after_amount']['words'])),
+            'per_before_money' => $make(self::flip($w['per_before_money']['words'])), // دن کے in دن کے پانچ ہزار روپے
+            'of_month' => $make($true($w['of_month']['words'])), // "of the month", من كل شهر: the number before it is a day
             'day' => $make(self::flip($w['day_word'])),
             'prayer' => $make(self::flip($w['prayer'])),
             'event' => $make(self::flip($w['event'])),
@@ -149,8 +178,21 @@ final class Book
             'maybe_not' => $make($true($both($m['maybe_not']['words']))),
             'until' => $make($true($m['maybe_not']['until'][$lang] ?? [])),
             'not_skip' => $make($true($both($m['negation_skip']))),
+            'not_before' => $make($true($apart)),
+            // "not only", ما عليك أمر: the other language may say it without a "not"; "no problem" only as a part of its own
+            'polite_not' => $make($true($m['polite_not']['words'])),
+            'polite_not_alone' => $make($true($m['polite_not']['alone'])),
             'answer' => $make(self::flip($m['answer'])),
+            'answer_alone' => $make($true($m['answer_alone']['words'])), // "we'll see": an answer only with little else around it
         ];
+        $this->smallMoney = array_values(array_map(
+            static fn (array $money): array => [$make($true($money['words'])), $money['in']],
+            array_filter($u['small_money'], is_array(...)),
+        ));
+        $this->clockLetter = array_combine(
+            array_map(static fn (int|string $letter): string => Text::fold((string) $letter, $lang), array_keys($u['clock_letter'][$lang] ?? [])),
+            array_values($u['clock_letter'][$lang] ?? []),
+        );
 
         $other = array_map('strval', $notIn[$lang] ?? []);
         $folded = static fn (array $list): array => array_fill_keys(array_map(static fn (string $x): string => Text::fold($x, $lang), array_values(array_diff(array_map('strval', $list), $other))), true);
@@ -166,17 +208,47 @@ final class Book
             'event_after' => $folded($w['event_near']['after']),
             'event_before' => $folded($w['event_near']['before']),
             'event_not_before' => $folded($w['event_near']['not_before']),
+            'event_always' => $true($w['event_near']['always']), // Ramadan and the quarters of a year need no such word
             'past' => $folded($w['clock_minutes']['past']),
             'to' => $folded($w['clock_minutes']['to']),
             'time_near' => $folded($w['time_near']['words']),
-            // ہفتہ is Saturday and a week: the word, what follows a Saturday, and what stands before a week
+            // march, may; in Arabic جون is a man's name
+            'month_needs_day' => $folded([...$w['month_needs_day']['any'], ...($w['month_needs_day'][$lang] ?? [])]),
+            'month_first' => $folded($w['month_first']['then']), // what may follow the day in "March 5"
+            // شهر in "شهر ثلاثة" (Urdu شہر is a city), what it does not follow there (كل), and what stands between a day and its month
+            'month_word' => $lang === 'ar' ? $folded($w['month_by_number']['words']) : [],
+            'month_word_not_after' => $folded($w['month_by_number']['not_after']),
+            'month_said' => $folded([...$w['month_by_number']['words'], ...$w['month_by_number']['other']]), // "month 3", for شهر 3
+            'month_link' => $folded($w['month_link']['words']),
+            // یکم is always the first of a month, پہلی before a month or تاریخ
+            'first_day' => $folded($w['first_day']['always']),
+            'first_day_before_month' => $folded($w['first_day']['before_month']),
+            'date_word' => $folded($w['date_word']['words']),
+            // "on" in "on the third", and what an ordinal can count ("the fifth floor"): then it is no day
+            'ordinal_day_after' => $folded($w['ordinal_day']['after']),
+            'ordinal_not_before' => $folded($w['ordinal_day']['not_before']),
+            // the words before and after a number that can be an hour: "at 3", تین سے
+            'plain_hour_after' => $folded($u['clock_plain']['before']),
+            'plain_hour_before' => $folded($u['clock_plain']['after']),
+            // the Arabic hour without الساعة: what stands before it (surely, often, and not behind these), its forms, "to",
+            // and what may follow it
+            'hour_sure' => $folded($u['hour_plain']['sure']),
+            'hour_open' => $folded($u['hour_plain']['open']),
+            'hour_not_after' => $folded($u['hour_plain']['not_after']),
+            'hour_words' => $folded($u['hour_plain']['words']),
+            'hour_to' => $folded($u['hour_plain']['to']),
+            'hour_then' => $folded($u['hour_plain']['then']),
+            'clock_third' => $folded($u['clock_third']['words']), // وتلت behind an hour: a third of it, 20 minutes
+            // ہفتہ is Saturday and a week: the word, what follows a Saturday, what stands before a week, and what may stand
+            // between a Saturday and another day
             'saturday' => $urdu ? $folded($w['saturday_or_week']['words']) : [],
             'saturday_then' => $urdu ? $folded($w['saturday_or_week']['then']) : [],
             'saturday_not_after' => $urdu ? $folded($w['saturday_or_week']['not_after']) : [],
+            'saturday_between' => $urdu ? $folded($w['saturday_or_week']['between']) : [],
             'range' => $folded($d['range_link']['words']),
+            'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
             'not' => $all($both($m['negation'])),
-            // ما written into the next word: ماندفع
-            'not_joined' => $lang === 'ar' ? $all(array_map(static fn (string $x): string => $m['joined_not']['before'].$x, $m['joined_not']['then'])) : [],
+            'not_joined' => $all([...$joined, ...$rough]),
             'not_listed' => $folded($m['not_prefix']['listed']),
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
@@ -186,6 +258,9 @@ final class Book
             'asks' => $folded($m['answer_asks']['words']),
             'buts' => $folded($m['answer_but']['words']),
             'point_not_after' => $folded($m['point_not_after']['words']),
+            // what may stand in one word with digits, before them (و50, رقم5) and behind them (3rd, 5kg, 5م)
+            'before_digits' => $folded($m['with_digits']['before']),
+            'after_digits' => $folded($m['with_digits']['after']),
         ];
         $this->notPrefix = array_map('strval', array_keys($all($m['not_prefix'][explode('-', $lang)[0]])));
     }

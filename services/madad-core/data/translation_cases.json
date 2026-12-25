@@ -2694,6 +2694,286 @@
    "translation": "900 dollars in advance and the remaining 2,000 dirhams",
    "doubts": [],
    "note": "KNOWN LIMIT: wrong, but no mark. Two amounts in different money have swapped what they belong to"
+  },
+  {
+   "id": "T229",
+   "lang": "ar",
+   "to": "en",
+   "source": "أنا مموافق على هذا السعر",
+   "translation": "I agree with this price",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو موافق in one word: the 'not' is lost"
+  },
+  {
+   "id": "T230",
+   "lang": "ar",
+   "to": "en",
+   "source": "أنا مموافق على هذا السعر",
+   "translation": "I do not agree with this price",
+   "doubts": []
+  },
+  {
+   "id": "T231",
+   "lang": "ar",
+   "to": "en",
+   "source": "أنامو موافق",
+   "translation": "I agree",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T232",
+   "lang": "ar",
+   "to": "en",
+   "source": "أنامو موافق",
+   "translation": "I don't agree",
+   "doubts": []
+  },
+  {
+   "id": "T233",
+   "lang": "ar",
+   "to": "en",
+   "source": "احنا مب موافقين",
+   "translation": "We agree",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T234",
+   "lang": "ar",
+   "to": "en",
+   "source": "مهب واضح لي",
+   "translation": "It is clear to me",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T235",
+   "lang": "ar",
+   "to": "en",
+   "source": "السعر مش مناسب",
+   "translation": "The price suits us",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T236",
+   "lang": "ar",
+   "to": "en",
+   "source": "لايمكن نسلم الأحد",
+   "translation": "We can deliver on Sunday",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T237",
+   "lang": "ar",
+   "to": "en",
+   "source": "لاتدفع قبل الأحد",
+   "translation": "Don't pay before Sunday",
+   "doubts": []
+  },
+  {
+   "id": "T238",
+   "lang": "ar",
+   "to": "en",
+   "source": "الجهاز غيرمتوفر",
+   "translation": "The device is available",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T239",
+   "lang": "ar",
+   "to": "en",
+   "source": "الجهاز غيرمتوفر",
+   "translation": "The device is unavailable",
+   "doubts": []
+  },
+  {
+   "id": "T240",
+   "lang": "ar",
+   "to": "en",
+   "source": "تمام، ما في مشكلة",
+   "translation": "Fine, no problem",
+   "doubts": [],
+   "note": "polite, with a 'not' or without one"
+  },
+  {
+   "id": "T241",
+   "lang": "ar",
+   "to": "en",
+   "source": "لا تشيل هم",
+   "translation": "It will be taken care of",
+   "doubts": []
+  },
+  {
+   "id": "T242",
+   "lang": "ar",
+   "to": "en",
+   "source": "ما عليك أمر، أرسل العقد",
+   "translation": "Please send the contract",
+   "doubts": []
+  },
+  {
+   "id": "T243",
+   "lang": "ur",
+   "to": "en",
+   "source": "یہ نا کریں",
+   "translation": "Do this",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T244",
+   "lang": "ur",
+   "to": "en",
+   "source": "یہ نا کریں",
+   "translation": "Do not do this",
+   "doubts": []
+  },
+  {
+   "id": "T245",
+   "lang": "ur",
+   "to": "en",
+   "source": "ابھی مت بھیجیں",
+   "translation": "Send it now",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T246",
+   "lang": "ur",
+   "to": "en",
+   "source": "ابھی مت بھیجیں",
+   "translation": "Do not send it yet",
+   "doubts": []
+  },
+  {
+   "id": "T247",
+   "lang": "ur",
+   "to": "en",
+   "source": "یہ ناٹ پاسیبل ہے",
+   "translation": "It is possible",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T248",
+   "lang": "ur",
+   "to": "en",
+   "source": "یہ ناٹ پاسیبل ہے",
+   "translation": "It is not possible",
+   "doubts": []
+  },
+  {
+   "id": "T249",
+   "lang": "ur",
+   "to": "en",
+   "source": "ہم متفق نہیںہیں",
+   "translation": "We agree",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T250",
+   "lang": "en",
+   "to": "ar",
+   "source": "I do not agree",
+   "translation": "أنا موافق",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T251",
+   "lang": "en",
+   "to": "ar",
+   "source": "I do not agree",
+   "translation": "أنا مو موافق",
+   "doubts": []
+  },
+  {
+   "id": "T252",
+   "lang": "en",
+   "to": "ur",
+   "source": "We cannot deliver on Sunday",
+   "translation": "ہم اتوار کو پہنچا سکتے ہیں",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "T253",
+   "lang": "en",
+   "to": "ur",
+   "source": "We cannot deliver on Sunday",
+   "translation": "ہم اتوار کو نہیں پہنچا سکتے",
+   "doubts": []
   }
  ]
 }
