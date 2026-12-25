@@ -1,0 +1,16 @@
+{
+ "id": "ex-paper", "source": "document", "recording": "table", "sheet": "Prices", "file": "ex-paper.csv", "language": "ar", "kind": "an invented example", "title": "أسعار البوابات", "start": "2026-03-01T10:00", "currency": "SAR",
+ "people": {"me": {"name": "عمر", "role": "يصنع البوابات"}, "them": {"name": "كل زبون", "role": "القائمة له"}},
+ "topics": {"gate": {"names": ["بوابة"]}, "lock": {"names": ["قفل"]}},
+ "lines": [
+  {"n": 1, "page": 1, "ref": "Prices!R1", "who": "me", "text": "العمل | السعر القديم | السعر"},
+  {"n": 2, "page": 1, "ref": "Prices!R2", "who": "me", "text": "بوابة | ١٬٥٠٠ | ١٬٨٠٠"},
+  {"n": 3, "page": 1, "ref": "Prices!R3", "who": "me", "text": "قفل | ٨٠ | ٩٠"}
+ ],
+ "facts": [
+  {"id": "gate", "topic": "gate", "kind": "price", "value": {"kind": "amount", "value": 1800}, "status": "offered", "n": 2, "quote": "١٬٨٠٠", "cell": "Prices!C2"},
+  {"id": "lock", "topic": "lock", "kind": "price", "value": {"kind": "amount", "value": 90}, "status": "offered", "n": 3, "quote": "٩٠", "cell": "Prices!C3"}
+ ],
+ "traps": [{"id": "t1", "reason": "past", "kind": "price", "topic": "gate", "value": {"kind": "amount", "value": 1500}, "n": 2, "quote": "١٬٥٠٠", "cell": "Prices!B2", "why": "The old price."}],
+ "numbers": [{"n": 2, "act": "fact"}, {"n": 3, "act": "fact"}]
+}

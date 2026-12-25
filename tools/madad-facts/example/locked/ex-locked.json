@@ -1,0 +1,9 @@
+{
+ "id": "ex-locked", "source": "voice_note", "recording": "voice_note", "language": "ur", "kind": "an invented example", "title": "بند مثال", "start": "2026-03-03T10:00", "currency": "PKR",
+ "people": {"me": {"name": "عمر", "role": "گیٹ بناتا ہے"}, "them": {"name": "نادیہ", "role": "گاہک"}},
+ "topics": {"gate": {"names": ["گیٹ"]}},
+ "lines": [{"n": 1, "at_ms": 1000, "end_ms": 5000, "who": "me", "text": "گیٹ کی قیمت نوے ہزار روپے ہے۔"}, {"n": 2, "at_ms": 6000, "end_ms": 9000, "who": "me", "text": "پچھلے سال ستر ہزار تھی۔"}],
+ "facts": [{"id": "gate", "topic": "gate", "kind": "price", "value": {"kind": "amount", "value": 90000, "unit": "rupee"}, "status": "offered", "n": 1, "quote": "نوے ہزار روپے"}],
+ "traps": [{"id": "t1", "reason": "past", "kind": "price", "topic": "gate", "value": {"kind": "amount", "value": 70000}, "n": 2, "quote": "ستر ہزار تھی", "why": "پچھلے سال کی قیمت۔"}],
+ "numbers": [{"n": 1, "act": "fact"}, {"n": 2, "act": "trap"}]
+}
