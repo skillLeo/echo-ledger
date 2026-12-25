@@ -61,7 +61,8 @@ pub static INFO: Info = Info {
     key_env: "OPENAI_API_KEY",
     auth: Auth { header: "authorization", prefix: "Bearer " },
     terms: TermRules::up_to(50),
-    min_ms: 0,
+    // Not stated. What is shorter holds no word, and a refused request costs time.
+    min_ms: 100,
     max_ms: 13 * 60 * 1000,
     keeps_copy: false,
     price: Price {
