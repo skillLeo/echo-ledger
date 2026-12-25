@@ -44,10 +44,10 @@ final class AfterYes
                 $isOpen = false;
             } elseif ($line->side !== null) {
                 // A bare "okay" is a weaker word than "agreed", so it is taken back more easily.
-                $isTaken = match ($turn + ($isFirm ? 1 : 0)) {
+                $isTaken = self::isCalledOff($line->text, $line->lang(), $offer) || match ($turn + ($isFirm ? 1 : 0)) {
                     0, 1 => self::isOpenAgain($line, $lines[$i - 1], $offer),
-                    2 => self::startsBack($line, $lines[$i - 1]) || self::isCalledOff($line->text, $line->lang(), $offer),
-                    default => self::isCalledOff($line->text, $line->lang(), $offer),
+                    2 => self::startsBack($line, $lines[$i - 1], $offer),
+                    default => false,
                 };
                 if ($isTaken) {
                     return false;
@@ -72,7 +72,7 @@ final class AfterYes
         if (Nearby::isOnly([...self::DEAL, 'asks_next', 'take_back', 'not_words'], $text, $lang, $known)) {
             return 0;
         }
-        $line = new Line(ref: '', text: $text, language: $lang);
+        $line = $offer->read($text, $lang);
         $isOther = array_any($line->facts(), static fn (Fact $fact): bool => $offer->isRival($line, $fact) || ($fact->kind === 'amount' && ! $offer->isIt($fact)));
 
         return $isOther || Nearby::asksAnything($text, $lang) ? 2 : 1;
@@ -81,10 +81,10 @@ final class AfterYes
     /** "Forget it", "I did not agree", or the value again with a "not" or "too much". */
     public static function isCalledOff(string $text, string $lang, Offer $offer): bool
     {
-        if (Words::has('calls_off', $text, $lang)) {
+        if (Nearby::free('calls_off', new Line(ref: '', text: $text, language: $lang)) !== []) {
             return true;
         }
-        $line = new Line(ref: '', text: $text, language: $lang);
+        $line = $offer->read($text, $lang);
         foreach ($offer->said($text, $lang) as [$from, $to]) {
             $here = new Span($line, $from, $to);
             if (Nearby::nots($here) !== [] || Nearby::stands('rejected', $here, 'clause') || Nearby::isTurnedDown($here)) {
@@ -99,8 +99,12 @@ final class AfterYes
      * It begins with "no", "actually", "but", "only if" or "too much". "And if" goes on to the next thing, and the "no" behind
      * "do you need hosting?" is for the hosting.
      */
-    private static function startsBack(Line $line, Line $before): bool
+    private static function startsBack(Line $line, Line $before, Offer $offer): bool
     {
+        $rest = self::withoutNo($line, $before, $offer);
+        if ($rest !== $line) {
+            return self::isTakenBack($rest, $offer);
+        }
         $start = Nearby::start($line);
         if (Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()) || (self::isAsked($line, $before) && self::isMereNo($line, $before))) {
             return false;
@@ -125,7 +129,60 @@ final class AfterYes
             return Answers::yes($line->text, $line->lang()) === [] || Nearby::asksAnything($line->text, $line->lang()) || self::isTakenBack($line, $offer);
         }
 
-        return self::isTakenBack($line, $offer) && ! ($isAsked && self::isMereNo($line, $before));
+        return self::isTakenBack(self::withoutNo($line, $before, $offer), $offer) && ! ($isAsked && self::isMereNo($line, $before));
+    }
+
+    /**
+     * "My tools stay in the car, the street is not safe." – "No no, the street is safe.": the "no" that begins the line is for
+     * what the other side said right before it, when it goes on with a word of that which is none of the offer, or only
+     * tells them not to worry. Nothing else in the line may speak against the deal: "no no, the wood is not needed any more".
+     */
+    private static function withoutNo(Line $line, Line $before, Offer $offer): Line
+    {
+        $lang = $line->lang();
+        $no = Answers::no($line->text, $lang);
+        $whole = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
+        $at = 0;
+        $next = Nearby::wordAfter($whole, 0);
+        while ($next !== null && Nearby::isInside($next[0], $next[1], $no, touching: true)) {
+            $at = $next[1];
+            $next = Nearby::wordAfter($whole, $at);
+        }
+        if ($next === null || $at === 0 || $before->side === $line->side) {
+            return $line;
+        }
+        $behind = static fn (string $text): Line => new Line(ref: $line->ref, text: $text, side: $line->side, speaker: $line->speaker, language: $lang);
+        $end = Sentences::around($line->text, $next[0], $next[1], clauses: false)[1];
+        $first = mb_substr($line->text, $at, $end - $at, 'UTF-8');
+        if (Words::has('trusts', $first, $lang) && Nearby::isOnly(['trusts', 'filler', 'with_yes', 'links', 'thanks', 'friends'], $first, $lang, Answers::names($first, $lang))) {
+            return $behind(mb_substr($line->text, $end, null, 'UTF-8'));
+        }
+
+        return self::isForThat($behind(mb_substr($line->text, $at, null, 'UTF-8')), mb_strlen($first, 'UTF-8'), $before, $offer) ? $behind('') : $line;
+    }
+
+    /**
+     * What stands behind the "no" takes up a word of the line [$before] that has nothing to do with the offer, in its first
+     * sentence of [$length] letters, and says nothing against the deal. "The dog does not bite" is for the dog; "we do not want
+     * more paint" can be for all of it.
+     */
+    private static function isForThat(Line $rest, int $length, Line $before, Offer $offer): bool
+    {
+        [$text, $lang] = [$rest->text, $rest->lang()];
+        $said = array_map(static fn (Token $token): string => $token->word, Text::tokens($before->text, $before->lang()));
+        $own = [...$offer->again($text, $lang), ...$offer->touched($text, $lang)];
+        $taken = array_filter(Offer::names($text, $lang), static fn (Token $token): bool => ! Nearby::isInside($token->start, $token->end, $own) && array_any($said, static fn (string $word): bool => Words::isAlike($word, $token->word, $lang)));
+        if (! array_any($taken, static fn (Token $token): bool => $token->end <= $length) || self::isCalledOff($text, $lang, $offer) || self::isOtherPrice($rest, $offer)
+            || array_any(['rejected', 'condition', 'hesitates'], static fn (string $list): bool => Nearby::free($list, $rest) !== [])
+            || Words::has('elsewhere', $text, $lang) || Words::has('other_one', $text, $lang)) {
+            return false;
+        }
+
+        return array_all(Sentences::parts($text), static function (array $part) use ($rest, $taken, $lang): bool {
+            $here = new Span($rest, $part[0], $part[1]);
+
+            return Nearby::nots($here) === [] || (array_any($taken, static fn (Token $token): bool => $here->holds($token->start, $token->end)) && ! Words::has('not_wanted', $here->text(), $lang));
+        });
     }
 
     /** "So you take it?", "shall we go on?": the question names no other thing, nor a time ("when do we start?"). */
@@ -156,16 +213,55 @@ final class AfterYes
 
     /**
      * "Sorry, ten thousand.", "for you 8,500": the side that offers puts another value in its place. In "no, on Monday we are
-     * full" the other day is the one they were asked for in the line [$before].
+     * full" the other day is the one they were asked for in the line [$before]. Behind a question of the other side the "no" can be
+     * an answer that ends with its sentence: "is that every year?" – "No, only once. The support is 35 a month."
      */
     public static function isReplaced(Line $line, Offer $offer, ?Line $before = null): bool
+    {
+        if ($before !== null && self::isAsked($line, $before)) {
+            $isEmpty = false;
+            foreach (self::sentences($line) as $sentence) {
+                if (($isEmpty && self::isOtherValue($sentence, $offer, $before)) || self::isReplacedIn($sentence, $offer, $before)) {
+                    return true;
+                }
+                $isEmpty = Nearby::isOnly(['take_back', 'slip', 'filler', 'with_yes', 'links', 'thanks', 'not_words'], $sentence->text, $sentence->lang(), Answers::no($sentence->text, $sentence->lang()));
+            }
+
+            return false;
+        }
+
+        return self::isReplacedIn($line, $offer, $before);
+    }
+
+    /** @return list<Line> */
+    private static function sentences(Line $line): array
+    {
+        $sentences = [];
+        for ($at = 0, $length = mb_strlen($line->text, 'UTF-8'); $at < $length; $at = max($to, $at + 1)) {
+            [$from, $to] = Sentences::around($line->text, $at, $at, clauses: false);
+            $text = mb_substr($line->text, $from, max(0, $to - $from), 'UTF-8');
+            if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
+                $sentences[] = new Line(ref: $line->ref, text: $text, side: $line->side, speaker: $line->speaker, language: $line->lang());
+            }
+        }
+
+        return $sentences;
+    }
+
+    private static function isReplacedIn(Line $line, Offer $offer, ?Line $before): bool
     {
         $start = Nearby::start($line);
         if (! Nearby::startsAt('take_back', $line, $start) && ! Nearby::startsAt('gives_way', $line, $start)) {
             return false;
         }
+
+        return self::isOtherValue($line, $offer, $before);
+    }
+
+    private static function isOtherValue(Line $line, Offer $offer, ?Line $before): bool
+    {
         $asked = $before === null || $before->side === $line->side ? [] : $before->facts();
-        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => ! array_any($asked, static fn (Fact $other): bool => KeyFacts::same($fact, $other))));
+        $facts = array_values(array_filter($offer->withMore($line)->facts(), static fn (Fact $fact): bool => ! array_any($asked, static fn (Fact $other): bool => KeyFacts::same($fact, $other))));
 
         return self::isOther($facts, $offer, 'amount') || array_any($facts, static fn (Fact $fact): bool => $offer->isRival($line, $fact));
     }
@@ -193,7 +289,7 @@ final class AfterYes
     /** "Can we make it 4,500?"; "I pay 1,000 now" is a part of it. */
     private static function isOtherPrice(Line $line, Offer $offer): bool
     {
-        $others = array_filter($line->facts(), static fn (Fact $fact): bool => ! Nearby::stands('part', new Span($line, $fact->start, $fact->end), 'clause'));
+        $others = array_filter($offer->withMore($line)->facts(), static fn (Fact $fact): bool => ! Nearby::stands('part', new Span($line, $fact->start, $fact->end), 'clause'));
 
         return $offer->value !== null && self::isOther(array_values($others), $offer);
     }
@@ -207,7 +303,7 @@ final class AfterYes
     {
         $kinds = [...$also, ...($offer->value === null ? [] : [$offer->value->kind])];
 
-        return array_any($facts, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! $offer->isIt($fact));
+        return array_any($facts, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! $offer->isIt($fact) && ! $offer->isSameDay($fact));
     }
 
     /**
