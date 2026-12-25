@@ -59,8 +59,11 @@ function measure() {
       const b = el.getBoundingClientRect();
       if (b.width < 1 || b.height < 1 || el.closest("svg") !== null && el.tagName !== "svg") continue;
       if (b.bottom > box.bottom + 0.5 || b.top < box.top - 0.5 || b.left < box.left - 0.5 || b.right > box.right + 0.5) {
-        // A line that ends in "…" is longer than its box, and that is said below.
-        if (el.tagName !== "BDI" || !el.parentElement || getComputedStyle(el.parentElement).textOverflow !== "ellipsis") problems.push(`${name}: ${el.className || el.tagName} leaves the card (${Math.round(b.bottom - box.bottom)} below)`);
+        // What a line hides behind its "…" is longer than the line, and that is said below. Above and below nothing may leave.
+        let line = el.parentElement;
+        while (line !== null && line !== card && getComputedStyle(line).textOverflow !== "ellipsis") line = line.parentElement;
+        const hidden = line !== null && line !== card && b.bottom <= box.bottom + 0.5 && b.top >= box.top - 0.5;
+        if (!hidden) problems.push(`${name}: ${el.className || el.tagName} leaves the card (${Math.round(b.bottom - box.bottom)} below)`);
       }
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") {
         if (getComputedStyle(el).textOverflow === "ellipsis") shortened.push(`${name}: ${el.textContent.slice(0, 40)}`);
