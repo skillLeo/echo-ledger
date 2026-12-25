@@ -27,13 +27,17 @@ export function wrongIn(events, { startedAt, endedAt, away = null, settles = 45_
   if (!last) return "the app never sent the lines of the call";
 
   const found = new Map();
-  for (const line of last.lines) for (const number of new Set(line.numbers)) found.set(number, [...(found.get(number) ?? []), line.side]);
+  // Twice in one line is twice as well: so it looks when two streams have heard the same end of a sentence.
+  for (const line of last.lines) for (const number of line.numbers) found.set(number, [...(found.get(number) ?? []), line.side]);
   const unknown = [...found.keys()].filter((number) => !said.has(number));
   if (unknown.length) return `${unknown.length} sentences stand in the lines that nobody said (${few(unknown)})`;
   const twice = [...found].filter(([, sides]) => sides.length > 1).map(([number]) => number);
   if (twice.length) return `${twice.length} sentences stand in the lines twice (${few(twice)})`;
   const strayed = [...found].filter(([number, [side]]) => said.get(number).side !== side).map(([number]) => number);
   if (strayed.length) return `${strayed.length} sentences stand on the wrong side (${few(strayed)})`;
+
+  const under = last.lines.flatMap((line) => line.translated.filter((number) => !line.numbers.includes(number)));
+  if (under.length) return `${under.length} translations stand under another sentence (${few(under)})`;
 
   const excused = (at) => away !== null && at >= away.from - 10_000 && at <= away.to + settles;
   // The last seconds before the stop: the stream may close in the middle of a sentence.
