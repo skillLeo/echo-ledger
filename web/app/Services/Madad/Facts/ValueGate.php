@@ -202,8 +202,8 @@ final class ValueGate
                 continue;
             }
             // "Ten pages for 5,000": how many there are is no other price.
-            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end) && (in_array($fact->kind, $kinds, true) || (in_array($kind, self::MONEY, true) && $fact->kind === 'number'))
-                && ! ($fact->kind === 'number' && in_array($kind, self::MONEY, true) && self::isBare(new Span($line, $fact->start, $fact->end), $fact, $kind));
+            $isOther = static fn (Fact $fact): bool => ! $quote->holds($fact->start, $fact->end)
+                && (in_array($fact->kind, array_diff($kinds, ['number']), true) || ($fact->kind === 'number' && (in_array($kind, self::MONEY, true) ? self::isSum($fact->value) : in_array('number', $kinds, true))));
             $places = static fn (array $facts): array => array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $facts));
 
             return [$places($found), $places(array_filter($line->facts(), $isOther))];
@@ -547,10 +547,9 @@ final class ValueGate
         }
         $line = $here->line;
         $lang = $line->lang();
-        $isYear = $value >= 1990 && $value <= 2099 && $value != 2000;
         $sentence = $here->sentence(PHP_INT_MAX);
         $phone = array_filter($line->facts(), static fn (Fact $f): bool => $f->kind === 'code' && $sentence->touches($f->start, $f->end)) !== [];
-        if ($value < 100 || $isYear || $phone) {
+        if (! self::isSum($value) || $phone) {
             return true;
         }
         $after = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
@@ -562,6 +561,12 @@ final class ValueGate
 
         return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
+    }
+
+    /** Not small, and no year. */
+    private static function isSum(mixed $value): bool
+    {
+        return (is_int($value) || is_float($value)) && $value >= 100 && ($value < 1990 || $value > 2099 || $value == 2000);
     }
 
     /** "Three thousand deposit", "بیس ہزار ابھی", "تیس ہزار یکم کو": when or as what it is paid, no thing that is counted. */

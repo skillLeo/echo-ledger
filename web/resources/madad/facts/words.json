@@ -1416,16 +1416,16 @@
    "ur-Latn": ["baraye"]
   },
   "with_thing": {
-   "en": ["with", "together with", "along with", "including", "includes", "incl", "inclusive of", "in", "inside"],
-   "ar": ["مع", "شامل", "شاملة", "يشمل", "تشمل", "شاملين", "بما فيه", "بما فيها", "بما في ذلك", "في", "داخل"],
+   "en": ["with", "together with", "along with", "including", "includes", "incl", "inclusive of"],
+   "ar": ["مع", "شامل", "شاملة", "يشمل", "تشمل", "شاملين", "بما فيه", "بما فيها", "بما في ذلك"],
    "ur": ["بمع", "بشمول"],
    "ur-Latn": ["bama", "bashamool"]
   },
   "with_thing_behind": {
-   "en": ["included", "included in it"],
+   "en": [],
    "ar": ["معاه", "معاها", "معه", "معها"],
-   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "میں", "کے اندر", "پر", "پہ"],
-   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "mein", "ke andar", "par", "pe", "pah"]
+   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "پر", "پہ"],
+   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "par", "pe", "pah"]
   },
   "not_thing": {
    "en": ["not", "no", "without", "except", "except for", "apart from", "other than", "instead of", "rather than", "than", "like", "unlike", "compared to", "compared with", "versus", "vs", "forget", "forget about", "drop", "skip", "cancel", "remove", "leave out"],
@@ -1446,7 +1446,7 @@
    "ur-Latn": ["jab", "agar"]
   },
   "when_thing_behind": {
-   "en": ["launch", "is live", "goes live"],
+   "en": [],
    "ar": [],
    "ur": ["کے بعد", "سے پہلے", "تک", "کے وقت", "کے دوران", "ہوتے ہی"],
    "ur-Latn": ["ke baad", "se pehle", "tak", "ke waqt", "ke dauran", "hote hi"]
@@ -1456,6 +1456,42 @@
    "ar": ["أول", "ثاني", "ثالث", "آخر", "نفس"],
    "ur": ["پہلے", "پہلی", "پہلا", "دوسرے", "دوسری", "دوسرا", "تیسرے", "تیسری", "اگلے", "اگلی", "آخری", "نئی", "نئے", "نیا"],
    "ur-Latn": ["pehle", "pehli", "pehla", "doosre", "doosri", "doosra", "dusre", "dusri", "agle", "agli", "aakhri", "nayi", "naye", "naya"]
+  },
+  "in_thing": {
+   "en": ["in", "inside"],
+   "ar": ["في", "داخل", "ضمن"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "in_thing_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["میں", "کے اندر"],
+   "ur-Latn": ["mein", "me", "ke andar"]
+  },
+  "is_included": {
+   "en": ["included", "is included", "are included", "included in it", "is part of it", "comes with it"],
+   "ar": ["داخلة", "داخل فيه", "داخل فيها", "مشمول", "مشمولة"],
+   "ur": ["شامل", "شامل ہے", "شامل ہیں", "شامل ہو گا", "شامل ہوگا", "شامل ہو گی", "شامل ہوگی"],
+   "ur-Latn": ["shamil", "shaamil", "shamil hai", "shaamil hai", "shamil hain", "shamil hoga", "shamil hogi"]
+  },
+  "goes_live": {
+   "en": ["launch", "is live", "goes live"],
+   "ar": ["يشتغل", "تشتغل"],
+   "ur": ["چلنے", "چلتے ہی"],
+   "ur-Latn": ["chalne", "chalte hi"]
+  },
+  "just_and": {
+   "en": ["and", "plus"],
+   "ar": ["و"],
+   "ur": ["اور"],
+   "ur-Latn": ["aur"]
+  },
+  "for_thing_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["کے لیے", "کے لئے", "کیلئے", "کیلیے"],
+   "ur-Latn": ["ke liye", "ke liay", "ke lie"]
   }
  }
 }

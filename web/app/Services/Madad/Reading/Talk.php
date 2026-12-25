@@ -111,7 +111,8 @@ final class Talk
         if ($found !== null) {
             return $found;
         }
-        $behind = array_find(WhatFor::roles($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $here->to && $one->to <= $own->to)), $here, $kind), static fn (array $one): bool => $one[1] === Role::Head)[0] ?? null;
+        $behind = array_find(WhatFor::roles($line, array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $here->to && $one->to <= $own->to)), $here, $kind),
+            static fn (array $one): bool => $one[1] === Role::Head || ($kind === 'date' && $one[1] === Role::Part))[0] ?? null; // "On the tenth, in the evening".
         if ($behind !== null && $behind->is($topic) && ! WhatFor::isNew($line, $here->to, $behind->from)) {
             return true;
         }
@@ -160,7 +161,8 @@ final class Talk
             && ($one[0]->is($topic) || ($isAll && $one[1] === Role::Head) || $this->isRival($one[0], $kind, $topic)));
         $heads = array_values(array_filter($roles, static fn (array $one): bool => $one[1] === Role::Head || ($value === null && $one[1] === Role::Counted)));
         if ($heads === []) {
-            return array_any($roles, static fn (array $one): bool => $one[0]->is($topic)) ? true : null;
+            // "With the logo it is 5,000" says nothing of what the 5,000 are for.
+            return array_any($roles, static fn (array $one): bool => $one[0]->is($topic) && ($value === null || $one[1] === Role::Counted || ! in_array($kind, WhatFor::MONEY, true))) ? true : null;
         }
         $group = WhatFor::group($line, array_column($heads, 0), true)[0];
 

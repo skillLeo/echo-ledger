@@ -136,7 +136,7 @@ final class Words
         $first = Text::tokens($text, $lang)[0] ?? null;
 
         return self::startsWith('and', $text, $lang)
-            || ($first !== null && in_array($lang, ['ar', 'ur'], true) && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
+            || ($first !== null && $lang === 'ar' && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
     }
 
     /**

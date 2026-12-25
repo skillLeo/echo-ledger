@@ -6,6 +6,7 @@ namespace App\Services\Madad\Reading;
 
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Nearby;
+use App\Services\Madad\Facts\PlainWords;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
@@ -17,19 +18,19 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class WhatFor
 {
-    private const MONEY = ['price', 'payment'];
+    public const MONEY = ['price', 'payment'];
 
     /** Between a value and the words before it: "is", "will be about". */
     private const JOINS = ['is_words', 'links', 'comes_to', 'becomes', 'before_thing', 'filler', 'roughly', 'in_front', 'for_thing'];
 
-    /** Between a value and the thing behind it: "5,000 a month plus VAT for the website". */
-    private const LEADS = ['for_thing', 'before_thing', 'piece_of', 'per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'filler'];
+    /** Between a value and the thing behind it: "5,000 a month plus VAT for the website", «پانچ ہزار کی ویب سائٹ». */
+    private const LEADS = ['for_thing', 'of_it', 'before_thing', 'piece_of', 'per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'filler'];
 
     /** With one of these the words about a thing are complete: "the app is ready and the website …". */
     private const CLOSES = ['is_words', 'comes_to', 'becomes', 'is_done'];
 
     /** Several things in one row. */
-    private const ROW = ['and', 'or_words', 'before_thing', 'filler'];
+    private const ROW = ['just_and', 'or_words', 'before_thing', 'filler'];
 
     /**
      * Whether [$value] is said for [$topic]; null: the sentence does not tell.
@@ -57,7 +58,7 @@ final class WhatFor
         $left = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $from && $one->to <= $value->from));
         $right = array_values(array_filter($heads, static fn (Named $one): bool => $one->from >= $value->to && $one->to <= $to));
         $left = $left !== [] && self::isLinkedLeft($line, $left, $names, $value) ? $left : [];
-        $right = $right !== [] && self::isLinkedRight($line, $value, $right[0], $names) ? $right : [];
+        $right = $right !== [] && self::isLinkedRight($line, $value, $right[0], $names, $kind) ? $right : [];
         if ($left !== [] && $right !== []) {
             $isLeft = self::isLeft($line, $value, $others, $heads, end($left), $right[0]);
             if ($isLeft === null) {
@@ -104,12 +105,15 @@ final class WhatFor
     {
         $isMoney = in_array($kind, self::MONEY, true);
         $roles = [];
+        $holds = null;
         foreach ($names as $n => $name) {
             $before = $roles[$n - 1] ?? null;
+            $isIn = self::stands('in_thing', $line, $name->from, true) || self::stands('in_thing_behind', $line, $name->to, false);
+            $isIncluded = self::stands('is_included', $line, $name->to, false);
             $role = match (true) {
                 self::stands('not_thing', $line, $name->from, true) || self::stands('not_thing_behind', $line, $name->to, false) => Role::Not,
-                self::stands('with_thing', $line, $name->from, true) || self::stands('with_thing_behind', $line, $name->to, false) => Role::Part,
-                self::stands('when_thing', $line, $name->from, true) || self::stands('when_thing_behind', $line, $name->to, false) => Role::When,
+                $isIn || $isIncluded || self::stands('with_thing', $line, $name->from, true) || self::stands('with_thing_behind', $line, $name->to, false) => Role::Part,
+                self::stands('when_thing', $line, $name->from, true) || self::stands('when_thing_behind', $line, $name->to, false) || ($kind !== 'date' && self::stands('goes_live', $line, $name->to, false)) => Role::When,
                 self::isCounted($line, $name, $value) || ($isMoney && ($name->isOf('quantity') || self::isUnit($line, $name))) => Role::Counted,
                 default => Role::Head,
             };
@@ -118,6 +122,13 @@ final class WhatFor
                 $role = $before[1];
             }
             $roles[] = [$name, $role];
+            // "The logo is included in the website": the value is for what holds the other.
+            if ($isIncluded && $holds !== null) {
+                $roles[$holds][1] = Role::Head;
+            } elseif ($isIn && $before !== null && self::stands('is_included', $line, $before[0]->to, false)) {
+                $roles[$n][1] = Role::Head;
+            }
+            $holds = $isIn ? $n : null;
         }
 
         return $roles;
@@ -187,10 +198,12 @@ final class WhatFor
     {
         $lang = $line->lang();
         $gap = self::text($line, $one->to, $next->from);
-        $isParted = (new Span($line, $one->from, $one->to))->clause()->to < $next->from;
+        $end = (new Span($line, $one->from, $one->to))->clause()->to;
+        if ($end < $next->from) {
+            return $withComma && trim(self::text($line, $one->to, $end)) === '' && Nearby::isOnly(self::ROW, $gap, $lang);
+        }
 
-        return ($withComma || ! $isParted) && Nearby::isOnly(self::ROW, $gap, $lang)
-            && ($isParted || Words::has('and', $gap, $lang) || Words::has('or_words', $gap, $lang) || Words::startsWithAnd(self::text($line, $next->from, $next->to), $lang));
+        return Nearby::isOnly(self::ROW, $gap, $lang) && (Words::has('just_and', $gap, $lang) || Words::has('or_words', $gap, $lang) || Words::startsWithAnd(self::text($line, $next->from, $next->to), $lang));
     }
 
     /**
@@ -213,9 +226,14 @@ final class WhatFor
      *
      * @param  list<Named>  $names
      */
-    private static function isLinkedRight(Line $line, Span $value, Named $first, array $names): bool
+    private static function isLinkedRight(Line $line, Span $value, Named $first, array $names, string $kind): bool
     {
         $free = array_map(static fn (Named $one): array => [$one->from - $value->to, $one->to - $value->to], array_values(array_filter($names, static fn (Named $one): bool => $one->from >= $value->to && $one->to <= $first->from)));
+
+        if ($kind === 'quantity') {
+            $what = Text::tokens(self::text($line, $value->to, $first->from), $line->lang())[0] ?? null; // "Ten pages for the website".
+            $free = $what === null ? $free : [...$free, [$what->start, $what->end]];
+        }
 
         return $value->clause()->to >= $first->to && ! self::isNew($line, $value->to, $first->from)
             && Nearby::isOnly(self::LEADS, self::text($line, $value->to, $first->from), $line->lang(), $free);
@@ -243,8 +261,8 @@ final class WhatFor
             }
         }
         $tail = self::text($line, max($clause->from, $left->to), $value->from);
-        $isLeft = array_any(self::CLOSES, static fn (string $list): bool => Words::has($list, $tail, $lang)) || self::stands('for_thing', $line, $left->from, true) || self::has($line, $value->from, ['ب', 'بال', 'وب', 'وبال']);
-        $isRight = Words::has('for_thing', self::text($line, $value->to, $right->from), $lang) || self::has($line, $right->from, ['ل', 'لل', 'ول', 'ولل']) || self::stands('of_it', $line, $right->to, false);
+        $isLeft = array_any(self::CLOSES, static fn (string $list): bool => Words::has($list, $tail, $lang)) || self::stands('for_thing', $line, $left->from, true) || self::stands('for_thing_behind', $line, $left->to, false) || self::has($line, $value->from, ['ب', 'بال', 'وب', 'وبال']);
+        $isRight = Words::has('for_thing', self::text($line, $value->to, $right->from), $lang) || self::has($line, $right->from, ['ل', 'لل', 'ول', 'ولل']) || self::stands('of_it', $line, $right->to, false) || self::stands('for_thing_behind', $line, $right->to, false);
 
         return $isLeft === $isRight ? null : $isLeft;
     }
@@ -256,16 +274,25 @@ final class WhatFor
         if (Words::has('starts_new', self::text($line, $from, $to), $lang)) {
             return true;
         }
-        if (! in_array($lang, ['ar', 'ur'], true)) {
+        if ($lang !== 'ar') {
             return false;
         }
 
         return array_any(Text::tokens($line->text, $lang), static fn ($token): bool => $token->end > $from && $token->start <= $to && Words::startsWithAnd($token->text, $lang));
     }
 
-    /** "Six visits", "ست زيارات": how many there are is said, not what they cost. */
+    /**
+     * "Six visits", "ست زيارات": how many there are is said, not what they cost. In Arabic what is counted never has "the" or
+     * "and" on it: "الموقع خمسة آلاف والتطبيق ثلاثة آلاف".
+     */
     private static function isCounted(Line $line, Named $name, ?Span $value): bool
     {
+        $lang = $line->lang();
+        $words = self::text($line, $name->from, $name->to);
+        if ($lang === 'ar' && (Words::startsWithAnd($words, $lang) || PlainWords::hasArticle(Text::tokens($words, $lang)[0]->word ?? ''))) {
+            return false;
+        }
+
         return array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['number', 'duration'], true)
             && ($value === null || $fact->end <= $value->from || $fact->start >= $value->to)
             && (($fact->start <= $name->from && $fact->end >= $name->to) || ($fact->end <= $name->from && trim(self::text($line, $fact->end, $name->from)) === '')));
@@ -299,18 +326,22 @@ final class WhatFor
             || Nearby::isOnly(['fee', 'before_thing'], $word, $lang);
     }
 
-    /** A phrase of [$list] stands right before or right behind this place, in the same part of the sentence. */
+    /**
+     * A phrase of [$list] stands right before or right behind this place, in the same part of the sentence. A list for before
+     * has one for behind, with the same name and "_behind".
+     */
     private static function stands(string $list, Line $line, int $at, bool $isBefore): bool
     {
         $lang = $line->lang();
-        foreach (Words::spans($list, $line->text, $lang) as [$from, $to]) {
-            if ($isBefore ? $to <= $at && (new Span($line, $from, $to))->clause()->to >= $at && Nearby::isOnly(['before_thing', 'which_one'], self::text($line, $to, $at), $lang)
-                : $from >= $at && trim(self::text($line, $at, $from)) === '') {
-                return true;
-            }
+        if (! $isBefore) {
+            return array_any(Words::spans($list, $line->text, $lang), static fn (array $span): bool => $span[0] >= $at && trim(self::text($line, $at, $span[0])) === '');
         }
+        // «ایپ کے بغیر ویب سائٹ»: these words belong to the name before them.
+        $behind = Words::spans("{$list}_behind", $line->text, $lang);
 
-        return false;
+        return array_any(Words::spans($list, $line->text, $lang), static fn (array $span): bool => $span[1] <= $at
+            && (new Span($line, ...$span))->clause()->to >= $at && Nearby::isOnly(['before_thing', 'which_one'], self::text($line, $span[1], $at), $lang)
+            && ! array_any($behind, static fn (array $other): bool => $other[0] <= $span[0] && $other[1] >= $span[1]));
     }
 
     /**
