@@ -213,7 +213,8 @@ export interface ProofText {
   source?: string;
   /** The end of the source, with the point before it: the minute or the page. It is never cut off. */
   place?: string;
-  /** The source is a file's name: it runs in its own direction, or an Arabic row would cut off its beginning. */
+  /** The source is a name that is not ours, of a file or of a list of holidays: it runs in its own direction, or an Arabic row
+   *  would cut off its beginning. */
   named?: boolean;
 }
 
@@ -239,8 +240,9 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
     case "calendar": {
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
       // The list of the weekend days has a name that says nothing to most people: what it is stands before it.
-      const source = /^Unicode CLDR\b/.test(proof.source) ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
-      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source };
+      const weekend = /^Unicode CLDR\b/.test(proof.source);
+      const source = weekend ? `${word("proof.weekendDays", lang)} · ${own("Unicode CLDR")}` : own(proof.source);
+      return { icon: "calendar", quote: about ? { text: about, lang, own: true } : undefined, source, named: !weekend };
     }
     case "web": {
       // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.

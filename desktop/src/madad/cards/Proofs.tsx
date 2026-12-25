@@ -26,7 +26,7 @@ export function Proofs({ proofs, lang, digits, action }: { proofs: readonly Proo
         <li key={n} className="mdc-proof">
           <CardIcon name={icon} />
           <span className="mdc-proof-text">
-            {quote && <Said own={quote.own} className="mdc-quote" text={quote.text} lang={quote.lang} />}
+            {quote && <Said own={quote.own} className="mdc-quote" text={quote.text} lang={quote.lang} digits={quote.own ? digits : undefined} />}
             {source && !place && <Said own className={named ? "mdc-small mdc-name" : "mdc-small"} text={source} lang={named ? "" : lang} name={named} digits={named ? undefined : digits} />}
             {source && place && (
               <span className="mdc-small mdc-source">
