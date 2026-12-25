@@ -262,6 +262,22 @@ it('leaves out the oldest when there is too much, and says so', function () {
         ->and(count($pack['topics']))->toBeGreaterThan(30)->toBeLessThan(60)->and($pack['cut'])->toBeTrue();
 });
 
+it('holds only rules that something said in a call can break', function () {
+    ['file' => $file, 'topics' => $topics] = packStory();
+    $rule = fn (string $op, ?array $value, bool $aboutTopic, string $text): array => [$text, factsRule(['client' => $file], ['op' => $op, 'value' => $value, 'topic_id' => $aboutTopic ? $topics['app']->id : null, 'text' => $text])];
+    $rule('never', null, false, 'Never like last time'); // Neither what nor about what.
+    $rule('at_least', null, true, 'Not below what we said');
+    $rule('at_most', ['kind' => 'duration', 'unit' => 'week'], true, 'Not above some weeks');
+    $rule('at_least', ['kind' => 'scope', 'value' => 'included'], true, 'Not below included');
+    $rule('never', ['kind' => 'duration', 'unit' => 'installment'], false, 'Never in instalments');
+    $rule('never', null, true, 'Never the app');
+    $rules = CallPack::of($file)['private']['rules'];
+
+    expect(array_column($rules, 'text'))->toBe(['Never the app', 'Never in instalments', 'No discount over 700', 'Never below 4,321 riyals'])
+        ->and(array_intersect_key($rules[1], ['topic' => 0, 'value' => 0, 'op' => 0]))->toBe(['op' => 'never', 'value' => ['kind' => 'duration', 'unit' => 'installment']])
+        ->and($rules[0]['topic'])->toBe('mobile-app')->and($rules[0])->not->toHaveKey('value');
+});
+
 it('shows a private rule in one place only, and nothing else tells that there is one', function () {
     $story = packStory();
     $with = packOf($story['file']);

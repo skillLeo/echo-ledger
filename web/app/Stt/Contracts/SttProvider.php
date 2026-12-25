@@ -42,6 +42,15 @@ interface SttProvider
      */
     public function fetchResult(Transcript $transcript, ?array $webhookPayload = null): ?NormalizedTranscript;
 
-    /** Deletes the provider-side copy (transcript and uploaded audio where the API allows). */
+    /**
+     * Whether the company keeps a copy of what it is sent (audio or transcript) that deleteRemote() can delete. Every
+     * engine answers for itself: stt:reconcile tries a failed delete again for each one that says yes.
+     */
+    public function keepsCopy(): bool;
+
+    /**
+     * Deletes the provider-side copy (transcript and uploaded audio where the API allows) and throws when the company
+     * did not confirm it; a copy it no longer has counts as deleted.
+     */
     public function deleteRemote(Transcript $transcript): void;
 }

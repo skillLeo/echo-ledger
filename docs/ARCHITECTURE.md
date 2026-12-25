@@ -122,7 +122,7 @@ the project.
 | `settings` | Non-secret JSON settings: retention, provider per use case, provider options, budget and prices, SPKI pins. | — |
 | `credentials` | Provider secrets, encrypted with Laravel's `encrypted` cast. | Unique `(provider, key)`. Write-only in the UI. |
 | `webhook_events` | Raw provider callbacks for idempotency and audit. | Unique `(provider, idempotency_key)`. |
-| `provider_deletions` | Retry queue for erasing provider-side copies. | Unique `(provider, provider_job_id)`. |
+| `provider_deletions` | Retry queue for erasing provider-side copies; a row stays until the company confirms. | Unique `(provider, provider_job_id)`. |
 | `storage_deletions` | Retry queue for files a recordings bucket did not delete (`RECORDINGS_DRIVER=s3` only). | Unique `path`. |
 
 Few tables carry `workspace_id`: the root tables `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
@@ -246,14 +246,19 @@ It branches on the driver's completion mode:
   2. stores it in one transaction;
   3. deletes the provider-side copy, recording `provider_deleted_at`.
 
-If a webhook never arrives, `stt:reconcile` runs every 5 minutes and polls stuck jobs.
+If a webhook never arrives, `stt:reconcile` runs every 5 minutes and polls stuck jobs. A job has failed when it has no
+result after 6 hours, also because every read of it failed, and at once when the engine refuses the key or knows no such
+job: then the next engine takes the recording over, or the person can try again. `stt:reconcile` also asks again for every
+provider-side copy that could not be deleted (`provider_deletions`: after 5 minutes, then less often, at least once a day
+until the company confirms it), for every engine whose driver says that the company keeps one (`SttProvider::keepsCopy`).
+After three failed deletes the admin's Overview shows the company and the number of copies.
 
 ## Live captions
 
 Devices never hold provider API keys. `POST /api/stt/token` returns one grant per channel. Each grant contains:
 
-- a ready-to-use WebSocket URL with a short-lived token (AssemblyAI: 60-second token; ElevenLabs: single-use
-  token);
+- a ready-to-use WebSocket URL with a short-lived token (AssemblyAI: 60-second token; Soniox: a single-use key in the
+  first message). ElevenLabs is never used live: it keeps live sessions and has no call that deletes them;
 - the audio format: 16 kHz s16le mono with a fixed frame size;
 - the initial messages, which carry the client's keyterms.
 

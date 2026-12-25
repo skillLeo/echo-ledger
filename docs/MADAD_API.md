@@ -118,13 +118,106 @@ The test is one file: `vendor/bin/pest tests/Feature/Madad/MadadRoutesTest.php`.
 
 # Cards
 
-## MA-02a
+## MA-14b
 
-No address yet.
+The keys calls are heard and checked with. A super admin types them on Admin › Keys for calls, one for each company, from a
+project or account of its own: the key the server uses for the transcripts, the Call Assistant or AI notes is refused there,
+so that calls never use up their limits.
+
+### `GET /api/internal/madad/engine-keys`
+
+For the relay. Never kept by a cache:
+
+```json
+{"keys": {"groq": {"key": "…"}, "soniox": {"key": "…", "region": "us"}}}
+```
+
+- The names: `soniox`, `groq`, `elevenlabs`, `assemblyai`, `gemini`, `azure_mai`, `openai`, `echonova`, `munsit`,
+  `anthropic`.
+- `region` stands where a company's keys belong to one place, by the name `services/madad-engines` has for it. A key is not
+  known at another place, so the relay uses this one.
+- A company is missing when it may not be used, has no key, or when the server uses the same key for something else by now.
+  The relay then goes on without it. With no company left, `keys` is `{}`; so it is while the list of closed companies
+  (`madad.MA-04d.engines_not_allowed`) is missing or names a company nobody knows.
+- The relay keeps the keys in memory only, and forgets one that is missing in the next answer.
 
 ## MA-04d
 
-No address yet.
+A ticket lets the app send the sound of one captioned call to the relay, and names what the person may use in that call.
+
+### `POST /api/madad/calls/{session}/ticket`
+
+`{session}` is the recording's id. Needs the right `stt:token`. At most 30 a minute for one person. Every field may be
+missing:
+
+```json
+{"file_id": "01J…", "langs": {"me": "ur", "them": "ar-AE"}}
+```
+
+- `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
+- `langs`: the language of each side, when known.
+
+`200`, never kept by a cache:
+
+```json
+{"url": "wss://relay.example.com/v1/call", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2", "checks"]}
+```
+
+The app opens `url` with the token in the `Authorization` header, never in the address. A ticket lasts 15 minutes; ask
+for the next one 2 minutes before its end. When there is no ticket the captions go on without checks.
+
+| Answer | When (in this order) |
+|---|---|
+| `404 session_not_found` | Not a recording this device made in this workspace |
+| `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `404 file_not_found` | `file_id` is not the person's own project in this workspace |
+| `403 not_allowed` | The person may only view in this workspace |
+| `403 turned_off` | Every part is turned off for this person |
+| `403 feature_not_in_plan` | The plan does not give it (`feature`, `lowest_plan`) |
+| `402 budget_exhausted` | AI is paused for everybody (`reason`: `ai_paused`), or the person's month is used up |
+| `503 provider_not_configured` | No relay, no key, or no engine that may be used |
+| `503 relay_unavailable` | The relay does not answer, or does not take these tickets yet |
+
+A person has US$3 of checks a month, and each running call holds back at most US$0.50 of it (`config/madad.php`). The next
+ticket of a call holds no second amount. The money is free again when the call is over and its last ticket has run out,
+30 seconds later.
+
+### What a ticket says
+
+A compact JWS signed with Ed25519; `web/tests/Feature/Madad/fixtures/call_ticket.json` is a finished example, and the relay
+tests against the same file.
+
+| Claim | |
+|---|---|
+| `iss`, `aud` | `echoledger`, `madad-call` |
+| `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
+| `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
+| `iat`, `exp` | Seconds, 900 apart |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
+| `langs` | As the app sent them |
+| `file_id`, `file_v` | The chosen project, and which choice it is |
+| `cents` | What is held back for this call. The relay counts for the call, not for each ticket, and takes off what it spent and did not report yet |
+
+No ticket holds a name, a title or a price.
+
+The web page that follows a call gets another kind (`CallTicket::view`), with no address yet: `aud` `madad-view` and `role`
+`viewer`, no right, no money and no file.
+
+### `GET /api/internal/madad/call-keys`
+
+For the relay. The public keys, the newest first; an empty list while there is no key:
+
+```json
+{"keys": [{"kid": "k7Qm2xVw", "alg": "EdDSA", "public": "…"}]}
+```
+
+An admin makes the key on Admin › API Credentials › New key for calls. Its private half never leaves the server. A new key
+takes over by itself: the old one goes on signing until the relay has fetched the new one and then not asked again for 60
+seconds (it asks again after 30 when an answer was lost), and stays in the list for 16 minutes after that. This holds for one
+relay, and there must be only one: a second one could miss the new key for up to 10 minutes.
+
+For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
+its next look, within 10 minutes. Until then calls have captions without checks.
 
 ## MC-13
 
