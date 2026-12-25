@@ -8,7 +8,7 @@ import "../../src/styles.css";
 import { CaptionLine, type PaintedLine } from "../../src/madad/CaptionLine";
 import { FrameView, SideHead } from "../../src/madad/frame";
 import { Before, BeforeStrip } from "../../src/madad/pages";
-import { KeepChoice, ReadOnlyStrip, type Keep, type ReadOnlySays } from "../../src/madad/readonly";
+import { KeepChoice, ReadOnlyStrip, ReadOnlyWaits, type Keep, type ReadOnlySays } from "../../src/madad/readonly";
 import type { WindowLang } from "../../src/madad/words";
 import { startWhy, TheirYes, YesStep, type YesStepState } from "../../src/madad/yes";
 import * as sample from "./madadPagesData";
@@ -55,16 +55,15 @@ function Board() {
   const note = (what: string) => void pressed.push(what);
   const inCall = show !== "choose";
   const first = (
-    <>
-      <KeepChoice lang={lang} keep={keep} says={params.get("says") as ReadOnlySays | null} onKeep={(next) => { note(next); setKeep(next); setStep(asks(next)); }} />
+    <KeepChoice lang={lang} keep={keep} says={params.get("says") as ReadOnlySays | null} onKeep={(next) => { note(next); setKeep(next); setStep(asks(next)); }} onStop={() => note("stop")}>
       <YesStep lang={lang} step={step} theirLanguage={their} onNotYet={() => note("not_yet")} onYes={(q) => note(`yes:${q}`)} onNo={() => { note("no"); setStep({ ...step, refused: true }); }} onAskAgain={() => setStep(asks(keep))} />
-    </>
+    </KeepChoice>
   );
   return (
     <FrameView lang={lang} moment={show === "choose" ? "before" : show} time={{ ms: inCall ? 256_000 : 0, running: false }} assistant="Madad" file={{ name: `${NAME} · Harbor Foods` }} them={NAME} app="Google Meet"
       privacy="private" layout="split" onLayout={() => {}} onAction={note} keepsNothing={keep === "nothing"} startReason={startWhy(inCall ? null : step, lang)} captionsOn talking={null} ownButtons={platform === "windows"} panel={() => null}
       signs={inCall ? <TheirYes lang={lang} kind="read_only" pressed={new Date(2026, 11, 28, 16, 20)} theirLanguage={their} onNo={() => note("stop")} /> : undefined}
-      strip={(as) => (inCall ? <ReadOnlyStrip lang={lang} as={as} asks={asking} onGoOn={() => { note("go_on"); setAsking(false); }} onRecord={() => note("record")} /> : <BeforeStrip lang={lang} as={as} onPractice={() => {}} />)}>
+      strip={(as) => (inCall ? <ReadOnlyStrip lang={lang} as={as} asks={asking} onGoOn={() => { note("go_on"); setAsking(false); }} onRecord={() => note("record")} /> : keep === "nothing" ? <ReadOnlyWaits lang={lang} as={as} /> : <BeforeStrip lang={lang} as={as} onPractice={() => {}} />)}>
       {inCall ? <Lines /> : (size) => <Before oneColumn={size.stacked} lang={lang} assistant="Madad" data={sample.before(lang, "ready")} goal={sample.goal(lang)} onGoal={() => {}} onCheck={() => {}} onPick={() => {}} onHear={() => {}} first={first} />}
     </FrameView>
   );

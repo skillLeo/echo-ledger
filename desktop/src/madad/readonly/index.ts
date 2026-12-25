@@ -5,5 +5,5 @@ import "../pages/pages.css";
 import "./readonly.css";
 
 export { KeepChoice, type KeepChoiceProps } from "./KeepChoice";
-export { ReadOnlyStrip, type ReadOnlyStripProps } from "./ReadOnlyStrip";
+export { ReadOnlyStrip, ReadOnlyWaits, type ReadOnlyStripProps } from "./ReadOnlyStrip";
 export { sayIt, type Keep, type ReadOnlySays, type ReadOnlyWhy } from "./said";

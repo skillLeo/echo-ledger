@@ -6,8 +6,8 @@
 .mdk-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); }
 .mdk-row > h3 { flex: 1 1 auto; font-family: inherit; font-weight: 600; }
 .mdk-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
-.mdk-says { font-weight: 500; }
-.mdk-says:empty { display: none; }
+.mdk-says { flex: 1 1 auto; font-weight: 500; }
+.mdk-row:has(> .mdk-says:empty) { display: none; }
 
 /* In the strip: one quiet box, as wide as the two cards it stands for. */
 .mdk-strip { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: center; gap: var(--el-space-8) var(--el-space-16); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-accent-default) 50%, transparent); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }

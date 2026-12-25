@@ -9,7 +9,7 @@ import file from "../../../../tokens/words/call.json";
 import { FrameView, type FrameViewProps } from "../frame/FrameView";
 import type { FrameSize } from "../frame/size";
 import { word, type WindowLang } from "../words";
-import { KeepChoice, ReadOnlyStrip, sayIt, type KeepChoiceProps, type ReadOnlySays, type ReadOnlyWhy } from "./index";
+import { KeepChoice, ReadOnlyStrip, ReadOnlyWaits, sayIt, type KeepChoiceProps, type ReadOnlySays, type ReadOnlyWhy } from "./index";
 
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
 /** Every word for a recording, in the three languages. */
@@ -23,10 +23,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function choice(more: Partial<KeepChoiceProps> = {}) {
-  const onKeep = vi.fn();
-  const draw = (m: Partial<KeepChoiceProps>) => <KeepChoice lang="en" keep="recording" onKeep={onKeep} {...m} />;
+  const [onKeep, onStop] = [vi.fn(), vi.fn()];
+  const draw = (m: Partial<KeepChoiceProps>) => <KeepChoice lang="en" keep="recording" onKeep={onKeep} onStop={onStop} {...m} />;
   const view = render(draw(more));
-  return { onKeep, again: (m: Partial<KeepChoiceProps>) => view.rerender(draw({ ...more, ...m })) };
+  return { onKeep, onStop, again: (m: Partial<KeepChoiceProps>) => view.rerender(draw({ ...more, ...m })) };
 }
 
 describe("the choice before a call", () => {
@@ -55,6 +55,15 @@ describe("the choice before a call", () => {
     expect(screen.getByText("It starts in a moment. Nothing is heard yet.").getAttribute("role")).toBe("status");
   });
 
+  it("asks for no second yes while it starts, and Stop takes the start back", () => {
+    const { onStop, again } = choice({ keep: "nothing", says: "opening", children: <button type="button">Everybody said yes</button> });
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    again({ says: "no_connection" });
+    expect(screen.getAllByRole("button").map((b) => b.textContent), "it did not start: the step is back").toEqual(["Everybody said yes"]);
+  });
+
   it("has a sentence of its own for every reason, in the three languages", () => {
     const why: Record<ReadOnlyWhy, true> = { recording: true, assistant_on: true, turned_off: true, server_too_old: true, no_connection: true, refused: true, no_captions: true, no_sound: true };
     const all: ReadOnlySays[] = ["opening", "over", ...(Object.keys(why) as ReadOnlyWhy[])];
@@ -62,6 +71,18 @@ describe("the choice before a call", () => {
     const { again } = choice({ keep: "nothing" });
     again({ says: "no_connection" });
     expect(screen.getByText("No internet. The translation needs it.").getAttribute("role"), "read aloud when it comes").toBe("status");
+  });
+});
+
+describe("the strip before the call", () => {
+  it("promises no check and no answer in any language", () => {
+    for (const lang of LANGS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        const { container, unmount } = render(<ReadOnlyWaits lang={lang} as={as} />);
+        expect(container.textContent).toBe(word("readOnly.name", lang) + word("readOnly.off", lang));
+        unmount();
+      }
+    }
   });
 });
 

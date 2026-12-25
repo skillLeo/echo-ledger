@@ -6,6 +6,17 @@ import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
 import { word, type WindowLang, type WordKey } from "../words";
 
+/** Before a call with "Read only" chosen: no check and no answer will come, so their waiting places would promise too much. */
+export const ReadOnlyWaits = ({ lang, as }: Pick<ReadOnlyStripProps, "lang" | "as">) => (
+  <section className="mdk-strip" data-as={as} aria-label={word("readOnly.name", lang)}>
+    <FrameIcon name="captions" />
+    <div className="mdk-words">
+      <strong>{word("readOnly.name", lang)}</strong>
+      <span>{word("readOnly.off", lang)}</span>
+    </div>
+  </section>
+);
+
 export interface ReadOnlyStripProps {
   lang: WindowLang;
   as: FrameSize["strip"];
