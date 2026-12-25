@@ -1,10 +1,13 @@
 //! The relay for a pretend call. It is put together as services/assist-relay/src/main.rs does it, from the same settings,
-//! with one difference: a company that hears a line again is asked at 127.0.0.1:`PRETEND_COMPANIES`, with a made-up key.
+//! with one difference: a company that hears a line again, or checks one, is asked at 127.0.0.1:`PRETEND_COMPANIES`, with a
+//! made-up key.
 //! Its live answers run on the relay's own mocked models.
 
 use std::error::Error;
 use std::sync::Arc;
 
+use assist_relay::checks::look::LogCosts;
+use assist_relay::checks::run::Kit;
 use assist_relay::config::{RelayConfig, Settings, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ears::SecondEars;
@@ -19,11 +22,12 @@ use madad_engines::{Key, Settings as EngineSettings, SetupError, registry};
 fn main() -> Result<(), Box<dyn Error>> {
     let settings = Settings::from_env()?;
     logging::init(&settings.log);
-    let companies = PretendVendor::at(std::env::var("PRETEND_COMPANIES")?.parse()?);
-    runtime()?.block_on(run(settings, companies))
+    let port = std::env::var("PRETEND_COMPANIES")?.parse()?;
+    runtime()?.block_on(run(settings, port))
 }
 
-async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn Error>> {
+async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
+    let companies = PretendVendor::at(port);
     let file = Arc::new(RelayConfig::load(settings.config_path.as_ref())?);
     let config = Arc::new(Shared::new((*file).clone()));
     let url = settings.server_url.ok_or("RELAY_SERVER_URL is not set")?;
@@ -51,7 +55,8 @@ async fn run(settings: Settings, companies: PretendVendor) -> Result<(), Box<dyn
         Ok(judges.judge_of(info, KEY, settings))
     };
     let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
-    state.calls = Calls::new(config, settings.token_issuer, ears);
+    let checks = Arc::new(Kit::at(&format!("http://127.0.0.1:{port}"), config.clone(), Arc::new(LogCosts)));
+    state.calls = Calls::with_checks(config, settings.token_issuer, ears, checks);
     state.calls.fetch_keys(server.clone());
     state.calls.fetch_engine_rows(server.clone());
     state.calls.fetch_engine_keys(server.clone());

@@ -21,7 +21,7 @@ use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, recorder_loop};
 use desktop_lib::hearing::app::ticket;
 use desktop_lib::hearing::sender::NoTicket;
-use desktop_lib::madad::call::{Calls, Here};
+use desktop_lib::madad::call::{Calls, Here, Person as Picked};
 use desktop_lib::madad::desk::{self, Desk};
 use desktop_lib::madad::door::{Door, Order, Reader, Told};
 use desktop_lib::madad::recorded::{Recorded, Time};
@@ -36,7 +36,7 @@ use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
 use futures_util::future::BoxFuture;
-use madad_record::input::Name;
+use madad_record::input::{Command, Name};
 use madad_record::output::Message;
 use madad_record::record::Captions as HowCaptionsAre;
 use serde::Deserialize;
@@ -60,6 +60,8 @@ struct Plan {
     companies: String,
     token: String,
     project: String,
+    /// Our user picks the project's person in the window when the call begins.
+    picks: bool,
     name: String,
     title: String,
     sides: Both<Person>,
@@ -127,8 +129,16 @@ async fn a_whole_call() {
     let clock = app.clone();
     let door = desk::start(desk, move || clock.time()).unwrap();
     calls.joined(door.clone());
-    let (window, closed) = Window::new(&plan);
+    let (window, began, closed) = Window::new(&plan);
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
+    if plan.picks {
+        let (door, person) = (door.clone(), plan.project.clone());
+        tokio::spawn(async move {
+            let Ok(call) = began.await else { return };
+            let data = json!({"file_id": person}).as_object().cloned().unwrap();
+            door.put(Order::Command(Command { command: "file.pick".into(), command_id: "u-1".into(), call, data }));
+        });
+    }
 
     // ---- ear 1, wired as `RunSpec::spawn_run` does it for the app's windows
     let ears = Arc::new(Ears::default());
@@ -501,10 +511,10 @@ impl Here for TheCall {
         Some(self.session.clone())
     }
 
-    fn ticket(&self, session: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+    fn ticket(&self, session: String, person: Picked) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         let (api, relay) = (self.api.clone(), self.relay.clone());
         Box::pin(async move {
-            let grant = ticket(&api, &session, vec![]).await?;
+            let grant = ticket(&api, &session, &person, vec![]).await?;
             // The server knows its relay by a public name and a pinned key; this one is on 127.0.0.1.
             Ok(RelayGrant { url: format!("ws://{relay}/v1/call"), ..grant })
         })
@@ -525,14 +535,16 @@ impl Here for TheCall {
 /// The window: every message it gets stands in the file of the saved call (docs/MADAD_CONTRACT.md, "Saved calls").
 struct Window {
     file: std::fs::File,
+    /// Told the call's name with its first message.
+    began: Mutex<Option<oneshot::Sender<String>>>,
     closed: Mutex<Option<oneshot::Sender<()>>>,
 }
 
 impl Window {
-    fn new(plan: &Plan) -> (Self, oneshot::Receiver<()>) {
+    fn new(plan: &Plan) -> (Self, oneshot::Receiver<String>, oneshot::Receiver<()>) {
         let file = std::fs::File::create(&plan.messages).unwrap();
-        let (closed, waits) = oneshot::channel();
-        (Self { file, closed: Mutex::new(Some(closed)) }, waits)
+        let ((began, begins), (closed, waits)) = (oneshot::channel(), oneshot::channel());
+        (Self { file, began: Mutex::new(Some(began)), closed: Mutex::new(Some(closed)) }, begins, waits)
     }
 }
 
@@ -543,6 +555,9 @@ impl Reader for Window {
 
     fn give(&self, message: &Message) -> bool {
         writeln!(&self.file, "{}", message.json).unwrap();
+        if let Some(began) = self.began.lock().unwrap().take() {
+            let _ = began.send(serde_json::from_str::<Value>(&message.json).unwrap()["call"].as_str().unwrap().into());
+        }
         if message.kind == "call.state"
             && serde_json::from_str::<Value>(&message.json).unwrap()["data"]["state"] == "ended"
             && let Some(closed) = self.closed.lock().unwrap().take()

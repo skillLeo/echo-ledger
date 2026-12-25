@@ -18,7 +18,14 @@ const LENGTHS_APART_MS = 60;
  * is there as soon as the first answer is). */
 const AROUND_A_DOUBT_MS = 1_800;
 
+/** The checking model at tools/madad-pretend-engines. */
+export const MODEL = 'claude-messages';
+/** Where the number of a line begins. */
+const NUMBER = / (?:two|three|four|five|six|seven|eight|nine) thousand/;
+
 const HERE = new URL('./calls/', import.meta.url);
+/** Every call there is, the one with the faults first. */
+export const CALLS = ['ten-lines', 'wrong-price'];
 
 /** The call, each line with its number, its loudness and its place. */
 export function readCall(name) {
@@ -49,6 +56,21 @@ export function tapeOf(call, side) {
   return Buffer.from(tape.buffer);
 }
 
+/**
+ * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
+ * write in digits. A line without a `look` is small talk to it.
+ */
+function looksOf(call) {
+  const answer = (look = {}) => JSON.stringify({
+    act: look.act ?? 'small_talk', use: 'now', facts: look.topic ? [{ f: 'f1', topic: look.topic, is: 'total', use: 'now', covers: [] }] : [],
+    includes: [], new_topics: [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+  });
+  const about = call.lines.filter((line) => line.look).map((line) => ({
+    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${line.text.split(NUMBER)[0]}`, writes: answer(line.look),
+  }));
+  return call.file ? [...about, { engine: MODEL, writes: answer() }] : [];
+}
+
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
 export function answersOf(call) {
   const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
@@ -56,7 +78,7 @@ export function answersOf(call) {
     .map((line) => ({ longer_than_ms: line.ms + AROUND_MS - LENGTHS_APART_MS / 2, text: line.again ?? line.text }));
   // Longer than every line with its usual sound around it: that is the doubt, and the engine stays with what it heard.
   const doubt = call.lines.filter((line) => line.again).map((line) => ({ longer_than_ms: line.ms + AROUND_A_DOUBT_MS, text: line.again }));
-  return [...live, ...doubt, ...again];
+  return [...live, ...doubt, ...again, ...looksOf(call)];
 }
 
 /** The line a clip of an engine is, by its loudness; undefined when it is none of them. */

@@ -44,7 +44,7 @@ export const FAULTS = {
     one_ear: [5, 6, 7],
   },
   'server-stops': {
-    says: 'the server switches the calls off when this one begins, so its checks end within 20 s',
+    says: 'the office switches Madad in calls off when this one begins, so its checks end within 20 s',
     happens: [[FROM_THE_START, (machine) => machine.switchOff()]],
     ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked'] },
     one_ear: EVERY_LINE,

@@ -171,7 +171,7 @@ export class Machine {
       QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true',
     };
     const names = call.names.map(({ forms }) => forms[0]);
-    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names });
+    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, file: call.file ?? null });
     this.secrets.token = this.paired.token;
     // One request after another: two at once that read and then write are refused by SQLite, however long they may wait.
     // The real database lets them wait, which web/tests on MariaDB prove.
@@ -223,7 +223,7 @@ export class Machine {
     const files = { messages: join(folder, 'messages.jsonl'), began: join(folder, 'began.txt'), report: join(folder, 'report.json') };
     const plan = join(folder, 'plan.json');
     writeFileSync(plan, JSON.stringify({
-      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project,
+      server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
       recording: join(folder, 'recording'), mutes, ...files,
     }));

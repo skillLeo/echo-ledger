@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkCall } from '../madad-pretend-call/check.mjs';
 import { readCall as readMessages } from '../madad-pretend-call/state.mjs';
-import { lineOf } from './call.mjs';
+import { lineOf, MODEL } from './call.mjs';
 
 /** The contract's 1.5 s from a line's end to `line.settled`, and what a busy machine may add to a timer. */
 const SETTLED_WITHIN_MS = 1500 + 150;
@@ -15,6 +15,9 @@ const FIRST_WORDS_WITHIN_MS = 1500;
 /** The sound of the call around a line that is heard again, and around a doubt that is listened to again, with room for a cut. */
 const MOST_AROUND_MS = 700;
 const MOST_AROUND_A_DOUBT_MS = 3700;
+
+/** From the moment a number is clear until its card: the 1.2 s in which the checking model has to answer, and a busy machine. */
+const CARD_WITHIN_MS = 1_200 + 300;
 
 /** What Groq takes for a clip, in millionths of a dollar: 0.111 USD an hour, and at least 10 s (console.groq.com/docs/model/whisper-large-v3). */
 const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
@@ -90,8 +93,38 @@ export function wayOf(log) {
   return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard };
 }
 
-/** Every check of a finished run with one of FAULTS: `{ name, state, says }`. */
-export function checksOf({ call, bytes, report, server, requests, folder, secrets, fault = {} }) {
+/**
+ * The cards of the call: those its lines ask for and no other one, each in time, with the proof from the person's file, and
+ * gone when the other side says the agreed value again. `file` has the ids of the person and of the earlier call.
+ */
+function cardsOf({ call, times: { messages, said }, file }) {
+  const came = messages.filter(({ type }) => type === 'check.card').map(({ at_ms, data }) => ({ at_ms, ...data.card }));
+  const wanted = said.filter(({ line }) => line.card);
+  const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
+  const strange = came.filter((card) => !wanted.some(({ row }) => row?.id === card.why?.line_id)).map((card) => `a card "${card.title_key}" for ${card.why?.line_id}, which should have none`);
+  const faults = wanted.flatMap(({ line: { n, card: want }, row }) => {
+    const card = came.find((one) => one.why?.line_id === row?.id);
+    if (!card) return [`line ${n} has no card`];
+    const clear_at = messages.find(({ data }) => data.line?.id === row.id && data.line.facts.some(({ state, value }) => state === 'clear' && value === want.now))?.at_ms;
+    const [proof] = card.proof ?? [];
+    const gone = messages.find(({ type, data }) => type === 'check.gone' && data.card_id === card.id);
+    const closes = rowOf(want.closed_by);
+    return [
+      (card.check !== want.check || card.title_key !== want.title_key) && `line ${n} has the card ${card.check} "${card.title_key}"`,
+      (card.vars?.agreed?.value !== want.agreed || card.vars?.now?.value !== want.now) && `the card of line ${n} says ${JSON.stringify(card.vars)}`,
+      !(card.at_ms - clear_at <= CARD_WITHIN_MS) && `the card of line ${n} came ${seconds(card.at_ms - clear_at)} s after its number was clear`,
+      card.at_ms < clear_at && `the card of line ${n} came before its number was clear`,
+      card.file_id !== file.project && `the card of line ${n} is from the file ${card.file_id}`,
+      (proof?.kind !== 'call' || proof.recording_id !== file.before || proof.quote !== call.file.agreed.quote || proof.start_ms !== call.file.agreed.at_ms) && `the card of line ${n} has the proof ${JSON.stringify(proof)}`,
+      !(gone?.data.reason === 'answered' && gone.at_ms >= closes?.final_at) && `the card of line ${n} went with ${JSON.stringify(gone?.data ?? null)}`,
+    ].filter(Boolean);
+  });
+  const [first] = wanted.map(({ row }) => came.find((one) => one.why?.line_id === row?.id)).filter(Boolean);
+  return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
+}
+
+/** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
+export function checksOf({ call, bytes, report, server, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, one_ear = [], late: may_be_late = [], lost = [], mutes = [], happens = [], starts = 1 } = fault;
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
@@ -149,6 +182,13 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   ].filter(Boolean));
   add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
 
+  if (call.file) {
+    const { faults, good } = cardsOf({ call, times, file });
+    add('a wrong price has its card, and nothing else has one', faults, good);
+    const asked = requests.filter(({ engine }) => engine === MODEL).length;
+    add('the private rule stays with us', [!asked && 'the checking model was never asked', holding(call.file.rule.text) && 'it went to a company'].filter(Boolean), `in none of ${asked} questions to the checking model`);
+  }
+
   // Of our user only what can hurt is heard again: a line with a fact.
   const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || row.line?.facts.length));
   add('two ears hear every line that counts', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
@@ -183,23 +223,27 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
   const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
-  const price = clips.reduce((sum, { ms }) => sum + priceOf(ms), 0);
+  const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
+  const price = clips.reduce((sum, { ms }) => sum + priceOf(ms), sumOf(byModel, 'cost_micro_usd'));
   add('the money of the checks', [
     !ledger('call_checks').length && 'no row',
     Math.abs(booked - counted) > 1 && `the ledger says ${Math.round(booked)} millionths of a dollar, and the table of the week ${counted}`,
     // Of an engine that failed nobody knows whether it takes its price, so then the highest one stays.
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
-  ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips`);
-  const tries = sumOf(server.madad_numbers, 'tries');
+    call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
+  ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips${call.file ? ` and ${sumOf(byModel, 'tries')} questions` : ''}`);
+  const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
+  const questions = requests.filter(({ engine, body }) => engine === MODEL && JSON.parse(body.toString('utf8')).max_tokens > 0).length;
   add('the numbers of the engines', [
     !server.madad_numbers.length && 'none',
     tries !== clips.length && `${tries} tries for ${clips.length} clips`,
-  ].filter(Boolean), `${server.madad_numbers.length} rows, ${tries} tries`);
+    sumOf(byModel, 'tries') !== questions && `${sumOf(byModel, 'tries')} tries for ${questions} questions`,
+  ].filter(Boolean), `${server.madad_numbers.length} rows, ${tries} clips${questions ? ` and ${questions} questions` : ''}`);
 
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
 
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title].filter(Boolean);
+  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
   const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
   const found = logs.flatMap(({ path, text }) => [
     ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),
