@@ -91,7 +91,6 @@ class StorageAlertsSettings extends Page
         $this->form->fill($state);
     }
 
-
     /** Four fields in a row on a wide screen, two from 640 px, one under the other on a phone (BW-72). */
     private const FOUR_ACROSS = ['default' => 1, 'sm' => 2, 'lg' => 4];
 

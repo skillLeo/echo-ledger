@@ -46,7 +46,7 @@ final class EngineComparison
         $allowed = $this->router->candidates($language, $session);
         $engines = array_values(array_unique(array_filter($engines, fn (SttProviderKey $e): bool => in_array($e, $allowed, true)), SORT_REGULAR));
         if ($engines === []) {
-            throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
+            throw new RuntimeException(__('None of these engines can transcribe :language here. Add their keys on API Credentials.', ['language' => __(LanguageChoice::label($language))]));
         }
         $engines = array_slice($engines, 0, self::MAX_ENGINES);
 

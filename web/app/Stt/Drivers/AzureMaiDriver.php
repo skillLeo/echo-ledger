@@ -25,6 +25,7 @@ use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\ProviderEndpoints;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\Support\WavFile;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Request;
@@ -217,7 +218,14 @@ final class AzureMaiDriver implements SttProvider
             }
         }
 
-        return array_values((array) $response->json('phrases', []));
+        $phrases = $response->json('phrases');
+        $whole = $response->json('combinedPhrases');
+        $text = is_array($whole) ? implode(' ', array_map(fn (mixed $w): string => is_array($w) ? (string) ($w['text'] ?? '') : '', $whole)) : null;
+        if (! EngineAnswer::holdsWords($phrases, $text)) {
+            throw EngineAnswer::broken('Azure');
+        }
+
+        return array_values((array) $phrases);
     }
 
     /**

@@ -35,9 +35,9 @@ use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AccountLanguage;
-use App\Http\Middleware\ConsoleLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
+use App\Http\Middleware\LimitRequestSends;
 use App\Http\Middleware\NoReferrerOnInvites;
 use App\Http\Middleware\VisitorLanguage;
 use App\Services\Passkeys;
@@ -165,8 +165,9 @@ Route::get('/admin-export/submissions/{submission}/zip', AdminSubmissionZipContr
     ->whereUlid('submission')->middleware([...$console, 'throttle:console-export'])
     ->name('admin.submissions.zip');
 
-// Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).
-Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, 'throttle:uploads'])
+// Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session). Its
+// answers are said on the page, so in the account's language: AccountLanguage, as ConsoleLanguage answers only in the panel.
+Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, AccountLanguage::class, 'throttle:uploads'])
     ->prefix('/admin-upload/recordings')->name('admin.uploads.')->group(function (): void {
         Route::post('/', [ConsoleUploadController::class, 'store'])->name('store');
         Route::get('/{recording}', [ConsoleUploadController::class, 'show'])->name('show');
@@ -194,10 +195,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
 // reads in the visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as sign-in does.
 Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware(['throttle:share', VisitorLanguage::class, AccountLanguage::class])->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
-Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
-// The same 10 an hour per network as a send (they count together); 100 a day per link (RequestSubmissions).
+Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', LimitRequestSends::class.':start'])->name('request.sends');
+// Counted apart from the starts (LimitRequestSends); 100 a day per link besides (RequestSubmissions).
 Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
-    ->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.submissions');
+    ->middleware(['throttle:request-upload', LimitRequestSends::class.':send'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {
     Route::post('/', [RequestLinkPageController::class, 'store'])->name('store');
     Route::post('/{upload}/chunks/{index}', [RequestLinkPageController::class, 'chunk'])->whereNumber('index')->name('chunk');
@@ -236,7 +237,7 @@ Route::get('/notices/{notification}/open', NoticeOpenController::class)
 
 // The console page's check for browser notifications (PARITY 95): the person's own items, while they have them on.
 Route::get('/notices/browser', BrowserNotificationsController::class)
-    ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, ConsoleLanguage::class, 'throttle:browser-notify'])->name('notices.browser');
+    ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, AccountLanguage::class, 'throttle:browser-notify'])->name('notices.browser');
 
 // The browser's time zone, sent once by a console page while the person has none (BrowserTimezone).
 Route::post('/account/timezone', BrowserTimezoneController::class)

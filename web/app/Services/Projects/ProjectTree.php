@@ -12,6 +12,8 @@ use App\Models\ClientFile;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
 use Closure;
@@ -282,7 +284,7 @@ final class ProjectTree
 
     private static function tooDeep(): ApiError
     {
-        return new ApiError(422, 'too_deep', 'A project can be nested '.Client::MAX_DEPTH.' levels deep at most.', ['errors' => ['parent_id' => ['Pick a higher folder.']]]);
+        return new ApiError(422, 'too_deep', 'A project can be nested :levels levels deep at most.', ['errors' => ['parent_id' => ['Pick a higher folder.']]], values: ['levels' => Client::MAX_DEPTH]);
     }
 
     /**
@@ -358,13 +360,17 @@ final class ProjectTree
         if ($actor !== null && ! $this->canDelete($actor, $project)) {
             throw new ApiError(403, 'not_allowed', 'Only the person who made a project can delete it.');
         }
+        if ($actor !== null) {
+            $this->sentFilesBack($project); // an account or workspace that ends keeps nothing
+        }
         $paths = [];
 
         $result = DB::transaction(function () use ($project, &$paths): array {
             // No subfolder, name or file of the project changes meanwhile (moving them up checks names in the parent).
             self::lock($project->workspace_id);
-            $paths = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)
-                ->whereNotNull('path')->pluck('path')->map(fn ($p): string => (string) $p)->all();
+            $files = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->pluck('path', 'id');
+            $paths = $files->filter()->map(fn ($p): string => (string) $p)->values()->all();
+            DeletedKinds::filesGone($files->keys());
             $now = now();
             $sessions = CaptureSession::query()->withoutGlobalScopes()->where('client_id', $project->id);
             $moved = (clone $sessions)->whereNull('deleted_at')->count();
@@ -388,6 +394,15 @@ final class ProjectTree
         app(RecordingFiles::class)->erase($paths);
 
         return $result;
+    }
+
+    /** What came with a request message goes back to it, before [$project] is deleted. */
+    public function sentFilesBack(Client $project): void
+    {
+        // Every one of them: each() would stop at the first that cannot go back, and lose the others with the project.
+        foreach (ClientFile::query()->withoutGlobalScopes()->where('client_id', $project->id)->whereNotNull('request_submission_id')->get() as $file) {
+            app(RequestSubmissionChanges::class)->backToMessage($file);
+        }
     }
 
     /**

@@ -26,13 +26,17 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
-const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_CALLERS = [
+    // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
+    'app/Services/Deletions/DeletedKinds.php',
+    'app/Services/Madad/ProjectFacts.php',
+];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
  * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
  */
-const ONE_DOOR_PAGE = [];
+const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];

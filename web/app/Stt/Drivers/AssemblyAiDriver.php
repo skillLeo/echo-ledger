@@ -26,6 +26,7 @@ use App\Stt\Exceptions\ProviderRefused;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SttRefusals;
+use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
@@ -267,6 +268,9 @@ final class AssemblyAiDriver implements SttProvider
                 fclose($stream);
             }
         }
+        if ($uploadUrl === '') {
+            throw EngineAnswer::broken('AssemblyAI'); // nothing to transcribe without the upload's address
+        }
 
         $body = [
             'audio_url' => $uploadUrl,
@@ -443,13 +447,29 @@ final class AssemblyAiDriver implements SttProvider
         if ($jobId === '') {
             return null;
         }
-        $data = (array) $this->http()->get($this->restBase().'/v2/transcript/'.rawurlencode($jobId))->throw()->json();
+        // A finished job whose answer has no words is read again; one that is not finished is looked at later.
+        $data = (array) EngineAnswer::read('AssemblyAI',
+            fn (): array => (array) $this->http()->get($this->restBase().'/v2/transcript/'.rawurlencode($jobId))->throw()->json(),
+            fn (array $a): bool => ($a['status'] ?? '') !== 'completed' || self::holdsWords($a));
         $status = (string) ($data['status'] ?? '');
         if ($status === 'error') {
             throw new ProviderJobFailed((string) ($data['error'] ?? 'AssemblyAI reported an error.'));
         }
 
         return $status === 'completed' ? $this->normalize($data) : null;
+    }
+
+    /**
+     * Whether a finished job's body carries its transcript. One channel's text alone is one too (normalize() keeps it).
+     *
+     * @param  array<string, mixed>  $data  GET /v2/transcript/{id} body
+     */
+    private static function holdsWords(array $data): bool
+    {
+        $list = is_array($data['utterances'] ?? null) && $data['utterances'] !== [] ? $data['utterances'] : ($data['words'] ?? null);
+        $text = $data['text'] ?? null;
+
+        return EngineAnswer::holdsWords($list, $text) || ((int) ($data['audio_channels'] ?? 1) < 2 && is_string($text));
     }
 
     /** @param array<string, mixed> $data GET /v2/transcript/{id} body */

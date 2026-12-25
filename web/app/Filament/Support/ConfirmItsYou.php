@@ -91,7 +91,7 @@ final class ConfirmItsYou
             app(AccountProof::class)->check(self::user(), [$kind => $kind === 'password' ? $value : trim($value)]);
         } catch (ApiError $e) {
             $field = $schema->getComponent('proof');
-            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => __($e->getMessage())]);
+            throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'proof') => $e->said()]);
         }
         WebProof::remember();
     }

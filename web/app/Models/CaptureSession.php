@@ -14,6 +14,8 @@ use App\Enums\TranscriptStatus;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
 use App\Models\Scopes\WorkspaceScope;
+use App\Services\Deletions\DeletedKinds;
+use App\Services\Deletions\DeletionList;
 use App\Services\ProviderCopyEraser;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
@@ -431,11 +433,16 @@ class CaptureSession extends Model
     /** End of the undo bin: the audio, text and screens go for good; the tombstone stays for syncing. */
     public function purgeMedia(): void
     {
-        $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
+        $recordings = $this->recordings()->get();
+        // The voice note of a received message it was made from, which knows its recording only until that goes.
+        $parts = $this->origin === self::ORIGIN_REQUESTED ? RequestUpload::query()->whereIn('recording_id', $recordings->modelKeys())->get() : [];
+        $recordings->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
         $this->forceFill(['media_erased_at' => now()])->saveQuietly();
+        DeletionList::note('recording', $this);
+        DeletedKinds::partsGone($parts);
     }
 
     /**

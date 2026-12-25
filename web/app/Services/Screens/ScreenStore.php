@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Services\ChunkedUploadService;
+use App\Services\Deletions\DeletionList;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
@@ -248,6 +249,7 @@ class ScreenStore
         Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($screen->id)->delete();
         // A bulk delete tells no model event: the recording's size and its maker's storage are counted here (STO-B).
         app(StorageMeter::class)->touchSession($screen->capture_session_id);
+        DeletionList::note('screen', $screen);
     }
 
     /** Erases every screen of a recording, files first (the undo bin's end, retention, an erase now). */

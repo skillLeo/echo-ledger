@@ -161,7 +161,8 @@ network) and counts towards them (since 2.2).
   most once a day per person. Only the lengths are counted.
 - **Suspend or restore a person** (Admin panel → Plans): a suspended person cannot sign in anywhere (the console and the
   apps say "This account is suspended"), and their phones and computers are refused on every call. They stay signed
-  in, so lifting the suspension brings them straight back.
+  in, so lifting the suspension brings them straight back. An account whose reason says "Came back from a backup" opens
+  only on the server, once you know whose it is (docs/runbooks/BACKUP_RESTORE.md, "Accounts that stay closed").
 - **Device limit:** each plan's devices per person; one more is refused with "Your plan signs in 2 devices. Sign one
   out (Account → Devices), or upgrade."
 
@@ -672,7 +673,9 @@ its account, and every renewal after that would come to you.
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
   the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
   for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
-  in January and change it here if it went up.
+  in January and, if it went up, change it in **Settings → Monthly limit → Prices**, which the monthly limit counts by.
+  Gemini has a price for each model, some with the day they start (3.6 Flash costs twice as much from 1 January 2027),
+  and each transcript counts by the tokens Google reports: leave its price at 0.23, or type your own price an hour.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
@@ -982,13 +985,18 @@ then `php artisan config:cache`.
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
   the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
-  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
-  already with the recordings key. Only those encrypted files go: upload parts
+  payment receipts, profile pictures, the Call Assistant's saved documents and prep files, and the files of request
+  messages that are in no project (once sent), which are encrypted already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
   files): if it would, it leaves them, fails, and says to run `php artisan echoledger:backup --allow-removals` once if
   they were really erased.
+- **What is deleted after a backup** (since launch) is kept in a list of its own: the kind of thing, an internal number
+  and a time, never a name. It is on the server in `storage/app/private/deletions/` and within a minute in the bucket's
+  `deletions/`, encrypted with the same key, for 60 days (`ECHOLEDGER_DELETIONS_DAYS`) and never shorter than the oldest
+  database backup. A site restored from a backup stays closed until `php artisan echoledger:after-restore` has deleted
+  these things again (docs/runbooks/BACKUP_RESTORE.md, "After a restore").
 - A run that fails exits with an error, writes one critical line in the log and sends an error alert (section 7d).
   `/healthz` shows `"backup": "fail"` when the last finished run is more than 36 hours old.
 
@@ -1028,13 +1036,17 @@ installed).
 
 ### Restore (do it once now, then every few months)
 
-1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`).
-2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`:
+1. Download the newest `db/db-<date>.sql.gz.enc` from the bucket (or take it from `storage/app/backups/db/`), and the
+   bucket's `deletions/` folder.
+2. On a machine with the code and the same `BACKUP_ENCRYPTION_KEY` in its `.env`, but none of the `BACKUP_S3_…` lines (a
+   test copy must never write to the live bucket):
    `php artisan echoledger:backup-decrypt db-<date>.sql.gz.enc` writes `db-<date>.sql.gz`.
 3. Into a scratch database, never the live one: `gunzip < db-<date>.sql.gz | mysql -u <user> -p <scratch database>`.
-4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy. With the same
-   `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays, the backup
-   works. Write down the date and how long it took.
+4. Recordings: copy the bucket's `recordings/` folder into `storage/app/private/recordings/` of that copy.
+5. The copy is closed until what was deleted since is deleted in it too:
+   `php artisan echoledger:after-restore --list <the deletions folder> --apply`.
+6. With the same `APP_KEY` and `ECHOLEDGER_RECORDINGS_KEY` in its `.env`, open one recording in the console: if it plays,
+   the backup works. Write down the date and how long it took.
 
 ## 7d. Uptime and error alerts
 
@@ -1066,8 +1078,9 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
-that fails (the hourly run, section 7e) go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish, the list of deletions
+not reaching the backup bucket for 10 minutes (section 7c) and a preflight check that fails (the hourly run, section 7e)
+go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
