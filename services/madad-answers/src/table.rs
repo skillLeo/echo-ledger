@@ -1,6 +1,6 @@
-//! `data/answers.json`: every sentence and every word that is looked for, compiled in and read once.
+//! `data/answers.json`: every sentence, and the words that decide before a question is read, compiled in and read once.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use madad_core::text::{Token, arabic_letters, fold, tokens};
@@ -54,15 +54,7 @@ pub(crate) struct Row {
 #[derive(Deserialize)]
 struct WordLists {
     #[serde(flatten)]
-    phrases: BTreeMap<String, BTreeMap<String, Entry>>,
-}
-
-/// A list of phrases, or a line of single words.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Entry {
-    Phrases(Vec<String>),
-    Words(String),
+    phrases: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +63,7 @@ struct File {
     has: Count,
     set: Count,
     told: Count,
+    passed: Tri,
     say: Vec<Row>,
     note: Vec<Row>,
     words: WordLists,
@@ -81,26 +74,24 @@ pub(crate) struct Table {
     pub has: Count,
     pub set: Count,
     pub told: Count,
+    /// Only for our user, after an answer with a day that is over.
+    pub passed: Tri,
     say: Vec<Row>,
     note: Vec<Row>,
     phrases: Vec<Phrase>,
     /// Where to look for a word: the phrases that begin with it, and those that begin with a stem.
     begins: HashMap<String, Vec<usize>>,
     stems: Vec<(String, usize)>,
-    words: HashMap<(String, String), HashSet<String>>,
 }
 
 pub(crate) fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
     TABLE.get_or_init(|| {
         let f: File = serde_json::from_str(include_str!("../data/answers.json")).expect("data/answers.json is valid");
-        let (mut phrases, mut words) = (Vec::new(), HashMap::new());
+        let mut phrases = Vec::new();
         for (name, by_lang) in f.words.phrases {
-            for (lang, entry) in by_lang {
-                match entry {
-                    Entry::Phrases(list) => phrases.extend(list.iter().map(|p| Phrase { list: name.clone(), lang: lang.clone(), slots: slots(p) })),
-                    Entry::Words(line) => drop(words.insert((name.clone(), lang), line.split_whitespace().map(plain).collect())),
-                }
+            for (lang, list) in by_lang {
+                phrases.extend(list.iter().map(|p| Phrase { list: name.clone(), lang: lang.clone(), slots: slots(p) }));
             }
         }
         let (mut begins, mut stems) = (HashMap::<String, Vec<usize>>::new(), Vec::new());
@@ -110,7 +101,7 @@ pub(crate) fn table() -> &'static Table {
                 if *open { stems.push((word.clone(), n)) } else { begins.entry(word.clone()).or_default().push(n) }
             }
         }
-        Table { on: f.on, has: f.has, set: f.set, told: f.told, say: f.say, note: f.note, phrases, begins, stems, words }
+        Table { on: f.on, has: f.has, set: f.set, told: f.told, passed: f.passed, say: f.say, note: f.note, phrases, begins, stems }
     })
 }
 
@@ -144,10 +135,6 @@ impl Table {
         // "V.A.T." is three words with marks between them, so the text is read without its points too.
         [words_of(text), words_of(&text.replace('.', ""))].iter().any(|words| self.phrases.iter().filter(|p| p.list == list).any(|p| (0..words.len()).any(|i| hits(&p.slots, words, i).is_some())))
     }
-
-    pub fn is_in(&self, name: &str, langs: &[&str], word: &Word) -> bool {
-        langs.iter().filter_map(|l| self.words.get(&(name.to_string(), l.to_string()))).any(|set| word.forms.iter().any(|f| set.contains(f)))
-    }
 }
 
 /// One simple form for comparing, the same for all languages.
@@ -158,16 +145,23 @@ pub(crate) fn plain(word: &str) -> String {
 // ---------------------------------------------------------------- words and phrases
 
 pub(crate) struct Word {
+    /// As it stands there, in the one simple form.
+    pub plain: String,
     /// As it stands there, and without the small Arabic words that grow onto it: وللموقع is للموقع and موقع.
     pub forms: Vec<String>,
     /// A mark stands between the word before and this one.
     pub pause: bool,
+    /// A sentence ended between the two.
+    pub stop: bool,
     pub start: usize,
     pub end: usize,
 }
 
 pub(crate) fn words_of(text: &str) -> Vec<Word> {
-    let word = |t: Token| Word { pause: t.gap.contains([',', '.', '?', '!', ':', ';', '،', '؟', '۔', '؛']), start: t.start, end: t.end, forms: forms(&plain(&t.text)) };
+    let word = |t: Token| {
+        let (plain, stop) = (plain(&t.text), t.gap.contains(['.', '?', '!', ';', '؟', '۔', '؛', '…', '\n']));
+        Word { pause: t.gap.contains([',', '.', '?', '!', ':', ';', '،', '؟', '۔', '؛']), stop, start: t.start, end: t.end, forms: forms(&plain), plain }
+    };
     tokens(text, "ar").into_iter().map(word).collect()
 }
 
@@ -289,10 +283,10 @@ mod tests {
             assert!([Lang::En, Lang::Ar, Lang::Ur].iter().all(|l| !r.text.get(*l).is_empty()), "{}", r.key);
             assert!(r.needs_native_check.split_whitespace().all(|l| ["ar", "ur"].contains(&l)), "{}", r.key);
         }
-        let lists = ["limit", "offer", "tax", "recall", "follow", "noise", "client", "include", "elsewhere", "i_said", "you_said", "they_said", "when", "when_agreed", "how_long", "how_much"];
+        assert!([Lang::En, Lang::Ar, Lang::Ur].iter().all(|l| !t.passed.get(*l).is_empty()));
+        let lists = ["limit", "offer", "tax", "recall", "include", "when", "how_long", "how_much"];
         for name in lists {
             assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.phrases.iter().any(|p| p.list == name && p.lang == *l)), "{name}");
         }
-        assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.words.contains_key(&("fine".to_string(), l.to_string()))));
     }
 }
