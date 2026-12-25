@@ -84,7 +84,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
     addFiles: async (id, files) => {
       const paths = files.filter((file): file is string => typeof file === "string");
       const wanted = paths.filter((path) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(path)));
-      let wrong = wanted.length < paths.length ? t("Only PDF, Word (.docx), text and Markdown files can be added.") : "";
+      let wrong = wanted.length < paths.length ? t("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.") : "";
       // One that is refused does not stop the others.
       for (const path of wanted) await api.uploadClientFile(id, path).catch((e: unknown) => { wrong = `${baseName(path)}: ${errorMessage(e)}`; });
       if (wrong) throw new PeopleError("failed", wrong);

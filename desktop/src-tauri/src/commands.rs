@@ -4100,7 +4100,7 @@ pub fn check_instructions(text: &str) -> AppResult<String> {
 /// The type a file goes to a client's workspace as, or why it cannot go: checked before anything is read or sent.
 pub fn check_client_file(path: &std::path::Path, size: u64) -> AppResult<&'static str> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "That file".into());
-    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), text or Markdown file.")))?;
+    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.")))?;
     if size > crate::files::MAX_CLIENT_FILE_BYTES {
         return Err(AppError::msg(format!("{name} is larger than 20 MB.")));
     }

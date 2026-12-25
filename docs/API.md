@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cv (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cx (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cx (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv, cw belongs to another branch; see "`POST /api/clients/{id}/files`"): a project takes Excel files (.xlsx) and photos of papers (JPEG, PNG, WebP) too. An Excel file is read by the server's own code, sheet by sheet, and costs nothing; the words on a photo are read once, like a PDF's. What cannot be read is refused with what to do: an old .xls, a file with a password, a picture with too many pixels, a sound (import it as a recording). Additions only: no field, no code and no status is new. **Clients:** offer the new types in the file picker, and send a dropped voice note to the import with the project chosen.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
@@ -3622,10 +3623,21 @@ queue. `202 {"data": <brief with "status": "working">}`; `403 ai_budget_reached`
 `204`; `404 memory_not_found`.
 
 ### `POST /api/clients/{id}/files` — `sessions:write` (since v1.4)
-Multipart `file` (PDF, Word .docx, text or Markdown, ≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name":
-"Rules"}` for pasted instructions (≤ 100 000 characters). Files are stored encrypted like recordings; their text is
-read on the queue (PDFs through Claude Haiku, page by page) and the brief is refreshed unless edited.
-`201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+Multipart `file` (PDF, Word .docx, text or Markdown, and since 2.0.0-cx Excel .xlsx and photos as JPEG, PNG or WebP,
+≤ 20 MB; `422` otherwise), or JSON `{"text": "…", "name": "Rules"}` for pasted instructions (≤ 100 000 characters). Files
+are stored encrypted like recordings; their text is read on the queue (PDFs and photos through Claude Haiku) and the
+brief is refreshed unless edited. `201 {"data": <file>}` with `status` `extracting` (a file) or `ready` (instructions).
+
+Since 2.0.0-cx:
+- A file is kept as what its first bytes are, never only as what its name or the sender says.
+- An Excel file is read by the server's own code: every sheet, row by row, each cell with its place ("B2: 5,000
+  riyals"). Hidden sheets, rows, columns and cells are not in it. Nothing is paid for it.
+- A photo is turned upright, made smaller and read once; it books usage `client_file`, like a PDF. A word or digit that
+  cannot be read for certain is `[?]`, never a guess. A photo without words is `ready` and stays out of the brief. The
+  place where it was taken is removed before it is stored. A picture that came through a request link is not read.
+- `422 validation_failed` (`errors.file`) says what to do for an old .xls, an Excel file with a password, a picture of
+  more than 25 megapixels, and a sound or video ("This is a recording. Import it as a recording and pick this project
+  …"). A file that turns out to be broken or too long to read is `status` `failed` with its reason in `error`.
 
 ### `DELETE /api/clients/{id}/files/{file}` — `sessions:write` (since v1.4)
 Deletes the file and its encrypted original. `204`; `404 file_not_found`. A file that came with a request message goes

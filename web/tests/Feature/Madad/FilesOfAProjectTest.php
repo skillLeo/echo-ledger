@@ -96,6 +96,16 @@ function zipOf(array $parts): string
     return $bytes;
 }
 
+/** A small picture whose header says it has this many pixels. */
+function pictureThatSays(int $width, int $height): string
+{
+    ob_start();
+    imagepng(imagecreatetruecolor(10, 10));
+    $png = (string) ob_get_clean();
+
+    return substr($png, 0, 16).pack('NN', $width, $height).substr($png, 24);
+}
+
 /** A photo as a phone keeps it: lying on its side, with a note to turn it and the place where it was taken. Its top is red. */
 function phonePhoto(): string
 {
@@ -184,6 +194,10 @@ it('keeps a photo without words, and tells the brief nothing of it', function ()
     app(ClientWorkspace::class)->refreshBrief($this->client, true);
 });
 
+it('takes the usual photo of a newer iPhone, 24.5 million pixels', function () {
+    ($this->add)('IMG_0412.png', pictureThatSays(5_712, 4_284))->assertCreated();
+});
+
 it('pays nothing for a picture that came through a request link', function () {
     $path = (string) tempnam(sys_get_temp_dir(), 'el-test-');
     file_put_contents($path, phonePhoto());
@@ -207,13 +221,7 @@ it('refuses what it cannot read with a sentence that says what to do, and keeps 
     'a Word file that calls itself Excel' => ['Prices.xlsx', fn (): string => zipOf(['word/document.xml' => '<w:document/>']), null, ClientWorkspace::NOT_WHAT_IT_SAYS],
     'words that call themselves Excel' => ['Prices.xlsx', fn (): string => 'Website,5000', null, ClientWorkspace::NOT_WHAT_IT_SAYS],
     'a program that calls itself a photo' => ['Offer.png', fn (): string => "MZ\0\0", null, ClientWorkspace::NOT_WHAT_IT_SAYS],
-    'a picture that opens into gigabytes' => ['Offer.png', function (): string {
-        ob_start();
-        imagepng(imagecreatetruecolor(10, 10));
-        $png = (string) ob_get_clean();
-
-        return substr($png, 0, 16).pack('NN', 10_000, 10_000).substr($png, 24);
-    }, null, DocumentText::PHOTO_TOO_LARGE],
+    'a picture that opens into gigabytes' => ['Offer.png', fn (): string => pictureThatSays(5_001, 5_000), null, DocumentText::PHOTO_TOO_LARGE],
     'a voice note' => ['PTT-20261225-WA0001.opus', fn (): string => 'OggS', null, ClientWorkspace::A_RECORDING],
     'a sound without a name for it' => ['note', fn (): string => 'OggS', 'audio/ogg', ClientWorkspace::A_RECORDING],
     'a program' => ['setup.exe', fn (): string => 'MZ', null, 'Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.'],

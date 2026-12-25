@@ -163,8 +163,11 @@ final class DocumentText
         return ! str_contains($bytes, "\0") && mb_check_encoding($bytes, 'UTF-8') ? $declared : null;
     }
 
-    /** The most pixels a photo may have to be opened (24 MP): a small file can otherwise decode into gigabytes. */
-    public const MAX_PHOTO_PIXELS = 24_000_000;
+    /**
+     * The most pixels a photo may have to be opened, as for every picture here (Avatars): a small file can otherwise decode
+     * into gigabytes. The usual photo of a newer iPhone has 24.5 million. Get ready asks for less (assist_prep.photo_max_pixels).
+     */
+    public const MAX_PHOTO_PIXELS = 25_000_000;
 
     /** A photo's pixels as its header says, read without decoding it; null when it is no picture. */
     public static function photoPixels(string $bytes): ?int
@@ -183,7 +186,7 @@ final class DocumentText
         if ($pixels === null) {
             throw new RuntimeException(self::PHOTO_BROKEN);
         }
-        if ($pixels > (int) config('assist_prep.photo_max_pixels', self::MAX_PHOTO_PIXELS)) {
+        if ($pixels > self::MAX_PHOTO_PIXELS) {
             throw new RuntimeException(self::PHOTO_TOO_LARGE);
         }
         $image = @imagecreatefromstring($bytes);

@@ -1501,7 +1501,7 @@ class ApiClient(
         call(request("clients/$id/memory/$item").delete().build(), null as KSerializer<Unit>?, allowEmpty = true)
     }
 
-    /** `POST /api/clients/{id}/files` (multipart): a PDF, Word, text or Markdown file for the brief and Ask. */
+    /** `POST /api/clients/{id}/files` (multipart): a PDF, Word, Excel, text or Markdown file or a photo of a paper, for the brief and Ask. */
     suspend fun uploadClientFile(id: String, name: String, mime: String, bytes: ByteArray): com.echoledger.mobile.data.ClientFileDto {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType()))

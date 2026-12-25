@@ -3147,7 +3147,7 @@ export const api = {
   trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
-  /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
+  /** The native picker for PDF, Word, Excel, text and Markdown files and photos; empty when cancelled. */
   pickClientFiles: () => invoke<string[]>("client_files_pick"),
   uploadClientFile: (id: string, path: string) => invoke<{ data: ClientFile }>("client_file_upload", { id, path }),
   addClientInstructions: (id: string, text: string, name: string | null = null) => invoke<{ data: ClientFile }>("client_instructions_add", { id, name, text }),
