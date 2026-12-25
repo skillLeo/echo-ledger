@@ -21,6 +21,7 @@ use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
 use crate::checks::run::Kit;
+use crate::checks::try_it::{self, NoTry, Tried};
 use crate::checks::used::Kinds;
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
@@ -371,6 +372,11 @@ impl Calls {
     /// The server that saves what both sides agreed. The first one counts.
     pub fn save_agreements(&self, server: Arc<InternalApi>) {
         let _ = self.agreements.set(server);
+    }
+
+    /// What our user would see if the other side said this: the same checks, without a call.
+    pub async fn try_sentence(&self, asked: &[u8]) -> Result<Tried, NoTry> {
+        try_it::sentence(&self.checks, asked).await
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.

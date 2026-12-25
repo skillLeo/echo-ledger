@@ -5,28 +5,32 @@
 //! person's phone to their running session, read-only, on the same address.
 //!
 //! `GET /v1/call` takes the sound of a captioned call (src/hearing). It is there only while the server's switch is on.
+//! `POST /v1/madad/try` is for the server alone (src/checks/try_it.rs), and there while calls are.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::to_bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use axum::serve::ListenerExt;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::auth::{AuthError, Claims, MAX_TOKEN_BYTES, TokenVerifier};
+use crate::checks::try_it::{self, NoTry};
 use crate::config::{Limits, RelayConfig, Shared};
 use crate::hearing::{self, Calls, Refused};
+use crate::internal::{SIGNATURE_HEADER, TIMESTAMP_HEADER};
 use crate::protocol::{AuthMessage, ClientEnvelope, ClientMessage, ErrorMessage, ServerEnvelope, ServerMessage};
 use crate::registry::Registry;
 use crate::session::{Inbound, Outbound, close};
@@ -38,6 +42,8 @@ const OUT_CAPACITY: usize = 512;
 const IN_CAPACITY: usize = 256;
 /// How long an app without the header has to send its `auth` message.
 const AUTH_WAIT: Duration = Duration::from_secs(5);
+/// How long the server has to send the body of a request.
+const BODY_WAIT: Duration = Duration::from_secs(5);
 /// Once a connection stops reading, what is still queued for it (its close frame first of all) gets this long to go
 /// out. Then the socket is dropped, so a peer that stopped reading can't hold it open.
 const FLUSH_GRACE: Duration = Duration::from_secs(2);
@@ -87,6 +93,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(health))
         .route("/v1/assist", get(connect))
         .route("/v1/call", any(connect_call))
+        .route(try_it::PATH, post(try_sentence))
         .fallback(not_found)
         .with_state(state)
 }
@@ -222,6 +229,38 @@ async fn connect_call(State(state): State<AppState>, request: Request) -> Respon
         return http_error(StatusCode::BAD_REQUEST, "websocket_required", "Connect with a WebSocket.");
     }
     hearing::upgrade(request, move |wire| state.calls.connect(claims, wire))
+}
+
+/// One typed sentence, asked by the server for the owner of a file. Only the server can sign it, over the whole body. What
+/// comes without a signature is refused before its body is read.
+async fn try_sentence(State(state): State<AppState>, request: Request) -> Response {
+    if !state.calls.enabled() {
+        return not_found().await;
+    }
+    let unsigned = || http_error(StatusCode::UNAUTHORIZED, "unauthenticated", "Unauthenticated.");
+    let (head, body) = request.into_parts();
+    let word = |name: &str| head.headers.get(name).and_then(|value| value.to_str().ok());
+    let (Some(at), Some(signature)) = (word(TIMESTAMP_HEADER).and_then(seconds), word(SIGNATURE_HEADER)) else { return unsigned() };
+    if head.uri.query().is_some() {
+        // The signature does not cover it.
+        return unsigned();
+    }
+    let Ok(Ok(body)) = timeout(BODY_WAIT, to_bytes(body, try_it::MOST_BYTES)).await else {
+        return http_error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "The request is too large or took too long.");
+    };
+    if !state.verifier.signed(at, unix_now(), head.method.as_str(), try_it::PATH, &body, signature) {
+        return unsigned();
+    }
+    match state.calls.try_sentence(&body).await {
+        Ok(tried) => json(StatusCode::OK, &tried),
+        Err(NoTry::Unreadable) => http_error(StatusCode::UNPROCESSABLE_ENTITY, "unreadable", "The request cannot be read."),
+        Err(NoTry::Busy) => busy(),
+    }
+}
+
+/// The time of a signature: digits only, and not more than a date needs.
+fn seconds(text: &str) -> Option<i64> {
+    (text.len() <= 12 && text.bytes().all(|byte| byte.is_ascii_digit())).then(|| text.parse().ok())?
 }
 
 fn busy() -> Response {

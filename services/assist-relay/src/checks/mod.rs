@@ -5,8 +5,10 @@
 //! - [`used`]: what every kind of question may use, asked before it leaves.
 //! - [`pack`]: what is known about the person, from the server.
 //! - [`run`]: one call, from its lines to its cards.
+//! - [`try_it`]: one sentence that our user typed, on the same way, without a call.
 
 pub mod look;
 pub mod pack;
 pub mod run;
+pub mod try_it;
 pub mod used;

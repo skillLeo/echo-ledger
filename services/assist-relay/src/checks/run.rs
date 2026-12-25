@@ -29,10 +29,12 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
+use super::try_it::TRIES_AT_ONCE;
 use super::used::{Asks, COMPANY, Door, Kind, Kinds};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
@@ -60,6 +62,8 @@ pub struct Kit {
     rooms: Arc<Rooms>,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
+    /// The sentences that are tried at the same moment ([`super::try_it`]).
+    pub(super) tries: Semaphore,
 }
 
 impl Kit {
@@ -71,7 +75,7 @@ impl Kit {
     /// The same with the model at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let key = Arc::new(Shared::new(None));
-        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new() }
+        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
     /// The first one counts.
@@ -409,6 +413,18 @@ impl CallChecks {
     pub fn answered(&mut self, answered: Answered) {
         let out = answered.tell(&mut self.checks);
         self.take(out);
+    }
+
+    /// Whether a question about a line has no answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.looks.as_ref().is_some_and(|looks| looks.open() > 0)
+    }
+
+    /// Whether every line that needed the model had an answer that fits it. If not, the rules have decided alone, or the line
+    /// stayed quiet.
+    pub fn is_sure(&self) -> bool {
+        let counts = self.checks.counts();
+        counts.looks == counts.answers
     }
 
     // ---- the agreement of this call
