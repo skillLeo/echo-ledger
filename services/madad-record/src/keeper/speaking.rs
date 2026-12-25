@@ -30,6 +30,8 @@ pub struct Speaking {
     live: Row,
     /// All words ear 1 has said so far, also one that still waits for its other half.
     said: Vec<String>,
+    /// So many of them are final. That never changes.
+    firm: usize,
     lang: Option<String>,
     dialect: Option<String>,
     speaker: Option<String>,
@@ -84,6 +86,13 @@ impl Keeper {
         let side = place_of(words.side);
         let now = self.now.steady_ms;
         let count = clean(words.fixed.clone(), 0).len();
+        if count < speaking.firm {
+            // An older message than the last one.
+            self.counts.late += 1;
+            self.speaking[side] = Some(speaking);
+            return;
+        }
+        speaking.firm = count;
         let fixed = clean(words.fixed, speaking.skip.words);
         let moving = clean(words.moving, speaking.skip.words.saturating_sub(count));
         if fixed.is_empty() && moving.is_empty() {
@@ -145,6 +154,7 @@ impl Keeper {
             words: Row::default(),
             live: Row::default(),
             said: Vec::new(),
+            firm: 0,
             lang: None,
             dialect: None,
             speaker: None,
@@ -642,6 +652,19 @@ mod tests {
         words(&mut call, 5_000, 4, 4_800, "And a fourth");
         assert_eq!(finished(&call), rows(&[("The first line", 1_000, 1_800), ("The second one", 2_200, 2_900), ("And a third", 3_500, 4_000)]));
         assert_eq!(call.keeper.counts().late, 2);
+    }
+
+    #[test]
+    fn an_older_message_takes_no_final_word_back() {
+        let mut call = Call::new();
+        words(&mut call, 1_500, 1, 1_000, "The first");
+        words(&mut call, 1_800, 1, 1_000, "The first line");
+        words(&mut call, 1_900, 1, 1_000, "The first");
+        // Ear 1 never ends it.
+        call.put(2_000, "break", json!({"side": "them"}));
+        call.until(6_000);
+        assert_eq!(finished(&call), rows(&[("The first line", 1_000, 2_000)]));
+        assert_eq!(call.keeper.counts().late, 1);
     }
 
     #[test]
