@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -122,6 +123,9 @@ fun EchoTextField(
     )
 }
 
+/** A hint may hold a long name of a project: with the largest letters it must not take half the screen. */
+private const val HINT_ROWS = 3
+
 /**
  * The search field of Library, Ask and Settings: a filled box with the search icon, the [placeholder] as its name, and
  * a clear button once something is typed.
@@ -164,15 +168,26 @@ fun EchoSearchField(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
                 Icon(EchoIcons.Search, null, Modifier.size(EchoTokens.Icon.lg), tint = c.textSecondary)
+                // The hint has the same room whether something is typed or not, and the clear button stands over its end: so nothing
+                // under the field moves with the first letter. With the largest letters it takes more rows and is read whole.
                 Box(Modifier.weight(1f), contentAlignment = if (query.isEmpty()) Alignment.TopStart else Alignment.CenterStart) {
-                    // With the largest letters the hint takes a second row and is read whole. Its room stays when something is
-                    // typed, so nothing under the field moves with the first letter.
-                    val hint = if (query.isEmpty()) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}
-                    Text(placeholder, hint, style = type.body, color = c.textSecondary)
-                    inner()
-                }
-                if (query.isNotEmpty()) {
-                    EchoIconButton(EchoIcons.Close, EchoV2.strings.clearSearch, onClick = { onQueryChange("") }, tint = c.textSecondary)
+                    Text(
+                        placeholder,
+                        Modifier
+                            .padding(end = EchoTokens.Space.s12)
+                            .then(if (query.isEmpty()) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}),
+                        style = type.body,
+                        color = c.textSecondary,
+                        maxLines = HINT_ROWS,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                        Box(Modifier.weight(1f)) { inner() }
+                        if (query.isNotEmpty()) {
+                            val clear = EchoV2.strings.clearSearch
+                            EchoIconButton(EchoIcons.Close, clear, onClick = { onQueryChange("") }, tint = c.textSecondary)
+                        }
+                    }
                 }
             }
         }

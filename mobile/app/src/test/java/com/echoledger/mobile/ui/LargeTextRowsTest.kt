@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -110,6 +111,41 @@ class LargeTextRowsTest {
         query = "ا"
         assertEquals(before, height())
         node.assertDoesNotExist()
+    }
+
+    @Test
+    fun `a search field is as high with something typed as without, wherever its hint just fits, and never takes half the screen`() {
+        var query by mutableStateOf("")
+        // Beside the button "Sort", and on a project's page.
+        val fields = listOf(
+            Triple(210.dp, 1f, "پروجیکٹس میں تلاش کریں"),
+            Triple(210.dp, 1.3f, "Search projects"),
+            Triple(328.dp, 1.3f, "Harbor Foods میں تلاش کریں"),
+            Triple(328.dp, 1.3f, "Search in Harbor Foods"),
+            Triple(328.dp, 2f, "Mehmood & Sons Traders میں تلاش کریں"),
+            Triple(328.dp, 2f, "Mehmood & Sons Traders, Import Export Company of Lahore and Karachi میں تلاش کریں")
+        )
+        show(1f) {
+            val density = LocalDensity.current
+            Column {
+                for ((n, field) in fields.withIndex()) {
+                    val (width, scale, hint) = field
+                    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = scale)) {
+                        EchoV2Theme(darkTheme = false, language = if (n == 1 || n == 3) EchoLanguage.English else EchoLanguage.Urdu) {
+                            EchoSearchField(query, { query = it }, hint, Modifier.width(width).testTag("search $n"))
+                        }
+                    }
+                }
+            }
+        }
+        fun heights() = fields.indices.map { compose.onNodeWithTag("search $it").fetchSemanticsNode().size.height }
+        val long = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(fields.last().third, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(long) }
+        assertEquals("a very long name", 3, long.first().lineCount)
+        val before = heights()
+        query = "ا"
+        assertEquals("each field as high as before", before, heights())
     }
 
     @Test
