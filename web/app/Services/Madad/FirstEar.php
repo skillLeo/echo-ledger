@@ -15,6 +15,8 @@ use App\Models\Device;
 use App\Models\SttGrant;
 use App\Models\UnsavedCall;
 use App\Services\Entitlements\Entitlements;
+use App\Services\Madad\Pack\LikelyNames;
+use App\Services\Madad\Pack\PackNames;
 use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\BudgetGuard;
@@ -46,6 +48,8 @@ use Throwable;
  * (SttTokenController): a guard that comes there must come here too. It has limits of its own, because Soniox takes only
  * so many streams at the same time. When it says no, the app asks today's address and shows captions without a
  * translation.
+ *
+ * @phpstan-import-type Name from PackNames
  *
  * @phpstan-type Place array{user: int, call: string, side: string, until: int, grant: string|null}
  */
@@ -112,6 +116,9 @@ final class FirstEar
         }
 
         $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
+        // The names of this project, the likeliest first; then the words today's captions know, and the vocabulary of everybody.
+        $names = $file === null ? [] : LikelyNames::all($file);
+        $words = $this->stt->keytermsFor($file);
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
         try {
             $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
@@ -119,7 +126,7 @@ final class FirstEar
                 channels: $sides,
                 sampleRate: (int) ($asked['sample_rate'] ?? 16000),
                 language: null, // each side has its own, in its first message
-                keyterms: self::fitting($this->stt->keytermsFor($file)),
+                keyterms: [...array_map(PackNames::typed(...), $names), ...$words],
                 maxSessionSeconds: $longest,
                 keyOnConnect: true,
             ));
@@ -147,7 +154,7 @@ final class FirstEar
 
         return [
             ...$grant->toArray(),
-            'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']]), $grant->grants),
+            'grants' => array_map(static fn (array $one): array => self::translated($one, $asked['sides'][$one['channel']], $names, $words), $grant->grants),
             'grant_id' => $kept->id,
             'translate' => 'on',
         ];
@@ -156,12 +163,15 @@ final class FirstEar
     /**
      * The first message of one side: today's, with the language it speaks and the one it is translated into. A language
      * nobody chose is a hint and no wall, as people change it in the middle of a call; English comes with every language.
+     * The names go in the letters of the language it speaks, and in the captions they get those of theirs.
      *
      * @param  array<string, mixed>  $grant
      * @param  array{into: string, language?: string|null, chosen?: bool}  $side
+     * @param  list<Name>  $names
+     * @param  list<string>  $words
      * @return array<string, mixed>
      */
-    private static function translated(array $grant, array $side): array
+    private static function translated(array $grant, array $side, array $names, array $words): array
     {
         $language = LanguageChoice::normalize($side['language'] ?? null);
         $first = [
@@ -173,27 +183,13 @@ final class FirstEar
             'max_endpoint_delay_ms' => self::LINE_ENDS_AFTER_MS,
             'translation' => ['type' => 'one_way', 'target_language' => $side['into']],
         ];
-        // A name stays the name in every language.
-        if (isset($first['context']['terms'])) {
-            $first['context']['translation_terms'] = array_map(static fn (string $name): array => ['source' => $name, 'target' => $name], $first['context']['terms']);
+        unset($first['context']);
+        $told = LikelyNames::heard($names, $words, $language, $side['into'], self::CONTEXT_CHARS);
+        if ($told !== []) {
+            $first['context'] = ['terms' => array_column($told, 'source'), 'translation_terms' => $told];
         }
 
         return [...$grant, 'init_messages' => [$first]];
-    }
-
-    /**
-     * The first of [$names], as many as fit: each goes out three times (once as a name, twice as its own translation).
-     *
-     * @param  list<string>  $names
-     * @return list<string>
-     */
-    private static function fitting(array $names): array
-    {
-        $chars = 0;
-
-        return array_values(array_filter($names, static function (string $name) use (&$chars): bool {
-            return ($chars += 3 * mb_strlen($name)) <= self::CONTEXT_CHARS;
-        }));
     }
 
     /**
