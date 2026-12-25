@@ -33,6 +33,7 @@ use super::compare;
 use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::Hold;
 use super::lines::{Answer, Word};
+use super::money::Money;
 use super::row::Question;
 use crate::internal::InternalApi;
 use crate::session::SessionDeps;
@@ -67,6 +68,8 @@ pub struct Ask<C = Clip> {
     pub facts: Vec<Value>,
     /// The names of the call: an engine listens for them, and a line's words are compared with them.
     pub names: Arc<Names>,
+    /// What pays for hearing it.
+    pub money: Money,
     pub clip: C,
     /// Counts the bytes of all this for as long as somebody has it.
     #[allow(dead_code, reason = "it gives the bytes back when it is dropped")]
@@ -103,12 +106,13 @@ impl Speech {
             && (self.english_inside || !line.english_inside)
     }
 
-    fn question(self, names: &Names, clip: &Clip) -> Question {
+    fn question(self, names: &Names, clip: &Clip, money: &Money) -> Question {
         Question {
             clip: madad_engines::Clip::new(clip.samples()),
             english_inside: self.english_inside,
             names: names.to_listen_for(self.latin),
             not_family: Some(self.family),
+            money: money.clone(),
             language: self.language,
         }
     }
@@ -123,6 +127,7 @@ pub struct Early {
     /// As in this side's last line.
     pub speech: Speech,
     pub names: Arc<Names>,
+    pub money: Money,
     pub clip: Clip,
     pub(super) held: Hold,
 }
@@ -285,7 +290,7 @@ impl SecondEars {
 impl Ears for SecondEars {
     fn hear(&self, ask: Ask) -> Listening {
         let speech = Speech::of(ask.lang.as_deref(), &ask.text, ask.ear1.as_deref());
-        let question = speech.question(&ask.names, &ask.clip);
+        let question = speech.question(&ask.names, &ask.clip, &ask.money);
         let row = self.engines.row();
         if !row.anybody(&question) {
             return Box::pin(stream::once(ready(no_ear())));
@@ -308,10 +313,11 @@ impl Ears for SecondEars {
             end_ms,
             speech,
             names,
+            money,
             clip,
             held,
         } = early;
-        let question = speech.question(&names, &clip);
+        let question = speech.question(&names, &clip, &money);
         let row = self.engines.row();
         if !row.anybody(&question) {
             return None;
@@ -348,6 +354,7 @@ impl<C> Ask<C> {
             words,
             facts,
             names,
+            money,
             clip,
             held,
         } = self;
@@ -361,6 +368,7 @@ impl<C> Ask<C> {
             words,
             facts,
             names,
+            money,
             clip: (),
             held,
         };

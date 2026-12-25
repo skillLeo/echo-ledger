@@ -1181,8 +1181,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
     `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s, or a job over 16 KiB), `busy` (too many lines at once, or
-    this call has had as much heard again as it may) or `no_ear` (no engine for this language has a key, all of them rest,
-    or none had an answer).
+    this call has had as much heard again as it may), `saving` (little of the call's money is left, and no fact stands in
+    this line) or `no_ear` (no engine for this language has a key, all of them rest, or none had an answer).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
@@ -1190,7 +1190,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 - `not_here` `{"do", "line_id", "fact_id"?, "round"?}`: the job is one this relay does not do, or cannot read.
 - `checks` `{"state": "paused" | "on", "code", "message"}`: "Checks are paused. Captions continue.", with
   `too_much_sound`, `call_full`, `relay_full`, `switched_off` or `stopped` (the server says that this call must stop:
-  the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `on`
+  the connection closes with `4401`, and the next ticket, or the server's answer when there is none, says why); `paused`
+  with `no_money`, "The checks for this call are used up. Captions continue.", until a ticket brings more money; `on`
   with `resumed` when they are back; `on` with `no_more_tries`, once in a call, when the money for listening again is
   used up: "Listening again is used up for this call. Captions and checks continue."
 - `ticket` `{"rights", "sound"}`: what counts from now on: the newer ticket, or this one after the server took a right away.
@@ -1210,7 +1211,8 @@ Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it p
 | Clips cut for one call | 90 s at once, then 1.5 s a second, 3 hours in all | its lines are `busy`; the captions go on |
 | Lines heard at a time | 3 of one call, and 20 that wait | `busy` |
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
-| Money for listening again | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
+| Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
+| Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | A frame | 3,220 bytes of sound, 64 KiB of text | the connection closes with `1009` before it is read |
 | A message in parts | 64 parts, and none before the last is empty | the connection closes with `1002` |

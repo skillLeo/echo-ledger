@@ -206,6 +206,7 @@ mod tests {
     use madad_engines::{Ask, Clip, ClipEngine, EngineError, Info, Word};
     use serde_json::json;
 
+    use super::super::money::Money;
     use super::super::row::Seat;
     use super::*;
 
@@ -398,6 +399,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            money: Money::of(50),
         };
         let job = job("I agree.", "en");
         let heard = super::heard(&row, question, 20_100, (job.start_ms, job.end_ms));

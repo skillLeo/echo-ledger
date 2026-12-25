@@ -310,6 +310,7 @@ fn vendor(company: &str) -> Option<&'static str> {
 mod tests {
     use madad_engines::Clip;
 
+    use super::super::money::Money;
     use super::super::row::Question;
     use super::*;
 
@@ -349,6 +350,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            money: Money::of(50),
         })
     }
 
@@ -450,6 +452,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            money: Money::of(50),
         };
         let heard: Vec<_> = engines.row().hear(question, |_| true).collect().await;
         assert!(heard.is_empty());

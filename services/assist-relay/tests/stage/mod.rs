@@ -344,6 +344,26 @@ pub struct App {
     pub line_ended: Instant,
 }
 
+/// The first ticket of a call, with all the money a call can have.
+pub fn ticket(rights: &[&str], call: &str, user: &str) -> CallClaims {
+    let now = unix_now();
+    CallClaims {
+        iss: "echoledger".into(),
+        aud: CALL_AUDIENCE.into(),
+        sub: user.into(),
+        ws: "ws-1".into(),
+        sid: call.into(),
+        dev: "device-1".into(),
+        n: 1,
+        rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
+        cents: Some(50),
+        iat: now,
+        exp: now + 600,
+        jti: "t-1".into(),
+        role: None,
+    }
+}
+
 impl App {
     pub async fn new(relay: &Relay, rights: &[&str]) -> App {
         App::in_call(relay, rights, CALL).await
@@ -354,21 +374,11 @@ impl App {
     }
 
     pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
-        let now = unix_now();
-        let claims = CallClaims {
-            iss: "echoledger".into(),
-            aud: CALL_AUDIENCE.into(),
-            sub: user.into(),
-            ws: "ws-1".into(),
-            sid: call.into(),
-            dev: "device-1".into(),
-            n: 1,
-            rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
-            iat: now,
-            exp: now + 600,
-            jti: "t-1".into(),
-            role: None,
-        };
+        App::with(relay, call, ticket(rights, call, user)).await
+    }
+
+    /// The app with this ticket.
+    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
         let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
@@ -454,6 +464,15 @@ impl App {
         self.send(&message).await;
     }
 
+    /// The app has a newer ticket of the server.
+    pub async fn renew(&mut self, claims: &CallClaims) {
+        let data = json!({"token": signer().sign(claims)});
+        self.send(
+            &json!({"type": "ticket", "call": self.call, "at_ms": self.at_ms(), "data": data}),
+        )
+        .await;
+    }
+
     /// Our user does something in a window.
     pub async fn command(&mut self, command: &str, data: Value) {
         let id = format!("k-{}", self.at_ms());
@@ -475,6 +494,9 @@ impl App {
         if result["type"] == "checks" {
             let word = |name: &str| result[name].as_str().unwrap_or_default().to_owned();
             self.told.push((word("code"), word("message")));
+            return;
+        }
+        if result["type"] == "ticket" {
             return;
         }
         assert_eq!(result["type"], "result", "{result}");

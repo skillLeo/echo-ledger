@@ -15,6 +15,7 @@ use super::again::Purse;
 use super::call::{Call, Control};
 use super::ears::Ears;
 use super::limits::Meter;
+use super::money::Money;
 use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier};
 use super::wire::Wire;
@@ -120,6 +121,8 @@ struct Known {
     clips_ms: Arc<AtomicU64>,
     /// What it may still use to listen again.
     tries: Limit,
+    /// What its tickets let everything but the captions cost.
+    money: Money,
     running: Option<Running>,
 }
 
@@ -149,6 +152,7 @@ impl Known {
         if claims.n > self.claims.n {
             self.claims = claims.clone();
             self.stopped = false;
+            self.money.ticket(claims.cents);
         }
     }
 
@@ -275,6 +279,7 @@ impl Calls {
             connected: now,
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
+            money: Money::of(claims.cents.unwrap_or(0)),
             running: None,
         };
         known.insert(claims.sid.clone(), new);
@@ -474,6 +479,7 @@ impl Calls {
             number,
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
+        let money = call.money.clone();
         drop(known);
         let place = Place {
             calls: self.clone(),
@@ -481,6 +487,7 @@ impl Calls {
             number,
             clips_ms,
             tries,
+            money,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -502,6 +509,8 @@ pub(super) struct Place {
     pub clips_ms: Arc<AtomicU64>,
     /// What this call may still use to listen again, in the same way.
     pub tries: Limit,
+    /// And what everything but its captions may cost.
+    pub money: Money,
     number: u64,
 }
 
@@ -600,7 +609,7 @@ mod tests {
         let now = unix_now();
         let ticket = signer.sign(&json!({
             "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": "c-1", "dev": "1", "n": 1, "jti": "t",
-            "iat": now, "exp": now + 600, "rights": ["ear2"]
+            "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
         }));
         let (mut app, far) = tokio::io::duplex(1024 * 1024);
         calls.connect(calls.admit(&ticket).unwrap(), Wire::new(Box::new(far)));
@@ -673,7 +682,7 @@ mod tests {
         let now = unix_now();
         let ticket = signer.sign(&json!({
             "iss": "echoledger", "aud": CALL_AUDIENCE, "sub": "1", "ws": "1", "sid": "c-1", "dev": "1", "n": 1, "jti": "t",
-            "iat": now, "exp": now + 600, "rights": ["ear2"]
+            "iat": now, "exp": now + 600, "rights": ["ear2"], "cents": 50
         }));
         let _taken = calls.cuts.clone().acquire_many_owned(2).await.unwrap();
         let (mut app, far) = tokio::io::duplex(1024 * 1024);

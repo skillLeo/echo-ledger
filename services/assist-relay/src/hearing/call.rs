@@ -34,6 +34,8 @@ use crate::time::unix_now;
 
 /// What the user reads when a call loses its checks.
 pub(super) const PAUSED: &str = "Checks are paused. Captions continue.";
+/// The same when the money for them is gone.
+const NO_MONEY: &str = "The checks for this call are used up. Captions continue.";
 /// And what they read when a call has listened again as often as it may.
 const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
@@ -99,6 +101,8 @@ enum Why {
     TooMuchSound,
     CallFull,
     RelayFull,
+    /// What the ticket gave is spent ([`super::money`]).
+    NoMoney,
 }
 
 impl Why {
@@ -107,6 +111,7 @@ impl Why {
             Why::TooMuchSound => "too_much_sound",
             Why::CallFull => "call_full",
             Why::RelayFull => "relay_full",
+            Why::NoMoney => "no_money",
         }
     }
 }
@@ -551,12 +556,13 @@ impl Call {
     }
 
     async fn say_paused(&mut self, code: &'static str) {
+        let no_money = code == Why::NoMoney.code();
         self.send(
             Reply::Checks {
                 call: &self.place.id,
                 state: "paused",
                 code,
-                message: PAUSED,
+                message: if no_money { NO_MONEY } else { PAUSED },
             }
             .text(),
         )
@@ -677,6 +683,9 @@ impl Call {
         if bytes > MAX_JOB {
             return self.no_clip(&line_id, "too_long").await;
         }
+        if asked.facts.is_empty() && self.place.money.is_little() {
+            return self.no_clip(&line_id, "saving").await;
+        }
         self.lines.ear1(&line_id, asked.ear1.as_deref());
         self.pausing.line(&asked.line);
         let started = self.pausing.take(&asked);
@@ -743,6 +752,7 @@ impl Call {
         let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
             return Err(open);
         };
+        let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
         if matches!(sound, LineSound::NotCut) {
             *sound = match self.cut_for_again(side, at, now).await {
@@ -870,6 +880,10 @@ impl Call {
         let Some(speech) = self.pausing.speech().cloned() else {
             return;
         };
+        // Nobody knows yet whether there is a fact in it.
+        if self.place.money.is_little() {
+            return;
+        }
         let mut held = Hold::none(&self.held);
         let Ok(clip) = self
             .clip(Side::Them, voice, ONCE, &mut held, now, Instant::now())
@@ -882,6 +896,7 @@ impl Call {
             end_ms: voice.1,
             speech: speech.clone(),
             names: self.names.clone(),
+            money: self.place.money.clone(),
             clip,
             held,
         });
@@ -923,6 +938,7 @@ impl Call {
             words,
             facts,
             names: self.names.clone(),
+            money: self.place.money.clone(),
             clip,
             held,
         }
@@ -1096,14 +1112,30 @@ impl Call {
         ControlFlow::Continue(())
     }
 
+    /// The money is gone: the checks pause until a ticket brings more. What was asked before is paid for and may still answer,
+    /// so nothing is forgotten; the sound that is here gets old by itself.
+    async fn look_at_the_money(&mut self, now: Instant) {
+        let known = matches!(self.paused, Some((Why::NoMoney, _)));
+        if known || !self.claims.allows_sound() || !self.place.money.is_used_up() {
+            return;
+        }
+        let why = Why::NoMoney;
+        self.paused = Some((why, now));
+        self.counts.pauses += 1;
+        tracing::info!(target: "assist_relay::telemetry", event = "call_paused", call = %self.place.id, reason = why.code());
+        self.say_paused(why.code()).await;
+    }
+
     /// Once a second.
     async fn tick(&mut self, now: Instant) {
         self.sound.age(now);
         self.lines.age(now);
         self.pausing.age(now);
+        self.look_at_the_money(now).await;
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
+            && (why != Why::NoMoney || !self.place.money.is_used_up())
         {
             self.paused = None;
             let resumed = Reply::Checks {
