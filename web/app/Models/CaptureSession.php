@@ -226,6 +226,17 @@ class CaptureSession extends Model
         return $this->hasMany(Transcript::class)->where('kind', TranscriptKind::Trial->value);
     }
 
+    /**
+     * Runs of Compare engines beside another version of their engine (finished before it, or waiting for their turn). In any
+     * workspace, as the transcripts: who may read the recording is asked before, and a deletion must reach every one.
+     *
+     * @return HasMany<EngineRun, $this>
+     */
+    public function engineRuns(): HasMany
+    {
+        return $this->hasMany(EngineRun::class)->withoutGlobalScope(WorkspaceScope::class);
+    }
+
     /** @return HasMany<Transcript, $this> every transcript row, comparison runs included (deleting, erasing) */
     public function allTranscripts(): HasMany
     {
@@ -440,6 +451,7 @@ class CaptureSession extends Model
         $parts = $this->origin === self::ORIGIN_REQUESTED ? RequestUpload::query()->whereIn('recording_id', $recordings->modelKeys())->get() : [];
         $recordings->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
+        $this->engineRuns()->delete(); // before the transcripts: a run that waits must not start as one after them
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
         $this->forceFill(['media_erased_at' => now()])->saveQuietly();
@@ -477,6 +489,7 @@ class CaptureSession extends Model
         app(ProviderCopyEraser::class)->eraseFor($this);
         $this->recordings()->get()->each(fn (Recording $r) => $r->delete());
         app(ScreenStore::class)->eraseFor($this);
+        $this->engineRuns()->delete();
         // The session is already loaded: hand it to each transcript instead of one query per transcript (C9, N+1).
         $this->allTranscripts()->get()->each(fn (Transcript $t) => $t->setRelation('captureSession', $this)->delete());
     }

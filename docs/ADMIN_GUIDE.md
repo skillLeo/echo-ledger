@@ -906,7 +906,8 @@ complain:
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
   An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
   with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
-- **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
+- **Export my data** makes a ZIP of everything the person owns, the finished runs of **Compare engines** on their
+  recordings included. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
 ## 7. The server's scheduled commands
