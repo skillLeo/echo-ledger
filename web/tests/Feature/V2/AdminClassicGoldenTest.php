@@ -55,7 +55,7 @@ it('renders the classic admin page exactly as before the re-theme while ui_v2.ad
     }
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
         ->and($html)->toBe(file_get_contents($file), "the classic admin {$name} page changed");
-})->with('classic admin pages');
+})->with('classic admin pages')->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);
 
 it('changes only the head under ui_v2.admin: the saved dashboard plus the design values, no markup change', function () {
     $admin = classicAdmin($this);
@@ -67,7 +67,7 @@ it('changes only the head under ui_v2.admin: the saved dashboard plus the design
     expect($html)->toContain('root.dataset.theme')
         ->and(trim((string) preg_replace('/\n\s*\n/', "\n", normaliseClassic((string) preg_replace($head, '', $html), (string) session()->token()))))
         ->toBe(trim((string) preg_replace('/\n\s*\n/', "\n", (string) file_get_contents(__DIR__.'/golden/admin-dashboard.html'))));
-});
+})->skip(fn (): bool => ! onSqlite(), SAVED_PAGES_ON_SQLITE);
 
 it('recolours only the plan columns\' badges under ui_v2.admin, neutral: a status badge such as Active keeps its colour', function () {
     $admin = classicAdmin($this);

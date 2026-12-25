@@ -479,7 +479,7 @@ describe('after the desktop\'s review', function () {
             DB::flushQueryLog();
             DB::enableQueryLog();
             $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings/devices')->assertOk()->getContent();
-            $passkeys = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains((string) $query['query'], '"passkeys"'))->count();
+            $passkeys = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains(plainSql((string) $query['query']), 'from passkeys'))->count();
             DB::disableQueryLog();
 
             return [$passkeys, $html];
