@@ -38,7 +38,7 @@ use tokio::time::Instant;
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
-use super::used::{Asks, COMPANY, Door, Kind, Kinds, WRITERS};
+use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -797,7 +797,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::look::MODEL;
-    use super::super::used::{Asker, Question};
+    use super::super::used::{Asker, Kind, Question};
     use super::*;
     use crate::provider::Usage;
 
