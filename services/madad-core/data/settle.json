@@ -4876,6 +4876,34 @@
    "clear": 0,
    "word": null,
    "shown": "The LAC unit is broken."
+  },
+  {
+   "id": "W238",
+   "name": "\"six and a half 6,500\" in both ears: it is looked at once more",
+   "lang": "ur",
+   "ear1": "ساڑھے 6,500 روپے ہیں۔",
+   "ear2": "ساڑھے 6,500 روپے ہیں۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ساڑھے 6,500 روپے ہیں۔"
+  },
+  {
+   "id": "W239",
+   "name": "\"six and a half 6,500\", and the other ear said it in words",
+   "lang": "ur",
+   "ear1": "ساڑھے 6,500 روپے ہیں۔",
+   "ear2": "ساڑھے چھ ہزار روپے ہیں",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ساڑھے 6,500 روپے ہیں۔"
   }
  ]
 }

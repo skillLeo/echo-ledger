@@ -1271,15 +1271,29 @@ impl<'a> Reader<'a> {
         None
     }
 
-    /// دوبارہ, "again", that an engine cut in two: "2 بارہ" and "دو بارہ". Not two at twelve o'clock.
+    /// الفان وخمسمية is 2,500: a van is not followed by "and five hundred".
+    fn hundreds_with_and(&self, i: usize, ahead: usize) -> bool {
+        let n = if self.word(i) == "و" { i + 1 } else { i };
+        let and = n > i || self.word(i).starts_with('و');
+        let digits = read_digits(self.word(n).trim_start_matches('و')).map(|(v, _)| v);
+        let value = || ahead.checked_sub(1).and_then(|ahead| self.look_on(n, ahead)).map(|k| k.v);
+        and && self.toks.get(i).is_some_and(|t| strip(&t.gap).is_empty()) && digits.or_else(value).is_some_and(|v| (100.0..1000.0).contains(&v))
+    }
+
+    /// دوبارہ, "again", as an engine writes it that puts digits for numbers: "2 بارہ". Not two at twelve o'clock, and two words may
+    /// be a number: "room دو بارہ".
     fn is_again(&self, i: usize) -> bool {
-        let is_two = |word: &str| word == "دو" || word == "2";
         self.lang == "ur"
             && self.word(i + 1) == "باره"
-            && is_two(self.word(i))
+            && self.word(i) == "2"
             && strip(&self.toks[i + 1].gap).is_empty()
             && self.b.clock_after.at(&self.toks, i + 2, false).is_none()
-            && !(self.unit_at(i + 2) || self.thing_after(i + 1))
+            && !(self.unit_at(i + 2) || self.thing_after(i + 1) || self.is_size(i + 2))
+    }
+
+    /// A hundred, a thousand, a lakh: دو بارہ ہزار is two or twelve thousand, and not "a thousand again".
+    fn is_size(&self, i: usize) -> bool {
+        i < self.toks.len() && self.lists(i).iter().any(|l| l.hundred.contains(self.word(i)) || l.scale.contains_key(self.word(i)))
     }
 
     /// The word lists a word is looked up in.
@@ -1304,7 +1318,7 @@ impl<'a> Reader<'a> {
         // Only the word itself is looked at: in a line of nothing else each one would ask all those before it.
         let part = |w: &str| small_word(w) || l.half.contains(w) || l.hundred.contains(w) || l.prefix_part.contains_key(w);
         let behind = || self.after_number(i, l) || i > 0 && strip(&self.toks[i].gap).is_empty() && part(self.word(i - 1));
-        if (l.scale_behind.contains(w) && !behind() || l.dual_or_thing.contains(w) && !self.toks[i].text.contains('أ')) && !before_money() {
+        if (l.scale_behind.contains(w) && !behind() || l.dual_or_thing.contains(w) && !self.toks[i].text.contains('أ') && !self.hundreds_with_and(i + 1, ahead)) && !before_money() {
             return None;
         }
         for (table, kind) in [(&l.value, K::Value), (&l.hundreds, K::Hundreds), (&l.scale, K::Scale), (&l.dual, K::Dual), (&l.joined, K::Joined), (&l.times, K::Times), (&l.part_after, K::Part)] {
@@ -1689,8 +1703,7 @@ impl<'a> Reader<'a> {
                             step = Some(2);
                         } else if n.kind == K::Digits && read_digits(self.word(j + 1)).is_some() {
                             // ساڑھے 6,000 is 6,500: the half belongs to the thousand that the digits stand for
-                            let of = |d: f64| [1e7, 1e5, 1e3, 1e2].into_iter().find(|scale| d >= *scale && py_mod(d, *scale) == 0.0).unwrap_or(1.0);
-                            cur = read_digits(self.word(j + 1)).map(|(d, _)| d + k.v * of(d));
+                            cur = read_digits(self.word(j + 1)).map(|(d, _)| with_part(d, k.v).0);
                             step = Some(2);
                         } else if matches!(n.kind, K::Hundred | K::Scale) && k.v != 0.5 {
                             cur = Some(1.0 + k.v);
@@ -2221,7 +2234,8 @@ impl<'a> Reader<'a> {
             let Some(at) = self.token_at(f.start) else { continue };
             let l = self.lists(at)[0];
             let all = at > 0 && f.value.num() >= Some(100.0) && first_is_digit(self.word(at)) && self.lists(at - 1)[0].part_or_all.contains(self.word(at - 1));
-            f.late |= all || l.with_before_scale.contains_key(self.word(at));
+            let held = l.prefix_part.get(self.word(at)).zip(read_digits(self.word(at + 1))).is_some_and(|(part, (d, _))| with_part(d, *part).1);
+            f.late |= all || held || l.with_before_scale.contains_key(self.word(at));
         }
     }
 
@@ -3739,6 +3753,21 @@ fn py_int(s: &str) -> Option<u64> {
 
 fn all_digits(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A half or a quarter spoken in front of digits, and whether the digits held it already: ساڑھے 6,000 is 6,500, and so is ساڑھے 6,500,
+/// where the engine wrote the whole number behind its first word.
+fn with_part(digits: f64, part: f64) -> (f64, bool) {
+    for scale in [1e7, 1e5, 1e3, 1e2].into_iter().filter(|scale| digits >= *scale) {
+        let rest = py_mod(digits, scale);
+        if rest == 0.0 {
+            return (digits + part * scale, false);
+        }
+        if rest == py_mod(part, 1.0) * scale {
+            return (digits, true);
+        }
+    }
+    (digits + part, false)
 }
 
 /// '15,000' -> (15000, []); '1,50,000' -> (150000, []); '15.000' -> (15000, [15]); '2.5' -> (2.5, []).
