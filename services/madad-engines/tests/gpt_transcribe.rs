@@ -167,6 +167,29 @@ async fn a_weak_mark_inside_a_number_counts() {
 }
 
 #[tokio::test]
+async fn a_weak_sign_beside_a_number_counts() {
+    for (before, sign, after) in [
+        ("15", "%", ""),
+        ("۱۵", "٪", " رعایت"),
+        ("", "-", "5"),
+        ("نعم", " -", "5"),
+        ("", "−", "٥"),
+        ("", " $", "200"),
+        ("200", "€", "."),
+        ("", "₨", "500"),
+        ("٥٠٠", "﷼", ""),
+    ] {
+        let pieces = [(before.as_bytes(), SURE), (sign.as_bytes(), WEAK), (after.as_bytes(), SURE)];
+        assert_eq!(sure(&pieces).await, Some(0.3), "{before}{sign}{after}");
+    }
+    // Beside no digit it changes no amount.
+    for (before, sign, after) in [("نعم", "-", "نعم"), ("نعم", " -", " 5"), ("نعم", "%", ""), ("15", ".", "")] {
+        let pieces = [(before.as_bytes(), SURE), (sign.as_bytes(), WEAK), (after.as_bytes(), SURE)];
+        assert_eq!(sure(&pieces).await, Some(0.99), "{before}{sign}{after}");
+    }
+}
+
+#[tokio::test]
 async fn with_nothing_but_marks_there_is_no_confidence() {
     for marks in [&["۔"][..], &[" ", "؟"], &["...", "!"]] {
         let marks: Vec<_> = marks.iter().map(|mark| (mark.as_bytes(), SURE)).collect();

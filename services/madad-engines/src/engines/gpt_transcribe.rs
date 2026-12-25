@@ -10,7 +10,8 @@
 //! - No word times: `verbose_json` is not for this model. So there are no words, and a confidence only for the whole
 //!   clip: exp of the lowest `logprob` among the text's pieces, so that one weak word does not hide behind the sure ones.
 //!   A mark or a space does not count: a doubt about a full stop is none about what was said. A mark between two digits
-//!   does, because it changes the number (`1.5`, `10:30`). With nothing but marks there is no confidence.
+//!   does, because it changes the number (`1.5`, `10:30`), and so does a percent, minus or currency sign directly beside
+//!   one (`15%`, `-5`, `$200`). With nothing but marks there is no confidence.
 //! - `languages[]` takes the place of `language`; both together are not allowed. A code the vendor does not take makes
 //!   it refuse the request.
 //! - One name with `<`, `>` or a line end makes the vendor refuse the whole request; [`crate::terms`] drops those.
@@ -27,7 +28,7 @@ use std::sync::Arc;
 use reqwest::multipart::Form;
 use serde::Deserialize;
 
-use crate::engine::{Answer, Call, Driver, Pending, confidence};
+use crate::engine::{Answer, Call, Driver, Pending, lowest};
 use crate::error::EngineError;
 use crate::http::{Auth, Http, file_part};
 use crate::info::{Build, Info, Kind, Region, Setup};
@@ -111,8 +112,13 @@ impl Piece {
     }
 }
 
-/// For every byte of the text whether it is part of what was said: a letter, a digit, or a mark between two digits. What is
-/// no whole character may be a letter, so it counts.
+/// The signs that change an amount: percent, minus, currency.
+fn changes_an_amount(c: char) -> bool {
+    matches!(c, '%' | '٪' | '‰' | '-' | '−' | '–' | '$' | '¢' | '£' | '¤' | '¥' | '﷼' | '\u{20A0}'..='\u{20CF}')
+}
+
+/// For every byte of the text whether it is part of what was said: a letter, a digit, a mark between two digits, or a sign
+/// beside one that changes the amount. What is no whole character may be a letter, so it counts.
 fn said(text: &[u8]) -> Vec<bool> {
     let mut chars = Vec::new();
     for chunk in text.utf8_chunks() {
@@ -123,7 +129,8 @@ fn said(text: &[u8]) -> Vec<bool> {
     let digit = |at: Option<usize>| at.and_then(|at| chars.get(at)).is_some_and(|(c, _)| c.is_numeric());
     let mut said = Vec::with_capacity(text.len());
     for (at, (c, bytes)) in chars.iter().enumerate() {
-        let in_a_number = !c.is_whitespace() && digit(at.checked_sub(1)) && digit(Some(at + 1));
+        let (before, after) = (digit(at.checked_sub(1)), digit(Some(at + 1)));
+        let in_a_number = (before && after && !c.is_whitespace()) || ((before || after) && changes_an_amount(*c));
         let counts = c.is_alphanumeric() || *c == char::REPLACEMENT_CHARACTER || in_a_number;
         said.extend(std::iter::repeat_n(counts, *bytes));
     }
@@ -135,16 +142,15 @@ fn said(text: &[u8]) -> Vec<bool> {
 fn clip_confidence(pieces: &[Piece]) -> Option<f64> {
     let text: Vec<u8> = pieces.iter().flat_map(Piece::text).copied().collect();
     let said = said(&text);
-    let (mut lowest, mut end) = (None, 0);
+    let (mut sure, mut end) = (Vec::new(), 0);
     for piece in pieces {
         let start = end;
         end += piece.text().len();
         if said[start..end].contains(&true) {
-            let logprob = piece.logprob.filter(|logprob| *logprob <= 0.0)?;
-            lowest = Some(lowest.map_or(logprob, |lowest: f64| lowest.min(logprob)));
+            sure.push(Some(piece.logprob.filter(|logprob| *logprob <= 0.0)?.exp()));
         }
     }
-    confidence(lowest.map(f64::exp))
+    lowest(sure)
 }
 
 impl From<Transcript> for Answer {
