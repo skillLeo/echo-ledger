@@ -1184,13 +1184,15 @@ class ViewCaptureSession extends ViewRecord
             ])
             ->action(function (array $data, CaptureSession $record): void {
                 try {
-                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language']);
+                    $runs = app(EngineComparison::class)->start($record, array_map(fn (string $v): ?EnginePick => EnginePick::parse($v), (array) $data['engines']), (string) $data['language'], $running);
                 } catch (RuntimeException $e) {
                     Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
 
                     return;
                 }
-                Notification::make()->title(__(':count engine run(s) queued', ['count' => count($runs)]))->body(__('Open “Engine results” when they are done.'))->success()->send();
+                Notification::make()->title($runs !== [] ? __(':count engine run(s) queued', ['count' => count($runs)]) : __('Nothing new was started'))
+                    ->body(($running !== [] ? __('Still running, so not started again: :runs.', ['runs' => implode(', ', $running)]).' ' : '').__('Open “Engine results” when they are done.'))
+                    ->status($runs !== [] ? 'success' : 'info')->send();
             });
     }
 

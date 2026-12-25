@@ -25,7 +25,7 @@
         <p class="el-muted">Read the same passage in each column. Pick the most accurate one as the first engine for its language; new recordings in that language then use it, with the model set on Settings.</p>
         <div class="el-cols">
             @foreach ($runs as $run)
-                <section class="el-col" aria-label="{{ $run['label'] }}">
+                <section class="el-col" aria-label="{{ implode(' · ', array_filter([$run['label'], $run['model']])) }}">
                     <div class="el-head">
                         <strong>{{ $run['label'] }}</strong>
                         <span class="el-muted">{{ implode(' · ', array_filter([$run['model'], $run['language'], $statusLabels[$run['status']] ?? $run['status']])) }}</span>

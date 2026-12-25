@@ -12,7 +12,8 @@ use App\Services\SettingsRepository;
 /**
  * One choice in "Compare engines": an engine, and optionally the exact model it runs (Scribe v2 or v3,
  * MAI-Transcribe 2 or 2.5), so the Accuracy Lab scores each model of an engine apart. Without a model the engine runs
- * the model set on Settings. Written `engine` or `engine:model`; only the models listed here are ever sent to an engine.
+ * the model set on Settings, and is the same choice as that model by its name (named). Written `engine` or `engine:model`;
+ * only the models listed here are ever sent to an engine.
  * The run keeps its choice in `meta.model_choice`. A recording keeps one run of each version of an engine (EngineRuns): a
  * new run replaces the earlier one of the same version.
  */
@@ -53,6 +54,17 @@ final readonly class EnginePick
         }
 
         return new self($key, $model);
+    }
+
+    /** This choice with the name of its model: without one it is the model set on Settings, when that is one listed here. */
+    public function named(SettingsRepository $settings): self
+    {
+        if ($this->model !== null || ! isset(self::SETTINGS[$this->engine->value])) {
+            return $this;
+        }
+        [$setting, $default] = self::SETTINGS[$this->engine->value];
+
+        return self::of($this->engine, (string) $settings->get($setting, $default));
     }
 
     /** What a run's stored choice ([$choice], '' for none) is, read back. */

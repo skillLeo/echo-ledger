@@ -6,18 +6,19 @@ namespace App\Services\Accuracy;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Http\Resources\TranscriptResource;
 use App\Jobs\ScoreAccuracyJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\EngineRun;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
+use App\Models\TranscriptRevision;
 use App\Services\ProviderCopyEraser;
 use App\Support\UrduText;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 /**
  * The comparison runs of a recording, several versions of one engine among them. A run is made as a `trial` transcript, of
@@ -50,15 +51,52 @@ final class EngineRuns
         return $session->trials()->find($id) ?? $session->engineRuns()->find($id);
     }
 
+    /** The run [$id] where it is now, taken for this transaction; null when it is gone or no run any more. Within lock(). */
+    public function take(CaptureSession $session, string $id): ?Transcript
+    {
+        return $session->trials()->lockForUpdate()->find($id) ?? $session->engineRuns()->lockForUpdate()->find($id);
+    }
+
     public function any(CaptureSession $session): bool
     {
         return $session->trials()->exists() || $session->engineRuns()->exists();
     }
 
-    /** The version a run was started with, '' for the model set on Settings. */
+    /**
+     * The version of its engine a run is: the model it was started with, else the one the engine said it ran, so far as it
+     * can be picked by name; '' for any other.
+     */
     public static function version(Transcript $run): string
     {
-        return mb_substr((string) EnginePick::choiceOf($run), 0, 64);
+        if ($run instanceof EngineRun) {
+            return $run->version;
+        }
+        $engine = $run->providerKey();
+
+        return $engine === null ? '' : (string) EnginePick::of($engine, EnginePick::choiceOf($run) ?? TranscriptResource::model($run))->model;
+    }
+
+    /**
+     * Its engine has it, or has heard it once and is asked again (in another language): it is paid for, so it stays when its
+     * version is asked for again. A run that was not sent yet costs nothing and gives way.
+     */
+    public static function atEngine(Transcript $run): bool
+    {
+        return ! $run->status->isTerminal() && ($run->status !== TranscriptStatus::Pending || $run->runNumber() > 0);
+    }
+
+    /**
+     * The words of a run as its engine wrote them. The vocabulary rules are not put on a run; one from before still has them
+     * in its words, with the engine's kept beside it.
+     *
+     * @return array{text: string|null, segments: list<array<string, mixed>>|null}
+     */
+    public static function written(Transcript $run): array
+    {
+        $original = $run instanceof EngineRun ? null : $run->revisions()->where('source', TranscriptRevision::ORIGINAL)->first();
+        $words = $original ?? $run;
+
+        return ['text' => $words->text, 'segments' => $words->segments];
     }
 
     /** Takes the recording for this transaction; null when it is gone. */
@@ -157,11 +195,9 @@ final class EngineRuns
             ->each(fn (string $sessionId) => rescue(fn () => $this->next($sessionId)));
     }
 
-    /** A kept run becomes the recording's transcript, under its id and with everything it had. Within a transaction. */
-    public function toFinal(EngineRun $run): void
+    /** A kept run becomes the recording's transcript, under its id and with everything it had. [$kept] is taken (take). */
+    public function toFinal(EngineRun $kept): void
     {
-        $kept = EngineRun::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($run->id)->lockForUpdate()->first()
-            ?? throw new RuntimeException('That comparison run is gone. Open “Engine results” again.');
         // Quietly, as a comparison transcript becomes one: it is no new transcript to tell anybody about.
         (new Transcript)->forceFill([
             ...self::carried($kept),
@@ -177,12 +213,11 @@ final class EngineRuns
         $this->eraser->scheduleFor($run); // the copy at its engine's company, when that is not erased yet
         $version = self::version($run);
         $session->engineRuns()->where('provider', $run->provider)->where('version', $version)->delete();
-        (new EngineRun)->forceFill([...self::carried($run), 'workspace_id' => $session->workspace_id, 'version' => $version])->save();
+        (new EngineRun)->forceFill([...self::carried($run), ...self::written($run), 'workspace_id' => $session->workspace_id, 'version' => $version])->save();
         $run->setRelation('captureSession', $session)->delete();
 
         // A score written while it moved is lost with the row it was written on: a run without one is scored here.
-        $score = ($run->meta ?? [])['score'] ?? null;
-        if ($run->status === TranscriptStatus::Completed && $session->hasReference() && (! is_array($score) || ($score['roman_pending'] ?? false) === true)) {
+        if ($run->status === TranscriptStatus::Completed && $session->hasReference() && ! AccuracyLab::isScored($session, $run)) {
             ScoreAccuracyJob::dispatch($session->id)->afterCommit();
         }
     }

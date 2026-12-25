@@ -16,11 +16,12 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
  * version picked while another one runs waits here for its turn, still without words (App\Services\Accuracy\EngineRuns).
  *
  * It reads as the comparison transcript it was (kind `trial`), so it is listed, scored and chosen like one, and it keeps its
- * id, so its rows in the usage ledger stay its own. It is never the recording's transcript, searched, shared, exported or
- * synced. Nothing searches its words, so unlike a transcript's they are encrypted; they go with the recording.
+ * id, so its rows in the usage ledger stay its own. It is never the recording's transcript, searched, shared or synced; it is
+ * in the person's own "Export my data". Nothing searches its words, so unlike a transcript's they are encrypted; they go
+ * with the recording.
  *
  * @property int $workspace_id
- * @property string $version the model picked by name (EnginePick), '' for the one set on Settings
+ * @property string $version the model it runs, by the name it is picked by (EnginePick); '' for one that has none
  */
 class EngineRun extends Transcript
 {

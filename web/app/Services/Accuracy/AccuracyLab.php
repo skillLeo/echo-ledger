@@ -60,8 +60,14 @@ final class AccuracyLab
     /** The spoken words of a transcript, line by line (the default reference before the owner corrects it). */
     public static function spokenText(?Transcript $transcript): string
     {
+        return self::spokenLines($transcript->segments ?? []);
+    }
+
+    /** @param  list<array<string, mixed>>  $segments */
+    private static function spokenLines(array $segments): string
+    {
         return implode("\n", array_values(array_filter(array_map(
-            fn ($s): string => trim((string) ($s['text'] ?? '')), $transcript->segments ?? []), fn (string $t): bool => $t !== '')));
+            fn ($s): string => trim((string) ($s['text'] ?? '')), $segments), fn (string $t): bool => $t !== '')));
     }
 
     /**
@@ -128,6 +134,9 @@ final class AccuracyLab
      * Scores every finished comparison run of the recording that has no score for the current references: the original
      * transcript against the original reference, its Roman Urdu view against the Roman Urdu one. A run whose Roman Urdu
      * view is not made yet has it made; the recording is scored again when it is ready (MakeTranscriptViewsJob).
+     *
+     * A comparison is about the engines, so the words are those the engine wrote, before any vocabulary rule: a rule added
+     * between two runs would give the same words two numbers. A score from before that is made again (`as_written`).
      */
     public function scoreSession(CaptureSession $session): int
     {
@@ -138,8 +147,7 @@ final class AccuracyLab
         $scored = 0;
         foreach ([$session->trials(), $session->engineRuns()] as $runs) {
             foreach ($runs->with('captureSession')->where('status', TranscriptStatus::Completed->value)->get() as $run) {
-                $previous = $run->meta['score'] ?? null;
-                if (is_array($previous) && ($previous['reference'] ?? null) === $hash && ($previous['roman_pending'] ?? false) !== true) {
+                if (self::isScored($session, $run)) {
                     continue;
                 }
                 $roman = $session->reference_roman !== null ? $this->romanView($run) : null;
@@ -147,7 +155,8 @@ final class AccuracyLab
                 $audioMinutes = max(1 / 60, (int) ($session->duration_ms ?? 0) / 60000);
                 $run->forceFill(['meta' => [...($run->meta ?? []), 'score' => array_filter([
                     'reference' => $hash,
-                    'original' => $session->reference_text !== null ? self::rates($session->reference_text, self::spokenText($run), false) : null,
+                    'as_written' => true,
+                    'original' => $session->reference_text !== null ? self::rates($session->reference_text, self::spokenLines(EngineRuns::written($run)['segments'] ?? []), false) : null,
                     'roman' => is_string($roman) ? self::rates((string) $session->reference_roman, $roman, true) : null,
                     'roman_pending' => $roman === false ? true : null,
                     'seconds_per_audio_minute' => $seconds !== null ? round($seconds / $audioMinutes, 1) : null,
@@ -157,6 +166,15 @@ final class AccuracyLab
         }
 
         return $scored;
+    }
+
+    /** Whether [$run] has its whole score against the references [$session] has now. */
+    public static function isScored(CaptureSession $session, Transcript $run): bool
+    {
+        $score = $run->meta['score'] ?? null;
+
+        return is_array($score) && ($score['reference'] ?? null) === self::referenceHash($session)
+            && ($score['as_written'] ?? false) === true && ($score['roman_pending'] ?? false) !== true;
     }
 
     /**

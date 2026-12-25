@@ -375,11 +375,12 @@ final class TranscriptStore
 
     /**
      * Text replacements of the vocabulary on a new final transcript: the client's first, then the global ones. The
-     * provider's text stays restorable (the editor keeps it as the original revision).
+     * provider's text stays restorable (the editor keeps it as the original revision). A comparison run keeps the words its
+     * engine wrote, which are shown and scored; it gets the rules when it becomes the transcript (EngineComparison).
      */
-    private function applyVocabulary(Transcript $transcript): void
+    public function applyVocabulary(Transcript $transcript): void
     {
-        if ($transcript->kind === TranscriptKind::Live) {
+        if (in_array($transcript->kind, [TranscriptKind::Live, TranscriptKind::Trial], true)) {
             return;
         }
         $rules = [...TextReplacements::rules($transcript->captureSession->client?->replacements), ...$this->settings->globalReplacements()];

@@ -465,7 +465,7 @@ it('offers MAI by name for a stereo recording only with a file per side', functi
     expect(array_keys($comparison->options('en', $without->refresh())))->toContain(...$mai);
 });
 
-it('counts the cost of a run that is replaced while its engine still works on it, once', function () {
+it('pays for a run once: one that is at its engine is kept, and a version thrown away there is counted', function () {
     Queue::fake();
     $this->admin = $this->signInAsAdmin();
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key_1234567890');
@@ -473,28 +473,35 @@ it('counts the cost of a run that is replaced while its engine still works on it
     $this->readyRecording($session);
     $comparison = app(EngineComparison::class);
     $ledger = fn () => UsageLedgerEntry::query()->withoutGlobalScopes()->where('capture_session_id', $session->id);
-    $start = fn (string $model): Transcript => $comparison->start($session, [EnginePick::parse('elevenlabs:'.$model)], 'ar')[0];
+    $start = fn (string $model): ?Transcript => $comparison->start($session, [EnginePick::parse('elevenlabs:'.$model)], 'ar')[0] ?? null;
 
     // Never sent to the engine: nothing to pay.
     $start('scribe_v2');
     $working = $start('scribe_v2');
     expect($ledger()->count())->toBe(0);
 
-    // At the engine, its answer comes by webhook: both sides of the ten minutes are paid.
+    // At the engine, its answer comes by webhook. Asked for again, it was replaced here, counted, and run a second time: two
+    // payments for one result, which nobody asks for. Now it stays, and the second click starts nothing.
     $working->forceFill(['status' => TranscriptStatus::Submitted, 'provider_job_id' => 'job-1', 'attempts' => 1])->save();
-    $done = $start('scribe_v2');
-    expect($ledger()->count())->toBe(1)
-        ->and($ledger()->first())->transcript_id->toBe($working->id)->billed_ms->toEqual(1_200_000)
-        ->and((float) $ledger()->first()->cost_usd)->toBeGreaterThan(0.0);
+    expect($start('scribe_v2'))->toBeNull()
+        ->and($session->trials()->sole()->id)->toBe($working->id)
+        ->and($ledger()->count())->toBe(0);
 
-    // A finished run has its row already: replacing it adds none.
-    $done->forceFill(['status' => TranscriptStatus::Completed, 'provider_job_id' => 'job-2', 'attempts' => 1])->save();
-    app(UsageLedger::class)->recordFinal($done, new NormalizedTranscript('x', []));
-    $start('scribe_v2');
-    expect($ledger()->count())->toBe(2);
-    // Nor does another model that waits for it.
+    // A finished run has its row already: replacing it adds none, nor does another model that waits for it.
+    $working->forceFill(['status' => TranscriptStatus::Completed])->save();
+    app(UsageLedger::class)->recordFinal($working, new NormalizedTranscript('x', []));
+    $done = $start('scribe_v2');
     $start('scribe_v3');
-    expect($ledger()->count())->toBe(2);
+    expect($ledger()->sole()->transcript_id)->toBe($working->id);
+
+    // The second version of the recording gives way to a run while its engine works on it: both sides of its ten minutes are paid.
+    $second = $session->allTranscripts()->create(['kind' => TranscriptKind::Alternate, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Submitted,
+        'language' => 'ar', 'provider_job_id' => 'job-2', 'meta' => []]);
+    $done->forceFill(['status' => TranscriptStatus::Completed, 'text' => 'x', 'segments' => []])->save();
+    $comparison->useAsTranscript($done);
+    expect($ledger()->count())->toBe(2)
+        ->and($ledger()->where('transcript_id', $second->id)->sole())->billed_ms->toEqual(1_200_000)
+        ->and((float) $ledger()->where('transcript_id', $second->id)->sole()->cost_usd)->toBeGreaterThan(0.0);
 });
 
 it('lists every model of an engine in the Compare engines dialog and queues the picked ones', function () {

@@ -55,16 +55,23 @@ final class EngineComparison
         private readonly SttManager $stt,
         private readonly UsageLedger $ledger,
         private readonly EngineRuns $runs,
+        private readonly TranscriptStore $store,
     ) {}
 
     /**
      * Starts one run for each pick. A pick replaces the earlier run of the same engine and version only; where another
-     * version of its engine is still running, it waits until that one has ended.
+     * version of its engine is still running, it waits until that one has ended. An engine as set on Settings and the same
+     * model by its name are one version. A version that is at its engine now stays and is not started again, which would be
+     * paid twice for one result: [$running] names those.
      *
      * @param  list<SttProviderKey|EnginePick|null>  $engines
-     * @return list<Transcript>
+     * @param  list<string>|null  $running
+     *
+     * @param-out list<string> $running
+     *
+     * @return list<Transcript> the runs that were started
      */
-    public function start(CaptureSession $session, array $engines, ?string $language): array
+    public function start(CaptureSession $session, array $engines, ?string $language, ?array &$running = null): array
     {
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
             throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
@@ -77,6 +84,7 @@ final class EngineComparison
             if (! $pick instanceof EnginePick || ! in_array($pick->engine, $allowed, true)) {
                 continue;
             }
+            $pick = $pick->named($this->settings);
             if (! $this->hears($pick, $session)) {
                 throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
             }
@@ -86,21 +94,26 @@ final class EngineComparison
             throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
         }
         $picks = array_slice(array_values($picks), 0, self::MAX_ENGINES);
-        $ids = DB::transaction(function () use ($session, $picks, $language): array {
+        [$ids, $running] = DB::transaction(function () use ($session, $picks, $language): array {
             // The runs before the recording: a result being stored locks them in this order too (TranscriptStore), so neither
             // waits for the other for ever.
             $session->trials()->whereIn('provider', array_map(fn (EnginePick $p): string => $p->engine->value, $picks))->orderBy('id')->lockForUpdate()->get(['id']);
             $this->runs->lock($session->id) ?? throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
-            $ids = [];
+            $ids = $running = [];
             foreach ($picks as $pick) {
-                $previous = $session->trials()->where('provider', $pick->engine->value)->first();
+                $previous = $session->trials()->where('provider', $pick->engine->value)->lockForUpdate()->first();
                 if ($previous instanceof Transcript && EngineRuns::version($previous) === (string) $pick->model) {
+                    if (EngineRuns::atEngine($previous)) {
+                        $running[] = $pick->label().' · '.LanguageChoice::label($previous->language);
+
+                        continue;
+                    }
                     $this->discard($previous);
                 }
                 $ids[] = $this->runs->wait($session, $pick, $language)->id;
             }
 
-            return $ids;
+            return [$ids, $running];
         }, 3);
         $this->runs->next($session->id);
 
@@ -193,6 +206,7 @@ final class EngineComparison
             $row = $costs->get($run->id);
             $score = $run->status === TranscriptStatus::Completed ? AccuracyLab::scoreOf($session, $run) : null;
             $warning = $run->meta['script_warning'] ?? null;
+            $words = EngineRuns::written($run);
 
             return [
                 'id' => $run->id,
@@ -214,7 +228,7 @@ final class EngineComparison
                 'scoring' => $score === null && $run->status === TranscriptStatus::Completed && $session->hasReference(),
                 'script_warning' => is_string($warning) ? ScriptCheck::label($warning) : null,
                 'not_default' => $this->whyNotDefault($run),
-                'text' => (string) $run->text,
+                'text' => (string) $words['text'],
             ];
         })->values()->all();
     }
@@ -243,15 +257,22 @@ final class EngineComparison
         };
     }
 
-    /** The winner's text becomes the recording's transcript; the current one is kept as the second version. */
+    /**
+     * The winner's text becomes the recording's transcript; the current one is kept as the second version. The run is read
+     * again once the recording is held: since the page was opened it may have moved beside another version of its engine, or be
+     * gone, and then nothing changes.
+     */
     public function useAsTranscript(Transcript $run): void
     {
         $this->assertRun($run);
-        if ($run->status !== TranscriptStatus::Completed) {
-            throw new RuntimeException('Only a finished run can become the transcript.');
-        }
-        $session = $run->captureSession;
-        DB::transaction(function () use ($run, $session): void {
+        DB::transaction(function () use ($run): void {
+            // The transcripts before the recording, as in start(). Both are read here, so a second try starts from what is stored.
+            Transcript::query()->where('capture_session_id', $run->capture_session_id)->orderBy('id')->lockForUpdate()->get(['id']);
+            $session = $this->runs->lock($run->capture_session_id);
+            $run = ($session !== null ? $this->runs->take($session, $run->id) : null) ?? throw new RuntimeException('That comparison run is gone. Open “Engine results” again.');
+            if ($run->status !== TranscriptStatus::Completed) {
+                throw new RuntimeException('Only a finished run can become the transcript.');
+            }
             $alternate = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
             if ($alternate instanceof Transcript) {
                 $this->discard($alternate);
@@ -267,8 +288,12 @@ final class EngineComparison
             }
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
-        });
-        $this->runs->next($session->id); // its place is free: a version of its engine may wait for it
+        }, 3);
+        $final = Transcript::query()->find($run->id);
+        if ($final !== null && ! $final->revisions()->exists()) { // a run from before has the rules in its words already
+            $this->store->applyVocabulary($final);
+        }
+        $this->runs->next($run->capture_session_id); // its place is free: a version of its engine may wait for it
     }
 
     private function assertRun(Transcript $run): void

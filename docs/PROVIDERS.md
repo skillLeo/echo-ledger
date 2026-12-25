@@ -171,7 +171,10 @@ is kept as a comparison run (never searched or shared). **Engine results** lists
 for a recording with an Accuracy Lab reference, the score of each run; **Make default for …** puts that engine first for the language, and **Use as transcript** swaps it in (the old
 one becomes the second version). A run of a model that new recordings do not use says so in place of **Make default**.
 Two versions of one engine, such as Scribe v2 and Scribe v3, can be picked together: they run one after the other, and both
-results stay. A new run of the same version replaces its earlier one on that recording.
+results stay. A new run of the same version replaces its earlier one on that recording; an engine as set on Settings and
+the same model by its name are one version. A version that is at its engine is not started again until it has ended, so one
+result is never paid twice. A run is shown and scored with the words its engine wrote. The vocabulary's replacements are
+applied when it becomes the transcript. Finished runs are in the person's **Export my data**.
 
 ## Vocabulary
 
