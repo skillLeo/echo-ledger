@@ -21,6 +21,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -54,6 +55,9 @@ final class CallTicket
 
     /** The relay takes a ticket this long after its end, for clocks that differ: until then it may spend. */
     public const LEEWAY_SECONDS = 30;
+
+    /** A call that is over has stopped at the relay by then, and what it spent is reported (CallsThatMustStop). */
+    public const STOPPED_SECONDS = 60;
 
     public function __construct(
         private readonly CallKeys $keys,
@@ -91,10 +95,7 @@ final class CallTicket
         [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights): array {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
-            $cents = min((int) config('madad.MA-04d.ticket_cents'), $this->left($user, $call->id));
-            if ($cents < 1) {
-                throw new ApiError(402, 'budget_exhausted', 'This month\'s checks during calls are used up. Captions keep working.', ['fallback' => 'captions_only']);
-            }
+            $cents = $this->mayStillSpend($user, $call->id);
             if (array_key_exists('file_id', $asked) && $row->client_id !== $file) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
@@ -143,6 +144,22 @@ final class CallTicket
         return $status === SessionStatus::Recording && $since->gt(now()->subHours(self::MAX_CALL_HOURS));
     }
 
+    /** US cents the call [$callId] of [$user] may spend from now on, at least 1; with nothing left, the reason. */
+    private function mayStillSpend(User $user, string $callId): int
+    {
+        $ofCall = (int) config('madad.MA-04d.ticket_cents') - $this->spent($user, $callId);
+        $ofMonth = $this->left($user, $callId);
+        if (min($ofCall, $ofMonth) > 0) {
+            return min($ofCall, $ofMonth);
+        }
+        [$reason, $message] = match (true) {
+            $ofCall < 1 => ['call', 'This call has used up its checks. Captions keep working.'],
+            $this->spent($user) < (int) config('madad.MA-04d.month_cents') => ['held', 'Your other calls are using the checks that are left this month. Try again in a few minutes. Captions keep working.'],
+            default => ['month', 'This month\'s checks during calls are used up. Captions keep working.'],
+        };
+        throw new ApiError(402, 'budget_exhausted', $message, ['reason' => $reason, 'fallback' => 'captions_only']);
+    }
+
     /**
      * US cents [$user] may still spend on checks this month, less what is held back for their other calls. The server's
      * super admin has no month's limit.
@@ -152,16 +169,26 @@ final class CallTicket
         if ($this->plans->hasNoLimit($user->id)) {
             return (int) config('madad.MA-04d.month_cents');
         }
-        $spent = (int) ceil(100 * (float) UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)
-            ->where('use_case', self::USE_CASE)->where('billable', true)->where('occurred_at', '>=', UsagePeriod::current($this->settings)['start'])->sum('cost_usd'));
+        $calls = fn (): Builder => CaptureSession::acrossPeople()->withTrashed()->select('id')->where('user_id', $user->id);
         $held = (int) MadadCall::acrossPeople()->where('user_id', $user->id)->when($exceptCall !== null, fn ($q) => $q->whereKeyNot($exceptCall))
-            ->where(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
-                // The call goes on: its next ticket holds the same money, however long the app was away.
-                ->orWhereIn('capture_session_id', CaptureSession::acrossPeople()->select('id')->where('user_id', $user->id)
-                    ->where('status', SessionStatus::Recording)->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS))))
+            // The call goes on: its next ticket holds the same money, however long the app was away.
+            ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('status', SessionStatus::Recording)->whereNull('deleted_at')
+                ->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS)->subSeconds(self::STOPPED_SECONDS)))
+                // It is over a moment ago: the relay hears it with its next question, and may spend until then.
+                ->orWhere(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
+                    ->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))))
             ->sum('held_cents');
 
-        return max(0, (int) config('madad.MA-04d.month_cents') - $spent - $held);
+        return max(0, (int) config('madad.MA-04d.month_cents') - $this->spent($user) - $held);
+    }
+
+    /** US cents of checks that were reported: of one call, or of [$user]'s month. */
+    private function spent(User $user, ?string $callId = null): int
+    {
+        return (int) ceil(100 * (float) UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)
+            ->where('use_case', self::USE_CASE)->where('billable', true)
+            ->when($callId !== null, fn ($q) => $q->where('capture_session_id', $callId), fn ($q) => $q->where('occurred_at', '>=', UsagePeriod::current($this->settings)['start']))
+            ->sum('cost_usd'));
     }
 
     /**
