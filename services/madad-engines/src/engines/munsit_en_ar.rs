@@ -6,12 +6,19 @@
 use crate::http::Auth;
 use crate::info::{Build, Info, Kind, Region};
 use crate::price::{Price, Rate};
+use crate::privacy::Privacy;
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "munsit-en-ar",
     kind: Kind::Engine,
     vendor: "Munsit",
+    // It names no time, and no page shows the call that deletes a clip.
+    privacy: Privacy { trains: Some(false), ..Privacy::UNKNOWN },
+    trains_unless_opted_out: false,
+    quota: Quota::UNKNOWN,
+    previews: &[],
     family: "munsit",
     models: &["munsit-en-ar"],
     regions: &[

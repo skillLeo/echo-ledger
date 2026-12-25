@@ -6,12 +6,23 @@
 use crate::http::Auth;
 use crate::info::{Build, Info, Kind, Region};
 use crate::price::{Price, Rate};
+use crate::privacy::{Deletes, Keeps, Privacy};
+use crate::quota::Quota;
 use crate::terms::TermRules;
 
 pub static INFO: Info = Info {
     id: "soniox-async-v6",
     kind: Kind::Engine,
     vendor: "Soniox",
+    privacy: Privacy {
+        keeps: Some(Keeps::UntilDeleted { then_days: 0 }),
+        trains: Some(false),
+        deletes: Some(Deletes::AfterUse),
+        on_our_page: true,
+    },
+    trains_unless_opted_out: false,
+    quota: Quota { at_once: Some(100), ..Quota::UNKNOWN },
+    previews: &[],
     family: "soniox",
     models: &["stt-async-v6"],
     regions: &[

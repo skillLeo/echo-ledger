@@ -10,13 +10,24 @@ use reqwest::multipart::Part;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 
+use crate::copies;
 use crate::error::{EngineError, SetupError};
 use crate::key::Key;
 
 /// The words of a 20-second clip with times are a few kilobytes. Nothing real comes near this.
 pub const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 
+/// How much of a larger answer is looked through for the id of a copy, and how much of it is kept at a time.
+const MAX_READ_FOR_AN_ID: usize = 16 * 1024 * 1024;
+const WINDOW: usize = 64 * 1024;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the body of an answer may take once it has begun. The answer is ready by then.
+const BODY_TIMEOUT: Duration = Duration::from_secs(20);
+/// The longest wait that is believed when a vendor names one.
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+/// Refused before the sound was looked at: a bad key, no money, too large, too many. The vendor has nothing to keep.
+const NOT_TAKEN: [u16; 5] = [401, 402, 403, 413, 429];
 
 /// Which header a vendor wants its key in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +64,11 @@ impl fmt::Debug for Http {
 /// A successful answer: its status (a vendor may say "still working" with 202) and its body.
 pub struct Reply {
     pub status: u16,
+    /// What was read of it. It may have broken off: [`Reply::json`] says so, and only [`Reply::id`] reads it anyway.
     pub body: Vec<u8>,
+    /// The end of an answer that was too large to keep.
+    end: Vec<u8>,
+    broken: Option<EngineError>,
 }
 
 impl fmt::Debug for Reply {
@@ -63,10 +78,38 @@ impl fmt::Debug for Reply {
 }
 
 impl Reply {
-    /// The body as JSON of the shape `T`; anything else is [`EngineError::BadAnswer`].
+    /// The body as JSON of the shape `T`; anything else is [`EngineError::BadAnswer`]. An answer that broke off or is
+    /// over [`MAX_ANSWER_BYTES`] is the error of that, also when what was read of it looks whole.
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, EngineError> {
-        serde_json::from_slice(&self.body).map_err(|_| EngineError::BadAnswer)
+        match self.broken {
+            Some(error) => Err(error),
+            None => serde_json::from_slice(&self.body).map_err(|_| EngineError::BadAnswer),
+        }
     }
+
+    /// The id a vendor gives in the field `name`, wherever it stands, to delete its copy ([`crate::copies`]). Ask for it
+    /// before [`Reply::json`]: it is looked for in the plain body, so an answer that broke off or cannot be read still
+    /// gives its copy up. A heard text cannot pass for it: the quotes in one are written `\"`.
+    pub fn id(&self, name: &str) -> Option<String> {
+        let name = format!("\"{name}\"");
+        let id_in = |part: &Vec<u8>| {
+            let id = String::from_utf8_lossy(part).split(&name).skip(1).find_map(|rest| {
+                let value = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+                Some(value.split_once('"')?.0.to_owned())
+            });
+            id.filter(|id| !id.is_empty())
+        };
+        [&self.body, &self.end].into_iter().find_map(id_in)
+    }
+}
+
+/// What came of a request of which only the status counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Status(u16),
+    NotSent,
+    /// It went out, and the vendor may have done it.
+    AnswerLost,
 }
 
 impl Http {
@@ -111,7 +154,10 @@ impl Http {
     }
 
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        let request = self.client.request(method, format!("{}{path}", self.base));
+        // Without its slash a path would go on with the host's name: `@other.example/x`. An empty address is refused when
+        // the request is built.
+        let address = if path.starts_with('/') { format!("{}{path}", self.base) } else { String::new() };
+        let request = self.client.request(method, address);
         match &self.key {
             Some(key) => request.header(self.header, key.clone()),
             None => request,
@@ -119,24 +165,35 @@ impl Http {
     }
 
     /// Sends a request and reads the answer, up to [`MAX_ANSWER_BYTES`]. A status that is no success is an error; its
-    /// body is never read, since a vendor may repeat the request in it.
+    /// body is never read, since a vendor may repeat the request in it. An answer that began well and then broke off is
+    /// no error yet: the id in it is worth having ([`Reply::id`]), and [`Reply::json`] tells the error.
     pub async fn send(&self, request: RequestBuilder) -> Result<Reply, EngineError> {
-        let mut response = request.send().await.map_err(|e| network_error(&e))?;
+        let request = request.build().map_err(|e| network_error(&e))?;
+        let carries = request.method() == Method::POST;
+        if carries {
+            copies::may_be_taken();
+        }
+        let response = self.client.execute(request).await;
+        let not_taken = match &response {
+            Ok(response) => NOT_TAKEN.contains(&response.status().as_u16()),
+            Err(error) => error.is_connect(),
+        };
+        if carries && not_taken {
+            copies::was_not_taken();
+        }
+        let mut response = response.map_err(|e| network_error(&e))?;
         let status = response.status();
         if !status.is_success() {
             return Err(status_error(status, response.headers()));
         }
-        if response.content_length().is_some_and(|length| length > MAX_ANSWER_BYTES as u64) {
-            return Err(EngineError::TooLarge);
-        }
-        let mut body = Vec::new();
-        while let Some(bytes) = response.chunk().await.map_err(|e| network_error(&e))? {
-            if body.len() + bytes.len() > MAX_ANSWER_BYTES {
-                return Err(EngineError::TooLarge);
-            }
-            body.extend_from_slice(&bytes);
-        }
-        Ok(Reply { status: status.as_u16(), body })
+        let (mut body, mut end) = (Vec::new(), Vec::new());
+        let broken = tokio::time::timeout(BODY_TIMEOUT, read(&mut response, &mut body, &mut end)).await;
+        let broken = match broken.unwrap_or(Err(EngineError::Timeout)) {
+            // Also when it broke off later: asked again, it would be as large, and leave one more copy.
+            _ if !end.is_empty() => Some(EngineError::TooLarge),
+            read => read.err(),
+        };
+        Ok(Reply { status: status.as_u16(), body, end, broken })
     }
 
     /// [`Http::send`], and the answer as JSON of the shape `T`.
@@ -145,9 +202,36 @@ impl Http {
     }
 
     /// For the deletes ([`crate::copies`]): only the status counts.
-    pub(crate) async fn status(&self, request: reqwest::Request) -> Option<StatusCode> {
-        self.client.execute(request).await.ok().map(|response| response.status())
+    pub(crate) async fn status(&self, request: reqwest::Request) -> Outcome {
+        match self.client.execute(request).await {
+            Ok(response) => Outcome::Status(response.status().as_u16()),
+            Err(error) if error.is_connect() => Outcome::NotSent,
+            Err(_) => Outcome::AnswerLost,
+        }
     }
+}
+
+/// Reads the body until its end or the limit. What was read is in `body` either way. When the vendor keeps a copy, the end
+/// of an answer that is too large is still looked at, because its id may stand there: `end` is a small window over it.
+async fn read(response: &mut reqwest::Response, body: &mut Vec<u8>, end: &mut Vec<u8>) -> Result<(), EngineError> {
+    let most = if copies::is_counting() { MAX_READ_FOR_AN_ID } else { MAX_ANSWER_BYTES };
+    let mut read = 0;
+    while let Some(bytes) = response.chunk().await.map_err(|e| network_error(&e))? {
+        read += bytes.len();
+        if read > most {
+            break;
+        } else if read <= MAX_ANSWER_BYTES {
+            body.extend_from_slice(&bytes);
+        } else {
+            if end.is_empty() {
+                // The id may stand across the limit.
+                end.extend_from_slice(&body[body.len().saturating_sub(WINDOW)..]);
+            }
+            end.extend_from_slice(&bytes);
+            end.drain(..end.len().saturating_sub(WINDOW));
+        }
+    }
+    if read > MAX_ANSWER_BYTES { Err(EngineError::TooLarge) } else { Ok(()) }
 }
 
 fn network_error(error: &reqwest::Error) -> EngineError {
@@ -163,10 +247,10 @@ fn status_error(status: StatusCode, headers: &HeaderMap) -> EngineError {
     }
 }
 
-/// `Retry-After` in seconds. The form with a date is not read: the caller then waits as it likes.
+/// `Retry-After` in seconds, at most [`LONGEST_WAIT`]. The form with a date is not read: the caller then waits as it likes.
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let seconds: f64 = headers.get(RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()?;
-    Duration::try_from_secs_f64(seconds).ok()
+    Duration::try_from_secs_f64(seconds).ok().map(|wait| wait.min(LONGEST_WAIT))
 }
 
 /// The sound as a file in a multipart request: `file_part(clip.wav(), "audio/wav", "clip.wav")`.
@@ -204,6 +288,9 @@ mod tests {
         };
         assert_eq!(wait("7"), Some(Duration::from_secs(7)));
         assert_eq!(wait(" 0.5 "), Some(Duration::from_millis(500)));
+        for long in ["300", "3600", "1e18"] {
+            assert_eq!(wait(long), Some(Duration::from_secs(300)), "{long}: a clock cannot even count to the last one");
+        }
         for nonsense in ["Fri, 25 Dec 2026 10:00:00 GMT", "-1", "1e300", "NaN", "inf", ""] {
             assert_eq!(wait(nonsense), None, "{nonsense}");
         }
@@ -219,6 +306,26 @@ mod tests {
     }
 
     #[test]
+    fn the_id_of_a_copy_is_found_in_whatever_was_read() {
+        let id = |body: &str| Reply { status: 200, body: body.into(), end: vec![], broken: Some(EngineError::Network) }.id("jobId");
+        assert_eq!(id(r#"{"data": {"jobId" : "66e3f2a1", "text": "سبع"#), Some("66e3f2a1".into()), "it broke off after the id");
+        assert_eq!(id(r#"{"jobId": null, "job": {"jobId":"7"}}"#), Some("7".into()));
+        for none in [
+            r#"{"jobId": "66e3f2"#, // broke off inside the id: another one's, or nobody's
+            r#"{"jobId": null}"#,
+            r#"{"jobId": ""}"#,
+            r#"{"jobId": 66}"#,
+            r#"{"text": "the field \"jobId\": \"66\"", "words": ["jobId", "66"]}"#,
+            r#"{"parentJobId": "66"}"#,
+            "",
+        ] {
+            assert_eq!(id(none), None, "{none}");
+        }
+        let reply = Reply { status: 200, body: b"{}".into(), end: br#"ds": [], "jobId": "9"}"#.into(), broken: Some(EngineError::Network) };
+        assert_eq!((reply.id("jobId"), reply.json::<serde_json::Value>()), (Some("9".into()), Err(EngineError::Network)));
+    }
+
+    #[test]
     fn requests_go_to_the_fixed_host_with_the_key_in_its_header() {
         let auth = Auth { header: "authorization", prefix: "Bearer " };
         let http = Http::new(Host::Vendor("https://vendor.example"), auth, &Key::new("test-key-aaaa")).unwrap();
@@ -231,6 +338,19 @@ mod tests {
         let shown = format!("{http:?} {request:?}");
         assert!(!shown.contains("aaaa"), "{shown}");
         assert!(!Http::new(Host::Vendor("https://vendor.example"), auth, &Key::new("")).unwrap().has_key());
+    }
+
+    #[tokio::test]
+    async fn a_path_cannot_change_the_host() {
+        let auth = Auth { header: "authorization", prefix: "" };
+        let http = Http::new(Host::Vendor("https://vendor.example"), auth, &Key::new("k")).unwrap();
+        for path in ["@other.example/x", ".other.example/x", ":8443/x", "x", ""] {
+            assert!(http.get(path).build().is_err() && http.delete(path).build().is_err(), "{path}");
+            assert_eq!(http.send(http.post(path)).await.unwrap_err(), EngineError::Network, "{path}");
+        }
+        for path in ["/@other.example/x", "//other.example/x"] {
+            assert_eq!(http.get(path).build().unwrap().url().host_str(), Some("vendor.example"), "{path}");
+        }
     }
 
     #[tokio::test]
