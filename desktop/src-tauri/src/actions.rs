@@ -349,6 +349,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
     let missing = checked_permissions(&state, RecordingMode::Call)?;
+    // With the call window on, no sound of a call is taken before the person said there that everybody on it agreed. A call
+    // that waits for that leaves a voice note recording.
+    crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
     // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
     // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
@@ -376,6 +379,15 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
     crate::assist::live::end_practice(app);
     bind_recording(&state, &info.client_ref);
+    if !crate::said_yes::gate::began(app, &info.client_ref) {
+        // Somebody said no while the capture started: it goes before anything hears or shows it. The note is kept all the same.
+        state.recording_switch.store(false, Ordering::SeqCst);
+        if let Some(note) = note {
+            keep_note_without_its_call(app, note);
+        }
+        stop_for_contact_rule(app, info.client_ref).await;
+        return Err(AppError::WaitsForYes);
+    }
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -464,6 +476,13 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
 /// Quit waits for it (`save_before_quit`) and a new recording leaves its turns ([`clear_captions`]).
 fn note_save_started(state: &crate::AppState, client_ref: &str) {
     state.note_saves.lock().unwrap_or_else(|p| p.into_inner()).push((client_ref.to_string(), None));
+}
+
+/// The call that took the note over is thrown away as it begins: the note is kept as beside any other call.
+fn keep_note_without_its_call(app: &AppHandle, note: NoteForCall) {
+    let note_ref = note.stopping.info().client_ref.clone();
+    let task = tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note));
+    keep_note_finishing(&app.state::<crate::AppState>(), note_ref, task);
 }
 
 /// The note's keeping runs as `task` (registered at its detach; one that was not is added).
@@ -828,6 +847,7 @@ fn recording_over(app: &AppHandle, pill: PillAfter) {
         crate::overlay::set_pill_visible(app, false);
     }
     *state.recording_started_at.lock().unwrap() = None;
+    crate::said_yes::gate::recording_over(app);
 }
 
 /// What went wrong with a finished recording's capture: in its folder (`capture-notes.txt`, beside its audio) and for
@@ -2346,11 +2366,12 @@ fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
     crate::call_rules::rules_apply(auto, state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref(), client_ref)
 }
 
-/// A contact's "Don't record" met during the call (decisions 25 and 29). Crash-safe, in this order: the folder is
+/// A contact's "Don't record" met during the call (decisions 25 and 29), or "Someone said no" pressed in the call window
+/// (`said_yes::gate`, which says so itself instead of the notice). Crash-safe, in this order: the folder is
 /// marked as leaving and its server session queued to be deleted and erased from the Trash; then Live Assist, Live
 /// Translate and captions end; the recording stops; its folder goes. Nothing is uploaded and nothing asks. One neutral
 /// notice says it was stopped and deleted: never "not recorded", as it was, for a moment.
-async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
+pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let state = app.state::<crate::AppState>();
     if state.capture.info().is_none_or(|i| i.client_ref != client_ref) {
         return;
@@ -2395,7 +2416,9 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
     }
     crate::screens::forget(app, client_ref);
     state.upload_notify.notify_one();
-    crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    if !crate::said_yes::gate::stopped(client_ref) {
+        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    }
 }
 
 /// The chip changes of a finished recording (cleared, so the next recording starts without marks).
@@ -2429,29 +2452,35 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
     let Some(info) = state.capture.info() else {
         return Err(AppError::msg("No recording is running."));
     };
-    let language = crate::settings::language_or_none(language.as_deref());
-    // A timestamped mark: the server cuts the audio here and transcribes each piece in its language. The first change
-    // also records the language the recording started with.
-    let before = state.recording_language(&info.client_ref);
-    if before != language {
-        let at_ms = state.capture.elapsed_ms();
-        let mut marks = state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner());
-        let list = match marks.as_mut() {
-            Some((client_ref, list)) if *client_ref == info.client_ref => list,
-            _ => {
-                *marks = Some((info.client_ref.clone(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before.clone() }]));
-                &mut marks.as_mut().expect("just set").1
-            }
-        };
-        list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
-        list.push(crate::net::models::LanguageMarkDto { at_ms, language: language.clone() });
-    }
-    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((info.client_ref.clone(), language));
+    speaks_from(&state, &info.client_ref, crate::settings::language_or_none(language.as_deref()), state.capture.elapsed_ms());
     // The stream reopens in the new language once the chip has rested (a few clicks through the languages reopen it
     // once), within its start window.
     state.stream.language_changed(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// The recording `client_ref` is in `language` from `at_ms` on.
+pub fn speaks_from(state: &crate::AppState, client_ref: &str, language: Option<String>, at_ms: u64) {
+    let before = state.recording_language(client_ref);
+    if before != language {
+        mark_language(&mut state.recording_language_marks.lock().unwrap_or_else(|p| p.into_inner()), client_ref, before, language.clone(), at_ms);
+    }
+    *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref.to_string(), language));
+}
+
+/// A timestamped mark (pure): the server cuts the audio here and transcribes each piece in its language. The first change
+/// also records the language the recording started with.
+fn mark_language(marks: &mut Option<(String, Vec<crate::net::models::LanguageMarkDto>)>, client_ref: &str, before: Option<String>, language: Option<String>, at_ms: u64) {
+    let list = match marks.as_mut() {
+        Some((of, list)) if of == client_ref => list,
+        _ => {
+            *marks = Some((client_ref.to_string(), vec![crate::net::models::LanguageMarkDto { at_ms: 0, language: before }]));
+            &mut marks.as_mut().expect("just set").1
+        }
+    };
+    list.retain(|m| m.at_ms < at_ms || m.at_ms == 0);
+    list.push(crate::net::models::LanguageMarkDto { at_ms, language });
 }
 
 pub async fn pending_assign_client(app: &AppHandle, id: &str, client_id: Option<String>) -> AppResult<pending::PendingItem> {
@@ -4252,6 +4281,49 @@ mod pill_tests {
     }
 
     #[test]
+    fn no_sound_of_a_call_is_taken_before_the_call_window_has_its_yes() {
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let place = |what: &str| start.find(what).unwrap_or_else(|| panic!("{what}"));
+        let gate = place("crate::said_yes::gate::before_start(app, source_app, auto, captions)?;");
+        // A call that could not start anyway never asks.
+        for refuses in ["state.is_paired()", "state.viewer_refusal()", "recording_blocked(", "state.updates.is_installing()", "checked_permissions("] {
+            assert!(place(refuses) < gate, "{refuses}");
+        }
+        // While it waits a voice note goes on, no microphone and no sound of the computer opens, and nothing listens.
+        for takes in ["stop_note_for_call(app).await", "state.capture.start(", "on_recording_started(app, &info);", "help_on_every_call(", "start_captions(app).await"] {
+            assert!(gate < place(takes), "{takes}");
+        }
+        // A no that came while the capture started: the recording goes before anything shows it, hears it or sends it.
+        let began = place("if !crate::said_yes::gate::began(app, &info.client_ref) {");
+        let gone = place("stop_for_contact_rule(app, info.client_ref).await;\n        return Err(AppError::WaitsForYes);");
+        assert!(place("bind_recording(&state, &info.client_ref);") < began, "deleted for the account it started in");
+        assert!(began < gone && gone < place("on_recording_started(app, &info);"));
+        assert!(start[began..gone].contains("keep_note_without_its_call(app, note);"), "the note before it is kept");
+        assert!(body(code(), "fn keep_note_without_its_call(").contains("spawn(finish_note_for_call(app.clone(), note))"));
+        // There is no other way to record a call.
+        let mut starts = Vec::new();
+        let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if entry.is_dir() {
+                    folders.push(entry);
+                } else if entry.extension().is_some_and(|end| end == "rs") {
+                    let text = std::fs::read_to_string(&entry).unwrap();
+                    let product = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+                    starts.extend(product.lines().filter(|line| line.contains("capture.start(")).map(|line| line.trim().to_string()));
+                }
+            }
+        }
+        starts.sort();
+        assert_eq!(starts.len(), 2, "a new start of a capture needs the gate, or its reason here: {starts:?}");
+        assert!(starts[0].contains("RecordingMode::Call, source_app, client_id"), "{starts:?}");
+        assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
+        // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
+        assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
+        assert!(body(code(), "fn drop_for_rule(").contains("if !crate::said_yes::gate::stopped(client_ref) {\n        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT"));
+    }
+
+    #[test]
     fn a_recording_started_by_itself_that_hears_nothing_at_all_is_stopped_by_the_ticker() {
         let ticker = body(code(), "fn start_ticker(");
         let check = ticker.find("crate::call_guard::ends_for_no_sound(rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst)), silent, sends)").expect("looked at every second");
@@ -4552,6 +4624,21 @@ mod pill_tests {
         assert!(now.contains("switching: info.is_none() && state.recording_switch.load("), "pill_check and recording_state say so");
         assert!(body(code(), "pub fn close_orphan_pill(").contains("state.recording_switch.load("), "its pill is no orphan meanwhile");
         assert!(body(code(), "pub fn emit_recording_state(").contains("recording_switch.load("), "no \"nothing records\" is sent");
+    }
+
+    #[test]
+    fn a_language_that_changes_in_a_recording_is_marked_where_it_begins_with_the_one_before_it() {
+        let mark = |at_ms: u64, language: Option<&str>| crate::net::models::LanguageMarkDto { at_ms, language: language.map(str::to_string) };
+        let of = |language: &str| Some(language.to_string());
+        let mut marks = Some(("another".to_string(), vec![mark(0, None)]));
+        // The captions moved to Arabic at 61.5 s; that was only known some seconds later.
+        super::mark_language(&mut marks, "rec", of("en"), of("ar"), 61_500);
+        assert_eq!(marks, Some(("rec".into(), vec![mark(0, Some("en")), mark(61_500, Some("ar"))])));
+        super::mark_language(&mut marks, "rec", of("ar"), None, 90_000);
+        assert_eq!(marks.as_ref().unwrap().1[2..], [mark(90_000, None)]);
+        // One that begins before a mark takes its place: the marks only go forward.
+        super::mark_language(&mut marks, "rec", None, of("ur"), 80_000);
+        assert_eq!(marks.unwrap().1, [mark(0, Some("en")), mark(61_500, Some("ar")), mark(80_000, Some("ur"))]);
     }
 
     #[test]

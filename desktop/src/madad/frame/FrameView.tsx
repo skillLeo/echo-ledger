@@ -19,6 +19,10 @@ export type Moment = "before" | "live" | "paused" | "after";
 export type Layout = "split" | "column" | "focus";
 export type PanelTab = "file" | "agreed" | "ask";
 
+/** The tools that open something over their button. */
+export type Tool = "languages" | "look_at_screen";
+const TOOLS: readonly string[] = ["languages", "look_at_screen"] satisfies Tool[];
+
 /** What a press reports. The page connects them. */
 export type FrameAction =
   | "file" | "adjust" | "small_bar" | "bigger" | "whole_window" | "close"
@@ -41,6 +45,10 @@ export interface FrameViewProps {
   onAction: (action: FrameAction) => void;
   /** The presses that do something so far. The others stay in their place, grey, and say that they do not work yet. Left out: all do. */
   works?: readonly FrameAction[];
+  /** Why a press that works cannot do anything now, said by whoever does its work. */
+  whyNot?: Partial<Record<FrameAction, string | null>>;
+  /** What opens over a tool's button. `onClose` is given where it covers the page. */
+  popUps?: Partial<Record<Tool, (as: { close: () => void; onClose: (() => void) | null }) => ReactNode>>;
   /** Why the call cannot start yet, when that is up to the people in it. Null or left out: nothing stands in its way. */
   startReason?: string | null;
   /** The call is read only: nothing of it is saved. Then nothing here says that it is recorded, and what needs a saved call is off. */
@@ -98,8 +106,8 @@ const stateWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNot
 /** What needs a call that is saved. */
 const NEEDS_SAVED: readonly FrameAction[] = ["look_at_screen", "mark", "read_back"];
 /** Why a press cannot do anything now, or null. */
-const notYet = (action: FrameAction, { works, lang, keepsNothing }: Pick<FrameViewProps, "works" | "lang" | "keepsNothing">) =>
-  keepsNothing && NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : !works || works.includes(action) ? null : word("after.notYet", lang);
+const notYet = (action: FrameAction, { works, lang, keepsNothing, whyNot }: Pick<FrameViewProps, "works" | "lang" | "keepsNothing" | "whyNot">) =>
+  keepsNothing && NEEDS_SAVED.includes(action) ? word("readOnly.offHere", lang) : !works || works.includes(action) ? whyNot?.[action] ?? null : word("after.notYet", lang);
 const CLOSE: Record<Moment, WordKey> = { before: "window.close", live: "L.close", paused: "window.closeWhilePaused", after: "window.close" };
 /** The words of a call that is read only live in this window alone, so with the window the listening ends. */
 const closeWord = (moment: Moment, keepsNothing?: boolean): WordKey => (keepsNothing && (moment === "live" || moment === "paused") ? "readOnly.close" : CLOSE[moment]);
@@ -146,12 +154,13 @@ export function FrameView(props: FrameViewProps) {
   const [box, size] = useFrameSize(props.sideView ?? null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [tab, setTab] = useState<PanelTab>("file");
-  /** One of the two at a time. */
-  const [open, setOpen] = useState<"adjust" | "file" | null>(null);
+  /** One at a time. */
+  const [open, setOpen] = useState<Opened>(null);
   const panelButton = useRef<HTMLSpanElement>(null);
   /** Where Adjust was opened from: the top bar, More, or the side view's own button. */
   const adjustFrom = useRef<HTMLSpanElement>(null);
   const fileFrom = useRef<HTMLSpanElement>(null);
+  const toolsFrom = { languages: useRef<HTMLSpanElement>(null), look_at_screen: useRef<HTMLSpanElement>(null) };
   const panelId = useId();
   const popId = useId();
   useQuietTips(box);
@@ -171,11 +180,14 @@ export function FrameView(props: FrameViewProps) {
   /** Beside the call and in a low window the room is small: before it, the page needs what empty places would take. */
   const waits = moment === "before" && (Boolean(size.side) || size.strip === "row") && !strip;
   const onAction = (action: FrameAction) => {
-    if ((action === "adjust" && adjust) || (action === "file" && picker)) setOpen(open === action ? null : action);
+    if ((action === "adjust" && adjust) || (action === "file" && picker) || (isTool(action) && props.popUps?.[action])) setOpen(open === action ? null : action);
     props.onAction(action);
   };
   const close = () => setOpen(null);
-  const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom };
+  const tool = open !== null && isTool(open) ? open : null;
+  // Its button has gone, or cannot be pressed any more: so has what it opened.
+  if (tool && (moment === "after" || !props.popUps?.[tool] || notYet(tool, props))) setOpen(null);
+  const shared = { ...props, onAction, opened: open, adjustFrom, fileFrom, toolsFrom };
   const overOpen = hasPanel && panelOpen;
   const body = (
     <>
@@ -228,6 +240,9 @@ export function FrameView(props: FrameViewProps) {
         <PopUp id={popId} label={w("L.adjT")} from={adjustFrom} onClose={close} className="mdf-over mdf-adjust-panel">{adjust({ onClose: size.stacked ? close : null, side: size.side !== null })}</PopUp>
       )}
       {open === "file" && picker && <PopUp id={popId} label={w("L.pickT")} from={fileFrom} onClose={close} className="mdf-over mdf-picker">{picker(close)}</PopUp>}
+      {tool && props.popUps?.[tool] && (
+        <PopUp key={tool} id={popId} label={w(tool === "languages" ? "bar.2" : "bar.5")} from={stacked ? adjustFrom : toolsFrom[tool]} onClose={close} className="mdf-over mdf-tool">{props.popUps[tool]({ close, onClose: size.stacked ? close : null })}</PopUp>
+      )}
       <span className="mdf-edge" aria-hidden="true" />
     </div>
   );
@@ -299,11 +314,15 @@ export const Hold = ({ icon, name, about }: { icon: FrameIconName; name: string;
   </div>
 );
 
+type Opened = "adjust" | "file" | Tool | null;
+const isTool = (action: string): action is Tool => TOOLS.includes(action);
+
 /** What the bars get beside the frame's own props: which pop-up is open, and where each one opens from. */
 interface Opens {
-  opened: "adjust" | "file" | null;
+  opened: Opened;
   adjustFrom: RefObject<HTMLSpanElement | null>;
   fileFrom: RefObject<HTMLSpanElement | null>;
+  toolsFrom: Record<Tool, RefObject<HTMLSpanElement | null>>;
 }
 
 /** "James · Harbor Foods": each part in its own direction, so a long one ends in "…" at its own end, also when Urdu and English
@@ -425,12 +444,12 @@ function TopBar({ lang, moment, keepsNothing, time, file, app, privacy, layout, 
   );
 }
 
-function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, onAction, works, startReason, stacked, side, opened, adjustFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
+function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, captionsOn, onAction, works, whyNot, popUps, startReason, stacked, side, opened, adjustFrom, toolsFrom }: FrameViewProps & Opens & { stacked: boolean; side: boolean }) {
   const [more, setMore] = useState(false);
   const moreId = useId();
   const w = (key: WordKey, fill?: Record<string, string>) => word(key, lang, fill);
   const why = moment === "before" ? w("L.needCall") : null;
-  const cannot = (action: FrameAction) => notYet(action, { works, lang, keepsNothing });
+  const cannot = (action: FrameAction) => notYet(action, { works, lang, keepsNothing, whyNot });
   const noStart = startReason || cannot("start");
   const talks = moment === "live" ? talking : null;
   const press = (action: FrameAction) => () => { setMore(false); onAction(action); };
@@ -442,9 +461,13 @@ function BottomBar({ lang, moment, keepsNothing, noRecording, them, talking, cap
     { icon: "readBack", name: "bar.7", action: "read_back", needsCall: true, look: "main" },
   ] as const, [captionsOn]);
   const [languages, , , , readBack] = tools;
-  const button = (t: (typeof tools)[number]) => (
-    <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={(keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action)} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} />
-  );
+  const button = (t: (typeof tools)[number]) => {
+    const reason = (keepsNothing && NEEDS_SAVED.includes(t.action) ? cannot(t.action) : null) ?? (t.needsCall ? why : null) ?? cannot(t.action);
+    const opens = isTool(t.action) && popUps?.[t.action] ? t.action : null;
+    const one = <BarButton key={t.action} icon={t.icon} label={w(t.name)} onPress={press(t.action)} reason={reason} on={"on" in t ? t.on : undefined} look={"look" in t && !why && !cannot(t.action) ? t.look : "plain"} expanded={opens && !reason && !stacked ? opened === opens : undefined} />;
+    // In More it goes with the list; what it opens then belongs to More.
+    return opens && !stacked ? <span key={t.action} ref={toolsFrom[opens]} className="mdf-holder">{one}</span> : one;
+  };
   if (moment === "after") {
     return (
       <footer className="mdf-bottom">

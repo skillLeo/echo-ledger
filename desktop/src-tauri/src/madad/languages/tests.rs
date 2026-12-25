@@ -1,0 +1,186 @@
+//! What a change does and does not do, with an app that only writes down what it is asked for. The sound and the lines are
+//! in `tests/madad_languages.rs`.
+
+use std::time::Duration;
+
+use tokio::sync::Notify;
+
+use super::*;
+
+fn pair(reads: &str, speaks: Option<&str>) -> Pair {
+    Pair { reads: reads.into(), speaks: speaks.map(str::to_string) }
+}
+
+/// An app that records the call `c_1`.
+struct App {
+    pair: Mutex<Option<Pair>>,
+    asked: Mutex<Vec<String>>,
+    /// The next ear is not opened, and why.
+    refuses: Mutex<Option<&'static str>>,
+    /// The next ear is only open once this was said.
+    opens: Option<Notify>,
+}
+
+impl App {
+    fn new(of: Pair) -> Self {
+        Self { pair: Mutex::new(Some(of)), asked: Mutex::default(), refuses: Mutex::default(), opens: None }
+    }
+
+    fn says(&self, what: String) {
+        self.asked.lock().unwrap().push(what);
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+/// Written down when it is let go.
+struct Waits(Arc<App>);
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        self.0.says("the new words go on".into());
+    }
+}
+
+struct Of(Arc<App>);
+
+impl Around for Of {
+    fn pair(&self, recording: &str) -> Option<Pair> {
+        self.0.pair.lock().unwrap().clone().filter(|_| recording == "c_1")
+    }
+
+    fn hears(&self, recording: String, pair: Pair) -> BoxFuture<'_, Result<Since, String>> {
+        Box::pin(async move {
+            self.0.says(format!("a new ear for {recording}: {}, {}", pair.reads, pair.speaks.as_deref().unwrap_or("-")));
+            if let Some(opens) = &self.0.opens {
+                opens.notified().await;
+            }
+            match self.0.refuses.lock().unwrap().take() {
+                Some(why) => Err(why.to_string()),
+                None => Ok(Since { at_ms: Some(61_500), waits: Some(Box::new(Waits(self.0.clone()))) }),
+            }
+        })
+    }
+
+    fn keeps(&self, recording: &str, pair: &Pair, at_ms: Option<u64>) {
+        *self.0.pair.lock().unwrap() = Some(pair.clone());
+        self.0.says(format!("{recording} is in {}, {} from {at_ms:?}", pair.reads, pair.speaks.as_deref().unwrap_or("-")));
+    }
+}
+
+fn changes(app: App) -> (Arc<App>, Arc<Changes>) {
+    let app = Arc::new(app);
+    (app.clone(), Changes::new(Arc::new(Of(app))))
+}
+
+#[tokio::test]
+async fn the_change_is_written_down_once_the_new_ear_hears_and_only_then_do_its_words_go_on() {
+    let (app, changes) = changes(App::new(pair("en", Some("en"))));
+    assert_eq!(changes.change("c_1", pair("en", Some("ar"))).await, Ok(()));
+    assert_eq!(app.asked(), ["a new ear for c_1: en, ar", "c_1 is in en, ar from Some(61500)", "the new words go on"]);
+    assert_eq!(changes.pair("c_1"), Some(pair("en", Some("ar"))));
+    // The same again: nothing is opened for it.
+    assert_eq!(changes.change("c_1", pair("en", Some("ar"))).await, Ok(()));
+    assert_eq!(app.asked().len(), 3);
+}
+
+#[tokio::test]
+async fn a_new_ear_that_is_not_opened_leaves_the_call_in_its_languages_and_the_next_try_is_a_new_one() {
+    let (app, changes) = changes(App::new(pair("en", Some("en"))));
+    *app.refuses.lock().unwrap() = Some("budget_exceeded");
+    assert_eq!(changes.change("c_1", pair("en", Some("ar"))).await, Err(No::NotOpened));
+    assert_eq!(app.asked(), ["a new ear for c_1: en, ar"], "nothing is written down");
+    assert_eq!(changes.pair("c_1"), Some(pair("en", Some("en"))));
+    assert_eq!(changes.change("c_1", pair("en", Some("ar"))).await, Ok(()));
+}
+
+#[tokio::test]
+async fn a_second_change_waits_for_the_first_one() {
+    let (app, changes) = changes(App { opens: Some(Notify::new()), ..App::new(pair("en", Some("en"))) });
+    let press = |to: &'static str| {
+        let changes = changes.clone();
+        tokio::spawn(async move { changes.change("c_1", pair("en", Some(to))).await })
+    };
+    let first = press("ar");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let second = press("ur");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(app.asked(), ["a new ear for c_1: en, ar"], "one new ear at a time");
+    app.opens.as_ref().unwrap().notify_one();
+    assert_eq!(first.await.unwrap(), Ok(()));
+    app.opens.as_ref().unwrap().notify_one();
+    assert_eq!(second.await.unwrap(), Ok(()));
+    let asked = app.asked();
+    assert_eq!(asked[1..4], ["c_1 is in en, ar from Some(61500)", "the new words go on", "a new ear for c_1: en, ur"], "the first is through before the second begins");
+    assert_eq!(changes.pair("c_1"), Some(pair("en", Some("ur"))), "the last press counts");
+}
+
+#[tokio::test]
+async fn nothing_is_opened_for_another_call_or_a_language_the_captions_do_not_have() {
+    let (app, changes) = changes(App::new(pair("en", Some("fr"))));
+    assert_eq!(changes.change("c_2", pair("en", Some("ar"))).await, Err(No::NoCall));
+    for wrong in [pair("en", Some("de")), pair("en", Some("")), pair("fr", Some("fr"))] {
+        assert_eq!(changes.change("c_1", wrong.clone()).await, Err(No::Unknown), "{wrong:?}");
+    }
+    assert!(app.asked().is_empty());
+    // The settings had put the call into French. Our user reads Urdu from here on; the French side is not touched.
+    assert_eq!(changes.change("c_1", pair("ur", Some("fr"))).await, Ok(()));
+}
+
+#[tokio::test]
+async fn a_call_that_ends_meanwhile_gets_nothing_and_a_later_press_on_the_language_chip_counts() {
+    let (app, changes) = changes(App { opens: Some(Notify::new()), ..App::new(pair("en", Some("en"))) });
+    let change = |to: &'static str| {
+        let changes = changes.clone();
+        tokio::spawn(async move { changes.change("c_1", pair("en", Some(to))).await })
+    };
+    let pressed = change("ar");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    *app.pair.lock().unwrap() = Some(pair("en", Some("ur")));
+    app.opens.as_ref().unwrap().notify_one();
+    assert_eq!(pressed.await.unwrap(), Ok(()));
+    assert_eq!(app.asked(), ["a new ear for c_1: en, ar", "the new words go on"], "the chip's Urdu stays");
+
+    let pressed = change("ar");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    *app.pair.lock().unwrap() = None;
+    app.opens.as_ref().unwrap().notify_one();
+    assert_eq!(pressed.await.unwrap(), Err(No::NoCall));
+    assert_eq!(app.asked().last().unwrap(), "the new words go on", "nothing waits for ever");
+}
+
+#[test]
+fn what_our_user_reads_is_changed_for_this_call_alone() {
+    // The app's own language, whatever it is on this computer.
+    let own = reads("c_reads_1");
+    let other = if own == "ur" { "ar" } else { "ur" };
+    reads_now("c_reads_1", &own);
+    assert_eq!(*changed(), None, "it stays the app's, also when that is changed later");
+    reads_now("c_reads_1", other);
+    assert_eq!((reads("c_reads_1").as_str(), reads("c_reads_2")), (other, own));
+}
+
+#[test]
+fn a_side_nobody_named_is_shown_in_the_language_our_user_reads() {
+    assert_eq!(pair("en", None).shown(), pair("en", Some("en")).shown());
+    assert_ne!(pair("en", None).shown(), pair("en", Some("ar")).shown());
+}
+
+/// Whoever asks for the languages of a call has to get those of the call. One that still asked for the app's would turn the
+/// translation back with the next word.
+#[test]
+fn everything_that_asks_for_the_languages_of_a_call_gets_the_changed_ones() {
+    let record = include_str!("../mod.rs");
+    let engine = include_str!("../../hearing/app.rs");
+    assert!(record.contains("reads: languages::reads(&info.client_ref),") && !record.contains("words::language()"));
+    assert!(engine.contains("translated(&languages::reads(recording), speaks.as_deref()") && !engine.contains("words::language()"));
+    // The engine hears of it from the state of the call alone (`call::Calls`), but for a state that says nothing new.
+    let keeps = &engine[engine.find("fn keeps(").unwrap()..];
+    let keeps = &keeps[..keeps.find("\n    }\n").unwrap()];
+    let told = keeps.find("emit_recording_state(").expect("the state is told");
+    let itself = keeps.find("self.translate(").expect("the engine is told");
+    assert!(told < itself && keeps[told..itself].contains("before.shown() == pair.shown()"));
+    assert_eq!(keeps.matches("translate(").count(), 1, "never twice");
+}

@@ -36,6 +36,8 @@ struct Stream {
     channel: Channel,
     run: u64,
     engine: Engine,
+    /// Its sound goes to the next one already; only its last words still come.
+    moved_on: bool,
 }
 
 /// The first ear of the call that runs, and what a new one needs when it breaks.
@@ -60,16 +62,19 @@ impl Ear {
 
     /// The names of the call, as the record takes them (`{"in":"names","data":[…]}`). Anything else changes nothing.
     pub fn names(&mut self, now: Now, input: &str) -> String {
-        if let Ok(Input::Names(names)) = serde_json::from_str(input) {
-            self.names = Some(names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect());
-        }
-        let names = self.names.as_deref().map(NameList::new);
-        self.with(now, |ear| {
-            if let Some(names) = names {
-                ear.names(names);
-            }
+        let Ok(Input::Names(names)) = serde_json::from_str(input) else { return self.with(now, |_| Vec::new()) };
+        let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
+        // A person typed them. When they break the ear, the next one goes on without any.
+        self.names = None;
+        let broke = self.broke;
+        let answer = self.with(now, |ear| {
+            ear.names(NameList::new(&names));
             Vec::new()
-        })
+        });
+        if self.broke == broke {
+            self.names = Some(names);
+        }
+        answer
     }
 
     pub fn loudspeaker(&mut self, now: Now, on: bool) -> String {
@@ -99,7 +104,7 @@ impl Ear {
             "elevenlabs_realtime" => Engine::ElevenLabs,
             _ => return self.with(now, |_| Vec::new()),
         };
-        self.streams.push(Stream { channel: side, run, engine });
+        self.streams.push(Stream { channel: side, run, engine, moved_on: false });
         self.with(now, |ear| {
             ear.opened(side, run, engine);
             Vec::new()
@@ -111,6 +116,9 @@ impl Ear {
     }
 
     pub fn moved(&mut self, now: Now, side: Channel, from: u64, to: u64) -> String {
+        for stream in self.streams.iter_mut().filter(|stream| stream.channel == side && stream.run == from) {
+            stream.moved_on = true;
+        }
         self.with(now, |ear| ear.moved(side, from, to, now))
     }
 
@@ -136,29 +144,39 @@ impl Ear {
                 self.ear = Some(ear);
                 text
             }
-            Err(place) => self.begin_again(now, &place),
+            Err(place) => self.begin_again(&place, |old| old.another(now)),
         }
     }
 
     /// The broken ear is gone, and what it knew of the lines being spoken. The record ends those by itself; the streams
-    /// that are open are heard on from where they are.
-    fn begin_again(&mut self, now: Now, place: &str) -> String {
+    /// that are open are heard on from where they are. When `make` breaks too, the call goes on without its words.
+    fn begin_again(&mut self, place: &str, make: impl FnOnce(&Self) -> FirstEar) -> String {
         self.broke += 1;
         let told: Vec<Input> = if self.everybody { vec![Side::Both] } else { vec![Side::Me, Side::Them] }.into_iter().map(|side| Input::Break(Break { side })).collect();
-        if self.broke <= BEGINNINGS {
-            // The step that broke may have given numbers away that it never told: so many it never gives.
-            let mut ear = FirstEar::after(self.newest + 1_000, self.everybody);
-            if let Some(names) = &self.names {
-                ear.names(NameList::new(names));
-            }
-            ear.loudspeaker(self.loudspeaker, now);
-            for stream in &self.streams {
-                ear.opened(stream.channel, stream.run, stream.engine);
-            }
+        if self.broke <= BEGINNINGS
+            && let Ok(ear) = guarded(|| make(self))
+        {
             self.newest = ear.newest();
             self.ear = Some(ear);
         }
         answer(None, &told) + "b" + place + "\n"
+    }
+
+    /// An ear that knows what the last one was told, but not what it had heard.
+    fn another(&self, now: Now) -> FirstEar {
+        // The step that broke may have given numbers away that it never told: so many it never gives.
+        let mut ear = FirstEar::after(self.newest + 1_000, self.everybody);
+        if let Some(names) = &self.names {
+            ear.names(NameList::new(names));
+        }
+        ear.loudspeaker(self.loudspeaker, now);
+        for stream in &self.streams {
+            ear.opened(stream.channel, stream.run, stream.engine);
+            if stream.moved_on {
+                ear.had_moved(stream.channel, stream.run);
+            }
+        }
+        ear
     }
 }
 
@@ -430,6 +448,33 @@ mod tests {
         }
         assert!(ear.with(at(9_000), |_| panic!()).contains("\nb"));
         assert_eq!(ear.heard(at(9_900), Channel::System, 0, 0, &said("Good.", 9_000)), "n-1\n", "after so many it stays quiet");
+    }
+
+    #[test]
+    fn a_fault_while_the_new_ear_is_made_ends_the_words_and_not_the_app() {
+        let at = |ms: u64| Now { steady_ms: ms, rec_ms: ms };
+        let mut ear = Ear::new(false);
+        ear.opened(at(0), Channel::System, 0, "soniox_rt_header");
+        ear.ear = None;
+        let broke = ear.begin_again("src/x.rs:1", |_| panic!("a name"));
+        assert!(broke.ends_with("bsrc/x.rs:1\n") && broke.contains(r#"{"in":"break","data":{"side":"them"}}"#), "{broke}");
+        assert_eq!(ear.heard(at(900), Channel::System, 0, 0, r#"{"tokens": [{"text": "Hi", "is_final": true}]}"#), "n-1\n");
+        assert_eq!(ear.names(at(1_000), r#"{"in":"names","data":[]}"#), "n-1\n");
+    }
+
+    #[test]
+    fn a_new_ear_knows_which_stream_had_moved_on() {
+        let at = |ms: u64| Now { steady_ms: 7_000 + ms, rec_ms: ms };
+        let words = |text: &str, from: u64| {
+            serde_json::json!({"tokens": [{"text": text, "start_ms": from, "end_ms": from + 300, "is_final": true, "translation_status": "original"}]}).to_string()
+        };
+        let mut ear = Ear::new(false);
+        ear.opened(at(0), Channel::System, 0, "soniox_rt_header");
+        ear.opened(at(1_000), Channel::System, 1, "soniox_rt_header");
+        ear.moved(at(1_100), Channel::System, 0, 1);
+        assert!(ear.with(at(1_200), |_| panic!()).contains("\nb"));
+        assert_eq!(ear.heard(at(1_500), Channel::System, 0, 0, &words("Shall", 900)), "n-1\n", "its unfinished words fight nobody's");
+        assert!(ear.heard(at(1_600), Channel::System, 1, 1_000, &words("we", 200)).contains(r#""in":"words""#));
     }
 
     #[test]

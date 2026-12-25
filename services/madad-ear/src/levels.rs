@@ -53,6 +53,18 @@ impl LevelHistory {
         (packets > 0).then(|| (power / f64::from(packets)).sqrt() as f32)
     }
 
+    /// Whether `channel` was at least `rms` loud in half of the tenths from `from_ms` to `to_ms` or more. A tenth of which
+    /// nothing is known was silent.
+    pub fn loud(&self, channel: Channel, from_ms: u64, to_ms: u64, rms: f32) -> bool {
+        let first = from_ms - from_ms % BUCKET_MS;
+        let tenths = to_ms.saturating_sub(first) / BUCKET_MS + 1;
+        let loud = self.channels[channel.index()]
+            .iter()
+            .filter(|b| b.at >= first && b.at <= to_ms && (b.power / f64::from(b.packets)).sqrt() >= f64::from(rms))
+            .count() as u64;
+        loud * 2 >= tenths
+    }
+
     /// Both channels' levels over a span, index [`Channel::index`].
     pub fn levels(&self, from_ms: u64, to_ms: u64) -> [Option<f32>; 2] {
         [self.level(Channel::Mic, from_ms, to_ms), self.level(Channel::System, from_ms, to_ms)]

@@ -13,6 +13,7 @@
 //! - [`hear`]: "Hear it", the sound of a proof.
 //! - [`after`]: what the pages before and after a call ask the server for, and who the call is with.
 //! - [`filing`]: the call is saved in that person's file.
+//! - [`languages`]: another language in the middle of a call.
 //! - [`share_card`]: the card of an agreement on its way to the other side.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
@@ -28,6 +29,7 @@ pub mod desk;
 pub mod door;
 pub mod filing;
 pub mod hear;
+pub mod languages;
 pub mod last_records;
 pub mod link;
 pub mod piece;
@@ -63,6 +65,7 @@ pub const FLAG: &str = "md_window";
 struct Runs {
     door: Door,
     calls: Arc<Calls>,
+    languages: Arc<languages::Changes>,
     listens: EventId,
 }
 
@@ -132,8 +135,14 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     *runs = Some(Runs {
         door,
         calls,
+        languages: languages::Changes::new(Arc::new(App(app.clone()))),
         listens,
     });
+}
+
+/// Who changes the languages of a call. `None`: the switch is off.
+fn changes() -> Option<Arc<languages::Changes>> {
+    runs().as_ref().map(|runs| runs.languages.clone())
 }
 
 /// The app quits. A call that still runs is ended at the relay; its recording is kept as always.
@@ -213,7 +222,7 @@ fn recorded_now(app: &AppHandle) -> Option<Option<Recorded>> {
         elapsed_ms: moment.elapsed_ms,
         captions: captions(state.stream.shown(Feature::Captions)),
         app: SourceApp::from_wire(&info.source_app).map(|app| app.label().to_string()),
-        reads: crate::words::language(),
+        reads: languages::reads(&info.client_ref),
         speaks: state.recording_language(&info.client_ref),
         with,
         recording: info.client_ref.into(),

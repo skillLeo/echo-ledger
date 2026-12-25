@@ -217,6 +217,32 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdf[data-stacked] .mdf-picker, .mdf[data-side] .mdf-picker { inset-block-start: var(--el-call-window-top-bar); }
 .mdf-file[aria-expanded="true"], .mdf-adjust[aria-expanded="true"], .mdf-bar-button[aria-expanded="true"] { background: var(--el-role-state-selected); }
 
+/* What a tool of the bottom bar opens: over the middle of the bar, where its button is. In a small window it takes the page, as Adjust does. */
+.mdf-tool { inset-block-end: calc(var(--el-call-window-bottom-bar) + var(--el-space-8)); inset-inline: 0; margin-inline: auto; inline-size: calc(var(--el-space-64) * 6); max-block-size: calc(100% - var(--el-call-window-top-bar) - var(--el-call-window-bottom-bar) - var(--el-space-16)); overflow: hidden auto; }
+.mdf[data-stacked] .mdf-tool, .mdf[data-side] .mdf-tool { inset-block-start: var(--el-call-window-top-bar); margin: 0; }
+.mdt { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line); text-align: start; }
+.mdt :is(p, ul) { margin: 0; padding: 0; list-style: none; }
+.mdt .mda-switch { padding-inline: 0; }
+.mdt .mdp-act { inline-size: 100%; }
+.mdt > .mdf-holder { display: block; }
+.mdt-row { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.mdt-row > span:first-child, .mdt-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdt-row > .mda-pick > button { flex: 1; min-inline-size: 0; block-size: var(--mdf-press); padding-inline: var(--el-space-4); }
+.mdt-why { overflow-wrap: anywhere; }
+.mdt-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--el-space-8); }
+.mdt-two > .mdf-holder { display: block; }
+.mdt-window { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-8) var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-lg); }
+.mdt-window > .mdf-icon { flex: none; color: var(--el-role-text-secondary); }
+.mdt-window > span:not(.mdf-holder) { flex: 1; min-inline-size: 0; }
+.mdt-window .mdp-act { inline-size: auto; }
+.mdt :is(.mdt-window, .mdt-windows) :is(strong, bdi.mdt-quiet) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdt :is(.mdt-window, .mdt-windows) strong { font-weight: 600; }
+/* A long list scrolls by itself, so the title and the switch stay. */
+.mdt-windows { display: flex; flex-direction: column; max-block-size: calc(var(--el-space-64) * 5); overflow: hidden auto; border: var(--mdf-line); border-radius: var(--el-radius-lg); }
+.mdt-windows button { inline-size: 100%; min-block-size: var(--mdf-press); padding: var(--el-space-8) var(--el-space-12); text-align: start; }
+.mdt-windows button:hover { background: var(--el-role-state-hover); }
+.mdt-windows button:focus-visible { outline-offset: calc(-1 * var(--el-focus-width)); }
+
 /* The small bar that stays after closing the window: alone in a small window of its own, with room for its shadow. */
 .mdf-small { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-block-size: 100%; padding-inline: var(--el-space-8); }
 .mdf-small-bar { display: flex; align-items: center; gap: var(--el-space-12); inline-size: max-content; max-inline-size: 100%; padding: var(--el-space-8); padding-inline-start: var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-1); }

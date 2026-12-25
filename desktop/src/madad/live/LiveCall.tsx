@@ -45,8 +45,23 @@ const MOMENTS: Record<CallState["state"], Moment> = { before: "before", live: "l
 let kept: Follower | undefined;
 export const theCall = () => (kept ??= follow(coreCall()));
 
-export function LiveCall({ of: given, children }: { /** Another call than the computer's, in a test. */ of?: Follower; children: (live: LiveView) => ReactNode }) {
-  const [follower] = useState(() => given ?? theCall());
+/** No call at all. */
+let nobody: Follower | undefined;
+const noCall = () => (nobody ??= follow({ open: () => () => undefined }));
+
+export interface LiveCallProps {
+  /** Another call than the computer's, in a test. */
+  of?: Follower;
+  /** The next call waits until everybody said yes. The one before it goes from the window with all its names, lines and deals:
+   *  beside the question they would be taken for this call's. */
+  waits?: boolean;
+  children: (live: LiveView) => ReactNode;
+}
+
+export function LiveCall({ of: given, waits = false, children }: LiveCallProps) {
+  const [own] = useState(() => given ?? theCall());
+  const stands = own.store().call().state?.state ?? "before";
+  const follower = waits && stands !== "before" ? noCall() : own;
   const { time } = useSyncExternalStore(follower.subscribe, follower.now);
   return (
     <LineStoreProvider value={follower.store()}>

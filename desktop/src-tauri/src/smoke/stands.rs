@@ -6,7 +6,7 @@
 //!
 //! EchoLedger Test only. In the app that people get none of these words does anything, and nobody ever sees a made-up line.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -116,6 +116,13 @@ pub fn made_up_call_runs() -> bool {
     SINCE.get().is_some()
 }
 
+/// The language that was picked for the made-up call in its window.
+static SPEAKS: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn speaks_now(language: Option<String>) {
+    *SPEAKS.lock().unwrap_or_else(|p| p.into_inner()) = language;
+}
+
 /// The made-up call, as the app would record it. `None` in every other start of the app.
 pub fn made_up_recording() -> Option<Recorded> {
     SINCE.get().map(|since| Recorded {
@@ -124,8 +131,8 @@ pub fn made_up_recording() -> Option<Recorded> {
         elapsed_ms: since.elapsed().as_millis() as u64,
         captions: Captions::On,
         app: None,
-        reads: crate::words::language(),
-        speaks: None,
+        reads: crate::madad::languages::reads(RECORDING),
+        speaks: SPEAKS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         with: None,
     })
 }

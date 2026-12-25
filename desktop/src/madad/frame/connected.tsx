@@ -10,9 +10,11 @@ import { AfterOf, calledName, FileOf, LiveBefore } from "../pages";
 import { SideOf } from "../side";
 import { callFor, CallStrip, stripOpen } from "../strip";
 import { word, type WindowLang } from "../words";
-import { FrameView, type FrameAction } from "./FrameView";
+import { LiveTheirYes, LiveYesStep, startWhy, useYes } from "../yes";
+import { FrameView, type FrameAction, type FrameViewProps } from "./FrameView";
 import { privacyOfCards } from "./privacy";
 import { SmallBarView } from "./SmallBarView";
+import { ToolsOf } from "./tools";
 import { useCallCore } from "./useCallCore";
 import { useCallZoom } from "./useCallZoom";
 
@@ -30,10 +32,13 @@ export interface SmallBarProps {
 
 
 /** What is connected so far. Everything else is grey and says so. */
-const WORKS: readonly FrameAction[] = ["file", "adjust", "small_bar", "bigger", "whole_window", "close", "read_back", "open_recording", "done"];
+const WORKS: readonly FrameAction[] = ["file", "adjust", "small_bar", "bigger", "whole_window", "close", "languages", "look_at_screen", "read_back", "open_recording", "done"];
 
 /** A Mac has the system's own three buttons above the page. */
 const drawsButtons = () => document.documentElement.dataset.platform !== "macos";
+
+/** What is opened in the panel's place. A mistake in it takes only that away. */
+const opened = (proof: FrameViewProps["proof"]) => proof && { ...proof, body: <Guard of={proof.id} instead={null}>{proof.body}</Guard> };
 
 export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const lang: WindowLang = useLanguage();
@@ -42,6 +47,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   useCallZoom();
   const core = useCallCore();
   const { facts } = core;
+  const yes = useYes();
   const act = (action: FrameAction) => {
     if (action === "close" || action === "small_bar" || action === "done") onClose();
     if (action === "bigger") onEnlarge();
@@ -52,7 +58,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const forCards = privacyOfCards(facts);
   const assistant = word("brand.assistant", lang);
   return (
-    <LiveCall>
+    <LiveCall waits={yes.step !== null}>
       {({ call: whole, fact, whose, lineStart, captionLang, actions, onLevel, send, ...live }) => {
         const call = callFor(whole, forCards);
         return (
@@ -60,10 +66,12 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
         <AfterOf lang={lang} assistant={assistant} call={call} them={who.file?.called ?? calledName({ name: live.them, kind: null })} over={live.moment === "after"} privacy={forCards}>{(after, openRecording) => (
         <SideOf lang={lang} digits={choices.digits} assistant={assistant} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={forCards}
           send={send} ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
+        <ToolsOf lang={lang} assistant={assistant} them={live.them} live={live.moment === "live" || live.moment === "paused"} sides={call.state && { me: call.state.sides.me.lang, them: call.state.sides.them.lang }} privacy={forCards} other={side.proof?.id}>{(tools) => (
         <FrameView {...live} lang={lang} assistant={assistant} file={who.file && { name: who.file.name ?? (live.them || word("before.they", lang)) }} picker={who.picker} fileFixed={live.moment === "after"} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
-          noRecording={!openRecording} onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : act(action))} works={WORKS} ownButtons={drawsButtons()} panelShown={choices.panel}
+          signs={<LiveTheirYes lang={lang} yes={yes} />} startReason={startWhy(yes.step, lang)}
+          noRecording={!openRecording} onAction={(action) => (action === "read_back" ? side.readBack?.() : action === "open_recording" ? openRecording?.() : act(action))} works={WORKS} whyNot={tools.whyNot} popUps={tools.popUps} ownButtons={drawsButtons()} panelShown={choices.panel}
           panel={(tab) => { const page = side.panel(tab); return page && <Guard of={call} instead={null}>{page}</Guard>; }}
-          proof={side.proof && { ...side.proof, body: <Guard of={side.proof.id} instead={null}>{side.proof.body}</Guard> }}
+          proof={opened(tools.proof ?? side.proof)}
           stripHead={after ? after.head : live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={live.moment === "before" || (after ? after.hasStrip : stripOpen(call, choices))}
@@ -72,10 +80,12 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}
-          {({ stacked, strip }, openPicker) => live.moment === "before" ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} onPick={openPicker} onGone={who.forget} privacy={forCards} />
+          {({ stacked, strip }, openPicker) => live.moment === "before" ? <LiveBefore lang={lang} assistant={assistant} oneColumn={stacked} file={who.file} onPick={openPicker} onGone={who.forget} privacy={forCards}
+              first={yes.step && <LiveYesStep lang={lang} yes={yes} onNotYet={onClose} />} />
             : after ? <Guard of={call} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", lang)}</p>}>{after.page(strip, side.card && <SendCard card={side.card} lang={lang} digits={choices.digits} isDrawn />)}</Guard>
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
+        )}</ToolsOf>
         )}</SideOf>
         )}</AfterOf>
         )}</FileOf>
