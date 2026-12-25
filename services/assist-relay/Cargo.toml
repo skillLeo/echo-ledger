@@ -65,6 +65,8 @@ madad-record = { version = "0.1.0", path = "../madad-record" }
 madad-say = { version = "0.1.0", path = "../madad-say" }
 # The sound of a call in memory, the same code as in the desktop app: its messages, the last 90 seconds, short clips.
 madad-sound = { version = "0.1.0", path = "../madad-sound" }
+# What a model gets to translate a line of a call, and the ready translations of a plain "yes". Pure code.
+madad-translate = { version = "0.1.0", path = "../madad-translate" }
 # Which person's file a call has open.
 madad-file = { version = "0.1.0", path = "../madad-file" }
 # The server's internal API (provider keys, usage, suggestions). TLS through rustls with ring, as in the desktop app;

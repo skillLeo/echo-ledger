@@ -98,8 +98,9 @@ final class CallTicket
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            // A pick counts only on top of the choice the app knew: its own words may be older than a move on the website.
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (int) ($asked['file_v'] ?? 0) === (int) $row->file_version) {
+            // An app that says which choice it knew picks only on top of that one: the call may have been moved on the website
+            // since. Without the number a pick counts: the app asks with one when its person picks, and never again.
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();

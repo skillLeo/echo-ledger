@@ -62,6 +62,7 @@ dependencies = [
  "madad-record",
  "madad-say",
  "madad-sound",
+ "madad-translate",
  "reqwest",
  "ring",
  "rustls",

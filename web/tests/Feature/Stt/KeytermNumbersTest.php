@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Enums\TranscriptKind;
@@ -14,7 +15,9 @@ use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptStore;
 use App\Stt\Audio\AudioPrep;
+use App\Stt\Data\ProviderCapabilities;
 use App\Stt\Data\StreamingRequest;
+use App\Stt\KeytermPolicy;
 use App\Stt\SttManager;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +35,7 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    checkNumbers();
     [$this->device, $this->token] = $this->enroll(platform: 'windows');
     $this->client = Client::factory()->create(['user_id' => $this->device->user_id]);
 });
@@ -150,3 +154,11 @@ it('gives every live stream the names and no number', function (SttProviderKey $
     expect($grant->keyterms)->toBe(['Farah Khan', 'Studio']);
     expectNamesOnly(urldecode((string) json_encode($grant->grants, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
 })->with([SttProviderKey::AssemblyAi, SttProviderKey::AzureMai, SttProviderKey::Soniox]); // ElevenLabs takes recordings only.
+
+it('leaves the same hints out of what a provider gets, before its limits are counted', function () {
+    $caps = new ProviderCapabilities(CompletionMode::AsyncWebhook, 'cloud', true, false, [], 2, 50, 6, 2, 50);
+    $terms = ['SAR 4,000', 'Tower 12', '۱۵٪', 'Tower 5', 'Farah Khan'];
+
+    expect(KeytermPolicy::forProvider($terms, $caps, true))->toBe(['Tower', 'Farah Khan'])
+        ->and(KeytermPolicy::forProvider($terms, $caps, false))->toBe(['Tower', 'Farah Khan']);
+});
