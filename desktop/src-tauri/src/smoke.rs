@@ -486,6 +486,260 @@ pub fn drive(app: tauri::AppHandle) {
     }
 }
 
+/// `--smoke-test --call-window`: the call window (`overlay::call`) against the recorder's own code, in the smoke test's
+/// isolation. A made-up two-sided tone is recorded in real time while the window is closed and opened
+/// [`CALL_WINDOW_TIMES`] times and the process that draws its page is killed three times. Exits 0 when the recording has
+/// no gap, each page came back within [`CALL_WINDOW_BACK`], the third loss in a minute left the small bar, both windows
+/// are left out of screen shares, and the app in front stayed in front; else [`EXIT_CALL_WINDOW`].
+pub const CALL_WINDOW_ARG: &str = "--call-window";
+pub const EXIT_CALL_WINDOW: i32 = 12;
+pub const CALL_WINDOW_TIMES: u32 = 20;
+pub const CALL_WINDOW_BACK: Duration = Duration::from_secs(2);
+/// A first page may take this long on a busy machine; the ones after it have [`CALL_WINDOW_BACK`].
+const CALL_WINDOW_FIRST: Duration = Duration::from_secs(40);
+/// The test's tone: the recorder's own rate, and one packet of 10 ms.
+const TONE_RATE: u64 = crate::audio::types::TARGET_RATE as u64;
+const TONE_PACKET: u64 = TONE_RATE / 100;
+
+pub fn call_window_requested(args: impl IntoIterator<Item = String>) -> bool {
+    args.into_iter().any(|a| a == CALL_WINDOW_ARG)
+}
+
+/// Whether this run is the call window's smoke test: only ever together with the smoke test itself.
+pub fn tests_call_window() -> bool {
+    active() && call_window_requested(std::env::args())
+}
+
+/// The longest silence in a recorded tone, in packets of 10 ms (pure): none may be silent.
+pub fn longest_silence(samples: &[i16]) -> usize {
+    let (mut longest, mut now) = (0, 0);
+    for packet in samples.chunks(TONE_PACKET as usize) {
+        let silent = packet.iter().all(|s| s.unsigned_abs() < 300);
+        now = if silent { now + 1 } else { 0 };
+        longest = longest.max(now);
+    }
+    longest
+}
+
+/// The app in front (its process; Windows: that of the window in front). None when it cannot be told.
+fn front_app() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    return objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|app| {
+        // SAFETY: `processIdentifier` takes nothing and returns the app's pid_t (an i32 on every Mac).
+        let pid: i32 = unsafe { objc2::msg_send![&*app, processIdentifier] };
+        u32::try_from(pid).ok()
+    });
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        let mut process = 0u32;
+        // SAFETY: both take any handle (none in front: 0) and only read.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
+        return (process != 0).then_some(process);
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
+/// The tone being recorded: the recorder's own loop on a thread, fed by another in real time.
+struct Tone {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    feeder: std::thread::JoinHandle<u64>,
+    recorder: std::thread::JoinHandle<Result<crate::audio::recorder::RecordingOutput, String>>,
+}
+
+impl Tone {
+    fn start(dir: &Path) -> Result<Self, String> {
+        use crate::audio::types::{AudioChunk, Channel};
+        let folder = dir.join("call-window");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let recorder = crate::audio::recorder::Recorder::create(&folder, false)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let recorder = std::thread::spawn(move || crate::audio::recorder_loop(recorder, rx, &crate::audio::RecorderLink::default()));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let feeder = std::thread::spawn(move || {
+            let (started, mut packet) = (Instant::now(), 0u64);
+            while !stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                let due = Duration::from_micros(packet * TONE_PACKET * 1_000_000 / TONE_RATE);
+                std::thread::sleep(due.saturating_sub(started.elapsed()));
+                let first = packet * TONE_PACKET;
+                let samples: Vec<f32> = (first..first + TONE_PACKET).map(|n| 0.3 * (n as f32 * 440.0 * std::f32::consts::TAU / TONE_RATE as f32).sin()).collect();
+                for channel in [Channel::Mic, Channel::System] {
+                    let chunk = AudioChunk { channel, samples: samples.clone(), ts_ns: Some(1_000_000_000 + due.as_nanos() as u64), discontinuity: false };
+                    if tx.send(chunk).is_err() {
+                        return packet;
+                    }
+                }
+                packet += 1;
+            }
+            packet
+        });
+        Ok(Self { stop, feeder, recorder })
+    }
+
+    /// Ends the recording and says what is wrong with it, if anything; else how long it is.
+    fn end(self) -> Result<Duration, String> {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let packets = self.feeder.join().map_err(|_| "the tone's thread ended badly")?;
+        let output = self.recorder.join().map_err(|_| "the recorder's thread ended badly")??;
+        let sent = Duration::from_millis(packets * TONE_PACKET * 1000 / TONE_RATE);
+        for (side, wav) in [("microphone", &output.mic_wav), ("computer", &output.system_wav)] {
+            let samples = crate::audio::writer::read_mono_i16(wav)?;
+            let longest = longest_silence(&samples);
+            if longest > 0 {
+                return Err(format!("the {side} side of the recording has a gap of {} ms", longest * 10));
+            }
+        }
+        let kept = Duration::from_millis(output.duration_ms);
+        if kept.abs_diff(sent) > Duration::from_millis(100) {
+            return Err(format!("the recording is {} ms long, {} ms were played", kept.as_millis(), sent.as_millis()));
+        }
+        Ok(kept)
+    }
+}
+
+pub fn drive_call_window(app: tauri::AppHandle) {
+    let Some(dir) = DIR.get().cloned() else { return };
+    let watched = dir.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(TIMEOUT);
+        say("call window failed: not done in time");
+        finish(&watched, EXIT_TIMED_OUT);
+    });
+    std::thread::spawn(move || {
+        let code = match call_window_holds(&app, &dir) {
+            Ok(()) => 0,
+            Err(problem) => {
+                say(&format!("call window failed: {problem}"));
+                EXIT_CALL_WINDOW
+            }
+        };
+        finish(&dir, code);
+    });
+}
+
+fn call_window_holds(app: &tauri::AppHandle, dir: &Path) -> Result<(), String> {
+    use crate::overlay::call::{self, BAR, CALL, state::{Shows, Why}};
+    use tauri::Emitter;
+    let tell = |active: bool| {
+        let _ = app.emit("recording:state", serde_json::json!({ "active": active, "paused": false, "mode": crate::audio::RecordingMode::Call }));
+    };
+    // Told every second, as a recording does; how long it took until `done`.
+    let wait = |what: &str, within: Duration, done: &dyn Fn(call::Standing) -> bool| -> Result<Duration, String> {
+        let (from, mut told) = (Instant::now(), Instant::now());
+        loop {
+            let now = call::standing();
+            if done(now) {
+                return Ok(from.elapsed());
+            }
+            if from.elapsed() > within {
+                return Err(format!("{what} took longer than {} ms ({now:?})", within.as_millis()));
+            }
+            if told.elapsed() >= Duration::from_secs(1) {
+                tell(true);
+                told = Instant::now();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let window = |s: call::Standing| s.shows == Shows::Window && s.drawn.0;
+    let bar = |s: call::Standing| matches!(s.shows, Shows::Bar(_)) && s.drawn.1;
+
+    let tone = Tone::start(dir)?;
+    let front = front_app();
+    tell(true);
+    let first = wait("the first open", CALL_WINDOW_FIRST, &|s| window(s) && s.drawn.1)?;
+    say(&format!("call window: open {} ms after the recording started", first.as_millis()));
+    // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
+    let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
+    quiet("as it opened for the first time")?;
+
+    let mut slowest = Duration::ZERO;
+    for _ in 0..CALL_WINDOW_TIMES {
+        call::press(false);
+        slowest = slowest.max(wait("closing", CALL_WINDOW_BACK, &bar)?);
+        call::press(true);
+        slowest = slowest.max(wait("opening again", CALL_WINDOW_BACK, &window)?);
+        // Long enough for the window to really come and go on the screen.
+        std::thread::sleep(Duration::from_millis(150));
+        quiet("as it was opened again")?;
+    }
+    let pages = call::standing().pages;
+    if pages != 1 {
+        return Err(format!("its page was loaded {pages} times by closing and opening alone"));
+    }
+    say(&format!("ok: closed and opened {CALL_WINDOW_TIMES} times, {} ms at most, on one page, and it never took the keyboard", slowest.as_millis()));
+    match (front, front_app()) {
+        (Some(before), Some(now)) if before != now => return Err(format!("another app is in front now (process {before} before, {now} after)")),
+        (Some(before), Some(_)) if before == std::process::id() => say("  EchoLedger itself was in front from the start: that the app in front stays there is not measured here"),
+        (Some(_), Some(_)) => say("ok: the app that was in front is still in front"),
+        _ => say("  the app in front could not be told: not measured here"),
+    }
+    // A press in it gives it the keyboard, the app in front stays in front, and closed it gives the keyboard back.
+    #[cfg(target_os = "macos")]
+    {
+        let within = |what: &str, done: &dyn Fn() -> bool| {
+            let from = Instant::now();
+            while !done() {
+                if from.elapsed() > CALL_WINDOW_BACK {
+                    return Err(format!("{what} did not happen"));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(())
+        };
+        call::press_in_page(app);
+        within("the keyboard by a press in the window", &|| call::has_keyboard(app))?;
+        if front_app() != front {
+            return Err("a press in the call window brought another app to the front".into());
+        }
+        call::press(false);
+        wait("closing after a press", CALL_WINDOW_BACK, &bar)?;
+        within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
+        call::press(true);
+        wait("opening after a press", CALL_WINDOW_BACK, &window)?;
+        std::thread::sleep(Duration::from_millis(150));
+        quiet("as it was opened after a press")?;
+        say("ok: a press in it gives it the keyboard, the app in front stays in front, and closed it gives the keyboard back");
+    }
+    #[cfg(not(target_os = "macos"))]
+    say("  a press in the window is not measured here");
+
+    let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = [CALL, BAR].map(|label| (label, crate::privacy::read_flag(app, label))).into();
+    #[cfg(windows)]
+    let supported = crate::privacy::win::flags_supported(crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
+    #[cfg(not(windows))]
+    let supported = true;
+    if let Some(problem) = windows_capture_problem(&reads, supported) {
+        return Err(problem);
+    }
+    say(&format!("ok: both are left out of screen shares ({reads:?}{})", if supported { "" } else { "; this machine cannot keep the flag" }));
+
+    call::side_and_top_hold(app)?;
+    say("ok: the side view and back to the same place, and keep on top off and on");
+
+    for time in 1..crate::overlay::call::crash::FAILURES as u64 {
+        if !call::kill_page(app) {
+            return Err("the page's process could not be found".into());
+        }
+        let back = wait("the page after its process was killed", CALL_WINDOW_BACK, &|s| window(s) && s.pages == pages + time)?;
+        say(&format!("ok: page process killed, the window was back after {} ms", back.as_millis()));
+    }
+    if !call::kill_page(app) {
+        return Err("the page's process could not be found".into());
+    }
+    wait("the small bar after the third loss", CALL_WINDOW_BACK, &|s| s.shows == Shows::Bar(Why::Failed) && s.drawn.1)?;
+    say("ok: the third loss in a minute leaves the small bar");
+    call::press(true);
+    wait("opening it again after that", CALL_WINDOW_FIRST, &window)?;
+
+    tell(false);
+    let long = tone.end()?;
+    say(&format!("ok: the recording ran through it all, {:.1} s without a gap", long.as_secs_f32()));
+    Ok(())
+}
+
 /// `--smoke-test --share-check`: the real Share Check in the smoke test's isolation (its own folder, no account, a
 /// running EchoLedger left alone). Prints each method's counts; exits 0 on Pass, [`EXIT_CHECK_FAILED`] when the test
 /// window showed in a capture, [`EXIT_CHECK_SKIPPED`] only when the machine has no capture session (no screen to
@@ -869,5 +1123,18 @@ mod tests {
     #[test]
     fn the_test_never_reads_the_keychain() {
         assert!(NoKeys.load_or_create().is_err());
+    }
+
+    #[test]
+    fn a_gap_in_the_recorded_tone_is_found_and_the_call_window_s_test_never_runs_alone() {
+        let tone: Vec<i16> = (0..TONE_RATE).map(|n| (9_000.0 * (n as f32 * 440.0 * std::f32::consts::TAU / TONE_RATE as f32).sin()) as i16).collect();
+        assert_eq!(longest_silence(&tone), 0);
+        let mut cut = tone.clone();
+        cut[1_600..2_080].fill(0);
+        assert_eq!(longest_silence(&cut), 3, "30 ms");
+        assert_eq!(longest_silence(&[]), 0);
+        assert!(call_window_requested(["app".into(), ARG.into(), CALL_WINDOW_ARG.into()]));
+        assert!(!call_window_requested(["app".into(), ARG.into()]));
+        assert!(!tests_call_window(), "without the smoke test's own folder there is no such test");
     }
 }
