@@ -26,7 +26,7 @@
               "quote": "الموقع بـ4,500 ريال",
               "quote_lang": "ar"
             },
-            {"kind": "user", "text": "I said it", "at": "2026-12-25T11:11:40+03:00"},
+            {"kind": "user", "text": "I said it", "at": "2026-12-25T11:11:40+03:00", "said_by": "me"},
             {
               "kind": "this_call",
               "line_id": "them-251",

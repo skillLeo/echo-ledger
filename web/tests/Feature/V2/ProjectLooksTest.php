@@ -88,6 +88,26 @@ it('draws the look picker: the mark and six swatches, the chosen one checked, th
         ->toContain('v2-project-icon--lg v2-project-icon--grey');
 });
 
+it('stays in place while the name is typed: what is typed in Search icons is kept, only the initials and the default follow (BW-119)', function () {
+    $draw = fn (string $name): string => Blade::render('<x-el.v2.project-look :name="$name" model="data.color_token" icon-model="data.icon" />', ['name' => $name]);
+    $root = fn (string $html): string => preg_match('~<div [^>]*wire:key="([^"]+)" data-project-look~', $html, $m) === 1 ? $m[1] : '';
+    $carried = fn (string $html): string => preg_match('~<span hidden wire:key="([^"]+)" x-init="([^"]+)"~', $html, $m) === 1 ? $m[1].' '.html_entity_decode($m[2]) : '';
+    [$none, $named] = [$draw(''), $draw('Rose Garden')];
+
+    // One key for every name, so the picker (its search, what has the focus) is never drawn again from the start.
+    expect($root($none))->not->toBe('')->and($root($named))->toBe($root($none));
+    $data = fn (string $html): string => preg_match('~ x-data="([^"]*)"~', $html, $m) === 1 ? $m[1] : '';
+    expect($data($none))->toContain('query:')->and($data($named))->toBe($data($none));
+    // What Alpine draws is left alone by the server's answer, the search with it.
+    expect($named)->toMatch('~<div class="v2-project-icons" wire:ignore[^>]*>.*data-project-icons-search~s')
+        ->toMatch('~<div class="v2-project-colours" wire:ignore~')->toMatch('~<span wire:ignore class="[^"]*v2-project-icon--lg~');
+    // The name's initials and default colour come in a part with a key of their own.
+    expect($carried($named))->not->toBe('')->not->toBe($carried($none))
+        ->toContain("initials = 'RG'")->toContain("fallback = '".ProjectLooks::defaultColor('Rose Garden')."'");
+    // Initials are written as text, whatever the name starts with.
+    expect($carried($draw('<b> "x"')))->not->toContain('<b>')->and($named)->toContain('textContent = this.initials');
+});
+
 it('draws the mark as the initials on the colour, indigo as blue until the labels bring their own', function () {
     $html = Blade::render('<x-el.v2.project-icon :project="$p" size="md" />', ['p' => Client::factory()->make(['name' => 'Acme Holdings'])]);
 

@@ -14,7 +14,7 @@ import { confirmAction } from "../../lib/confirm";
 import { isolate, isRtl, t } from "../../i18n";
 import { middleItems, movedBy, movedTo, sameOrder, toggledHidden, withDrawnOrder, type SidebarLayout } from "../../lib/sidebar";
 import { customizeSidebar, saveSidebar } from "./sidebarStore";
-import { entryName, type RailEntry } from "./NavRail";
+import { entryName, railName, type RailEntry } from "./NavRail";
 
 /** Undo's time on screen after Done (the owner's 6 seconds). */
 export const UNDO_MS = 6000;
@@ -217,7 +217,7 @@ export function SidebarEditor({ layout, available, icons, onSaved }: {
                   <Icon icon={off ? Icons.EyeOffIcon : Icons.EyeIcon} />
                 </span>
               </span>
-              <span className="el-rail__label" aria-hidden="true">{entryName(id)}</span>
+              <span className="el-rail__label" aria-hidden="true">{railName(id)}</span>
             </button>
           );
         })}
