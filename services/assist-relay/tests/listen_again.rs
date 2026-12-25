@@ -9,7 +9,7 @@ use madad_engines::{EngineError, registry};
 use madad_sound::Side;
 use serde_json::{Value, json};
 
-use stage::{AGAIN, App, CALL, EAR2, Relay, Says, fails, relay, relay_with, says, voice};
+use stage::{AGAIN, App, CALL, EAR2, RECORD, Relay, Says, fails, relay, relay_with, says, voice};
 
 /// The live engine heard this in every test, unless it says something else.
 const FOUR: &str = "We can deliver 4000 pieces in March.";
@@ -402,10 +402,10 @@ async fn a_right_that_goes_and_a_line_that_is_taken_back_end_the_listens() {
         let line = app.now_shown()["id"].clone();
         let message = match what {
             "right" => {
-                json!({"type": "ticket", "call": CALL, "at_ms": 1, "data": {"token": stage::ticket(EAR2, CALL, "user-1", 2)}})
+                json!({"type": "ticket", "call": RECORD, "at_ms": 1, "data": {"token": stage::ticket(EAR2, CALL, "user-1", 2)}})
             }
             _ => {
-                json!({"type": "line.gone", "call": CALL, "at_ms": 1, "data": {"line_id": line, "reason": "echo"}})
+                json!({"type": "line.gone", "call": RECORD, "at_ms": 1, "data": {"line_id": line, "reason": "echo"}})
             }
         };
         if what != "nothing" {
@@ -441,7 +441,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
         .map(|n| json!({"id": format!("p{n}"), "kind": "person", "forms": [format!("Name{n}")]}))
         .collect();
     // The app may send more than it should: the title of the file, the user, a rule. Nobody here reads it.
-    let message = json!({"type": "names", "call": CALL, "at_ms": 1, "data": {"names": forms, "file": SECRETS[0], "user": SECRETS[1]}});
+    let message = json!({"type": "names", "call": RECORD, "at_ms": 1, "data": {"names": forms, "file": SECRETS[0], "user": SECRETS[1]}});
     app.send(&message).await;
     app.line("Vostok pays ninety for it.", "en", "").await;
     app.pass(8_000).await;
@@ -460,7 +460,7 @@ async fn a_clip_travels_alone_and_the_judge_gets_only_the_two_readings() {
         assert!(asked.clip_ms <= 2_000 + 2 * 1_800, "{}", asked.clip_ms);
     }
     let question = format!("{judged:?}");
-    for secret in SECRETS.iter().chain(&["Name", "them-", CALL]) {
+    for secret in SECRETS.iter().chain(&["Name", "them-", CALL, RECORD]) {
         assert!(!question.contains(secret), "{secret}");
     }
     let mut readings = [judged[0].a.as_str(), judged[0].b.as_str()];
@@ -637,10 +637,42 @@ async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_cli
         })
         .collect();
     line["facts"] = json!(many);
-    let settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": "c-1", "at_ms": app.at_ms(), "data": {"line": line}});
+    let settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": RECORD, "at_ms": app.at_ms(), "data": {"line": line}});
     app.send(&settled).await;
     let messages = app.quiet(7_000).await;
     assert!((1..=8 * 5).contains(&messages), "{messages}");
     let listens = relay.stage.asked().len() - before;
     assert!((1..=4 * 2).contains(&listens), "{listens}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_well() {
+    let relay = relay_with(|config| config.again.usd_per_call = 5.0);
+    never_agrees(&relay);
+    let mut app = App::new(&relay, AGAIN).await;
+    app.line(FOUR, "en", "").await;
+    app.pass(7_000).await;
+    let before = relay.stage.asked().len();
+    let mut line = app.now_shown().clone();
+    (line["start_ms"], line["end_ms"]) = (json!(500), json!(2_500));
+    line["facts"][0]["state"] = json!("checking");
+
+    let mut settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": RECORD, "at_ms": app.at_ms(), "data": {"line": line}});
+    app.send(&settled).await;
+    app.quiet(5_000).await;
+    assert_eq!(relay.stage.asked().len(), before, "it was listened to");
+
+    let state = json!({"type": "call.state", "call": "c_2", "at_ms": 0, "data": {"state": "live", "checks": "on"}});
+    app.send(&state).await;
+    for n in 0..45 {
+        app.piece(Side::Them, n * 100, voice()).await;
+        app.quiet(100).await;
+    }
+    (settled["call"], settled["at_ms"]) = (json!("c_2"), json!(4_500));
+    app.send(&settled).await;
+    app.quiet(5_000).await;
+    assert!(
+        relay.stage.asked().len() > before,
+        "the same ids, another record"
+    );
 }

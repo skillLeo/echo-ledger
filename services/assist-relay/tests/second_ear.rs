@@ -6,11 +6,14 @@ mod stage;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use assist_relay::hearing::Until;
 use madad_engines::EngineError;
 use madad_sound::{Encoder, Format, Side};
 use serde_json::{Value, json};
 
-use stage::{App, CALL, EAR2, Relay, fails, relay, relay_with, relay_without_keys, says, voice};
+use stage::{
+    App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says, voice,
+};
 
 const FIFTEEN: &str = "I can pay fifteen percent first.";
 const FIFTY: &str = "I can pay fifty percent first.";
@@ -268,7 +271,7 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
         {"id": "p1", "kind": "person", "forms": ["فيصل", "Faisal"]},
         {"id": "c1", "kind": "company", "forms": ["Noor Trading"]},
     ]});
-    let message = json!({"type": "names", "call": CALL, "at_ms": 1, "data": names});
+    let message = json!({"type": "names", "call": RECORD, "at_ms": 1, "data": names});
     app.send(&message).await;
     app.line("Has Faisal seen it?", "en", "").await;
     app.pass(2_000).await;
@@ -276,6 +279,39 @@ async fn the_names_of_the_call_reach_the_engine_those_in_the_letters_of_the_line
         relay.stage.asked()[1].names,
         ["Faisal", "Noor Trading", "فيصل"]
     );
+
+    // The person's file is taken away, and the names may be from it: what an engine makes with them now is not wanted any
+    // more, and the next line is heard without them.
+    relay
+        .stage
+        .does("mai-2.5", says(3_000, "Has Faisal seen it?"));
+    app.line("Has Faisal seen it?", "en", "").await;
+    app.pass(1_000).await;
+    assert_eq!(relay.stage.asked().len(), 3);
+    relay.calls.take_right(CALL, Until::now(1), "file");
+    app.pass(8_000).await;
+    assert_eq!(app.now_shown()["ears"], 1, "one ear, and no answer");
+    relay
+        .stage
+        .does("mai-2.5", says(300, "Has Faisal seen it?"));
+    app.line("Has Faisal seen it?", "en", "").await;
+    app.pass(2_000).await;
+    assert_eq!(relay.stage.asked()[3].names, Vec::<String>::new());
+    assert_eq!(app.now_shown()["ears"], 2);
+
+    // The app sends them again and then begins a new record: they were for the one before.
+    app.send(&message).await;
+    let say = |kind: &str, data: Value| json!({"type": kind, "call": "c_2", "at_ms": 0, "do": "second_ear", "data": data});
+    app.send(&say("call.state", json!({"state": "live", "checks": "on"})))
+        .await;
+    for n in 0..30 {
+        app.sound(Side::Them, n * 100).await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let line = json!({"line_id": "them-1", "side": "them", "start_ms": 500, "end_ms": 2_500, "lang": "en", "heard": "Has Faisal seen it?"});
+    app.send(&say("job", line)).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(relay.stage.asked()[4].names, Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
@@ -466,4 +502,41 @@ async fn nothing_starts_early_without_the_right_or_for_our_own_user() {
         app.pass(100).await;
     }
     assert_eq!(relay.stage.who(), Vec::<&str>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_record_starts_early_in_its_own_language_and_from_its_own_beginning() {
+    let relay = relay();
+    let mut app = after_a_line(&relay).await;
+    app.says(3_000, FIFTEEN, "en").await;
+    app.is_quiet(1_000).await;
+    relay.stage.who();
+    relay.stage.does("mai-2.5", says(600, "صباح الخير"));
+
+    let say = |kind: &str, data: Value| json!({"type": kind, "call": "c_2", "at_ms": 0, "do": "second_ear", "data": data});
+    let state = json!({"state": "live", "checks": "on"});
+    app.send(&say("call.state", state)).await;
+    let pieces = [(1_000, voice()), (1_000, silence()), (1_500, voice())];
+    let mut at_ms = 0;
+    for (ms, packets) in pieces {
+        if at_ms == 2_000 {
+            // Its first line is over before the last one of the other record was.
+            let line = json!({"line_id": "them-1", "side": "them", "start_ms": 0, "end_ms": 1_000, "lang": "ar", "heard": "صباح الخير"});
+            app.send(&say("job", line)).await;
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(relay.stage.who().len(), 1);
+        }
+        for _ in 0..ms / 100 {
+            app.piece(Side::Them, at_ms, packets).await;
+            sleep(Duration::from_millis(100)).await;
+            at_ms += 100;
+        }
+    }
+    for n in 0..8 {
+        app.piece(Side::Them, at_ms + n * 100, silence()).await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    let asked = relay.stage.asked();
+    assert_eq!(asked.len(), 1, "it starts before the line is over");
+    assert_eq!(asked[0].language, "ar");
 }

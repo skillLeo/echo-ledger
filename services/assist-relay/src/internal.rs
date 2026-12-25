@@ -245,7 +245,12 @@ impl InternalApi {
     }
 
     pub async fn post(&self, path: &str, body: Vec<u8>) -> Result<(), InternalError> {
-        self.send(reqwest::Method::POST, path, body).await.map(|_| ())
+        self.ask(path, body).await.map(|_| ())
+    }
+
+    /// Posts `body` and gives the answer back.
+    pub async fn ask(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, InternalError> {
+        self.send(reqwest::Method::POST, path, body).await
     }
 }
 
