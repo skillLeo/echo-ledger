@@ -3,6 +3,7 @@
 //! turns, termination, and failures.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -71,7 +72,26 @@ where
     F: FnOnce(Ws) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    serve_on(TcpListener::bind("127.0.0.1:0").await.unwrap(), scenario)
+}
+
+/// The same over a slow connection: hardly anything is on its way before the server has read what came before it.
+async fn serve_slowly<F, Fut>(scenario: F) -> (u16, JoinHandle<()>)
+where
+    F: FnOnce(Ws) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 * 1024).unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    serve_on(socket.listen(1).unwrap(), scenario)
+}
+
+fn serve_on<F, Fut>(listener: TcpListener, scenario: F) -> (u16, JoinHandle<()>)
+where
+    F: FnOnce(Ws) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
@@ -1028,7 +1048,13 @@ async fn loudness_engine(mut ws: Ws, breaks_after: Option<u64>, speed: Option<f6
         match message {
             Message::Binary(bytes) => {
                 if let Some(speed) = speed {
-                    heard_at = heard_at.max(tokio::time::Instant::now()) + Duration::from_millis(bytes.len() as u64 / 32).div_f64(speed);
+                    // By a clock of its own: a computer that wakes it a little late each time doesn't make it slower. After a
+                    // pause it begins anew.
+                    let now = tokio::time::Instant::now();
+                    if now.duration_since(heard_at) > Duration::from_millis(40) {
+                        heard_at = now;
+                    }
+                    heard_at += Duration::from_millis(bytes.len() as u64 / 32).div_f64(speed);
                     tokio::time::sleep_until(heard_at).await;
                 }
                 for sample in bytes.chunks(32) {
@@ -1200,6 +1226,11 @@ async fn a_call_whose_words_are_kept_breaks_for_half_a_minute_and_has_every_word
 /// A run that goes on for a broken one, with ten words waiting for it (12 s, each a line of its own) and an engine that hears
 /// no faster than the real one.
 async fn ten_words_behind() -> (Arc<Kept>, SideRun) {
+    let (port, _engine) = serve(slow_assemblyai).await;
+    ten_words_behind_at(port).await
+}
+
+async fn ten_words_behind_at(port: u16) -> (Arc<Kept>, SideRun) {
     let words: Vec<u64> = (0..10).map(|n| 500 + n * 1_200).collect();
     let mut feed = LiveFeed::default();
     let kept = Arc::new(Kept::new("call", 0));
@@ -1207,7 +1238,6 @@ async fn ten_words_behind() -> (Arc<Kept>, SideRun) {
     feed.attach(Channel::System, Some(kept.sink(Channel::System, input)), 0, 0);
     say(&mut feed, &words, 0, 12_300);
     wait_for("all of it is kept", Duration::from_secs(5), || kept.kept(Channel::System) >= Duration::from_millis(12_200)).await;
-    let (port, _engine) = serve(slow_assemblyai).await;
     let run = run_of_kept(&kept, port, true);
     wait_for("it hears", Duration::from_secs(5), || !run.1.lock().unwrap().is_empty()).await;
     (kept, run)
@@ -1227,15 +1257,51 @@ async fn a_run_that_hands_over_while_it_catches_up_hears_all_that_waited_first()
     assert!(!usage.unheard);
 }
 
-/// The same run is stopped while what waited goes to its engine: a stop is never waited for that long.
+/// The same run is stopped while what waited goes to its engine: a stop is never waited for that long, and not longer when the
+/// connection is slow and nothing more leaves before the engine has read what came before it.
 #[tokio::test]
 async fn a_stop_ends_a_run_that_still_catches_up_after_its_hand_over() {
-    let (kept, (task, _lines, stop)) = ten_words_behind().await;
-    kept.park();
+    let ((fast, _engine), (slow, _slow_engine)) = (serve(slow_assemblyai).await, serve_slowly(slow_assemblyai).await);
+    for port in [fast, slow] {
+        let (kept, (task, lines, stop)) = ten_words_behind_at(port).await;
+        kept.park();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let before = lines.lock().unwrap().len();
+        stop.send(true).unwrap();
+        let usage = tokio::time::timeout(Duration::from_millis(3_500), task).await.expect("three seconds for its last words").unwrap().unwrap();
+        assert!(usage.unheard);
+        assert!(lines.lock().unwrap().len() > before, "what the engine heard in these three seconds is there");
+    }
+}
+
+/// The network takes nothing more in the middle of a call: the stream waits for it, and a stop doesn't.
+#[tokio::test]
+async fn a_stop_ends_a_run_whose_connection_takes_nothing_any_more() {
+    let (port, engine) = serve_slowly(|mut ws| async move {
+        ws.send(Message::text(BEGIN)).await.unwrap();
+        std::future::pending::<()>().await;
+    })
+    .await;
+    let (to, pcm) = unbounded_channel();
+    let (stop, stopped) = watch::channel(false);
+    let began = Arc::new(AtomicBool::new(false));
+    let seen = began.clone();
+    let hear = move |event| {
+        if matches!(event, SttEvent::Started) {
+            seen.store(true, Ordering::SeqCst);
+        }
+    };
+    let task = run_task(port, pcm, stopped, hear, SessionOptions::LIVE);
+    wait_for("it hears", Duration::from_secs(5), || began.load(Ordering::SeqCst)).await;
+    // Five minutes: more than any computer keeps on its way.
+    for _ in 0..300 {
+        to.send(vec![0u8; 32_000]).unwrap();
+    }
     tokio::time::sleep(Duration::from_millis(500)).await;
     stop.send(true).unwrap();
-    let usage = tokio::time::timeout(Duration::from_millis(3_500), task).await.expect("three seconds for its last words").unwrap().unwrap();
-    assert!(usage.unheard);
+    let usage = tokio::time::timeout(Duration::from_millis(3_500), task).await.expect("a stop is not held up").unwrap().unwrap();
+    assert!(usage.unheard, "it says that not all was heard");
+    engine.abort();
 }
 
 /// The call ends: it can't wait until the engine has caught up, so the run says that its last lines may not be all.

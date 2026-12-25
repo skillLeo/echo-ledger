@@ -124,7 +124,7 @@ pub fn answer(q: &Question, k: &Known, speak: Lang, read: Lang) -> Answer {
     let things: Vec<&Thing> = ready.iter().map(|t| &t.1).chain(&new).collect();
     let rules: &[Rule] = k.pack.map(|p| p.private.rules.as_slice()).unwrap_or_default();
     let known = Facts { all: &subjects, things: &things, today: k.today };
-    let found: Option<Vec<Told>> = match about(q, &things) {
+    let found: Option<Vec<Told>> = match about(q, &things, k.pack.and_then(|p| p.contact.as_ref())) {
         About::Nothing => return Answer::Nothing,
         About::Unknown(named) => {
             let note = hint(&known, &named, rules, (speak, read));

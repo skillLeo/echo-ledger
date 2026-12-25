@@ -137,6 +137,12 @@
     }
   ],
   "words": {
+    "title": {
+      "en": ["mr|mister|mrs|ms|miss|madam|sir|dr|doctor|engineer"],
+      "ar": ["السيد|السيدة|الاستاذ|استاذ|الاستاذة|استاذة|المهندس|المهندسة|الدكتور|الدكتورة|الاخ|الاخت"],
+      "ur": ["صاحب|صاحبہ|جناب|مسٹر|بھائی"],
+      "ur-Latn": ["sahab|sahib|saab|sahiba|janab|mr|mister|mrs|ms|miss|bhai"]
+    },
     "wish": {
       "en": ["how do|can|could|should|would|might|shall|must i|we _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase|remind|mention|thank|apologize|apologise|convince", "how do|can|could|should|would i|we _ push back", "how do|can|could|should|would i|we put|bring it|this|that|up", "how to _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase|remind|mention", "what do|should|can|could|would|shall|must i|we _ tell|say|ask|answer|reply|respond", "what to tell|say|ask|answer|reply|respond", "help me _ tell|say|ask|answer|reply|respond|explain|refuse|decline|word|phrase", "sentence|line|reply|something to say|tell", "give|write me _ sentence|line|reply", "i want|need|like to _ tell|remind|ask|thank them|him|her", "i want|need|like to say|refuse|decline"],
       "ar": ["كيف|شلون|ازاي _ اقول*|نقول*|ارد|نرد|اجاوب*|نجاوب*|اجيب*|نجيب*|اخبر*|نخبر*|ابلغ*|نبلغ*|اطلب*|نطلب*|اسال*|نسال*|اشرح*|نشرح*|اوضح*|نوضح*|ارفض|نرفض|اعتذر*|نعتذر*|اذكرهم|نذكرهم|اقنع*|نقنع*", "ماذا|بماذا|وش|ايش|شو|شنو|ايه _ اقول*|نقول*|ارد|نرد|اجاوب*|نجاوب*|اجيب*|نجيب*|اسالهم|اساله", "قل|قول|قولي|قولوا لهم|له|لها|للعميل|للزبون", "قلهم", "اكتب|اكتبي|اعطني|عطني|اعطيني|هات|ابغى|ابي|اريد|احتاج _ جملة|رد|ردا", "ساعدني|ساعديني _ ارد|اقول*|الرد|اجاوب*|اشرح*|ارفض", "جملة|رد اقولها|اقوله|مناسب|مناسبة"],

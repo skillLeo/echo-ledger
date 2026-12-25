@@ -20,6 +20,9 @@ final class Thing
     /** "The coffee machine" is still one thing, a longer row of unknown words is a sentence. */
     private const LONGEST = 3;
 
+    /** So many words that no list knows are still the name of one thing. */
+    private const WORDS = 6;
+
     /** Words that name no thing. */
     private const SMALL = ['this_one', 'in_front', 'behind', 'filler', 'links', 'fee', 'any', 'with_yes', 'is_words', 'but', 'and', 'not_words', 'tags', 'calls', 'called', 'thanks', 'before_thing', 'of_it', 'which_side', 'thing_words', 'counts'];
 
@@ -131,10 +134,7 @@ final class Thing
         // "Make sure it is in the price", "I hope the frames are": somebody speaks about more than the thing.
         $holds = static fn (string $list): bool => array_filter(Words::spans($list, $line->text, $lang), static fn (array $span): bool => $clause->holds(...$span) && ! Nearby::isInside($span[0], $span[1], $said, touching: true)) !== [];
         if (count($unknown) === 0) {
-            // "Kiraya aap ka": the fee is the thing.
-            $fee = array_values(array_filter(Words::spans('expense', $line->text, $lang), static fn (array $span): bool => $clause->holds(...$span) && ! Nearby::isInside($span[0], $span[1], $said, touching: true)));
-
-            return count($fee) === 1 && ! $holds('no_own_thing') ? $fee[0] : null;
+            return $holds('no_own_thing') ? null : self::cost($quote, $said);
         }
         if (count($unknown) > self::LONGEST || $holds('no_own_thing') || $holds('own_money') || $holds('persons') || $holds('this_one')) {
             return null;
@@ -154,6 +154,86 @@ final class Thing
         };
 
         return $isOne ? [$from, $to] : null;
+    }
+
+    /**
+     * "Kiraya aap ka", "the fare is yours": this part names one cost and nothing else.
+     *
+     * @param  list<array{0: int, 1: int}>  $said  where the words stand that say it
+     * @return array{0: int, 1: int}|null
+     */
+    public static function cost(Span $quote, array $said): ?array
+    {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        $costs = array_values(array_filter(Words::spans('expense', $line->text, $line->lang()), static fn (array $span): bool => $clause->holds(...$span) && ! Nearby::isInside($span[0], $span[1], $said, touching: true)));
+
+        return count($costs) === 1 && self::unknown($quote, [...$said, ...$costs]) === [] ? $costs[0] : null;
+    }
+
+    /**
+     * A name of several parts in front of what is said: "the link to your booking system", «توصيل الطلبات للفرع الجديد», «نئی برانچ
+     * تک ڈیلیوری». Each part but the first is led in by a small word ("to", «تک») or by what Arabic writes onto the word. Where one
+     * begins without it, somebody says or does something: "the baker promised delivery to the branch".
+     *
+     * @param  list<array{0: int, 1: int}>  $said  where the words stand that say it
+     * @return array{0: int, 1: int}|null
+     */
+    public static function long(Span $quote, array $said): ?array
+    {
+        $line = $quote->line;
+        $lang = $line->lang();
+        $clause = $quote->clause();
+        $starts = array_column(array_filter($said, static fn (array $span): bool => $clause->holds(...$span)), 0);
+        if ($starts === []) {
+            return null;
+        }
+        $area = new Span($line, $clause->from, min($starts));
+        $isIn = static fn (array $word, array $spans): bool => Nearby::isInside($word[0], $word[1], $spans);
+        $spans = static fn (string ...$lists): array => array_values(array_filter(array_merge(...array_map(static fn (string $list): array => Words::spans($list, $line->text, $lang), $lists)), static fn (array $span): bool => $clause->holds(...$span)));
+        $names = [...self::unknown($quote, $said), ...$spans('which_one', 'more_of', 'thing_words', 'given_as')];
+        $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $line->facts());
+        // «انگریزی میں ترجمہ»: behind a word of the name it is "in"; at the beginning it is "I".
+        $joins = array_filter($spans('joins_names'), static fn (array $span): bool => $isIn(Nearby::wordBefore($clause, $span[0]) ?? [0, PHP_INT_MAX], [...$names, ...$numbers]));
+        $unknown = array_values(array_filter(self::unknown($quote, $said), static fn (array $word): bool => ! $isIn($word, $joins)));
+        if ($unknown === [] || ($joins === [] && ($lang !== 'ar' || count($unknown) < 2)) || count($unknown) > self::WORDS || end($unknown)[1] > $area->to
+            || array_any($spans('own_money', 'persons', 'this_one', 'somebody_does'), static fn (array $span): bool => ! $isIn($span, $joins) && ! Nearby::isInside($span[0], $span[1], $said, touching: true))) {
+            return null;
+        }
+        // "The decision about the colour" is a decision, "training for all your staff" is a training. Urdu says it at the end.
+        $head = $joins === [] ? $area : ($lang === 'ur' ? new Span($line, max(array_column($joins, 1)), $area->to) : new Span($line, $area->from, min(array_column($joins, 0))));
+        if (array_any($spans('no_own_thing'), static fn (array $span): bool => $head->holds(...$span))) {
+            return null;
+        }
+        [$is, $before] = [$spans('is_words'), $spans('before_thing')];
+        // Where the name begins and ends so far; how many words this part has; whether one of them has the Arabic "the".
+        [$from, $to, $words, $hasThe, $isLast] = [null, 0, 0, false, false];
+        foreach (Text::tokens($area->text(), $lang) as $token) {
+            $at = [$area->from + $token->start, $area->from + $token->end];
+            if ($from !== null && $isIn($at, $joins)) {
+                [$words, $hasThe, $isLast] = [0, false, false];
+            } elseif ($isIn($at, $names)) {
+                if ($lang === 'ar' && (Words::startsWithAnd($token->text, $lang) || array_any(Text::arabicPrefixes($token->word), static fn (array $one): bool => preg_match('/^و?(?:لل?|ب(?:ال)?)$/u', $one[0]) === 1))) {
+                    [$words, $hasThe] = [0, false];
+                }
+                $isThe = $lang === 'ar' && PlainWords::hasArticle($token->word);
+                $words += in_array($at, $unknown, true) ? 1 : 0;
+                // "The baker promised delivery", «الزبون توصيل»: here something new begins. So it does behind "is".
+                if (($to > 0 && ! $isLast && $words > 1) || ($hasThe && ! $isThe) || $words > ($lang === 'ar' ? 3 : 2)) {
+                    return null;
+                }
+                [$from, $to, $hasThe, $isLast] = [$from ?? $at[0], $at[1], $hasThe || $isThe, true];
+            } elseif (! $isIn($at, $is) && $isIn($at, [...$before, ...$numbers])) {
+                if ($words > 0) {
+                    return null;
+                }
+                $from ??= $at[0];
+            } elseif ($from !== null) {
+                [$words, $isLast] = [max(1, $words), false];
+            }
+        }
+
+        return $isLast || $words > 0 ? [$from ?? $unknown[0][0], $to] : null;
     }
 
     /**

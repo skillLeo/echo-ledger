@@ -20,8 +20,6 @@ import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesF
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
-/** "What did I miss?" is not in the design: off until its look is agreed. */
-const MISSED_ON = false;
 /** The longest question or wish. */
 export const ASK_LETTERS = 300;
 
@@ -129,7 +127,7 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
   const used = usedUp(state);
   if (say) {
@@ -141,7 +139,7 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
       </div>
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
       {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (

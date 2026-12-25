@@ -56,16 +56,16 @@
  },
  "leave_out": {
   "with_yes": {
-   "en": ["on", "at", "go", "ahead", "as", "really", "you", "take", "pay", "work", "working", "start", "begin", "confirm", "my", "brother", "bro", "friend", "mate", "dear", "i am", "like", "move", "moving", "started", "you can start", "you can begin", "can start", "can begin", "starting", "i'll send it", "i will send it", "i'll transfer it", "i will transfer it", "i'll transfer", "i will transfer", "i'll pay", "i will pay"],
-   "ar": ["انت", "أنت", "لك", "نبدأ", "نبدا", "معي", "طيب", "هو", "هي", "أخي", "اخوي", "أخوي", "صديقي", "راضي", "أقدر", "ابتدوا", "ابتدي", "ابدأ", "ابدأوا", "ابدؤوا", "ابدوا", "باشر", "باشروا", "امش", "امشوا", "نفذ", "نفذوا", "نكمل", "احجز", "احجزوا", "الشغل", "برضه", "برضو", "بقى", "خذ", "خذوا", "دا", "ده", "دول", "دي", "ديه", "عاجبك", "عادي", "على خير", "على طول", "كمان", "معانا", "معنا", "معقول", "معقولة", "ونبدأ", "ونبدا", "وابدأ", "ونمشي", "وابدأوا", "وتوكلنا على الله", "أحولها", "أحول لك", "بحول لك", "بحولها", "أحولها لك", "برسلها لك", "أرسلها لك", "بدفع", "أدفع"],
+   "en": ["on", "at", "go", "ahead", "as", "really", "you", "take", "pay", "work", "working", "start", "begin", "confirm", "my", "brother", "bro", "friend", "mate", "dear", "i am", "like", "move", "moving", "started", "you can start", "you can begin", "can start", "can begin", "starting", "i'll send it", "i will send it", "i'll transfer it", "i will transfer it", "i'll transfer", "i will transfer", "i'll pay", "i will pay", "do that one", "do that", "do this one", "do this", "that one", "this one", "take that one", "take this one", "go with this", "go with that one"],
+   "ar": ["انت", "أنت", "لك", "نبدأ", "نبدا", "معي", "طيب", "هو", "هي", "أخي", "اخوي", "أخوي", "صديقي", "راضي", "أقدر", "ابتدوا", "ابتدي", "ابدأ", "ابدأوا", "ابدؤوا", "ابدوا", "باشر", "باشروا", "امش", "امشوا", "نفذ", "نفذوا", "نكمل", "احجز", "احجزوا", "الشغل", "برضه", "برضو", "بقى", "خذ", "خذوا", "دا", "ده", "دول", "دي", "ديه", "عاجبك", "عادي", "على خير", "على طول", "كمان", "معانا", "معنا", "معقول", "معقولة", "ونبدأ", "ونبدا", "وابدأ", "ونمشي", "وابدأوا", "وتوكلنا على الله", "أحولها", "أحول لك", "بحول لك", "بحولها", "أحولها لك", "برسلها لك", "أرسلها لك", "بدفع", "أدفع", "حبيبتي", "عزيزتي", "عزيزي", "أختي", "عمري", "نبي", "نبا", "نبغى", "إي", "هيه"],
    "ur": ["ہوں", "آپ", "پھر", "کر", "کریں", "کرتے", "دیں", "دیتے", "لیں", "شروع", "اچھا", "وہ", "بھائی", "آگے", "اب", "بات", "بڑھتے", "بڑھیں", "بک", "بک کر", "خوش", "سمجھو", "سمجھیں", "سمجھیے", "طرف", "لئے", "لیے", "میری", "میرے", "ہماری", "ہمارے", "پسند", "کام", "ہوئی", "ہوئے", "ہی", "کر دو", "کر دیجیے", "بھیج دوں گا", "بھیج دوں گی", "بھیج دیں گے", "بھیج دیتا ہوں", "بھیج دیتے ہیں", "کچھ دن میں", "چند دن میں"],
    "ur-Latn": ["hoon", "hun", "aap", "phir", "kar", "karein", "karte", "dein", "dete", "lein", "shuru", "confirm", "acha", "achha", "woh", "wo", "bhai", "aage", "ab", "baat", "barhein", "barhte", "book", "book kar", "khush", "samjhein", "samjhen", "samjhiye", "samjho", "taraf", "liye", "mere", "meri", "hamare", "hamari", "pasand", "kaam", "hui", "hue", "hi", "mein", "kar do", "kar den", "kar dijiye", "bhej dunga", "bhej doon ga", "bhej dungi", "bhej dein ge", "bhej deta hun", "bhej dete hain", "kuch din mein", "chand din mein"]
   },
   "yes_strong": {
    "en": ["let's start", "let's get started", "let's close", "i'll do it", "we'll do it"],
-   "ar": ["اتفاق", "بارك الله", "خلنا نبدأ", "خلينا نبدأ", "يلا نبدأ", "يلا بينا", "صفقة", "نمضي"],
-   "ur": ["فائنل کریں", "ڈن کریں", "کنفرم کریں", "کنفرم کر دیں"],
-   "ur-Latn": ["final karein", "done karein", "confirm karein", "confirm kar dein"]
+   "ar": ["اتفاق", "بارك الله", "خلنا نبدأ", "خلينا نبدأ", "يلا نبدأ", "يلا بينا", "صفقة", "نمضي", "بسم الله نبدأ", "خلينا نتوكل على الله", "خلنا نتوكل على الله"],
+   "ur": ["فائنل کریں", "ڈن کریں", "کنفرم کریں", "کنفرم کر دیں", "اللہ کا نام لے کر", "اللہ کا نام لیں", "اللہ کا نام لے کے"],
+   "ur-Latn": ["final karein", "done karein", "confirm karein", "confirm kar dein", "allah ka naam le kar", "allah ka naam lein", "allah ka naam le ke"]
   },
   "yes_weak": {
    "en": ["all good", "awesome", "brilliant", "by all means", "can do that", "can work with that", "cool", "excellent", "fair enough", "fair price", "fantastic", "go for it", "great", "lovely", "no trouble", "no worries", "proceed", "that's fair", "wonderful"],
@@ -76,10 +76,11 @@
   "filler": {
    "en": ["kind of", "sort of", "basically", "i mean so"],
    "ar": ["خلينا نقول", "ماشي يعني", "ها", "هاه", "يا سلام"],
-   "ur": ["اچھا جی", "سمجھ لیں کہ"],
-   "ur-Latn": ["acha ji", "haan to", "matlab ye"]
+   "ur": ["اچھا جی", "سمجھ لیں کہ", "اوہ", "ارے"],
+   "ur-Latn": ["acha ji", "haan to", "matlab ye", "oh", "oho"]
   },
   "tags": {
+   "en": ["will you", "would you", "will ya"],
    "ur": ["خوش ہیں", "راضی ہیں"],
    "ur-Latn": ["khush hain", "razi hain"]
   }
@@ -87,36 +88,36 @@
  "looked_at": {
   "yes_strong": {
    "en": [80, 981],
-   "ar": [58, 468],
-   "ur": [51, 488],
-   "ur-Latn": [54, 642]
+   "ar": [61, 520],
+   "ur": [54, 537],
+   "ur-Latn": [57, 699]
   },
   "yes_weak": {
    "en": [78, 770],
-   "ar": [81, 607],
+   "ar": [100, 766],
    "ur": [44, 388],
    "ur-Latn": [49, 476]
   },
   "with_yes": {
-   "en": [134, 854],
-   "ar": [167, 841],
+   "en": [144, 960],
+   "ar": [177, 881],
    "ur": [109, 486],
    "ur-Latn": [117, 640]
   },
   "filler": {
    "en": [34, 182],
    "ar": [24, 108],
-   "ur": [15, 75],
-   "ur-Latn": [23, 115]
+   "ur": [17, 81],
+   "ur-Latn": [25, 120]
   },
   "thanks": {
-   "en": [6, 74],
-   "ar": [8, 74],
-   "ur": [5, 41],
-   "ur-Latn": [6, 70]
+   "en": [21, 205],
+   "ar": [26, 212],
+   "ur": [17, 139],
+   "ur-Latn": [17, 173]
   },
   "tags": {
-   "en": [46, 570],
+   "en": [49, 594],
    "ar": [35, 213],
    "ur": [23, 178],
    "ur-Latn": [27, 262]

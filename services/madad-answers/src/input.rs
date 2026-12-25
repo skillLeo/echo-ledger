@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value as J;
 
-use crate::about::Thing;
+use crate::about::{Contact, Thing};
 
 /// Who said or asked something: our user, or the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -212,6 +212,18 @@ pub struct Private {
     pub rules: Vec<Rule>,
 }
 
+/// Somebody or something with a name in the file, for the ears.
+#[derive(Deserialize)]
+pub(crate) struct Named {
+    #[serde(flatten)]
+    pub names: Names,
+    #[serde(default)]
+    pub kind: String,
+    /// Since pack 1.2: a contact of the file. Missing for everybody else, and in an older pack.
+    #[serde(default)]
+    pub contact: bool,
+}
+
 #[derive(Deserialize)]
 struct File {
     pack: String,
@@ -221,6 +233,8 @@ struct File {
     topics: Vec<PackTopic>,
     #[serde(default, deserialize_with = "each")]
     promises: Vec<Promise>,
+    #[serde(default, deserialize_with = "each")]
+    names: Vec<Named>,
     #[serde(default)]
     private: Private,
 }
@@ -233,6 +247,9 @@ pub struct Pack {
     pub(crate) one_person: bool,
     pub(crate) topics: Vec<PackTopic>,
     pub(crate) promises: Vec<Promise>,
+    /// The other side of this call by name, when the file tells who that is. Only in a file about one person: in a project "they" can
+    /// be somebody else.
+    pub(crate) contact: Option<Contact>,
     /// What a question can be about: each topic, then each promise.
     pub(crate) things: Vec<(Topic, Thing)>,
     /// Goes into the check of a sentence and nowhere else.
@@ -247,7 +264,8 @@ impl Pack {
         let promises = f.promises.iter().map(|p| (Topic { id: p.id.clone(), names: p.what.clone() }, Thing::new(&p.what, std::iter::empty())));
         let things = topics.chain(promises).collect();
         let one_person = matches!(f.kind.as_deref(), Some("client" | "supplier" | "developer" | "interview"));
-        Some(Pack { one_person, things, topics: f.topics, promises: f.promises, private: f.private })
+        let contact = Contact::of(&f.names).filter(|_| one_person);
+        Some(Pack { one_person, contact, things, topics: f.topics, promises: f.promises, private: f.private })
     }
 }
 
