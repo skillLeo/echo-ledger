@@ -25,8 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
-import com.echoledger.mobile.net.ClientDto
+import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.LocalPeopleNames
 import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.design.NavTab
