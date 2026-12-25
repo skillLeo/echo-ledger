@@ -64,7 +64,7 @@ function projectsSection(string $panel, string $key): array
     if (preg_match('~data-projects-section="'.$key.'".*?</section>~s', $panel, $m) !== 1) {
         return [];
     }
-    preg_match_all('~<li class="v2-pv2-item" style="--el-tree-depth: 0"[^>]*>.*?<span class="v2-pv2-name"><bdi>(.*?)</bdi>~s', $m[0], $names);
+    preg_match_all('~<li class="v2-pv2-item" style="--el-tree-depth: 0"[^>]*>.*?<span class="v2-pv2-name" dir="auto">(.*?)</span>~s', $m[0], $names);
 
     return array_map(fn (string $n): string => html_entity_decode($n), $names[1]);
 }
@@ -122,7 +122,7 @@ it('shows a project\'s folder and its 5 newest recordings, the newest first, the
     preg_match_all('~<span class="v2-pv2-rec-title" dir="auto">(.*?)</span>~', $acme[0], $titles);
 
     expect($titles[1])->toBe(['Acme call 1', 'Acme call 2', 'Acme call 3', 'Acme call 4', 'Acme call 5'])
-        ->and($acme[0])->toContain('<bdi>Invoices</bdi>')->toContain('style="--el-tree-depth: 1"')
+        ->and($acme[0])->toContain('<span class="v2-pv2-name" dir="auto">Invoices</span>')->toContain('style="--el-tree-depth: 1"')
         ->toContain('data-projects-view-all="'.$this->acme->id.'">View all 7</a>')
         // Open or folded is this browser's (filament.v2.projects-panel-script): folded until opened.
         ->toContain('x-show="isOpen(')

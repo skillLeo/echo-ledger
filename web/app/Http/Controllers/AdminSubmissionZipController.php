@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Refusal;
 use App\Livewire\Submissions;
 use App\Models\RequestSubmission;
 use App\Services\Sharing\RequestSubmissionZip;
@@ -31,7 +32,7 @@ final class AdminSubmissionZipController extends Controller
         try {
             return $zip->download($model, $request->isMethod('HEAD'));
         } catch (ApiError $e) {
-            return $this->back($request, $model, __($e->getMessage()));
+            return $this->back($request, $model, Refusal::words($e));
         }
     }
 

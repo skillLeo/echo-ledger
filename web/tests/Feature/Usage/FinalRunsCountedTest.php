@@ -13,6 +13,7 @@ use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\ChunkedUploadService;
 use App\Services\CredentialVault;
+use App\Services\EngineComparison;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Retranscriber;
 use App\Services\SettingsRepository;
@@ -210,6 +211,23 @@ describe('a run nobody got a transcript from', function () {
         expect(Transcript::query()->find($run->id))->toBeNull()
             ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->duration_ms])->all())->toBe([["final/{$run->id}/job_1", 0, 60_000]]);
     });
+
+    it('keeps the cost of a comparison run that is started again while its engine still has it', function (TranscriptStatus $status, array $booked) {
+        $transcript = countedFinal($this, 'soniox');
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        $session = $transcript->captureSession;
+        $run = app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en')[0];
+        $run->update(['status' => $status, 'provider_job_id' => 'job_1', 'submitted_at' => now()]);
+
+        app(EngineComparison::class)->start($session, [SttProviderKey::Soniox], 'en');
+
+        expect(Transcript::query()->find($run->id))->toBeNull()
+            ->and(countedRows($run)->map(fn (UsageLedgerEntry $r): array => [$r->report_id === "final/{$run->id}/job_1", $r->billed_ms, $r->duration_ms])->all())->toBe($booked)
+            ->and(($this->used)())->toBe(0.0);
+    })->with([
+        'the engine has it' => [TranscriptStatus::Submitted, [[true, 0, 60_000]]],
+        'it never began' => [TranscriptStatus::Pending, []],
+    ]);
 
     it('keeps the cost of a run whose recording is erased while an engine that answers later has it', function (string $erase) {
         $transcript = countedFinal($this, 'soniox', sides: true);

@@ -185,6 +185,16 @@ applies at once. Staff who may manage staff can give only what they have themsel
 without it /admin takes them to their profile. Workspace roles (owner, admin, member, viewer) are the customers' own:
 the app's Workspace page shows what each may do.
 
+**Confirm it's you.** Before it saves a change, the admin panel asks for a code from your authenticator app, or a
+recovery code; without the right one nothing is saved. Once given, no page asks that browser again for 10 minutes. It
+asks for API keys, staff and roles, plans, promo codes and storage add-ons, the prices and the budget alert on Server
+usage, upgrade requests, a customer's plan, limits, account and devices, sign-up, notices, app versions, interface
+flags, storage alerts, the Accuracy Lab's **Apply winners** and **Settings**. Two kinds of change in Settings need no
+code: the wording (the From name, the bookmark tags, how unsure words are marked) and a feature turned off under
+**Turn off now**. A recording's page in the app asks the super admin too before a change for every recording on the
+server: **Make default for** a language in Engine results, and a word added to the vocabulary from a recording in no
+project.
+
 ### The admin panel's frame (since v1.6)
 
 The admin panel has the app's frame: its sidebar (the brand with ADMIN, **Find a page**, Customers, Plans, Usage and
@@ -493,7 +503,7 @@ never see this page or the list of codes.
 name, size (GB), price a month and, if you like, a year, currency, the plans that may buy it (none chosen: every plan
 with **Allow storage add-ons** on, under Plans → Edit), on or off, and the order shown. **Switch off** stops new
 requests; storage already bought keeps running. Staff who see plans see the page; making and changing a pack needs
-"Make and change plans".
+"Make and change plans". Every change here, switching a pack on or off too, asks **Confirm it's you**.
 
 A person asks for a pack under **Settings → Storage → Get more storage** on the website (or from the apps). It is paid
 like a plan, with its own reference code, and arrives in **Upgrade requests** as "+5 GB storage". **Approve** adds the
@@ -745,8 +755,8 @@ starts, never to one already running.
   recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
   later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
   Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
-  The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
-  with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
+  The Call Assistant, screen help, live captions and screen descriptions have their own switches, which ask for it
+  both ways. Every paid feature, with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
   after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
@@ -787,6 +797,9 @@ starts, never to one already running.
   added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
   says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
   runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
+- **Live captions an app did not report** (always on, nothing to set): when a recording's live lines show clearly more
+  time than its app reported, the difference counts too; Usage shows it as "captions not reported". A report that comes
+  later takes it off again. Many of these from one person or one app version are worth a look: the app reports wrongly.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -1297,6 +1310,10 @@ plain words, so running it again is safe (`--dry-run` only counts them).
 
 - Sign-in attempts are limited (5 a minute per address, 5 failures per 15 minutes per email, on the console's sign-in
   page as in the apps); two-step codes and recovery codes are under Account → Password & sign-in methods.
+- Clicks and saves in the console and here are limited too: 600 a minute per signed-in person, and 300 per network for
+  signed-out visitors. When a large office behind one address gets "Too Many Requests" while signing in, raise the
+  second one: `ECHOLEDGER_CONSOLE_GUEST_ACTIONS_PER_MINUTE` in `.env` (the first is
+  `ECHOLEDGER_CONSOLE_ACTIONS_PER_MINUTE`), then `php artisan config:cache`. A wrong line counts as none; never below 60.
 - The server answers only the address in `APP_URL` and builds every link from it: a wrong `APP_URL` makes every request
   fail with 400 (see `web/DEPLOY.md`).
 - **Forgot password?** signs the account out everywhere: browsers, devices and connected apps. It also
