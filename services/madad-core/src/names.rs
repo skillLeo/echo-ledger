@@ -685,7 +685,7 @@ impl NameList {
                 (false, true) => "only first",
                 _ => "only second",
             };
-            out.push(Doubt { kind: "name".to_string(), first: one.fact(), second: two.fact(), reason });
+            out.push(Doubt { reason, ..Doubt::new("name", one.fact(), two.fact()) });
         }
         out
     }

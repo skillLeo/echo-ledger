@@ -2,7 +2,7 @@
   "country": "QA",
   "name": {"en": "Qatar", "ar": "قطر", "ur": "قطر"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["fri", "sat"], "by_law": ["fri"], "sources": ["qa-weekend", "qa-labour"]}],
+  "weekend": [{"days": ["fri", "sat"], "by_law": ["fri"], "sources": ["cldr-weekend", "qa-weekend", "qa-labour"]}],
   "moved": {"given_back": "maybe", "says": "one working day between two holidays is off too in public offices; the central bank names the banks' days", "sources": ["qa-gazette", "qa-banks"]},
   "days": {
     "sport_day": {"en": "National Sport Day", "ar": "اليوم الرياضي", "ur": "کھیلوں کا قومی دن"},
