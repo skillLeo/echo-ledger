@@ -97,7 +97,8 @@ sealed interface CallNews {
  * - It fetches its tickets itself: the first one, a new one before the old one ends, and one whenever the relay wants
  *   another. When the server says no, it is over.
  * - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first. Sound
- *   and text take turns, so neither waits for more than one message of the other.
+ *   and text take turns, so neither waits for more than one message of the other. Of the whole call for a web page one
+ *   part is on its way at a time ([Next.Part]).
  * - OkHttp would take 16 MB into a queue of its own without a word. The next message is handed over only when that queue
  *   is nearly empty, so what gets too old waits in [SoundOut] and is thrown away there.
  * - The person is told once when sound had to be thrown away, and once when the checks caught up. The connection comes
@@ -353,7 +354,7 @@ class CallRelay(
         !ready -> (readyBy - now).coerceIn(1, LOOK_MS)
 
         // OkHttp says nothing when its queue is empty again.
-        socket.queueSize() > NEARLY_EMPTY -> BUSY_MS
+        socket.queueSize() > NEARLY_EMPTY || talk.next() == Next.Part -> BUSY_MS
 
         // The end of what somebody said: its last message is short and goes when the side has been quiet for a moment.
         sound.waitingMs() > 0 && talk.sound() == Sound.Goes -> QUIET_MS
@@ -383,6 +384,8 @@ class CallRelay(
             sound.take(flush = all || next == Next.AfterSound)?.let { return sendSound(socket, it) }
         }
         if (next == Next.Nothing) return false
+        // The one before it is not on the wire yet, or the call is over and its pages with it.
+        if (next == Next.Part && (all || socket.queueSize() > 0)) return false
         textWent = true
         return talk.take()?.let(socket::send) ?: false
     }

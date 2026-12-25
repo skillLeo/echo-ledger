@@ -294,6 +294,17 @@ pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_names(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_whole(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    parts: JByteArray,
+) {
+    let parts = text(&env, &parts);
+    talk(handle, (), |talk| talk.whole(&parts));
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_echoledger_mobile_madad_relay_TalkLibrary_sound(
     _: JNIEnv,
     _: JClass,

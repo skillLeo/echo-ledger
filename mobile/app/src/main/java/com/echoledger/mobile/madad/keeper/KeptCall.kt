@@ -51,6 +51,9 @@ internal fun interface Follower {
 internal fun interface ToRelay {
     /** The next thing of [call] for the relay. False: it can't be reached; the call goes on without it. */
     fun give(call: String, at: CallTime, leaves: Leaves): Boolean
+
+    /** The whole call as it is now, which the relay asked for ([KeptCall.whole]). */
+    fun whole(call: String, parts: List<KeptMessage>) = Unit
 }
 
 /** What whoever made the call has to know of its record. Each comes once, on the call's thread, and must not keep it. */
@@ -99,6 +102,8 @@ internal class KeptCall(
     private class FromRelay(val call: String, val result: String) : Order
 
     private class RelayIs(val call: String, val now: String) : Order
+
+    private class Whole(val call: String) : Order
 
     private class Now(val recorded: Recorded) : Order
 
@@ -162,6 +167,9 @@ internal class KeptCall(
 
     /** The relay is `on`, `away`, or back without this call (`new`). */
     fun relayIs(call: String, now: String) = orders.put(RelayIs(call, now))
+
+    /** A web page follows the call and has nothing of it yet: the relay gets all of it ([ToRelay.whole]). */
+    fun whole(call: String) = orders.put(Whole(call))
 
     /** Something about the recording changed: a pause, captions, who the call is with. */
     fun now(recorded: Recorded) = orders.put(Now(recorded))
@@ -256,6 +264,8 @@ internal class KeptCall(
             is FromRelay -> if (order.call == id) give { record.relay(it, order.result) }
 
             is RelayIs -> if (order.call == id) relayIs(order.now)
+
+            is Whole -> if (order.call == id) whole()
 
             is Now -> if (phase == Phase.RUNS) {
                 recorded = order.recorded
@@ -437,6 +447,17 @@ internal class KeptCall(
             }
         }
         fault?.let(::beginAgain)
+    }
+
+    private fun whole() {
+        when (val all = record.catchUp(null, null)) {
+            is Given -> attempt {
+                relay.whole(id, all.leaves.filterIsInstance<KeptMessage>())
+                true
+            }
+
+            is Broke -> beginAgain(all)
+        }
     }
 
     private fun follow(order: Follow) {

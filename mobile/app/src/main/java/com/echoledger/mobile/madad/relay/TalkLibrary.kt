@@ -18,18 +18,22 @@ internal object TalkLibrary {
     @JvmStatic
     external fun names(handle: Long, steadyMs: Long, names: ByteArray)
 
+    /** The whole call as it is now, for the web pages that follow it: one message of the record in each line. */
+    @JvmStatic
+    external fun whole(handle: Long, parts: ByteArray)
+
     /** 0: it goes, 1: it waits, 2: nobody may have it. */
     @JvmStatic
     external fun sound(handle: Long): Int
 
-    /** 0: nothing, 1: a text, 2: a text, after the sound from before it. */
+    /** 0: nothing, 1: a text, 2: a text, after the sound from before it, 3: a part of the whole call, after everything else. */
     @JvmStatic
     external fun next(handle: Long, steadyMs: Long): Int
 
     @JvmStatic
     external fun take(handle: Long): ByteArray?
 
-    /** What the record has to be told, as [heard] and [lost] have it: `is on`, `is away`, `is new`, `r` and a result, or nothing. */
+    /** What the record has to be told, as [heard] and [lost] have it: `is on`, `is away`, `is new`, `r` and a result, `whole`, or nothing. */
     @JvmStatic
     external fun ready(handle: Long, steadyMs: Long, message: ByteArray): ByteArray?
 
