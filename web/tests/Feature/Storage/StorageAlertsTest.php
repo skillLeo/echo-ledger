@@ -189,9 +189,9 @@ it('keeps the sizes of an Urdu email in their own direction, and names its foote
     // First Strong Isolate … Pop Directional Isolate: "96 MB" reads as written inside the Urdu sentence, not "MB 96".
     expect($mail->intro)->toContain("\u{2068}96 MB\u{2069}")->toContain("\u{2068}100 MB\u{2069}")
         ->and($mail->usedLine)->toContain("\u{2068}96 MB\u{2069}")->not->toContain("\u{2068}\u{2068}")
-        ->and($html)->toContain('>رازداری</a>')->toContain('>شرائط</a>')->not->toContain('>Privacy</a>')
+        ->and($html)->toContain('>پرائیویسی</a>')->toContain('>شرائط</a>')->not->toContain('>Privacy</a>')
         // The footer line runs right to left too: the name first, on the right, then the two pages.
-        ->and($html)->toMatch('/<span dir="rtl"[^>]*>EchoLedger · <a [^>]*>رازداری<\/a> · <a [^>]*>شرائط<\/a><\/span>/u');
+        ->and($html)->toMatch('/<span dir="rtl"[^>]*>EchoLedger · <a [^>]*>پرائیویسی<\/a> · <a [^>]*>شرائط<\/a><\/span>/u');
 
     $english = stoPerson(96);
     $mail = app(StorageAlerts::class)->mail($english, 'urgent', 96 * St::MB, 100 * St::MB);

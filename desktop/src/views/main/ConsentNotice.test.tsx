@@ -37,7 +37,7 @@ describe("the recording-consent notice", () => {
       // (EchoLedger, the name, stays Latin.)
       expect((notice.textContent ?? "").replace(/EchoLedger/g, "")).not.toMatch(/[A-Za-z]{3}/);
       expect(screen.getByRole("button", { name: "شرائط" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "رازداری" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "پرائیویسی" })).toBeInTheDocument();
     } finally {
       resetLanguageForTests();
     }
