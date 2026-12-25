@@ -101,6 +101,10 @@ final class RequestSubmissionChanges
 
                     return null;
                 }
+                // A recording filed and since purged from Trash (its session or recording is gone) cannot come back.
+                if ($upload->kind === 'recording' && $upload->path === null) {
+                    throw self::expired();
+                }
                 if ($upload->removed_at === null) {
                     return null;
                 }
