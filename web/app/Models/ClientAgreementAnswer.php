@@ -37,7 +37,7 @@ class ClientAgreementAnswer extends Model
 
     protected static function booted(): void
     {
-        $never = static fn (): never => throw new LogicException('An answer of a client is never changed; a new one is added.');
+        $never = static fn (): never => throw new LogicException('A saved answer is never changed; a new one is added.');
         static::updating($never);
         static::deleting($never);
     }

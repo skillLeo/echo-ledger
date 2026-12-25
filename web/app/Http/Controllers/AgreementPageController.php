@@ -32,7 +32,7 @@ use IntlTimeZone;
  */
 final class AgreementPageController extends Controller
 {
-    /** What the client may write under "Something is different" (ProjectFacts takes no more). */
+    /** What the client may write under "Something is different" (the door of a project takes no more). */
     public const LETTERS = 500;
 
     /** Of a text that was too long, this much comes back into the field to be made shorter. */

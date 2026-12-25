@@ -25,7 +25,7 @@ use LogicException;
  * - An answer needs the fingerprint of the text that was shown and the one-time code of a page opened before. What is
  *   saved says that someone with the link answered, never who.
  *
- * It reads an agreement only through ProjectFacts::onPage.
+ * It reads an agreement only through the one method that the door of a project has for a page.
  */
 final class AgreementLinks
 {
