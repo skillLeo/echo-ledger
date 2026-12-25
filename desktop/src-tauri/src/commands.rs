@@ -3628,10 +3628,91 @@ pub async fn request_links(state: State<'_, AppState>) -> AppResult<Option<serde
     when_available(state.api()?.request_links().await)
 }
 
+/// What the app says when a request link to change is not the person's any more (deleted on another device).
+pub const REQUEST_LINK_GONE: &str = "That request link is gone. It may have been deleted on another device.";
+
+/// Changes what a request link's message page asks of the sender (`request_messages`, 2.0.0-cc): only the
+/// settings given, each checked first. The answer is the link as the server now has it.
+#[tauri::command]
+pub async fn request_link_update(state: State<'_, AppState>, id: String, settings: crate::sharing::RequestLinkSettings) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let id = crate::sharing::request_link_id(&id)?;
+    let body = settings.change_body()?;
+    // The route shares its path with revoke, so a server without it answers 405; 404 is a link that is not yours.
+    match state.api()?.update_request_link(id, &body).await {
+        Err(e) if e.status() == Some(405) => Err(needs_newer_server("Changing a request link")),
+        Err(e) if e.status() == Some(404) => Err(AppError::msg(REQUEST_LINK_GONE)),
+        other => other,
+    }
+}
+
 #[tauri::command]
 pub async fn request_link_revoke(state: State<'_, AppState>, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;
     state.api()?.revoke_request_link(&id).await
+}
+
+/// A page of request-link submissions (`request_messages`, 2.0.0-cc): a project's (`client_id`), the Library's
+/// Submissions (`"none"`) or all; `None` when the server has none for this person (a server before them, or the flag
+/// off: every owner call answers `404 not_found`), and the window shows nothing.
+#[tauri::command]
+pub async fn request_submissions(state: State<'_, AppState>, client_id: Option<String>, request_link_id: Option<String>, cursor: Option<String>) -> AppResult<Option<serde_json::Value>> {
+    ensure_unlocked(&state)?;
+    let query = crate::sharing::submissions_query(client_id.as_deref(), request_link_id.as_deref(), cursor.as_deref())?;
+    when_available(state.api()?.request_submissions(&query).await)
+}
+
+/// Moves a submission, or only the parts named, into a project (none: back to the submission; a recording to the
+/// Inbox). The answer is the submission as it now is.
+#[tauri::command]
+pub async fn request_submission_move(state: State<'_, AppState>, id: String, client_id: Option<String>, part_ids: Vec<String>) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let body = crate::sharing::submission_move_body(client_id.as_deref(), &part_ids)?;
+    state.api()?.move_request_submission(crate::sharing::submission_id(&id)?, &body).await
+}
+
+/// Takes one part of a submission out to Trash (7 days; a recording as any recording).
+#[tauri::command]
+pub async fn request_submission_part_remove(state: State<'_, AppState>, id: String, part: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.remove_submission_part(crate::sharing::submission_id(&id)?, crate::sharing::submission_id(&part)?).await
+}
+
+#[tauri::command]
+pub async fn request_submission_part_restore(state: State<'_, AppState>, id: String, part: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.restore_submission_part(crate::sharing::submission_id(&id)?, crate::sharing::submission_id(&part)?).await
+}
+
+#[tauri::command]
+pub async fn request_submission_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    ensure_unlocked(&state)?;
+    state.api()?.delete_request_submission(crate::sharing::submission_id(&id)?).await
+}
+
+/// Opens a link of a request message in the browser or the mail app: only http, https and mailto, checked here
+/// ([`crate::sharing::message_link`]) whatever the window asked.
+#[tauri::command]
+pub fn message_link_open(app: AppHandle, url: String) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let link = crate::sharing::message_link(&url)?;
+    app.opener().open_url(link.as_str(), None::<&str>).map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// Download all: the submission's ZIP saved where the person chooses (the save dialog, named from the server's own
+/// copy of the submission, never from the window's words), streamed beside it and renamed once complete. `None` when
+/// they cancel: only the submission itself is read before they choose, the ZIP after.
+#[tauri::command]
+pub async fn request_submission_zip(app: AppHandle, id: String) -> AppResult<Option<String>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let id = crate::sharing::submission_id(&id)?;
+    let api = state.api()?;
+    let submission = api.request_submission(id).await?;
+    let name = crate::sharing::submission_zip_name(submission.get("data").unwrap_or(&submission));
+    let Some(path) = crate::files::ask_save_path(&app, &name, crate::files::format_label("zip")).await else { return Ok(None) };
+    api.save_request_submission_zip(id, &path).await?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// What a share, project or request link is in this workspace (`GET /api/links/resolve`), or `None` when the app
