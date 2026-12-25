@@ -86,6 +86,8 @@ A visible recording indicator is mandatory whenever audio is captured.
   - Server: `php artisan test`, `vendor/bin/pint --test`, `vendor/bin/phpstan analyse`
     - "MariaDB tests" (`.github/workflows/web-mariadb.yml`) runs the whole suite in both its modes on MariaDB 12.3, as the live site, and once a week with REPEATABLE READ; the other runs use SQLite, but for one job for money and locks.
     - Start it with `git push origin <commit>:refs/heads/ci/maria-<name>`, or `gh workflow run web-mariadb.yml -R skillLeo/echo-ledger --ref <branch>`.
+    - "Browser tests" (`.github/workflows/web-e2e.yml`) runs every browser journey of `web/tests/e2e` in its eight looks on Linux, all but the pictures (`npm run pictures` there, on a Mac).
+    - Start it with `git push origin <commit>:refs/heads/ci/e2e-<name>`, or `gh workflow run web-e2e.yml -R skillLeo/echo-ledger --ref <branch>`.
   - Desktop: `npm run test`, `npm run build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`
     - "Desktop tests" (`.github/workflows/desktop-tests.yml`) runs every front end test in its three modes, and the types, on Linux.
     - Start it with `git push origin <commit>:refs/heads/ci/desk-<name>`, or `gh workflow run desktop-tests.yml -R skillLeo/echo-ledger --ref <branch>`.
