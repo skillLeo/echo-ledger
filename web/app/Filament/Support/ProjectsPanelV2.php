@@ -47,7 +47,7 @@ final class ProjectsPanelV2
         $projects = Shell::projects();
         $archivedProjects = Shell::projects(archived: true);
         // Each one's own colour and initials, when it has them (the server's project looks, 2.0.0-cd), in one query.
-        $looks = Client::query()->whereIn('id', array_column([...$projects, ...$archivedProjects], 'id'))->get(['id', 'name', 'avatar', 'color_token'])
+        $looks = Client::query()->whereIn('id', array_column([...$projects, ...$archivedProjects], 'id'))->get(['id', 'name', 'avatar', 'icon', 'color_token'])
             ->mapWithKeys(fn (Client $client): array => [(string) $client->id => ProjectLooks::of($client)])->all();
         $live = self::rows($projects, $current, $looks);
         $archived = self::rows($archivedProjects, $current, $looks);

@@ -14,6 +14,7 @@ import type { MainTab } from "../../lib/mainView";
 import type { ClientFolder, LibraryItem } from "../../lib/ipc";
 import { isConfirmOpen } from "../../lib/confirm";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
+import { placeText } from "../../lib/placeNames";
 import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "../../lib/shell";
 import { NavShell, type NavShellProps } from "./NavShell";
 import { NoProjectDrop, ProjectsPanel, spokenParts, type Place } from "./NavRail";
@@ -343,7 +344,7 @@ function ProjectTreeNav({ projects, current, onOpen, menus = true, label, order 
     const rows = children(parent);
     if (!rows.length) return null;
     return (
-      <ul className="el-nav-sub el-nav-tree" aria-label={parent === null ? label ?? t("Projects") : undefined}>
+      <ul className="el-nav-sub el-nav-tree" aria-label={parent === null ? label ?? placeText("name") : undefined}>
         {rows.map((p) => {
           const kids = children(p.id).length > 0;
           const open = kids && !folds.has(p.id);
@@ -684,16 +685,16 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
         )}
         {library ? (
           <>
-            <div className="el-shell__rail-only">{item("projects", t("Projects"), Icons.FolderIcon)}</div>
+            <div className="el-shell__rail-only">{item("projects", placeText("name"), Icons.FolderIcon)}</div>
             <div className="el-nav-section__head el-shell__full-only">
               <button type="button" className="el-nav-section__fold" aria-expanded={!projectsFolded} aria-label={projectsFolded ? t("Show projects") : t("Fold projects")}
                 onClick={foldProjects}><Icon icon={projectsFolded ? Icons.ChevronEndIcon : Icons.ChevronDownIcon} directional /></button>
               <button type="button" className="el-nav-section__link el-caption" aria-current={current === "projects" && !projectId ? "page" : undefined}
-                onClick={() => go("projects")}>{t("Projects")}</button>
+                onClick={() => go("projects")}>{placeText("name")}</button>
               {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} onClick={onNewProject} />}
             </div>
           </>
-        ) : item("projects", t("Projects"), Icons.FolderIcon)}
+        ) : item("projects", placeText("name"), Icons.FolderIcon)}
         {/* While recordings are dragged (lib/dragMove.ts): the Inbox takes them out of their project. Pinned projects
             below take them too. Hidden otherwise; Move to project… is the way for the keyboard. */}
         {!places?.places.some((p) => p.drop) && <div className="el-nav-drop" aria-hidden="true" {...{ [DROP_ATTRIBUTE]: "" }}>
@@ -729,7 +730,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
         ) : own === "ask" ? (
           <EmptyState icon={Icons.AskIcon} title={t("Ask is on its way")}
             body={t("Questions across all your recordings will have their place here. Until then, ask inside a project, on its Notes tab.")}
-            action={<Button onClick={() => { setOwn(null); onGo("projects"); }}>{t("Open Projects")}</Button>} />
+            action={<Button onClick={() => { setOwn(null); onGo("projects"); }}>{placeText("open")}</Button>} />
         ) : children}
       </main>
     </div>
