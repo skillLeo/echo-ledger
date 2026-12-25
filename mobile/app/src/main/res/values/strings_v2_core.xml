@@ -215,4 +215,6 @@
     <string name="v2_vm_project_not_unarchived">The project could not be unarchived.</string>
     <string name="v2_vm_project_not_pinned">The project could not be pinned.</string>
     <string name="v2_vm_project_not_unpinned">The project could not be unpinned.</string>
+    <!-- A tap that came through another app's window was dropped: why (a toast has two lines). -->
+    <string name="v2_tap_covered">Another app covers EchoLedger, so taps don\'t work. Turn off screen filters.</string>
 </resources>

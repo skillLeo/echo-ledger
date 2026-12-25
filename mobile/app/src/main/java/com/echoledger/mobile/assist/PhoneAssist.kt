@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The server side of a Live Assist session (docs/API_ASSIST.md "Sessions"), as the phone needs it; tests give their own. */
 interface AssistServer {
@@ -628,6 +630,7 @@ class PhoneAssist(
     private val http = grant is HttpGrant
     private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = ::fromLevels, elapsed = elapsed)
     private val batch = TurnBatch()
+    private val sending = Mutex()
     private val shown = mutableSetOf<String>()
 
     @Volatile var ended = false
@@ -1080,10 +1083,13 @@ class PhoneAssist(
         }
     }
 
-    private suspend fun sendTurns() {
+    /**
+     * One send at a time: a session's end waits for the send on its way, so turns that send could not deliver go again
+     * before the server's session ends (the server ignores a turn it already has).
+     */
+    private suspend fun sendTurns() = sending.withLock {
         val rows = batch.take()
-        if (rows.isEmpty()) return
-        if (!runCatching { server.turns(sessionId, rows) }.getOrDefault(false)) batch.failed(rows)
+        if (rows.isNotEmpty() && !runCatching { server.turns(sessionId, rows) }.getOrDefault(false)) batch.failed(rows)
     }
 
     /**
