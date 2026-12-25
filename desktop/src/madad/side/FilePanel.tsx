@@ -32,6 +32,8 @@ export interface FilePanelProps {
   live: boolean;
   /** Nobody has started a call yet. */
   waits?: boolean;
+  /** False: a call that is read only. The assistant reads nothing in it, so nothing says that it does. */
+  isRead?: boolean;
   pack?: CallState["pack"];
   counts?: FileCounts;
   /** The deal, as the call has it. */
@@ -46,7 +48,7 @@ export interface FilePanelProps {
 
 const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "reads.0" }, { key: "reads.1", count: "calls" }, { key: "reads.2", count: "documents" }, { key: "reads.3", count: "rules" }];
 
-export function FilePanel({ lang, digits = "latin", assistant, name, live, waits = false, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
+export function FilePanel({ lang, digits = "latin", assistant, name, live, waits = false, isRead = true, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
   const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
   const known: (Tile & { id: string; about: string })[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
@@ -54,7 +56,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, waits
   const all = [...known, ...facts.filter(({ topic }) => topic === undefined || !said.has(topic)), ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
   return (
     <div className="mdx" {...menuProps(lang)}>
-      <section>
+      {isRead && <section>
         <h2>{say(word("L.reads", lang, { assistant }))}</h2>
         <ol className="mdx-reads">
           {READS.map(({ key, count }, n) => {
@@ -72,7 +74,7 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, waits
           })}
         </ol>
         {pack?.state === "reading" && <p className="mdx-quiet" role="status">{say(pack.read !== undefined && pack.of ? word("before.reading", lang, { assistant, read: pack.read, of: pack.of }) : word("before.notReadYet", lang))}</p>}
-      </section>
+      </section>}
       <section>
         <h2>{say(word("L.knows", lang, { assistant, name }))}</h2>
         {all.length === 0 && <p className="mdx-quiet">{say(word("window.emptyFile", lang, { assistant }))}</p>}

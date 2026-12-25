@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { IconButton } from "../frame/BarButton";
 import { Act } from "../pages/Act";
 import type { Fact, Proof, Say, Why } from "../store/events";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 import { answersOf, inDigits, type Card, type Digits } from "./shown";
 
 /** Null: cannot be done now. */
 export interface StripActions {
   onNotImportant: ((card: Card) => void) | null;
+  /** The card is a mistake. It goes as with "Not important", and is counted against its check. */
+  onWrong: ((card: Card) => void) | null;
   /** The right reading of an open question: its place in the fact's readings. */
   onPick: ((why: Why, reading: number) => void) | null;
   /** Another day than the one that is off. Null: the days are only shown. */
@@ -25,7 +27,7 @@ export interface StripActions {
   /** What was said in the last minute, in a few points. */
   onMissed: (() => void) | null;
 }
-export const NO_ACTIONS: StripActions = { onNotImportant: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null, onMissed: null };
+export const NO_ACTIONS: StripActions = { onNotImportant: null, onWrong: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null, onMissed: null };
 
 /** When nothing answers a press for so long, it can be pressed again. */
 export const PRESS_AGAIN_MS = 5000;
@@ -46,9 +48,13 @@ function usePressed(id: string | undefined, ms: number): [boolean, () => void] {
 
 const notYet = (can: unknown, lang: WindowLang) => (can ? null : word("after.notYet", lang));
 
-export function NotImportant({ card, lang, onPress }: { card: Card; lang: WindowLang; onPress: StripActions["onNotImportant"] }) {
+/** The two ways to wave a card away: it is a mistake, or it does not matter now. Either takes it, so only the first press counts. */
+export function Away({ card, lang, onWrong, onNotImportant }: { card: Card; lang: WindowLang } & Pick<StripActions, "onWrong" | "onNotImportant">) {
   const [pressed, press] = usePressed(card.id, PRESS_AGAIN_MS);
-  return <Act look="quiet" tip="below" busy={pressed} reason={notYet(onPress, lang)} onPress={() => { if (pressed) return; press(); onPress?.(card); }}>{word("L.notImp", lang)}</Act>;
+  const button = (name: WordKey, onPress: ((card: Card) => void) | null) => (
+    <Act look="quiet" tip="below" busy={pressed} reason={notYet(onPress, lang)} onPress={() => { if (pressed) return; press(); onPress?.(card); }}>{word(name, lang)}</Act>
+  );
+  return <>{button("card.wrong", onWrong)}{button("L.notImp", onNotImportant)}</>;
 }
 
 /** "15%" · "50%" · Hear it again. */
@@ -78,8 +84,8 @@ export function useMissed(say: Say | undefined, onMissed: StripActions["onMissed
   return { now, ask: () => { if (now === "asked") return; setNow("asked"); onMissed?.(); } };
 }
 
-export function MissedButton({ lang, asked, can, onPress }: { lang: WindowLang; asked: boolean; can: boolean; onPress: () => void }) {
-  return <Act look="quiet" tip="below" busy={asked} reason={notYet(can, lang)} onPress={onPress}>{word("phone.missed", lang)}</Act>;
+export function MissedButton({ lang, asked, why, onPress }: { lang: WindowLang; asked: boolean; why: string | null; onPress: () => void }) {
+  return <Act look="quiet" tip="below" busy={asked} reason={why} onPress={onPress}>{word("phone.missed", lang)}</Act>;
 }
 
 /** What can be done with a proof: its sound is played, a document opens at its page. A rule has no sound, and an address from an answer

@@ -1,5 +1,5 @@
 {
- "about": "Invented: a file, two calls and 60 questions. want: where the answer comes from and its row, none = I am not sure, nothing = no answer at all.",
+ "about": "Invented: a file, two calls and 60 questions. want: where the answer comes from and its row, none = I am not sure, nothing = no answer at all. lost: a right answer that is not given: act = nobody says yet what the line did with its value, two = the question can be read in two ways, and our user reads what the file has.",
  "today": "2026-12-25",
  "pack": {
   "pack": "1.0",
@@ -601,6 +601,7 @@
    "call": "busy",
    "text": "What did I say for the app?",
    "want": "call:they.call",
+   "lost": "act",
    "has": [
     "you said 2,500",
     "in this call"
@@ -612,6 +613,7 @@
    "call": "busy",
    "text": "And what was your offer for the app?",
    "want": "call:we.call",
+   "lost": "act",
    "has": [
     "3,000"
    ]
@@ -662,6 +664,7 @@
    "call": "empty",
    "text": "What did I offer for the logo?",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "800",
     "3 December"
@@ -740,6 +743,7 @@
    "call": "empty",
    "text": "what did they say about the logo",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "They said 800",
     "3 December"
@@ -751,6 +755,7 @@
    "call": "empty",
    "text": "when did they promise the logo payment",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 December"
    ]
@@ -802,6 +807,7 @@
    "call": "busy",
    "text": "كم قلت لك أنا للتطبيق؟",
    "want": "call:they.call",
+   "lost": "act",
    "has": [
     "2,500",
     "قبل قليل"
@@ -813,6 +819,7 @@
    "call": "busy",
    "text": "وكم كان عرضكم للتطبيق؟",
    "want": "call:we.call",
+   "lost": "act",
    "has": [
     "3,000"
    ]
@@ -863,6 +870,7 @@
    "call": "empty",
    "text": "كم عرضت عليكم للشعار؟",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "800",
     "3 ديسمبر"
@@ -941,6 +949,7 @@
    "call": "empty",
    "text": "وش قالوا عن الشعار",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "800"
    ]
@@ -951,6 +960,7 @@
    "call": "empty",
    "text": "متى وعدوا بدفعة الشعار",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 ديسمبر"
    ]
@@ -1002,6 +1012,7 @@
    "call": "busy",
    "text": "میں نے ایپ کے لیے کتنا کہا تھا؟",
    "want": "call:they.call",
+   "lost": "act",
    "has": [
     "2,500",
     "اسی کال"
@@ -1013,6 +1024,7 @@
    "call": "busy",
    "text": "آپ نے ایپ کی کتنی قیمت بتائی تھی؟",
    "want": "call:we.call",
+   "lost": "act",
    "has": [
     "3,000"
    ]
@@ -1063,6 +1075,7 @@
    "call": "empty",
    "text": "میں نے لوگو کے لیے کیا کہا تھا؟",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "800",
     "3 دسمبر"
@@ -1141,6 +1154,7 @@
    "call": "empty",
    "text": "انہوں نے لوگو کے بارے میں کیا کہا تھا",
    "want": "file:they.file",
+   "lost": "act",
    "has": [
     "800"
    ]
@@ -1151,6 +1165,7 @@
    "call": "empty",
    "text": "unhone logo payment ka kab wada kiya tha",
    "want": "file:they.file",
+   "lost": "two",
    "has": [
     "8 دسمبر"
    ]

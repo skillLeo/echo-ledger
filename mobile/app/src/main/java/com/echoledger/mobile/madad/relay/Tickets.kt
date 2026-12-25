@@ -51,6 +51,51 @@ fun interface Tickets {
     suspend fun ask(): TicketAnswer
 }
 
+/** Whose file the server is asked to open with a ticket. */
+sealed interface Person {
+    /**
+     * Nobody was picked since the last ticket. The server keeps the one it has: the call may have been moved to another
+     * person on the website since, and that stays.
+     */
+    data object AsBefore : Person
+
+    /** Our user picked "No file". */
+    data object Nobody : Person
+
+    /** This person, by the id of the file. It never shows itself in a log. */
+    class Is(val id: String) : Person {
+        override fun equals(other: Any?): Boolean = other is Is && other.id == id
+
+        override fun hashCode(): Int = id.hashCode()
+
+        override fun toString(): String = "Person"
+    }
+}
+
+/** The person our user picked in the record of a call, until the server has heard of it. From any thread. */
+class Picked {
+    private var id: String? = null
+    private var isNew = false
+
+    /** The record says who the call is with now. True: it is another one than before. */
+    @Synchronized
+    fun pick(id: String?): Boolean {
+        val another = this.id != id
+        isNew = isNew || another
+        this.id = id
+        return another
+    }
+
+    @Synchronized
+    fun ask(): Person = if (!isNew) Person.AsBefore else id?.let(Person::Is) ?: Person.Nobody
+
+    /** The server gave a ticket for [asked]. Another one may have been picked meanwhile. */
+    @Synchronized
+    fun told(asked: Person) {
+        if (ask() == asked) isNew = false
+    }
+}
+
 /** The server's answer to `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md). */
 @Serializable
 class CallTicketAnswer(val url: String, val token: String, @SerialName("expires_at") val expiresAt: String) {
@@ -67,8 +112,9 @@ class CallTicketAnswer(val url: String, val token: String, @SerialName("expires_
         return java.time.Duration.between(now, end).toMillis().coerceIn(0, LONGEST_MS)
     }
 
+    // Not private as a whole: what reads the answer (serializer()) stands in it too.
     companion object {
-        const val LONGEST_MS = 15 * 60_000L
+        private const val LONGEST_MS = 15 * 60_000L
     }
 }
 
@@ -80,18 +126,32 @@ class ServerTickets(
     private val wanted: () -> Boolean,
     private val session: () -> String?,
     private val pins: () -> List<String>,
-    /** The server's answer for a recording, and the server's own time in it. */
-    private val fetch: suspend (session: String) -> Pair<CallTicketAnswer, Long?>
+    private val picked: Picked = Picked(),
+    /** The server's answer for a recording with the file of a person, and the server's own time in it. */
+    private val fetch: suspend (session: String, person: Person) -> Pair<CallTicketAnswer, Long?>
 ) : Tickets {
     override suspend fun ask(): TicketAnswer {
         if (!wanted()) return TicketAnswer.NotYet
         val id = session()?.takeIf { it.isNotBlank() } ?: return TicketAnswer.NotYet
+        val person = picked.ask()
         return try {
-            val (answer, serverNow) = fetch(id)
+            val (answer, serverNow) = answer(id, person)
             val lasts = answer.lastsMs(serverNow) ?: return TicketAnswer.Later
+            picked.told(person)
             TicketAnswer.Here(CallTicket(answer.url, answer.token, lasts, pins()))
         } catch (e: Exception) {
             TicketAnswer.of(e)
         }
+    }
+
+    /**
+     * When the server does not have that person (deleted a moment ago, or shared with our user no more), the call goes on
+     * without a file: it never loses its checks for that.
+     */
+    private suspend fun answer(id: String, person: Person) = try {
+        fetch(id, person)
+    } catch (e: ApiException) {
+        if (person !is Person.Is || (e.status != 422 && e.code != "file_not_found")) throw e
+        fetch(id, Person.Nobody)
     }
 }

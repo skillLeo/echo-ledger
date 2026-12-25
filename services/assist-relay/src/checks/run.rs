@@ -5,12 +5,19 @@
 //! of the app, whose file is open, what its ticket allows, the pack and the answers of the model. What our user should see
 //! comes out of [`CallChecks::next_to_say`], one after the other.
 //!
+//! **What to say.** Each new card asks for its sentence ([`super::say`]), and so do our user's own taps. At the level "Every
+//! line" a line of the other side without a card asks for a short reply, once the first look is done with it. After every
+//! change of what is known, a sentence that is not right any more is taken back before anything new is said.
+//!
+//! **"What did I miss?"** The lines of the last minute are kept for that button ([`super::missed`]) as soon as the ticket allows
+//! sentences, also without the right to checks. They stay when another file is opened, and go with the record.
+//!
 //! **Whose file.** `call.state` names the person our user picked. The checks get the file that is open instead: the one a
 //! ticket allows too. When it becomes another one, they are told "no file" first and then the new one, before anything else
 //! happens, and every card of the old one goes. A card is sent only while the file is open that it was made from.
 //!
 //! **A lost connection.** What the app got at the very end nobody knows. So a new connection is told every card that is open,
-//! and the ends of those that went. The app takes a card it has as the same one.
+//! the sentences that can still be on its screen, and the ends of those that went. What it has already it takes as the same.
 //!
 //! No word of the call, no name and no value is in a log line: rules, reasons and numbers only.
 
@@ -22,9 +29,10 @@ use std::mem;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use madad_checks::{Checks, Out, Said, Step, Tap};
+use madad_checks::{Checks, LookId, Out, Said, Step, Tap};
+use madad_lookup::Search;
 use madad_record::input::{Away, Command, Reason};
-use madad_record::record::{self, Agreed, CallState, Line};
+use madad_record::record::{self, Agreed, CallState, Level, Line, Purpose, State};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -32,32 +40,47 @@ use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
-use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
+use super::look::{self, Answered, Costs, FirstLook, LogCosts, Looks};
+use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
+use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
+use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
+use crate::hearing::lines::MAX_ID_BYTES;
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
 use crate::internal::InternalApi;
 use crate::provider::anthropic;
 
-/// The newest ends of cards that a new connection is told again.
+/// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
+/// A command that comes a second time counts once, while it is among the newest.
+const MOST_COMMANDS: usize = 64;
+/// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
+const LONGEST_COMMAND_ID: usize = 100;
+/// The state of the file (contract, section 6.4) without one that can be compared with.
+const NO_FILE: &str = "none";
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
 const PACKS_AT_ONCE: usize = 10;
 const PACKS_AT_ONCE_EVERY: Duration = Duration::from_secs(20);
+/// So long after its line the question for a day may still come, in milliseconds of the recording. A card waits as long for its turn.
+const A_DAY_WAITS: u64 = 20_000;
 
 /// What the checks of all calls share.
 #[derive(Debug)]
 pub struct Kit {
     look: Arc<FirstLook>,
+    say: Arc<SayModel>,
     /// Madad's own key, which the server gives for calls and for nothing else.
     key: Arc<Shared<Option<Secret>>>,
     asks: Arc<Shared<Asks>>,
     rooms: Arc<Rooms>,
+    /// The way of a question to the web.
+    web: Web,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
     /// The sentences that are tried at the same moment ([`super::try_it`]).
@@ -67,7 +90,8 @@ pub struct Kit {
 impl Kit {
     /// Without a key, a switch and a server, which come later, the checks are quiet.
     pub fn new(config: Arc<Shared<RelayConfig>>) -> Self {
-        Self::at(anthropic::BASE_URL, config, Arc::new(LogCosts))
+        let key = Arc::new(Shared::new(None));
+        Self::with(anthropic::BASE_URL, key.clone(), Web::new(key), config, Arc::new(LogCosts))
     }
 
     /// The same with the model at another address.
@@ -75,7 +99,21 @@ impl Kit {
         // Otherwise the first line of the first call waits for the lists of words.
         madad_checks::ready();
         let key = Arc::new(Shared::new(None));
-        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
+        let web = Web::at(base, key.clone());
+        Self::with(base, key, web, config, costs)
+    }
+
+    fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
+        let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
+        let say = SayModel::new(base, key.clone(), config, costs);
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
+    }
+
+    /// Looks up a public fact on the web for a call, with its money and its counts.
+    pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
+        let books = self.look.books();
+        let door = Door::new(self.asks.clone(), self.rooms.clone(), &books, money, kinds);
+        self.web.ask(&Asker::new(door, books, call, clock), search)
     }
 
     /// The first one counts.
@@ -104,6 +142,9 @@ pub(crate) enum Say<'a> {
     /// A new card, or the same one with something else on it.
     Card(&'a Value),
     Gone { id: String, reason: Reason },
+    /// A sentence our user can say, whole and checked.
+    Sentence(&'a Value),
+    SentenceGone { id: String, reason: Reason },
 }
 
 /// For the agreement of this call: what the sides said for the topics of the open file, in the order it happened.
@@ -128,15 +169,52 @@ struct OpenCard {
     data: Value,
 }
 
+/// A sentence that the app can still have on its screen, or among the earlier answers.
+struct OpenSentence {
+    id: String,
+    file_id: Option<String>,
+    card_id: Option<String>,
+    is_reply: bool,
+    /// The answer to "What did I miss?".
+    is_missed: bool,
+    data: Value,
+}
+
+/// A sentence that is on its way.
+struct Asked {
+    id: SayId,
+    /// Our user asked for it, and waits.
+    tapped: bool,
+    /// It is the question for a day. No look at a line is waited for.
+    at_once: bool,
+}
+
+/// What came back from a model.
+pub(crate) enum Back {
+    Look(Answered),
+    Sentence(Box<Answer>),
+    /// The points of "What did I miss?".
+    Missed(Value),
+}
+
+/// "How do I tell them …", on its way to a sentence. Without an id nobody was asked.
+struct Wished {
+    id: Option<SayId>,
+    command_id: String,
+}
+
+#[derive(Clone)]
 enum Word {
     Card(String),
     Gone(String, Reason),
+    Sentence(String),
+    SentenceGone(String, Reason),
 }
 
 impl Word {
     fn id(&self) -> &str {
         match self {
-            Word::Card(id) | Word::Gone(id, _) => id,
+            Word::Card(id) | Word::Gone(id, _) | Word::Sentence(id) | Word::SentenceGone(id, _) => id,
         }
     }
 }
@@ -153,24 +231,77 @@ pub(crate) struct CallChecks {
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
     told_can_write: bool,
+    told_can_look: bool,
+    /// The same for the file: [`CallChecks::file_state`].
+    told_file: FileState,
     /// The newest `call.state`, and where the recording was.
     state: Option<(CallState, u64)>,
+    /// Where the recording is.
+    at_ms: u64,
+    /// Where it was when the last file was closed.
+    left_ms: u64,
     /// Whose file is open.
     file_id: Option<String>,
+    /// The file that the server gave no more. The app still shows it, so it hears whose file nobody has.
+    lost: Option<String>,
     checks: Checks,
     /// They begin with the first message of a record.
     looks: Option<Looks>,
+    /// What a sentence can stand on.
+    facts: Facts,
+    sayings: Option<Sayings>,
+    /// Without an answer yet.
+    asked: Vec<Asked>,
+    /// The newest commands.
+    commands: VecDeque<String>,
+    /// The newest wish that has no answer yet.
+    wished: Option<Wished>,
+    /// At the level "Every line": their newest line, until the first look is done with it.
+    reply_to: Option<String>,
+    /// The last line that had its reply, and its words.
+    replied: Option<(String, String)>,
+    /// A reply that waits until the first look is done with the line.
+    small_talk: Option<Box<Answer>>,
+    /// The newest line with a kind yes and no day, until our user has the question for one.
+    no_day: Option<String>,
+    /// The moment when the clock of the recording stood at 0.
+    began: Option<Instant>,
     pack: AskedPack,
     /// When the files that were opened last were asked for.
     opened: VecDeque<Instant>,
     open: Vec<OpenCard>,
-    gone: VecDeque<(String, Reason)>,
+    sentences: Vec<OpenSentence>,
+    /// For "What did I miss?".
+    minute: Minute,
+    /// The last press of that button.
+    missed_for: Option<String>,
+    /// Only ends.
+    gone: VecDeque<Word>,
     say: VecDeque<Word>,
+    /// A card or a sentence was not said again, because our user has switched the checks off.
+    untold: bool,
     news: Vec<News>,
     /// Of a pack that nobody asked for yet.
     points: Option<Vec<Point>>,
+    /// Lines came or went since [`Self::kept_now`] was asked.
+    is_counted: bool,
     /// Messages that hold a line or a state nobody could read.
     unread: u32,
+}
+
+/// What the checks have of the file that our user picked, and which one that is.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileState {
+    pub file_id: Option<String>,
+    /// `reading`, `ready` or `none`.
+    pub state: &'static str,
+}
+
+/// Without whose file it is.
+impl fmt::Debug for FileState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileState").field("state", &self.state).finish_non_exhaustive()
+    }
 }
 
 /// The way of the pack of the open file.
@@ -180,6 +311,9 @@ struct AskedPack {
     on_its_way: bool,
     /// When the server was asked for it last.
     asked: Option<Instant>,
+    /// So many tries in a row brought nothing, and the next one is then.
+    failed: u32,
+    again_at: Option<Instant>,
     /// The newest pack of this file that came.
     version: Option<u64>,
 }
@@ -212,17 +346,37 @@ impl CallChecks {
             allowed: false,
             may_write: false,
             told_can_write: true,
+            told_can_look: true,
+            told_file: FileState { file_id: None, state: NO_FILE },
             state: None,
+            at_ms: 0,
+            left_ms: 0,
             file_id: None,
+            lost: None,
             checks: Checks::new(),
             looks: None,
+            facts: Facts::new(),
+            sayings: None,
+            asked: Vec::new(),
+            commands: VecDeque::new(),
+            wished: None,
+            reply_to: None,
+            replied: None,
+            small_talk: None,
+            no_day: None,
+            began: None,
             pack: AskedPack::default(),
             opened: VecDeque::new(),
             open: Vec::new(),
+            sentences: Vec::new(),
+            minute: Minute::default(),
+            missed_for: None,
             gone: VecDeque::new(),
             say: VecDeque::new(),
+            untold: false,
             news: Vec::new(),
             points: None,
+            is_counted: true,
             unread: 0,
         }
     }
@@ -232,14 +386,18 @@ impl CallChecks {
     /// Another record begins, with nothing of the one before. What the questions have cost stays.
     pub fn begin(&mut self) {
         self.over();
-        self.checks = Checks::new();
-        self.looks = None;
-        (self.state, self.file_id, self.pack) = (None, None, AskedPack::default());
+        self.know_nothing();
+        (self.state, self.file_id, self.pack, self.began, self.untold) = (None, None, AskedPack::default(), None, false);
+        (self.at_ms, self.left_ms, self.lost) = (0, 0, None);
+        // The numbers of the taps may begin anew too.
+        self.commands.clear();
         self.open.clear();
+        self.sentences.clear();
+        self.minute.begin();
         self.gone.clear();
         self.say.clear();
         self.news.clear();
-        self.points = None;
+        (self.points, self.is_counted) = (None, false);
     }
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
@@ -248,41 +406,91 @@ impl CallChecks {
             return;
         }
         self.over();
-        self.checks = Checks::new();
-        self.looks = None;
+        self.know_nothing();
         self.news.clear();
-        (self.points, self.pack.version) = (None, None);
+        (self.points, self.pack.version, self.is_counted) = (None, None, false);
         for card in mem::take(&mut self.open) {
             self.goes(card.id, Reason::Expired);
         }
+        for sentence in mem::take(&mut self.sentences) {
+            self.sentence_goes(sentence.id, Reason::Expired);
+        }
         self.pack.wanted = self.file_id.is_some();
-        self.tell_state();
+        self.tell_state(Reason::FileChanged);
+    }
+
+    /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
+    /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
+    /// on its way anyway.
+    pub fn file_has_changed(&mut self, at: Option<u64>) {
+        if self.pack.version.is_some_and(|version| at.is_some_and(|at| version < at)) {
+            self.pack.wanted = true;
+        }
+    }
+
+    fn know_nothing(&mut self) {
+        self.checks = Checks::new();
+        (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
+        self.facts = Facts::new();
+        self.asked.clear();
     }
 
     /// Whether the newest ticket allows sentences.
     pub fn allow_sentences(&mut self, allowed: bool) {
         self.may_write = allowed;
+        if !allowed {
+            self.stop_writing();
+        }
     }
 
     /// Every step of [`crate::hearing::file::CallFile::steps`]: whose file is open now.
     pub fn file(&mut self, file_id: Option<&str>) {
+        if self.file_id.is_some() {
+            self.left_ms = self.at_ms;
+        }
+        self.lost = self.lost.take().filter(|lost| file_id.is_none() && self.file_id.as_ref() == Some(lost));
         self.file_id = file_id.map(str::to_owned);
         self.news.clear();
         // What was asked for the old one has been stopped.
         self.pack = AskedPack { wanted: file_id.is_some(), ..AskedPack::default() };
-        self.points = None;
-        self.tell_state();
+        (self.points, self.reply_to, self.no_day) = (None, None, None);
+        // The lines stay: they were said in this call, whoever is picked.
+        self.minute.stop();
+        self.tell_state(Reason::FileChanged);
+        self.checks.left_the_old_file(self.left_ms);
     }
 
     /// A message of the app, word for word, sent at `at_ms` of the recording.
     pub fn message(&mut self, message: &[u8], at_ms: u64, now: Instant) {
         let Ok(Envelope { kind, job, data: Some(data) }) = serde_json::from_slice(message) else { return };
         let data = data.get();
+        self.at_ms = self.at_ms.max(at_ms);
         if kind == "call.state" {
             return match serde_json::from_str::<CallState>(data) {
                 Ok(state) => self.on_state(state, at_ms),
                 Err(_) => self.unread += 1,
             };
+        }
+        if !self.allowed && !self.may_write {
+            return;
+        }
+        self.began.get_or_insert_with(|| now.checked_sub(Duration::from_millis(at_ms)).unwrap_or(now));
+        let has_line = !matches!(&*kind, "line.words" | "line.gone") && (kind.starts_with("line.") || kind.starts_with("fact."));
+        let line = if has_line { read(data).map(|WithLine { line }| line).filter(has_short_ids) } else { None };
+        // The last minute needs no checks, only the right to sentences.
+        if let Some(line) = &line {
+            self.minute.line(line, at_ms);
+        } else if kind == "line.gone"
+            && let Some(id) = text(data, "/line_id")
+        {
+            self.minute.gone(&id);
+        }
+        if kind == "job" && job.as_deref() == Some("command") {
+            match read(data) {
+                Some(command) => self.on_command(&command, at_ms),
+                None => self.unread += 1,
+            }
+            return;
         }
         if !self.allowed {
             return;
@@ -291,15 +499,21 @@ impl CallChecks {
             // Words that still move: nobody checks them.
             "line.words" => Some(()),
             "line.gone" => text(data, "/line_id").map(|id| {
+                self.is_counted = false;
                 let out = self.checks.line_gone(&id);
-                self.take(out);
+                self.facts.line_gone(&id);
+                self.take_for(out, None, Reason::LineGone);
             }),
             // It came back in the stream: our user can see it.
             "check.card" => text(data, "/card/id").map(|id| self.checks.shown(&id)),
-            // The app took it away itself. It is not told of it again.
-            "check.gone" => text(data, "/card_id").map(|id| self.forget_card(&id)),
-            "job" if job.as_deref() == Some("command") => read(data).map(|command| self.on_command(&command)),
-            kind if kind.starts_with("line.") || kind.starts_with("fact.") => read(data).map(|WithLine { line }| self.on_line(&line, at_ms, now)),
+            // The app took it away itself: another card stands there now, or it was told to.
+            "check.gone" => read(data).map(|CardGone { card_id, reason }| {
+                let reason = serde_json::from_value(reason).unwrap_or(Reason::Replaced);
+                self.has_left(&card_id, reason);
+                self.keep_sentences(reason);
+                self.ask_for_a_day();
+            }),
+            _ if has_line => line.map(|line| self.on_line(&line, kind != "line.final")),
             _ => Some(()),
         };
         self.unread += u32::from(read.is_none());
@@ -308,55 +522,126 @@ impl CallChecks {
     fn on_state(&mut self, state: CallState, at_ms: u64) {
         let is_on = state.checks == record::Checks::On;
         let before = self.state.replace((state, at_ms));
-        // The app says that more of the file is read now.
-        let pack = |state: &Option<(CallState, u64)>| state.as_ref().and_then(|(state, _)| state.pack.clone());
-        if self.file_id.is_some() && pack(&before) != pack(&self.state) {
+        // The app says that more of the file is read now. `none`, `reading` and `ready` are this relay's own word on its way back.
+        let read = |state: &Option<(CallState, u64)>| state.as_ref().and_then(|(state, _)| state.pack.as_ref()).map_or((None, None), |pack| (pack.read, pack.of));
+        if self.file_id.is_some() && read(&before) != read(&self.state) {
             self.pack.wanted = true;
         }
-        self.tell_state();
+        self.tell_state(Reason::FactChanged);
         if !is_on {
             self.stop_asking();
+        } else if mem::take(&mut self.untold) {
+            self.say_again();
         }
     }
 
     /// The newest `call.state`, with the file that is open in place of the one that was picked.
-    fn tell_state(&mut self) {
+    fn tell_state(&mut self, reason: Reason) {
         let Some((state, at_ms)) = self.state.as_mut().filter(|_| self.allowed) else { return };
         state.file_id.clone_from(&self.file_id);
+        self.is_counted = false;
+        self.facts.state(state);
         let out = self.checks.state(state, *at_ms);
-        self.take(out);
+        self.take_for(out, None, reason);
     }
 
-    fn on_line(&mut self, line: &Line, at_ms: u64, now: Instant) {
+    fn on_line(&mut self, line: &Line, is_settled: bool) {
+        self.is_counted = false;
         let (step, out) = self.checks.line(line);
+        self.facts.line(line, is_settled);
         self.take(out);
+        self.facts.forget_before(self.checks.begins_ms());
         if let Step::Look(id) = step {
-            let looks = self.looks.get_or_insert_with(|| {
-                let began = now.checked_sub(Duration::from_millis(at_ms)).unwrap_or(now);
-                Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began)
-            });
-            let out = looks.ask(&mut self.checks, &id);
-            self.take(out);
+            self.look_at(&id);
         }
+        // A line that does not count is not answered. When it counts again, it is a new one.
+        let is_to_answer = self.facts.is_to_answer(&line.id);
+        if !is_to_answer {
+            self.replied.take_if(|(id, _)| *id == line.id);
+        }
+        let is_every_line = self.state.as_ref().is_some_and(|(state, _)| state.level == Level::EveryLine && state.state == record::Moment::Live);
+        let is_new = || self.replied.as_ref().is_none_or(|(id, text)| *id != line.id || *text != line.shown.text);
+        // A number can still bring a card, and then there is no small talk.
+        let is_plain = is_settled || line.facts.is_empty();
+        if is_every_line && is_to_answer && is_plain && line.state != State::Moving && is_new() {
+            self.reply_to = Some(line.id.clone());
+            self.replied = Some((line.id.clone(), line.shown.text.clone()));
+        }
+        self.reply();
     }
 
-    fn on_command(&mut self, command: &Command) {
+    /// About the memory of the lines they keep, with what the sentences keep of them, once after every change.
+    pub fn kept_now(&mut self) -> Option<usize> {
+        (!mem::replace(&mut self.is_counted, true)).then(|| self.kept())
+    }
+
+    fn kept(&self) -> usize {
+        self.checks.kept_bytes() + self.facts.bytes()
+    }
+
+    /// There is less room for this call: its oldest lines go. The answer: about the memory of the others.
+    pub fn keep_within(&mut self, room: usize) -> usize {
+        // The sentences forget the same lines, so both have less in the same measure.
+        let (lines, all) = (self.checks.kept_bytes() as u64, self.kept().max(1) as u64);
+        let out = self.checks.keep_within((room as u64 * lines / all) as usize);
+        self.take(out);
+        self.facts.forget_before(self.checks.begins_ms());
+        self.kept()
+    }
+
+    /// Asks for the first look at a line.
+    fn look_at(&mut self, id: &LookId) {
+        let began = self.began.unwrap_or_else(Instant::now);
+        let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
+        let out = looks.ask(&mut self.checks, id);
+        self.take(out);
+    }
+
+    fn on_command(&mut self, command: &Command, at_ms: u64) {
         let word = |name: &str| command.data.get(name).and_then(Value::as_str);
+        let command_id = command.command_id.clone();
+        if command_id.len() > LONGEST_COMMAND_ID || self.commands.contains(&command_id) {
+            return;
+        }
+        if self.commands.len() >= MOST_COMMANDS {
+            self.commands.pop_front();
+        }
+        self.commands.push_back(command_id.clone());
+        if command.command == "say.missed" {
+            return self.ask_missed(command_id, at_ms);
+        }
+        if !self.allowed {
+            return;
+        }
+        match (command.command.as_str(), word("id")) {
+            ("say.ask", _) if word("text").is_none_or(|text| text.trim().is_empty()) => {
+                self.ask_for(say::Reason::Ask { command_id });
+                return;
+            }
+            // Something in words has another way, and it takes the place of the wish before it. If it is one itself, [`CallChecks::wish`]
+            // is called next.
+            ("say.ask", _) => return self.forget_wish(),
+            ("say.another", Some(id)) => {
+                self.ask_for(say::Reason::Another { id: id.to_owned(), command_id });
+                return;
+            }
+            ("say.close", Some(id)) => return self.forget_sentence(id),
+            _ => {}
+        }
         let Some(card) = word("card_id") else { return };
-        let tap = match command.command.as_str() {
-            "card.close" => Tap::Close,
-            "card.not_important" => Tap::NotImportant,
-            "card.wrong" => Tap::Wrong,
+        let (tap, reason) = match command.command.as_str() {
+            "card.close" => (Tap::Close, Reason::Closed),
+            "card.not_important" => (Tap::NotImportant, Reason::NotImportant),
+            "card.wrong" => (Tap::Wrong, Reason::Wrong),
             "card.day" => {
                 let out = word("date").map(|date| self.checks.day(card, date)).unwrap_or_default();
-                return self.take(out);
+                return self.take_for(out, Some(command_id), Reason::Replaced);
             }
             _ => return,
         };
         let out = self.checks.tap(card, tap);
-        // The app has taken it away already.
-        self.forget_card(card);
-        self.take(out);
+        self.has_left(card, reason);
+        self.take_for(out, None, reason);
     }
 
     /// The ticket is over: no question goes to the model before there is a new one. What is known stays for that.
@@ -365,6 +650,7 @@ impl CallChecks {
             let out = looks.stop(&mut self.checks);
             self.take(out);
         }
+        self.stop_writing();
     }
 
     // ---- what comes back
@@ -373,44 +659,267 @@ impl CallChecks {
     pub fn wants_pack(&mut self, now: Instant) -> Option<impl Future<Output = Brought> + Send + 'static> {
         let file_id = self.file_id.clone().filter(|_| self.allowed && self.pack.wanted && !self.pack.on_its_way)?;
         let server = self.kit.server.get()?.clone();
-        let at = if let Some(asked) = self.pack.asked {
-            now.max(asked + PACK_EVERY)
+        let at = if let Some(at) = self.pack.again_at.or(self.pack.asked.map(|asked| asked + PACK_EVERY)) {
+            now.max(at)
         } else {
             let first = if self.opened.len() < PACKS_AT_ONCE { None } else { self.opened.pop_front() };
             let at = first.map_or(now, |first| now.max(first + PACKS_AT_ONCE_EVERY));
             self.opened.push_back(at);
             at
         };
-        self.pack = AskedPack { wanted: false, on_its_way: true, asked: Some(at), version: self.pack.version };
-        Some(pack::fetch(server, self.whose.clone(), file_id, at.saturating_duration_since(now)))
+        (self.pack.wanted, self.pack.on_its_way, self.pack.asked, self.pack.again_at) = (false, true, Some(at), None);
+        Some(pack::fetch(server, self.whose.clone(), file_id, at.saturating_duration_since(now), self.pack.failed))
     }
 
     /// `false`: the server gives this file no more.
     pub fn brought(&mut self, brought: Brought) -> bool {
         self.pack.on_its_way = false;
-        if let Brought::Pack(pack) = brought {
+        let wait = match &brought {
+            Brought::Failed => pack::wait(self.pack.failed + 1),
+            Brought::Unreadable => pack::LONGEST_WAIT,
+            Brought::Pack(..) | Brought::Gone => Duration::ZERO,
+        };
+        if wait > Duration::ZERO {
+            self.pack.failed = self.pack.failed.saturating_add(1);
+            (self.pack.wanted, self.pack.again_at) = (true, Some(Instant::now() + wait));
+            return true;
+        }
+        if let Brought::Pack(pack, of_sentences, _) = brought {
+            self.pack.failed = 0;
+            if let Some(pack) = of_sentences {
+                self.facts.pack(pack);
+            }
             if self.pack.version.is_none_or(|version| version < pack.version()) {
                 self.pack.version = Some(pack.version());
                 self.points = Some(pack.points().map(|(topic, deal)| Point { topic, deal }).collect());
             }
-            let out = self.checks.pack(self.checks.pick(), *pack);
+            let (looks, out) = self.checks.pack(self.checks.pick(), *pack);
             self.take(out);
+            // What was said while the file was on its way.
+            for id in &looks {
+                self.look_at(id);
+            }
             return true;
         }
-        !matches!(brought, Brought::Gone)
+        self.lost.clone_from(&self.file_id);
+        false
+    }
+
+    /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
+    /// `none` also when the server cannot give it now, and while no file is open here.
+    fn file_state(&self) -> FileState {
+        let state = if self.file_id.is_none() || !self.allowed || self.kit.server.get().is_none() {
+            NO_FILE
+        } else if self.pack.version.is_some() {
+            "ready"
+        } else if self.pack.failed > 0 {
+            NO_FILE
+        } else {
+            "reading"
+        };
+        FileState { file_id: self.file_id.as_ref().or(self.lost.as_ref()).cloned(), state }
+    }
+
+    /// For the first message of a connection. `None`: there is no file here.
+    pub fn file_now(&mut self) -> Option<FileState> {
+        self.told_file = self.file_state();
+        Some(self.told_file.clone()).filter(|now| now.state != NO_FILE)
+    }
+
+    /// The same, only when it is not what the app was told last. Another file is told also when the word stays the same.
+    pub fn file_changed(&mut self) -> Option<FileState> {
+        let now = self.file_state();
+        (mem::replace(&mut self.told_file, now.clone()) != now).then_some(now)
     }
 
     /// The next answer of the model. It may be dropped and called again at any time; without a question it waits for ever.
-    pub async fn next(&mut self) -> Answered {
-        match &mut self.looks {
-            Some(looks) => looks.next().await,
-            None => pending().await,
+    pub async fn next(&mut self) -> Back {
+        let (looks, sayings, minute) = (&mut self.looks, &mut self.sayings, &mut self.minute);
+        let look = async {
+            match looks {
+                Some(looks) => looks.next().await,
+                None => pending().await,
+            }
+        };
+        let sentence = async {
+            match sayings {
+                Some(sayings) => sayings.next().await,
+                None => pending().await,
+            }
+        };
+        tokio::select! {
+            answered = look => Back::Look(answered),
+            answer = sentence => Back::Sentence(Box::new(answer)),
+            points = minute.next() => Back::Missed(points),
         }
     }
 
-    pub fn answered(&mut self, answered: Answered) {
-        let out = answered.tell(&mut self.checks);
-        self.take(out);
+    pub fn answered(&mut self, back: Back) {
+        match back {
+            Back::Look(answered) => {
+                let out = answered.tell(&mut self.checks);
+                self.take(out);
+                self.reply();
+            }
+            Back::Sentence(answer) => self.say_it(answer),
+            Back::Missed(points) => self.say_missed(points),
+        }
+    }
+
+    // ---- what to say
+
+    /// Our user typed what they want to say. Its end is a sentence, or [`CallChecks::unanswered`].
+    pub fn wish(&mut self, text: &str, command_id: String) {
+        self.forget_wish();
+        let id = self.ask_for(say::Reason::Question { text: text.into(), command_id: command_id.clone() });
+        self.wished = Some(Wished { id, command_id });
+    }
+
+    fn forget_wish(&mut self) {
+        let Some(Wished { id: Some(id), .. }) = self.wished.take() else { return };
+        self.asked.retain(|asked| asked.id != id);
+        if let Some(sayings) = &mut self.sayings {
+            sayings.stop(&id);
+        }
+    }
+
+    /// The command of a wish that ended without a sentence, however it ended: once, after every step of the call.
+    pub fn unanswered(&mut self) -> Option<String> {
+        let is_open = |id: &SayId| self.asked.iter().any(|asked| asked.id == *id);
+        self.wished.take_if(|wished| !wished.id.as_ref().is_some_and(is_open)).map(|wished| wished.command_id)
+    }
+
+    /// Asks for a sentence, when the ticket allows one and the checks are on.
+    fn ask_for(&mut self, reason: say::Reason) -> Option<SayId> {
+        if !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
+            return None;
+        }
+        let at_once = matches!(reason, say::Reason::NoDay { .. });
+        let tapped = !at_once && !matches!(reason, say::Reason::EveryLine | say::Reason::Card { command_id: None, .. });
+        let began = self.began.unwrap_or_else(Instant::now);
+        let sayings = self.sayings.get_or_insert_with(|| Sayings::new(self.kit.say.clone(), self.door.clone(), &self.whose.call, began));
+        let id = sayings.ask(reason, &self.facts);
+        // A newer question may have taken the place of an older one, or be the same.
+        self.asked.retain(|asked| asked.id != id && sayings.still_good(&asked.id, &self.facts));
+        self.asked.push(Asked { id: id.clone(), tapped, at_once });
+        Some(id)
+    }
+
+    /// The question for a day, once for its line. Another card that is open goes first: one thing at a time.
+    fn ask_for_a_day(&mut self) {
+        let Some(line_id) = &self.no_day else { return };
+        let is_there = self.sayings.as_ref().is_some_and(|sayings| sayings.asks_for_a_day(line_id));
+        let is_recent = self.facts.end_of(line_id).is_some_and(|end| end + A_DAY_WAITS >= self.at_ms);
+        if is_there || !is_recent || !self.facts.has_no_day(line_id) {
+            self.no_day = None;
+            return;
+        }
+        let its_card = self.facts.card_of_the_word(line_id);
+        if self.open.iter().all(|card| Some(card.id.as_str()) == its_card)
+            && let Some(line_id) = self.no_day.take()
+        {
+            self.ask_for(say::Reason::NoDay { line_id });
+        }
+    }
+
+    /// A short reply to their newest line: when no card is open and our user waits for nothing, and not before the first look
+    /// is done with the line. It could still bring a card.
+    fn reply(&mut self) {
+        if self.is_asking() {
+            return;
+        }
+        if let Some(answer) = self.small_talk.take()
+            && self.sayings.as_ref().is_some_and(|sayings| sayings.still_good(answer.id(), &self.facts))
+        {
+            self.say_it(answer);
+        }
+        let Some(line_id) = self.reply_to.take() else { return };
+        if self.open.is_empty() && !self.facts.has_no_day(&line_id) && !self.asked.iter().any(|asked| asked.tapped) {
+            self.ask_for(say::Reason::EveryLine);
+        }
+    }
+
+    /// A sentence came, or word that there is none: then the screen stays as it is.
+    fn say_it(&mut self, answer: Box<Answer>) {
+        let asked = self.asked.iter().find(|asked| asked.id == *answer.id());
+        let (is_tapped, at_once) = asked.map_or((false, false), |asked| (asked.tapped, asked.at_once));
+        self.asked.retain(|asked| asked.id != *answer.id());
+        let (Some(say), Some(data)) = (answer.say().map(|say| &say.item), answer.json()) else { return };
+        self.wished.take_if(|wished| wished.id.as_ref() == Some(answer.id()));
+        // It was written before its line had settled. With that a card can come, and then there is no small talk.
+        if !is_tapped && say.card_id.is_none() {
+            if self.is_asking() && !at_once {
+                self.small_talk = Some(answer);
+                return;
+            }
+            if !self.open.is_empty() {
+                return self.forget_sentence(answer.id().as_str());
+            }
+        }
+        let (id, is_reply) = (say.id.clone(), say.purpose == Purpose::Reply);
+        // It takes the place of the one before, which nobody can see any more. A sentence whose card still waits for its turn
+        // stays, and the side panel keeps every answer.
+        let is_off = |old: &OpenSentence| old.is_reply && (old.card_id == say.card_id || !self.open.iter().any(|card| Some(&card.id) == old.card_id.as_ref()));
+        self.sentences.retain(|old| !is_off(old));
+        self.sentences.push(OpenSentence { id: id.clone(), file_id: self.file_id.clone(), card_id: say.card_id.clone(), is_reply, is_missed: false, data });
+        self.say.push_back(Word::Sentence(id));
+    }
+
+    /// "What did I miss?", pressed at `at_ms` of the recording.
+    fn ask_missed(&mut self, command_id: String, at_ms: u64) {
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && state.checks == record::Checks::On) else { return };
+        let began = self.began.unwrap_or_else(Instant::now);
+        let asker = Asker::new(self.door.clone(), self.kit.look.books(), &self.whose.call, began);
+        self.minute.ask(Some(&asker), &self.kit.look, at_ms, &state.sides.me.lang);
+        self.missed_for = Some(command_id);
+    }
+
+    /// They stand on lines of this call and on no card, so only the app takes them back, when one of the lines changes.
+    fn say_missed(&mut self, mut data: Value) {
+        let Some(id) = data["item"]["id"].as_str().map(str::to_owned) else { return };
+        if let Some(command_id) = self.missed_for.take() {
+            data["item"]["command_id"] = command_id.into();
+        }
+        self.sentences.retain(|old| !old.is_missed);
+        self.sentences.push(OpenSentence { id: id.clone(), file_id: self.file_id.clone(), card_id: None, is_reply: false, is_missed: true, data });
+        self.say.push_back(Word::Sentence(id));
+    }
+
+    /// After every change of what is known: a question that nobody needs any more ends, and a sentence that is not right any more
+    /// is taken back.
+    fn keep_sentences(&mut self, reason: Reason) {
+        let Some(sayings) = &mut self.sayings else { return };
+        let gone = sayings.keep_good(&self.facts);
+        self.asked.retain(|asked| sayings.still_good(&asked.id, &self.facts));
+        for id in gone {
+            // One that has left the screen already goes without a word.
+            if self.sentences.iter().any(|open| open.id == id.as_str()) {
+                self.sentence_goes(id.as_str().to_owned(), reason);
+            }
+        }
+    }
+
+    fn sentence_goes(&mut self, id: String, reason: Reason) {
+        self.forget_sentence(&id);
+        self.ends(Word::SentenceGone(id, reason));
+    }
+
+    fn forget_sentence(&mut self, id: &str) {
+        if let Some(sayings) = &mut self.sayings {
+            sayings.stop(&id.into());
+        }
+        self.sentences.retain(|open| open.id != id);
+        self.say.retain(|word| word.id() != id);
+    }
+
+    fn stop_writing(&mut self) {
+        (self.reply_to, self.no_day) = (None, None);
+        self.minute.stop();
+        for asked in mem::take(&mut self.asked) {
+            if let Some(sayings) = &mut self.sayings {
+                sayings.stop(&asked.id);
+            }
+        }
     }
 
     /// Whether a question about a line has no answer yet.
@@ -439,6 +948,7 @@ impl CallChecks {
 
     /// The deal of this call as it stands now, by both sides' yes in this relay and never by the app's word. From here on a number is compared with it. One of another file changes nothing.
     pub fn deal(&mut self, agreed: &Agreed) {
+        self.facts.agreed(agreed);
         let out = self.checks.deal(agreed);
         self.take(out);
     }
@@ -446,33 +956,63 @@ impl CallChecks {
     // ---- what our user sees
 
     fn take(&mut self, out: Vec<Out>) {
+        self.take_for(out, None, Reason::FactChanged);
+    }
+
+    /// `command_id`: our user's tap that brought this. `reason`: why a sentence would have to leave now.
+    fn take_for(&mut self, out: Vec<Out>, command_id: Option<String>, reason: Reason) {
+        self.is_counted &= out.is_empty();
+        for out in &out {
+            self.facts.take(out);
+        }
+        // What is not right any more goes before anything new is said.
+        self.keep_sentences(reason);
+        let mut cards = Vec::new();
         for out in out {
             match out {
                 Out::Card(card) => {
                     let id = card.item.id.clone();
                     let Ok(data) = serde_json::to_value(&card) else { continue };
                     self.forget_card(&id);
-                    self.gone.retain(|(gone, _)| *gone != id);
+                    self.gone.retain(|gone| gone.id() != id);
+                    cards.push(id.clone());
                     self.open.push(OpenCard { id: id.clone(), file_id: self.file_id.clone(), data });
                     self.say.push_back(Word::Card(id));
                 }
                 Out::Gone(Away { id, reason }) => self.goes(id, reason),
                 Out::Said(said) => self.news.push(News::Said(said)),
                 Out::Unsaid(line_id) => self.news.push(News::Unsaid(line_id)),
+                Out::NoDay { line_id, .. } => self.no_day = Some(line_id),
+                // The facts know it already.
+                Out::NoDayGone(_) => {}
             }
         }
         if let Some(looks) = &mut self.looks {
             looks.keep_needed(&self.checks);
         }
+        for card_id in cards {
+            self.ask_for(say::Reason::Card { card_id, command_id: command_id.clone() });
+        }
+        self.ask_for_a_day();
     }
 
     fn goes(&mut self, id: String, reason: Reason) {
         self.forget_card(&id);
-        self.gone.push_back((id.clone(), reason));
+        self.ends(Word::Gone(id, reason));
+    }
+
+    /// The app has taken this card away already, and is not told of it again. Its sentence may stay, but for a wrong one.
+    fn has_left(&mut self, id: &str, reason: Reason) {
+        self.forget_card(id);
+        self.facts.take(&Out::Gone(Away { id: id.to_owned(), reason }));
+    }
+
+    fn ends(&mut self, word: Word) {
+        self.gone.push_back(word.clone());
         if self.gone.len() > MOST_GONE {
             self.gone.pop_front();
         }
-        self.say.push_back(Word::Gone(id, reason));
+        self.say.push_back(word);
     }
 
     fn forget_card(&mut self, id: &str) {
@@ -492,6 +1032,24 @@ impl CallChecks {
         })
     }
 
+    /// The same for the first look at a line: with it every line with a number, a day or a question is understood. Without it only
+    /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
+    fn can_look(&self) -> bool {
+        let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
+        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+    }
+
+    /// For the first message of a connection: whether the lines are looked at.
+    pub fn looks(&mut self) -> bool {
+        self.told_can_look = self.can_look();
+        self.told_can_look
+    }
+
+    /// The same, only when it is not what the app was told last.
+    pub fn looks_changed(&mut self) -> Option<bool> {
+        (self.can_look() != self.told_can_look).then(|| self.looks())
+    }
+
     /// `true` once in a call: a question to a model found no money. The rules go on without one.
     pub fn tells_no_money(&self) -> bool {
         self.door.tells_no_money()
@@ -508,20 +1066,33 @@ impl CallChecks {
         (self.can_write() != self.told_can_write).then(|| self.sentences())
     }
 
-    /// An app is connected: it is told the newest ends, and every card that is open.
+    /// An app is connected: it is told the newest ends, every card that is open, and the sentences.
     pub fn say_again(&mut self) {
-        let gone = self.gone.iter().map(|(id, reason)| Word::Gone(id.clone(), *reason));
-        self.say = gone.chain(self.open.iter().map(|open| Word::Card(open.id.clone()))).collect();
+        if let Some(sayings) = &self.sayings {
+            self.sentences.retain(|open| open.is_missed || sayings.still_good(&open.id.as_str().into(), &self.facts));
+        }
+        let cards = self.open.iter().map(|open| Word::Card(open.id.clone()));
+        let sentences = self.sentences.iter().map(|open| Word::Sentence(open.id.clone()));
+        self.say = self.gone.iter().cloned().chain(cards).chain(sentences).collect();
     }
 
-    /// The next thing to say. A card of another file than the open one is never said.
+    /// The next thing to say. A card or a sentence of another file than the open one is never said, and none while our user has the
+    /// checks switched off.
     pub fn next_to_say(&mut self) -> Option<Say<'_>> {
+        let is_off = self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::Off);
         loop {
             match self.say.pop_front()? {
+                Word::Card(_) | Word::Sentence(_) if is_off => self.untold = true,
                 Word::Gone(id, reason) => return Some(Say::Gone { id, reason }),
+                Word::SentenceGone(id, reason) => return Some(Say::SentenceGone { id, reason }),
                 Word::Card(id) => {
                     if let Some(at) = self.open.iter().position(|open| open.id == id && open.file_id == self.file_id) {
                         return Some(Say::Card(&self.open[at].data));
+                    }
+                }
+                Word::Sentence(id) => {
+                    if let Some(at) = self.sentences.iter().position(|open| open.id == id && open.file_id == self.file_id) {
+                        return Some(Say::Sentence(&self.sentences[at].data));
                     }
                 }
             }
@@ -536,6 +1107,7 @@ impl CallChecks {
             return;
         }
         let looks = self.looks.as_ref().map(Looks::counts).unwrap_or_default();
+        let sentences = self.sayings.as_ref().map(Sayings::counts).unwrap_or_default();
         tracing::info!(
             target: "assist_relay::telemetry",
             event = "checks_ended",
@@ -547,6 +1119,7 @@ impl CallChecks {
             lies = counts.lies,
             quiet = ?counts.quiet,
             sent = ?looks,
+            sentences = ?sentences,
             unread,
         );
     }
@@ -557,8 +1130,20 @@ struct WithLine {
     line: Line,
 }
 
+#[derive(Deserialize)]
+struct CardGone {
+    card_id: String,
+    #[serde(default)]
+    reason: Value,
+}
+
 fn read<T: DeserializeOwned>(data: &str) -> Option<T> {
     serde_json::from_str(data).ok()
+}
+
+/// A line stays for the whole call, with its id. Whoever read the message before does not look into one of a kind it does not know.
+fn has_short_ids(line: &Line) -> bool {
+    line.id.len() <= MAX_ID_BYTES && line.facts.iter().all(|fact| fact.id.len() <= MAX_ID_BYTES)
 }
 
 fn text(data: &str, at: &str) -> Option<String> {
@@ -590,7 +1175,8 @@ mod tests {
         let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "supplier", "money": {"bare": "SAR", "riyal": "SAR"},
                           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website"}, "words": {"en": ["website"]},
                                       "deal": {"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [quote()]}}]});
-        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")))));
+        let text = pack.to_string();
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), say::SayPack::read(&text), text.into())));
         checks
     }
 
@@ -648,6 +1234,48 @@ mod tests {
         assert!(checks.news().is_empty(), "it was said for the topics of the other file");
     }
 
+    /// The last look at whose card it is, whatever went wrong before.
+    #[test]
+    fn a_card_or_a_sentence_of_another_file_is_never_said() {
+        let mut checks = with_james();
+        let (of_james, of_sara) = (Some("p_james".to_owned()), Some("p_sara".to_owned()));
+        for (id, file_id) in [("card-1", &of_sara), ("card-2", &of_james), ("card-3", &None)] {
+            checks.open.push(OpenCard { id: id.into(), file_id: file_id.clone(), data: json!(id) });
+        }
+        for (id, file_id) in [("say-1", &of_sara), ("say-2", &of_james), ("say-3", &None)] {
+            checks.sentences.push(OpenSentence { id: id.into(), file_id: file_id.clone(), card_id: None, is_reply: true, is_missed: true, data: json!(id) });
+        }
+        checks.say_again();
+        let mut said = Vec::new();
+        while let Some(say) = checks.next_to_say() {
+            let (Say::Card(data) | Say::Sentence(data)) = say else { panic!("nothing has ended") };
+            said.push(data.clone());
+        }
+        assert_eq!(said, ["card-2", "say-2"]);
+    }
+
+    /// An app of ours names a line `them-7`. A name of any length would stay for the whole call, and nobody counts it.
+    #[test]
+    fn a_line_with_a_name_that_no_line_has_is_kept_nowhere() {
+        let mut checks = with_james();
+        let long = format!("them-{}", "7".repeat(60_000));
+        let (mut of_the_line, mut of_its_fact) = (price(1, 7_000), price(2, 7_000));
+        of_the_line["id"] = json!(long);
+        of_its_fact["facts"][0]["id"] = json!(format!("{long}/f1"));
+        for (unread, line) in [(3, of_the_line), (6, of_its_fact)] {
+            // Also in a message that only a later app knows: the first reader of a message lets it through.
+            for kind in ["line.settled", "line.of_tomorrow", "fact.of_tomorrow"] {
+                checks.message(json!({"type": kind, "data": {"line": line}}).to_string().as_bytes(), 9_000, Instant::now());
+            }
+            assert_eq!((checks.checks.kept_bytes(), checks.unread), (0, unread));
+        }
+        assert_eq!((checks.facts.end_of(&long), checks.facts.end_of("them-2")), (None, None));
+        assert!(format!("{:?}", checks.minute).contains("lines: 0"), "{:?}", checks.minute);
+
+        they_say(&mut checks, 3, 7_000);
+        assert_eq!((checks.facts.end_of("them-3"), checks.unread), (Some(7_000), 6), "the next one counts");
+    }
+
     #[test]
     fn the_points_of_the_open_file_are_handed_on_once_for_each_newer_pack() {
         let mut checks = with_james();
@@ -656,7 +1284,8 @@ mod tests {
         assert!(checks.points().is_none());
         let pack = |version: u32| {
             let pack = json!({"pack": "1.0", "version": version, "file_id": "p_james", "topics": []});
-            Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")))
+            let text = pack.to_string();
+            Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), say::SayPack::read(&text), text.into())
         };
         assert!(checks.brought(pack(1)));
         assert!(checks.points().is_none(), "not a newer one");
@@ -665,6 +1294,61 @@ mod tests {
         assert!(checks.brought(pack(3)));
         checks.file(None);
         assert!(checks.points().is_none(), "of the old file");
+    }
+
+    /// The server fails, or nobody can read what it gives. The app hears it once, and once when the file is there.
+    #[test]
+    fn a_file_that_does_not_come_is_told_and_asked_for_again() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
+        let of = |file_id: &str, state| Some(FileState { file_id: Some(file_id.into()), state });
+        assert_eq!((checks.file_now(), checks.file_changed()), (of("p_james", "ready"), None));
+        checks.file(None);
+        checks.file(Some("p_sara"));
+        assert_eq!((checks.file_changed(), checks.file_changed()), (of("p_sara", "reading"), None));
+        for (brought, waits) in [(Brought::Failed, 1), (Brought::Failed, 2), (Brought::Unreadable, 30), (Brought::Failed, 8)] {
+            let now = Instant::now();
+            drop(checks.wants_pack(now).expect("the pack"));
+            assert!(checks.wants_pack(now).is_none(), "one at a time");
+            let is_first = checks.pack.failed == 0;
+            assert!(checks.brought(brought));
+            assert_eq!(checks.file_changed(), of("p_sara", "none").filter(|_| is_first));
+            let until = checks.pack.again_at.expect("a next time").saturating_duration_since(now);
+            assert!(until >= Duration::from_secs(waits) && until < Duration::from_secs(waits + 1), "{until:?} and not {waits} s");
+        }
+        drop(checks.wants_pack(Instant::now()));
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_sara", "topics": []});
+        let pack = Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None, Box::from(""));
+        assert!(checks.brought(pack));
+        assert_eq!((checks.file_changed(), checks.pack.failed), (of("p_sara", "ready"), 0));
+
+        // The next file is there before the app was told that this one is gone: the word is the same, and the file is not.
+        checks.file(None);
+        checks.file(Some("p_james"));
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "topics": []});
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None, Box::from(""))));
+        assert_eq!((checks.file_changed(), checks.file_changed()), (of("p_james", "ready"), None));
+        checks.file(None);
+        assert_eq!((checks.file_changed(), checks.file_changed(), checks.file_now()), (Some(FileState { file_id: None, state: NO_FILE }), None, None));
+    }
+
+    /// The app puts the word of this relay into its next `call.state`. That is no news, and the server is not asked again for it.
+    #[test]
+    fn the_word_of_this_relay_that_comes_back_asks_for_no_file() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
+        (checks.pack.wanted, checks.pack.on_its_way) = (false, false);
+        let mut tell = |pack: Value| {
+            let state = json!({"type": "call.state", "data": {"contract": "1.8.0", "state": "live", "captions": "on", "checks": "on", "pack": pack,
+                               "wall": "2026-12-22T11:00:00+03:00", "level": "needed", "sides": {"me": {"lang": "en"}, "them": {"lang": "en"}}}});
+            checks.message(state.to_string().as_bytes(), 1_000, Instant::now());
+            checks.wants_pack(Instant::now()).is_some()
+        };
+        for word in ["none", "reading", "ready"] {
+            assert!(!tell(json!({"state": word})), "{word}");
+        }
+        // More of the papers was read: the file has more now.
+        assert!(tell(json!({"state": "ready", "read": 3, "of": 7})));
     }
 
     #[test]

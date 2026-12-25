@@ -14,14 +14,12 @@ import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
-import { Answers, MissedButton, NotImportant, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
+import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
 import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
-/** "What did I miss?" is not in the design: off until its look is agreed. */
-const MISSED_ON = false;
 /** The longest question or wish. */
 export const ASK_LETTERS = 300;
 
@@ -98,7 +96,7 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
       <Coming key={card.id}>
         <CheckCardView card={card} lang={lang} digits={digits} {...around} deal={covered.length > 0 && tiles(covered)} actions={{
           // The deal both said yes to, and help with a word, are not something to wave away.
-          end: card.level === "amber" || card.level === "red" ? <NotImportant card={card} lang={lang} onPress={actions.onNotImportant} /> : undefined,
+          end: card.level === "amber" || card.level === "red" ? <Away card={card} lang={lang} {...actions} /> : undefined,
           choices: card.check === 7 ? <Answers card={card} fact={fact} lang={lang} digits={digits} {...actions} /> : undefined,
           day: actions.onDay ? (date) => actions.onDay?.(card, date) : undefined,
           proof: proof && ((n) => <ProofButton proof={proof[n]} lang={lang} {...actions} />),
@@ -129,7 +127,7 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
   const used = usedUp(state);
   if (say) {
@@ -141,7 +139,7 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
       </div>
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
       {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (

@@ -1,6 +1,7 @@
 package com.echoledger.mobile.madad
 
 import java.io.File
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +25,7 @@ class CardTextTest {
     /** Without the invisible marks around words from outside. */
     private fun String.plain() = filterNot { it in '\u2066'..'\u2069' }
 
-    private fun said(name: String, language: String = "en"): List<String> = text(name, language)!!.run {
+    private fun said(name: String, language: String = "en", hidden: Boolean = true): List<String> = text(name, language, hidden)!!.run {
         (listOf(title) + boxes.map { listOfNotNull(it.label, it.text, it.under).joinToString(" | ") }).map { it.plain() }
     }
 
@@ -48,6 +49,11 @@ class CardTextTest {
             listOf("A promise is still open", "The new photos | Sunday 20 December", "Now | Monday 28 December"),
             said("5-promise")
         )
+        assertEquals(
+            listOf("This is against your rule", "Your rule | at least 4,500 SAR | Website", "Now | 4,000 SAR | Agreed 5,000 SAR"),
+            said("6-your-rule-and-the-agreed-price")
+        )
+        assertEquals("nothing of it where others may see it", 1, said("6-your-rule-and-the-agreed-price", hidden = false).size)
         assertEquals(listOf("Made clear for James", "James said | one lakh", " | 100,000"), said("8-other-words"))
         assertEquals(
             listOf("Made clear for James", "You said | بعد المغرب", "Riyadh | 5:10 PM", "London | 2:10 PM"),
@@ -171,6 +177,25 @@ class CardTextTest {
             assertEquals(listOf(0 to "15%", 1 to "50%"), text.choices.map { it.place to it.text })
         }
         assertEquals("without the line there is nothing to choose", emptyList<CardChoice>(), text("7-not-sure")!!.choices)
+    }
+
+    @Test
+    fun `an ear that heard nothing is no answer, and the others keep their place`() {
+        val now = SavedCall.at("en", SavedCall.NOT_SURE)
+        val card = now.card!!
+        val line = now.lines.first { it.line.id == card.why!!.lineId }.line
+        fun choices(nothing: Int, more: Boolean): List<Pair<Int, String>> {
+            val facts = line.facts.map { fact ->
+                if (fact.id != card.why!!.factId) return@map fact
+                val silent = fact.readings.first().copy(value = JsonNull, text = "…")
+                fact.copy(readings = fact.readings.toMutableList().apply { if (more) add(nothing, silent) else set(nothing, silent) })
+            }
+            val text = cardText(card, SavedCall.words("en"), "James", line.copy(facts = facts), hidden = true)!!
+            return text.choices.map { it.place to it.text }
+        }
+        assertEquals(listOf(1 to "15%", 2 to "50%"), choices(nothing = 0, more = true))
+        assertEquals(listOf(0 to "15%", 2 to "50%"), choices(nothing = 1, more = true))
+        assertEquals("one value alone is no question", emptyList<Pair<Int, String>>(), choices(nothing = 0, more = false))
     }
 
     @Test

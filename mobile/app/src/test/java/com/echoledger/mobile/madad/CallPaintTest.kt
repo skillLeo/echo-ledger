@@ -174,6 +174,17 @@ class CallPaintTest {
     }
 
     @Test
+    fun `a guess that has no place in the translation is said under it, or the big row would look certain`() {
+        val guess = fact("unsure").copy(inTranslation = null)
+        val line = paint(theirs(guess))
+        assertEquals(LineNote.NotHeard("9,000"), line.note)
+        assertEquals(listOf(Piece("9,000", Look.UNSURE)), line.small!!.worn())
+        assertNull("its place there is red already", paint(theirs(fact("unsure"))).note)
+        assertNull("its place may still come", paint(theirs(guess, translation = translation(state = "moving", stable = 8))).note)
+        assertNull("the big row is what was said", paint(theirs(guess, translation = null)).note)
+    }
+
+    @Test
     fun `not checked is grey with a note, but plain while checks are paused or off`() {
         val line = theirs(fact("not_checked"))
         assertEquals(LineNote.NotChecked, paint(line, call = call("on")).note)
@@ -181,6 +192,18 @@ class CallPaintTest {
             val painted = paint(line, call = call(checks))
             assertEquals(listOf(Piece("9,000", Look.CLEAR)), painted.big.worn())
             assertNull(checks, painted.note)
+        }
+    }
+
+    @Test
+    fun `half a sentence says that it is not checked also while nobody checks`() {
+        val half = theirs(fact("not_checked")).copy(cut = true)
+        for (checks in listOf("on", "paused", "off")) {
+            val painted = paint(half, call = call(checks))
+            assertEquals(checks, listOf(Piece("9,000", Look.NOT_CHECKED)), painted.big.worn())
+            assertEquals(checks, LineNote.NotChecked, painted.note)
+            // "The price works for us" has no value to be grey, and may have gone on all the same.
+            assertEquals(checks, LineNote.NotChecked, paint(half.copy(facts = emptyList()), call = call(checks)).note)
         }
     }
 

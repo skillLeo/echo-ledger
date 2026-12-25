@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 
+use madad_core::glued::part;
 use madad_core::key_facts::said_numbers;
+use madad_core::settle::settle;
 use madad_record::record::{
     Agreed, AgreedItem, AgreedState, CallState, Captions, Card, CardLevel, Checks, Ear, Fact, Line, Moment, OfferState, Proof, Purpose, RangeEnd,
     Reading, Say, Side, State, TranslationState, Why,
@@ -39,6 +41,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("times", "start_ms and end_ms never change and are not in the future; the sound of a fact is inside its line (4)"),
     ("length", "a line has at most 2,000 units and 18 s (6)"),
     ("echo", "an echo has fewer than 3 words (4.1)"),
+    ("cut", "a line that was cut says so from line.final until our user taps a value in it; only that tap makes a value of it clear (4.1, 5)"),
     ("heard", "heard comes with line.final and never changes (2)"),
     ("words", "shown.text changes once at line.settled, then only the words of a fact in doubt (4.2)"),
     ("changed", "changed says whether the text, or the value of the fact, is another one (6)"),
@@ -130,6 +133,10 @@ struct Entry {
     phase: Phase,
     /// `shown.text` of `line.final`.
     finished: Option<String>,
+    /// `cut` of `line.final`.
+    was_cut: bool,
+    /// The facts that were clear before.
+    known: HashSet<String>,
     /// The highest number a fact of this line has had.
     highest: u32,
     /// When it was said to be in its present state.
@@ -301,6 +308,25 @@ fn bare(text: &str) -> &str {
     let small = |word: &str| ["the", "الساعة", "o'clock", "o’clock"].contains(&word.to_lowercase().as_str());
     let text = text.split_once(' ').filter(|(first, _)| small(first)).map_or(text, |(_, rest)| rest);
     text.rsplit_once(' ').filter(|(_, last)| small(last)).map_or(text, |(rest, _)| rest)
+}
+
+/// Whether two texts differ only where these facts stand. `shown.names` allows no more: a name as the user's list has it, a coin in its
+/// usual form (750 riyals for "750 reals"), and a "not" as a word of its own. Elsewhere only a word that the shared rules write in one
+/// way wherever it stands: a word of numbers ("percent" in Urdu) and a name that everybody knows (لاهور for لهور).
+fn only_facts((before, places): (&str, &[[usize; 2]]), (now, their): (&str, &[[usize; 2]]), lang: Option<&str>) -> bool {
+    let (before, now) = (Units::new(before).outside(places), Units::new(now).outside(their));
+    let usual = |word: &str| settle(word, None, lang.unwrap_or_default(), &[], Some("ear1"), None).shown;
+    before.len() == now.len() && before.iter().zip(&now).all(|(old, new)| old == new || usual(old) == *new)
+}
+
+/// The place of a fact in what was heard. A "not" shares its place with the word it was written into, so only its own letters count.
+fn own_place(heard: &str, fact: &Fact) -> Option<[usize; 2]> {
+    let [from, to] = fact.in_heard?;
+    let there = Units::new(heard).at([from, to])?.replace('ؤ', "و");
+    let own = fact.readings.first().filter(|_| fact.kind == "not").and_then(|first| Some((there.find(&first.text)?, &first.text)));
+    let Some((at, words)) = own else { return Some([from, to]) };
+    let start = from + len(&there[..at]);
+    Some([start, start + len(words)])
 }
 
 /// Whether `now` is `before` with other words at a place, or with none there.
@@ -608,7 +634,7 @@ impl Judge {
         if kind == "line.final" {
             self.final_words(&line);
         }
-        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
+        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, was_cut: false, known: HashSet::new(), highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
         let mut entry = old.unwrap_or_else(new);
         entry.unseen = unseen;
         self.time(kind, &line, &mut entry);
@@ -620,7 +646,9 @@ impl Judge {
         };
         if kind == "line.final" {
             entry.finished = Some(line.shown.text.clone());
+            entry.was_cut = line.cut;
         }
+        entry.known.extend(line.facts.iter().filter(|fact| fact.state == State::Clear).map(|fact| fact.id.clone()));
         entry.line = line;
         self.lines.insert(id, entry);
     }
@@ -639,7 +667,7 @@ impl Judge {
         }
         let moving = kind == "line.words";
         let whole = line.end_ms.is_some() && line.heard.is_some();
-        let part = line.end_ms.is_some() || line.heard.is_some() || line.ear2.is_some() || line.shown.corrected || line.echo;
+        let part = line.end_ms.is_some() || line.heard.is_some() || line.ear2.is_some() || line.shown.corrected || line.echo || line.cut;
         if (line.state == State::Moving) != moving || (moving && part) || (!moving && !whole) || (!moving && line.shown.stable.is_some()) {
             self.broke("shape", &line.id, format!("a {:?} line in a {kind} has the wrong fields", line.state));
         }
@@ -695,7 +723,10 @@ impl Judge {
 
     /// One record by itself.
     fn record(&mut self, line: &Line) {
-        let Line { id, state, start_ms, end_ms, ears, ear2, echo, heard, shown, translation, facts, .. } = line;
+        let Line { id, state, start_ms, end_ms, ears, ear2, echo, cut, heard, shown, translation, facts, .. } = line;
+        if *cut && (*state == State::Clear || facts.iter().any(|fact| fact.state == State::Clear)) {
+            self.broke("cut", id, "was cut, and it is clear or something in it is");
+        }
         if *start_ms > self.at_ms || end_ms.is_some_and(|end| end > self.at_ms) {
             self.broke("times", id, "is in the future");
         }
@@ -721,7 +752,7 @@ impl Judge {
         if *state != State::Moving && worst(facts).is_some_and(|worst| worst != *state) {
             self.broke("line-state", id, format!("is {state:?}, its worst fact is {:?}", worst(facts).expect("a fact")));
         }
-        if facts.is_empty() && !matches!(state, State::Moving | State::Held | State::Clear) {
+        if facts.is_empty() && !matches!((state, cut), (State::Moving | State::Held, _) | (State::Clear, false) | (State::NotChecked, true)) {
             self.broke("line-state", id, format!("is {state:?} without a fact"));
         }
         let texts = [
@@ -812,7 +843,9 @@ impl Judge {
         // In its own words, or in other words for the same number (fifteen percent for 15%).
         let stands = |reading: &Reading, spoken: &str| spoken.contains(bare(&reading.text)) || says(fact, reads(reading), spoken, lang) == Some(true);
         let in_heard = in_heard.and_then(|place| heard?.at(place)).unwrap_or_default();
-        if readings.first().is_some_and(|first| !stands(first, &in_heard)) {
+        // An engine writes a "not" into the word beside it, موكراتشي for مو كراتشي: then the place covers that whole word.
+        let apart = |spoken: &str| line.shown.names.then(|| part(spoken, lang.unwrap_or_default(), None).text);
+        if readings.first().is_some_and(|first| !stands(first, &in_heard) && !apart(&in_heard).is_some_and(|spoken| stands(first, &spoken))) {
             self.broke("covers", id, "in_heard does not cover the words of reading 0");
         }
         let now = shown.at(*in_shown).unwrap_or_default();
@@ -903,6 +936,8 @@ impl Judge {
             let more = match (kind, by) {
                 ("fact.checking", Some("user")) if has <= had => had,
                 ("fact.clear", Some("listen_again")) if before == State::Held => 1,
+                // The quiet check of a line that was cut makes nothing clear.
+                ("fact.not_checked", _) if before == State::Held && old.is_some_and(|old| old.was_cut) => 1,
                 _ => 0,
             };
             *unseen.entry(id.to_string()).or_default() += more;
@@ -986,13 +1021,12 @@ impl Judge {
         }
     }
 
-    /// At `line.final` the words on the screen are the ones ear 1 heard. Only a name may be written as in the user's list.
+    /// At `line.final` the words on the screen are the ones ear 1 heard. Only a fact may be written in another way, when `names` says so.
     fn final_words(&mut self, line: &Line) {
         let heard = line.heard.as_ref().map(|heard| heard.text.as_str()).unwrap_or_default();
-        let names = |place: fn(&Fact) -> Option<[usize; 2]>| -> Vec<[usize; 2]> {
-            line.facts.iter().filter(|fact| line.shown.names && fact.kind == "name").filter_map(place).collect()
-        };
-        let same = Units::new(heard).around(&names(|fact| fact.in_heard)) == Units::new(&line.shown.text).around(&names(|fact| Some(fact.in_shown)));
+        let in_heard: Vec<[usize; 2]> = line.facts.iter().filter_map(|fact| own_place(heard, fact)).collect();
+        let in_shown: Vec<[usize; 2]> = line.facts.iter().map(|fact| fact.in_shown).collect();
+        let same = heard == line.shown.text || (line.shown.names && only_facts((heard, &in_heard), (&line.shown.text, &in_shown), line.lang.as_deref()));
         if !same || line.shown.from != Ear::Ear1 {
             self.broke("words", &line.id, "line.final does not show what ear 1 heard");
         }
@@ -1033,9 +1067,11 @@ impl Judge {
         if changed != (line.shown.text != old.shown.text) {
             self.broke("changed", id, format!("changed is {changed}, and the text says otherwise"));
         }
-        let names = |line: &Line| -> Vec<[usize; 2]> { line.facts.iter().filter(|fact| fact.kind == "name").map(|fact| fact.in_shown).collect() };
-        let around = |line: &Line| Units::new(&line.shown.text).around(&if line.shown.names { names(line) } else { Vec::new() });
-        if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && (!line.shown.names || around(line) != around(old)) {
+        let places = |line: &Line| -> Vec<[usize; 2]> {
+            line.facts.iter().filter(|fact| old.facts.iter().any(|one| one.id == fact.id)).map(|fact| fact.in_shown).collect()
+        };
+        let same = || line.shown.names && only_facts((&old.shown.text, &places(old)), (&line.shown.text, &places(line)), line.lang.as_deref());
+        if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && !same() {
             self.broke("words", id, "the words changed, and they are still those of ear 1");
         }
         if line.shown.from == Ear::Ear2 && line.facts.iter().any(|fact| fact.state == State::Checking) {
@@ -1044,8 +1080,12 @@ impl Judge {
         if line.shown.corrected {
             self.broke("words", id, "is corrected before anybody listened again");
         }
-        if line.facts.is_empty() && line.state != State::Clear {
-            self.broke("line-state", id, "has no fact and is not clear after line.settled");
+        let ends = if line.cut { State::NotChecked } else { State::Clear };
+        if line.facts.is_empty() && line.state != ends {
+            self.broke("line-state", id, format!("has no fact and is {:?} after line.settled", line.state));
+        }
+        if line.cut != old.cut {
+            self.broke("cut", id, "was cut, or was not, and line.settled says something else");
         }
         for fact in &line.facts {
             if !matches!(fact.state, State::Held | State::Clear | State::Checking | State::NotChecked) {
@@ -1070,6 +1110,14 @@ impl Judge {
         let old = &entry.line;
         let id = &line.id;
         self.kept(line, old, fact_id.filter(|_| kind == "fact.clear"));
+        let is_tap = kind == "fact.clear" && by == Some("tap");
+        if line.cut != old.cut && (line.cut || !is_tap) || (line.cut && is_tap) {
+            self.broke("cut", id, format!("cut was {}, and is {} in a {kind}", old.cut, line.cut));
+        }
+        let is_sure = |fact: &&Fact| fact.state == State::Clear && !entry.known.contains(&fact.id);
+        if let Some(fact) = line.facts.iter().find(is_sure).filter(|_| entry.was_cut && !is_tap) {
+            self.broke("cut", &fact.id, format!("is clear in a line that was cut, by a {kind} that is no tap"));
+        }
         let fact = fact_id.and_then(|fact_id| line.facts.iter().find(|fact| fact.id == fact_id));
         if fact_id.is_some() && fact.is_none() {
             return self.broke("fact-list", fact_id.unwrap_or_default(), "is not in the line of its message");
@@ -1111,6 +1159,8 @@ impl Judge {
         let before = entry.line.facts.iter().find(|one| one.id == *id).map(|fact| fact.state);
         let (becomes, from): (State, &[State]) = match kind {
             "fact.checking" => (State::Checking, &[State::Held, State::Clear, State::Checking, State::Ask, State::Unsure, State::NotChecked]),
+            // Nobody else can say it of a line that was cut.
+            "fact.clear" if entry.was_cut && by == Some("tap") => (State::Clear, &[State::Held, State::Checking, State::Ask, State::NotChecked]),
             "fact.clear" => (State::Clear, &[State::Held, State::Checking, State::Ask]),
             "fact.ask" => (State::Ask, &[State::Checking]),
             "fact.unsure" => (State::Unsure, &[State::Held, State::Checking]),
@@ -1341,6 +1391,7 @@ impl Judge {
                     (_, Some(fact)) if fact.state != State::Clear || fact.value.as_ref().is_none_or(Value::is_null) => {
                         Some(format!("{}, which is {:?}", fact.id, fact.state))
                     }
+                    _ if entry.line.cut => Some(format!("{line_id}, which was cut")),
                     _ => open.map(|fact| format!("{line_id}, where {} is {:?}", fact.id, fact.state)),
                 }
             }

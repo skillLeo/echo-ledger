@@ -522,7 +522,15 @@ final class PaymentProofs
     /** The orientation tag (0x0112) of a JPEG's EXIF block, read without the exif extension; 1 when there is none. */
     public static function jpegOrientation(string $path): int
     {
-        $data = (string) file_get_contents($path, false, null, 0, 256 * 1024);
+        return self::orientationOf((string) file_get_contents($path, false, null, 0, 256 * 1024));
+    }
+
+    /** The same, of a picture's bytes; 1 for a picture that is no JPEG. */
+    public static function orientationOf(string $data): int
+    {
+        if (! str_starts_with($data, "\xFF\xD8")) {
+            return 1;
+        }
         $offset = 2;
         $length = strlen($data);
         while ($offset + 4 <= $length && $data[$offset] === "\xFF") {

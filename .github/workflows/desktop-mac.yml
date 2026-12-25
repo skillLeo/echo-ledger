@@ -98,11 +98,69 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The front end's tests in their three modes, on a machine of their own beside the build. Inside it they took the first 24
+  # to 30 minutes, and what the core's tests say was known only after them. The build does not wait for them, a release does.
+  front:
+    name: Front end, ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.runner }}
+    # Each mode takes 8 to 10 minutes, on Intel up to 15. Each one runs, whatever the one before it found.
+    timeout-minutes: 70
+    env:
+      # From no cache on a v* tag, as the build (SN-06).
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The chips the build job builds for.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"target":"aarch64-apple-darwin","runner":"macos-15","label":"Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
+          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
+          && ',{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install the packages
+        id: packages
+        run: npm ci
+
+      - name: Front end tests and types
+        run: |
+          npx vitest run --maxWorkers=2 --testTimeout=30000
+          npx tsc --noEmit
+
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on), then with exactly the launch's, the mix that ships (npm run test:launch-flags;
+      # src/v2/caFlagsSwitch.ts): a screen that breaks only with the others on, or only in that mix, fails here.
+      - name: Front end tests with every Call Assistant flag on
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      - name: Front end tests with the launch's Call Assistant flags
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
   build:
     name: ${{ matrix.label }}
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.runner }}
+    # A build takes 40 to 70 minutes; without a limit one that hangs keeps the machine for six hours.
+    timeout-minutes: 150
     env:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on. Notarizing needs all of them.
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
@@ -173,24 +231,11 @@ jobs:
           echo "$(uname -m), $(sysctl -n machdep.cpu.brand_string)"
           echo "$(sw_vers -productVersion) on $(uname -m): tests, build and smoke test" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Front end tests and types
-        run: |
-          npx vitest run --maxWorkers=2 --testTimeout=30000
-          npx tsc --noEmit
-
-      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
-      # (npm run test:ca-flags-on), then with exactly the launch's, the mix that ships (npm run test:launch-flags;
-      # src/v2/caFlagsSwitch.ts): a screen that breaks only with the others on, or only in that mix, fails here.
-      - name: Front end tests with every Call Assistant flag on
-        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
-
-      - name: Front end tests with the launch's Call Assistant flags
-        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
-
       # The macOS-only code (Core Audio tap, Touch ID, bundle-id detection, the ScreenCaptureKit screen moments) is
       # compiled and checked only here. Native on both chips, so the tests run on the chip they are for.
       # Every command runs and the step fails if any failed: a failing test is never hidden by a clean clippy.
       - name: Rust tests and clippy (macOS code)
+        timeout-minutes: 45
         working-directory: desktop/src-tauri
         run: |
           failed=0
@@ -447,7 +492,7 @@ jobs:
   # workflow can write to the repository.
   release:
     name: Attach the .dmg files to the release
-    needs: [build, smoke]
+    needs: [front, build, smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

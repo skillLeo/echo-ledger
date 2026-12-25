@@ -1,7 +1,13 @@
 package com.echoledger.mobile.madad.call
 
 import android.content.Context
+import android.os.SystemClock
 import com.echoledger.mobile.data.SttTokenResponse
+import com.echoledger.mobile.madad.CallTexts
+import com.echoledger.mobile.madad.agreed.CardSender
+import com.echoledger.mobile.madad.agreed.CardServer
+import com.echoledger.mobile.madad.agreed.SavedAgreement
+import com.echoledger.mobile.madad.agreed.ShareDoor
 import com.echoledger.mobile.madad.ear.EarCaptions
 import com.echoledger.mobile.madad.ear.EarDoor
 import com.echoledger.mobile.madad.ear.EarLanguages
@@ -15,6 +21,7 @@ import com.echoledger.mobile.madad.ear.StreamerStream
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Keeper
 import com.echoledger.mobile.madad.keeper.KeptCall
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
 import com.echoledger.mobile.madad.keeper.Recorded
 import com.echoledger.mobile.madad.keeper.ToRelay
@@ -23,11 +30,13 @@ import com.echoledger.mobile.madad.relay.CallNews as RelayNews
 import com.echoledger.mobile.madad.relay.CallRelay
 import com.echoledger.mobile.madad.relay.Networks
 import com.echoledger.mobile.madad.relay.PhoneNetworks
+import com.echoledger.mobile.madad.relay.Picked
 import com.echoledger.mobile.madad.relay.RelayTalk
 import com.echoledger.mobile.madad.relay.ServerTickets
 import com.echoledger.mobile.madad.sound.CallSound
 import com.echoledger.mobile.madad.sound.SoundTap
 import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.net.LastLinesWorker
 import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
@@ -68,14 +77,37 @@ internal class AppCall(
     private val streams: () -> OkHttpClient,
     /** It outlives the recording service: the last answers come after the recording. */
     private val scope: CoroutineScope,
-    private val networks: Networks = PhoneNetworks(context)
+    /** Where the lines of a call wait for the server when it is over. */
+    private val lastLines: LastLines,
+    private val networks: Networks = PhoneNetworks(context),
+    /** Whether the library with the rules is here. A test loads its own, by its place. */
+    private val library: () -> Boolean = { Keeper.load() }
 ) : CallParts {
     override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
         KeptCall.start(context, first, recordedMs, relay, watcher)
 
     override fun ear(heard: Heard): Ear = AppEar(heard)
 
-    override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (Keeper.load()) AppWay(call, tap, back) else null
+    override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (library()) AppWay(call, tap, back) else null
+
+    override fun lines(contract: String, snapshot: List<String>) {
+        lastLines.keep(host.recording, contract, snapshot)?.let { LastLinesWorker.enqueue(context, it) }
+    }
+
+    override fun forget() = lastLines.forget(host.recording)
+
+    override fun card() = CardSender(AppCards(), ShareDoor(context), CallTexts.of(context), SystemClock::elapsedRealtime)
+
+    /** The saved agreement of this recording, asked for as the person who made it. */
+    private inner class AppCards : CardServer {
+        override suspend fun saved(): SavedAgreement? = host.session()?.let { api().callAgreement(it) }
+
+        override suspend fun page(agreement: String) = api().agreementPage(agreement)
+
+        override suspend fun address(agreement: String, press: String) = api().agreementAddress(agreement, press)
+
+        private suspend fun api() = host.api() ?: throw IOException("signed out")
+    }
 
     /** [FirstEar] with both sides of the recording at 16 kHz. */
     private inner class AppEar(private val heard: Heard) : Ear {
@@ -88,7 +120,7 @@ internal class AppCall(
             plain = host::plainTicket,
             unused = reports::unused,
             scope = scope,
-            steadyMs = android.os.SystemClock::elapsedRealtime
+            steadyMs = SystemClock::elapsedRealtime
         )
 
         @Volatile
@@ -96,7 +128,7 @@ internal class AppCall(
 
         private val ear = FirstEar(
             everybody = false,
-            makeRules = { if (Keeper.load()) LibraryEar(false) else null },
+            makeRules = { if (library()) LibraryEar(false) else null },
             door = object : EarDoor {
                 override fun heard(line: Long, input: String) = heard.words(line, input)
 
@@ -157,6 +189,10 @@ internal class AppCall(
 
         override fun names(input: String) = ear.names(input)
 
+        override fun isWith(file: String?) {
+            tickets.project = file
+        }
+
         override fun finish() = ear.close()
 
         override fun leave() = ear.forget()
@@ -173,13 +209,16 @@ internal class AppCall(
                 override fun result(call: String, result: String) = back.result(result)
 
                 override fun relayIs(call: String, now: String) = back.relayIs(now)
+
+                override fun whole(call: String) = back.whole()
             }
         )
         private val sound = CallSound(tap)
+        private val picked = Picked()
         private val relay = CallRelay(
-            ServerTickets({ !left }, host::session, host::relayPins) { session ->
+            ServerTickets({ !left }, host::session, host::relayPins, picked) { session, person ->
                 val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks))
+                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person)
             },
             talk,
             sound,
@@ -199,6 +238,8 @@ internal class AppCall(
 
         override fun give(at: CallTime, leaves: Leaves): Boolean = talk.give(at, leaves)
 
+        override fun whole(parts: List<KeptMessage>) = talk.whole(parts)
+
         override fun wake() = relay.wake()
 
         override fun hole(word: String) {
@@ -206,6 +247,10 @@ internal class AppCall(
         }
 
         override fun names(json: String) = talk.names(json)
+
+        override fun isWith(file: String?) {
+            if (picked.pick(file)) relay.wantsAnother()
+        }
 
         override fun stop() = relay.stop()
 

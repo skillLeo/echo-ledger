@@ -56,8 +56,8 @@ pub(super) enum Full {
     Relay,
 }
 
-/// Counts the bytes of sound that are held: for one call, with the count for all calls behind it. It knows numbers only;
-/// the sound itself is nowhere but in its call.
+/// Counts the bytes that are held, of sound and of lines: for one call, with the count for all calls behind it. It knows
+/// numbers only; the sound itself is nowhere but in its call.
 #[derive(Debug)]
 pub(super) struct Meter {
     held: AtomicUsize,
@@ -102,6 +102,10 @@ impl Meter {
     }
 
     fn take(&self, bytes: usize) -> Result<(), Full> {
+        // Nothing more always fits, also when another call holds more than there is room for ([`Hold::is_now`]).
+        if bytes == 0 {
+            return Ok(());
+        }
         if !self.add(bytes) {
             return Err(Full::Call);
         }
@@ -112,6 +116,14 @@ impl Meter {
             return Err(Full::Relay);
         }
         Ok(())
+    }
+
+    /// It is in the memory already, whether it fits or not.
+    fn must_take(&self, bytes: usize) {
+        self.held.fetch_add(bytes, Ordering::AcqRel);
+        if let Some(all) = &self.all {
+            all.held.fetch_add(bytes, Ordering::AcqRel);
+        }
     }
 
     fn give_back(&self, bytes: usize) {
@@ -147,6 +159,26 @@ impl Hold {
         self.meter.take(bytes)?;
         self.bytes += bytes;
         Ok(())
+    }
+
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// From now on it is `bytes`. When so many do not fit, it stays as it was.
+    pub(super) fn set(&mut self, bytes: usize) -> Result<(), Full> {
+        self.grow(bytes.saturating_sub(self.bytes))?;
+        self.shrink_to(bytes);
+        Ok(())
+    }
+
+    /// So much is there and nothing of it can go. It counts also above the limit: then the others get no more, and the relay
+    /// never holds more than it knows of.
+    pub(super) fn is_now(&mut self, bytes: usize) {
+        let more = bytes.saturating_sub(self.bytes);
+        self.meter.must_take(more);
+        self.bytes += more;
+        self.shrink_to(bytes);
     }
 
     /// Some of it is gone: `bytes` are left.
@@ -205,6 +237,30 @@ mod tests {
         first.shrink_to(10);
         assert_eq!((one.held(), all.held()), (10, 50));
         assert!(all.has_room());
+        first.set(30).unwrap();
+        assert_eq!((one.held(), all.held()), (30, 70));
+        assert_eq!(first.set(61), Err(Full::Relay));
+        assert_eq!((one.held(), all.held()), (30, 70), "it stays as it was");
+        first.set(5).unwrap();
+        assert_eq!((one.held(), all.held()), (5, 45));
+        first.is_now(70);
+        assert_eq!(
+            (one.held(), all.held()),
+            (70, 110),
+            "it is there, so it counts"
+        );
+        assert_eq!(Hold::of(&two, 1).map(|_| ()), Err(Full::Relay));
+        let mut third = Hold::none(&two);
+        third.is_now(30);
+        third
+            .set(20)
+            .expect("less always fits, also above the limit");
+        assert_eq!((two.held(), all.held()), (60, 130));
+        third.set(20).expect("and so does as much as before");
+        assert_eq!(third.set(21), Err(Full::Relay));
+        drop(third);
+        first.is_now(20);
+        assert_eq!((one.held(), all.held()), (20, 60));
         drop((first, second));
         assert_eq!((one.held(), two.held(), all.held()), (0, 0, 0));
     }

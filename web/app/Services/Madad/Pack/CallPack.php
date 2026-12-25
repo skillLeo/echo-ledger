@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Pack;
 
+use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientPlace;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
@@ -25,7 +27,7 @@ use Illuminate\Support\Carbon;
 final readonly class CallPack
 {
     /** Another first number is another format: the relay takes such a pack as none. */
-    public const FORMAT = '1.1';
+    public const FORMAT = '1.2';
 
     private const MAX_BYTES = 256 * 1024;
 
@@ -35,6 +37,9 @@ final readonly class CallPack
     private const LASTING = ['amount', 'percent', 'number', 'duration', 'date', 'month', 'time'];
 
     private const APART = ['own_price', 'not_included'];
+
+    /** So long, in milliseconds, can it take from the moment that is kept until others see what was saved. */
+    private const UNTIL_SEEN = 5000;
 
     private function __construct(private Known $known) {}
 
@@ -47,6 +52,22 @@ final readonly class CallPack
         $file = $file->refresh();
 
         return (new self(Known::of($file)))->make($file, $version);
+    }
+
+    /**
+     * When something that stands in a pack was saved or taken away last, on the clock of its `version`: a pack with a lower
+     * one can lack it. Never too low, or a call goes on with the old file; too high costs one more question for a ticket.
+     */
+    public static function savedAt(Client $file): int
+    {
+        // A call in the bin takes its facts along without the door. These moments are kept in whole seconds.
+        $seconds = array_map(static fn (mixed $at): int => $at === null ? 0 : Carbon::parse($at)->getTimestamp() + 1, [
+            $file->updated_at,
+            CaptureSession::onlyTrashed()->where('client_id', $file->id)->max('deleted_at'),
+            ClientPlace::query()->where('client_id', $file->id)->max('updated_at'),
+        ]);
+
+        return max((int) $file->facts_saved_ms, max($seconds) * 1000) + self::UNTIL_SEEN;
     }
 
     /** @return array<string, mixed> */
@@ -72,7 +93,7 @@ final readonly class CallPack
             'them' => Where::of($file),
             'made_at' => $this->known->at(now()),
             'read' => ['done' => $this->known->reading['done'], 'of' => $this->known->reading['of']],
-            'money' => (object) $this->money(),
+            'money' => (object) $this->money($rules),
             'topics' => [],
             'promises' => $open,
             'names' => array_slice($names, 0, self::MAX['names']),
@@ -240,17 +261,19 @@ final readonly class CallPack
 
     /**
      * Which money a word means in this project: "riyals" are the ones whose code stands in it, when that is only one. A
-     * number without a money word (`bare`) is in the money of all the others, when they have the same.
+     * number without a money word (`bare`) is in the money of all the others, when they have the same. What was agreed, said
+     * in a call or set as a rule decides. The money of a paper or a web page counts only while none of those names a code: one
+     * line in the price list of the other side would silence the person's own rule else.
      *
+     * @param  list<RuleRow>  $rules
      * @return array<string, string>
      */
-    private function money(): array
+    private function money(array $rules): array
     {
-        $units = [];
-        foreach ($this->known->facts as $fact) {
-            if (($fact['value']['kind'] ?? null) === 'amount' && isset($fact['value']['unit'])) {
-                $units[$fact['value']['unit']] = $fact['value']['unit'];
-            }
+        $said = array_filter($this->known->facts, static fn (array $fact): bool => ! in_array($fact['source']['type'], ['document', 'web'], true));
+        $units = self::moneyOf([...$rules, ...array_values($this->known->deals), ...array_values($said)]);
+        if (array_intersect($units, array_column(Book::data()['units']['same_currency'], 1)) === []) {
+            $units += self::moneyOf($this->known->facts);
         }
         $codes = [];
         foreach (Book::data()['units']['same_currency'] as [$word, $code]) {
@@ -262,6 +285,18 @@ final readonly class CallPack
         $all = array_unique(array_map(static fn (string $unit): string => $money[$unit] ?? $unit, array_values($units)));
 
         return count($all) === 1 ? ['bare' => $all[0], ...$money] : $money;
+    }
+
+    /**
+     * @param  list<array{value: array<string, mixed>|null, ...}>  $of  facts or rules
+     * @return array<string, string> the money their amounts are in, each once
+     */
+    private static function moneyOf(array $of): array
+    {
+        $units = array_map(static fn (array $one): ?string => ($one['value']['kind'] ?? null) === 'amount' ? $one['value']['unit'] ?? null : null, $of);
+        $units = array_values(array_filter($units, is_string(...)));
+
+        return array_combine($units, $units);
     }
 
     /**

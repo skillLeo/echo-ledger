@@ -504,7 +504,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   that isn't what its name says), `422 file_too_large` (`limit`, `value` in MB), `422 file_unreadable` (a Word or text
   file with no words to read), `422 pdf_pages_unknown` (a PDF whose pages can't be counted, such as an encrypted one:
   the count is never guessed), `503 pdf_not_set_up` (the server can't count PDF pages yet), `422 photo_too_large`
-  (more than 24 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or `pages`, checked
+  (more than 25 MP, from its header), `403 limit_reached` (`limit`: `files`, `files_per_box` or `pages`, checked
   against the real page count), `402 budget_exhausted` (the reading would cross the month's prep budget, checked
   before any model call), `429 prep_busy`, `507 storage_full`.
 - `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}` (at most 3 minutes) → `201` item with its words,

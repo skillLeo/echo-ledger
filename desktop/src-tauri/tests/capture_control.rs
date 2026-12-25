@@ -167,6 +167,19 @@ fn past_two_hundred_pauses_the_last_gap_keeps_the_total() {
 }
 
 #[test]
+fn no_pause_is_longer_than_the_server_takes() {
+    let day = 24 * 60 * 60 * 1_000;
+    let mut notes = RecordingNotes::default();
+    for i in 0..(MAX_PAUSES as u64 + 2) {
+        notes.paused(i * 1_000);
+        notes.resumed(day - 1 + i);
+    }
+    assert_eq!(notes.pauses.len(), MAX_PAUSES);
+    assert_eq!(notes.pauses[0].paused_ms, day - 1);
+    assert!(notes.pauses[1..].iter().all(|p| p.paused_ms == day), "also the last one, which holds the rest");
+}
+
+#[test]
 fn markers_and_pauses_are_sent_only_when_there_are_some() {
     let mut create = CreateSessionRequest {
         recording_mode: None,

@@ -26,7 +26,7 @@ describe("a sentence that was tried", () => {
     const answer = tried(price);
     expect(answer.title).toBe("Careful: the price changed");
     expect(answer.text.split("\n")).toEqual(["It was 5,000 SAR, now it is 4,000 SAR.", "If you say yes: 1,000 SAR less."]);
-    expect(answer).toMatchObject({ kind: "changed", private: false, ruleNumber: null, proof: { kind: "call", recordingId: "rec_1", ms: 872_000 } });
+    expect(answer).toMatchObject({ kind: "changed", check: 1, private: false, ruleNumber: null, proof: { kind: "call", recordingId: "rec_1", ms: 872_000 } });
   });
 
   it("says one thing once", () => {

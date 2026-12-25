@@ -21,9 +21,20 @@ const texts = (more: Partial<BeforeAnswer> = {}, lang: WindowLang = "en") => bef
 const [promise, yes, offer] = answer.open;
 
 describe("the server's answer before a call", () => {
+  it("has the sentences in the language of the calls, with their meaning in the window's own", () => {
+    const item = { id: "s0", lang: "ar", text: "متى ستصل الدفعة؟", meaning: { en: "When will the payment come?", ur: "ادائیگی کب آئے گی؟" } } as const;
+    const of = (sentences: BeforeAnswer["sentences"], lang: WindowLang = "en") => beforeFrom({ ...answer, sentences }, lang).sentences;
+    expect(of({ state: "ready", items: [item] })).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: { lang: "en", text: item.meaning.en } }]);
+    expect(of({ state: "ready", items: [item] }, "ur")).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: { lang: "ur", text: item.meaning.ur } }]);
+    // The window speaks the language of the calls: the sentence means itself.
+    expect(of({ state: "ready", items: [item] }, "ar")).toEqual([{ id: "s0", text: { lang: "ar", text: item.text }, meaning: undefined }]);
+    // On their way, none good enough, nobody writes any, and a server that does not know them.
+    expect([of({ state: "writing", items: [] }), of({ state: "ready", items: [] }), of({ state: "none", items: [] }), of(undefined)]).toEqual(["writing", [], null, null]);
+  });
+
   it("becomes what the page shows", () => {
     const { them, file, where, lastAgreed, open, sentences } = beforeFrom(answer, "en");
-    expect([them, file, where, sentences]).toEqual([{ id: "01", name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, []]);
+    expect([them, file, where, sentences]).toEqual([{ id: "01", name: "James", initial: "J" }, { state: "reading", read: 4, of: 5 }, { state: "known", place: "London", tz: "Europe/London" }, null]);
     expect(lastAgreed!.text).toBe("Website: 5,000 SAR plus VAT");
     expect(lastAgreed!.from).toMatch(/1 Dec.*minute 14:32$/);
     expect(open.map(({ text }) => text)).toEqual(["Logo payment: James promised it, 2 times, by Sunday 27 December", "Website: 50%. James said yes. Right?", "Website: you offered 4,500 SAR. No answer yet"]);
@@ -50,6 +61,18 @@ describe("the server's answer before a call", () => {
     const asks = (open: BeforeAnswer["open"]) => beforeFrom({ ...answer, open }, "en").confirm;
     expect(asks(answer.open)).toEqual([{ id: "y1", topic: "Website: James said yes. Is that right?", text: "50%", from: expect.stringContaining("minute 14:32") }]);
     expect(asks([{ ...yes, by: "them", yes_by: "me" }, { ...yes, by: "them", yes_by: undefined }, { ...yes, value: undefined }, offer, promise])).toEqual([]);
+  });
+
+  it("asks which of two values is right, each with where it was said, and never with one of them alone", () => {
+    const price = (id: string, value: number) => ({ id, topic: website, value: { kind: "amount", value, unit: "SAR" }, tax: "plus", proof: [call] }) as const;
+    const asks = (kind: string, facts: NonNullable<BeforeAnswer["which"]>["facts"], lang: WindowLang = "en") => beforeFrom({ ...answer, which: { topic_id: "t1", topic: { ...website, kind }, facts } }, lang).which;
+    const two = [price("f2", 4500), price("f1", 5000)];
+    const from = expect.stringContaining("minute 14:32");
+    expect(asks("price", two)).toEqual([{ id: "t1", topic: "Website", about: "price", options: [{ id: "f2", text: "4,500 SAR plus VAT", from }, { id: "f1", text: "5,000 SAR plus VAT", from }] }]);
+    expect([asks("date", two), asks("payment", two)].map((one) => one![0].about)).toEqual(["date", "other"]);
+    expect(asks("price", two, "ur")![0].topic).toBe("ویب سائٹ");
+    expect(asks("price", [two[0], { ...two[1], value: undefined }])).toEqual([]);
+    expect([beforeFrom(answer, "en").which, beforeFrom({ ...answer, which: null }, "en").which]).toEqual([[], []]);
   });
 
   it("calls a person by the part before the company, a project by its whole name", () => {

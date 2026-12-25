@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Madad contract 1.9.0",
+  "title": "Madad contract 1.10.0",
   "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
   "$ref": "#/$defs/envelope",
   "allOf": [
@@ -112,6 +112,7 @@
         "dialect": {"type": "string"},
         "speaker": {"description": "A label, never a name.", "type": "string", "pattern": "^s[1-9][0-9]*$"},
         "echo": {"type": "boolean"},
+        "cut": {"description": "Only there when it is so.", "const": true},
         "sound": {"enum": ["normal", "quiet", "clipped", "gaps"]},
         "ears": {"type": "integer", "minimum": 1},
         "ear2": {
@@ -144,6 +145,7 @@
         "properties": {
           "end_ms": false,
           "echo": {"const": false},
+          "cut": false,
           "ears": {"const": 1},
           "ear2": false,
           "heard": false,
@@ -154,7 +156,15 @@
       },
       "else": {
         "required": ["end_ms", "heard"],
-        "properties": {"shown": {"properties": {"stable": false}}, "facts": {"items": {"$ref": "#/$defs/fact"}}}
+        "properties": {"shown": {"properties": {"stable": false}}, "facts": {"items": {"$ref": "#/$defs/fact"}}},
+        "if": {"required": ["cut"]},
+        "then": {
+          "$comment": "Nobody heard how its sentence goes on, so nothing in it is clear.",
+          "properties": {
+            "state": {"enum": ["held", "checking", "ask", "unsure", "not_checked"]},
+            "facts": {"items": {"properties": {"state": {"enum": ["held", "checking", "ask", "unsure", "not_checked"]}}}}
+          }
+        }
       }
     },
     "finishedLine": {"$ref": "#/$defs/line", "properties": {"state": {"if": {"const": "moving"}, "then": false}}},
@@ -541,10 +551,20 @@
               "private": {"const": true},
               "vars": {
                 "required": ["op", "now"],
-                "properties": {"op": {"enum": ["at_least", "at_most", "never"]}, "limit": {"$ref": "#/$defs/value"}, "now": {"$ref": "#/$defs/value"}},
-                "if": {"properties": {"op": {"const": "never"}}},
-                "then": {"properties": {"limit": false}},
-                "else": {"required": ["limit"]}
+                "properties": {
+                  "op": {"enum": ["at_least", "at_most", "never"]},
+                  "limit": {"$ref": "#/$defs/value"},
+                  "now": {"$ref": "#/$defs/value"},
+                  "agreed": {"$ref": "#/$defs/value"},
+                  "difference": {"$ref": "#/$defs/value"},
+                  "agreed_for": {"$ref": "#/$defs/topics"},
+                  "now_for": {"$ref": "#/$defs/topics"},
+                  "before": {"$ref": "#/$defs/value"}
+                },
+                "allOf": [
+                  {"if": {"properties": {"op": {"const": "never"}}}, "then": {"properties": {"limit": false}}, "else": {"required": ["limit"]}},
+                  {"if": {"required": ["agreed"]}, "then": {"properties": {"before": false}}}
+                ]
               }
             }
           }

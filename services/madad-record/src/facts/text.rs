@@ -1,7 +1,11 @@
 //! One text: its characters, its words, and places in it. The shared rules count characters, the contract counts UTF-16
 //! units; the change from one to the other happens only here.
 
+use std::borrow::Cow;
+
+use madad_core::glued::part;
 pub(super) use madad_core::key_facts::language;
+use madad_core::names::NameList;
 use madad_core::text::{Token, tokens_of};
 
 use crate::edges::{is_added, is_blank, is_inside};
@@ -22,14 +26,33 @@ fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
     }
 }
 
-/// A text with its words. Places inside this module count characters, `[from, to)`.
+/// Where each character begins, in UTF-16 units; one more for the end.
+pub(super) fn units(text: &str) -> Vec<usize> {
+    let mut at = 0;
+    let ends = text.chars().map(|c| {
+        at += c.len_utf16();
+        at
+    });
+    std::iter::once(0).chain(ends).collect()
+}
+
+/// A text with its words. Places inside this module count characters, `[from, to)`, of the text as it is read.
 pub(super) struct Text<'a> {
+    /// What came in.
     pub raw: &'a str,
+    /// The same, but for what an ear heard: a "not" that its engine wrote into another word stands apart here, مو كراتشي for موكراتشي.
+    pub read: Cow<'a, str>,
     pub lang: &'a str,
     pub chars: Vec<char>,
     pub words: Vec<Token>,
-    /// Where each character begins, in UTF-16 units; one more for the end.
+    /// Words that may hold such a "not", مديفيد: nobody can tell.
+    pub maybe: Vec<(usize, usize)>,
+    /// Words of its facts that the screen writes in their usual form, "riyals" for "reals", and that form.
+    pub usual: Vec<((usize, usize), String)>,
+    /// Where each character begins in `raw`, in UTF-16 units; one more for the end. A space that only `read` has is empty there.
     units: Vec<usize>,
+    /// What was one word in `raw`.
+    joined: Vec<(usize, usize)>,
 }
 
 impl<'a> Text<'a> {
@@ -37,30 +60,63 @@ impl<'a> Text<'a> {
         let lang = as_written(raw, lang);
         let chars: Vec<char> = raw.chars().collect();
         let words = tokens_of(&chars, lang);
-        let mut units = Vec::with_capacity(chars.len() + 1);
-        let mut at = 0;
-        units.push(0);
-        for c in &chars {
-            at += c.len_utf16();
-            units.push(at);
-        }
-        Text { raw, lang, chars, words, units }
+        Text { raw, read: Cow::Borrowed(raw), lang, chars, words, maybe: Vec::new(), usual: Vec::new(), units: units(raw), joined: Vec::new() }
     }
 
-    /// Characters to UTF-16 units.
+    /// The words of an ear.
+    pub fn heard(raw: &'a str, lang: &'a str, names: &NameList) -> Self {
+        let lang = as_written(raw, lang);
+        let parted = part(raw, lang, Some(names));
+        if parted.is_same() {
+            return Text { maybe: parted.maybe, ..Self::new(raw, lang) };
+        }
+        let chars: Vec<char> = parted.text.chars().collect();
+        let (words, own) = (tokens_of(&chars, lang), units(raw));
+        let units = (0..=chars.len()).map(|at| own[parted.back(at).min(own.len() - 1)]).collect();
+        let mut text = Text { raw, read: Cow::Borrowed(""), lang, chars, words, maybe: Vec::new(), usual: Vec::new(), units, joined: Vec::new() };
+        for space in (1..text.chars.len()).filter(|at| text.units[*at] == text.units[*at + 1]) {
+            let (from, to) = (text.whole((space - 1, space)).0, text.whole((space + 1, space + 2)).1);
+            match text.joined.last_mut() {
+                Some(last) if from < last.1 => last.1 = to, // لهورمودبي, with a "not" in its middle
+                _ => text.joined.push((from, to)),
+            }
+        }
+        Text { read: Cow::Owned(parted.text), maybe: parted.maybe, ..text }
+    }
+
+    /// Characters to UTF-16 units of the text that came in. What was one word there has one place, so that a place never cuts a word.
     pub fn place(&self, (from, to): (usize, usize)) -> Place {
         let last = self.chars.len();
-        [self.units[from.min(last)], self.units[to.min(last)]]
+        let (mut from, mut to) = (from.min(last), to.min(last));
+        for (start, end) in &self.joined {
+            if *start < to && from < *end {
+                (from, to) = (from.min(*start), to.max(*end));
+            }
+        }
+        [self.units[from], self.units[to]]
     }
 
-    /// UTF-16 units to characters. `None`: not a place of this text.
+    /// UTF-16 units of the text that came in to characters. `None`: not a place of it.
     pub fn span(&self, [from, to]: Place) -> Option<(usize, usize)> {
-        let span = (self.units.binary_search(&from).ok()?, self.units.binary_search(&to).ok()?);
-        (span.0 < span.1).then_some(span)
+        let first = self.units.partition_point(|unit| *unit <= from).checked_sub(1)?;
+        let last = self.units.partition_point(|unit| *unit < to);
+        (first < last && self.units[first] == from && self.units.get(last) == Some(&to)).then_some((first, last))
     }
 
     pub fn slice(&self, (from, to): (usize, usize)) -> String {
         madad_core::text::slice(&self.chars, from, to)
+    }
+
+    /// The words of a fact as the screen writes them.
+    pub fn written(&self, (from, to): (usize, usize)) -> String {
+        let mut out = String::new();
+        let mut at = from;
+        for ((start, end), word) in self.usual.iter().filter(|(word, _)| from <= word.0 && word.1 <= to) {
+            out.push_str(&self.slice((at, *start)));
+            out.push_str(word);
+            at = *end;
+        }
+        out + &self.slice((at, to))
     }
 
     /// What stands between two places.

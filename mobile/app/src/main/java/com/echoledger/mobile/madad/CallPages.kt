@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MicNone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +23,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.echoledger.mobile.madad.agreed.ClientAnswer
+import com.echoledger.mobile.madad.agreed.SendCard
+import com.echoledger.mobile.madad.agreed.cardLanguage
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -45,7 +50,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
         }
         LastAgreed(now.agreed)
         Part(plainTone()) {
-            PartTitle(EchoIcons.Ask, words.word("phone.sayFirst"), app.accentText)
+            PartTitle(SayThis, words.word("phone.sayFirst"), app.accentText)
             val theirs = writtenIn(sides?.them?.lang)
             Said(words.texts.words.of("phone.consent", theirs), theirs, EchoTokens.Phone.callSay, app.textPrimary, Modifier.fillMaxWidth())
             if (theirs != words.code) {
@@ -53,7 +58,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
             }
         }
         val rows = listOfNotNull(
-            around.myVoice?.let { ReadyRow(EchoIcons.Mic, words.word("bar.0"), heardWord(it), it) },
+            around.myVoice?.let { ReadyRow(Icons.Outlined.MicNone, words.word("bar.0"), heardWord(it), it) },
             around.theirVoice?.let { ReadyRow(TheirVoice, words.word("bar.1", "name" to name), heardWord(it), it) },
             sides?.let {
                 val language = words.texts.words.language(it.them.lang, words.code)
@@ -137,7 +142,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
     val app = CallLook.colors.app
     val tone = toneOf("green")
     val sides = now.state?.sides
-    val theirs = sides?.them?.lang?.let(::writtenIn)?.takeIf { it != words.code }
+    val theirs = sides?.them?.lang?.let(::cardLanguage)?.takeIf { it != words.code }
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(EchoTokens.Space.s16),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16, Alignment.CenterVertically)
@@ -166,7 +171,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
         }
         SendCard(actions)
         val name = sides?.them?.name
-        if (name != null && theirs != null) {
+        if (actions.sendCard != null && name != null && theirs != null) {
             val language = { code: String -> words.texts.words.language(code, words.code) }
             Word(
                 words.word("phone.cardNote", "mine" to language(words.code), "theirs" to language(theirs), "name" to own(name)),
@@ -176,6 +181,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
                 align = TextAlign.Center
             )
         }
+        actions.card?.news?.let { ClientAnswer(it) }
     }
 }
 

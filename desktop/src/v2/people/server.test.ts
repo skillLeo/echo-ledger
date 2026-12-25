@@ -160,6 +160,29 @@ describe("what a press sends", () => {
     expect(callsOf("person_try")).toEqual([{ id: "p1", text: "Four thousand, right?" }]);
   });
 
+  it("adds a correction as a text to learn from, and sends only the check's number and a yes or a no about the answer", async () => {
+    expect(source().addText).toBeUndefined();
+    // Who cannot add texts gets no button whose words would go nowhere.
+    expect(serverSource("en", { tries: true }).rateTry).toBeUndefined();
+    respondWith("person_text_add", () => ({ data: { id: "s1" } }));
+    respondWith("person_try_rate", () => null);
+    const one = serverSource("en", { tries: true, texts: true });
+    const quiet = { kind: "quiet" as const, title: "", text: "", proof: null, ruleNumber: null, say: [] };
+    await one.rateTry!("p1", { ...quiet, kind: "changed", check: 1, title: "Careful" }, { good: true });
+    expect(callsOf("person_text_add")).toEqual([]);
+    await one.rateTry!("p1", quiet, { good: false, text: "We agreed on 4,000." });
+    await one.addText!("p1", "A chat");
+    expect(callsOf("person_text_add")).toEqual([{ id: "p1", text: "We agreed on 4,000." }, { id: "p1", text: "A chat" }]);
+    expect(callsOf("person_try_rate")).toEqual([{ id: "p1", check: 1, good: true }, { id: "p1", check: 0, good: false }]);
+
+    // The count may fail; the words may not.
+    respondWith("person_try_rate", code("rate_limited"));
+    await one.rateTry!("p1", quiet, { good: false, text: "Six pages." });
+    respondWith("person_text_add", code("offline"));
+    expect((await failed(one.rateTry!("p1", quiet, { good: false, text: "Six pages." })))?.why).toBe("offline");
+    expect(callsOf("person_try_rate")).toHaveLength(3);
+  });
+
   it("says why a sentence was not looked at, and never that there is nothing", async () => {
     const one = serverSource("en", { tries: true });
     const why = async () => (await failed(one.tryIt!("p1", "Four thousand, right?")))?.why;

@@ -11,19 +11,21 @@ require_once __DIR__.'/Support/gate_world.php';
 
 /*
 | How people talk about a price, a day and what is in it: more than two thousand invented lines in English, Arabic, Urdu and
-| Roman Urdu (Support/talk_cases.json). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
+| Roman Urdu (Support/talk_cases.json and talk_cases_more.json, no file above 1 MiB). One row: "w" what it shows, "l" the language the engine names, "t" the lines, "c"
 | the claims [line, quote, kind, words for the topic, line of the yes, quote of the yes, topic], "x" the fact that must come
-| out ("-" none, "+" any), "on" the day of the call where it matters, "s" what it is when it is no call: then the lines stand
-| on one page. A row marked "open" still comes out wrong: that number may only go down.
+| out ("-" none, "+" any), "on" the day of the call where it matters, "s" what it is when it is no call: the lines of a
+| document or a web page stand on one page, a voice note is spoken. A row marked "open" still comes out wrong: that number may only go down.
 */
 
-const TALK_STILL_OPEN = 15;
+const TALK_STILL_OPEN = 14;
 
 /** @return array<string, list<array<string, mixed>>> the rows by what they show */
 function talkRows(): array
 {
     static $groups = [];
-    foreach ($groups === [] ? json_decode((string) file_get_contents(__DIR__.'/Support/talk_cases.json'), true, flags: JSON_THROW_ON_ERROR) : [] as $n => $row) {
+    $files = ['talk_cases.json', 'talk_cases_more.json'];
+    $rows = fn (string $file): array => json_decode((string) file_get_contents(__DIR__.'/Support/'.$file), true, flags: JSON_THROW_ON_ERROR);
+    foreach ($groups === [] ? array_merge(...array_map($rows, $files)) : [] as $n => $row) {
         $groups[$row['w']][] = ['n' => $n + 1, ...$row];
     }
 
@@ -38,7 +40,8 @@ function talkRows(): array
 function talkMiss(array $row): ?string
 {
     $claims = array_map(fn (array $claim): Claim => new Claim($claim[0], $claim[1], $claim[2], 'offered', topic: $claim[6] ?? 'T1', topicWords: $claim[3] ?? [], yesRef: $claim[4] ?? null, yesQuote: $claim[5] ?? null), $row['c']);
-    $lines = isset($row['s']) ? gatePage($row['t'], []) : Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null));
+    $isPage = in_array($row['s'] ?? 'call', ['document', 'web'], true);
+    $lines = $isPage ? gatePage($row['t'], []) : Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null));
     $outcome = gateOutcome(Gates::run($row['s'] ?? 'call', $lines, $claims, isset($row['on']) ? Carbon::parse($row['on']) : null));
     $facts = implode(' | ', array_filter(explode(' | ', $outcome), fn (string $part): bool => preg_match('/^(?:said|offered|accepted) /', $part) === 1));
     $isRight = match ($row['x']) {

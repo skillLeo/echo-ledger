@@ -16,8 +16,9 @@ use Psr\Http\Message\ResponseInterface;
 
 /**
  * How much of a company calls may use. The customers' transcripts run in the same accounts and come first: calls stay under
- * half of every limit the company has for us, all relays together. And as soon as the company tells the server itself "too
- * many" (429), calls leave it alone until its wait is over.
+ * half of every limit the company has for us, all relays together; the live streams of translated calls are counted by
+ * FirstEar, up to the same half. And as soon as the company tells the server itself "too many" (429), calls leave it alone
+ * until its wait is over.
  */
 final class CompanyRoom
 {

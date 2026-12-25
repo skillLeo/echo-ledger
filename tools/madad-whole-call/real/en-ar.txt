@@ -1,0 +1,45 @@
+# English with Arabic. The client speaks English, our user speaks Arabic. Everybody and every price is invented.
+title: An app for a clinic
+project: Green Bottle app
+me: ar ar supertonic M2
+them: en en supertonic F3 Sara
+names: person Tariq; طارق | person Sara; سارة | company Green Bottle; جرين بوتل
+them | 1500 | Hello Tariq, thank you for taking the time today. | name tariq = Tariq
+me | 800 | أهلا سارة، تشرفنا، كيف حالك اليوم؟ | name sara = سارة
+them | 700 | I am fine, thanks. We are a small clinic with eighteen doctors, and we need an app for our patients. | number 18
+me | 1100 | ممتاز، يعني المرضى يحجزون المواعيد من الجوال؟ |
+them | 800 | Exactly. They should book, move and cancel a visit without calling us. |
+me | 900 | هذا واضح، سوينا تطبيق مثله قبل سنة لعيادة أسنان. |
+them | 1000 | Good to hear. What would it cost, more or less? |
+me | 1200 | التطبيق كامل يكلف ستين ألف ريال. | amount 60000 riyal
+them | 700 | Sixteen thousand riyals? | amount 16000 riyal
+me | 600 | لا، ستين ألف، مو ستة عشر. | not; number 60000; not; number 16
+them | 1100 | Ah, sixty thousand. I see. That is above our budget, we have fifty thousand. | number 60000; number 50000
+me | 1000 | ممكن نبدأ بالحجز فقط، ونأجل الدفع داخل التطبيق. |
+them | 900 | We do not need payments in the first version. | not
+me | 800 | تمام، بدون الدفع يصير السعر ثمانية وأربعين ألف ريال. | not; amount 48000 riyal
+them | 1000 | Forty eight thousand is possible. How long will it take? | number 48000
+me | 900 | نحتاج ثلاثة شهور من يوم توقيع العقد. | duration 3 month
+them | 800 | That is too slow for us. Can you do it in ten weeks? | duration 10 week
+me | 1300 | صعب، لكن نقدر نسلم أول نسخة بعد ثمانية أسابيع. | duration 8 week
+them | -400 | Eight weeks for a first version sounds good. | duration 8 week
+me | 1000 | ونحتاج منكم شخص واحد يجاوب على أسئلتنا كل يوم. |
+them | 900 | That will be my colleague Nadia. She is here from nine until half past four. | time 9:00 = nine; time 4:30
+me | 800 | زين، أرسلي لي رقمها وبريدها بعد المكالمة. |
+them | 1100 | I will. What do you need from us before you start? |
+me | 900 | نحتاج أول دفعة، ثلاثين بالمية من المبلغ. | percent 30
+them | 700 | Thirteen percent? | percent 13
+me | 600 | لا، ثلاثين، ثلاثة وصفر. | not; number 30
+them | 1000 | Okay, thirty percent. And the rest, when do we pay it? | percent 30
+me | 1100 | أربعين بالمية مع أول نسخة، والباقي بعد شهر من الإطلاق. | percent 40
+them | 900 | We cannot pay before the contract is signed by both sides. | not
+me | 800 | أكيد، ما نبدأ قبل التوقيع. | not
+them | 1000 | Then please send the contract by Thursday, the twelfth of February. | date 12-2 = twelfth of February
+me | 900 | بإذن الله يوصلك العقد يوم الخميس الصبح. |
+them | 800 | One last thing. The app must work in Arabic and in English. |
+me | 700 | طبعا، اللغتين موجودة من أول يوم وبدون زيادة في السعر. | not
+them | 900 | Please write the contract to Green Bottle. | name greenbottle = Green Bottle
+me | 800 | تمام، العقد باسم جرين بوتل. | name greenbottle = جرين بوتل
+them | 1000 | Wonderful. So forty eight thousand riyals, eight weeks, and thirty percent first. | amount 48000 riyal; duration 8 week; percent 30
+me | 800 | بالضبط، اتفقنا، شكرا لك يا سارة. | name sara = سارة
+them | 600 | Thank you, Tariq. Goodbye. | name tariq = Tariq

@@ -203,9 +203,13 @@ describe("What did I miss?", () => {
   const name = word("phone.missed", "en");
   const nothing = () => text().includes(word("missed.nothing", "en"));
 
-  it("is off until its look is agreed", () => {
+  it("stands beside the title of What to say, and says why while it cannot be asked", () => {
     draw({ actions: all() });
-    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(button(name).closest(".mds-ask-head")).not.toBeNull();
+    expect(button(name).getAttribute("aria-disabled")).not.toBe("true");
+    cleanup();
+    draw({ actions: { ...all(), onMissed: undefined } });
+    expect([button(name).getAttribute("aria-disabled"), text().includes(word(whyNoAsk(state), "en"))]).toEqual(["true", true]);
   });
 
   it("asks once, and says calmly that there is nothing when no point came in time", () => {
@@ -483,6 +487,24 @@ describe("a question of the user", () => {
   });
 });
 
+describe("a card that is waved away", () => {
+  it("is wrong or not important, one press for both, and only a warning can be", () => {
+    const actions = all();
+    const { rerender } = render(<CallStrip {...base} call={{ state, card: cardOf(1), say }} actions={actions} />);
+    fireEvent.click(button("Wrong"));
+    fireEvent.click(button("Not important"));
+    fireEvent.click(button("Wrong"));
+    expect([actions.onWrong.mock.calls, actions.onNotImportant.mock.calls.length]).toEqual([[[cardOf(1)]], 0]);
+    expect([button("Wrong"), button("Not important")].map((b) => b.getAttribute("aria-busy"))).toEqual(["true", "true"]);
+    // Nobody took it: after a moment it can be pressed again.
+    act(() => { vi.advanceTimersByTime(PRESS_AGAIN_MS); });
+    fireEvent.click(button("Not important"));
+    expect(actions.onNotImportant).toHaveBeenCalledTimes(1);
+    rerender(<CallStrip {...base} call={{ state, card: cardOf(9), say }} actions={actions} />);
+    expect(screen.queryByRole("button", { name: "Wrong" })).toBeNull();
+  });
+});
+
 describe("in a low window", () => {
   const dialog = () => screen.queryByRole("dialog");
 
@@ -639,11 +661,11 @@ describe("when the suggested answers of the call are used up", () => {
 
 it("tells a screen reader the card and the sentence, each once, without the buttons", () => {
   const { rerender } = draw({ call: { state, card: cardOf(1) } });
-  const told = () => screen.getAllByRole("status").map((el) => el.textContent);
-  expect(told()[0]).toMatch(/^Careful: the price changed/);
-  expect(told()[1]).toBe("");
+  const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter(Boolean);
+  expect(told()).toEqual([expect.stringMatching(/^Careful: the price changed/)]);
   rerender(strip({ call: { state, card: cardOf(1), say } }));
-  expect(told()[1]).toBe(say.text);
+  expect(told()).toHaveLength(2);
+  expect(told()).toContain(say.text);
   expect(told().join(" ")).not.toMatch(/Not important|Copy/);
 });
 

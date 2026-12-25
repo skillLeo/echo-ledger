@@ -4,13 +4,13 @@
 
 mod speech;
 
-use madad_ear::heard::{Became, Ears, in_urdu_letters, is_the_other_side};
+use madad_ear::heard::{Became, Ears, Recording, in_urdu_letters, is_the_other_side};
 use madad_ear::protocol::{HeardWord, TRANSLATION_WAIT, translated_letters};
 use madad_ear::seam::Treat;
 use madad_ear::turns::Caption;
 use madad_ear::{Channel, Engine, FirstEar};
 use madad_record::input::{End, GoneReason, Relay, Words as LineSoFar};
-use madad_record::record::Side;
+use madad_record::record::{Side, Sound};
 use madad_record::{Input, Keeper, Now, Out, Settings};
 use serde_json::{Value, json};
 use speech::{ARABIC, Dice, ENGLISH, URDU, names, speech, text};
@@ -232,6 +232,75 @@ fn a_line_is_told_from_its_first_word_its_settled_words_apart_and_its_number_nev
     let told = call.told();
     assert!(so_far(&told).iter().all(|words| words.translation.is_none()));
     assert_eq!(Record::of(&told).lines(), SAID.map(|text| (text, "")));
+}
+
+// ---- how a line sounded ----------------------------------------------------------------------------------------------
+
+/// 440 Hz that comes and goes softly, `loud` at its loudest (1.0 is the end of the scale, and more is cut off there).
+fn tone(ms: u64, loud: f32) -> Vec<i16> {
+    let len = ms as usize * 16;
+    let at = |n: usize| (n as f32 * 440.0 / 16_000.0 * std::f32::consts::TAU).sin() * loud * (n.min(len - n) as f32 / 480.0).min(1.0);
+    (0..len).map(|n| (at(n) * 32_767.0) as i16).collect()
+}
+
+/// The first line is hard to hear, the second is clipped, a piece of the third never came, and the last one is good.
+fn hard_to_hear(line: usize, ms: u64) -> Vec<i16> {
+    let mut said = tone(ms, [0.005, 1.5, 0.3, 0.3][line]);
+    if line == 2 {
+        let from = (said.len() / 3..).find(|&n| said[n - 1].unsigned_abs() > 5_000).unwrap();
+        said[from..from + 640].fill(0);
+    }
+    said
+}
+
+/// The lines of a stream whose sound was heard on `side`. `breaks`: the streams start again in the middle of the sound.
+fn sounded(side: Channel, breaks: bool) -> Vec<Option<Sound>> {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 60_000);
+    call.play(&socket, TRANSLATED);
+    let lines = Record::of(&call.told()).ends;
+    assert!(lines.iter().all(|end| end.sound.is_none()), "nobody measured it");
+
+    let mut call = Call::new();
+    let mut to = 60_000;
+    for (n, end) in lines.iter().enumerate() {
+        call.ear.sound(side, to * 16, &vec![0; (end.start_ms - to) as usize * 16]);
+        call.ear.sound(side, end.start_ms * 16, &hard_to_hear(n, end.end_ms - end.start_ms));
+        to = end.end_ms;
+        if breaks && n == 1 {
+            call.ear.start(at(0));
+        }
+    }
+    let socket = call.socket(Channel::System, 0, 60_000);
+    call.play(&socket, TRANSLATED);
+    let ends = Record::of(&call.told()).ends;
+    let times = |ends: &[End]| ends.iter().map(|end| (end.start_ms, end.end_ms)).collect::<Vec<_>>();
+    assert_eq!(times(&ends), times(&lines));
+    ends.into_iter().map(|end| end.sound).collect()
+}
+
+#[test]
+fn a_finished_line_says_how_its_own_sound_was() {
+    let sounds = [Sound::Quiet, Sound::Clipped, Sound::Gaps, Sound::Normal].map(Some);
+    assert_eq!(sounded(Channel::System, false), sounds);
+    assert_eq!(sounded(Channel::System, true), sounds, "streams that start again go on with what was measured before");
+    assert_eq!(sounded(Channel::Mic, false), [None; 4], "the other side's sound says nothing of it");
+}
+
+#[test]
+fn what_was_measured_lives_as_long_as_the_streams_of_its_recording() {
+    let mut ears = Ears::default();
+    let hear = |recording: &Recording| recording.sounds().push(Channel::Mic, 0, tone(1_000, 0.3));
+    let known = |recording: &Recording| recording.sounds().of(Channel::Mic, 200, 800);
+    let first = ears.start("rec", false);
+    hear(&first);
+    assert_eq!(known(&ears.start("rec", false)), Some(Sound::Normal));
+    assert_eq!(known(&ears.start("other", false)), None, "another recording has its own");
+    drop(first);
+    let again = ears.start("rec", false);
+    hear(&again);
+    drop(again);
+    assert_eq!(known(&ears.start("rec", false)), None, "nothing stays when nobody uses it");
 }
 
 // ---- the translation stays with its line ----------------------------------------------------------------------------
@@ -943,6 +1012,268 @@ fn a_short_line_said_while_the_other_side_was_louder_is_marked() {
     assert!(!marked(ours, Channel::Mic, "Yes.") && !marked(theirs, Channel::System, "Yes."));
     assert!(!marked(None, Channel::Mic, "Yes."), "no level, no answer");
     assert!(!is_the_other_side(Channel::Mic, [None, Some(0.09)]) && !is_the_other_side(Channel::Mic, [Some(0.02), None]));
+}
+
+// ---- a stream that breaks, and its sound heard again -------------------------------------------------------------------
+
+/// One final word of a stream without a translation.
+fn final_word(text: &str, start_ms: u64) -> Value {
+    json!({"text": format!(" {text}"), "start_ms": start_ms, "end_ms": start_ms + 200, "confidence": 0.95, "is_final": true})
+}
+
+/// The stream of the other side broke; its sound is kept, and the next stream starts at `from` in the recording.
+fn broke(call: &mut Call, socket: &Socket, ms: u64, from: u64) -> (Vec<Input>, Socket) {
+    call.told.extend(call.ear.heard_again(socket.channel, socket.run, at(ms)));
+    call.ended(socket, ms, true);
+    let told = call.told();
+    call.told.extend(call.ear.start(at(ms)));
+    (told, call.socket(Channel::System, socket.run + 1, from))
+}
+
+#[test]
+fn a_line_its_stream_broke_in_stays_until_its_words_come_again() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 0);
+    call.hear(&socket, 1_000, &json!({"tokens": [final_word("Agreed.", 100), {"text": "<end>", "is_final": true}]}).to_string());
+    call.hear(&socket, 2_000, &json!({"tokens": [final_word("We", 1_100), final_word("can", 1_400), final_word("pay", 1_700)]}).to_string());
+    assert_eq!(call.ear.finished_to(Channel::System, 0), None, "nothing of this turn is finished");
+    // The next stream starts where the last finished line ended, and hears the line from its beginning.
+    let (told, next) = broke(&mut call, &socket, 2_100, 300);
+    assert!(matches!(told.last(), Some(Input::Break(_))) && Record::of(&told).gone.is_empty(), "what was heard stays on the screen");
+    let broken = so_far(&told).last().unwrap().ear_line;
+
+    call.hear(&next, 8_000, &json!({"tokens": [final_word("We", 800), final_word("can", 1_100)]}).to_string());
+    let told = call.told();
+    let [Input::Gone(gone), Input::Words(words)] = told.as_slice() else { panic!("{} messages", told.len()) };
+    assert_eq!((gone.ear_line, gone.reason, gone.side), (broken, GoneReason::Empty, Side::Them));
+    assert!(words.ear_line > broken && words.start_ms == 1_100, "a line of its own, at its time in the recording");
+    call.hear(&next, 9_000, &json!({"tokens": [final_word("pay", 1_400), final_word("ninety.", 1_700), {"text": "<end>", "is_final": true}]}).to_string());
+    let told = call.told();
+    assert_eq!(Record::of(&told).lines(), [("We can pay ninety.", "")]);
+    assert!(Record::of(&told).gone.is_empty(), "taken back once");
+}
+
+#[test]
+fn the_finished_lines_of_a_long_turn_stay_when_its_stream_breaks() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 10_000);
+    let sentence = "The first part of the work is ready and the second part needs another week because the drawings came late and the office was closed on Thursday and Friday so nobody could answer us.";
+    let words: Vec<&str> = sentence.split_whitespace().collect();
+    let starts = |n: usize| 100 + n as u64 * 250;
+    let tokens: Vec<Value> = words.iter().enumerate().map(|(n, text)| final_word(text, starts(n))).collect();
+    call.hear(&socket, 9_000, &json!({"tokens": tokens}).to_string());
+    call.hear(&socket, 10_000, &json!({"tokens": [final_word("And", starts(words.len())), final_word("then", starts(words.len() + 1)), final_word("we", starts(words.len() + 2))]}).to_string());
+    let to = call.ear.finished_to(Channel::System, 0).expect("a long turn is cut while it is being said");
+    assert_eq!(to, 10_000 + starts(words.len() - 1) + 200, "at the end of its sentence");
+    let (told, next) = broke(&mut call, &socket, 10_100, to);
+    assert_eq!(Record::of(&told).lines().iter().map(|(text, _)| *text).collect::<Vec<_>>().join(" "), sentence);
+
+    call.hear(&next, 20_000, &json!({"tokens": [final_word("And", 50), final_word("then", 300), final_word("we", 550), final_word("start.", 800), {"text": "<end>", "is_final": true}]}).to_string());
+    let after = Record::of(&call.told());
+    assert_eq!(after.lines(), [("And then we start.", "")], "the rest is another turn, whole");
+    assert_eq!(after.gone.len(), 1, "only the line it broke in is taken back");
+}
+
+#[test]
+fn a_stream_that_breaks_with_nothing_kept_takes_no_line_back() {
+    let mut call = Call::new();
+    let socket = call.socket(Channel::System, 0, 0);
+    call.hear(&socket, 1_000, &json!({"tokens": [final_word("We", 100), final_word("can", 400)]}).to_string());
+    call.ended(&socket, 1_100, true);
+    call.told.extend(call.ear.start(at(1_100)));
+    let next = call.socket(Channel::System, 1, 1_100);
+    call.hear(&next, 3_000, &json!({"tokens": [final_word("Good.", 800), {"text": "<end>", "is_final": true}]}).to_string());
+    assert!(Record::of(&call.told()).gone.is_empty(), "its words never come again, so they stay");
+}
+
+/// "Yes we agree" is said when the sound moves to the next stream. Only when its next words are joined to it is that all of it:
+/// a stream that sends nothing may be slow.
+#[test]
+fn a_half_that_nobody_heard_the_rest_of_says_that_it_was_cut() {
+    type Then = fn(&mut Call, &Socket);
+    let ways: [(&str, Then, &str, bool); 6] = [
+        ("the next stream hears its rest", |call, new| call.hear(new, 2_900, &json!({"tokens": [final_word("to", 200), final_word("that.", 500), {"text": "<end>", "is_final": true}]}).to_string()), "Yes we agree to that.", false),
+        ("the next stream sends nothing", |_, _| (), "Yes we agree", true),
+        ("the next stream ends as well", |call, new| call.ended(new, 2_900, true), "Yes we agree", true),
+        ("the streams start again", |call, _| { let told = call.ear.start(at(2_900)); call.told.extend(told) }, "Yes we agree", true),
+        ("the sound moves once more", |call, new| { let third = call.socket(Channel::System, 2, 2_900); call.moved(new, &third, 2_900) }, "Yes we agree", true),
+        ("the next stream never finishes its rest", |call, new| call.hear(new, 2_900, r#"{"tokens": [{"text": "but", "is_final": false}]}"#), "Yes we agree", true),
+    ];
+    let mut wrong = Vec::new();
+    for (name, then, text, cut) in ways {
+        let mut call = Call::new();
+        let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+        call.moved(&old, &new, 2_000);
+        call.hear(&old, 2_100, &json!({"tokens": [final_word("Yes", 500), final_word("we", 800), final_word("agree", 1_100)], "finished": true}).to_string());
+        call.ended(&old, 2_150, false);
+        then(&mut call, &new);
+        call.tick(60_000);
+        let ends: Vec<_> = Record::of(&call.told()).ends.iter().map(|end| (end.text.clone(), end.cut)).collect();
+        if ends != [(text.to_string(), cut)] {
+            wrong.push(format!("{name}: {ends:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What `call` ended, with whether it was cut.
+fn ended_lines(call: &mut Call) -> Vec<(String, bool)> {
+    Record::of(&call.told()).ends.iter().map(|end| (end.text.clone(), end.cut)).collect()
+}
+
+/// These words from `start_ms` of their stream on, closed when `is_closed`.
+fn says(words: &str, start_ms: u64, is_closed: bool) -> String {
+    let tokens = words.split(' ').zip(0..).map(|(word, n)| final_word(word, start_ms + n * 250));
+    json!({"tokens": tokens.chain(is_closed.then(|| json!({"text": "<end>", "is_final": true}))).collect::<Vec<_>>()}).to_string()
+}
+
+const REST: &str = "agree to this price.";
+const NEXT: &str = "That is all.";
+
+/// "We do not agree to this price." is said while the sound moves to the next stream, 2 s into the recording. Whichever way the
+/// two parts of it come apart, "agree to this price." is no whole sentence, and what is said after it is.
+#[test]
+fn the_rest_of_words_that_no_stream_finished_is_cut_too() {
+    type Way = fn(&mut Call, [&Socket; 2]);
+    // What happens, how, and the lines it leaves: their words, and whether they are cut.
+    type Row<'a> = (&'a str, Way, &'a [(&'a str, bool)]);
+    let ways: [Row; 9] = [
+        ("the old stream ends without a last word", |call, [old, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.ended(old, 3_000, false);
+            call.hear(new, 5_000, &says(NEXT, 2_000, true));
+        }, &[(REST, true), (NEXT, false)]),
+        ("the next stream has two sentences before that", |call, [old, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.hear(new, 3_100, &says(NEXT, 1_100, true));
+            // The old one still writes, and finishes nothing.
+            call.hear(old, 3_150, &says("yet", 1_990, false));
+            call.hear(new, 6_000, &says("Goodbye.", 3_000, true));
+        }, &[(REST, true), (NEXT, false), ("Goodbye.", false)]),
+        ("the old stream says nothing for too long", |call, [_, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.tick(10_000);
+            call.hear(new, 12_000, &says(NEXT, 9_000, true));
+        }, &[(REST, true), (NEXT, false)]),
+        ("the old stream ended before", |call, [old, new]| {
+            call.ended(old, 2_100, false);
+            call.hear(new, 2_500, &says("agree to", 100, false));
+            call.hear(new, 2_900, &says("this price.", 600, true));
+            call.hear(new, 5_000, &says(NEXT, 2_000, true));
+        }, &[(REST, true), (NEXT, false)]),
+        ("the next stream is slow", |call, [old, new]| {
+            call.hear(new, 4_000, &says("agree to", 100, false));
+            call.hear(new, 4_400, &says("this price.", 600, true));
+            call.ended(old, 4_500, false);
+        }, &[(REST, true)]),
+        ("the streams start again", |call, [_, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            let told = call.ear.start(at(3_000));
+            call.told.extend(told);
+        }, &[(REST, true)]),
+        ("the old stream comes with its last words when they can't be joined any more", |call, [old, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.tick(4_500);
+            call.hear(old, 4_600, r#"{"tokens": [], "finished": true}"#);
+            call.hear(new, 6_000, &says(NEXT, 2_000, true));
+        }, &[(REST, true), ("We do not", true), (NEXT, false)]),
+        ("the old stream closes them in time", |call, [old, new]| {
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.hear(old, 3_000, r#"{"tokens": [], "finished": true}"#);
+            call.ended(old, 3_050, false);
+            call.hear(new, 5_000, &says(NEXT, 2_000, true));
+        }, &[("We do not agree to this price.", false), (NEXT, false)]),
+        ("the old stream closes them, and begins another line", |call, [old, new]| {
+            call.hear(old, 2_100, r#"{"tokens": [{"text": "<end>", "is_final": true}]}"#);
+            call.hear(old, 2_150, &says("Or", 1_950, false));
+            call.hear(new, 2_900, &says(REST, 100, true));
+            call.ended(old, 3_000, false);
+        }, &[("We do not agree to this price.", true)]),
+    ];
+    let mut wrong = Vec::new();
+    for (name, way, lines) in ways {
+        let mut call = Call::new();
+        let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+        call.hear(&old, 1_900, &says("We do not", 1_100, false));
+        call.moved(&old, &new, 2_000);
+        way(&mut call, [&old, &new]);
+        call.tick(60_000);
+        let ends = ended_lines(&mut call);
+        if ends != lines.iter().map(|(text, cut)| (text.to_string(), *cut)).collect::<Vec<_>>() {
+            wrong.push(format!("{name}: {ends:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What the old stream had said when the sound moved, and what it sent after that. The next stream says "agree to this price.".
+#[test]
+fn the_next_stream_s_first_words_are_whole_when_nothing_was_open_before_them() {
+    let closed = |words: &str, ms: u64| says(words, ms, true);
+    // Before the switch, after it, from when on the next stream's words are said, and whether they are cut.
+    type Row<'a> = (&'a str, Vec<String>, Vec<String>, u64, bool);
+    let rows: [Row; 8] = [
+        ("silence", vec![], vec![], 100, false),
+        ("a sentence that it finished", vec![says("Good morning.", 500, false), closed("Everybody.", 1_100)], vec![], 100, false),
+        ("words that it took back", vec![json!({"tokens": [{"text": "We", "is_final": false}]}).to_string()], vec![r#"{"tokens": [{"text": "<end>", "is_final": true}]}"#.to_string()], 100, false),
+        ("words that it wrote after the switch", vec![], vec![says("We do not", 1_100, false)], 100, true),
+        ("words that it wrote and finished after the switch, said right before", vec![], vec![closed("We do not", 1_300)], 200, true),
+        ("the same, said long before", vec![], vec![closed("We do not", 100)], 400, false),
+        ("the same, said right before, with a pause behind it", vec![], vec![closed("We do not", 1_300)], 1_600, false),
+        ("the same, with a pause that is too short", vec![], vec![closed("We do not", 1_300)], 1_400, true),
+    ];
+    let mut wrong = Vec::new();
+    for (name, before, after, from, cut) in rows {
+        let mut call = Call::new();
+        let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+        for (message, ms) in before.iter().zip([1_500, 1_900]) {
+            call.hear(&old, ms, message);
+        }
+        call.moved(&old, &new, 2_000);
+        for message in &after {
+            call.hear(&old, 2_100, message);
+        }
+        // What the old stream finished has gone alone by then.
+        call.ended(&old, 3_600, false);
+        call.tick(3_700);
+        call.hear(&new, 6_000, &says(REST, from, true));
+        call.tick(60_000);
+        let last = ended_lines(&mut call).pop();
+        if last != Some((REST.to_string(), cut)) {
+            wrong.push(format!("{name}: {last:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// An engine that gives its words no times doesn't say whether they follow at once.
+#[test]
+fn words_without_times_behind_a_half_that_went_alone_are_cut() {
+    let mut call = Call::new();
+    let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+    call.moved(&old, &new, 2_000);
+    call.hear(&old, 2_100, &says("We do not", 100, true));
+    call.tick(4_000);
+    call.hear(&new, 9_000, r#"{"tokens": [{"text": "agree to this price.", "is_final": true}, {"text": "<end>", "is_final": true}]}"#);
+    call.tick(60_000);
+    assert_eq!(ended_lines(&mut call), [("We do not".to_string(), true), (REST.to_string(), true)]);
+}
+
+/// A long turn is cut into lines while it is said. Only the first of them holds the rest of what the stream before began.
+#[test]
+fn only_the_first_line_of_a_long_turn_is_the_rest_of_the_one_before() {
+    let said = long_speech(&ENGLISH, 40_000, 9, true, as_long);
+    let mut call = Call::new();
+    let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+    call.hear(&old, 1_900, &says("We do not", 1_100, false));
+    call.moved(&old, &new, 2_000);
+    call.ended(&old, 2_100, false);
+    for (ms, reply) in &said.replies {
+        call.hear(&new, 2_000 + ms, reply);
+    }
+    call.tick(3_600_000);
+    let cut: Vec<bool> = ended_lines(&mut call).into_iter().map(|(_, cut)| cut).collect();
+    assert!(cut.len() >= 2 && cut[0] && !cut[1..].contains(&true), "{cut:?}");
 }
 
 // ---- what stays in memory ---------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -66,19 +71,30 @@ internal class CallAround(
     val elapsedMs: () -> Long?,
     /** Whether each voice was heard in the check before the call; null: not checked, so nothing is said about it. */
     val myVoice: Boolean? = null,
-    val theirVoice: Boolean? = null
+    val theirVoice: Boolean? = null,
+    /** The name of the file our user picked; null: nobody's, or this app doesn't know it. */
+    val person: String? = null
 )
 
 @Composable
-internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions, modifier: Modifier = Modifier) {
+internal fun CallScreen(
+    call: CallNow,
+    around: CallAround,
+    actions: CallActions,
+    modifier: Modifier = Modifier,
+    /** The question who the call is with, in place of the captions until it is answered or closed. */
+    picker: CallPicker? = null
+) {
     // "Agreed" stands nowhere, not on its small card either, while one side has said something else since.
     val now = if (call.card?.check == CHECK_BOTH_YES && call.agreed.state != "agreed") call.copy(card = null) else call
     val app = CallLook.colors.app
     val state = now.state
     Column(modifier.fillMaxSize().background(app.bgCanvas)) {
-        CallHead(state, around, actions)
+        CallHead(state, around, actions, back = picker?.close ?: actions.back)
         Notice(state)
-        if (state?.state == "before") {
+        if (picker != null) {
+            PickPage(picker, around.assistant, Modifier.weight(1f))
+        } else if (state?.state == "before") {
             Before(now, around, Modifier.weight(1f))
             OpenAndCall(state, actions)
         } else {
@@ -89,14 +105,19 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
                 BothSaidYes(yes, now, actions, Modifier.weight(1f))
             } else {
                 BoxWithConstraints(Modifier.weight(1f)) {
-                    val room = maxHeight * if (largeLetters()) HELP_SHARE_LARGE else HELP_SHARE
+                    val room = when {
+                        largeLetters() -> maxHeight * HELP_SHARE_LARGE
+                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE, maxHeight - newestRoom())
+                        else -> maxHeight * HELP_SHARE
+                    }
                     Column(Modifier.fillMaxSize()) {
                         CaptionLines(now.lines, state, Modifier.weight(1f).fillMaxWidth())
                         Help(now, around, actions, Modifier.heightIn(max = room))
                     }
                 }
             }
-            CallBar(now, actions)
+            // Nothing records any more: there is nothing to pause, stop or read back.
+            if (state?.isOver != true) CallBar(now, actions)
         }
     }
 }
@@ -104,7 +125,7 @@ internal fun CallScreen(call: CallNow, around: CallAround, actions: CallActions,
 // The head and the bar
 
 @Composable
-private fun CallHead(state: CallState?, around: CallAround, actions: CallActions) {
+private fun CallHead(state: CallState?, around: CallAround, actions: CallActions, back: (() -> Unit)?) {
     val words = CallLook.words
     val app = CallLook.colors.app
     Row(
@@ -115,13 +136,17 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        actions.back?.let { SignButton(EchoIcons.Back, words.word("phone.back"), app.textPrimary, it) }
-        Column(Modifier.weight(1f)) {
-            val title = state?.sides?.them?.name ?: words.word("L.win")
-            Word(title, EchoTokens.Phone.callTitle, app.textPrimary, Modifier.semantics { heading() }, maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+        back?.let { SignButton(EchoIcons.Back, words.word("phone.back"), app.textPrimary, it) }
+        Column(Modifier.weight(1f).asksWho(actions)) {
+            WithWhom(state, around, actions, EchoTokens.Phone.callTitle, nobody = "L.win")
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 val live = state?.state == "live"
-                Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
+                // Beside the first row of the words, however many there are.
+                val row = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code).rowHeight()
+                Box(Modifier.height(row), contentAlignment = Alignment.Center) {
+                    val dot = if (live) app.record else app.textSecondary
+                    Box(Modifier.size(EchoTokens.Component.statusDotSize).background(dot, CircleShape))
+                }
                 StatusWords(state, around)
             }
         }
@@ -130,9 +155,31 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         } else {
             Icon(EchoIcons.VisibleWindow, words.word("L.vis"), Modifier.size(EchoTokens.Icon.md), tint = app.textSecondary)
         }
-        actions.adjust?.let { SignButton(EchoIcons.Settings, words.word("L.adjust"), app.textSecondary, it) }
+        actions.adjust?.let { SignButton(Icons.Outlined.Tune, words.word("L.adjust"), app.textSecondary, it) }
     }
     Edge()
+}
+
+/** A tap on the name asks who the call is with. */
+@Composable
+internal fun Modifier.asksWho(actions: CallActions): Modifier {
+    val ask = actions.person ?: return this
+    val shape = RoundedCornerShape(EchoTokens.Phone.rowRadius)
+    val room = heightIn(min = EchoTokens.Layout.controlTouchMin).clip(shape)
+    return room.clickable(onClickLabel = CallLook.words.word("L.pickT"), role = Role.Button, onClick = ask)
+}
+
+/** Who the call is with: the picked file, else the name the call's app shows. The arrow: it can be chosen here. */
+@Composable
+internal fun WithWhom(state: CallState?, around: CallAround, actions: CallActions, style: TextStyle, nobody: String) = Row(
+    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    val app = CallLook.colors.app
+    val name = around.person?.let(::own) ?: state?.sides?.them?.name
+    val title = name ?: CallLook.words.word(if (actions.person != null) "L.noFile" else nobody)
+    Word(title, style, app.textPrimary, Modifier.weight(1f, fill = false).semantics { heading() }, maxLines = 1)
+    if (actions.person != null) Icon(EchoIcons.Expand, null, Modifier.size(EchoTokens.Icon.sm), tint = app.textSecondary)
 }
 
 /**
@@ -225,6 +272,8 @@ private fun CallBar(now: CallNow, actions: CallActions) {
     val app = CallLook.colors.app
     val ink = app.textPrimary
     val isPaused = now.state?.state == "paused"
+    // Nothing can be paused or ended before a call and after it.
+    val runs = isPaused || now.state?.state == "live"
     // There is something to read back only once a value was said, and only while the call runs.
     val isDraft = now.state?.state == "live" && now.agreed.state == "draft"
     val canReadBack = isDraft && now.agreed.items.any { it.deal != null || it.offer != null }
@@ -235,12 +284,14 @@ private fun CallBar(now: CallNow, actions: CallActions) {
         } else {
             BarItem(BothYes, "bar.7", app.bgSubtle, app.textSecondary, null)
         },
-        if (isPaused) {
+        if (!runs) {
+            null
+        } else if (isPaused) {
             actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", null, ink, it) }
         } else {
             actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", null, ink, it) }
         },
-        actions.stop?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
+        actions.stop?.takeIf { runs }?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
     )
     Edge()
     Column(
@@ -305,22 +356,27 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
         val reads = deal == "reading_back" && say?.purpose != "read_back"
         val waits = deal == "waiting_them"
         val yours = deal == "waiting_me"
-        if (card != null && text != null) CheckCard(card, text, actions)
+        // The sentence is what is needed now, so what the card stands on comes after it.
+        val says = card?.let { answers(it, actions) }
+        if (card != null && text != null) CheckCard(card, text, actions, says = says, foot = !now.saysUnderCard)
         if (say != null) SayPart(say, now, actions)
+        if (card != null && text != null && now.saysUnderCard) CardFoot(card, text, actions, says)
         if (reads) ReadBackPart(actions)
         if (waits) WaitingPart(now.state, around.assistant, actions)
         if (yours) YourYesPart(actions)
         if (text == null && say == null && !reads && !waits && !yours) {
             HelpHead(now, around)
-            LevelSwitch(now.state?.level, actions)
-            val ask = words.word("L.whatT")
-            val asks = now.state?.state == "live" && now.state.sentences != "off"
+            val isOver = now.state?.isOver == true
+            if (!isOver) LevelSwitch(now.state?.level, actions)
+            // A question needs something that was said.
+            val canAsk = now.state?.state == "live" && now.state.writesSentences && now.lines.any { !it.gone }
+            val canMark = actions.mark != null && !isOver
             if (now.state?.usedUp == true) {
                 UsedUpRow(now.state, told, actions)
             } else {
-                SideBySide(listOfNotNull("ask".takeIf { asks }, "mark".takeIf { actions.mark != null })) { item, place ->
+                SideBySide(listOfNotNull("ask".takeIf { canAsk }, "mark".takeIf { canMark })) { item, place ->
                     if (item == "ask") {
-                        CallButton(ask, EchoIcons.Ask, ButtonLook.SOFT, place) { actions.send(CallCommand.ask(ask)) }
+                        CallButton(words.word("L.whatT"), SayThis, ButtonLook.SOFT, place) { actions.send(CallCommand.ASK) }
                     } else {
                         MarkButton(actions, place)
                     }
@@ -396,6 +452,12 @@ private val CallNow.nothingToFix: Boolean
         return runs && state.notChecked == null && !unknownCard && !doubted
     }
 
+private val CallState.isOver: Boolean get() = state == "after" || state == "ended"
+
+/** Every new sentence comes from the relay: without it, or while nobody can write one, it would be asked for in vain. */
+internal val CallState?.writesSentences: Boolean
+    get() = this != null && !isOver && checks == "on" && sentences != "off"
+
 private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")
 
 /** How often the help speaks. */
@@ -439,6 +501,25 @@ private val HelpSign: ImageVector by lazy {
 
 /** The most of the room between the head and the bar for the help: a third stays for the captions, whatever comes. */
 private const val HELP_SHARE = 0.66f
+
+/** A warning and what to say about it: the sentence is seen without a scroll, and the captions keep the newest line. */
+private val CallNow.saysUnderCard get() = card?.known == true && say?.text != null
+
+/** The big words of the newest line, three rows of them in our user's letters, with the place of its note and the edge under it. */
+@Composable
+private fun newestRoom(): Dp {
+    val code = CallLook.words.code
+    val row = Letters.of(code).of(EchoTokens.Phone.callNewest, code).rowHeight()
+    return row * NEWEST_ROWS + EchoTokens.Phone.callNoteRoom + EchoTokens.Space.s8 + EchoTokens.Border.hairline
+}
+
+private const val NEWEST_ROWS = 3
+
+/** How high one row of these words is. */
+@Composable
+private fun TextStyle.rowHeight(): Dp = with(LocalDensity.current) {
+    if (lineHeight.isEm) fontSize.toDp() * lineHeight.value else lineHeight.toDp()
+}
 
 /** With the largest letters one sentence needs half of the room, and it is what the call is about. */
 private const val HELP_SHARE_LARGE = 0.5f

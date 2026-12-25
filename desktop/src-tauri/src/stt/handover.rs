@@ -9,6 +9,9 @@
 //! limits). A next token refused, or sockets that don't start before the old run ends, leave the old run to end at its
 //! limit as before (a dropped stream, reconnected). Each run tries once.
 //!
+//! A run also hands over when another language is picked ([`hand_over_now`]): at once, to a run that hears the new one, in
+//! the same steps. There both languages stay apart, and a next run that can't be opened leaves the old one as it is.
+//!
 //! The words of both runs keep the recording's timeline: the new run's are timed from where the old run's audio ended
 //! ([`Timeline`], [`next_base`]). The decisions are pure ([`moves_now`], [`Quiet`]); the relays and the chain of runs carry
 //! them out.
@@ -54,9 +57,11 @@ impl Timeline {
         *lock(&self.0)
     }
 
-    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for.
-    pub fn begins_at(&self, base_ms: u64) {
-        self.set(base_ms, Instant::now());
+    /// Its first audio comes now, the recording's at `base_ms`: later than when the stream was asked for, or `behind_ms`
+    /// ago when it goes on for one that broke (a line without a time of its own stands where it arrives).
+    pub fn begins_at(&self, base_ms: u64, behind_ms: u64) {
+        let now = Instant::now();
+        self.set(base_ms, now.checked_sub(Duration::from_millis(behind_ms)).unwrap_or(now));
     }
 
     /// From here on (before the first word): what a run that takes over gets when the audio moves, and one that gets kept
@@ -272,6 +277,8 @@ pub struct Chain {
     relays: Mutex<Vec<(Channel, Relay)>>,
     serials: AtomicU64,
     pub seams: Arc<Seams>,
+    /// One hand-over at a time: a grant that ends and a language that changes never open two next runs.
+    turn: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -391,6 +398,8 @@ pub struct Run {
     pub sockets: Vec<Socket>,
     /// The engine its token named (`soniox` for the busy fallback).
     pub provider: String,
+    /// Its streams translate what they hear.
+    pub translates: AtomicBool,
     starts: SetStarts,
     all_started: watch::Sender<bool>,
     ended: watch::Sender<usize>,
@@ -414,7 +423,7 @@ impl Run {
 
     fn make(serial: u64, chain: Arc<Chain>, sockets: Vec<Socket>, provider: String, asked_at: Instant) -> Arc<Self> {
         let starts = SetStarts::new(sockets.len());
-        Arc::new(Self { serial, chain, sockets, provider, starts, all_started: watch::channel(false).0, ended: watch::channel(0).0, asked_at, began_at: Mutex::new(None) })
+        Arc::new(Self { serial, chain, sockets, provider, translates: AtomicBool::new(false), starts, all_started: watch::channel(false).0, ended: watch::channel(0).0, asked_at, began_at: Mutex::new(None) })
     }
 
     /// One of its sockets started (each says so once): what that is for the stream.
@@ -429,6 +438,11 @@ impl Run {
             (0, false) => StartNews::Some,
             _ => StartNews::Quiet,
         }
+    }
+
+    /// Whether it hears now: every socket of it has started, and none has ended.
+    pub fn hears(&self) -> bool {
+        *self.all_started.borrow() && *self.ended.borrow() == 0
     }
 
     /// Whether any socket of it has started (its token is in use).
@@ -504,6 +518,10 @@ pub trait Opener: Send + Sync + 'static {
     fn unlist(&self, run: &Run);
     /// `next` is the stream's run now (its engine is the one shown from here).
     fn took_over(&self, _next: &Run) {}
+    /// Resolves once `run` must hand over long before its grant ends; at once again as long as it must. Never by default.
+    fn until_early(&self, _run: &Arc<Run>) -> BoxFuture<'static, ()> {
+        Box::pin(std::future::pending())
+    }
 }
 
 /// `run`'s hand-over to the next run before its grant ends (the module's description), once; then the next run's, in
@@ -518,62 +536,181 @@ pub async fn hand_over(opener: Arc<dyn Opener>, run: Arc<Run>, timing: HandoverT
     if !run.until_started().await {
         return Outcome::NotDue;
     }
-    let Some(due) = handover(&run.limits(), &timing) else { return Outcome::NotDue };
-    // Until it is time to ask, unless the run ends first.
-    tokio::select! {
-        () = tokio::time::sleep_until(tokio::time::Instant::from_std(due.ask_at)) => {}
-        () = run.until_one_ended() => return Outcome::NotDue,
-    }
-    let next = match opener.open_next(&run).await {
-        Ok(next) => next,
-        Err(e) => {
-            // Counts and the kind of trouble only: the run ends at its limit and the stream reconnects, as before.
-            eprintln!("[echoledger] live stream: no hand-over ({e}); the run ends at its grant's limit");
-            return Outcome::FellBack;
+    let Some(mut due) = handover(&run.limits(), &timing) else { return Outcome::NotDue };
+    let (next, _turn) = loop {
+        // Until it is time to ask, unless the run ends first.
+        let early = tokio::select! {
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(due.ask_at)) => false,
+            () = opener.until_early(&run) => true,
+            () = run.until_one_ended() => return Outcome::NotDue,
+        };
+        let turn = run.chain.turn.lock().await;
+        // Another language was picked meanwhile: the run that hears it has its own hand-over.
+        if !run.chain.is_current(run.serial) || !run.hears() {
+            return Outcome::NotDue;
+        }
+        let mut steps = due;
+        let by = || {
+            if early {
+                steps = due.brought_forward(Instant::now(), &timing);
+            }
+            steps.ends_at
+        };
+        // The old run ends at its limit as before when the next one doesn't start in time.
+        match next_run(opener.as_ref(), &run, by).await {
+            Ok(next) => {
+                due = steps;
+                break (next, turn);
+            }
+            Err(e) if early => {
+                // It still must: asked again in a while, and at the latest when its grant ends.
+                eprintln!("[echoledger] live stream: no early hand-over ({e}); asked again");
+                drop(turn);
+                tokio::select! {
+                    () = tokio::time::sleep(timing.lead) => {}
+                    () = run.until_one_ended() => return Outcome::NotDue,
+                }
+            }
+            Err(e) => {
+                // Counts and the kind of trouble only: the run ends at its limit and the stream reconnects, as before.
+                eprintln!("[echoledger] live stream: no hand-over ({e}); the run ends at its grant's limit");
+                return Outcome::FellBack;
+            }
         }
     };
-    if next.channels() != run.channels() || !opener.list(&run, &next) {
-        next.stop();
-        return Outcome::FellBack;
+    let moved = audio_moves(&run, &next, due.switch_by, Turns::Join).await;
+    moved_on(&opener, &run, &next, moved, timing, measure);
+    Outcome::HandedOver(next)
+}
+
+/// How long [`hand_over_now`] waits at most.
+#[derive(Clone, Copy, Debug)]
+pub struct NowTiming {
+    /// For the next run to start, from when it is asked for.
+    pub start: Duration,
+    /// For a pause between words, once it started.
+    pub pause: Duration,
+    /// For the old run's last words.
+    pub last_words: Duration,
+}
+
+impl NowTiming {
+    pub const LANGUAGE: Self = Self { start: Duration::from_secs(12), pause: Duration::from_secs(3), last_words: Duration::from_secs(4) };
+}
+
+/// Hands the run of `chain` that hears now over to one that hears another language ([`Opener::open_next`] knows which), at
+/// once. `current`: that run, looked up when no other hand-over is on its way. Answers when the old run has said its last
+/// words; what the new one hears waits until [`Changed`] is let go. Err: it could not be opened, and the old run goes on
+/// as if nobody had asked.
+pub async fn hand_over_now(opener: Arc<dyn Opener>, chain: Arc<Chain>, current: impl FnOnce() -> Option<Arc<Run>>, now: NowTiming, timing: HandoverTiming, measure: bool) -> Result<Changed, String> {
+    let turn = chain.turn.lock().await;
+    let run = current().filter(|run| chain.is_current(run.serial)).ok_or("nothing hears")?;
+    let start = Instant::now() + now.start;
+    let next = next_run(opener.as_ref(), &run, || start).await?;
+    // A grant that ends first is not waited for.
+    let by = Instant::now() + now.pause;
+    let by = handover(&run.limits(), &timing).map_or(by, |due| by.min(due.switch_by));
+    let moved = audio_moves(&run, &next, by, Turns::Apart).await;
+    // Where the new language begins on the recording's clock: the first side whose audio moved.
+    let at_ms = next.sockets.iter().zip(&moved).filter(|(_, moved)| moved.is_some()).map(|(socket, _)| socket.timeline.get().0).min();
+    let changed = Changed { at_ms, next: next.clone() };
+    moved_on(&opener, &run, &next, moved, timing, measure);
+    drop(turn);
+    let _ = tokio::time::timeout(now.last_words, run.until_all_ended()).await;
+    Ok(changed)
+}
+
+/// Another language is heard from here on. Letting go of it lets the new run's words through ([`Seams::release`]).
+pub struct Changed {
+    /// Since when, on the recording's clock. None: the recording ended before the audio moved.
+    pub at_ms: Option<u64>,
+    next: Arc<Run>,
+}
+
+impl Changed {
+    /// Whether the new run still hears. Broken off so soon, the stream has opened another one in the language of before.
+    pub fn hears(&self) -> bool {
+        self.next.chain.is_current(self.next.serial) && self.next.hears()
     }
-    // Every new socket started while the old run is still on, else the old run ends at its limit as before.
+}
+
+impl Drop for Changed {
+    fn drop(&mut self) {
+        self.next.chain.seams.release(self.next.serial);
+    }
+}
+
+/// The next run of `run`'s chain, opened, started by `by` (asked once its token is there) and the one that counts from here
+/// on; it hears nothing yet. Err: there is none, and nothing has changed.
+async fn next_run(opener: &dyn Opener, run: &Arc<Run>, by: impl FnOnce() -> Instant) -> Result<Arc<Run>, String> {
+    let next = opener.open_next(run).await?;
+    if next.channels() != run.channels() || !opener.list(run, &next) {
+        next.stop();
+        return Err("it can't be used".into());
+    }
+    let by = by();
+    // Every new socket started while the old run is still on.
     let started = tokio::select! {
         started = next.until_started() => started,
         () = run.until_one_ended() => false,
-        () = tokio::time::sleep_until(tokio::time::Instant::from_std(due.ends_at)) => false,
+        () = tokio::time::sleep_until(tokio::time::Instant::from_std(by)) => false,
     };
     if !started || !run.chain.take_over(run.serial, next.serial) {
         next.stop();
         opener.unlist(&next);
-        eprintln!("[echoledger] live stream: the next run did not start in time; the run ends at its grant's limit");
-        return Outcome::FellBack;
+        return Err("the next run did not start in time".into());
     }
     opener.took_over(&next);
-    // Each channel's audio moves to the new run between words, at the latest a few seconds before the old one's end.
+    Ok(next)
+}
+
+/// What becomes of a turn the move cuts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turns {
+    /// Its halves are one turn.
+    Join,
+    /// The new run hears another language: each half is a turn of its own.
+    Apart,
+}
+
+/// Each channel's audio moves from `run` to `next` between words, at the latest at `by`: one answer for each of `next`'s
+/// sockets.
+async fn audio_moves(run: &Arc<Run>, next: &Arc<Run>, by: Instant, turns: Turns) -> Vec<Option<Moved>> {
     let relays = run.chain.relays();
-    let moves = relays.into_iter().filter_map(|(channel, relay)| {
-        let old = run.sockets.iter().find(|s| s.channel == channel)?;
-        let new = next.sockets.iter().find(|s| s.channel == channel)?;
-        let to = new.take_input()?;
-        let timeline = new.timeline.clone();
-        // At the move, before the old socket is let go: what it says from here may be a turn the move cut, and its
-        // in-progress words are no longer shown. (None moved: the recording ended, and its last words are its own.)
-        let (seams, from, to_run, index) = (run.chain.seams.clone(), run.clone(), next.serial, run.sockets.iter().position(|s| s.channel == channel)?);
-        let on_move = move |at: Instant| {
-            seams.moved(channel, from.serial, to_run, at);
-            from.sockets[index].moved.store(true, Ordering::SeqCst);
-        };
-        Some(async move {
-            let moved = relay.switch(to, due.switch_by, timeline, on_move).await;
-            old.moved.store(true, Ordering::SeqCst);
+    let moves = next.sockets.iter().map(|new| {
+        let relay = relays.iter().find(|(channel, _)| *channel == new.channel).map(|(_, relay)| relay.clone());
+        async move {
+            let (channel, relay) = (new.channel, relay?);
+            let index = run.sockets.iter().position(|s| s.channel == channel)?;
+            let to = new.take_input()?;
+            // At the move, before the old socket is let go: what it says from here may be a turn the move cut, and its
+            // in-progress words are no longer shown. (None moved: the recording ended, and its last words are its own.)
+            let (seams, from, to_run) = (run.chain.seams.clone(), run.clone(), next.serial);
+            let on_move = move |at: Instant| {
+                match turns {
+                    Turns::Join => seams.moved(channel, from.serial, to_run, at),
+                    Turns::Apart => seams.moved_apart(channel, from.serial, to_run, at),
+                }
+                from.sockets[index].moved.store(true, Ordering::SeqCst);
+            };
+            let moved = relay.switch(to, by, new.timeline.clone(), on_move).await;
+            run.sockets[index].moved.store(true, Ordering::SeqCst);
             moved
-        })
+        }
     });
-    let moved: Vec<Option<Moved>> = futures_util::future::join_all(moves).await;
-    // The old run ends as a stop ends it, now that its audio has: each socket sends what it was given (its channel is
-    // closed, so nothing queued is lost) and its last turn comes back. It is listed no more.
-    opener.unlist(&run);
-    // The new run hands over in its turn.
+    futures_util::future::join_all(moves).await
+}
+
+/// The audio has moved from `run` to `next`. The old run ends as a stop ends it: each socket sends what it was given (its
+/// channel is closed, so nothing queued is lost) and its last turn comes back. Until then it stays listed, as one that still
+/// catches up with the call (`catch_up`) takes a while and a stop must reach it, and `next` hands over
+/// in its turn.
+fn moved_on(opener: &Arc<dyn Opener>, run: &Arc<Run>, next: &Arc<Run>, moved: Vec<Option<Moved>>, timing: HandoverTiming, measure: bool) {
+    let (list, old) = (opener.clone(), run.clone());
+    tokio::spawn(async move {
+        old.until_all_ended().await;
+        list.unlist(&old);
+    });
     spawn_hand_over(opener.clone(), next.clone(), timing, measure);
     if measure {
         let (old, new) = (run.clone(), next.clone());
@@ -592,7 +729,6 @@ pub async fn hand_over(opener: Arc<dyn Opener>, run: Arc<Run>, timing: HandoverT
             eprintln!("[echoledger] hand-over: token to Begin {token_to_begin} ms, overlap {overlap} ms; {}", counts.join(" | "));
         });
     }
-    Outcome::HandedOver(next)
 }
 
 /// What a run's hand-over came to.
@@ -965,7 +1101,7 @@ mod tests {
                     }
                 });
             },
-            move |reported| {
+            move |reported, _unheard| {
                 ending.chain.seams.ended(Channel::Mic, serial);
                 lock(&ended_by).ends.push((serial, reported.is_some()));
             },
@@ -981,6 +1117,8 @@ mod tests {
         sink: UsageSink,
         asked: Mutex<Vec<Instant>>,
         listed: Mutex<Vec<u64>>,
+        /// The runs that are listed no more, and whether each had ended.
+        unlisted: Mutex<Vec<(u64, bool)>>,
     }
 
     impl Opener for Stand {
@@ -1002,6 +1140,7 @@ mod tests {
         }
 
         fn unlist(&self, run: &Run) {
+            lock(&self.unlisted).push((run.serial, *run.ended.borrow() == run.sockets.len()));
             lock(&self.listed).retain(|serial| *serial != run.serial);
         }
     }
@@ -1046,7 +1185,7 @@ mod tests {
             }
             n
         });
-        let stand = Arc::new(Stand { next, limit: 2, told: told.clone(), sink, asked: Mutex::new(Vec::new()), listed: Mutex::new(Vec::new()) });
+        let stand = Arc::new(Stand { next, limit: 2, told: told.clone(), sink, asked: Mutex::new(Vec::new()), listed: Mutex::new(Vec::new()), unlisted: Mutex::default() });
         let outcome = tokio::time::timeout(Duration::from_secs(5), hand_over(stand.clone(), run.clone(), QUICK, true)).await.expect("the hand-over decides in time");
         let sent = speaking.await.unwrap();
         // Every socket's end (and its report) in.
@@ -1094,7 +1233,8 @@ mod tests {
         let new_report = reports.iter().find(|r| r.grant_id.as_deref() == Some("G-NEW")).expect("the new run's report");
         assert_ne!(old_report.report_id, new_report.report_id);
         assert!(old_report.streamed_ms > 0 && new_report.streamed_ms > 0);
-        assert!(lock(&scene.stand.listed).iter().all(|serial| *serial == next.serial), "the old run is listed no more");
+        assert_eq!(*lock(&scene.stand.unlisted), [(0, true)], "a stop reaches the old run until it has ended");
+        assert!(lock(&scene.stand.listed).iter().all(|serial| *serial == next.serial), "then it is listed no more");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

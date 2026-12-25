@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Piece};
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
 use desktop_lib::madad::call::{Calls, Here, Person};
@@ -102,11 +103,13 @@ impl Line {
     }
 }
 
+/// Says something on the newest connection, or ends it with a code (0: without a word).
+type Say = Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>;
+
 struct Relay {
     url: String,
     lines: Arc<Mutex<Vec<Line>>>,
-    /// Says something on the newest connection, or ends it with a code (0: without a word).
-    say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>,
+    say: Say,
     /// It is there: `false` refuses every new connection.
     is_there: Arc<AtomicBool>,
     refused: Arc<AtomicU64>,
@@ -169,7 +172,7 @@ impl Relay {
     }
 }
 
-async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>, ready: Value) {
+async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Say, ready: Value) {
     let mut ticket = String::new();
     // The handshake callback's type is tungstenite's own.
     #[allow(clippy::result_large_err)]
@@ -401,7 +404,6 @@ struct Stage {
     calls: Arc<Calls>,
     door: Door,
     window: Window,
-    base: Instant,
     ms: Arc<AtomicU64>,
     ear_line: AtomicU64,
 }
@@ -423,16 +425,16 @@ impl Stage {
     /// The links of the calls go through `change` first.
     fn with(app: &Arc<App>, policy: Policy, change: impl FnOnce(Links) -> Links) -> Self {
         let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, Duration::from_millis(100));
-        let (base, ms) = (Instant::now(), Arc::new(AtomicU64::new(1_000_000)));
+        let ms = Arc::new(AtomicU64::new(1_000_000));
         let clock = {
             let ms = ms.clone();
-            move || time(base, ms.load(Ordering::SeqCst))
+            move || time(ms.load(Ordering::SeqCst))
         };
         let door = desk::start(Desk::new(change(calls.links()), Box::new(|| None), || "2026-12-25T11:00:00.000+03:00".into()), clock).unwrap();
         calls.joined(door.clone());
         let window = Window::default();
         door.put(Order::Follow { label: "call".into(), from: None, lines: None, reader: Box::new(window.clone()) });
-        Self { app: app.clone(), calls, door, window, base, ms, ear_line: AtomicU64::new(0) }
+        Self { app: app.clone(), calls, door, window, ms, ear_line: AtomicU64::new(0) }
     }
 
     /// The app says how the recording is, `elapsed_ms` into it.
@@ -446,13 +448,14 @@ impl Stage {
             reads: "ar".into(),
             speaks: Some("en".into()),
             with: None,
+            keeps_nothing: false,
         };
         change(&mut recorded);
         self.door.put(Order::Recorded(Some(recorded), self.time()));
     }
 
     fn time(&self) -> Time {
-        time(self.base, self.ms.load(Ordering::SeqCst))
+        time(self.ms.load(Ordering::SeqCst))
     }
 
     fn passes(&self, ms: u64) {
@@ -481,8 +484,8 @@ impl Stage {
     }
 }
 
-fn time(base: Instant, ms: u64) -> Time {
-    Time { steady_ms: ms, at: base + Duration::from_millis(ms) }
+fn time(ms: u64) -> Time {
+    Time::of(Reading { awake_ns: ms * 1_000_000, asleep_ns: 0 })
 }
 
 /// The other engine heard `text`, and is as sure as the first one of every fact.
@@ -1212,9 +1215,34 @@ fn taken(way: &Way) -> Vec<Value> {
 }
 
 const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
-/// Every `ready` also says that sentences can be written, unless it says that nobody can.
-fn answers_come() -> Value {
-    json!({"in": "sentences", "data": {"state": "on"}})
+/// What the record hears as a relay is ready. Every `ready` also says that sentences can be written and pictures looked at,
+/// unless it says that nobody can, and what the checks have of the file: here none was picked.
+fn told_ready(how: &str) -> Vec<Value> {
+    let on = |what: &str| json!({"in": what, "data": {"state": "on"}});
+    vec![json!(how), on("sentences"), on("looks"), json!({"in": "pack", "data": {"state": "none"}})]
+}
+
+/// What the way itself says to the relay has a place in the recording, which a sleep does not move.
+#[test]
+fn after_a_sleep_the_names_and_the_ticket_stand_where_the_recording_is() {
+    /// The computer's clocks: seconds awake, and seconds asleep.
+    #[derive(Clone, Default)]
+    struct Hand(Arc<Mutex<(u64, u64)>>);
+    impl SleepClock for Hand {
+        fn read(&self) -> Reading {
+            let (awake, asleep) = *lock(&self.0);
+            Reading { awake_ns: awake * 1_000_000_000, asleep_ns: asleep * 1_000_000_000 }
+        }
+    }
+    let (clocks, (way, _orders)) = (Hand::default(), way());
+    let way = way.with_sleep_clock(Box::new(clocks.clone()));
+    way.ready(READY);
+    way.give(at(10_000), &state("c_1", "live", "on"));
+    *lock(&clocks.0) = (2, 60);
+    way.names(vec![Name { id: "n1".into(), kind: None, forms: vec!["Rafid".into()] }]);
+    way.ticket("t2");
+    let said: Vec<Value> = taken(&way).iter().skip(1).map(|text| json!([text["type"], text["at_ms"]])).collect();
+    assert_eq!(said, [json!(["names", 12_000]), json!(["ticket", 12_000])]);
 }
 
 #[test]
@@ -1224,7 +1252,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     assert!(!way.give(at(0), &state("c_1", "live", "on")) && !way.give(at(0), &translate));
     assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
     way.ready(READY);
-    assert_eq!(told(&orders), [json!("new"), answers_come()]);
+    assert_eq!(told(&orders), told_ready("new"));
     // The record has not heard of it yet, and still says so.
     assert!(way.give(at(10), &said("line.words", json!({"call": "c_1"}))) && way.give(at(10), &state("c_1", "live", "paused")) && way.give(at(10), &translate));
     assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
@@ -1239,7 +1267,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     way.lost();
     assert_eq!((told(&orders), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
     way.ready(&READY.replace("false", "true"));
-    assert_eq!(told(&orders), [json!("on"), answers_come()]);
+    assert_eq!(told(&orders), told_ready("on"));
     let counts = way.counts();
     assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
 }

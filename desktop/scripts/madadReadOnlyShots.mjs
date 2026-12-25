@@ -34,10 +34,18 @@ const SHOTS = [
   ["live-1024", "show=live", 1024, 700],
   ["live-low", "show=live", 1024, 640],
   ["live-side", "show=live", 418, 860],
+  ["untranslated", "show=live&untranslated=1", 1440, 900],
+  ["untranslated-1024", "show=live&untranslated=1", 1024, 700],
+  ["untranslated-low", "show=live&untranslated=1", 1024, 640],
+  ["untranslated-side", "show=live&untranslated=1", 418, 860],
+  ["untranslated-1024-at-200", "show=live&untranslated=1", 1024, 700, 2],
+  ["untranslated-tiny", "show=live&untranslated=1", 418, 350],
   ["paused-1024", "show=paused", 1024, 700],
   ["asks-1024", "show=live&asks=1", 1024, 700],
   ["asks-low", "show=live&asks=1", 1024, 640],
   ["asks-side", "show=live&asks=1", 418, 860],
+  ["asks-low-at-200", "show=live&asks=1", 1024, 700, 2],
+  ["asks-side-at-200", "show=live&asks=1", 418, 860, 2],
 ];
 /** The other side reads another language than our user, as in most calls. */
 const THEIR = { en: "ar", ar: "ur", ur: "en" };
@@ -49,13 +57,19 @@ function measure() {
   if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight) problems.push("the page scrolls");
   const box = document.querySelector(".mdk") ?? document.querySelector(".mdk-strip");
   if (!box) problems.push("the choice or the strip is not there");
+  // A closed hint is seen by nobody, so it makes nothing too wide; open it is measured below.
+  for (const tip of document.querySelectorAll(".mdk-line > .mdf-tip:not([data-whole])")) tip.style.display = "none";
   // One line in a low window ends in "…"; everything else has its whole words.
   const cut = (el) => getComputedStyle(el).textOverflow === "ellipsis";
   for (const el of [box, ...(box?.querySelectorAll("*") ?? [])]) if (!el.closest("svg") && !cut(el) && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline") problems.push(`wider than its place: ${el.textContent.trim().slice(0, 40)}`);
   const place = document.querySelector(".mdf-strip-cards")?.getBoundingClientRect();
-  if (box?.matches(".mdk-strip") && place) for (const el of box.querySelectorAll("strong, span, button")) { const r = el.getBoundingClientRect(); if (r.height > 0 && !el.closest("[role=tooltip]") && (r.bottom > place.bottom + 1 || r.top < place.top - 1)) problems.push(`out of the strip: ${el.textContent.trim().slice(0, 40)}`); }
+  if (box?.matches(".mdk-strip") && place) for (const el of box.querySelectorAll("strong, span, button")) { const r = el.getBoundingClientRect(); if (r.height > 0 && !el.closest(".mdf-tip") && (r.bottom > place.bottom + 1 || r.top < place.top - 1)) problems.push(`out of the strip: ${el.textContent.trim().slice(0, 40)}`); }
+  const plain = box?.querySelector(".mdk-plain");
+  if (location.search.includes("untranslated=1") && !(plain && plain.scrollWidth <= plain.clientWidth + 1 && plain.getBoundingClientRect().height > 0)) problems.push("the line about the translation is not there, or is cut");
+  const words = box?.querySelector(".mdk-words > strong")?.getBoundingClientRect();
   for (const b of box?.querySelectorAll("button") ?? []) {
     const r = b.getBoundingClientRect();
+    if (words && r.left < words.right && words.left < r.right && r.top < words.bottom && words.top < r.bottom) problems.push(`"${b.textContent}" lies on the words`);
     if (r.height < 32 || r.width < 32) problems.push(`"${b.textContent}" is ${Math.round(r.width)} x ${Math.round(r.height)}`);
     if (r.right > innerWidth || r.left < 0) problems.push(`"${b.textContent}" leaves the window`);
   }
@@ -132,8 +146,16 @@ async function walk(browser, engine) {
   expect(await focus(live.page), "Go on reading");
   await live.page.keyboard.press("Enter");
   expect([await live.page.locator(".mdk-strip button").count(), await pressed(live.page)], [0, ["go_on"]]);
-  report.push({ picture: `keyboard-${engine}`, errors: [...step.errors, ...live.errors], problems, axe: [] });
-  await Promise.all([step.page.close(), live.page.close()]);
+  // A low window has one line that may end in "…": a press shows all of it, inside the window, and Escape takes it away.
+  const low = await open(browser, engine, "show=live&lang=en&their=ar&theme=dark", 1024, 640);
+  const whole = low.page.locator(".mdk-line > .mdf-tip");
+  await low.page.locator(".mdk-line > button").focus();
+  await low.page.keyboard.press("Enter");
+  const box = await whole.boundingBox();
+  expect([await whole.isVisible(), box.x >= 0 && box.y >= 0 && box.x + box.width <= 1024], [true, true]);
+  await low.page.screenshot({ path: join(out, `whole-line-${engine}.png`) });
+  report.push({ picture: `keyboard-${engine}`, errors: [...step.errors, ...live.errors, ...low.errors], problems, axe: [] });
+  await Promise.all([step.page.close(), live.page.close(), low.page.close()]);
 }
 
 try {

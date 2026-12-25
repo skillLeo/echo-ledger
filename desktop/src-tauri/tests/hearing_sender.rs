@@ -142,7 +142,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
                 got.all.push(None);
                 got.raw += 1;
                 if message.format() == Format::Plain {
-                    let samples = message.packets().flat_map(|p| p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()).collect();
+                    let samples = message.packets().flat_map(|p| p.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect::<Vec<_>>()).collect();
                     got.messages.push((message.side(), message.start_ms(), samples));
                 }
                 taken += 1;
@@ -769,15 +769,21 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
             }
         }
     };
+    // A second of sound comes here in a few milliseconds, and the line to the sender holds two and a half: on a busy machine
+    // it was full, and what did not go in was a hole nobody made. So each second is with the relay before the next one.
+    let has = async |ms: u64, sides: usize| until(&format!("{sides} sides to {ms} ms"), || ends_at(&relay, ms) == sides).await;
     give(0, 100, 0.2);
     // The last packet given may still be in work: who hears it is asked then. Without this wait the mute begins a packet
     // early or ends one early, on a machine that is busy enough.
     recording.is_done();
+    has(1_000, 2).await;
     recording.listen(Channel::Mic, None);
     give(100, 200, SECRET);
     recording.is_done();
+    has(2_000, 1).await;
     recording.listen(Channel::Mic, Some(&sender));
     give(200, 300, 0.2);
+    has(3_000, 2).await;
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
     recording.chunks.send(pause_marker()).unwrap();
     give(300, 400, SECRET);
@@ -786,7 +792,9 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
     recording.chunks.send(resume_marker()).unwrap();
     give(400, 500, 0.2);
     let (files, _) = recording.end();
-    until("the last sound of both sides", || ends_at(&relay, 3_980) == 2).await;
+    has(3_980, 2).await;
+    let counts = sender.counts();
+    assert_eq!((counts.thrown, counts.missed[1]), ([0, 0], 0), "nothing was thrown away, and the line was never full");
     let got = relay.got.lock().unwrap();
     let loudest = got.messages.iter().flat_map(|(_, _, samples)| samples).max().copied().unwrap();
     assert!(f32::from(loudest) / 32_767.0 < 0.3, "nothing of the muted or the paused time was sent");

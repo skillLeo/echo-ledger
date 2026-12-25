@@ -47,8 +47,15 @@ wait "$PID"
 CODE=$?
 cat "$WORK/log"
 
-# The crash reporter writes a moment after the process died.
+# The crash reporter writes a moment after the process died. After an abort (134) or another signal it says where, so it
+# is waited for longer.
 sleep 5
+WAITED_FOR_REPORT=5
+while [ "$CODE" -gt 128 ] && [ "$WAITED_FOR_REPORT" -lt "${REPORT_LIMIT:-60}" ]; do
+  ls -1 "$REPORTS" | sort | comm -13 "$WORK/before" - | grep -qiE 'echoledger' && break
+  sleep 5
+  WAITED_FOR_REPORT=$((WAITED_FOR_REPORT + 5))
+done
 ls -1 "$REPORTS" | sort > "$WORK/after"
 CRASHES=$(comm -13 "$WORK/before" "$WORK/after" | grep -iE 'echoledger' || true)
 if [ -n "$CRASHES" ]; then

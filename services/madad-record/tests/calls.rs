@@ -29,11 +29,16 @@ fn little() -> Saved {
     Saved::read(include_str!("support/little-call.jsonl")).expect("the small call can be read")
 }
 
+/// A call in which the engines write a coin, a "not" and a name's neighbour in their own way, and the screen in the usual one.
+fn written() -> Saved {
+    Saved::read(include_str!("support/written-call.jsonl")).expect("the written call can be read")
+}
+
 fn all() -> Vec<Saved> {
-    let mut all = vec![little()];
+    let mut all = vec![little(), written()];
     all.extend(saved::all());
-    if all.len() == 1 {
-        println!("only the small call: no saved calls in tools/madad-pretend-call/calls/, and MADAD_CALLS names no folder with them");
+    if all.len() == 2 {
+        println!("only the two small calls: no saved calls in tools/madad-pretend-call/calls/, and MADAD_CALLS names no folder with them");
     }
     all
 }
@@ -226,9 +231,32 @@ const BENDS: &[(&str, Bend)] = &[
     ("times", |c| c.set(3, "/data/line/start_ms", json!(1_800))),
     ("length", |c| c.set(9, "/data/line/heard/text", json!("a".repeat(2_001)))),
     ("echo", |c| c.add(9, "/data/line", "echo", json!(true))),
+    ("cut", |c| c.add(9, "/data/line", "cut", json!(true))),
+    ("cut", |c| c.add(14, "/data/line", "cut", json!(true))),
+    ("cut", |c| {
+        // The next line of the same side makes one of its values clear.
+        for seq in 9..31 {
+            if c.at(seq)["data"]["line"]["id"] == "them-1" {
+                c.add(seq, "/data/line", "cut", json!(true));
+            }
+        }
+    }),
+    ("used", |c| {
+        for seq in 9..=52 {
+            if c.at(seq)["data"]["line"]["id"] == "them-2" {
+                c.add(seq, "/data/line", "cut", json!(true));
+            }
+        }
+    }),
     ("heard", |c| c.set(12, "/data/line/heard/text", json!("I can pay fifteen percent now."))),
     ("words", |c| c.set(12, "/data/line/shown/text", json!("I will pay fifteen percent first."))),
     ("words", |c| c.set(14, "/data/line/shown/text", json!("I can do 15% or 50%? first."))),
+    ("words", |c| {
+        // It says that it is written in another way than it was heard, but only the words of its facts may be.
+        c.set(12, "/data/line/shown/text", json!("I will pay fifteen percent first."));
+        c.set(12, "/data/line/facts/0/in_shown", json!([11, 26]));
+        c.add(12, "/data/line/shown", "names", json!(true));
+    }),
     ("changed", |c| c.set(10, "/data/changed", json!(true))),
     ("changed", |c| c.set(31, "/data/changed", json!(false))),
     ("stable", |c| c.set(7, "/data/line/shown/stable", json!(1))),
@@ -413,6 +441,30 @@ fn the_judge_finds_every_rule_that_is_broken() {
     assert!(never.is_empty(), "nothing breaks {never:?}");
 }
 
+/// Words in another way than an ear wrote them: only when the line says so, and only where a fact stands.
+#[test]
+fn the_judge_finds_what_was_not_heard_so() {
+    let call = written();
+    let bends: [(&str, Bend); 7] = [
+        ("words", |c| c.cut(5, "/data/line/shown", "names")),
+        ("words", |c| c.cut(25, "/data/line/shown", "names")),
+        ("words", |c| c.set(5, "/data/line/shown/text", json!("الاجتماع مو لاهوري."))),
+        ("words", |c| c.set(25, "/data/line/shown/text", json!("We got 750 riyals."))),
+        // The place of the "not" cuts the word that the ear wrote it into, and then it stands at another word.
+        ("place", |c| c.set(5, "/data/line/facts/0/in_heard", json!([11, 17]))),
+        ("covers", |c| c.set(5, "/data/line/facts/0/in_heard", json!([0, 8]))),
+        ("covers", |c| c.set(34, "/data/line/facts/0/in_heard", json!([7, 15]))),
+    ];
+    for (k, (rule, bend)) in bends.into_iter().enumerate() {
+        let rows = call.sent.iter().map(|sent| (sent.steady_ms, serde_json::to_value(sent.message.as_ref().unwrap()).unwrap())).collect();
+        let mut bent = Bent { rows };
+        bend(&mut bent);
+        let sent: Vec<Sent> = bent.rows.iter().map(|(steady, row)| Sent::new(*steady, row.to_string().into())).collect();
+        let found: Vec<&str> = judge(&sent, Setting::of(call.clock.clone())).broken.iter().map(|broken| broken.rule).collect();
+        assert!(found.contains(&rule), "{k}: {rule}, found {found:?}");
+    }
+}
+
 /// What is right in the new messages is not blamed: the same calls as above without the mistake.
 #[test]
 fn the_judge_blames_no_good_week_and_no_good_points() {
@@ -573,6 +625,18 @@ impl Record for Toy {
         if let (Input::Card(_), "strange") = (&input, self.fault) {
             return self.send(now, json!({"contract": STRANGE}));
         }
+        if let (Input::Words(_), "whole") = (&input, self.fault) {
+            // Ear 1 is still in the middle of it.
+            let last = little().sent.into_iter().filter_map(|sent| sent.message).find(|message| message.kind == "line.final");
+            return self.send_as("line.final", now, last.expect("a line that ends").data);
+        }
+        if let (Input::End(end), "last words") = (&input, self.fault) {
+            // It has all of them but one.
+            let last = little().sent.into_iter().filter_map(|sent| sent.message).find(|message| message.kind == "line.final");
+            let mut data = last.expect("a line that ends").data;
+            data["line"]["heard"]["text"] = end.text.rsplit_once(' ').expect("two words").0.into();
+            return self.send_as("line.final", now, data);
+        }
         if let (Input::End(_), "nobody") = (&input, self.fault) {
             // It ends a line, and then waits for ear 2 whatever happens.
             let last = little().sent.into_iter().filter_map(|sent| sent.message).find(|message| message.kind == "line.final");
@@ -639,7 +703,7 @@ fn the_run_finds_every_rule_that_is_broken() {
     script.moves.insert(3, Fed::new(600, Input::Command(serde_json::from_value(command).unwrap())));
     let again = json!({"command": "line.listen_again", "command_id": "k-2", "call": "c_made_up", "data": {"line_id": "them-1"}});
     script.moves.insert(4, Fed::new(700, Input::Command(serde_json::from_value(again).unwrap())));
-    for fault in ["none"].into_iter().chain(RUN_RULES.iter().map(|rule| rule.0)) {
+    for (fault, rule) in [("none", "none"), ("last words", "whole")].into_iter().chain(RUN_RULES.iter().map(|rule| (rule.0, rule.0))) {
         let new = |begin: &support::run::Begin, now| {
             let mut toy = Toy { fault, sent: Vec::new() };
             let first = toy.send(now, serde_json::to_value(&begin.state).unwrap());
@@ -647,7 +711,7 @@ fn the_run_finds_every_rule_that_is_broken() {
         };
         let played = play_with(new, &script.begin, &script.moves, &mut AsWritten);
         let found: Vec<&str> = played.broken.iter().map(|broken| broken.rule).collect();
-        assert_eq!(found.contains(&fault), fault != "none", "{fault}: the run finds {found:?}");
+        assert_eq!(found.contains(&rule), fault != "none", "{fault}: the run finds {found:?}");
         assert!(fault != "none" || found.is_empty(), "a good record is blamed for {found:?}");
         assert!(played.broken.iter().all(|broken| !broken.what.contains("words that must not be seen")), "the words of a panic are told");
     }

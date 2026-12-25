@@ -114,6 +114,7 @@ impl Here for App {
     fn listen(&self, _: &str, side: Channel, sink: Option<CheckSink>) {
         lock(&self.sinks)[side.index()] = sink;
     }
+    fn quiet(&self, _: &str, _: Channel, _: bool) {}
     fn translate(&self, _: Option<&str>) {}
     fn folder(&self, recording: &str) -> Option<PathBuf> {
         assert_eq!(recording, "rec-1");
@@ -220,8 +221,8 @@ async fn an_older_line_goes_between_the_sound_that_runs_and_ends_with_a_press_on
     let mut answers = 0;
     while let desktop_lib::madad::door::Next::Order(order) = orders.next(Some(Duration::from_millis(1))) {
         if let desktop_lib::madad::door::Order::Relay { says: desktop_lib::madad::door::FromRelay::Result(text), .. } = order {
-            // Every `ready` also says that sentences can be written.
-            if text.contains(r#""in":"sentences""#) {
+            // Every `ready` also says that sentences can be written, that a model looks at the lines, and which file the checks have.
+            if [r#""in":"sentences""#, r#""in":"looks""#, r#""in":"pack""#].iter().any(|what| text.contains(what)) {
                 continue;
             }
             assert!(text.contains("not_heard_again") && text.contains(r#""why":"gap""#), "{text}");

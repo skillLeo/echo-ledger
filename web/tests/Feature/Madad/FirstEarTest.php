@@ -354,13 +354,15 @@ function ear1Used(Device $device, int $minutes): void
 }
 
 describe('how many at the same time', function (): void {
-    it('has room for three calls as it comes: the launch needs streams of the same engine too', function (): void {
-        foreach (range(1, 3) as $_) {
+    it('has room for two calls as it comes: the launch needs streams of the same engine too', function (): void {
+        foreach (range(1, 2) as $_) {
             $device = ear1Person();
             ear1Ask($device, ear1Call($device))->assertOk();
         }
         ear1Ask($this->device, ear1Call($this->device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable');
-        expect(config('madad.MA-06a.open_streams'))->toBe(6);
+        expect(config('madad.MA-06a.open_streams'))->toBe(4);
+        // Two streams each: half of the 100 that Soniox opens in a minute.
+        expect(2 * config('madad.MA-06a.starts_per_minute.site'))->toBe(50);
     });
 
     it('has room for five calls when the engine\'s ten streams are all for it, and for the next one when a call has ended', function (Closure $ends): void {
@@ -447,7 +449,8 @@ describe('how many at the same time', function (): void {
     });
 
     it('stops a person whose app says of each stream that it ended at once, and nobody else', function (): void {
-        config(['madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
+        // Room for three calls, so that only the person's own number says no here.
+        config(['madad.MA-06a.open_streams' => 6, 'madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
         $logged = [];
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
             if (str_contains($event->message, 'ranslated streams')) {
@@ -683,7 +686,7 @@ describe('a call read without saving', function (): void {
 
 describe('the model in the usage ledger', function (): void {
     it('is the one each engine was granted with, whatever the settings say when the report comes', function (): void {
-        config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-v5']);
+        config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-of-today']);
         $call = ear1Call($this->device);
         // English alone takes another model than the one every other stream runs on.
         app(SettingsRepository::class)->set('assemblyai.fast_english', true);
@@ -702,7 +705,7 @@ describe('the model in the usage ledger', function (): void {
         expect($model('soniox'))->toBe('stt-rt-v6')
             ->and($model('assemblyai'))->toBe($asked['speech_model'])
             // Nothing was granted for it in this call: the settings answer.
-            ->and($model('soniox', 'dictation'))->toBe('stt-rt-v5');
+            ->and($model('soniox', 'dictation'))->toBe('stt-rt-of-today');
     });
 
     it('still knows the name a call was given before the update', function (): void {

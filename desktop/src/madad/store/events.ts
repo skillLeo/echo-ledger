@@ -143,6 +143,8 @@ export interface FinishedLine extends AnyLine {
   state: FactState;
   end_ms: number;
   echo?: boolean;
+  /** Ear 1 never finished it, so nobody heard how its sentence goes on: not sure, and never a yes, a price or an agreement. */
+  cut?: true;
   sound?: "normal" | "quiet" | "clipped" | "gaps";
   ear2?: { ms: number; agrees: boolean; text?: string };
   heard: { text: string; conf?: number };
@@ -204,7 +206,7 @@ export type CheckCard = {
   | { check: 3; level: "amber"; title_key: "check.extra_work"; vars: { part: Topic; own_price?: CardValue } }
   | { check: 4; level: "amber"; title_key: "check.day_off"; vars: { date: string; country: string; reason: "weekend" | "holiday"; holiday?: Names; expected?: boolean; better?: string; days?: { date: string; off: boolean }[] } }
   | { check: 5; level: "amber"; title_key: "check.promise"; vars: { by: OneSide; what: Names; due: string; new_due?: string; times?: number } }
-  | { check: 6; level: "amber"; title_key: "check.your_rule"; vars: { op: "at_least" | "at_most" | "never"; limit?: CardValue; now: CardValue } }
+  | { check: 6; level: "amber"; title_key: "check.your_rule"; vars: { op: "at_least" | "at_most" | "never"; limit?: CardValue; now: CardValue; agreed?: CardValue; agreed_for?: Topic[]; now_for?: Topic[]; difference?: CardValue; before?: CardValue } }
   | { check: 7; level: "red"; title_key: "check.not_sure"; vars?: Record<string, never> }
   | { check: 8; level: "teal"; title_key: "check.other_words"; vars: { said: string; clock?: Record<OneSide, TimeThere>; number?: number } }
   | { check: 9; level: "green"; title_key: "check.both_yes"; vars: { item_ids: string[] } }

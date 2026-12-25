@@ -112,9 +112,10 @@ final class TranscribeFinalJob implements ShouldQueue
 
         $provider = SttProviderKey::from($transcript->provider);
         // Since v1.6 (the Free plan): a person without transcription on EchoLedger has their own Groq key used, also for
-        // a transcript started before their plan changed or re-transcribed; without one it fails with what to do.
+        // a transcript started before their plan changed or re-transcribed; without one it fails with what to do. On Free
+        // with minutes, their key takes what the month's minutes do not reach any more.
         $ownKey = (bool) (($transcript->meta ?? [])['own_key'] ?? false);
-        if (! $ownKey && FinalTranscriptCoordinator::needsOwnKey($session, $provider)) {
+        if (! $ownKey && FinalTranscriptCoordinator::needsOwnKey($session, $provider, $transcript)) {
             $provider = SttProviderKey::Groq;
             $ownKey = true;
             $transcript->forceFill(['provider' => $provider->value, 'meta' => [...($transcript->meta ?? []), 'own_key' => true]])->save();

@@ -329,6 +329,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         forget_sign_in_mark(&state.data_dir, &signing_in, false);
         return Err(AppError::Keychain(e));
     }
+    // A call that is read only was the sign-in before's: it ends with that one's token (outside the queue's lock, which it takes).
+    crate::read_only::app::end(app);
     // What a hand-over that failed failed with, and whether settings.json is the sign-in before's again.
     let handed: Result<(), (AppError, bool)> = {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
@@ -718,6 +720,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
     // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.
     let one_at_a_time = state.sign_in_lock.lock().await;
+    // A call that is read only ends as this account's (outside the queue's lock, which it takes).
+    crate::read_only::app::end(&app);
     state.token_store.forget().map_err(AppError::Keychain)?;
     {
         // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
@@ -1251,6 +1255,8 @@ pub struct SettingsPatch {
     after_call: Option<crate::settings::AfterCall>,
     /// "When to ask" under Ask me: `after` (the card) or `start` (the banner beside the pill).
     ask_when: Option<crate::settings::AskWhen>,
+    /// "Open the call window": `always`, `with_file` or `never`.
+    call_window_opens: Option<crate::settings::CallWindowOpens>,
     /// 0, 5, 10, 20 or 30; anything else is refused.
     skip_calls_shorter_than_s: Option<u32>,
     /// 2, 3 or 5; anything else is refused.
@@ -1332,6 +1338,7 @@ impl SettingsPatch {
         // Choosing After a call answers the one-time notice about it.
         if let Some(v) = self.after_call { s.after_call = v; s.after_call_notice = false; }
         if let Some(v) = self.ask_when { s.ask_when = v; }
+        if let Some(v) = self.call_window_opens { s.call_window_opens = v; }
         if let Some(v) = self.skip_calls_shorter_than_s && crate::skipped::SHORTER_THAN_CHOICES.contains(&v) { s.skip_calls_shorter_than_s = v; }
         if let Some(v) = self.caption_lines { s.caption_lines = v; }
         if let Some(v) = &self.caption_style { s.caption_style = v.clone(); }
@@ -1601,14 +1608,14 @@ pub fn floating_tab_rect(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) 
 
 #[tauri::command]
 pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await)?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, source_app: Option<String>) -> AppResult<AppStatus> {
     let meeting = app.state::<AppState>().detect.meeting().map(|m| m.app.as_str());
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().or(meeting).unwrap_or("other"), false)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().or(meeting).unwrap_or("other"), false)).await)?;
     Ok(status(&app))
 }
 
@@ -1627,7 +1634,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
 /// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await)?;
     Ok(status(&app))
 }
 
@@ -1636,7 +1643,7 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
 pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
     // The next recording's project: an id as the server makes them, nothing else.
     project_id(&client_id)?;
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await)?;
     Ok(status(&app))
 }
 
@@ -2112,7 +2119,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         levels: state.capture.levels(),
         auto: info.is_some() && state.auto_started.load(std::sync::atomic::Ordering::SeqCst),
         hidden: state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
-        language: info.as_ref().and_then(|i| state.recording_language(&i.client_ref)),
+        language: info.as_ref().and_then(|i| state.call_language(&i.client_ref)),
         bluetooth_mic: info.is_some() && state.bluetooth_mic.load(std::sync::atomic::Ordering::SeqCst),
         screens: info.as_ref().and_then(|_| state.screens.pill()),
         screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
@@ -4110,7 +4117,7 @@ pub fn check_instructions(text: &str) -> AppResult<String> {
 /// The type a file goes to a client's workspace as, or why it cannot go: checked before anything is read or sent.
 pub fn check_client_file(path: &std::path::Path, size: u64) -> AppResult<&'static str> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "That file".into());
-    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), text or Markdown file.")))?;
+    let mime = crate::files::client_file_mime(path).ok_or_else(|| AppError::msg(format!("{name} cannot be added. Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.")))?;
     if size > crate::files::MAX_CLIENT_FILE_BYTES {
         return Err(AppError::msg(format!("{name} is larger than 20 MB.")));
     }

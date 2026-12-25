@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::hearing::sender::{Next, Sound, Talk};
 use desktop_lib::madad::door::{FromRelay, Next as There, Order, Orders, queue};
 use desktop_lib::madad::link::Way;
@@ -467,7 +468,16 @@ fn the_margin_stops_where_nobody_was_to_hear() {
         muted.mute(to, Side::Them, false);
         let stays = from < line.end_ms && to > line.start_ms;
         assert_eq!(muted.around(Side::Them, line), (!stays).then_some(goes), "muted {from} to {to}");
-        assert_eq!(muted.around(Side::Me, line), Some(full), "the other side is not");
+        // The microphone may have heard them, and the room keeps it for half a second.
+        let mut longer = open();
+        longer.mute(from, Side::Them, true);
+        longer.mute(to + 500, Side::Them, false);
+        assert_eq!(muted.around(Side::Me, line), longer.around(Side::Them, line), "ours, theirs off {from} to {to}");
+        let mut mine = open();
+        mine.mute(from, Side::Me, true);
+        mine.mute(to, Side::Me, false);
+        assert_eq!(mine.around(Side::Me, line), (!stays).then_some(goes), "mine off {from} to {to}");
+        assert_eq!(mine.around(Side::Them, line), Some(full), "their sound has nothing of ours");
     }
     // Two of them, and captions that only came back.
     let mut times = open();
@@ -524,6 +534,105 @@ fn a_line_near_a_muted_moment_goes_without_that_moment() {
     assert_as_it_is(&stage, "a muted moment");
 }
 
+/// The microphone's file has them in it, out of the loudspeakers: while their voice is off no line of ours goes from there.
+/// What was said before that goes as ever.
+#[test]
+fn a_line_of_ours_from_a_time_when_their_voice_was_off_stays_here() {
+    // Theirs is on again at 20 s: what they said last is in our file until 20.5 s, also when ours was off too until then.
+    for ours_too in [false, true] {
+        let mut soon = open();
+        soon.mute(10_000, Side::Them, true);
+        soon.mute(10_000, Side::Me, ours_too);
+        soon.mute(20_000, Side::Them, false);
+        soon.mute(20_100, Side::Me, false);
+        assert_eq!(soon.around(Side::Me, span(20_300, 21_000)), None, "{ours_too}");
+        assert_eq!(soon.around(Side::Me, span(20_600, 21_000)), Some(span(20_600, 22_800)), "{ours_too}");
+    }
+    let stage = Stage::new(Format::Plain);
+    stage.way.ready(READY);
+    stage.give(0, state("live", "on", "on"));
+    stage.give(34_000, line("me-1", 30_000, 33_000));
+    stage.give(45_000, state("live", "on", "on"));
+    stage.way.mute(Side::Them, true);
+    stage.give(61_000, line("me-2", 50_000, 52_000));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("me-1", 1, 1));
+    assert!(!frames(&stage.goes()).is_empty(), "said while both were on");
+    stage.give(NOW, again("me-2", 1, 1));
+    assert_as_it_is(&stage, "their voice was off");
+}
+
+// ---- when the computer sleeps
+
+/// The computer's clocks, moved by hand.
+#[derive(Clone, Default)]
+struct Hand(Arc<Mutex<Reading>>);
+
+impl SleepClock for Hand {
+    fn read(&self) -> Reading {
+        *self.0.lock().unwrap()
+    }
+}
+
+impl Hand {
+    fn sleep(&self, seconds: u64) {
+        self.0.lock().unwrap().asleep_ns += seconds * 1_000_000_000;
+    }
+}
+
+/// A call that runs, on a computer that can sleep.
+fn that_can_sleep() -> (Stage, Hand) {
+    let (mut stage, clocks) = (Stage::new(Format::Plain), Hand::default());
+    stage.way = stage.way.with_sleep_clock(Box::new(clocks.clone()));
+    stage.way.ready(READY);
+    stage.give(0, state("live", "on", "on"));
+    (stage, clocks)
+}
+
+#[test]
+fn a_side_muted_right_after_a_sleep_is_muted_from_there_on() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(100_000, state("live", "on", "on"));
+    clocks.sleep(60);
+    stage.way.mute(Side::Them, true);
+    stage.give(105_000, state("live", "on", "on"));
+    stage.way.mute(Side::Them, false);
+    stage.give(106_000, line("them-1", 101_000, 103_000));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "said while it was muted");
+}
+
+#[test]
+fn a_relay_that_came_back_after_a_sleep_has_what_is_said_from_then_on() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(NOW, state("live", "on", "on"));
+    clocks.sleep(60);
+    stage.way.lost();
+    stage.way.ready(&READY.replace(r#""resumed":true"#, r#""resumed":false"#));
+    // The record says first that the call is live: before that no job goes to a new relay.
+    stage.give(NOW, state("live", "on", "on"));
+    stage.give(NOW + 5_000, line("them-1", NOW + 1_000, NOW + 2_000));
+    stage.texts();
+    stage.give(NOW + 5_000, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "a line after the sleep");
+}
+
+#[test]
+fn a_relay_lets_go_in_a_pause_with_a_sleep_in_it_too() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(NOW, line("them-1", NOW - 20_000, NOW - 19_000));
+    stage.give(NOW, state("paused", "on", "paused"));
+    clocks.sleep(60);
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    let from = NOW - 20_000 - AROUND_MS;
+    assert_is(&samples(&stage.goes(), Side::Them, from), Side::Them, from, NOW - 19_000 + AROUND_MS);
+}
+
 // ---- what ends it
 
 /// Nothing of the hand-over goes any more, also when it was still being read.
@@ -572,8 +681,34 @@ fn it_ends_with_the_checks_the_captions_the_call_and_the_connection() {
     stage.way.ready(READY);
     stage.give(NOW, state("live", "on", "on"));
     assert_eq!((stage.texts().len(), stage.goes().len()), (1, 0), "nothing of it on the next connection");
-    // Every `ready` also says that sentences can be written.
-    assert_eq!(stage.told(), [json!("away"), json!("there"), json!({"in": "sentences", "data": {"state": "on"}})]);
+    // Every `ready` also says that sentences can be written, that a model looks at the lines, and which file the checks have.
+    let is = |what: &str, state: &str| json!({"in": what, "data": {"state": state}});
+    assert_eq!(stage.told(), [json!("away"), json!("there"), is("sentences", "on"), is("looks", "on"), is("pack", "none")]);
+}
+
+#[test]
+fn a_line_that_is_gone_is_forgotten_and_with_the_call_all_of_them() {
+    let gone = |id: &str| said("line.gone", json!({"line_id": id, "reason": "echo"}));
+    let stage = Stage::asked_for();
+    stage.give(NOW, line("them-2", 100_000, 101_000));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    stage.goes_until(|gone| gone.len() == 4);
+    stage.give(NOW, gone("them-2"));
+    assert_eq!(frames(&stage.goes_until(|gone| frames(gone).len() == 2)).len(), 2, "another line is gone: this one goes on");
+    stage.give(NOW, gone("them-1"));
+    assert_is_over(&stage, "its line is gone");
+    for id in ["them-1", "them-2"] {
+        stage.give(NOW, again(id, 1, 2));
+        assert_as_it_is(&stage, id);
+    }
+
+    let stage = Stage::asked_for();
+    stage.give(NOW, state("ended", "on", "on"));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "the call was over");
 }
 
 #[test]

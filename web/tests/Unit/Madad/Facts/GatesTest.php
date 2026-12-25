@@ -218,6 +218,20 @@ it('shows the whole sentence as the proof, and only the quote when a word around
         ->and($quote(['them: '.str_repeat('We talk and talk ', 20).'5,000 riyals.']))->toBe('5,000 riyals');
 });
 
+it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it', function (string $line, string $quote, array $unsure, ?string $shown) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments([["them: {$line}", 'unsure' => $unsure]], 'en')), [new Claim('L1', $quote, 'condition', 'offered')]);
+
+    expect(($passed->facts[0] ?? null)?->quote->text())->toBe($shown)->and($passed->dropped)->toBe($shown === null ? ['cut' => 1] : []);
+})->with([
+    'the whole sentence is shown' => ['The hosting is included if you sign for a year.', 'The hosting is included', [], 'The hosting is included if you sign for a year.'],
+    'a word of the "if" is not sure' => ['The hosting is included if you sign for a year.', 'The hosting is included', ['year.'], null],
+    'a word is not sure, and there is no "if"' => ['The hosting is included for the shop in Kareem Street.', 'The hosting is included', ['Kareem'], 'The hosting is included'],
+    'the "if" is in the quote' => ['The hosting is included if you sign, as Kareem said.', 'The hosting is included if you sign', ['Kareem'], 'The hosting is included if you sign'],
+    'the "not" is left out' => ['The hosting for Kareem does not come from us.', 'come from us', ['Kareem'], null],
+    'the "if" stands far behind it' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'if you sign for a year.', 'The hosting is included', [], null],
+    'the sentence is too long, and has no "if"' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'and for the big one.', 'The hosting is included', [], 'The hosting is included'],
+]);
+
 it('keeps the last of two prices one person gives in the same breath, but not a price that was answered', function () {
     $run = fn (array $lines, Claim ...$claims): string => gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), $claims));
     $first = new Claim('L1', '4,000 riyals', 'price', 'offered', topic: 'T1');
@@ -286,23 +300,31 @@ it('reads on a page what the client pays and what the one who offers does', func
     'an order' => [['Purchase order, quotation 12', 'The soil is on you.'], 'The soil is on you', ['soil'], 'value'],
 ]);
 
+/** The seconds the processor has worked for this test run: a busy machine makes the clock go on, not these. */
+function gateWork(): float
+{
+    $used = getrusage();
+
+    return $used['ru_utime.tv_sec'] + $used['ru_stime.tv_sec'] + ($used['ru_utime.tv_usec'] + $used['ru_stime.tv_usec']) / 1e6;
+}
+
 it('is done with a very long line at once, whatever is said in it again and again', function (string $part) {
     $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) $n, $part), range(1, 200)));
     $words = array_slice(explode(' ', $text), 300, 8);
     $lines = Lines::ofCall(gateSegments(['them: And the frames?', "me: {$text}", 'them: Yes, okay, deal.']));
-    $from = microtime(true);
+    $from = gateWork();
 
     foreach (['price', 'scope', 'date', 'quantity', 'promise'] as $kind) {
         Gates::run('call', $lines, [new Claim('L2', implode(' ', $words), $kind, topic: 'T1', topicWords: ['frames', 'hooks'], yesRef: 'L3', yesQuote: 'Yes, okay, deal.')]);
     }
 
     // It takes about a second. When every "no" asked again for all that stands before it, it never came to an end.
-    expect(microtime(true) - $from)->toBeLessThan(40.0);
+    expect(gateWork() - $from)->toBeLessThan(12.0);
 })->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,', 'you pay nothing not anything']);
 
 it('is done with a very long answer at once too, and with a long line between the offer and the yes', function (string $part) {
     $text = implode(' ', array_map(static fn (int $n): string => str_replace('#', (string) (1 + $n % 40), $part), range(1, 100)));
-    $from = microtime(true);
+    $from = gateWork();
 
     foreach (['price' => ['The frames are 5,800 dollars', '5,800 dollars'], 'date' => ['We bring the frames on Thursday the ninth', 'on Thursday the ninth'], 'payment' => ['You pay thirty percent for the frames now', 'thirty percent']] as $kind => [$offer, $quote]) {
         foreach ([["{$text} Yes, deal.", 'Good.', 'L2'], [$text, 'Yes, deal.', 'L3']] as [$answer, $next, $yes]) {
@@ -312,7 +334,7 @@ it('is done with a very long answer at once too, and with a long line between th
     }
 
     // It takes about two seconds. When every number of the answer was looked for from the start again, it took minutes.
-    expect(microtime(true) - $from)->toBeLessThan(40.0);
+    expect(gateWork() - $from)->toBeLessThan(12.0);
 })->with(['thirty percent, thirty, okay.', '#,000 and #,500,', 'It is #,800 dollars, okay?', 'Let me check. Good.', 'No no, the wood is safe.']);
 
 it('reads nothing from a line that is longer than any line can be, and believes nothing beside it', function () {
@@ -385,7 +407,7 @@ it('has every word of its lists in four writings, and finds each of them in a li
     // an "and" that is written onto the next word, a "two" that is only an ending, the English "twelfth", a "half" of the
     // next number written with Latin letters, a number that the reader takes for another word.
     $notNeeded = [
-        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'note_down en', 'is_words ar', 'will_words en',
+        'no_verb en', 'note_first ar', 'note_first ur', 'note_first ur-Latn', 'is_words ar', 'will_words en',
         'will_words ar', 'of_it en', 'of_it ar', 'persons ar', 'is_on ar', 'theirs ar', 'seems en', 'seems ar', 'no_and en',
         'no_and ur', 'no_and ur-Latn', 'not_alone ar', 'half_before en', 'half_before ar', 'half_before ur', 'two_things en',
         'two_things ur', 'two_things ur-Latn', 'no_dual en', 'no_dual ur', 'no_dual ur-Latn', 'two_alone en', 'two_alone ur',
@@ -393,7 +415,17 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'on_day ar', 'month_of en', 'month_of ar', 'one_unit en', 'takes ur', 'takes ur-Latn', 'takes_behind en',
         'takes_behind ar', 'from_day ur', 'change_or_not en', 'change_or_not ur', 'change_or_not ur-Latn', 'not_what en',
         'not_what ur-Latn', 'no_number ar', 'no_number ur', 'no_not en', 'no_not ur', 'no_not ur-Latn', 'single en',
-        'single ur', 'single ur-Latn',
+        'single ur', 'single ur-Latn', 'with_thing_behind en', 'when_thing_behind en', 'when_thing_behind ar', 'in_thing ur',
+        'in_thing ur-Latn', 'in_thing_behind en', 'in_thing_behind ar', 'for_thing_behind en', 'for_thing_behind ar', 'spent_on en',
+        'spent_on ar',
+        // Behind the thing in Urdu, and written otherwise in Arabic: "الطلب الملغى".
+        'cancel_as_name ur', 'cancel_as_name ur-Latn', 'cancel_is_done ur', 'cancel_is_done ur-Latn', 'am_doing ar',
+        'am_doing ur', 'am_doing ur-Latn', 'whoever ar', 'whoever ur', 'whoever ur-Latn', 'name_between ur',
+        'name_between ur-Latn', 'name_is ur', 'name_is ur-Latn', 'cancel_attribute ar',
+        'before_a_name ar', 'before_a_name ur', 'before_a_name ur-Latn', 'how_to ar', 'how_to ur', 'how_to ur-Latn',
+        'is_now ar', 'is_now ur', 'is_now ur-Latn', 'we_say en', 'we_say ar', 'to_it en', 'to_it ar',
+        'then_word en', 'then_word ar', 'for_one ar', 'for_it en', 'for_it ar', 'units en', 'units ar',
+        'i_said en', 'i_said ar', 'order_tail ar',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

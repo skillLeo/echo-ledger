@@ -43,8 +43,8 @@ commands.allow = [
   "pending_delete", "pending_delete_undo", "pending_keep", "pending_keep_audio", "pending_list", "pending_rename",
   "pending_set_language", "people_list", "permission_notice_dismiss", "permission_request", "permissions_status",
   "person_get", "person_label", "person_rule_delete", "person_rule_read", "person_rule_save", "person_rules",
-  "person_try", "person_where", "person_where_set", "plan_change_cancel", "plan_change_preview",
-  "plan_change_request",
+  "person_text_add", "person_try", "person_try_rate", "person_where", "person_where_set", "plan_change_cancel",
+  "plan_change_preview", "plan_change_request",
   "playable_audio", "privacy_concealed", "privacy_diagnostics", "privacy_hide_again", "privacy_main_hide",
   "privacy_main_show", "privacy_move_to_other_display", "privacy_open_check", "privacy_open_share_settings",
   "privacy_set_hidden", "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
@@ -214,9 +214,11 @@ commands.allow = [
   "live_translate_status",
   "madad_after", "madad_answer", "madad_before", "madad_card", "madad_card_link", "madad_card_share", "madad_card_take_back",
   "madad_command", "madad_file_now", "madad_filing", "madad_follow", "madad_headset", "madad_hear", "madad_hear_ready", "madad_hear_stop",
-  "madad_open_recording", "madad_people", "madad_person_new", "madad_pick", "madad_picked", "madad_where", "madad_where_set", "madad_who",
+  "madad_languages", "madad_languages_set", "madad_open_recording", "madad_people", "madad_person_new", "madad_pick", "madad_picked", "madad_where", "madad_where_set", "madad_which", "madad_who",
   "madad_captions", "madad_open_file", "madad_voice", "mark_moment", "pause_recording", "resume_recording", "start_recording", "stop_recording",
-  "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps",
+  "open_privacy_settings", "privacy_concealed", "privacy_status", "read_only",
+  "screen_help_drop_look", "screen_help_look", "screen_help_pick", "screen_help_pick_system", "screen_help_set", "screen_help_state", "screen_help_windows",
+  "set_window_theme", "title_double_click", "translate_apps",
   "translate_start", "translate_status", "translate_stop",
   "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]
@@ -225,12 +227,14 @@ commands.allow = [
 identifier = "window-call-bar"
 description = "The call window's small bar (views/call/CallBar)."
 commands.allow = [
-  "call_facts", "call_goal", "call_goal_set", "call_share", "call_window", "error_report", "live_translate_status",
+  "call_facts", "call_goal", "call_goal_set", "call_share", "call_window", "call_yes", "error_report", "live_translate_status",
   "madad_after", "madad_answer", "madad_before", "madad_card", "madad_card_link", "madad_card_share", "madad_card_take_back",
   "madad_command", "madad_file_now", "madad_filing", "madad_follow", "madad_headset", "madad_hear", "madad_hear_ready", "madad_hear_stop",
-  "madad_open_recording", "madad_people", "madad_person_new", "madad_pick", "madad_picked", "madad_where", "madad_where_set", "madad_who",
+  "madad_languages", "madad_languages_set", "madad_open_recording", "madad_people", "madad_person_new", "madad_pick", "madad_picked", "madad_where", "madad_where_set", "madad_which", "madad_who",
   "madad_captions", "madad_open_file", "madad_voice", "mark_moment", "pause_recording", "resume_recording", "start_recording", "stop_recording",
-  "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps",
+  "open_privacy_settings", "privacy_concealed", "privacy_status", "read_only",
+  "screen_help_drop_look", "screen_help_look", "screen_help_pick", "screen_help_pick_system", "screen_help_set", "screen_help_state", "screen_help_windows",
+  "set_window_theme", "title_double_click", "translate_apps",
   "translate_start", "translate_status", "translate_stop",
   "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]

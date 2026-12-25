@@ -107,6 +107,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ]),
   // The pages before and after a call, and the choice of the person.
   ["page-before", "moment=before&page=ready", 1440, 900],
+  ["page-before-no-voice", "moment=before&page=ready&voice=0", 1440, 900],
+  ["page-before-no-voice-side", "moment=before&page=ready&voice=0", 418, 860],
   ["page-before-reading", "moment=before&page=reading", 1440, 900],
   ["page-before-nobody", "moment=before&page=nobody&file=none", 1440, 900],
   ["page-before-no-sound", "moment=before&page=no-sound", 1440, 900],
@@ -118,6 +120,8 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["page-before-which-1024", "moment=before&page=which", 1024, 700],
   ["page-before-which-side", "moment=before&page=which", 418, 860],
   ["page-before-confirm", "moment=before&page=confirm", 1440, 900],
+  ["page-before-writing", "moment=before&page=writing", 1440, 900],
+  ["page-before-no-sentences", "moment=before&page=no-sentences", 1440, 900],
   ["page-before-confirm-fix", "moment=before&page=confirm", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
   ["page-before-confirm-1024", "moment=before&page=confirm", 1024, 700],
   ["page-before-1024", "moment=before&page=ready", 1024, 700],

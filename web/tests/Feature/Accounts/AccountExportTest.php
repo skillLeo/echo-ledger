@@ -9,6 +9,10 @@ use App\Models\AppFeedback;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientContact;
+use App\Models\ClientKeyterm;
+use App\Models\ClientSentences;
+use App\Models\FilingRule;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
@@ -21,9 +25,11 @@ use App\Services\Views\TranscriptViews;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -77,7 +83,10 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $user = Fx::user(['email' => 'keeper@example.test']);
     [$device, $token] = $this->enroll($user);
     $made = exportLibrary($this, $device);
-    Where::say(Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole(), ['country' => 'PK', 'city' => 'karachi']);
+    $project = Client::query()->withoutGlobalScopes()->where('user_id', $user->id)->sole();
+    Where::say($project, ['country' => 'PK', 'city' => 'karachi']);
+    $sentence = ['en' => 'Will the logo payment come?', 'ar' => 'هل ستصل دفعة الشعار؟', 'ur' => 'کیا لوگو کی ادائیگی آ جائے گی؟'];
+    ClientSentences::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'mark' => str_repeat('a', 64), 'state' => 'written', 'items' => [['n' => 0, ...$sentence]]]);
     $other = Fx::user();
     CaptureSession::factory()->create(['user_id' => $other->id, 'title' => 'SOMEONE-ELSES-CALL']);
 
@@ -119,7 +128,9 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
         ->and($manifest['recordings'])->toHaveCount(1)
         ->and($manifest['recordings'][0]['project'])->toBe('Acme Builders')
         ->and($manifest['projects'][0]['name'])->toBe('Acme Builders')
-        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi']);
+        ->and($manifest['projects'][0]['where'])->toBe(['country' => 'PK', 'city' => 'karachi', 'tz' => 'Asia/Karachi'])
+        // The sentences before a call, as they are kept.
+        ->and($manifest['projects'][0]['sentences'])->toBe([$sentence]);
     $all = '';
     foreach ($names as $name) {
         $all .= (string) $zip->getFromName($name);
@@ -127,6 +138,63 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     expect($all)->not->toContain('SOMEONE-ELSES-CALL');
     $zip->close();
     expect(is_dir(storage_path('app/private/export-work/'.$export->id)))->toBeFalse();
+});
+
+it('has how a project is set up, and a recording\'s labels, bookmarks and every version of its words', function () {
+    $user = Fx::user();
+    $project = Fx::client($user, 'Acme Builders');
+    Fx::client($user, 'Empty');
+    ClientContact::query()->create(['client_id' => $project->id, 'name' => 'Omar', 'phone' => '+923001234567', 'email' => 'omar@example.test']);
+    ClientKeyterm::query()->create(['client_id' => $project->id, 'term' => 'Nightingale']);
+    FilingRule::query()->create(['workspace_id' => $project->workspace_id, 'user_id' => $user->id, 'client_id' => $project->id, 'kind' => 'title', 'value' => 'shipment', 'match_value' => 'shipment']);
+    ClientContact::query()->create(['client_id' => Fx::client(Fx::user())->id, 'name' => 'SOMEONE-ELSES-CONTACT']);
+    // No transcript: the bookmarks stand in the list all the same.
+    $bare = Fx::session($user, null, ['title' => 'Bare', 'client_id' => $project->id]);
+    $bare->markers()->create(['at_ms' => 1000, 'note' => 'Price here', 'source' => 'device']);
+    $bare->labels()->create(['label' => 'Clients']);
+    $edited = Fx::session($user, null, ['title' => 'Edited', 'client_id' => $project->id]);
+    Fx::transcript($edited, 'After the edit')->revisions()->create(['source' => 'original', 'segments' => [['text' => 'Before the edit']], 'text' => 'Before the edit']);
+
+    $export = AccountExport::query()->create(['user_id' => $user->id, 'status' => 'making']);
+    app(AccountExporter::class)->build($export);
+    $zip = openExport($this, (string) $export->fresh()->downloadUrl());
+    $read = fn (string $name): mixed => json_decode((string) $zip->getFromName($name), true);
+    $listed = collect($read('manifest.json')['recordings'])->keyBy('title');
+    $history = 'recordings/'.$edited->started_at->format('Y-m-d').' Edited/transcript-history.json';
+
+    expect($read('projects/Acme Builders/contacts.json'))->toBe([['name' => 'Omar', 'phone' => '+923001234567', 'email' => 'omar@example.test', 'language' => null]])
+        ->and($read('projects/Acme Builders/words.json'))->toBe(['Nightingale'])
+        ->and($read('projects/Acme Builders/filing-rules.json')[0])->toMatchArray(['kind' => 'title', 'value' => 'shipment'])
+        ->and($listed['Bare'])->toMatchArray(['labels' => ['Clients'], 'pinned' => false, 'bookmarks' => [['at_ms' => 1000, 'tag' => null, 'note' => 'Price here']]])
+        ->and($listed['Edited']['files'])->toContain($history)->and($read($history)[0])->toMatchArray(['source' => 'original', 'text' => 'Before the edit'])
+        ->and(collect($read('manifest.json')['projects'])->firstWhere('name', 'Empty')['files'])->toBe([])
+        ->and($zip->getFromName('projects/Acme Builders/contacts.json'))->not->toContain('SOMEONE-ELSES');
+    $zip->close();
+});
+
+it('takes the versions of a long transcript one by one, or the worker has no memory left and there is no export', function () {
+    $user = Fx::user();
+    $transcript = Fx::transcript(Fx::session($user, null, ['title' => 'Long']), 'As it is now');
+    $words = array_map(static fn (int $i): array => ['text' => "word{$i}", 'start_ms' => $i * 300, 'end_ms' => $i * 300 + 250, 'confidence' => 0.98], range(1, 12));
+    $segments = (string) json_encode(array_map(static fn (int $i): array => ['speaker' => 'A', 'text' => "line {$i}", 'start_ms' => $i * 4000, 'end_ms' => $i * 4000 + 3900, 'words' => $words], range(1, 900)));
+    foreach (range(1, 20) as $n) {
+        DB::table('transcript_revisions')->insert(['id' => (string) Str::ulid(now()->addSeconds($n)), 'transcript_id' => $transcript->id, 'source' => $n === 1 ? 'original' : 'edit',
+            'segments' => $segments, 'text' => "Version {$n}", 'created_at' => now()->addSeconds($n)]);
+    }
+    unset($segments);
+
+    $export = AccountExport::query()->create(['user_id' => $user->id, 'status' => 'making']);
+    memory_reset_peak_usage();
+    $before = memory_get_usage();
+    app(AccountExporter::class)->build($export);
+    expect(memory_get_peak_usage() - $before)->toBeLessThan(60 * 1024 * 1024);
+
+    $zip = openExport($this, (string) $export->fresh()->downloadUrl());
+    $name = collect(range(0, $zip->numFiles - 1))->map(fn (int $i): string => (string) $zip->getNameIndex($i))->first(fn (string $name): bool => str_ends_with($name, '-history.json'));
+    $versions = json_decode((string) $zip->getFromName((string) $name), true, flags: JSON_THROW_ON_ERROR);
+    $zip->close();
+    expect(array_column($versions, 'text'))->toBe(array_map(static fn (int $n): string => "Version {$n}", range(1, 20)))
+        ->and($versions[0]['source'])->toBe('original')->and($versions[19]['segments'])->toHaveCount(900);
 });
 
 it('keeps one export at a time, and answers 404 for another account\'s', function () {

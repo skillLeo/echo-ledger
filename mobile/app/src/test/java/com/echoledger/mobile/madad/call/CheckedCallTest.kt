@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.call
 
+import com.echoledger.mobile.madad.CallCommand
 import com.echoledger.mobile.madad.FactState
 import com.echoledger.mobile.madad.keeper.CallRecord
 import com.echoledger.mobile.madad.keeper.CallTime
@@ -8,9 +9,15 @@ import com.echoledger.mobile.madad.keeper.KeeperAnswer
 import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.MadadLibrary
 import com.echoledger.mobile.madad.keeper.Recorded
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -99,6 +106,28 @@ class CheckedCallTest {
             listOf("ear: pause true", "ear: pause false", "ear: finish", "rules: done", "ear: leave", "way: stop", "news: over"),
             play.log.drop(2)
         )
+    }
+
+    @Test
+    fun `at its end it gives the last record of every line, once`() {
+        val play = play()
+        play.until(585_900)
+        play.atEnd()
+        play.settle()
+        assertTrue("not before the last results", play.lastLines.isEmpty())
+        play.until(592_000)
+        repeat(12) { play.waits(1_000) }
+        val shown = LinkedHashMap<String, JsonObject>()
+        for (message in play.messages) {
+            val data = Json.parseToJsonElement(message.json).jsonObject.getValue("data").jsonObject
+            data["line_id"]?.takeIf { message.type == "line.gone" }?.let { shown.remove(it.jsonPrimitive.content) }
+            (data["line"] as? JsonObject)?.let { shown[it.getValue("id").jsonPrimitive.content] = it }
+        }
+        val kept = play.lastLines.single().flatMap { part ->
+            Json.parseToJsonElement(part).jsonObject.getValue("data").jsonObject.getValue("lines").jsonArray.map { it.jsonObject }
+        }.associateBy { it.getValue("id").jsonPrimitive.content }
+        assertTrue("${shown.size} lines", shown.size > 10)
+        assertEquals(shown.toMap(), kept)
     }
 
     @Test
@@ -249,6 +278,24 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `a web page that follows the call gets all of it over the way that asked`() {
+        val play = play()
+        play.until(20_000)
+        val way = play.ways.single()
+        assertEquals("nobody asked", 0, way.whole.size)
+        way.back.whole()
+        play.settle()
+        val parts = way.whole.single()
+        assertTrue(parts.all { it.type == "call.snapshot" })
+        assertTrue(parts.any { "Good morning Khalid. How are you?" in it.json })
+
+        play.call.forget()
+        way.back.whole()
+        Thread.sleep(50)
+        assertEquals("a deleted recording gives nothing more", 1, way.whole.size)
+    }
+
+    @Test
     fun `a recording that is deleted right after its end takes back what still waits for the relay`() {
         val play = play()
         play.until(20_000)
@@ -308,6 +355,38 @@ class CheckedCallTest {
     }
 
     @Test
+    fun `whose file it is reaches the relay's ticket and the ear, and every screen`() {
+        val play = play()
+        play.until(20_000)
+        val way = play.ways.single()
+        val ear = play.ears.single()
+        assertEquals(listOf<String?>(null), way.with.toList())
+        for (file in listOf("p_1", "p_2", null)) {
+            play.call.send(CallCommand.pickFile(file))
+            play.settle()
+            assertEquals(file, play.now.state?.fileId)
+            assertEquals(file, way.with.last())
+            assertEquals(file, ear.with.last())
+        }
+        assertEquals(listOf(null, "p_1", "p_2", null), way.with.toList())
+        assertNull("nobody's, so the recording goes where it always went", play.call.picked)
+        assertEquals("the call goes on as before", listOf("live", "on"), play.now.state?.run { listOf(state, checks) })
+    }
+
+    @Test
+    fun `a record that begins again still knows whose file it is`() {
+        val play = play(rules = { PicksAndBreaks() })
+        play.settle()
+        play.call.send(CallCommand.pickFile("p_1"))
+        play.settle()
+        play.ears.single().heard.words(1, "break")
+        play.settle()
+        assertEquals(2, play.ways.size)
+        assertEquals("p_1", play.ways.last().with.last())
+        assertEquals("the recording goes there too", "p_1", play.call.picked)
+    }
+
+    @Test
     fun `another language gets new streams, and the same one changes nothing`() {
         val play = play()
         play.call.language("ur")
@@ -335,6 +414,15 @@ class CheckedCallTest {
 
     private companion object {
         val STARTS = Recorded(false, "on", "Google Meet", "en", "ur", null)
+    }
+
+    /** As [Breaks], and it takes a pick. */
+    private class PicksAndBreaks(private val breaks: Breaks = Breaks()) : CallRecord by breaks {
+        override fun app(at: CallTime, input: String): KeeperAnswer {
+            if ("file.pick" !in input) return breaks.app(at, input)
+            val state = """{"v":1,"seq":2,"type":"call.state","call":"c","at_ms":0,"data":{"state":"live","file_id":"p_1"}}"""
+            return KeeperAnswer.Given(listOf(KeptMessage(2, "call.state", state)), null)
+        }
     }
 
     /** Rules that break on every word. */

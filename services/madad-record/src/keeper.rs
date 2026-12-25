@@ -17,6 +17,7 @@ mod translate;
 /// How important a card is: the lowest number goes first. For whoever shows one card without a call.
 pub use cards::rank as rank_of_card;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use madad_core::names::{NameIn, NameList};
@@ -92,6 +93,7 @@ pub struct Keeper {
     relay_pack: Option<PackState>,
     /// `facts::certain` for the first answer of a model, `facts::believable` for the last one.
     trusts: [translate::Trusts; 2],
+    compared: RefCell<translate::Compared>,
     commands: HashSet<String>,
 
     lines: Vec<Entry>,
@@ -137,6 +139,9 @@ struct Entry {
     /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of
     /// this line any more (section 2, rule 5).
     is_unsure: bool,
+    /// The ear never finished it. Whoever hears it again hears the same half, so a value in it is clear only when our user taps it. This
+    /// stays when `line.cut` goes with the first tap.
+    was_cut: bool,
     /// The translation without the open questions in it, while there is one.
     plain: Option<String>,
     /// How good the settled translation is.
@@ -233,6 +238,7 @@ impl Keeper {
             relay: Relay::On,
             checks_used_up: false,
             trusts: [facts::certain, facts::believable],
+            compared: RefCell::default(),
             commands: HashSet::new(),
             lines: Vec::new(),
             by_id: HashMap::new(),
@@ -274,6 +280,7 @@ impl Keeper {
             Input::Names(names) => {
                 let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
                 self.names = NameList::new(&names);
+                self.compared.take();
             }
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
@@ -348,6 +355,7 @@ impl Keeper {
     #[doc(hidden)]
     pub fn trust_with(&mut self, certain: translate::Trusts, believable: translate::Trusts) {
         self.trusts = [certain, believable];
+        self.compared.take();
     }
 
     /// Counts for the log and the measurements: never a word, a name or a value.
@@ -444,7 +452,7 @@ impl Keeper {
         line.rev = entry.line.rev + 1;
         line.state = match kind {
             "line.words" => State::Moving,
-            _ => line::state_of(&line.facts, kind != "line.final"),
+            _ => line::state_of(&line, kind != "line.final"),
         };
         if entry.phase == Phase::Settled {
             self.take_back(i, &line, about.by);

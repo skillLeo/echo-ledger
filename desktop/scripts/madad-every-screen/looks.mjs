@@ -90,7 +90,7 @@ export const PAGES = {
       { name: "one column", query: "moment=live&layout=column", with: story("card"), sizes: ["1440", "1024"] },
       { name: "focus", query: "moment=live&layout=focus", with: story("card"), sizes: ["1440", "1024"] },
       { name: "a doubt, heard again", query: "moment=live&core=1&again=1", with: story("listening"), sizes: ["1440", "1024"] },
-      { name: "a doubt, what to ask", query: "moment=live&core=1&again=1&missed=1", with: story("ask") },
+      { name: "a doubt, what to ask", query: "moment=live&core=1&again=1", with: story("ask") },
       { name: "a doubt, not heard", query: "moment=live&core=1&again=1", with: story("unsure"), sizes: ["1440", "1024"] },
       { name: "not sure", query: "moment=live&core=1", with: story("notSure"), sizes: ["1440"] },
       { name: "a day off", query: "moment=live&core=1", with: story("dayOff"), sizes: ["1440"] },

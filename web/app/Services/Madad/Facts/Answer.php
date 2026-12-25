@@ -29,6 +29,8 @@ final class Answer
     /** Words that may stand around a yes without changing it. */
     private const SMALL = ['filler', 'with_yes', 'yes_strong', 'yes_weak'];
 
+    private const DAYS = ['day', 'date', 'weekday'];
+
     /** A question with one of these is about the deal: "okay, with tax?". */
     private const ASKS_ABOUT_IT = ['tax', 'fee', 'included', 'not_included', 'tags', 'yes_strong', 'yes_weak'];
 
@@ -59,9 +61,12 @@ final class Answer
     /** How far the same line goes on to something else behind the yes. */
     public function turn(): int
     {
-        $behind = max([0, ...array_map(fn (array $yes): int => Sentences::around($this->text, $yes[0], $yes[1], clauses: false)[1], $this->places())]);
+        $sentences = array_map(fn (array $yes): array => Sentences::around($this->text, $yes[0], $yes[1], clauses: false), $this->places());
+        $behind = max([0, ...array_column($sentences, 1)]);
+        // "Fine, cheque or online?": how it is paid is the next thing.
+        $asksHow = array_any($this->places(), fn (array $yes, int $n): bool => $this->asksHow(new Span(new Line(ref: '', text: $this->text, language: $this->lang), $yes[1], max($yes[1], $sentences[$n][1]))));
 
-        return max([0, ...array_map(fn (string $sentence): int => AfterYes::turn($sentence, $this->lang, $this->offer), $this->sentencesOf($this->cut($behind, null)))]);
+        return max([$asksHow ? 1 : 0, ...array_map(fn (string $sentence): int => AfterYes::turn($sentence, $this->lang, $this->offer), $this->sentencesOf($this->cut($behind, null)))]);
     }
 
     /**
@@ -77,9 +82,11 @@ final class Answer
     private function holds(int $from, int $to, bool $isStrong, string $rest): bool
     {
         [$start, $end] = Sentences::around($this->text, $from, $to, clauses: false);
-        $own = $this->cut($start, $end);
         $later = trim($this->cut($end, null).' '.$rest);
         $isNamed = $this->isNamedAt($from, $to);
+        $isAmongOthers = ! $isNamed && $this->isAmongOthers($from, $to, $isStrong);
+        [$start, $end] = $isAmongOthers ? Sentences::around($this->text, $from, $to, clauses: true) : [$start, $end];
+        $own = $this->cut($start, $end);
         $isFirm = $isStrong || $isNamed;
         // "Let me check. Yes." to a price can still be about the checking.
         $before = $isNamed || ! $this->offer->isMoney() ? $this->withoutLooks($this->cut(0, $start)) : $this->cut(0, $start);
@@ -90,7 +97,9 @@ final class Answer
         };
         $line = new Line(ref: '', text: $isFirm ? $own : $scope, language: $this->lang);
         $yes = $isNamed ? $this->cut(...Sentences::around($this->text, $from, $to, clauses: true)) : $scope;
-        if (Nearby::free('never_yes', $line) !== [] || in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
+        // "Not on a Friday." – "Sure, not Friday.": who says the "not" again agrees to it.
+        $isSaidAgain = $isNamed && Nearby::nots($this->offer->quote) !== [];
+        if (Nearby::free('never_yes', $line) !== [] || (! $isSaidAgain && in_array(KeyFacts::answer($yes, $this->lang), ['no', 'not yet'], true)) || Answers::isDenied($scope, $this->lang, $this->offer, $isNamed)) {
             return false;
         }
         if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm || ! $this->offer->isMoney())
@@ -101,13 +110,18 @@ final class Answer
         if ($isNamed ? AfterYes::isCalledOff($before, $this->lang, $this->offer) : (Answers::isSpoiled($before, $this->lang, $this->offer, self::SPOILS_BEFORE) || Answers::isDenied($before, $this->lang, $this->offer))) {
             return false;
         }
+        // "Yes, five thousand, you told me, and I told you no": a polite yes that says the price again needs, as a bare "okay"
+        // does, that all the rest goes with it. "Okay, five thousand, we start tomorrow" does.
         if ($isNamed) {
-            return true;
+            return $isStrong || ! $this->offer->isMoney() || ($this->isKnown($this->withoutNext($start, $end, $to), 'thanks', 'then_next', 'calls', 'days') && $this->isKnownLater($later));
         }
 
+        if ($isAmongOthers) {
+            return true;
+        }
         // "Okay thank you" says goodbye. Behind a strong yes, and in a sentence of its own, thanks change nothing.
         if ($isStrong) {
-            return $this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to);
+            return ($this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to) && ! $this->isForOther($to, $end));
         }
         // Nobody hides behind a polite "okay" when it is about a day or a condition: there it is enough that it comes first.
         // "Yes, hosting too" asks for more than was offered.
@@ -118,14 +132,78 @@ final class Answer
         return $this->isKnown($own) && $this->isKnownLater($later);
     }
 
+    /**
+     * The sentence of the yes without what goes on from it: "three lakh. Fine, do you take a cheque or a transfer?" leaves nothing open,
+     * and "half, yes okay, that will be some forty thousand" only counts what the half comes to.
+     */
+    private function withoutNext(int $start, int $end, int $yesEnd): string
+    {
+        $line = $this->offer->read($this->text, $this->lang);
+        $isShare = $this->offer->value?->kind === 'percent';
+        $isOrdered = false;
+        $kept = array_filter(Sentences::parts($this->text), function (array $part) use ($start, $end, $yesEnd, $line, $isShare, &$isOrdered): bool {
+            $text = $this->cut($part[0], $part[1]);
+            if ($part[0] < $start || $part[1] > $end) {
+                return false;
+            }
+            if ($part[0] < $yesEnd) {
+                return true;
+            }
+            // "Five hundred, okay, take it away, I don't want to see it": who has it done has agreed, and talks on.
+            if ($isOrdered && ! Words::has('pay_words', $text, $this->lang) && ! Words::has('pays', $text, $this->lang)) {
+                return false;
+            }
+            if (Answers::ordersIt($text, $this->lang, $this->offer)) {
+                $isOrdered = true;
+
+                return false;
+            }
+            $holds = array_any($line->facts(), static fn (Fact $fact): bool => $fact->start >= $part[0] && $fact->end <= $part[1] && in_array($fact->kind, ['amount', 'number', 'percent', 'not'], true));
+
+            return ! ($this->asksHow(new Span($line, $part[0], $part[1])) && ! $holds) && ! ($isShare && $holds && Words::has('comes_to', $text, $this->lang));
+        });
+
+        return implode(' . ', array_map(fn (array $part): string => $this->cut($part[0], $part[1]), $kept));
+    }
+
+    /** "Do you take a cheque or a transfer?", "when do we sign?" */
+    private function asksHow(Span $part): bool
+    {
+        $isAsked = preg_match('/[?؟]\s*$/u', $part->text()) === 1 || preg_match('/^\s*[?؟]/u', $this->cut($part->to, null)) === 1;
+
+        return $isAsked && Answers::asksHow($part->text(), $this->lang);
+    }
+
     /** "Okay then, do the sofa too": it says what it is for by its name, and nothing else. */
     public function isForTopic(): bool
     {
         return array_any($this->places(), function (array $yes): bool {
             $own = $this->cut(...Sentences::around($this->text, $yes[0], $yes[1], clauses: false));
 
-            return Words::places($this->offer->topicWords, $own, $this->lang) !== [] && $this->isKnown($own);
+            return (Words::places($this->offer->topicWords, $own, $this->lang) !== [] && $this->isKnown($own)) || $this->isAmongOthers($yes[0], $yes[1], $yes[2]);
         });
+    }
+
+    /**
+     * "Okay then, hosting is done, and the setup too, nine thousand": the part with the yes names its thing, and an "and" goes on
+     * to the next one. A sum that could be another price for this thing says no such thing.
+     */
+    private function isAmongOthers(int $from, int $to, bool $isStrong): bool
+    {
+        // "الاستضافة تم": said of a thing, "done" is as good as "agreed".
+        if (! $isStrong && ! Words::has('is_done', $this->cut($from, $to), $this->lang)) {
+            return false;
+        }
+        [$start, $end] = Sentences::around($this->text, $from, $to, clauses: true);
+        $rest = $this->cut($end, Sentences::around($this->text, $from, $to, clauses: false)[1]);
+        $part = $this->cut($start, $end);
+        if (Words::places($this->offer->topicWords, $part, $this->lang) === [] || ! $this->isKnown($part, 'too') || ! Words::startsWithAnd($rest, $this->lang)) {
+            return false;
+        }
+        $line = $this->offer->read($rest, $this->lang);
+
+        return ! array_any($line->facts(), fn (Fact $fact): bool => $this->offer->isNearPrice($fact))
+            && ! array_any(self::SPOILS, static fn (string $list): bool => Nearby::free($list, $line) !== []);
     }
 
     /**
@@ -174,8 +252,11 @@ final class Answer
     private function places(): array
     {
         $strong = Words::spans('yes_strong', $this->text, $this->lang);
-        // "Nice" is politeness; "four hundred, nice" takes the price.
-        $weak = [...Answers::yes($this->text, $this->lang), ...array_filter(Words::spans('yes_named', $this->text, $this->lang), fn (array $span): bool => $this->isNamedAt($span[0], $span[1]))];
+        // "If you want the training, it is free." – "We want it.": said to an offer like that, it is a yes.
+        $wanted = $this->offer->isWhatTheyWant() ? Words::spans('yes_wanted', $this->text, $this->lang) : [];
+        // "Nice" is politeness; "four hundred, nice" takes the price, and "good", said alone, a day, a promise or a wish.
+        $isAll = ! $this->offer->isMoney() && $this->offer->value?->kind !== 'scope' && Nearby::isOnly(['yes_named', 'filler', 'with_yes', 'thanks'], $this->text, $this->lang, Answers::names($this->text, $this->lang));
+        $weak = [...Answers::yes($this->text, $this->lang), ...$wanted, ...array_filter(Words::spans('yes_named', $this->text, $this->lang), fn (array $span): bool => $isAll || $this->isNamedAt($span[0], $span[1]))];
         $all = [...array_map(static fn (array $span): array => [...$span, true], $strong),
             ...array_map(static fn (array $span): array => [...$span, false], array_filter($weak, static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $strong)))];
         if ($this->quote === null) {
@@ -306,10 +387,18 @@ final class Answer
         return false;
     }
 
-    /** Every word of [$text] is known to belong to a yes: "that works for me", what it is about, whom it is said to. */
+    /**
+     * Every word of [$text] is known to belong to a yes: "that works for me", what it is about, whom it is said to; with
+     * `days` also when it begins.
+     */
     private function isKnown(string $text, string ...$more): bool
     {
-        return Nearby::isOnly([...self::SMALL, ...$more], $text, $this->lang, [...Answers::seals($text, $this->lang), ...$this->offer->again($text, $this->lang), ...Answers::names($text, $this->lang)]);
+        $days = in_array('days', $more, true) ? array_filter((new Line(ref: '', text: $text, language: $this->lang))->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)) : [];
+
+        $wanted = $this->offer->isWhatTheyWant() ? ['yes_wanted'] : [];
+
+        return Nearby::isOnly([...self::SMALL, ...$wanted, ...array_diff($more, ['days'])], $text, $this->lang, [...Answers::seals($text, $this->lang), ...$this->offer->again($text, $this->lang), ...Answers::names($text, $this->lang),
+            ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($days))]);
     }
 
     /**
@@ -320,7 +409,9 @@ final class Answer
     {
         $line = new Line(ref: '', text: $text, language: $this->lang);
 
-        return $text === '' || ! $this->offer->isMoney() || Words::startsWith('then_next', $text, $this->lang) || Nearby::startsAt('then_next', $line, Nearby::start($line)) || Answers::startsWithSeal($text, $this->lang) || $this->isKnown($text, 'thanks');
+        return $text === '' || ! $this->offer->isMoney() || Words::startsWith('then_next', $text, $this->lang) || Nearby::startsAt('then_next', $line, Nearby::start($line)) || Answers::startsWithSeal($text, $this->lang) || $this->isKnown($text, 'thanks')
+            // "Forty percent, all right. The rest the day it runs.": the yes was for the forty.
+            || ($this->offer->kind === 'payment' && Words::startsWith('the_rest', $text, $this->lang));
     }
 
     /**
@@ -337,6 +428,20 @@ final class Answer
         }
 
         return $next === null || Nearby::isInside($next[0], $next[1], $free);
+    }
+
+    /**
+     * "Agreed that it is a good product", "متفقين إنه منتج حلو": the yes says itself what it is for, and that is not the offer. "Agreed
+     * that works for us" is for it, and "متفقين إن شاء الله" says nothing more.
+     */
+    private function isForOther(int $to, int $end): bool
+    {
+        $line = new Line(ref: '', text: $this->text, language: $this->lang);
+        $next = Nearby::wordAfter(new Span($line, $to, $end), $to);
+        $isThat = $next !== null && Nearby::isInside($next[0], $next[1], Words::spans('that_words', $this->text, $this->lang))
+            && ! Nearby::isInside($next[0], $next[1], Words::spans('god_willing', $this->text, $this->lang));
+
+        return $isThat && ! $this->isKnown($this->cut($next[0], $end), 'thanks', 'then_next', 'that_words', 'days');
     }
 
     private function cut(int $from, ?int $to): string

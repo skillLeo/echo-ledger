@@ -33,6 +33,9 @@ final class Line
     /** The other side's line right before this one, in a call: "And the fitting?" – "That's included." */
     public ?self $answers = null;
 
+    /** The person speaks to himself: "he said nine thousand" is how the client's words are told there. */
+    public bool $isNote = false;
+
     /**
      * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
      * @param  string|null  $side  me | them; null when it is not known who speaks

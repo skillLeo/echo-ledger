@@ -41,6 +41,9 @@ sealed interface LineNote {
 
     /** The translation says something else. [value] is what was said, when it is one short thing. */
     data class Translation(val value: String?) : LineNote
+
+    /** [value] stayed a guess and has no place in the big row, which would look certain without this. */
+    data class NotHeard(val value: String) : LineNote
     data object NotChecked : LineNote
 
     /** [value]: the new words, when they are other ones than before. */
@@ -72,7 +75,8 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
     fun has(state: FactState) = facts.any { it.look == state }
 
     val lang = line.lang ?: call?.sides?.let { if (mine) it.me.lang else it.them.lang }.orEmpty()
-    val quiet = has(FactState.NOT_CHECKED) && (call?.checks == "paused" || call?.checks == "off")
+    // Half a sentence says so also while nobody checks: "we agree" may have gone on with "but not now".
+    val quiet = !line.cut && has(FactState.NOT_CHECKED) && (call?.checks == "paused" || call?.checks == "off")
     // Empty and settled: the line is in the reader's own language. Its words are big, and the second row keeps its place.
     val ownLanguage = translation?.state == "settled" && translation.text.isEmpty()
     val corrected = stored.moments.filterIsInstance<Moment.Corrected>().map { it.factId }
@@ -119,7 +123,11 @@ fun paintLine(stored: StoredLine, uiLang: String, call: CallState?, old: Boolean
             val about = doubts.firstNotNullOfOrNull { doubt -> facts.firstOrNull { it.id == doubt.factId }?.inShown.place() }
             return LineNote.Translation(about?.let(shown.text::words) ?: shown.text.takeIf { it.length <= SHORT })
         }
-        if (has(FactState.NOT_CHECKED) && !quiet) return LineNote.NotChecked
+        if (!readsSpoken && translation?.state == "settled") {
+            val guess = facts.firstOrNull { it.look == FactState.UNSURE && it.inTranslation.place() == null }
+            guess?.inShown.place()?.let { return LineNote.NotHeard(shown.text.words(it)) }
+        }
+        if ((line.cut || has(FactState.NOT_CHECKED)) && !quiet) return LineNote.NotChecked
         val cleared = stored.moments.filterIsInstance<Moment.Cleared>().lastOrNull() ?: return null
         val fact = facts.firstOrNull { it.id == cleared.factId && it.look == FactState.CLEAR } ?: return null
         if (!cleared.changed) return LineNote.Clear(null)

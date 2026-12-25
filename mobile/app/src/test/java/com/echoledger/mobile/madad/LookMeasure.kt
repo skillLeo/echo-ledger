@@ -33,7 +33,7 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
             (texts + taps).distinctBy { it.id }.mapNotNull { place(it, root) } +
             taps.flatMap(::tap) +
             onTop(taps) +
-            listOfNotNull(newest?.let { inSight(it, texts) })
+            listOfNotNull(newest?.let(::inSight))
     }
 
     /** Whether [words] stand on the screen. */
@@ -45,7 +45,7 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     /** The lines in sight, the oldest first. */
     fun places(call: CallNow): Map<String, Place> {
         // A row that has left the list may wait beside it for a while, where it stood last: nobody sees it.
-        val texts = texts().filter { !it.boundsInRoot.isEmpty }
+        val texts = captions().filter { !it.boundsInRoot.isEmpty }
         return call.lines.filter { !it.gone }.mapNotNull { (line) ->
             val both = listOfNotNull(line.shown.text, line.translation?.text).map { it.bare() }.filter { it.isNotEmpty() }
             val nodes = both.mapNotNull { words -> texts.lastOrNull { it.words() == words } }
@@ -70,6 +70,11 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     }
 
     private fun texts() = nodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), unmerged = true)
+
+    /** The words of the list alone. What the help says to say can be the same words, and it stays where it is. */
+    private fun captions() = texts().filter { text ->
+        generateSequence(text.parent) { it.parent }.any { SemanticsActions.ScrollToIndex in it.config }
+    }
 
     private fun SemanticsNode.words() = laid()?.layoutInput?.text?.text.orEmpty().bare()
 
@@ -140,8 +145,8 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
         }.map { "ON TOP OF EACH OTHER: ${one.reads()} and ${it.reads()}" }
     }
 
-    private fun inSight(newest: String, texts: List<SemanticsNode>): String? {
-        val node = texts.lastOrNull { it.words() == newest.bare() } ?: return "NOT THERE: $newest"
+    private fun inSight(newest: String): String? {
+        val node = captions().lastOrNull { it.words() == newest.bare() } ?: return "NOT THERE: $newest"
         return "NOT WHOLE IN SIGHT: $newest".takeIf { node.boundsInRoot.height < node.size.height - 1 }
     }
 

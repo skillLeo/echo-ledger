@@ -614,6 +614,18 @@ fn result(said: Said) -> Read {
         }
         // It has everything the record needs, its line too. It can't be news about another one.
         Some("fact") if data.get("line_id").and_then(Value::as_str) == Some(&line_id) => Read::Result(input("fact", data.into())),
+        // Its text, and whether it answers the second try. Whether it may be shown is for the record to say.
+        Some("translation") => match data.remove("text") {
+            Some(text @ Value::String(_)) => {
+                let mut translated = json!({"line_id": line_id, "made_from": made_from, "text": text});
+                // An older relay does not say it, and then the record looks at the text.
+                if let Some(again @ Value::Bool(_)) = data.remove("again") {
+                    translated["again"] = again;
+                }
+                Read::Result(input("translation", translated))
+            }
+            _ => Read::Unread,
+        },
         _ => Read::Unread,
     }
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Channel, flushAsync, invoke, resetTauriMock, respondAll } from "../../test/tauri";
-import type { CallFacts } from "../../lib/ipc";
+import type { CallFacts, ReadOnlyFacts } from "../../lib/ipc";
 import type { CallEvent, CallState } from "../store/events";
 import { word } from "../words";
 import { CallFrame } from "./index";
@@ -26,6 +26,7 @@ const hear = (messages: readonly unknown[]) => act(async () => { messages.forEac
 
 const facts = (side: boolean): CallFacts => ({ side, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true });
 const BOTH_ON = { me: false, them: false };
+const read = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 1, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: 1_798_000_000_000, elapsedMs: 0, offered: true, ...now });
 const file = { id: "f1", name: "James · Harbor Foods", kind: "client" };
 beforeEach(() => {
   resetTauriMock();
@@ -55,9 +56,9 @@ const silent = () => controls().filter(isGrey).filter((el) => {
 
 const onClose = vi.fn();
 const onEnlarge = vi.fn();
-async function open(width: number, voices = BOTH_ON) {
+async function open(width: number, voices = BOTH_ON, reads: ReadOnlyFacts | null = null) {
   vi.stubGlobal("innerWidth", width);
-  respondAll({ call_facts: facts(width < 500), madad_voice: voices });
+  respondAll({ call_facts: facts(width < 500), madad_voice: voices, read_only: reads });
   cleanup();
   localStorage.clear();
   render(<CallFrame onClose={onClose} onEnlarge={onEnlarge} />);
@@ -69,22 +70,29 @@ const world = () => JSON.stringify([invoke.mock.calls.length, onClose.mock.calls
 
 const inCall = (call: string) => story.filter(({ at_ms }) => at_ms <= 297_000).map((message) => ({ ...message, call }));
 const now = (call: string, change: Partial<CallState>) => [{ ...story[0], call, seq: 1, data: { ...lastState, ...change } }];
-const MOMENTS: [string, (call: string) => readonly unknown[], voices?: typeof BOTH_ON][] = [
+const MOMENTS: [string, (call: string) => readonly unknown[], voices?: typeof BOTH_ON, reads?: ReadOnlyFacts][] = [
   ["before a call", () => []],
   ["in a call, with a card and a sentence", inCall],
   ["in a call, with both voices off", inCall, { me: true, them: true }],
   ["in a call, with the captions off", (call) => now(call, { state: "live", captions: "off" })],
   ["while it is paused", (call) => now(call, { state: "paused" })],
   ["after it", (call) => now(call, { state: "after" })],
+  ["before a call that can be read only", () => [], BOTH_ON, read()],
+  ["with read only chosen", () => [], BOTH_ON, read({ moment: "before" })],
+  ["after a no to read only", () => [], BOTH_ON, read({ moment: "before", refused: true })],
+  ["while read only starts", () => [], BOTH_ON, read({ moment: "before", says: "opening" })],
+  ["in a call that is read only", (call) => now(call, { state: "live", checks: "off" }), BOTH_ON, read({ moment: "live", elapsedMs: 9_000 })],
+  ["in a call that is read only, asked to record it", (call) => now(call, { state: "live", checks: "off" }), BOTH_ON, read({ moment: "live", asks: true })],
+  ["while a call that is read only is paused", (call) => now(call, { state: "paused", checks: "off" }), BOTH_ON, read({ moment: "paused" })],
 ];
 
 describe.each([1440, 760, 418])("the connected window at %i px", (width) => {
-  it.each(MOMENTS)("%s: every control works, or says why not", async (moment, messages, voices) => {
-    await open(width, voices);
+  it.each(MOMENTS)("%s: every control works, or says why not", async (moment, messages, voices, reads) => {
+    await open(width, voices, reads);
     if (messages("").length) {
       await hear(messages(`c_${width}_${moment.replace(/\W/g, "")}`));
       // Opened again, as before each press: what changes in an open window waits a moment before it says so.
-      await open(width, voices);
+      await open(width, voices, reads);
     }
     expect(controls().length, "something is drawn").toBeGreaterThan(3);
     expect(silent(), "grey, and nobody says why").toEqual([]);
@@ -94,7 +102,7 @@ describe.each([1440, 760, 418])("the connected window at %i px", (width) => {
     expect(names.filter((name) => !name), "every button has a name").toEqual([]);
     const nothing: string[] = [];
     for (let i = 0; i < pressed.length; i++) {
-      await open(width, voices);
+      await open(width, voices, reads);
       const el = controls().filter((one) => one.matches("button, [role=button], [role=radio], [role=switch]") && !isGrey(one))[i];
       expect(nameOf(el), "the window opens as it was").toBe(names[i]);
       // Chosen already: a second press changes nothing.

@@ -108,6 +108,10 @@ pub struct CallClaims {
     pub file_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_v: Option<u64>,
+    /// When the server last learned something new for that file, on the clock of the pack's `version`. A pack from before that
+    /// is asked for again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_v: Option<u64>,
 }
 
 /// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
@@ -591,6 +595,9 @@ mod tests {
         for name in ["langs", "file_id", "file_v", "cents"] {
             assert_eq!(read(&without(name)), Ok(()), "{name}");
         }
+        // The server does not write this one yet, so the finished ticket has none.
+        assert_eq!(read(&with("pack_v", json!(7))), Ok(()));
+        assert_eq!(read(&with("pack_v", json!(-1))), Err(AuthError::Claims));
         for name in [
             "iss", "aud", "sub", "ws", "sid", "dev", "n", "iat", "exp", "jti",
         ] {

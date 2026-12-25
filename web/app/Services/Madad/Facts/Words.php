@@ -17,8 +17,11 @@ final class Words
     /** The writings a line can be read in. */
     public const READINGS = ['ar', 'ur', 'en', 'ur-Latn'];
 
-    /** So many letters of a word must be left in a line that is read as Urdu. */
+    /** So many letters of a word must be left in a line that is read as Urdu, and for one of many: "gas" is no many of "ga". */
     private const STEM = 3;
+
+    /** Taking an Arabic ending off can leave another word by chance: "تمرين" is no two of "تمر". */
+    private const LONG_STEM = 4;
 
     /** From so many letters on ت may stand for ث. */
     private const SPOKEN = 4;
@@ -132,8 +135,9 @@ final class Words
     {
         $first = Text::tokens($text, $lang)[0] ?? null;
 
-        return self::startsWith('and', $text, $lang)
-            || ($first !== null && in_array($lang, ['ar', 'ur'], true) && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
+        // "والـ spare parts": the name behind the article is written in other letters.
+        return self::startsWith('and', $text, $lang) || ($first !== null && $lang === 'ar' && in_array($first->word, ['و', 'وال'], true))
+            || ($first !== null && $lang === 'ar' && preg_match('/^و\p{L}{2}/u', $first->word) === 1 && Text::arabicPrefixes($first->word) !== [] && ! self::startsWith('no_and', $text, $lang));
     }
 
     /**
@@ -145,20 +149,62 @@ final class Words
      */
     public static function places(array $names, string $text, string $lang): array
     {
-        $tokens = Text::tokens($text, $lang);
-        $words = array_map(static fn ($token): string => $token->word, $tokens);
-        $places = [];
-        foreach ($names as $name) {
-            $wanted = array_map(static fn ($token): string => $token->word, Text::tokens($name, $lang));
-            $length = mb_strlen(implode('', $wanted), 'UTF-8');
-            for ($i = 0; $length > 1 && $i + count($wanted) <= count($words); $i++) {
-                if (($length > 2 || preg_match('/^[A-Z]{2}$/', $tokens[$i]->text) === 1) && array_intersect(self::forms($words[$i], $lang), self::forms($wanted[0], $lang)) !== [] && array_slice($words, $i + 1, count($wanted) - 1) === array_slice($wanted, 1)) {
-                    $places[] = [$tokens[$i]->start, $tokens[$i + count($wanted) - 1]->end];
+        return array_map(static fn (array $place): array => [$place[0], $place[1]], self::find(self::index([$names], $lang), $text, $lang));
+    }
+
+    /**
+     * Many names made ready to be looked for at once: a line is gone through a single time, however many there are.
+     *
+     * @param  array<array-key, list<string>>  $names  by whose they are
+     * @return array<string, list<array{0: array-key, 1: list<string>, 2: bool}>> by a form of their first word: whose, all its words, and whether it has two letters only
+     */
+    public static function index(array $names, string $lang): array
+    {
+        $index = [];
+        foreach ($names as $whose => $all) {
+            foreach (array_unique($all) as $name) {
+                $words = array_map(static fn ($token): string => self::withoutS($token->word), Text::tokens($name, $lang));
+                $length = mb_strlen(implode('', $words), 'UTF-8');
+                foreach ($length > 1 ? self::forms($words[0], $lang) : [] as $first) {
+                    $index[$first][] = [$whose, $words, $length === 2];
                 }
             }
         }
 
-        return $places;
+        return $index;
+    }
+
+    /**
+     * @param  array<string, list<array{0: array-key, 1: list<string>, 2: bool}>>  $index  from index(), for the same language
+     * @return list<array{0: int, 1: int, 2: array-key}> where a name stands, in characters, and whose it is
+     */
+    public static function find(array $index, string $text, string $lang): array
+    {
+        $tokens = $index === [] ? [] : Text::tokens($text, $lang);
+        $said = array_map(static fn ($token): string => self::withoutS($token->word), $tokens);
+        $found = [];
+        foreach ($tokens as $i => $token) {
+            foreach (self::forms($said[$i], $lang) as $form) {
+                foreach ($index[$form] ?? [] as [$whose, $words, $isShort]) {
+                    $last = $i + count($words) - 1;
+                    if (! isset($tokens[$last]) || ($isShort && preg_match('/^[A-Z]{2}$/', $token->text) !== 1)) {
+                        continue;
+                    }
+                    for ($n = 1; $n < count($words) && $said[$i + $n] === $words[$n]; $n++);
+                    if ($n === count($words)) {
+                        $found["{$i} {$last} {$whose}"] = [$token->start, $tokens[$last]->end, $whose];
+                    }
+                }
+            }
+        }
+
+        return array_values($found);
+    }
+
+    /** "The website's 5,000", "the website's logo": the thing is the website. */
+    private static function withoutS(string $word): string
+    {
+        return str_ends_with($word, "'s") && strlen($word) > 3 ? substr($word, 0, -2) : $word;
     }
 
     /** Both are one word, whatever Arabic writes onto it: "وثمانمية" and "ثمانمية". */
@@ -172,6 +218,35 @@ final class Words
     {
         return array_any(self::forms($word, $lang), static fn (string $one): bool => mb_strlen($one, 'UTF-8') >= self::SPOKEN
             && array_any(self::forms($other, $lang), static fn (string $two): bool => mb_strlen($two, 'UTF-8') >= self::SPOKEN && (str_starts_with($one, $two) || str_starts_with($two, $one)))) || self::isSame($word, $other, $lang);
+    }
+
+    /**
+     * One and many of a word: "lantern" and "lanterns", "زيارة", "زيارتين" and "زيارات", "پردہ" and "پردے", "کرسی" and "کرسیاں", "پھول" and "پھولوں".
+     *
+     * @return list<string> without the word itself
+     */
+    public static function oneAndMany(string $word, string $lang): array
+    {
+        $isLatin = preg_match('/^[a-z\']+$/', $word) === 1;
+        $endings = match (true) {
+            $isLatin => [['y', 'ies'], ['', 's'], ['', 'es'], ...($lang === 'ur-Latn' ? [['a', 'e'], ['i', 'iyan'], ['i', 'iyaan'], ['', 'ein'], ['', 'en']] : [])],
+            // Two of them have an ending of their own: "علاقتين".
+            $lang === 'ar' => [['ه', 'ات'], ['', 'ات'], ['', 'ين'], ['', 'ان'], ['ه', 'تين'], ['ه', 'تان'], ['ات', 'تين'], ['ات', 'تان']],
+            default => [['ه', 'ي'], ['ا', 'ي'], ['ي', 'يان'], ['', 'ين'], ['ه', 'ون'], ['ا', 'ون'], ['ي', 'يون'], ['', 'ون']],
+        };
+        $forms = [];
+        foreach ($endings as [$one, $many]) {
+            $stem = mb_substr($word, 0, mb_strlen($word, 'UTF-8') - mb_strlen($one, 'UTF-8'), 'UTF-8');
+            if (str_ends_with($word, $one) && mb_strlen($stem, 'UTF-8') >= self::STEM) {
+                $forms[] = $stem.$many;
+            }
+            $stem = mb_substr($word, 0, max(0, mb_strlen($word, 'UTF-8') - mb_strlen($many, 'UTF-8')), 'UTF-8');
+            if ((mb_strlen($many, 'UTF-8') > 1 || $isLatin) && str_ends_with($word, $many) && mb_strlen($stem, 'UTF-8') >= ($isLatin ? self::STEM : self::LONG_STEM)) {
+                $forms[] = $stem.$one;
+            }
+        }
+
+        return array_values(array_diff(array_unique($forms), [$word]));
     }
 
     /**

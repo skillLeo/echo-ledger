@@ -47,6 +47,13 @@ interface ClientAi
     public function pdfText(string $pdf, string $name): array;
 
     /**
+     * The words on a photo of a paper, line by line; '' when it has none.
+     *
+     * @return array{text: string, input_tokens: int, output_tokens: int, model: string}
+     */
+    public function photoText(string $jpeg, string $name): array;
+
+    /**
      * A short answer from the passages only, with what it cites: the passage and its block (line or paragraph). The
      * scope (since 2.0.0-o) picks the prompt: a project's brief and memory, one recording's notes, or many recordings.
      * `parts` says which characters of the answer rest on which blocks (passage -1: the brief, the memory or the notes).

@@ -37,10 +37,29 @@ def named(f: list) -> str:
     return f[0] if f[1] is None or f[0] in ("amount", "percent", "number", "duration", "date", "time", "code", "month", "not") else f"{f[0]} {f[1]}"
 
 
+# Urdu has one word for tomorrow and yesterday, and one for the day behind each. English and Arabic say which.
+DAYS = {"kal": ("tomorrow", "yesterday"), "parson": ("day after tomorrow", "day before yesterday")}
+
+
+def same_fact(true: list | None, got: list | None) -> bool:
+    """"We leave in the morning and arrive at half past four": the morning belongs to the leaving. Nobody said it for the hour, so the reader may."""
+    if not true or not got or true[0] != got[0]:
+        return False
+    if true[0] == "time":
+        return true[1] == got[1] and true[2] in (None, got[2])
+    return true == got or true[0] == "day" and (true[1] in DAYS.get(got[1], ()) or got[1] in DAYS.get(true[1], ()))
+
+
 def misread(true: list, got: list, pieces: list[str]) -> str:
-    """The same hole in a hundred sentences is one hole: what the lost fact looked like, and what was read in its place."""
-    lost = [(f, re.sub(r"[\d٠-٩۰-۹]+", "9", p)) for f, p in zip(true, pieces) if f not in got]
-    new = " + ".join(sorted({named(f) for f in got if f not in true})) or "nothing"
+    """The same hole in a hundred sentences is one hole: what the lost fact looked like, and what was read in its place. Two "not" need two."""
+    left, lost = list(got), []
+    for f, p in zip(true, pieces):
+        at = next((k for k, g in enumerate(left) if same_fact(f, g)), None)
+        if at is None:
+            lost.append((f, re.sub(r"[\d٠-٩۰-۹]+", "9", p)))
+        else:
+            left.pop(at)
+    new = " + ".join(sorted({named(f) for f in left})) or "nothing"
     if not lost:
         return f"nothing was there -> {new}"
     how = {p if "9" in p else "in words" for _, p in lost}
@@ -64,7 +83,7 @@ def changed(true: list, wrong: list | None) -> str:
 def on_it(doubts: list, true: list, wrong: list | None) -> bool:
     """A red line on this very fact, not somewhere in the line."""
     fact = lambda f: f and plain([[f.kind, f.value, f.unit]])[0]
-    return any(fact(d.first) == true or fact(d.second) == true or wrong is not None and wrong in (fact(d.first), fact(d.second)) for d in doubts)
+    return any(same_fact(true, fact(d.first)) or same_fact(true, fact(d.second)) or wrong is not None and (same_fact(wrong, fact(d.first)) or same_fact(wrong, fact(d.second))) for d in doubts)
 
 
 def ask(s, lang: str, r: random.Random) -> list[tuple[str, str | None, dict]]:
@@ -76,7 +95,7 @@ def ask(s, lang: str, r: random.Random) -> list[tuple[str, str | None, dict]]:
         pieces[how] = []
         own[how] = s.text(f, r=random.Random(r.random()), pieces=pieces[how])
         got = plain(facts_of(own[how], lang))
-        out.append((how, None if got == known else misread(known, got, [pieces[how][k] for k in real]), {"text": own[how], "facts": known, "read": got}))
+        out.append((how, None if len(got) == len(known) and all(map(same_fact, known, got)) else misread(known, got, [pieces[how][k] for k in real]), {"text": own[how], "facts": known, "read": got}))
     if not real:
         return out
     at = r.choice(real)

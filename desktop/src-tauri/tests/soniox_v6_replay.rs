@@ -820,6 +820,57 @@ async fn a_break_longer_than_soniox_waits_loses_no_line_and_says_none_twice() {
     }
 }
 
+/// The stream that goes on for a broken one catches up at its pace. When its own connection drops meanwhile, it goes on over
+/// the next one: what waits, and what is said in between, is sent once and in its order.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drop_while_a_stream_catches_up_loses_nothing_and_says_nothing_twice() {
+    let script = Script::new(Duration::from_secs(20), 11);
+    let (soniox, port) = Soniox::start(Manners { window: QUICK.window, ..REAL }, &[&script]).await;
+    let network = Network::to(&soniox, port).await;
+    let mut side = Side::open(&network, 0, SessionOptions::LIVE.resumed().with_words(true).with_resume(Some(QUICK)).with_pre_begin(KEPT_MAX));
+    side.feed(&script, Duration::from_secs(12));
+    for (how, to) in [(Line::Broken, 15), (Line::Asleep, 18), (Line::Broken, 20)] {
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        network.is(how);
+        side.feed(&script, Duration::from_secs(to));
+        tokio::time::sleep(QUICK.ping * 3).await;
+        network.is(Line::Up);
+    }
+    side.caught_up(&script, Duration::from_secs(20), Duration::from_secs(20)).await;
+    let (ended, events) = side.end().await;
+    assert_eq!(ended, Ok(()));
+    all_as_said(&events, &script);
+    assert!(lock(&soniox.seen).resumed >= 3);
+}
+
+/// Captions go off and the call ends while the connection is gone and sound still waits: nothing of it is sent when the
+/// connection is back, though it was said while captions were on.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_waits_when_captions_go_off_and_the_call_ends_is_never_sent() {
+    let script = Script::new(Duration::from_secs(20), 12);
+    let (soniox, port) = Soniox::start(REAL, &[&script]).await;
+    let network = Network::to(&soniox, port).await;
+    let gate = Arc::new(AtomicBool::new(true));
+    let timing = ResumeTiming { ping: Duration::from_millis(500), ..ResumeTiming::SONIOX };
+    let options = SessionOptions::LIVE.resumed().with_words(true).with_resume(Some(timing)).with_audio_gate(gate.clone()).with_pre_begin(KEPT_MAX);
+    let mut side = Side::open(&network, 0, options);
+    side.feed(&script, Duration::from_secs(10));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    network.is(Line::Broken);
+    side.feed(&script, Duration::from_secs(20));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    gate.store(false, Ordering::SeqCst);
+    let _ = side.stop.send(true);
+    network.is(Line::Up);
+    let (_, events) = side.end().await;
+
+    // Two seconds at once and then 1.25 times as fast as it was said: at most the words of the first four seconds.
+    let last = script.cells[..400].iter().max().copied().unwrap_or_default();
+    let words = |line: &Said| line.text.split(' ').filter_map(|word| word.trim_matches(|c: char| !c.is_ascii_digit()).parse::<i16>().ok()).max();
+    let most = heard(&events).iter().filter_map(words).max().unwrap_or_default();
+    assert!(most <= last, "word {most} was sent, the first four seconds end with word {last}");
+}
+
 /// Captions go off while the network is gone, somebody says something that is for nobody, and captions go on again before
 /// the stream is back. None of it is sent then. What is said after it stands where it was said.
 #[tokio::test(flavor = "multi_thread")]

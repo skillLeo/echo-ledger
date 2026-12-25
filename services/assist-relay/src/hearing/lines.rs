@@ -29,6 +29,9 @@ pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
 const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
 const MAX_NAMES: usize = 500;
+/// The ways to write one name, in three alphabets and with a short one, and the longest of them. They are compared with each other.
+const MAX_FORMS: usize = 16;
+const MAX_FORM_CHARS: usize = 120;
 /// The longest job, and the most words and facts in one. A line of 18 s with all of them is about 6,000 bytes, 70 words and
 /// a few facts. A job waits in memory, and is counted there by its length: so its parts must not weigh much more.
 const MAX_JOB: usize = 16 * 1024;
@@ -38,7 +41,7 @@ const MAX_FACTS: usize = 32;
 const NAME: &str = "c_";
 const MAX_NAME: usize = 64;
 /// The longest id that is given back in an answer.
-pub(super) const MAX_ID_BYTES: usize = 40;
+pub(crate) const MAX_ID_BYTES: usize = 40;
 
 /// One message of the recording app.
 pub(super) struct Sent {
@@ -360,6 +363,10 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         "names" => {
             let mut names = parse::<With<NamesData>>(message)?.data.names;
             names.truncate(MAX_NAMES);
+            for name in &mut names {
+                name.forms.retain(|form| form.chars().count() <= MAX_FORM_CHARS);
+                name.forms.truncate(MAX_FORMS);
+            }
             Heard::Names(Names(names))
         }
         "line.gone" => Heard::Gone(parse::<With<GoneData>>(message)?.data.line_id),
@@ -861,12 +868,36 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
+        /// `off`: no model looks at the lines now. Missing means on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        looks: Option<&'static str>,
+        /// What the checks have of the file of this call. Missing means that no file is open here.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pack: Option<&'static str>,
+        /// The file that `pack` is about.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_id: Option<&'a str>,
     },
     /// Whether somebody can write a sentence, when that changes in the middle of a connection.
     Sentences {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         state: &'static str,
+    },
+    /// The same for the first look at every line.
+    Looks {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+    },
+    /// The same for the file: `reading`, `ready`, or `none` when the server cannot give it. A word about the file before can
+    /// be on its way when our user picks another one, so each says which file it is about.
+    Pack {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_id: Option<&'a str>,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {
@@ -1086,6 +1117,19 @@ mod tests {
             panic!("a job")
         };
         assert_eq!((fact_id.as_str(), round), ("them-4/f1", 2));
+    }
+
+    /// The spellings of one name are compared with each other. No name has many, and one message may not make every line slow.
+    #[test]
+    fn a_name_has_a_few_spellings() {
+        let many: Vec<String> = (0..5_000).map(|n| format!("n{n}")).collect();
+        let long = "k".repeat(MAX_FORM_CHARS + 1);
+        let names = json!([{"id": "p1", "kind": "person", "forms": many}, {"id": "p2", "kind": "person", "forms": [long, "Khalid", "خالد"]}]);
+        let Heard::Names(Names(names)) = read_one(&json!({"type": "names", "call": "c_1", "at_ms": 5, "data": {"names": names}})).unwrap() else {
+            panic!("no names");
+        };
+        assert_eq!((names[0].forms.len(), names[0].forms[0].as_str()), (MAX_FORMS, "n0"));
+        assert_eq!(names[1].forms, ["Khalid", "خالد"]);
     }
 
     #[test]

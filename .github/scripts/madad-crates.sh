@@ -30,7 +30,7 @@ if [ "${ALL:-}" != true ]; then
 fi
 
 if [ -z "$near" ] || ! git diff --quiet "$near" HEAD -- .github/workflows/madad-crates.yml .github/scripts/madad-crates.sh \
-  .github/scripts/each-crate.sh tools/madad-pretend-call tools/madad-pretend-engines docs/madad-samples docs/MADAD_PACK.md \
+  .github/scripts/each-crate.sh tools/madad-pretend-call tools/madad-pretend-engines docs/madad-samples docs/MADAD_CONTRACT.md docs/MADAD_PACK.md \
   desktop/src/lib/devanagari.ts desktop/src/lib/devanagari.test.ts web/resources/madad/facts; then
   wanted=$all
 else

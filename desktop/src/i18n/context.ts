@@ -66,6 +66,7 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   "workspace_context.memory_change": "Change",
   "workspace_context.kind_word": "Word",
   "workspace_context.kind_text": "Text",
+  "workspace_context.kind_photo": "Photo",
   "workspace_context.ways_separator": "; ",
   // A call note's change (D-261, NotesSections): what was added, removed or changed, nouns (اضافہ, حذف, ترمیم), not the
   // buttons' verbs (ur.json's "Add" شامل کریں, "Remove" ہٹائیں, "Change" بدلیں).

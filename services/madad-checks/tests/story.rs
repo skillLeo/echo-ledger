@@ -7,7 +7,7 @@ mod talk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cases::{is_of_a_deal, short, text};
-use madad_checks::{Checks, Look, LookId, Out, Step};
+use madad_checks::{Checks, Look, LookId, Out, Step, without_the_rule};
 use madad_record::record::{Agreed, CallState, Line};
 use serde_json::{Value, json};
 use talk::give_pack;
@@ -55,6 +55,8 @@ impl Story<'_> {
         for out in talk::json(out) {
             if let Some(card) = out.get("card").map(|card| &card["item"]) {
                 self.checks.shown(text(card, "id"));
+                // The file of the story has a rule that the low price breaks. The story shows the agreed price of that card.
+                let card = &if card["private"] == true { no_rule(card) } else { card.clone() };
                 if is_of_a_deal(card) {
                     self.cards.push((at_ms, card.clone()));
                 }
@@ -98,6 +100,11 @@ impl Story<'_> {
         json!({"act": look["act"].as_str().unwrap_or("statement"), "use": "now", "facts": facts, "includes": look.get("includes").unwrap_or(&json!([])), "new_topics": [],
                "asks_me": false, "answer_from": "none"})
     }
+}
+
+fn no_rule(card: &Value) -> Value {
+    let card = serde_json::from_value(card.clone()).expect("a card");
+    serde_json::to_value(without_the_rule(&card)).expect("it can be sent")
 }
 
 fn messages(call: &str) -> Vec<Value> {

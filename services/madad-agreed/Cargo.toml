@@ -13,7 +13,7 @@ path = "src/lib.rs"
 madad-core = { path = "../madad-core" }
 madad-record = { path = "../madad-record" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = "1"
 
 # Ten thousand calls in one test.
 [profile.test]

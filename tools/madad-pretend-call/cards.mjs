@@ -272,6 +272,7 @@ export class Cards {
       : line.side === 'both' ? `${line_id}, and lines of both are captions only`
       : fact_id && !fact ? `${fact_id}, which is not in ${line_id}`
       : ask && fact?.state === 'ask' ? null
+      : line.cut ? `${line_id}, which was cut`
       : fact && (fact.state !== 'clear' || fact.value === null) ? `${fact_id}, which is ${fact.state}${fact.value === null ? ' and was never said' : ''}`
       : open ? `${line_id}, where ${open.id} (${open.kind}) is ${open.state}`
       : null;

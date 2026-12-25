@@ -40,28 +40,42 @@ final class QuoteGate
      */
     private static function inSpeech(Line $line, string $quote, string $lang): Span|Refusal
     {
+        $places = self::places($line, $quote);
+        foreach (array_slice($places, 1) as $n => $next) {
+            // "5,000 riyals, yes, 5,000 riyals": said again, not said about something else.
+            if (! self::isAgain(mb_substr($line->text, $places[$n]->to, max(0, $next->from - $places[$n]->to), 'UTF-8'), $lang)) {
+                return Refusal::Twice;
+            }
+        }
+
+        return end($places) === false ? Refusal::Quote : end($places);
+    }
+
+    /**
+     * Every place where the spoken words of [$quote] stand in the line.
+     *
+     * @return list<Span>
+     */
+    public static function places(Line $line, string $quote): array
+    {
+        $lang = $line->lang();
         // One comma and one point for the digits of every script.
         $word = static fn (Token $token): string => Text::startsWithDigit($token->word) ? strtr($token->word, ['٬' => ',', '،' => ',', '٫' => '.']) : $token->word;
         $want = array_map($word, Text::tokens($quote, $lang));
-        $have = Text::tokens($line->text, $lang);
+        $have = $line->written ? [] : Text::tokens($line->text, $lang);
         $length = count($want);
-        $at = null;
+        $places = [];
         for ($i = 0; $length > 0 && $i + $length <= count($have); $i++) {
             for ($j = 0; $j < $length && $word($have[$i + $j]) === $want[$j]; $j++);
             if ($j === 0 && in_array($want[0], array_column(Text::arabicPrefixes($have[$i]->word), 1), true)) {
                 for ($j = 1; $j < $length && $word($have[$i + $j]) === $want[$j]; $j++);
             }
-            if ($j < $length) {
-                continue;
+            if ($j === $length) {
+                $places[] = new Span($line, $have[$i]->start, $have[$i + $length - 1]->end);
             }
-            // "5,000 riyals, yes, 5,000 riyals": said again, not said about something else.
-            if ($at !== null && ! self::isAgain(mb_substr($line->text, $have[$at + $length - 1]->end, max(0, $have[$i]->start - $have[$at + $length - 1]->end), 'UTF-8'), $lang)) {
-                return Refusal::Twice;
-            }
-            $at = $i;
         }
 
-        return $at === null ? Refusal::Quote : new Span($line, $have[$at]->start, $have[$at + $length - 1]->end);
+        return $places;
     }
 
     private static function isAgain(string $between, string $lang): bool

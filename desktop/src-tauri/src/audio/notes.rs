@@ -7,6 +7,9 @@ use crate::net::models::{MarkerDto, PauseDto};
 /// The server keeps at most this many bookmarks and pauses per recording.
 pub const MAX_MARKERS: usize = 500;
 pub const MAX_PAUSES: usize = 200;
+/// The longest pause the server takes, a day: it refuses a recording with a longer one, and a computer can sleep for days
+/// in a pause.
+pub const MAX_PAUSE_MS: u64 = 24 * 60 * 60 * 1_000;
 pub const MAX_TAG_CHARS: usize = 40;
 pub const MAX_NOTE_CHARS: usize = 200;
 
@@ -77,8 +80,8 @@ impl RecordingNotes {
         self.paused_at_ms.get_or_insert(at_ms);
     }
 
-    /// The recording resumed after `paused_ms` of wall time: the gap is kept (zero-length pauses are dropped, and
-    /// past [`MAX_PAUSES`] the last gap absorbs the rest so the total paused time stays right).
+    /// The recording resumed after `paused_ms` of wall time: the gap is kept, at most [`MAX_PAUSE_MS`] of it (zero-length
+    /// pauses are dropped, and past [`MAX_PAUSES`] the last gap absorbs the rest so the total paused time stays right).
     pub fn resumed(&mut self, paused_ms: u64) {
         let Some(at_ms) = self.paused_at_ms.take() else { return };
         if paused_ms == 0 {
@@ -86,11 +89,11 @@ impl RecordingNotes {
         }
         if self.pauses.len() >= MAX_PAUSES {
             if let Some(last) = self.pauses.last_mut() {
-                last.paused_ms = last.paused_ms.saturating_add(paused_ms);
+                last.paused_ms = last.paused_ms.saturating_add(paused_ms).min(MAX_PAUSE_MS);
             }
             return;
         }
-        self.pauses.push(PauseDto { at_ms, paused_ms });
+        self.pauses.push(PauseDto { at_ms, paused_ms: paused_ms.min(MAX_PAUSE_MS) });
     }
 
     /// Bookmarks in time order and the closed pauses, for the upload. A pause still open at the end leaves no

@@ -2,10 +2,14 @@ package com.echoledger.mobile.madad.call
 
 import android.util.Log
 import com.echoledger.mobile.madad.CallCommand
+import com.echoledger.mobile.madad.agreed.CardSender
 import com.echoledger.mobile.madad.keeper.CallTime
 import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.madad.keeper.KeptMessage
 import com.echoledger.mobile.madad.keeper.Leaves
+import com.echoledger.mobile.madad.keeper.Picks
 import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
 import com.echoledger.mobile.madad.sound.CallSound
 import com.echoledger.mobile.madad.sound.SoundTap
@@ -101,6 +105,11 @@ internal class CheckedCall(
     /** Since which frame of the helper a side (0 me, 1 them) gives no sound, until somebody was told. */
     private val awaySince = AtomicLongArray(longArrayOf(NOT_AWAY, NOT_AWAY))
 
+    /** Whose file the record named last; null: nobody's. */
+    @Volatile
+    var picked: String? = null
+        private set
+
     /** What the recording had with its last sound. */
     @Volatile
     private var frames = 0L
@@ -113,8 +122,13 @@ internal class CheckedCall(
     /** Why there are no checks now. Null while there are, and while only the relay is away: the record says that itself. */
     val noChecks: StateFlow<NoChecks?> = whyNot.asStateFlow()
 
+    /** The card of what both sides agree in this call. Made when a screen first asks, never on the recorder's thread. */
+    val card: CardSender? by lazy(parts::card)
+
     private val watcher = object : Watcher {
         override fun noWords() = withoutWords()
+
+        override fun lines(contract: String, snapshot: List<String>) = parts.lines(contract, snapshot)
 
         override fun over() {
             letGo(restGoes = true)
@@ -128,7 +142,7 @@ internal class CheckedCall(
         if (noRelay) missing += NoChecks.LET_GO
         whyNot.value = missing.firstOrNull()
         recorded = changed()
-        parts.record(recorded, recordedMs, ::give, watcher)
+        parts.record(recorded, recordedMs, Forth(), watcher)
     }
 
     init {
@@ -288,6 +302,7 @@ internal class CheckedCall(
     fun forget() {
         letGo(restGoes = false)
         record.forget()
+        parts.forget()
     }
 
     /** For tests. */
@@ -355,7 +370,18 @@ internal class CheckedCall(
             }
         }
         before?.let(::drop)
-        return now.way?.give(at, leaves) ?: false
+        val gone = now.way?.give(at, leaves) ?: false
+        Picks.of(leaves)?.let { picks ->
+            picked = picks.file
+            isWith(now, picks.file)
+        }
+        return gone
+    }
+
+    /** The record says whose file it is: the relay opens it only when the newest ticket names the same one. */
+    private fun isWith(link: Link, file: String?) {
+        attempt { link.way?.isWith(file) }
+        attempt { hearing?.ear?.isWith(file) }
     }
 
     private fun newLink(call: String): Link {
@@ -424,6 +450,17 @@ internal class CheckedCall(
         override fun result(result: String) = record.result(call, result)
 
         override fun relayIs(now: String) = record.relayIs(call, now)
+
+        override fun whole() = record.whole(call)
+    }
+
+    /** What the record gives out for the relay. */
+    private inner class Forth : ToRelay {
+        override fun give(call: String, at: CallTime, leaves: Leaves): Boolean = this@CheckedCall.give(call, at, leaves)
+
+        override fun whole(call: String, parts: List<KeptMessage>) {
+            synchronized(lock) { link?.takeIf { stage != Stage.OVER && it.call == call } }?.way?.whole(parts)
+        }
     }
 
     /** A part that fails never takes the call or the recording with it. */

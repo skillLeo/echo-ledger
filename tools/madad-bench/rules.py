@@ -11,6 +11,7 @@ import atexit
 import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,14 +25,25 @@ LIST = "serde_json::from_str(NAMES)"             # the program knows one names l
 OWN = '{ let text = match std::env::var("MADAD_NAMES") { Ok(p) => std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?, Err(_) => NAMES.to_string() }; serde_json::from_str(&text) }'
 
 
+def holds(program: Path, repo: Path, sha: str) -> bool:
+    """Are the tables of this commit really inside the program? cargo goes by the time of a file, and the files of an older commit are older than
+    what it built last: once it took the new tables for the old rules, and both looked equally good."""
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True).stdout
+    source = b"".join(git("show", f"{sha}:{x}").split(b"#[cfg(test)]")[0] for x in git("ls-tree", "-r", "--name-only", sha, f"{CRATE}/src").decode().split())
+    tables, inside = set(re.findall(rb'include_str!\("\.\./data/([\w.]+)"\)', source)), program.read_bytes()
+    return bool(tables) and all(git("show", f"{sha}:{CRATE}/data/{t.decode()}") in inside for t in tables)
+
+
 def build(commit: str, repo: Path, keep: Path) -> Path:
     sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
     program = keep / sha[:12] / "dump-names"
     if program.exists():
+        if not holds(program, repo, sha):
+            raise SystemExit(f"{program} does not hold the tables of {sha[:12]}: take it away and build it again")
         return program
     with tempfile.TemporaryDirectory() as t:
         tar = subprocess.run(["git", "-C", str(repo), "archive", sha, CRATE], check=True, capture_output=True).stdout
-        subprocess.run(["tar", "-x", "-C", t], input=tar, check=True)
+        subprocess.run(["tar", "-x", "-m", "-C", t], input=tar, check=True)          # -m: the time of today, or cargo builds nothing
         source = Path(t) / CRATE / "examples/dump.rs"
         text = source.read_text(encoding="utf-8")
         if "out.flush()?;" not in text:                  # older versions answer only when the input ends
@@ -44,6 +56,8 @@ def build(commit: str, repo: Path, keep: Path) -> Path:
         target = Path(os.environ.get("CARGO_TARGET_DIR", Path(tempfile.gettempdir()) / "madad-rules-target"))
         subprocess.run([os.environ.get("CARGO", "cargo"), "build", "--quiet", "--release", "--example", "dump", "--manifest-path", str(Path(t) / CRATE / "Cargo.toml"), "--target-dir", str(target)], check=True)
         program.parent.mkdir(parents=True, exist_ok=True)
+        if not holds(target / "release/examples/dump", repo, sha):
+            raise SystemExit(f"the program that was built does not hold the tables of {sha[:12]}")
         shutil.copy2(target / "release/examples/dump", program)
     return program
 

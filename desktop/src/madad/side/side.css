@@ -92,12 +92,17 @@
 .mdx-say { padding: var(--el-space-12); border: var(--mdx-line); border-radius: var(--el-radius-lg); }
 .mdx-say-title { color: var(--el-role-accent-text); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
 .mdx .mdx-sentence { padding-block: var(--el-space-4); font-weight: 600; }
+/* Code that belongs to an answer: as it is written, from left to right, and it scrolls by itself. */
+.mdx-code { display: flex; flex-direction: column; gap: var(--el-space-8); margin: 0; }
+.mdx-code > pre { margin: 0; padding: var(--el-space-12); overflow: auto hidden; border: var(--mdx-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); font-size: var(--el-desktop-text-secondary-size); line-height: 1.55; text-align: left; }
 /* The sources as the cards draw them, without the card around them, and all of them. */
 .mdx .mdx-sources { block-size: auto; padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; }
 .mdx .mdx-sources .mdc-proof:nth-child(n + 3) { display: flex; }
 .mdx .mdx-sources .mdc-more { display: none; }
 /* The day is what one looks for: here a source takes a second line before a word of it goes, and only a number stays in one piece. */
-.mdx .mdx-sources .mdc-proof-text > .mdc-small { display: block; white-space: normal; }
+.mdx .mdx-sources .mdc-proof-text > .mdc-small { display: block; block-size: auto; margin-block: 0; padding-block: 0; overflow: visible; white-space: normal; }
+.mdx .mdx-sources .mdc-source-lead { display: inline; }
+.mdx .mdx-sources .mdc-source-point { white-space: normal; }
 .mdx .mdx-sources .mdc-source-place { white-space: normal; }
 .mdx .mdx-sources .mdc-small .mdc-whole { display: inline; }
 .mdx form { display: flex; flex: none; flex-direction: column; gap: var(--el-space-8); }

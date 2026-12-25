@@ -133,8 +133,9 @@ it('says what the server does since v1.5: content is private to its maker, in a 
 });
 
 it('throttles the legal pages with the rest of the public site (429)', function () {
-    foreach (range(1, 60) as $_) {
-        $this->get('/terms');
+    config(['echoledger.site_requests_per_minute' => 3]);
+    foreach (range(1, 3) as $_) {
+        $this->get('/terms')->assertOk();
     }
     $this->get('/privacy')->assertStatus(429);
 });

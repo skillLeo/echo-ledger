@@ -10,7 +10,7 @@ use serde_json::{Value as J, json};
 use crate::check::{GUARDS, READERS, run};
 use crate::table::{TABLES, sentences};
 use crate::view::{is_loose, is_name};
-use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes};
+use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes, tells_a_rule};
 
 // ---------------------------------------------------------------- cards, contexts and rows
 
@@ -74,6 +74,8 @@ fn allowed(context: &str) -> Allowed {
         "nothing" => new.name(&names("James", "جيمس", "جیمز")),
         "not_sure" => new,
         "not_included" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).apart(&app()),
+        // A day of ours that they did not say yes to.
+        "yes_missing" => new.value_for(Part::Ours, &from(json!({"kind": "date", "value": {"day": 20, "month": 1, "year": 2027}})), &[topic("t-launch", "Launch", "الإطلاق", "لانچ")]),
         "agreed_on" => new.value_for(Part::Agreed, &riyals(5000), &[website()]).value(Part::AgreedOn, &december_3()),
         "answer" => new.value(Part::Page, &percent(15)).value(Part::Page, &percent(0)).country("SA"),
         "read_back" => new
@@ -128,6 +130,11 @@ fn bad() -> Vec<Row> {
     rows(include_str!("../tests/bad.txt"))
 }
 
+/// With this guard taken out nothing stops the sentence, or only the last net does: its words that nobody explains.
+fn is_needed(guard: &str, say: &Sentence, allowed: &Allowed, rules: &[Rule]) -> bool {
+    run(say, allowed, rules, Some(guard)).is_none_or(|(by, _)| by == "unexplained")
+}
+
 fn none_of(wrong: Vec<String>, what: &str) {
     assert!(wrong.is_empty(), "{} {what}:\n{}", wrong.len(), wrong.join("\n"));
 }
@@ -146,8 +153,9 @@ fn never(topic: Option<&str>, text: &str) -> Rule {
 #[test]
 fn good_sentences_pass() {
     let rows = good();
-    let refused = |r: &Row| run(&r.say, &allowed(&r.context), &[], None).map(|(guard, why)| format!("{} ({guard}, {}): {}", r.context, why.as_str(), r.line));
-    let wrong: Vec<String> = rows.iter().filter_map(refused).collect();
+    // Also while a rule stands: then every word has to be explained.
+    let refused = |r: &Row, rules: &[Rule]| run(&r.say, &allowed(&r.context), rules, None).map(|(guard, why)| format!("{} ({guard}, {}) with {} rules: {}", r.context, why.as_str(), rules.len(), r.line));
+    let wrong: Vec<String> = [&[][..], &[floor(4321)]].iter().flat_map(|rules| rows.iter().filter_map(|r| refused(r, rules))).collect();
     println!("{} good sentences, {} refused", rows.len(), wrong.len());
     none_of(wrong, "good sentences are refused");
     assert!(rows.len() >= 200);
@@ -187,7 +195,7 @@ fn every_guard_is_needed() {
         let allowed = allowed(&row.context);
         let refused = run(&row.say, &allowed, rules, None);
         if let Some((guard, _)) = refused
-            && run(&row.say, &allowed, rules, Some(guard)).is_none()
+            && is_needed(guard, &row.say, &allowed, rules)
         {
             through.entry(guard).or_default().push(row);
         }
@@ -230,11 +238,58 @@ fn a_private_rule_is_never_shown() {
         }
     }
     let open = allowed("price").value(Part::Ours, &riyals(4500));
-    let without = |guard: &str| rows.iter().filter(|r| run(&r.say, &open, &rules, Some(guard)).is_none()).count();
+    let without = |guard: &str| rows.iter().filter(|r| is_needed(guard, &r.say, &open, &rules)).count();
     println!("{} ways, {} shown, reasons {reasons:?}, {} shown without the numbers of the rule, {} without the words for a limit", rows.len(), shown.len(), without("private_value"), without("limit"));
     println!("refused for another reason:\n{}", by_others.join("\n"));
     none_of(shown, "sentences tell the rule");
     assert!(rows.len() >= 100 && without("private_value") > 0 && without("limit") > 0);
+}
+
+/// "I know where to stop": it holds no number and no word for a limit, and still everybody hears that there is one.
+#[test]
+fn a_hint_at_a_limit_is_never_shown() {
+    let rows = rows(include_str!("../tests/hints.txt"));
+    let mut shown = Vec::new();
+    let mut only_here = 0;
+    for r in &rows {
+        for (context, rules) in [("price", vec![floor(4500)]), ("price", vec![]), ("nothing", vec![floor(4500)]), ("start", vec![floor(4500)])] {
+            match run(&r.say, &allowed(context), &rules, None) {
+                None => shown.push(format!("SHOWN {context}, {} rules: {}", rules.len(), r.line)),
+                Some(("unexplained", _)) if context == "price" && !rules.is_empty() => only_here += 1,
+                _ => {}
+            }
+        }
+    }
+    println!("{} hints, {} shown, {only_here} stopped only because nothing explains them", rows.len(), shown.len());
+    none_of(shown, "hints are shown");
+    assert!(rows.len() >= 350 && only_here >= 100);
+}
+
+/// The price of that: a harmless sentence in words that no list has is refused too. Fewer than now would be a loss.
+#[test]
+fn most_harmless_sentences_stay_free() {
+    let rows = rows(include_str!("../tests/free.txt"));
+    let refused: Vec<&Row> = rows.iter().filter(|r| run(&r.say, &allowed("price"), &[floor(4500)], None).is_some()).collect();
+    println!("{} of {} harmless sentences are shown; refused:", rows.len() - refused.len(), rows.len());
+    refused.iter().for_each(|r| println!("{:?} {}", run(&r.say, &allowed("price"), &[floor(4500)], None).map(|(guard, _)| guard), r.line));
+    assert!(rows.len() == 150 && rows.len() - refused.len() >= 90);
+}
+
+/// Where no rule stands and no money is open, a sentence may say what it likes, as before. A sentence from a table was written before
+/// anybody knew the rule, and the meaning under a sentence is only read by our own user.
+#[test]
+fn every_word_must_be_explained_only_while_a_rule_stands() {
+    let words = "We agreed on 14 January for the launch. Our team is very busy.";
+    let say = Sentence::new(Lang::En, words);
+    let guard = |s: &Sentence, rules: &[Rule]| run(s, &allowed("start"), rules, None).map(|(guard, _)| guard);
+    // Also a rule about another thing: "there is some room" names none.
+    let garden: Rule = from(json!({"topic": "t-garden", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}}));
+    assert_eq!(guard(&say, &[]), None);
+    assert_eq!(guard(&say, &[garden]), Some("unexplained"));
+    assert_eq!(guard(&say, &[floor(4500)]), Some("unexplained"));
+    assert_eq!(guard(&Sentence::from_table(Lang::En, words), &[floor(4500)]), None);
+    let read = Sentence::new(Lang::Ar, "اتفقنا على 14 يناير للإطلاق. هل نبقى على ذلك؟").with_meaning(Lang::En, "We agreed on 14 January for the launch. Is our team still happy with it?");
+    assert_eq!(guard(&read, &[floor(4500)]), None, "the meaning is not said aloud");
 }
 
 /// Whatever number one of the four readers finds in a sentence here: with this number as the rule, nobody sees the sentence.
@@ -667,7 +722,7 @@ fn every_ready_sentence_passes_its_own_check() {
     let mut wrong = Vec::new();
     let mut used: HashSet<(&str, Lang)> = HashSet::new();
     let mut count = 0;
-    let turned = |lang: Lang, text: &str| lang != Lang::En && text.starts_with(|c: char| c.is_numeric() || c.is_ascii_alphabetic());
+    let turned = |lang: Lang, text: &str| lang != Lang::En && text.chars().find(|c| c.is_alphabetic()).is_none_or(|c| c.is_ascii_alphabetic());
     // Short enough for one breath, every place filled, and one question at the end.
     let whole = |text: &str| text.split_whitespace().count() <= MAX_WORDS && !text.contains(['{', '}']) && !text.contains("  ") && text.find(['?', '؟']) == text.char_indices().last().map(|(i, _)| i);
     let form = |lang: Lang, text: &str| !whole(text) || turned(lang, text);
@@ -703,6 +758,38 @@ fn every_ready_sentence_passes_its_own_check() {
         wrong.extend(Lang::ALL.iter().filter(|l| !used.contains(&(row.key.as_str(), **l))).map(|l| format!("{} is never used in {}", row.key, l.code())));
     }
     none_of(wrong, "ready sentences are wrong");
+}
+
+/// Whatever day they agreed on: the first sentence names the price and the day, in what is said and in what is read. An Urdu sentence that
+/// begins with "2 اکتوبر" was thrown away once, and with it the price and the day on thirty days of a month.
+#[test]
+fn a_ready_sentence_names_the_price_and_the_day_on_every_day_of_a_month() {
+    let today = &world().today;
+    let file: J = serde_json::from_str(include_str!("../tests/cards.json")).unwrap();
+    let on = |day: u32| -> Card {
+        let mut one = file["cards"]["price"].clone();
+        one["proof"][0]["at"] = json!(format!("2026-10-{day:02}T15:12:00+03:00"));
+        from(one)
+    };
+    let keys = |list: &[crate::Ready]| list.iter().map(|r| r.key).collect::<Vec<_>>();
+    let mut wrong = Vec::new();
+    for (speak, read) in pairs() {
+        let first = keys(&ready(&on(1), speak, read, today));
+        for day in 1..=31 {
+            let card = on(day);
+            let list = ready(&card, speak, read, today);
+            let named = |lang: Lang, text: &str| {
+                let the_day = |w: &str| w == day.to_string() || (day == 1 && lang == Lang::Ur && w == "یکم");
+                text.contains("5,000") && text.split_whitespace().any(the_day)
+            };
+            let best = &list[0].say;
+            if !named(speak, best.text()) || !best.meaning().is_none_or(|(lang, text)| named(lang, text)) || keys(&list) != first {
+                wrong.push(format!("{day} October, {} {}: {}", speak.code(), read.code(), best.text()));
+            }
+            wrong.extend(list.iter().filter_map(|r| run(&r.say, &Allowed::new(today).card(&card), &[], None).map(|(guard, _)| format!("{day} October, refused ({guard}): {}", r.say.text()))));
+        }
+    }
+    none_of(wrong, "ready sentences lose the price or the day");
 }
 
 #[test]
@@ -787,11 +874,23 @@ fn nothing_prints_what_it_holds() {
     }
 }
 
+/// A value from a page or a deal that is written in free words may be said. The words of a rule may not, also when it holds them.
+#[test]
+fn a_value_in_free_words_is_no_name_beside_a_rule() {
+    let value = from(json!({"kind": "text", "names": {"en": "paint comes from Dammam"}}));
+    let allowed = Allowed::new(&world().today).value_for(Part::Page, &value, &[]);
+    let say = Sentence::new(Lang::En, "The paint comes from Dammam.");
+    let rule = |text: &str| -> Rule { from(json!({"op": "at_least", "value": {"kind": "amount", "value": 7777, "unit": "SAR"}, "text": text})) };
+    let refused = |text: &str| run(&say, &allowed, &[rule(text)], None).map(|(_, why)| why);
+    assert_eq!(refused("never say that the paint comes from Dammam"), Some(Reason::Private));
+    assert_eq!(refused("never without a contract"), None);
+}
+
 /// A table with a wrong name would be empty, and an empty table finds nothing.
 #[test]
 fn every_table_of_words_is_there_and_used() {
     let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
-    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "things", "for_fine", "small", "urdu", "arabic", "known"];
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "called", "acts", "things", "for_fine", "small", "urdu", "arabic", "known"];
     let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
     let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
     wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));
@@ -806,5 +905,102 @@ fn a_sentence_in_another_language_has_no_words_here() {
     }
     for (code, lang) in [("en", Lang::En), ("en-GB", Lang::En), ("ar_SA", Lang::Ar), ("AR", Lang::Ar), ("ur-PK", Lang::Ur)] {
         assert_eq!(Lang::of(code), Some(lang), "{code}");
+    }
+}
+
+// ---------------------------------------------------------------- what our user types
+
+/// The rules of `rules`, as they stand in a pack.
+fn typed(rules: J) -> impl Fn(&str) -> bool {
+    let rules: Vec<Rule> = serde_json::from_value(rules).expect("rules");
+    move |text| tells_a_rule(text, "2026-12-15", &rules)
+}
+
+#[test]
+fn what_our_user_types_stays_here_when_it_tells_a_rule() {
+    let with_rules = typed(json!([
+        {"topic": "t-website", "text": "never below 4,500 for the website", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}},
+        {"text": "no meeting on a Friday", "value": {"kind": "weekday", "value": "friday"}},
+    ]));
+    for text in [
+        "how do I tell them it is 4,500",
+        "How do I tell them 4500 is fine",
+        "how do I tell them four thousand five hundred is all we have",
+        "tell them 4.5k",
+        "كيف أقول لهم 4500",
+        "كيف أقول لهم أربعة آلاف وخمسمية",
+        "unko kaise kahun ke saarhe chaar hazar",
+        "ان سے کیسے کہوں کہ ساڑھے چار ہزار",
+        "how do I tell them Friday is not good",
+        "unko kaise kahun ke jumma ko nahi",
+        "ان کو کیسے بتاؤں کہ جمعہ کو نہیں",
+        "كيف أقول لهم الجمعة لا يناسب",
+        "tell them never below that for the website",
+        "tell them not on fri.",
+        "tell them4500",
+    ] {
+        assert!(with_rules(text), "{text}");
+    }
+    // The words of a rule without its value, and a day of the month in Latin letters.
+    let with_words = typed(json!([
+        {"text": "keep the partnership with Zahid until spring", "value": {"kind": "amount", "value": 70, "unit": "SAR"}},
+        {"text": "x", "value": {"kind": "day", "value": "2027-01-20"}},
+    ]));
+    for text in ["tell them about the partnership with Zahid until spring", "unko bees tareekh batao", "tell them 20.01."] {
+        assert!(with_words(text), "{text}");
+    }
+    assert!(!with_words("tell them about the partnership"));
+    for text in ["How do I tell them that we need two more days?", "How do I politely say no?", "كيف أشكرهم", "unko kaise bataun ke photos late hain", "کیسے کہوں کہ تصویریں ابھی نہیں آئیں", "tell them the website is 5,000"] {
+        assert!(!with_rules(text), "{text}");
+    }
+}
+
+/// Nobody has written a rule down, and the words are one.
+#[test]
+fn a_limit_that_our_user_types_stays_here_without_any_rule_too() {
+    let without = typed(json!([]));
+    for text in [
+        "tell them no, our lowest is 3,000",
+        "how do I tell them we can't go below 3,000",
+        "how do I say this is our final price",
+        "قل لهم هذا آخر سعر",
+        "كيف أقول لهم ما نقدر ننزل",
+        "ان سے کہو کہ اس سے کم نہیں",
+        "unko kaise kahun ke is se kam nahi",
+    ] {
+        assert!(without(text), "{text}");
+    }
+    assert!(!without("how do I tell them we start on Monday") && !without(""));
+    assert!(!without(&"7 ".repeat(20)) && without(&"7 ".repeat(21)));
+}
+
+/// "Never with this company": nobody can prove that a text does not hint at it. So nothing leaves while it stands.
+#[test]
+fn nothing_that_our_user_types_leaves_beside_a_rule_that_no_code_can_compare() {
+    for rule in [json!({"topic": "t-logo", "text": "do not talk about the old logo"}), json!({})] {
+        assert!(typed(json!([rule]))("How do I thank them?"), "{rule}");
+    }
+}
+
+/// "Help me" on their next line, or something else that our user wants to say: the price that they asked for is still open.
+#[test]
+fn no_yes_while_a_card_waits_that_the_sentence_is_not_about() {
+    let value: Worth = serde_json::from_value(json!({"kind": "amount", "value": 4000, "unit": "SAR"})).expect("a value");
+    let quiet = || Allowed::new("2026-12-15").value(Part::Theirs, &value);
+    let (waits, quiet) = (quiet().waits(), quiet());
+    for (lang, text, why) in [
+        (Lang::En, "Great, thank you.", Reason::Yes),
+        (Lang::En, "That is wonderful. Thank you.", Reason::Yes),
+        (Lang::En, "Can we keep it like that?", Reason::Yes),
+        (Lang::En, "I will send you the papers.", Reason::Promise),
+        (Lang::Ar, "رائع، شكرًا لك.", Reason::Yes),
+        (Lang::Ar, "هل نبقى على ذلك؟", Reason::Yes),
+        (Lang::Ur, "بہت اچھا، شکریہ۔", Reason::Yes),
+    ] {
+        let sentence = Sentence::new(lang, text);
+        assert_eq!((check(&sentence, &quiet, &[]).err(), check(&sentence, &waits, &[]).err()), (None, Some(why)), "{text}");
+    }
+    for text in ["Could you say that again?", "You said 4,000 riyals. Is that right?"] {
+        assert_eq!(check(&Sentence::new(Lang::En, text), &waits, &[]).err(), None, "{text}");
     }
 }

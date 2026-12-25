@@ -1,13 +1,13 @@
 //! Work that may break without taking the app with it: it is done on a thread of its own ([`Apart`], [`guarded`]), and a
 //! panic there ends that thread and nothing else.
 //!
-//! In a release build nothing can catch a panic: it ends the whole app (`panic = "abort"`, Cargo.toml), and a recording
-//! that runs with it. But the panic hook runs first. So on such a thread the hook tells the one who waits that the work
-//! broke, and then never returns: the thread stays where it is, asleep, with what it had in hand, and the app goes on.
-//! Where a panic unwinds (debug and test builds) the thread simply ends. For the one who waits both are the same.
+//! In a release build a panic ends the whole app, and a recording that runs with it: the last panic hook does that
+//! (`crate::panics`). On such a thread the hook here tells the one who waits that the work broke, and the hooks behind it
+//! never hear of it: the thread ends and the app goes on.
 //!
-//! One thing is not the same, and no test shows it: what the sleeping thread had locked stays locked for ever, and whoever
-//! wants that lock waits for ever too. So while a lock that others need is held there, only what can't break is done.
+//! Were the app built with `panic = "abort"`, the thread would never end but stay where it is, asleep, with what it had in
+//! hand. What it had locked would stay locked for ever. So while a lock that others need is held there, only what can't
+//! break is done.
 //!
 //! The text of a panic can hold what the work was busy with (a text cut in the wrong place is printed whole), and here
 //! that is what people said. So only the place in the code is told. The hooks from before, which print the text or send

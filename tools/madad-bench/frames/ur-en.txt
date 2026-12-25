@@ -35,6 +35,32 @@ invoice {name} کو send کر دیں۔ | invoice {name} को send कर द�
 {name} نے {en:amount} کا quote دیا ہے۔ | {name} ने {en:amount} का quote दिया है। | {name} gave a quote of {amount}.
 office {place} میں ہے۔ | office {place} में है। | The office is in {place}.
 contract {en:company} کے ساتھ sign ہوا ہے۔ | contract {en:company} के साथ sign हुआ है। | The contract is signed with {company}.
+# round 4: new wording, with limits ("not more than", "at least"), "nobody", "without", today and tomorrow, months
+car کے لیے {en:amount} سے زیادہ [نہیں|not] دے سکتا۔ | car के लिए {en:amount} से ज़्यादा [नहीं|not] दे सकता। | I can [not|not] give more than {amount} for the car.
+minimum {en:number} chairs چاہییں۔ | minimum {en:number} chairs चाहिए। | We need a minimum of {number} chairs.
+maximum {amount} کا budget ہے۔ | maximum {amount} का budget है। | The budget is {amount} at the most.
+shipment {en:day} آئے گی، اس سے پہلے [نہیں|not]۔ | shipment {en:day} आएगी, इससे पहले [नहीं|not]। | The shipment will come {day}, [not|not] before that.
+ہم {day} office میں {time} ملیں گے۔ | हम {day} office में {time} मिलेंगे। | We meet {day} at the office at {time}.
+opening {en:month} میں ہے۔ | opening {en:month} में है। | The opening is in {month}.
+cash میں {en:percent} discount ملے گا۔ | cash में {en:percent} discount मिलेगा। | With cash you get a discount of {percent}.
+یہ price installation کے [بغیر|not] {amount} ہے۔ | यह price installation के [बग़ैर|not] {amount} है। | This price is {amount} [without|not] installation.
+flight {en:date} کو {time} land کرے گی۔ | flight {en:date} को {time} land करेगी। | The flight lands on {date} at {time}.
+payment ابھی [نہیں|not] آئی، {en:amount} تھی۔ | payment अभी [नहीं|not] आई, {en:amount} थी। | The payment has [not|not] come yet, it was {amount}.
+agreement {day} sign کریں گے۔ | agreement {day} sign करेंगे। | We will sign the agreement {day}.
+booking number {en:code} note کر لیں۔ | booking number {en:code} note कर लें। | Please note the booking number {code}.
+salary {en:amount} [per month|per:month] ہے۔ | salary {en:amount} [per month|per:month] है। | The salary is {amount} [per month|per:month].
+{duration} کے بعد rent {en:percent} بڑھے گا۔ | {duration} के बाद rent {en:percent} बढ़ेगा। | After {duration} the rent goes up by {percent}.
+{name} نے {en:amount} approve [نہیں|not] کیا۔ | {name} ने {en:amount} approve [नहीं|not] किया। | {name} did [not|not] approve {amount}.
+{name} [نہیں|not]، {name2} sign کریں گے۔ | {name} [नहीं|not], {name2} sign करेंगे। | [Not|not] {name}, {name2} will sign.
+{company} کو delivery {en:date} تک چاہیے۔ | {company} को delivery {en:date} तक चाहिए। | {company} needs the delivery by {date}.
+event {place} میں {en:weekday} کو ہے۔ | event {place} में {en:weekday} को है। | The event is in {place} on {weekday}.
+{name} کو {amount} سے زیادہ advance [مت|not] دیں۔ | {name} को {amount} से ज़्यादा advance [मत|not] दें। | Do [not|not] give {name} more than {amount} in advance.
+AC کی warranty {en:duration} ہے، fitting {amount} کی۔ | AC की warranty {en:duration} है, fitting {amount} की। | The AC has a warranty of {duration}, the fitting is {amount}.
+پہلے rate {amount} تھا، اب {en:amount} ہے۔ | पहले rate {amount} था, अब {en:amount} है। | The rate was {amount} before, now it is {amount}.
+remaining {amount} اگلی meeting میں دیں گے۔ | remaining {amount} अगली meeting में देंगे। | We will pay the remaining {amount} in the next meeting.
+appointment {en:weekday} کو {time} ہے، late [مت|not] ہونا۔ | appointment {en:weekday} को {time} है, late [मत|not] होना। | The appointment is on {weekday} at {time}, do [not|not] be late.
+stock میں صرف {en:number} pieces ہیں۔ | stock में सिर्फ़ {en:number} pieces हैं। | There are only {number} pieces in stock.
+discount [نہیں|not] ملے گا، final price {en:amount} ہے۔ | discount [नहीं|not] मिलेगा, final price {en:amount} है। | You will get [no|not] discount, the final price is {amount}.
 # ordinary
 design بہت اچھا ہے۔ | design बहुत अच्छा है। | The design is very good.
 screen share کر دیں please۔ | screen share कर दें please। | Please share the screen.
@@ -44,3 +70,9 @@ website کا menu آسان ہے۔ | website का menu आसान है। |
 client بہت خوش ہے۔ | client बहुत ख़ुश है। | The client is very happy.
 logo کے بارے میں بات کر لیتے ہیں۔ | logo के बारे में बात कर लेते हैं। | Let us talk about the logo.
 photos upload کر دیں۔ | photos upload कर दें। | Please upload the photos.
+# round 4
+sound اب better ہے۔ | sound अब better है। | The sound is better now.
+driver گھر کے پاس ہے۔ | driver घर के पास है। | The driver is near the house.
+message open کر کے پڑھ لیں۔ | message open करके पढ़ लें। | Please open the message and read it.
+new photos کے colours اچھے ہیں۔ | new photos के colours अच्छे हैं। | The colours of the new photos are good.
+dinner بہت مزے کا تھا۔ | dinner बहुत मज़े का था। | The dinner was very good.

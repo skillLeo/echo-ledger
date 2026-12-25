@@ -45,9 +45,14 @@ Ring::cut         a line and its margins -> a clip, or the reason why there is n
 - **The caller names the margins.** Nothing here has a default for them.
 - **The cut is exact.** An Opus packet lags 6.5 ms behind the sound that went in. The cutter takes that out again, so
   the first and the last sample of a clip are the ones asked for. A clip near the start of the call begins at 0.
+  Its decoder is a new one and runs in on the 320 ms before the clip, so the first word is as clean as the others.
 - **Nothing is filled in, moved, cleaned or made louder**, and the two sides are never mixed.
 - `Clip::heard` says how the line sounds: normal, too quiet, or clipped. Both limits are start values, to be set by
   measuring.
+- `Measured` says the same of a line where no clip is cut: an app measures the sound on its way to the captions and keeps
+  only numbers for each 100 ms, of the last three minutes. It also finds a piece that is missing: digital silence of 10 ms
+  or more that breaks off a voice. A pause in which the voice has faded is none, and a jump without any silence between is
+  not found.
 
 ### When there is no clip
 

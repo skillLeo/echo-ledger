@@ -17,6 +17,7 @@ import com.echoledger.mobile.recording.CallEar
 import com.echoledger.mobile.recording.CallJournal
 import com.echoledger.mobile.recording.Pcm
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.StoppedCall
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import java.io.File
@@ -37,6 +38,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * The recorder and a call's sound for its checks (MA-15c): the recording is the same with it and without it, nothing goes
@@ -158,6 +160,15 @@ class RecordingEarTest : AppTest() {
         override fun over() {
             over.incrementAndGet()
         }
+
+        /** The places at which something was sent that is not in the recording. */
+        fun jumps() = got.zipWithNext().filter { (a, b) -> b.piped - a.piped != b.frames.toLong() }
+    }
+
+    /** How many frames of the helper the recorder has taken so far, kept or not. */
+    private fun taken(): Long {
+        val capture = ReflectionHelpers.getField<Any>(service.get(), "capture")
+        return ReflectionHelpers.getField(capture, "frames")
     }
 
     /** Every piece is what the helper sent at the place it is said to be, and the recording has no hole. */
@@ -205,6 +216,9 @@ class RecordingEarTest : AppTest() {
         call(talk, ear, during = {
             pumpUntil("some talk") { ear.got.size > 60 }
             press(RecordingService.ACTION_PAUSE)
+            // The recorder may hold a piece from before the pause. The next one it takes is out of the pause.
+            val before = taken()
+            while (taken() == before) Thread.onSpinWait()
             press(RecordingService.ACTION_RESUME)
             Thread.sleep(3_200)
         })
@@ -212,8 +226,7 @@ class RecordingEarTest : AppTest() {
         val first = ear.got[0]
         val began = (first.piped - first.frames) / 48
         assertTrue("begins at $began ms: after the last ring, with the first word", began in 5_000..6_000)
-        val jumps = ear.got.zipWithNext().filter { (a, b) -> b.piped - a.piped != b.frames.toLong() }
-        assertEquals("one pause", 1, jumps.size)
+        assertEquals("one pause", 1, ear.jumps().size)
         assertEquals(1 to 1, asked to ear.over.get())
     }
 
@@ -303,12 +316,17 @@ class RecordingEarTest : AppTest() {
                     assertTrue("$name: only ${messages.size} messages arrived", messages.size > 100)
                     assertTrue("$name: ${way.breaks()} breaks", way.breaks() >= 1)
                     messages.forEach(traces::addMessage)
-                    if (name == "stopped by hand") helper.listener!!.onCallEnded()
+                    if (name == "stopped by hand") {
+                        // That call goes on, and the recorder leaves it alone until it has ended.
+                        helper.listener!!.onCallEnded()
+                        pumpUntil("the end to be heard") { true }
+                        Thread.sleep(StoppedCall.SAME_CALL_MS + 100)
+                    }
                 }
                 // What a late thread would still write.
                 Thread.sleep(1_000)
                 watch.look()
-                val (recording, others) = watch.files().partition { it.name.matches(RECORDING) }
+                val (recording, others) = watch.files().partition { it.isRecording }
                 assertTrue("the search knows the sound: the recording has it", recording.any { traces.inside(it.bytes) })
                 assertEquals("sound in a file", emptyList<String>(), others.filter { traces.inside(it.bytes) }.map { it.name })
                 val lines = ShadowLog.getLogs().filter { traces.inside("${it.msg} ${it.throwable}") }
@@ -365,13 +383,17 @@ class RecordingEarTest : AppTest() {
         fun inside(text: String): Boolean = text.length > 24 && texts.any { it in text }
     }
 
-    /** Everything that is in the app's folders at any time while it runs, also what is deleted again. */
+    /**
+     * Everything that is in the app's folders at any time while it runs, also what is deleted again. In blocks, and each
+     * content once: a database file changes a hundred times a second, and all its versions would be more than the memory.
+     */
     private class FileWatch(app: Context) : AutoCloseable {
-        class Seen(val name: String, val bytes: ByteArray)
+        class Seen(val name: String, val isRecording: Boolean, val bytes: ByteArray)
 
         private val own = listOf(app.dataDir, app.cacheDir, app.codeCacheDir, app.filesDir, app.noBackupFilesDir)
         private val roots = own + listOfNotNull(app.externalCacheDir, app.getExternalFilesDir(null))
-        private val seen = ConcurrentHashMap<String, Seen>()
+        private val looked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        private val seen: MutableSet<Triple<String, Boolean, ByteBuffer>> = ConcurrentHashMap.newKeySet()
 
         @Volatile private var on = true
         private val eyes = thread(name = "file-watch", isDaemon = true) {
@@ -383,14 +405,19 @@ class RecordingEarTest : AppTest() {
 
         fun look() {
             for (file in roots.asSequence().flatMap { it.walkTopDown() }.filter { it.isFile }) {
-                val key = "${file.path} ${file.length()} ${file.lastModified()}"
+                if (!looked.add("${file.path} ${file.length()} ${file.lastModified()}")) continue
+                val isRecording = isRecording(file)
                 // The recording's own file grows all the time: a few looks at it are enough.
-                if (seen.containsKey(key) || (file.name.matches(RECORDING) && seen.values.count { it.name == file.name } > 3)) continue
-                runCatching { file.readBytes() }.getOrNull()?.let { seen[key] = Seen(file.name, it) }
+                if (isRecording && looked.count { it.startsWith("${file.path} ") } > 4) continue
+                val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                for (from in bytes.indices step BLOCK) {
+                    val block = ByteBuffer.wrap(bytes.copyOfRange(from, minOf(bytes.size, from + BLOCK + OVER)))
+                    seen += Triple(file.name, isRecording, block)
+                }
             }
         }
 
-        fun files() = seen.values.toList()
+        fun files() = seen.map { (name, isRecording, block) -> Seen(name, isRecording, block.array()) }
 
         override fun close() {
             on = false
@@ -403,10 +430,15 @@ class RecordingEarTest : AppTest() {
         fun counted(at: Long): Short = if (at % 2 == 0L) (at / 2 % 30_011).toShort() else (-(at / 2) % 29_989).toShort()
 
         /**
-         * The recording itself: what the recorder writes (Robolectric's encoder hands the sound on as it is), and what the
-         * app keeps of it, which is encrypted on a phone and not in a test (`PassthroughRecordingCipher`).
+         * The recording itself: what the recorder writes in its own folder (`UnfinishedRecordings`; Robolectric's encoder hands
+         * the sound on as it is), and what the app keeps of it, which is encrypted on a phone and not in a test
+         * (`PassthroughRecordingCipher`).
          */
-        val RECORDING = Regex("rec-.*\\.ogg|.*\\.elr")
+        fun isRecording(file: File) = file.extension == "elr" || (file.extension == "ogg" && file.parentFile?.name == "recording-now")
+
+        /** A file is kept in blocks of so many bytes; each has a little of the next, so nothing hides between two. */
+        const val BLOCK = 4_096
+        const val OVER = 64
 
         /** Of a message: its kind, side and place (services/madad-sound/src/frame.rs). */
         const val HEAD = 10

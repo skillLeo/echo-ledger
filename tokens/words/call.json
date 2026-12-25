@@ -482,6 +482,12 @@
       "ar": "تم",
       "ur": "ہو گیا"
     },
+    "bar.marked": {
+      "en": "Marked. You will find it in the recording.",
+      "ar": "تم وضع العلامة. ستجدها في التسجيل.",
+      "ur": "نشان لگ گیا۔ یہ ریکارڈنگ میں ملے گا۔",
+      "note": "New text, not in the design: after a press on Mark"
+    },
     "tab.0": {
       "en": "File",
       "ar": "الملف",
@@ -958,12 +964,6 @@
       "ur": "ابھی تنبیہات بند ہیں۔ ترجمہ جاری ہے۔",
       "note": "New text, not in the design: the checks are paused or off for this call"
     },
-    "strip.noAnswers": {
-      "en": "Suggested answers are off right now.",
-      "ar": "الردود المقترحة متوقفة الآن.",
-      "ur": "ابھی تجویز کردہ جواب بند ہیں۔",
-      "note": "New text, not in the design: why nobody can be asked for an answer while the checks still run"
-    },
     "window.close": {
       "en": "Close this window",
       "ar": "إغلاق النافذة",
@@ -1241,10 +1241,10 @@
       "note": "New text, not in the design"
     },
     "before.sentencesLater": {
-      "en": "{assistant} is preparing three sentences for this call.",
-      "ar": "يُعدّ {assistant} ثلاث جمل لهذه المكالمة.",
-      "ur": "{assistant} اس کال کے لیے تین جملے تیار کر رہا ہے۔",
-      "note": "New text, not in the design"
+      "en": "{assistant} is preparing sentences for this call.",
+      "ar": "يُعدّ {assistant} جملًا لهذه المكالمة.",
+      "ur": "{assistant} اس کال کے لیے جملے تیار کر رہا ہے۔",
+      "note": "New text, not in the design. Not how many: sometimes there is only one"
     },
     "before.pickWhy": {
       "en": "Pick a person or project. {assistant} then shows what you agreed last time and what is still open.",
@@ -2196,6 +2196,42 @@
       "ur": "تصویر نہیں بن سکی۔ صرف تحریر جائے گی۔",
       "note": "New text, not in the design"
     },
+    "voice.offMe": {
+      "en": "Your voice is not written now.",
+      "ar": "صوتك لا يُكتب الآن.",
+      "ur": "آپ کی آواز ابھی نہیں لکھی جا رہی۔",
+      "note": "New text, not in the design: under the captions while our user has switched their own voice off"
+    },
+    "voice.offThem": {
+      "en": "Nothing is written while they speak.",
+      "ar": "لا يُكتب شيء أثناء كلام {name}.",
+      "ur": "{name} کے بولتے وقت کچھ نہیں لکھا جاتا۔",
+      "note": "New text, not in the design: the same for the other side. Our microphone rests while they speak: through loudspeakers it hears them too, so nothing of either is written then"
+    },
+    "voice.recorded": {
+      "en": "The recording goes on, so the text after the call can have it.",
+      "ar": "التسجيل مستمر، لذا قد يظهر ذلك في النص بعد المكالمة.",
+      "ur": "ریکارڈنگ جاری ہے، اس لیے کال کے بعد کی تحریر میں یہ آ سکتا ہے۔",
+      "note": "New text, not in the design: after the two lines above, never while the recording is paused"
+    },
+    "voice.turnOn": {
+      "en": "Turn on",
+      "ar": "تشغيل",
+      "ur": "چلائیں",
+      "note": "New text, not in the design: the button beside them"
+    },
+    "adjust.inCall": {
+      "en": "In this call",
+      "ar": "في هذه المكالمة",
+      "ur": "اس کال میں",
+      "note": "New text, not in the design: a screen reader hears it before the switches for the voices and the captions in the side view"
+    },
+    "adjust.captions": {
+      "en": "Captions",
+      "ar": "النص المباشر",
+      "ur": "لائیو کیپشنز",
+      "note": "New text, not in the design: the switch in the side view's settings. There it stands beside \"Translation\", which is the bar's word for captions in Arabic and Urdu"
+    },
     "window.captionsOff": {
       "en": "Captions are off. The call goes on.",
       "ar": "الترجمة متوقفة. المكالمة مستمرة.",
@@ -2514,10 +2550,16 @@
       "ur": "کال ختم ہوتے ہی، یا یہ ونڈو بند کرنے پر، متن مٹ جاتا ہے۔",
       "note": "Draft for Hassam and the lawyer"
     },
+    "readOnly.untranslated": {
+      "en": "No translation in this call. You see each side in the language it speaks.",
+      "ar": "لا ترجمة في هذه المكالمة. ترى كلام كل طرف بلغته.",
+      "ur": "اس کال میں ترجمہ نہیں ہے۔ ہر ایک کی بات اسی کی زبان میں دکھائی دیتی ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
     "readOnly.off": {
-      "en": "Off in this call: checks, answers to say, Agreed, Ask, marks and Look at screen.",
-      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» والعلامات و«انظر للشاشة».",
-      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، نشان اور ”اسکرین دیکھیں“۔",
+      "en": "Off in this call: checks, answers to say, Agreed, Ask, Languages, marks, Read back and Look at screen.",
+      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» و«اللغات» والعلامات و«راجع الاتفاق» و«انظر للشاشة».",
+      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، ”زبانیں“، نشان، ”دہرائیں“ اور ”اسکرین دیکھیں“۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.offHere": {
@@ -2525,6 +2567,12 @@
       "ar": "متوقف في مكالمة لا تُحفَظ",
       "ur": "محفوظ نہ ہونے والی کال میں بند ہے",
       "note": "Draft for Hassam and the lawyer: why a button is grey"
+    },
+    "readOnly.captions": {
+      "en": "You read this call, so the captions stay on",
+      "ar": "أنت تقرأ هذه المكالمة، لذلك تبقى الترجمة مفتوحة",
+      "ur": "آپ یہ کال پڑھ رہے ہیں، اس لیے ترجمہ آن رہتا ہے",
+      "note": "Draft for Hassam and the lawyer: why the Captions button is grey in a call that is not saved"
     },
     "readOnly.tab.agreed": {
       "en": "This call is not saved, so nothing is written down here.",
@@ -2838,6 +2886,12 @@
       "ur": "یہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
       "note": "New text, not in the design"
     },
+    "strip.firstWords": {
+      "en": "Works after the first words of the call",
+      "ar": "يعمل بعد أول كلام في المكالمة",
+      "ur": "کال کی پہلی بات کے بعد کام کرے گا",
+      "note": "New text, not in the design: why nobody can be asked for an answer yet"
+    },
     "strip.usedUp": {
       "en": "Suggested answers are used up for this call.",
       "ar": "نفدت الردود المقترحة لهذه المكالمة.",
@@ -2849,18 +2903,6 @@
       "ar": "الترجمة والتنبيهات مستمرة.",
       "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
       "note": "New text, not in the design: behind strip.usedUp, while it is true"
-    },
-    "strip.checksUsedUp": {
-      "en": "Checks are used up for this call.",
-      "ar": "نفدت التنبيهات لهذه المكالمة.",
-      "ur": "اس کال کی تنبیہات ختم ہو گئی ہیں۔",
-      "note": "New text, not in the design: this call has had as many checks as it may. No offer beside it"
-    },
-    "strip.captionsGoOn": {
-      "en": "The captions go on.",
-      "ar": "الترجمة مستمرة.",
-      "ur": "ترجمہ جاری ہے۔",
-      "note": "New text, not in the design: behind strip.checksUsedUp, while it is true. The same words as in strip.noChecks"
     },
     "agreed.pageReady": {
       "en": "The link is ready. No answer yet.",
@@ -2922,53 +2964,305 @@
       "ur": "ابھی ہر بات کی جانچ نہیں ہو رہی۔",
       "note": "New text, not in the design: in the place of \"Nothing to fix\" while no model looks at the lines (looks off)"
     },
-    "bar.marked": {
-      "en": "Marked. You will find it in the recording.",
-      "ar": "تم وضع العلامة. ستجدها في التسجيل.",
-      "ur": "نشان لگ گیا۔ یہ ریکارڈنگ میں ملے گا۔",
-      "note": "New text, not in the design: after a press on Mark"
+    "strip.noAnswers": {
+      "en": "Suggested answers are off right now.",
+      "ar": "الردود المقترحة متوقفة الآن.",
+      "ur": "ابھی تجویز کردہ جواب بند ہیں۔",
+      "note": "New text, not in the design: why nobody can be asked for an answer while the checks still run"
     },
-    "voice.offMe": {
-      "en": "Your voice is not written now.",
-      "ar": "صوتك لا يُكتب الآن.",
-      "ur": "آپ کی آواز ابھی نہیں لکھی جا رہی۔",
-      "note": "New text, not in the design: under the captions while our user has switched their own voice off"
+    "strip.checksUsedUp": {
+      "en": "Checks are used up for this call.",
+      "ar": "نفدت التنبيهات لهذه المكالمة.",
+      "ur": "اس کال کی تنبیہات ختم ہو گئی ہیں۔",
+      "note": "New text, not in the design: this call has had as many checks as it may. No offer beside it"
     },
-    "voice.offThem": {
-      "en": "Their voice is not written now.",
-      "ar": "صوت {name} لا يُكتب الآن.",
-      "ur": "{name} کی آواز ابھی نہیں لکھی جا رہی۔",
-      "note": "New text, not in the design: the same for the other side"
+    "strip.captionsGoOn": {
+      "en": "The captions go on.",
+      "ar": "الترجمة مستمرة.",
+      "ur": "ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: behind strip.checksUsedUp, while it is true. The same words as in strip.noChecks"
     },
-    "voice.recorded": {
-      "en": "The recording goes on.",
-      "ar": "التسجيل مستمر.",
-      "ur": "ریکارڈنگ جاری ہے۔",
-      "note": "New text, not in the design: after the two lines above, never while the recording is paused"
+    "card.wrong": {
+      "en": "Wrong",
+      "ar": "خطأ",
+      "ur": "غلط ہے",
+      "note": "New text, not in the design: beside \"Not important\". The card itself is a mistake. Each press is counted, and a check that is wrong too often goes off by itself"
     },
-    "voice.turnOn": {
-      "en": "Turn on",
-      "ar": "تشغيل",
-      "ur": "چلائیں",
-      "note": "New text, not in the design: the button beside them"
+    "before.noSentences": {
+      "en": "{assistant} has no sentence for this call.",
+      "ar": "ليس لدى {assistant} جملة لهذه المكالمة.",
+      "ur": "اس کال کے لیے {assistant} کے پاس کوئی جملہ نہیں ہے۔",
+      "note": "New text, not in the design: none of what was written was good enough"
     },
-    "adjust.inCall": {
-      "en": "In this call",
-      "ar": "في هذه المكالمة",
-      "ur": "اس کال میں",
-      "note": "New text, not in the design: a screen reader hears it before the switches for the voices and the captions in the side view"
+    "look.unavailable": {
+      "en": "Look at screen is not available yet",
+      "ar": "«انظر للشاشة» غير متاح بعد",
+      "ur": "”اسکرین دیکھیں“ ابھی دستیاب نہیں",
+      "note": "New text, not in the design: Look at screen"
     },
-    "adjust.captions": {
-      "en": "Captions",
-      "ar": "النص المباشر",
-      "ur": "لائیو کیپشنز",
-      "note": "New text, not in the design: the switch in the side view's settings. There it stands beside \"Translation\", which is the bar's word for captions in Arabic and Urdu"
+    "look.noAssistant": {
+      "en": "Call Assistant is not running in this call. Start it on the small recording bar, then come back here.",
+      "ar": "مساعد المكالمات لا يعمل في هذه المكالمة. شغّله من شريط التسجيل الصغير ثم عد إلى هنا.",
+      "ur": "اس کال میں کال اسسٹنٹ نہیں چل رہا۔ اسے ریکارڈنگ کی چھوٹی پٹی سے چلائیں، پھر یہاں واپس آئیں۔",
+      "note": "New text, not in the design: Look at screen. Call Assistant is the feature that looks"
     },
-    "strip.firstWords": {
-      "en": "Works after the first words of the call",
-      "ar": "يعمل بعد أول كلام في المكالمة",
-      "ur": "کال کی پہلی بات کے بعد کام کرے گا",
-      "note": "New text, not in the design: why nobody can be asked for an answer yet"
+    "look.switch": {
+      "en": "Look at screen in this call",
+      "ar": "«انظر للشاشة» في هذه المكالمة",
+      "ur": "اس کال میں ”اسکرین دیکھیں“",
+      "note": "New text, not in the design: Look at screen: the person's own switch"
+    },
+    "look.off": {
+      "en": "It is off. {assistant} looks at no window.",
+      "ar": "متوقف الآن. لا ينظر {assistant} إلى أي نافذة.",
+      "ur": "یہ بند ہے۔ {assistant} کوئی ونڈو نہیں دیکھتا۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.noPermission": {
+      "en": "This computer does not let the app see other windows. Allow it in the system settings, under screen recording.",
+      "ar": "لا يسمح هذا الجهاز للتطبيق برؤية النوافذ الأخرى. اسمح بذلك في إعدادات النظام، ضمن تسجيل الشاشة.",
+      "ur": "یہ کمپیوٹر ایپ کو دوسری ونڈوز دیکھنے نہیں دیتا۔ سسٹم کی سیٹنگز میں اسکرین ریکارڈنگ کے تحت اجازت دیں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.openSettings": {
+      "en": "Open the settings",
+      "ar": "افتح الإعدادات",
+      "ur": "سیٹنگز کھولیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.connecting": {
+      "en": "The assistant is connecting. Try again in a moment.",
+      "ar": "المساعد يتصل الآن. حاول مرة أخرى بعد لحظة.",
+      "ur": "اسسٹنٹ جڑ رہا ہے۔ ایک لمحے بعد دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.pick": {
+      "en": "Pick a window",
+      "ar": "اختر نافذة",
+      "ur": "ونڈو چنیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.other": {
+      "en": "Another window",
+      "ar": "نافذة أخرى",
+      "ur": "دوسری ونڈو",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.meeting": {
+      "en": "{app}, the meeting window",
+      "ar": "نافذة الاجتماع: {app}",
+      "ur": "میٹنگ کی ونڈو: {app}",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.unnamed": {
+      "en": "A window",
+      "ar": "نافذة",
+      "ur": "ایک ونڈو",
+      "note": "New text, not in the design: Look at screen: a window whose app has no name; a number may stand behind it"
+    },
+    "look.noTitles": {
+      "en": "The titles of other windows are shown only while the call window is private.",
+      "ar": "تظهر عناوين النوافذ الأخرى فقط عندما تكون نافذة المكالمة خاصة.",
+      "ur": "دوسری ونڈوز کے عنوان صرف تب نظر آتے ہیں جب کال کی ونڈو نجی ہو۔",
+      "note": "New text, not in the design: Look at screen: under the names of windows, where others may see this window"
+    },
+    "look.noWindows": {
+      "en": "No window can be picked now",
+      "ar": "لا توجد نافذة يمكن اختيارها الآن",
+      "ur": "ابھی کوئی ونڈو چنی نہیں جا سکتی",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.go": {
+      "en": "Look at this window",
+      "ar": "انظر إلى هذه النافذة",
+      "ur": "یہ ونڈو دیکھیں",
+      "note": "New text, not in the design: Look at screen: sends one picture of the window that is named above it"
+    },
+    "look.taking": {
+      "en": "Taking one picture",
+      "ar": "يلتقط صورة واحدة",
+      "ur": "ایک تصویر لی جا رہی ہے",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.looking": {
+      "en": "Looking at the window",
+      "ar": "ينظر إلى النافذة",
+      "ur": "ونڈو دیکھی جا رہی ہے",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.about": {
+      "en": "Each press sends one picture of this window to {assistant}. Without a press nothing is sent.",
+      "ar": "كل ضغطة ترسل إلى {assistant} صورة واحدة لهذه النافذة. لا يُرسَل شيء دون ضغطة.",
+      "ur": "ہر بار دبانے پر اس ونڈو کی ایک تصویر {assistant} کو جاتی ہے۔ دبائے بغیر کچھ نہیں بھیجا جاتا۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.left": {
+      "en": "Looks left: {count}",
+      "ar": "المرات المتبقية: {count}",
+      "ur": "باقی: {count}",
+      "note": "New text, not in the design: Look at screen: only when few are left"
+    },
+    "look.show": {
+      "en": "Show the last answer",
+      "ar": "اعرض آخر إجابة",
+      "ur": "پچھلا جواب دکھائیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.secret": {
+      "en": "This window seems to show a password or a key. Send the picture anyway?",
+      "ar": "يبدو أن هذه النافذة تعرض كلمة مرور أو مفتاحًا. هل ترسل الصورة رغم ذلك؟",
+      "ur": "لگتا ہے اس ونڈو میں پاس ورڈ یا کوئی خفیہ کلید ہے۔ پھر بھی تصویر بھیجیں؟",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.unchecked": {
+      "en": "Nobody could check this window for passwords or keys. Send the picture anyway?",
+      "ar": "تعذّر التحقق من خلوّ هذه النافذة من كلمات المرور والمفاتيح. هل ترسل الصورة رغم ذلك؟",
+      "ur": "اس ونڈو میں پاس ورڈ یا خفیہ کلید کی جانچ نہیں ہو سکی۔ پھر بھی تصویر بھیجیں؟",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.sendAnyway": {
+      "en": "Send anyway",
+      "ar": "أرسل رغم ذلك",
+      "ur": "پھر بھی بھیجیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.dontSend": {
+      "en": "Do not send",
+      "ar": "لا ترسل",
+      "ur": "نہ بھیجیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.busy": {
+      "en": "It is still looking at the last one",
+      "ar": "ما زال ينظر إلى الصورة السابقة",
+      "ur": "ابھی پچھلی تصویر دیکھی جا رہی ہے",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.gone": {
+      "en": "That window was closed. Pick it again.",
+      "ar": "أُغلقت تلك النافذة. اخترها من جديد.",
+      "ur": "وہ ونڈو بند ہو گئی۔ دوبارہ چنیں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.noPicture": {
+      "en": "No picture of that window came. Try again.",
+      "ar": "لم تصل صورة لتلك النافذة. حاول مرة أخرى.",
+      "ur": "اس ونڈو کی تصویر نہیں آئی۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.noAnswer": {
+      "en": "No answer came. Try again.",
+      "ar": "لم تصل إجابة. حاول مرة أخرى.",
+      "ur": "جواب نہیں آیا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.testPage": {
+      "en": "Look at screen is off on test and exam pages. Nothing was sent.",
+      "ar": "«انظر للشاشة» متوقف في صفحات الاختبارات والامتحانات. لم يُرسَل شيء.",
+      "ur": "ٹیسٹ اور امتحان کے صفحوں پر ”اسکرین دیکھیں“ بند ہے۔ کچھ نہیں بھیجا گیا۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.connection": {
+      "en": "Look at screen does not work on this connection",
+      "ar": "لا يعمل «انظر للشاشة» على هذا الاتصال",
+      "ur": "اس کنکشن پر ”اسکرین دیکھیں“ کام نہیں کرتا",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.unread": {
+      "en": "The meeting window could not be checked, so nothing was sent. Try again.",
+      "ar": "تعذّر التحقق من نافذة الاجتماع، لذلك لم يُرسَل شيء. حاول مرة أخرى.",
+      "ur": "میٹنگ کی ونڈو کی جانچ نہیں ہو سکی، اس لیے کچھ نہیں بھیجا گیا۔ دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.keptOut": {
+      "en": "You keep that app out of screens. Pick another window.",
+      "ar": "لقد استبعدت هذا التطبيق من لقطات الشاشة. اختر نافذة أخرى.",
+      "ur": "آپ نے وہ ایپ اسکرینز سے باہر رکھی ہے۔ دوسری ونڈو چنیں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.otherWindow": {
+      "en": "That window cannot be used. Pick another one.",
+      "ar": "لا يمكن استخدام تلك النافذة. اختر نافذة أخرى.",
+      "ur": "وہ ونڈو استعمال نہیں ہو سکتی۔ دوسری چنیں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.usedUp": {
+      "en": "The looks of this month are used up",
+      "ar": "استُهلكت مرات النظر لهذا الشهر",
+      "ur": "اس مہینے کی باریاں ختم ہو گئیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.timeUsedUp": {
+      "en": "The Call Assistant time of this month is used up",
+      "ar": "انتهى وقت مساعد المكالمات لهذا الشهر",
+      "ur": "اس مہینے کا کال اسسٹنٹ کا وقت ختم ہو گیا",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.later": {
+      "en": "The assistant is busy. Try again in a moment.",
+      "ar": "المساعد مشغول. حاول مرة أخرى بعد لحظة.",
+      "ur": "اسسٹنٹ مصروف ہے۔ ایک لمحے بعد دوبارہ کوشش کریں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.notInPlan": {
+      "en": "Look at screen is not in your plan",
+      "ar": "«انظر للشاشة» ليس ضمن خطتك",
+      "ur": "”اسکرین دیکھیں“ آپ کے پلان میں نہیں",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.declined": {
+      "en": "The assistant could not help with this one",
+      "ar": "لم يستطع المساعد أن يساعد في هذه المرة",
+      "ur": "اسسٹنٹ اس میں مدد نہیں کر سکا",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.goesOn": {
+      "en": "There is more below. Scroll down there and look again.",
+      "ar": "هناك المزيد في الأسفل. مرّر إلى الأسفل ثم انظر مرة أخرى.",
+      "ur": "نیچے اور بھی ہے۔ وہاں نیچے جائیں اور دوبارہ دیکھیں۔",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "look.cut": {
+      "en": "The end of this answer did not fit",
+      "ar": "لم تتسع نهاية هذه الإجابة",
+      "ur": "اس جواب کا آخری حصہ نہیں آ سکا",
+      "note": "New text, not in the design: Look at screen"
+    },
+    "langs.about": {
+      "en": "Changes at once. What is written already stays as it is.",
+      "ar": "يتغير فورًا. ما كُتب يبقى كما هو.",
+      "ur": "فوراً بدل جاتی ہے۔ جو لکھا جا چکا ہے ویسا ہی رہتا ہے۔",
+      "note": "New text, not in the design: Languages"
+    },
+    "langs.unsaid": {
+      "en": "Nobody has said yet which language {name} speaks",
+      "ar": "لم يحدد أحد بعد اللغة التي يتحدثها {name}",
+      "ur": "ابھی کسی نے نہیں بتایا کہ {name} کون سی زبان بولتے ہیں",
+      "note": "New text, not in the design: Languages"
+    },
+    "langs.changing": {
+      "en": "Changing the language. The captions go on.",
+      "ar": "يجري تغيير اللغة. الترجمة مستمرة.",
+      "ur": "زبان بدل رہی ہے۔ ترجمہ جاری ہے۔",
+      "note": "New text, not in the design: Languages"
+    },
+    "langs.failed": {
+      "en": "The new language could not be started. The captions go on in the one before.",
+      "ar": "تعذّر بدء اللغة الجديدة. الترجمة مستمرة باللغة السابقة.",
+      "ur": "نئی زبان شروع نہیں ہو سکی۔ ترجمہ پہلے والی زبان میں جاری ہے۔",
+      "note": "New text, not in the design: Languages"
+    },
+    "langs.heard": {
+      "en": "Now hearing {language}",
+      "ar": "نسمع الآن {language}",
+      "ur": "اب {language} سنی جا رہی ہے",
+      "note": "New text, not in the design: the other side goes on in another language by itself"
+    },
+    "langs.changed": {
+      "en": "Changed",
+      "ar": "تم التغيير",
+      "ur": "بدل گئی",
+      "note": "New text, not in the design: Languages"
     }
   }
 }

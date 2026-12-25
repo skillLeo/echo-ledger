@@ -21,9 +21,11 @@
 //! let leave = asker.open(Question { kind, model, .. })?;   // or the word why not
 //! let mut sent = leave.sent();                             // right before the first byte goes
 //! sent.first();                                            // the first words are here
+//! sent.so_far(usage);                                      // what it has used until now, when the company says so
 //! sent.answered(usage);                                    // or sent.failed(why, usage)
 //! ```
-//! A [`Leave`] that is dropped was never asked. A [`Sent`] that is dropped is paid at its highest price: nobody saw its end.
+//! A [`Leave`] that is dropped was never asked. A [`Sent`] that is dropped has no bill: it is paid with what is known so far, and at
+//! its highest price when nothing is known.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -154,6 +156,9 @@ pub struct Row {
     /// For one call. A question that was sent counts, also without an answer.
     pub most_asks: u32,
     pub most_cents: u64,
+    /// Asks a model that has one for its fast way: sooner, for twice the price. Missing means no.
+    #[serde(default)]
+    pub fast: bool,
 }
 
 /// By the name of the kind. One that is not there is off.
@@ -235,6 +240,11 @@ impl Door {
         // Money for so many tokens: every price that somebody knows is above 0 then.
         let much = Usage { input_tokens: 1_000_000, output_tokens: 1_000_000, ..Usage::default() };
         (row.models.iter().any(|name| name == model) && price_of(&self.config, model, &much) > 0).then_some(row)
+    }
+
+    /// Whether the server wants the fast way for this kind.
+    pub fn is_fast(&self, kind: Kind) -> bool {
+        self.asks.get().get(kind.name()).is_some_and(|row| row.fast)
     }
 
     /// Whether a question for this price could still leave, when everything that is set aside comes back.
@@ -358,10 +368,13 @@ pub struct CostLine {
     pub cached: u32,
     pub written: u32,
     pub output: u32,
+    /// Searches of the web that the company made for it.
+    pub searches: u32,
     pub first_ms: Option<u64>,
     pub total_ms: u64,
     pub micro_usd: u64,
-    /// `measured`: the company's own counts. `estimated`: nobody saw how it ended, so the most that it can have cost.
+    /// `measured`: the company's own counts. `estimated`: nobody saw how it ended, so what is known of it, or the most that it can
+    /// have cost.
     pub how: &'static str,
 }
 
@@ -387,6 +400,7 @@ impl Costs for LogCosts {
             cached = line.cached,
             written = line.written,
             output = line.output,
+            searches = line.searches,
             first_ms = line.first_ms,
             total_ms = line.total_ms,
             micro_usd = line.micro_usd,
@@ -422,6 +436,11 @@ fn price_of(config: &Shared<RelayConfig>, model: &str, usage: &Usage) -> u64 {
     }
 }
 
+/// What the company takes for searches of the web, beside the tokens: 10 US dollars for 1,000 (its page, read on 2026-12-25).
+fn price_of_searches(searches: u32) -> u64 {
+    u64::from(searches).saturating_mul(10_000)
+}
+
 // ---- one question
 
 /// Who asks: a call with its clock, its door and the books of the relay.
@@ -441,7 +460,7 @@ pub struct Question {
     pub model: &'static str,
     /// Of the line it is about, or of the words that come back ([`crate::hearing::numbers::row_of`]).
     pub language: &'static str,
-    /// The most it can use. So much is set aside, and so much is paid when nobody sees how it ends: the company may have read
+    /// The most it can use. So much is set aside, and so much is paid when nobody knows anything of it: the company may have read
     /// everything, with nothing of it in its cache any more, and it may have written the whole answer.
     pub most: Usage,
     /// Nobody waits for an answer after this.
@@ -465,10 +484,15 @@ impl Asker {
 
     /// Whether this question may leave now. An error is no fault of the company, and has cost nothing.
     pub fn open(&self, question: Question) -> Result<Leave, WhyNot> {
+        self.open_with(question, 0)
+    }
+
+    /// The same for a question whose answer may come from the web, after so many searches at most. Their price is set aside too.
+    pub fn open_with(&self, question: Question, searches: u32) -> Result<Leave, WhyNot> {
         let Question { kind, model, language, most, .. } = question;
-        let price = Some(self.books.price(model, &most)).filter(|price| *price > 0).ok_or(WhyNot::Off)?;
-        let paid = self.door.open(kind, model, language, price)?;
-        Ok(Leave { asker: self.clone(), question, paid: Some(paid) })
+        let tokens = Some(self.books.price(model, &most)).filter(|price| *price > 0).ok_or(WhyNot::Off)?;
+        let paid = self.door.open(kind, model, language, tokens.saturating_add(price_of_searches(searches)))?;
+        Ok(Leave { asker: self.clone(), question, searches, paid: Some(paid) })
     }
 }
 
@@ -478,6 +502,8 @@ impl Asker {
 pub struct Leave {
     asker: Asker,
     question: Question,
+    /// The most.
+    searches: u32,
     paid: Option<Paid>,
 }
 
@@ -486,10 +512,15 @@ impl Leave {
         self.question.kind
     }
 
+    /// Nobody waits for an answer after this.
+    pub fn until(&self) -> Instant {
+        self.question.until
+    }
+
     /// It leaves now.
     pub fn sent(mut self) -> Sent {
         let paid = self.paid.take().map(|paid| Paid { held: paid.held.sent(), ..paid });
-        Sent { asker: self.asker.clone(), question: self.question, paid, at: Instant::now(), first: None, end: None }
+        Sent { asker: self.asker.clone(), question: self.question, searches: self.searches, paid, at: Instant::now(), first: None, so_far: None, end: None }
     }
 }
 
@@ -504,13 +535,17 @@ impl Drop for Leave {
 /// A question that was sent. Its line is written when it is dropped, so none is missing: not that of an answer that came too
 /// late, of a question that was stopped, or of one that was on its way when the call ended.
 #[derive(Debug)]
-#[must_use = "without an end it is paid at its highest price"]
+#[must_use = "without an end it is paid with what is known so far"]
 pub struct Sent {
     asker: Asker,
     question: Question,
+    /// The most, until the company says how many there were.
+    searches: u32,
     paid: Option<Paid>,
     at: Instant,
     first: Option<Duration>,
+    /// For a question whose end nobody sees.
+    so_far: Option<Usage>,
     end: Option<End>,
 }
 
@@ -525,6 +560,16 @@ impl Sent {
     /// Something of the answer is here. Only the first time counts.
     pub fn first(&mut self) {
         self.first.get_or_insert(self.at.elapsed());
+    }
+
+    /// So many searches the company made and takes money for. A search that failed is not one of them.
+    pub fn searched(&mut self, searches: u32) {
+        self.searches = searches;
+    }
+
+    /// What it has used until now, and never less than that: this is paid when nobody sees its end. The last word counts.
+    pub fn so_far(&mut self, used: Usage) {
+        self.so_far = Some(used);
     }
 
     /// There is an answer, and these are the company's own counts. `None`: it says none.
@@ -545,8 +590,8 @@ impl Drop for Sent {
         let is_late = Instant::now() >= self.question.until;
         let stopped = End { used: None, failed: Some(if is_late { WhyNot::Late.word() } else { OTHER }) };
         let End { used, failed } = self.end.take().unwrap_or(stopped);
-        let usage = used.unwrap_or(self.question.most);
-        let micro_usd = self.asker.books.price(self.question.model, &usage);
+        let usage = used.or(self.so_far).unwrap_or(self.question.most);
+        let micro_usd = self.asker.books.price(self.question.model, &usage).saturating_add(price_of_searches(self.searches));
         // The call pays what the line says.
         if let Some(paid) = self.paid.take() {
             paid.settle(micro_usd, failed);
@@ -560,6 +605,7 @@ impl Drop for Sent {
             cached: usage.cached_input_tokens,
             written: usage.cache_write_tokens,
             output: usage.output_tokens,
+            searches: self.searches,
             first_ms: self.first.map(ms),
             total_ms: ms(self.at.elapsed()),
             micro_usd,
@@ -647,7 +693,7 @@ mod tests {
     #[test]
     fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
         let rooms = Arc::new(Rooms::default());
-        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9 };
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9, fast: false };
         let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
         let door = Door::new(asks, Arc::clone(&rooms), &prices(), Money::of(50), Kinds::default());
         let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);

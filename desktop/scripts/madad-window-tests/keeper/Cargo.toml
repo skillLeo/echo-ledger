@@ -1,0 +1,17 @@
+# The part that writes a call down (services/madad-record), when the computer's clock jumps. run.mjs starts it where that
+# crate is there; alone: cargo test --manifest-path desktop/scripts/madad-window-tests/keeper/Cargo.toml -- --nocapture
+[package]
+name = "record-clock"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+madad-record = { path = "../../../../services/madad-record" }
+serde_json = "1"
+
+[workspace]

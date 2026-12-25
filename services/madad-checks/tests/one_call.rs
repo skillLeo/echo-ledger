@@ -5,7 +5,7 @@ mod talk;
 use madad_checks::{Checks, Look, LookId, NoPack, Out, Pack, Step};
 use madad_record::record::{Agreed, Line, State};
 use serde_json::{Value, json};
-use talk::{answer, asked, call, give_pack, json as json_of, later, line, open_call, pack, say, state};
+use talk::{answer, asked, call, give_pack, json as json_of, late_pack, later, line, open_call, pack, say, state};
 
 fn said(line_id: &str, fact: Option<u32>, topic: &str, value: Value) -> Value {
     let names = pack()["topics"].as_array().and_then(|topics| topics.iter().find(|known| known["id"] == topic)).expect("a topic of the pack")["names"].clone();
@@ -350,6 +350,139 @@ fn the_same_line_under_another_file_waits_for_its_own_answer() {
     assert!(checks.look(&old, look()).is_empty() && checks.no_look(&old).is_empty(), "the answer of the file before");
     let cards: Vec<Value> = json_of(checks.look(&new, look())).into_iter().filter_map(|out| out.get("card").cloned()).collect();
     assert_eq!((cards.len(), &cards[0]["item"]["vars"]["agreed"]["value"]), (1, &json!(7_000)));
+}
+
+// ---- the pack of the file comes late
+
+/// The file is open, and its pack is still on its way.
+fn before_the_pack() -> Checks {
+    let mut checks = Checks::new();
+    state(&mut checks, &call(Some("p_test")), 0);
+    checks
+}
+
+/// The first look calls it a new topic: it does not know that the file has one of this name.
+fn new_topic(name: &str) -> Value {
+    let mut look = answer("offer", &[("f1", "n1")]);
+    look["new_topics"] = json!([{"key": "n1", "kind": "price", "names": {"en": name}}]);
+    look
+}
+
+/// The cards that our user gets: which line, which value, which deal.
+fn cards_of(out: &[Value]) -> Vec<(String, Value, Value)> {
+    let of = |out: &Value| {
+        let card = &out.get("card")?["item"];
+        Some((card["why"]["line_id"].as_str()?.to_owned(), card["vars"]["now"]["value"].clone(), card["vars"]["agreed"]["value"].clone()))
+    };
+    out.iter().filter_map(of).collect()
+}
+
+/// Six lines in the five seconds before the pack: a price as agreed, a wrong one, one that was put right, one that was taken out
+/// again, and small talk. One card comes, for the line whose price still stands and is another one than agreed.
+#[test]
+fn what_was_said_before_the_pack_came_is_compared_with_it() {
+    let mut checks = before_the_pack();
+    let mut old = Vec::new();
+    let said = [
+        (1, 0, "The website is 5,000 riyals."),
+        (2, 1_200, "The website is 4,200 riyals."),
+        (3, 2_400, "The website is 5,000 riyals."),
+        (4, 3_600, "The website is 3,000 riyals."),
+        (5, 4_800, "The website is 4,600 riyals."),
+    ];
+    for (n, start_ms, text) in said {
+        let id = asked(checks.line(&line(&format!("them-{n}"), start_ms, text)).0);
+        // One answer came already, the other ones are still on their way.
+        if n == 1 {
+            assert!(cards_of(&json_of(checks.look(&id, Look::new(new_topic("website"))))).is_empty());
+        }
+        old.push(id);
+    }
+    assert!(checks.line(&line("them-6", 6_000, "Good morning.")).0 == Step::Quiet);
+    checks.line_gone("them-4");
+
+    let (looks, out) = late_pack(&mut checks, &pack());
+    assert!(cards_of(&json_of(out)).is_empty(), "the model has not seen them with the file");
+    assert_eq!(looks.iter().map(|id| id.line_id.as_str()).collect::<Vec<_>>(), ["them-1", "them-2", "them-3", "them-5"]);
+    let mut came = Vec::new();
+    for id in &old {
+        assert!(checks.question(id).is_none(), "it was asked without the topics of the file");
+        came.extend(json_of(checks.look(id, Look::new(new_topic("website")))));
+    }
+    assert!(came.is_empty(), "{came:?}");
+    for id in &looks {
+        assert_eq!(question(&checks, id).0["topics"][0]["id"], "t-website");
+    }
+    for id in looks {
+        came.extend(json_of(checks.look(&id, Look::new(answer("offer", &[("f1", "t-website")])))));
+    }
+    assert_eq!(cards_of(&came), [("them-5".to_owned(), json!(4_600), json!(5_000))], "{came:?}");
+    // The topic that came up without the file is the one of the file now.
+    let topics: Vec<&Value> = came.iter().filter_map(|out| out.get("said")).map(|said| &said["topic"]["id"]).collect();
+    assert_eq!(topics, ["t-website"; 4]);
+    let id = asked(checks.line(&line("them-7", 8_000, "The website is 5,000 riyals.")).0);
+    // Nothing stands beside the file any more: the topic is the file's own, and its agreed price counts until another one is agreed.
+    assert_eq!(question(&checks, &id).1["in_this_call"], json!([]));
+}
+
+/// Without the first look too: it may be late or switched off.
+#[test]
+fn a_line_from_before_the_pack_needs_no_model_for_its_card() {
+    let mut checks = before_the_pack();
+    let id = asked(checks.line(&line("them-1", 0, "The website is 4,600 riyals.")).0);
+    assert!(json_of(checks.no_look(&id)).iter().all(|out| out.get("card").is_none()));
+    let (looks, _) = late_pack(&mut checks, &pack());
+    let came: Vec<Value> = looks.iter().flat_map(|id| json_of(checks.no_look(id))).collect();
+    assert_eq!(cards_of(&came), [("them-1".to_owned(), json!(4_600), json!(5_000))], "{came:?}");
+}
+
+/// A server that was away for minutes: the lines of the last two, and ten questions at most.
+#[test]
+fn only_the_newest_lines_from_before_the_pack_are_looked_at() {
+    for (apart_ms, wanted) in [(1_000, 3..=12), (30_000, 8..=12)] {
+        let mut checks = before_the_pack();
+        for n in 1..=12 {
+            let id = asked(checks.line(&line(&format!("them-{n}"), n * apart_ms, "The website is 4,600 riyals.")).0);
+            checks.no_look(&id);
+        }
+        let (looks, _) = late_pack(&mut checks, &pack());
+        let wanted: Vec<String> = wanted.map(|n| format!("them-{n}")).collect();
+        assert_eq!(looks.iter().map(|id| id.line_id.clone()).collect::<Vec<_>>(), wanted);
+    }
+}
+
+/// The pack was there when the line was said: a newer one asks nothing again.
+#[test]
+fn a_newer_pack_asks_nothing_again() {
+    let mut checks = open_call();
+    let price = line("them-1", 0, "The website is 4,600 riyals.");
+    assert_eq!(cards_of(&say(&mut checks, &price, answer("offer", &[("f1", "t-website")]))).len(), 1);
+    let mut newer = pack();
+    newer["version"] = json!(pack()["version"].as_u64().unwrap() + 1);
+    let (looks, out) = late_pack(&mut checks, &newer);
+    assert!(looks.is_empty() && cards_of(&json_of(out)).is_empty());
+}
+
+/// Both sides agreed on something that had no name in the file yet. It counts for the topic of the file, also when the agreement
+/// comes once more under its old name.
+#[test]
+fn what_was_agreed_before_the_pack_came_wins_over_it() {
+    let mut checks = before_the_pack();
+    let id = asked(checks.line(&line("me-1", 0, "The website is 4,000 riyals.")).0);
+    let out = json_of(checks.look(&id, Look::new(new_topic("website"))));
+    let topic = out[0]["said"]["topic"].clone();
+    assert_eq!(topic["id"], "c-1");
+    let proof = json!([{"kind": "this_call", "line_id": "me-1", "start_ms": 0, "end_ms": 900, "said_by": "me", "quote": "Yes.", "quote_lang": "en"}]);
+    let item = json!({"id": "ag-1", "version": 1, "topic": topic, "deal": {"value": {"kind": "amount", "value": 4_000, "unit": "SAR"}, "proof": proof}});
+    let agreed: Agreed = serde_json::from_value(json!({"state": "agreed", "file_id": "p_test", "items": [item]})).expect("a deal");
+    checks.deal(&agreed);
+    let (looks, _) = late_pack(&mut checks, &pack());
+    for id in looks {
+        checks.look(&id, Look::new(answer("offer", &[("f1", "t-website")])));
+    }
+    checks.deal(&agreed);
+    let out = say(&mut checks, &line("them-2", 9_000, "The website is 3,500 riyals."), answer("offer", &[("f1", "t-website")]));
+    assert_eq!(cards_of(&out), [("them-2".to_owned(), json!(3_500), json!(4_000))], "{out:?}");
 }
 
 /// What the loudspeaker says comes back through the microphone. Nobody is asked about it, and no card comes of it.

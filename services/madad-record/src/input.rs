@@ -195,6 +195,9 @@ pub struct End {
     /// Fewer than 3 words while the other side was loud at the same moment (section 4.1).
     #[serde(default)]
     pub echo: bool,
+    /// Its stream was over in the middle of it, and no other one heard the rest: these are only the words up to there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<Sound>,
     /// Ear 1's own translation of the whole line when it is there already; it may also come later as `own_translation`.
@@ -296,6 +299,10 @@ pub struct Translated {
     /// The exact text it was made from: the one of the job.
     pub made_from: String,
     pub text: String,
+    /// The `again` of the job: whether it is the answer of the second try. After a break the first job goes out twice, and its two
+    /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear

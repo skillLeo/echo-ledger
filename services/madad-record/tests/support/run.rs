@@ -25,6 +25,7 @@ pub const RUN_RULES: &[(&str, &str)] = &[
     ("panic", "nothing that comes in makes the keeper panic"),
     ("restless", "after a tick the next one is not due at once again, and none is due after the end"),
     ("stamp", "seq and kind beside a message are those in it, and at_ms is the recording's clock now"),
+    ("whole", "a line that is not all of what ear 1 ended says that it was cut (4.1)"),
     ("job", "work is handed out for a line that is there, with its present words, once, and none after the end"),
     ("snapshot", "a snapshot has all that is known, in parts of at most 64 KiB, the newest line first (8)"),
     ("replay", "a replay is every message from there on, letter for letter (8)"),
@@ -270,6 +271,8 @@ struct Run<'a, R> {
     doubted: BTreeMap<String, (State, usize)>,
     /// The command by which our user wants something heard again, while it is taken in.
     began: Option<String>,
+    /// The words of ear 1's own end of a whole line, while the record takes it.
+    ear_ends: Option<String>,
     /// The sentences that answer a command, and its id.
     answers_to: BTreeMap<String, String>,
     /// The cards that our user has closed.
@@ -310,6 +313,7 @@ pub fn play_with<R: Record>(new: impl FnOnce(&Begin, Now) -> (R, Vec<Out>), begi
         commands: BTreeSet::new(),
         doubted: BTreeMap::new(),
         began: None,
+        ear_ends: None,
         answers_to: BTreeMap::new(),
         closed: BTreeSet::new(),
         ended_by_hand: false,
@@ -486,7 +490,9 @@ impl<R: Record> Run<'_, R> {
         if let Input::Command(command) = &input {
             self.command(command.clone());
         } else {
+            self.ear_ends = if let Input::End(end) = &input { (!end.cut).then(|| end.text.clone()) } else { None };
             self.call(name_of(&input), |record, now| record.take(now, input));
+            self.ear_ends = None;
         }
         if matches!(moment, Some(Moment::Paused | Moment::After | Moment::Ended)) && self.stands.is_none() {
             self.stands = Some(self.t - self.stood);
@@ -604,6 +610,9 @@ impl<R: Record> Run<'_, R> {
                         if envelope.kind == "fact.checking" && envelope.data["by"] == "user" {
                             self.doubted_by_hand(envelope);
                         }
+                        if envelope.kind == "line.final" && envelope.data["line"]["cut"] != true && !self.ended_by_ear(envelope) {
+                            self.broke("whole", envelope.data["line"]["id"].as_str().unwrap_or_default(), "is no cut line, and ear 1 did not end it with just these words");
+                        }
                         self.named(envelope);
                         self.come_back(envelope);
                         self.out.reader.take(envelope);
@@ -636,6 +645,12 @@ impl<R: Record> Run<'_, R> {
                 }
             }
         }
+    }
+
+    /// Whether these are the words with which ear 1 ends a line now, all of them.
+    fn ended_by_ear(&self, envelope: &Envelope) -> bool {
+        let words = envelope.data["line"]["heard"]["text"].as_str().unwrap_or_default();
+        self.ear_ends.as_ref().is_some_and(|text| text.split_whitespace().collect::<Vec<_>>().join(" ") == words)
     }
 
     /// What our user asked for says so.

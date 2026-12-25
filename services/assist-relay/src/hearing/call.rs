@@ -20,6 +20,7 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::again::{self, AROUND_MS, Again, COPIES, Cut, Of, Open};
 use super::agreed::CallAgreed;
+use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
@@ -59,6 +60,8 @@ const SAVED_WITHIN: Duration = Duration::from_secs(3);
 const MESSAGE_COST: usize = 100;
 /// The least a piece of sound counts for: keeping a very small one costs memory too.
 const LEAST_PIECE: usize = 300;
+/// So much of its lines a call keeps however full the relay is: the last 20 minutes and more.
+pub(crate) const FEW_LINES: usize = 1_000_000;
 /// How far ahead of the recording a piece may start. A wrong number further on would push all sound out of the ring.
 const AHEAD_MS: u64 = 10_000;
 /// The app says with this code that the call is over (RFC 6455, section 7.4.1). Every other end is a break.
@@ -208,6 +211,8 @@ struct Counts {
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
+    /// How often its oldest lines went from the memory of the checks.
+    forgot: u64,
 }
 
 /// One line with an engine: what came next, and the rest that is still to come.
@@ -274,6 +279,8 @@ pub(super) struct Call {
     /// When the last sound of a recording that stands still goes.
     sound_until: Option<Instant>,
     held: Arc<Meter>,
+    /// The lines that the checks keep.
+    lines_held: Hold,
     sound: CallSound,
     lines: Lines,
     pausing: Pausing,
@@ -284,6 +291,8 @@ pub(super) struct Call {
     checks: CallChecks,
     /// What both sides agreed.
     agreed: CallAgreed,
+    /// The answers to what our user asks.
+    answers: CallAnswers,
     /// Lines that a model translates.
     translating: Translations,
     waiting: VecDeque<Waiting>,
@@ -325,6 +334,7 @@ impl Call {
         let config = place.calls.config();
         let limits = &config.calls;
         let held = Meter::for_call(limits.call_bytes, &place.calls.held);
+        let lines_held = Hold::none(&Meter::for_call(limits.call_lines_bytes, &place.calls.held));
         let names = Arc::new(Names::none(&held));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
         let whose = Whose {
@@ -335,8 +345,19 @@ impl Call {
         let (kit, money) = (place.calls.checks.clone(), place.money.clone());
         let (translator, used) = (place.calls.translator.clone(), place.translated.clone());
         let saved_at = place.calls.agreements.get().cloned();
+        let web = {
+            let (kit, call) = (kit.clone(), place.id.clone());
+            let (money, kinds) = (money.clone(), place.kinds.clone());
+            move |search, at_ms| {
+                let now = Instant::now();
+                let began = now.checked_sub(Duration::from_millis(at_ms));
+                let clock = began.unwrap_or(now);
+                kit.look_up(&call, money.clone(), kinds.clone(), clock, search)
+            }
+        };
         Call {
             agreed: CallAgreed::new(place.id.clone(), saved_at, held.clone()),
+            answers: CallAnswers::new(place.id.clone(), Some(Arc::new(web)), held.clone()),
             translating: Translations::new(translator, &place.id, now, money.clone(), used),
             checks: CallChecks::new(kit, whose, money, place.kinds.clone()),
             again: Again::new(place.tries.clone(), &config.again),
@@ -362,6 +383,7 @@ impl Call {
             paused: None,
             sound_until: None,
             held,
+            lines_held,
             lines: Lines::default(),
             pausing: Pausing::default(),
             names,
@@ -393,6 +415,7 @@ impl Call {
         self.forget();
         self.viewers.close(reason);
         self.checks.over();
+        self.answers.over();
         self.translating.forget();
         let saving = self.agreed.over();
         // This process ends, and with it whoever still sends the agreement.
@@ -421,6 +444,7 @@ impl Call {
             not_translated = self.counts.not_translated,
             older = self.counts.older,
             unasked = self.counts.unasked,
+            forgot = self.counts.forgot,
             viewers = self.viewers.opened,
         );
         self.place.leave(&mut self.orders);
@@ -483,11 +507,15 @@ impl Call {
                 self.older_is_over("heard");
             }
             Some(brought) = self.file.next() => {
+                if let Brought::Pack(_, _, text) = &brought {
+                    self.answers.pack(text);
+                }
                 if !self.checks.brought(brought) && self.file.gone() {
                     self.file_changed();
                 }
             }
             answered = self.checks.next() => self.checks.answered(answered),
+            looked = self.answers.next() => self.answers.looked(looked),
             done = self.translating.next() => self.on_translated(done).await,
             () = sleep_until(wake_at) => return self.on_time(Instant::now()).await,
         }
@@ -542,6 +570,8 @@ impl Call {
         self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
         let sentences = (!self.checks.sentences()).then_some("off");
+        let looks = (!self.checks.looks()).then_some("off");
+        let pack = self.checks.file_now();
         self.send(
             Reply::Ready {
                 call: self.record.as_deref(),
@@ -550,6 +580,9 @@ impl Call {
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
+                looks,
+                pack: pack.as_ref().map(|now| now.state),
+                file_id: pack.as_ref().and_then(|now| now.file_id.as_deref()),
             }
             .text(),
         )
@@ -574,7 +607,10 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        self.checks.file_has_changed(self.claims.pack_v);
         self.agreed.allow(self.claims.allows(Right::Agreed));
+        let of_call = self.claims.allows(Right::Checks);
+        self.answers.allow(of_call, self.claims.allows(Right::Web));
         self.checks
             .allow_sentences(self.claims.allows(Right::Sentences));
         if !self.claims.allows(Right::Translate) {
@@ -612,6 +648,7 @@ impl Call {
         self.translating.forget();
         // Before its file closes: what was agreed in the record before is for that file.
         self.agreed.begin();
+        self.answers.begin();
         if self.file.begin() {
             self.file_changed();
         }
@@ -659,6 +696,7 @@ impl Call {
     fn file_changed(&mut self) {
         for file_id in self.file.steps() {
             self.checks.file(file_id);
+            self.answers.file(file_id);
             self.agreed
                 .file(self.claims.file().filter(|(id, _)| Some(*id) == file_id));
         }
@@ -666,6 +704,7 @@ impl Call {
 
     /// After everything that happened: asks for the pack when there is a file to ask for, and says what the checks found.
     async fn go_on_checking(&mut self) {
+        self.count_lines();
         if let Some(pack) = self.checks.wants_pack(Instant::now()) {
             self.file.ask(pack);
         }
@@ -687,6 +726,23 @@ impl Call {
             let reply = Reply::Sentences { call, state }.text();
             self.send(reply).await;
         }
+        if self.wire.is_some()
+            && let Some(can_look) = self.checks.looks_changed()
+        {
+            let (call, state) = (self.record.as_deref(), if can_look { "on" } else { "off" });
+            let reply = Reply::Looks { call, state }.text();
+            self.send(reply).await;
+        }
+        if self.wire.is_some()
+            && let Some(now) = self.checks.file_changed()
+        {
+            let reply = Reply::Pack {
+                call: self.record.as_deref(),
+                state: now.state,
+                file_id: now.file_id.as_deref(),
+            };
+            self.send(reply.text()).await;
+        }
         self.go_on_agreeing();
         // Nobody knows yet which record this connection is about.
         if self.named == 0 {
@@ -702,19 +758,58 @@ impl Call {
                     away = json!({"id": id, "reason": reason});
                     ("card_gone", &away)
                 }
+                Say::Sentence(say) => ("say", say),
+                Say::SentenceGone { id, reason } => {
+                    away = json!({"id": id, "reason": reason});
+                    ("say_gone", &away)
+                }
             };
             let call = self.record.as_deref();
             let reply = Reply::Checked { call, of, data }.text();
             self.send(reply).await;
         }
+        if let Some(command_id) = self.checks.unanswered() {
+            self.answers.no_sentence(&command_id);
+        }
         while self.wire.is_some()
-            && let Some((of, data)) = self.agreed.next_word()
+            && let Some((of, data)) = self.agreed.next_word().or_else(|| self.answers.next_word())
         {
             let call = self.record.as_deref();
             let data = &data;
             let reply = Reply::Checked { call, of, data }.text();
             self.send(reply).await;
         }
+    }
+
+    /// The lines that the checks look back at count in the memory of the relay, beside the sound. Above the limit of one call
+    /// its oldest lines go. They go too when the relay is nearly full and the call has many, also while nobody speaks in it:
+    /// before any call loses its sound, or what is agreed in it. What the answers keep of the lines counts as well then, up to
+    /// half: the checks always have their newest lines.
+    fn count_lines(&mut self) {
+        let counted = self.lines_held.bytes();
+        let mut of_answers = 0;
+        if counted > FEW_LINES / 2 && !self.place.calls.held.has_room() {
+            self.answers.make_room();
+            of_answers = self.answers.kept_bytes().min(FEW_LINES / 2);
+        }
+        let is_in_the_way =
+            |kept| kept + of_answers > FEW_LINES && !self.place.calls.held.has_room();
+        let now = self.checks.kept_now();
+        if now.is_none() && !is_in_the_way(counted) {
+            return;
+        }
+        let all = now.unwrap_or(counted);
+        let mut kept = all;
+        while self.lines_held.set(kept).is_err() || is_in_the_way(kept) {
+            let left = self.checks.keep_within(kept / 10 * 9);
+            // Only lines can go. What is left is there, so it counts.
+            if left >= kept {
+                self.lines_held.is_now(left);
+                break;
+            }
+            kept = left;
+        }
+        self.counts.forgot += u64::from(kept < all);
     }
 
     /// The agreement gets what the checks found in the lines and in the pack, and the checks get what is agreed now.
@@ -724,8 +819,11 @@ impl Call {
         if let Some(points) = self.checks.points() {
             self.agreed.points(points);
         }
-        self.agreed.news(self.checks.news());
+        let news = self.checks.news();
+        self.answers.news(&news);
+        self.agreed.news(news);
         if let Some(deal) = self.agreed.changed() {
+            self.answers.deal(deal);
             self.checks.deal(deal);
         }
     }
@@ -927,6 +1025,10 @@ impl Call {
         }
         self.checks.message(message.as_ref(), at_ms, now);
         self.agreed.message(message.as_ref(), at_ms);
+        self.answers.message(message.as_ref(), at_ms);
+        if let Some((text, command_id)) = self.answers.wish() {
+            self.checks.wish(&text, command_id);
+        }
         if let Some(seq) = seq {
             self.viewers.pass(seq, &kind, message.as_ref());
         }
@@ -1373,7 +1475,8 @@ impl Call {
         self.translating.ask(job, &before, &names);
     }
 
-    /// `text` is what it was made from: when the line says something else by now, the app drops it.
+    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
+    /// after a break the first job can be answered twice, and that is one opinion and not two.
     async fn on_translated(&mut self, done: Done) {
         let Done { job, answer } = done;
         let Ok(text) = answer else {
@@ -1385,7 +1488,7 @@ impl Call {
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text }),
+            data: &json!({ "text": text, "again": job.again }),
         };
         self.send(result.text()).await;
     }
@@ -1780,7 +1883,6 @@ impl Call {
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
-            && self.claims.allows_sound()
             && !self.place.money.is_used_up()
             && (!self.had_engine || ears.anybody())
         {

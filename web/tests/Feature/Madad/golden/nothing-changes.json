@@ -1434,6 +1434,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -1528,7 +1529,7 @@
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
-                        "universal-3-5-pro",
+                        "assemblyai-stt-3-7",
                         "universal-2"
                     ],
                     "multichannel": true,
@@ -5096,6 +5097,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -5190,7 +5192,7 @@
                 {
                     "audio_url": "https://cdn.assemblyai.com/upload/abc",
                     "speech_models": [
-                        "universal-3-5-pro",
+                        "assemblyai-stt-3-7",
                         "universal-2"
                     ],
                     "multichannel": true,
@@ -7328,7 +7330,7 @@
         "copy for AI": 10,
         "the library": 13,
         "the badge": 8,
-        "what I may do": 47,
+        "what I may do": 53,
         "it is deleted": 17
     },
     "a call, questions to the database": {
@@ -7355,7 +7357,7 @@
         "copy for AI": 10,
         "the library": 13,
         "the badge": 8,
-        "what I may do": 47,
+        "what I may do": 53,
         "it is deleted": 17
     },
     "addresses": {
@@ -8690,6 +8692,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -12257,6 +12260,7 @@
                     "key": "text",
                     "name": "text",
                     "next": "nothing",
+                    "own_key_after_minutes": "yes or no",
                     "trial": "nothing",
                     "trial_minutes_left": "a number",
                     "trial_offer": "nothing"
@@ -14711,6 +14715,7 @@
         "madad-check-switches": "0 0 * * *",
         "madad-forget-check-marks": "0 0 * * *",
         "madad-forget-old-names": "50 3 * * *",
+        "madad-forget-old-sentences": "55 3 * * *",
         "madad-read-waiting-calls": "40 2 * * *",
         "model:prune": "0 0 * * *",
         "model:prune --model='App\\Models\\AiFeedback'": "15 4 * * *",
@@ -14721,7 +14726,7 @@
         "queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900": "* * * * *",
         "queue:work assist-prep --queue=assist-prep --stop-when-empty --max-time=55 --tries=1 --timeout=180": "* * * * *",
         "queue:work assist-reports --queue=assist-reports --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
-        "queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
+        "queue:work madad-reading --queue=madad-reading-next,madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420": "* * * * *",
         "queue:work transcript-views --queue=transcript-views --stop-when-empty --max-time=55 --tries=1 --timeout=1800": "* * * * *",
         "recordings:empty-trash": "0 * * * *",
         "recordings:recover": "*/5 * * * *",

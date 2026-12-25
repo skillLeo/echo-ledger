@@ -1,5 +1,6 @@
 package com.echoledger.mobile.madad.keeper
 
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,6 +46,10 @@ class KeptCallTest {
 
         @Volatile
         var closed = false
+
+        /** The whole record can't be had any more. */
+        @Volatile
+        var unreadable = false
         private var call: String? = null
         private val sent = mutableListOf<KeptMessage>()
 
@@ -84,7 +89,8 @@ class KeptCallTest {
             return say("line.settled", "{}")
         }
 
-        override fun catchUp(from: Long?, lines: Int?) = KeeperAnswer.Given(sent.filter { it.seq >= (from ?: 1) }, dueMs)
+        override fun catchUp(from: Long?, lines: Int?) =
+            if (unreadable) KeeperAnswer.Broke("a/late.rs:3") else KeeperAnswer.Given(sent.filter { it.seq >= (from ?: 1) }, dueMs)
 
         override fun counts() = "counts"
 
@@ -104,14 +110,37 @@ class KeptCallTest {
             got.filter { it.type == "call.state" }.map { Json.parseToJsonElement(it.json).jsonObject.getValue("data").jsonObject }
     }
 
-    private fun start(rules: CallRecord?, first: Recorded = now()): KeptCall = KeptCall(
+    /** What the end of a call is, in its order. */
+    private class Ends : Watcher {
+        val got = CopyOnWriteArrayList<String>()
+
+        override fun noWords() {
+            got += "no words"
+        }
+
+        override fun lines(contract: String, snapshot: List<String>) {
+            got += "${snapshot.size} messages by $contract"
+        }
+
+        override fun over() {
+            got += "over"
+        }
+    }
+
+    private fun start(
+        rules: CallRecord?,
+        first: Recorded = now(),
+        watcher: Watcher? = null,
+        relay: ToRelay = ToRelay { call, _, leaves -> relayThere && toRelay.add(call to leaves) }
+    ): KeptCall = KeptCall(
         first,
         recorded::get,
-        { call, _, leaves -> relayThere && toRelay.add(call to leaves) },
+        relay,
         { rules },
         { done.incrementAndGet() },
         clock::get,
-        { "2026-12-25T15:00:00+05:00" }
+        { "2026-12-25T15:00:00+05:00" },
+        watcher
     ).also { calls += it }
 
     private fun now(paused: Boolean = false, with: String? = null, app: String? = "WhatsApp") =
@@ -149,6 +178,44 @@ class KeptCallTest {
         call.heard(61, words(61))
         until("one more") { late.got.size == 22 }
         assertEquals(61, first.got.size)
+    }
+
+    /** The contract's version, as its first line says it. */
+    private fun written() = File("../../docs/MADAD_CONTRACT.md").useLines { it.first() }.substringAfterLast(" version ")
+
+    @Test
+    fun `a call says which contract its messages follow`() {
+        val screen = Screen()
+        start(Rules()).follow(screen)
+        until("the first message") { screen.got.isNotEmpty() }
+        assertEquals(written(), screen.last("contract"))
+    }
+
+    @Test
+    fun `the relay gets the whole call when it asks, and only for the call that is open`() {
+        val wholes = CopyOnWriteArrayList<Pair<String, List<KeptMessage>>>()
+        val call = start(
+            Rules(),
+            relay = object : ToRelay {
+                override fun give(call: String, at: CallTime, leaves: Leaves) = toRelay.add(call to leaves)
+
+                override fun whole(call: String, parts: List<KeptMessage>) {
+                    wholes += call to parts
+                    error("the connection just went")
+                }
+            }
+        )
+        for (n in 1..5) call.heard(n.toLong(), words(n))
+        until("the lines") { toRelay.size == 12 }
+        val id = toRelay[0].first
+        call.whole("c_other")
+        call.whole(id)
+        until("the whole call") { wholes.size == 1 }
+        assertEquals(id, wholes.single().first)
+        assertEquals((1L..6L).toList(), wholes.single().second.map { it.seq })
+        call.heard(6, words(6))
+        until("the record goes on after a fault there") { toRelay.size == 14 }
+        assertEquals(1, wholes.size)
     }
 
     @Test
@@ -278,6 +345,61 @@ class KeptCallTest {
         call.join(5_000)
         assertTrue(rules.closed)
         assertEquals("said once", 1, done.get())
+    }
+
+    /** A call with [word] in it, from its beginning to its end. */
+    private fun ends(rules: Rules?, word: String = "word", last: (KeptCall) -> Unit = {}): List<String> {
+        val ends = Ends()
+        val call = start(rules, watcher = ends)
+        val screen = Screen()
+        call.follow(screen)
+        call.heard(1, words(1, word))
+        call.ended(5_000)
+        until("the recording's end") { screen.last("state") == "after" }
+        last(call)
+        clock.addAndGet(KeptCall.LAST_RESULTS_MS)
+        until("the end") { "over" in ends.got }
+        return ends.got.toList()
+    }
+
+    @Test
+    fun `its whole record comes once, just before the end`() {
+        // How it stands, a line, the recording's end and its own.
+        assertEquals(listOf("4 messages by ${written()}", "over"), ends(Rules()))
+    }
+
+    @Test
+    fun `half a call, a deleted one and one without rules give no record`() {
+        assertEquals("the rules broke in it", listOf("over"), ends(Rules(), "break"))
+        assertEquals("deleted", listOf("over"), ends(Rules()) { it.forget() })
+        assertEquals("no library", listOf("no words", "over"), ends(null))
+        val rules = Rules()
+        assertEquals("they break at the very end", listOf("over"), ends(rules) { rules.unreadable = true })
+        assertTrue(rules.closed)
+    }
+
+    @Test
+    fun `the end comes in time while words keep coming`() {
+        lateinit var call: KeptCall
+        var n = 0
+        // Each answer brings the next words before the queue is empty.
+        val rules = Rules()
+        val busy = object : CallRecord by rules {
+            override fun app(at: CallTime, input: String): KeeperAnswer {
+                if (n in 1..2_000_000) call.heard(1, words(n++))
+                return rules.app(at, input)
+            }
+        }
+        call = start(busy)
+        val screen = Screen()
+        call.follow(screen)
+        call.ended(5_000)
+        until("the recording's end") { screen.last("state") == "after" }
+        n = 1
+        call.heard(1, words(0))
+        until("words that keep coming") { n > 20 }
+        clock.addAndGet(KeptCall.LAST_RESULTS_MS)
+        until("the end") { screen.last("state") == "ended" }
     }
 
     @Test

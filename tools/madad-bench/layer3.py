@@ -863,6 +863,8 @@ def count(a) -> int:
     for c in wanted:
         if c not in {x.code for x in calls}:
             raise Refused(f"{c} is not there")
+    if not a.invented and (never := [n for n in names if known[n].get(ears.MADE_UP) or n in ears.made_up_only()]):
+        raise Refused(f"{', '.join(never)} may hear made-up voices only, whatever a permission says. Nothing was sent")
     far = {n: company for n in names if (company := company_of(known[n])) is not None}
     if against := [(n, c.code) for c in calls if a.locked or not c.locked for n, company in far.items() if company not in c.may_go_to]:      # asked for every call before the first one is heard
         engines, codes = (", ".join(sorted(set(x))) for x in zip(*against))

@@ -53,7 +53,7 @@
     <string name="v2_ws_rule_label_contact">رابطہ %1$s</string>
     <string name="v2_ws_rule_label_app">%1$s سے</string>
     <string name="v2_ws_remove_rule">قاعدہ ہٹائیں: %1$s</string>
-    <string name="v2_ws_files_help">پی ڈی ایف، ورڈ، ٹیکسٹ اور مارک ڈاؤن فائلیں اور چسپاں ہدایات بریف اور پوچھیں میں استعمال ہوتی ہیں۔ یہ آپ کے اکاؤنٹ میں خفیہ محفوظ رہتی ہیں۔</string>
+    <string name="v2_ws_files_help">پی ڈی ایف، ورڈ، ایکسل، ٹیکسٹ اور مارک ڈاؤن فائلیں، کاغذات کی تصویریں اور چسپاں ہدایات بریف اور پوچھیں میں استعمال ہوتی ہیں۔ یہ آپ کے اکاؤنٹ میں خفیہ محفوظ رہتی ہیں۔</string>
     <string name="v2_ws_add_files">فائلیں شامل کریں</string>
     <string name="v2_ws_adding">شامل ہو رہی ہیں</string>
     <string name="v2_ws_paste">ہدایات چسپاں کریں</string>

@@ -46,7 +46,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | | |
 |---|---|
 | Live captions | Universal streaming v3 over WebSocket, one session per channel. Default model `universal-3-6-pro` (keyterms included); budget option `universal-streaming-english` (`assemblyai.streaming_model`). |
-| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["universal-3-5-pro", "universal-2"]` (`assemblyai.async_models`), `keyterms_prompt`. |
+| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved name that AssemblyAI closed is read as the one that answers for it, `App\Stt\EngineNames`), `disfluencies: false`, `keyterms_prompt`. |
 | Completion | Webhook with a per-transcript HMAC token header; `stt:reconcile` polls if a webhook is missed. |
 | Keyterms | Final: up to 100 terms (≤ 50 characters, ≤ 6 words each). Live: up to 100 terms (≤ 50 characters), sent right after the session starts. |
 | Region | `assemblyai.region`: `us` or `eu`. The EU endpoint is excluded from model training by AssemblyAI's policy. |
@@ -77,7 +77,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 
 | | |
 |---|---|
-| Final transcript | Async API (`stt-async-v5`, `soniox.async_model`). One job per channel when the device uploaded separate Me and Client files, otherwise one stereo job with speaker diarization ("Speaker 1", "Speaker 2"). The language goes in `language_hints` (non-English first) with `language_hints_strict`; Automatic uses language identification. Keyterms go in `context.terms`. |
+| Final transcript | Async API (`stt-async-v6`, `soniox.async_model`). One job per channel when the device uploaded separate Me and Client files, otherwise one stereo job with speaker diarization ("Speaker 1", "Speaker 2"). The language goes in `language_hints` (non-English first) with `language_hints_strict`; Automatic uses language identification. Keyterms go in `context.terms`. |
 | Credentials | `api_key`; a `webhook_secret` (press **Generate** on API Credentials). The webhook header `X-EchoLedger-Webhook-Token` is an HMAC of the recording, checked on arrival. |
 | Live captions | In AssemblyAI's place: when AssemblyAI is busy this minute, has no key here, or does not hear the language (`echoledger.stt_fallback`). |
 | Provider-side data | The transcriptions and the uploaded files are deleted at Soniox after the result is saved, or when the job failed. Without deletion they stay up to 30 days. |
@@ -116,7 +116,8 @@ is run once more forced as Urdu; lines still in Hindi letters after that are sho
 
 **Engine per language.** **Settings → Recording → Engine per language** lists up to four engines for English,
 Urdu, Arabic, Other (the More languages) and Auto, tried in order. An engine without a key, one that does not support
-the language, or one the person's plan leaves out (ElevenLabs and Gemini need premium engines) is skipped; the
+the language, or one the person's plan leaves out is skipped (ElevenLabs and Gemini need premium engines; for Arabic
+every paid plan and the free trial have ElevenLabs while `routing.open_premium_for` has `ar`; it is empty by default); the
 transcript records which engine was used and which one was wanted (`meta.route`). A recording made in one room puts
 the engines that tell speakers apart (AssemblyAI, ElevenLabs, Soniox) first, each in the list's order, unless the
 console turns that off. The defaults below are `LanguageRouter::DEFAULT_FINAL_ROUTES` (since v1.5 Phase 1C, cheapest

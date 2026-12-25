@@ -255,6 +255,31 @@ fn the_words_are_wanted_only_with_one_of_the_two_flags_on() {
     assert!(wanted(&flags(&["gt_captions"])) && wanted(&flags(&["md_window"])));
 }
 
+#[test]
+fn a_recording_that_is_forgotten_says_nothing_more_and_the_next_one_is_heard() {
+    let mut call = Call::new(true);
+    let mut socket = call.socket(Channel::System, 0, 0);
+    let all = replies(TRANSLATED);
+    // In the middle of a line, with a translation on its way.
+    let (before, after) = all.split_at(all.len() / 2);
+    for (ms, reply) in before {
+        call.hear(&mut socket, *ms, reply);
+    }
+    assert!(!call.told().is_empty());
+    call.ears.forget("rec");
+    for (ms, reply) in after {
+        call.hear(&mut socket, *ms, reply);
+    }
+    call.ears.tick(call.at(3_600_000));
+    assert!(call.told().is_empty(), "not a word, and no translation that was late");
+
+    call.recording = Some(call.ears.start("next", false));
+    call.seams = Arc::new(Seams::default());
+    let mut socket = call.socket(Channel::System, 0, 0);
+    call.play(&mut socket, TRANSLATED);
+    assert_eq!(Record::of(&call.told()).ends.len(), 4);
+}
+
 // ---- words, times, confidence, language ---------------------------------------------------------------------------
 
 #[test]
@@ -386,12 +411,15 @@ fn a_late_translation_goes_after_a_second_and_a_half_with_what_has_come_and_agai
 
 // ---- a hand-over, an echo, a break ------------------------------------------------------------------------------------
 
+/// The replies of a stream, each with the moment it came (ms).
+type Replies = Vec<(u64, String)>;
+
 /// The stream cut in two: the replies up to `ms`, ended there as Soniox ends a stream, and the rest as a stream of its own.
-fn cut_at(ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_at(ms: u64) -> (Replies, Replies) {
     cut_stream(&replies(TRANSLATED), ms)
 }
 
-fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Vec<(u64, String)>, Vec<(u64, String)>) {
+fn cut_stream(replies: &[(u64, String)], ms: u64) -> (Replies, Replies) {
     let mut first = Vec::new();
     let mut second = Vec::new();
     let mut closing: Vec<Value> = Vec::new();
@@ -1029,6 +1057,28 @@ fn a_short_line_said_while_the_other_side_was_louder_is_marked() {
     assert!(!is_the_other_side(Channel::Mic, [Some(0.09), Some(0.02)]) && !is_the_other_side(Channel::Mic, [None, Some(0.09)]) && !is_the_other_side(Channel::Mic, [Some(0.02), None]));
 }
 
+/// The levels wait for the capture, so they are asked for only when the answer counts.
+#[test]
+fn the_levels_are_asked_for_only_at_the_end_of_a_line_of_one_or_two_words() {
+    for (everybody, times) in [(false, 1), (true, 0)] {
+        let ears = Arc::new(Ears::default());
+        let _told = ears.listen();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let asks = asked.clone();
+        let recording = ears.start("rec", everybody).with_other_side(Arc::new(move |channel, ms| {
+            asks.lock().unwrap().push((channel, ms));
+            false
+        }));
+        for (run, text) in ["Yes, okay.", "Yes, okay then.", "We can pay half of it now and the rest in March."].into_iter().enumerate() {
+            let ear = recording.ear(Channel::Mic, run as u64);
+            let caption = CaptionEvent::Final { speaker: String::new(), channel: 1, text: text.into(), start_ms: 10, end_ms: 900 };
+            let part = ear.part(Some(&caption), 900).unwrap();
+            ear.became(part, &desktop_lib::stt::seam::Treat::Whole, &Became::default(), false, Instant::now());
+        }
+        assert_eq!(*asked.lock().unwrap(), vec![(Channel::Mic, 890); times], "everybody: {everybody}");
+    }
+}
+
 // ---- a stream that breaks, and its sound heard again -------------------------------------------------------------------
 
 /// One final word of a stream without a translation.
@@ -1129,6 +1179,33 @@ async fn the_app_forgets_a_line_by_itself() {
         }
     }
     panic!("it is still there");
+}
+
+/// "Read only" has no relay, and the call before it may end after it began: that one says "none any more" for its own streams.
+#[test]
+fn a_call_with_languages_of_its_own_keeps_them_whatever_the_call_before_or_after_it_says() {
+    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: false, into: into.into() };
+    let (ears, now, both) = (Arc::new(Ears::default()), Instant::now(), [Channel::Mic, Channel::System]);
+    let recorded = ears.start("rec", false);
+    ears.translate(Some(Languages { me: side(None, "ur"), them: side(Some("ur"), "ar") }));
+
+    let own = Languages { me: side(None, "ar"), them: side(Some("ar"), "en") };
+    let read = ears.start("read-only:1", false).with_languages(Some(own));
+    let asked = Some(vec![("me", side(None, "ar")), ("client", side(Some("ar"), "en"))]);
+    assert_eq!(read.translated(&both, now), asked);
+    ears.translate(None);
+    assert_eq!(read.translated(&both, now), asked, "the call before it ended late");
+    assert_eq!(read.clone().translated(&both, now), asked, "every run after the first one asks as it did");
+    assert_eq!(recorded.translated(&both, now), None);
+
+    // The engine cannot write one of the two languages: never those of another call.
+    let plain = ears.start("read-only:2", false).with_languages(None);
+    ears.translate(Some(Languages { me: side(None, "ur"), them: side(Some("ur"), "ar") }));
+    assert_eq!(plain.translated(&both, now), None);
+    // What the server said about asking again holds for it too.
+    read.not_translated(&AppError::Server { status: 503, message: String::new(), code: None, retry_after_secs: Some(30) }, now);
+    assert_eq!(read.translated(&both, now + Duration::from_secs(29)), None);
+    assert_eq!(read.translated(&both, now + Duration::from_secs(30)), asked);
 }
 
 #[test]

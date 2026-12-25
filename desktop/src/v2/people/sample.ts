@@ -356,7 +356,7 @@ export function sampleSource(lang: PeopleLang, { empty = false, fail = null, wai
     }),
     choose: (id) => answerAfter(() => { of(id).teaching.choice = null; }),
     tryIt: (id, words) => answerAfter(() => (of(id), answer(words, l))),
-    rateTry: () => answerAfter(() => undefined),
+    rateTry: (id, _, rating) => answerAfter(() => { if (!rating.good) of(id).teaching.sources.push(added(rating.text, "text")); }),
   };
   return source;
 }

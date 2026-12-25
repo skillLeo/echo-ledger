@@ -217,7 +217,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
           addText: addText && ((text) => act(() => addText(who, text))),
           verdict: (fact, verdict) => act(() => source.verdict(who, fact.id, verdict)),
           choose: (choice, factId) => act(() => source.choose(who, choice.topicId, factId)),
-          rateTry: rateTry && ((said, answer) => act(() => rateTry(who, said, answer))),
+          rateTry: rateTry && ((answer, rating) => act(() => rateTry(who, answer, rating))),
         }} />
       );
     }

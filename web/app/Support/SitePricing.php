@@ -153,7 +153,7 @@ final class SitePricing
             ? __('For good') : __(':count days', ['count' => number_format((int) $plan->limit('retention_days'))]));
         $row(__('Longest recording'), fn (Plan $plan): string => $plan->limit('max_file_minutes') === null ? __('No limit') : self::duration((int) $plan->limit('max_file_minutes')));
         foreach (Features::keys() as $key) {
-            $row(self::featureName($key), fn (Plan $plan): bool => $plan->allows($key));
+            $row(self::featureName($key), fn (Plan $plan): string|bool => ($key === 'platform_transcription' ? self::minutesThenOwnKey($plan) : null) ?? $plan->allows($key));
         }
 
         return $rows;
@@ -376,6 +376,15 @@ final class SitePricing
     {
         return array_values(array_map(fn (string $f): string => self::featureName($f),
             array_filter(Features::keys(), fn (string $f): bool => $plan->allows($f))));
+    }
+
+    /** "120 minutes a month, then your own Groq key": the free plan, while it has transcription on EchoLedger; else null. */
+    public static function minutesThenOwnKey(?Plan $plan): ?string
+    {
+        $minutes = $plan?->limit('monthly_minutes');
+
+        return $plan !== null && $plan->costsNothing() && $plan->allows('platform_transcription') && $minutes > 0
+            ? __(':minutes minutes a month, then your own Groq key', ['minutes' => number_format((int) $minutes)]) : null;
     }
 
     /** A feature's name in the page's language, with the product's name where it has one. */

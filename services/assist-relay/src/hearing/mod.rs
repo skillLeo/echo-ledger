@@ -33,6 +33,7 @@
 
 pub mod again;
 pub mod agreed;
+pub mod answers;
 mod call;
 mod calls;
 pub mod compare;
@@ -55,6 +56,8 @@ pub mod translate;
 mod viewers;
 mod wire;
 
+#[cfg(test)]
+pub(crate) use call::FEW_LINES;
 pub use calls::{Calls, Refused, Until};
 pub use must_stop::MUST_STOP_PATH;
 pub use viewers::Viewing;

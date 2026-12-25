@@ -1,6 +1,7 @@
 """Tests with pretend engines: no key, no net, nothing is paid.
     MADAD_STARTER=... python3 -m unittest test_match   (from this folder)
 Without MADAD_STARTER a simple counter for English takes the place of the bench's rules, and the test of the real ones is skipped and says so."""
+import hashlib
 import json
 import math
 import os
@@ -33,7 +34,6 @@ def drivers() -> list[dict]:
 
 
 def pretend(args: list[str]) -> int:
-    import hashlib
     if args == ["--list"]:
         print("\n".join(map(json.dumps, drivers())))
         return 0
@@ -71,6 +71,10 @@ import match  # noqa: E402
 import winner  # noqa: E402
 
 needs_the_rules = unittest.skipUnless(RULES, "needs the rule files (MADAD_STARTER)")
+
+
+def tearDownModule():
+    EMPTY.cleanup()
 
 
 class Simple:
@@ -290,6 +294,36 @@ class Match(unittest.TestCase):
         self.assertEqual((t["clips"], t["compared"], t["left out for all"]), (48, 47, {"hole": 1}))
         self.assertEqual({s["words wrong %"]["of"] for s in t["alone"].values()}, {t["alone"]["usual"]["words wrong %"]["of"]})
         self.assertIn("hole gave no answer to 1 of 48 clips: they are left out for all.", page)
+        # One in 48 is more than one in a hundred: whoever reads that it wins, or why it does not, reads this too.
+        v = t["verdict"]["other family"]
+        self.assertEqual((v["winner"], v["says"]), ("hole", "hole takes the place of usual, but it gave no answer to 1 of 48 clips, more than 1 in 100"))
+        self.assertTrue(v["why"]["hole"].endswith("; it gave no answer to 1 of 48 clips"), v["why"]["hole"])
+        self.assertIn("**hole takes the place of usual, but it gave no answer to 1 of 48 clips, more than 1 in 100**", page)
+
+    def test_a_loser_and_the_engine_of_today_do_not_hide_what_they_left_out(self):
+        self.go("run", "usual", "hole", more=("--usd", "1"), today={"other family": "hole"})
+        v = self.table()["verdict"]["other family"]
+        self.assertEqual((v["winner"], v["says"]), (None, "no winner, keep hole. It gave no answer to 1 of 48 clips, more than 1 in 100"))
+        self.assertNotIn("gave no answer", v["why"]["usual"])
+
+    # ------------------------------------------------------------ whose rules have counted
+    def test_every_table_says_whose_rules_have_counted(self):
+        before = os.environ.pop("MADAD_RULES", None)
+        self.addCleanup(lambda: os.environ.pop("MADAD_RULES", None) if before is None else os.environ.update(MADAD_RULES=before))
+        self.go("run", "usual", "perfect", more=("--usd", "1"))
+        for program, says in ((None, "the bench's Python rules, not those of the app: MADAD_RULES is not set"),
+                              ("/bench/rules/0123456789ab/dump-names", "the app's, commit 0123456789ab"),
+                              (str(self.program), f"the program {hashlib.sha256(self.program.read_bytes()).hexdigest()[:12]}, of no known commit")):
+            with self.subTest(says):
+                os.environ.pop("MADAD_RULES", None) if program is None else os.environ.update(MADAD_RULES=program)
+                _, page, err = self.go("count", "usual", "perfect")
+                self.assertIn(f"\n**Rules that counted:** {says}.", page.split("\n## ")[0])
+                self.assertEqual({t["rules"] for t in json.loads((self.d / "table.json").read_text(encoding="utf-8")).values()}, {says})
+                self.assertEqual("MADAD_RULES" in err, program is None, err)          # said aloud too: the table may be read much later
+
+    def test_the_page_says_that_nobody_is_asked_a_second_time(self):
+        _, page, _ = self.go("run", "usual", "second", more=("--usd", "1"), jobs=("ear 1", "ear 2"), today={"ear 1": "usual", "ear 2": "second"})
+        self.assertIn("In a call an ear is asked again about a red line, here nobody is: more red lines stay than in a call, for every engine alike.", page)
 
     def test_an_engine_that_does_not_answer_ends_and_is_not_compared(self):
         code, page, err = self.go("run", "usual", "fails", more=("--usd", "1"))
@@ -508,7 +542,11 @@ class PretendLive:
                             drafted = False
                             words = re.findall(r"\S+", runs.pop(0))
                             pieces = [p for k, w in enumerate(words) for p in ((" " if k else "") + w[:2], w[2:])]
-                            self.say(c, tokens=[{"text": p, "is_final": True, "confidence": 0.9 - 0.1 * (k == 3)} for k, p in enumerate(pieces) if p] + [{"text": "<end>", "is_final": True, "confidence": 1}], final_audio_proc_ms=self.sound // 32)
+                            into = self.start.get("translation", {}).get("target_language")
+                            self.say(c, tokens=[{"text": p, "is_final": True, "confidence": 0.9 - 0.1 * (k == 3), **({"translation_status": "original"} if into else {})} for k, p in enumerate(pieces) if p] +
+                                     [{"text": "<end>", "is_final": True, "confidence": 1}], final_audio_proc_ms=self.sound // 32)
+                            if into:
+                                self.say(c, tokens=[{"text": f" {into}{n}", "is_final": n < 3, "translation_status": "translation"} for n in (1, 2, 3)])
 
 
 class TheLiveEar(unittest.TestCase):
@@ -522,9 +560,9 @@ class TheLiveEar(unittest.TestCase):
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
                 w.writeframes(array("h", sound).tobytes())
 
-    def ask(self, url, *lines, key="pretend-test-key"):
+    def ask(self, url, *lines, key="pretend-test-key", more=()):
         env = {k: v for k, v in os.environ.items() if k != "SONIOX_API_KEY"} | ({"SONIOX_API_KEY": key} if key else {})
-        r = subprocess.run([sys.executable, str(HERE / "live_ear.py"), "--url", url], input="".join(json.dumps(x) + "\n" for x in lines), text=True, capture_output=True, env=env, timeout=60)
+        r = subprocess.run([sys.executable, str(HERE / "live_ear.py"), "--url", url, *more], input="".join(json.dumps(x) + "\n" for x in lines), text=True, capture_output=True, env=env, timeout=60)
         self.assertNotIn("pretend-test-key", r.stdout + r.stderr)
         return r.returncode, [json.loads(x) for x in r.stdout.splitlines()]
 
@@ -544,6 +582,25 @@ class TheLiveEar(unittest.TestCase):
         _, (_, got) = self.ask(PretendLive("السعر 9000 ريال.|شكرا جزيلا").url, {"id": "7", "wav": self.pause, "lang": "ar"})
         self.assertEqual(got["text"], "السعر 9000 ريال. شكرا جزيلا")
         self.assertTrue(500 <= got["ms"] < 1500 and got["took_ms"] >= 3500, got)
+
+    def test_a_translation_stands_beside_the_words_and_never_among_them(self):
+        live = PretendLive("السعر 9000 ريال.|شكرا جزيلا")
+        _, (hello, got) = self.ask(live.url, {"id": "7", "wav": self.pause, "lang": "ar-en"}, more=("--into", "en"))
+        self.assertEqual((got["text"], got["translation"]), ("السعر 9000 ريال. شكرا جزيلا", "en1 en2 en1 en2"))      # what is not settled yet is not kept
+        self.assertEqual((hello["settings"]["into"], live.start["translation"]), ("en", {"type": "one_way", "target_language": "en"}))
+        self.assertGreaterEqual(got["translated_ms"], got["ms"])
+        _, (hello, same) = self.ask(live.url, {"id": "7", "wav": self.wav, "lang": "en"}, more=("--into", "en"))      # the listener's own language
+        self.assertEqual(("translation" in live.start, "translation" in same), (False, False))
+        _, (hello, _) = self.ask(PretendLive("x").url, {"id": "7", "wav": self.wav, "lang": "ar"})
+        self.assertNotIn("into", hello["settings"])                                                                  # answers kept before stay good
+
+    def test_what_was_said_in_the_listeners_language_stays_in_the_line(self):
+        line = lambda *runs: live_ear.in_one_language([{"text": x, "translation_status": kind} for kind, text in runs for x in (text[:3], text[3:])] + [{"text": "<end>", "translation_status": "none"}])
+        n, o, t = "none", "original", "translation"
+        self.assertEqual(line((n, "Shipment today"), (o, " آئے گی،"), (t, " will arrive,"), (o, " اس سے پہلے نہیں۔"), (t, " not before.")), "Shipment today will arrive, not before.")
+        self.assertEqual(line((n, "The remaining 39,000"), (o, " ريال ندفعها."), (t, " We'll pay the remaining 39,000 riyals.")), "We'll pay the remaining 39,000 riyals.")      # not twice
+        self.assertEqual(line((o, "يوم"), (t, " On"), (n, " Thursday the 8th")), "On Thursday the 8th")                                                                       # nor lost at the end
+        self.assertEqual(line((n, "We leave today.")), "")                                                                                                                # nothing had to be translated
 
     def test_an_error_is_one_word_without_the_vendors_text(self):
         for status, word in ((401, "refused"), (402, "refused"), (429, "busy"), (503, "vendor_error")):

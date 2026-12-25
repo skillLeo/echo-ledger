@@ -34,6 +34,8 @@ export interface SidePanelOf {
   facts?: FileFacts | null;
   /** The call runs, also while it is paused. */
   live: boolean;
+  /** The call is read only: nothing of it is saved or read by the assistant. */
+  keepsNothing?: boolean;
   /** What only our user may see goes by this one (privacyOfCards), not by the sign. */
   privacy: PrivacyKind;
   /** The number of the last snapshot (contract, section 8). */
@@ -59,7 +61,7 @@ interface SidePanel extends Required<Pick<FrameViewProps, "panel" | "proof">> {
   card: AgreedPage["card"];
 }
 
-export function useSidePanel({ lang, digits, assistant, call, them, facts, live, privacy, whole, ask: onAsk, send }: SidePanelOf): SidePanel {
+export function useSidePanel({ lang, digits, assistant, call, them, facts, live, keepsNothing, privacy, whole, ask: onAsk, send }: SidePanelOf): SidePanel {
   // The next call comes into the same store, maybe with the same person: the questions, what is being written and the open proof of this
   // one go by its id.
   const store = useLineStore();
@@ -75,11 +77,10 @@ export function useSidePanel({ lang, digits, assistant, call, them, facts, live,
   const used = usedUp(call.state);
   const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? onAsk : null, used });
   const [draft, setDraft] = useState({ of, text: "" });
-  const name = them || word("before.they", lang);
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (tab === "file" && (call.state || facts)) {
       const opens = file_id ?? facts?.id;
-      return <FilePanel lang={lang} digits={digits} assistant={assistant} name={them || facts?.name || word("before.they", lang)} live={live} waits={!call.state} pack={call.state?.pack ?? facts?.pack} counts={facts?.counts} items={call.agreed?.items} facts={facts?.facts} privacy={privacy} onOpenFile={opens ? () => void api.madadOpenFile(opens).catch(() => undefined) : null} />;
+      return <FilePanel lang={lang} digits={digits} assistant={assistant} name={them || facts?.name || word("before.they", lang)} live={live} waits={!call.state} isRead={!keepsNothing} pack={call.state?.pack ?? facts?.pack} counts={facts?.counts} items={call.agreed?.items} facts={facts?.facts} privacy={privacy} onOpenFile={opens ? () => void api.madadOpenFile(opens).catch(() => undefined) : null} />;
     }
     if (!call.state) return null;
     if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={play} onOpen={open} />;

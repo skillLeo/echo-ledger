@@ -8,9 +8,10 @@ use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
 
 /**
- * Every engine, judge and model that gets something of a call, each with one row. A row is open, and only then used for
- * customers, when it is switched on and nothing in it is missing: its price, its time limit, how long the company keeps
- * what it gets, how that is deleted, that it does not train on it, and its name on our privacy page.
+ * Every engine, judge and model that may check what was said in a call, each with one row. A row is open, and only then used
+ * for customers, when it is switched on and nothing in it is missing: its price, its time limit, how long the company keeps
+ * what it gets, how that is deleted, that it does not train on it, and its name on our privacy page. What hears a call live
+ * has no row here: the captions' engine is chosen in Settings, and translated calls have FirstEar.
  *
  * What an engine says about itself comes from its own print, so that no price is typed a second time. To renew the file:
  *
@@ -58,7 +59,7 @@ final class Engines
     /**
      * One row, or null for an id nobody knows.
      *
-     * @return array{id: string, kind: string, company: string, model: string, driver: bool, price: array<string, mixed>|null, keeps: mixed, deletes: mixed, trains: bool|null, needs_opt_out: bool, privacy_page: bool, on: bool, timeout_ms: int|null, by: int|null, at: string|null}|null
+     * @return array{id: string, kind: string, company: string, model: string, driver: bool, built: bool, needs: list<string>, price: array<string, mixed>|null, keeps: mixed, deletes: mixed, trains: bool|null, needs_opt_out: bool, privacy_page: bool, on: bool, timeout_ms: int|null, by: int|null, at: string|null}|null
      */
     public function row(string $id): ?array
     {
@@ -256,12 +257,14 @@ final class Engines
                 continue;
             }
             $privacy = (array) ($row['privacy'] ?? []);
-            $needs = (array) ($row['needs'] ?? ['?']);
+            $needs = (array) ($row['needs'] ?? ['something its print does not say']);
+            $more = array_values(array_map(strval(...), array_diff($needs, [self::OPT_OUT])));
+            $isBuilt = ($row['built'] ?? false) === true;
             $rows[$row['id']] = [
                 'id' => $row['id'], 'kind' => $row['kind'], 'company' => $company,
                 // The first is the usual one, never a preview.
                 'model' => (string) ($row['models'][0] ?? ''),
-                'driver' => ($row['built'] ?? false) === true && ($row['models'][0] ?? '') !== '' && array_diff($needs, [self::OPT_OUT]) === [],
+                'driver' => $isBuilt && ($row['models'][0] ?? '') !== '' && $more === [], 'built' => $isBuilt, 'needs' => $more,
                 'price' => is_array($row['price'] ?? null) ? $row['price'] : null,
                 'keeps' => $privacy['keeps'] ?? null, 'deletes' => $privacy['deletes'] ?? null,
                 'trains' => is_bool($privacy['trains'] ?? null) ? $privacy['trains'] : null,
@@ -280,7 +283,7 @@ final class Engines
         foreach ((array) config('madad.MA-14a.models') as $id => $model) {
             $price = config('assist.models')[$id]['price'] ?? null;
             $rows[(string) $id] = [
-                'id' => (string) $id, 'kind' => 'model', 'company' => (string) ($model['company'] ?? ''), 'model' => (string) $id, 'driver' => true,
+                'id' => (string) $id, 'kind' => 'model', 'company' => (string) ($model['company'] ?? ''), 'model' => (string) $id, 'driver' => true, 'built' => true, 'needs' => [],
                 'price' => is_array($price) ? $price : null,
                 'keeps' => $model['keeps'] ?? null, 'deletes' => $model['deletes'] ?? null, 'trains' => $model['trains'] ?? null,
                 'needs_opt_out' => false, 'privacy_page' => ($model['privacy_page'] ?? false) === true,

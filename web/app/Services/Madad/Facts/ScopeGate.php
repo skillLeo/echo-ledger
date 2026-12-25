@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -50,6 +51,31 @@ final class ScopeGate
      */
     public static function find(Span $quote, array $topicWords, bool $answered = false): Value|Refusal
     {
+        $whole = self::one($quote, $topicWords, $answered);
+        $isUnclear = static fn (Value|Refusal $said): bool => in_array($said, [Refusal::NoValue, Refusal::Doubt, Refusal::Condition], true);
+        if (! $isUnclear($whole)) {
+            return $whole;
+        }
+        // "The marble is not from me, you bring it from his shop": one part of a long quote says it, and no other part another thing.
+        $parts = array_filter(Sentences::parts($quote->line->text), static fn (array $part): bool => $quote->touches($part[0], $part[1]));
+        $said = array_map(static fn (array $part): Value|Refusal => self::one(new Span($quote->line, max($part[0], $quote->from), min($part[1], $quote->to)), $topicWords, $answered), array_values($parts));
+        $clear = array_values(array_filter($said, static fn (Value|Refusal $one): bool => ! $isUnclear($one)));
+
+        if (count($said) > 1 && count($clear) === 1 && $clear[0] instanceof Value) {
+            return $clear[0];
+        }
+        // "Two hooks. Those are free.", with only "free" in the quote: its "those are" belongs to it.
+        $clause = $quote->clause();
+        $front = new Span($quote->line, $clause->from, $quote->from);
+        $isBehindIt = trim($front->text()) !== '' && Nearby::isOnly(['this_one', 'is_words'], $front->text(), $quote->line->lang());
+        $it = $isBehindIt ? self::one(new Span($quote->line, $clause->from, $quote->to), $topicWords, $answered) : null;
+
+        return $it instanceof Value ? $it : $whole;
+    }
+
+    /** @param  list<string>  $topicWords */
+    private static function one(Span $quote, array $topicWords, bool $answered): Value|Refusal
+    {
         if (! $answered && Nearby::asks($quote)) {
             return Refusal::Question;
         }
@@ -78,11 +104,20 @@ final class ScopeGate
         if (array_filter($mine, static fn (array $words): bool => self::isOfAnotherWord($quote->line, $words, $topicWords)) !== []) {
             return Refusal::Doubt;
         }
+        // "It can be included" is an offer, as a question is one: it counts when the other side says yes. "It cannot be included",
+        // "شامل نہیں ہو سکتی", is no offer: it is not included.
+        $isPossible = array_filter($mine, static fn (array $words): bool => self::isOnlyPossible($quote, $words)) !== [];
+        if (! in_array($says[0], ['cancelled', 'not_included'], true) && $isPossible && ! $answered) {
+            return Refusal::Question;
+        }
+        if ($says[0] === 'cancelled' && ($isPossible || array_filter($mine, static fn (array $words): bool => self::isOnlyNamed($quote->line, $words, $topicWords)) !== [])) {
+            return Refusal::Doubt;
+        }
         $thing = self::thing($quote, $topicWords, $mine, $said);
         if ($thing === null) {
             return Refusal::NoValue;
         }
-        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : [])];
+        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : []), ...self::ways($quote)];
         if (! PlainWords::areInFront($quote, $answered, $known) || ! PlainWords::areBehind($quote, $answered, $known)) {
             return Refusal::Doubt;
         }
@@ -94,6 +129,24 @@ final class ScopeGate
         }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /**
+     * "صحن سے موٹر تک 20 میٹر پائپ شامل ہے": from where to where it goes. "From Monday to Friday" is another matter.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function ways(Span $quote): array
+    {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        if ($line->lang() !== 'ur' || preg_match_all('/(?<![\p{L}\p{M}])(?:[\p{L}\p{M}]+\s+){1,3}(?:سے|se)\s+(?:[\p{L}\p{M}]+\s+){1,3}(?:تک|tak)(?![\p{L}\p{M}])/u', $clause->text(), $found, PREG_OFFSET_CAPTURE) < 1) {
+            return [];
+        }
+        $ways = array_map(static fn (array $way): array => [$from = $clause->from + mb_strlen(substr($clause->text(), 0, $way[1]), 'UTF-8'), $from + mb_strlen($way[0], 'UTF-8')], $found[0]);
+
+        return array_values(array_filter($ways, static fn (array $way): bool => ! array_any($line->facts(), static fn (Fact $fact): bool => $fact->start < $way[1] && $fact->end > $way[0])
+            && ! Words::has('persons', mb_substr($line->text, $way[0], $way[1] - $way[0], 'UTF-8'), $line->lang())));
     }
 
     /**
@@ -120,16 +173,26 @@ final class ScopeGate
      */
     private static function thing(Span $quote, array $topicWords, array $mine, array $said): true|array|null
     {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
+        // "I'll send it with a taxi, the fare is yours": the fare, not the taxi.
+        $cost = $isNamed ? null : Thing::cost($quote, self::places($said));
+        if ($cost !== null) {
+            return $cost;
+        }
         // "Frames are in the price. Thanks, no.": a bare "no" is only for a thing beside it.
         if (self::isAbout($quote, $topicWords, $mine[0], $said) || ($mine[0][3] !== 'bare_no' && Thing::isNamedBefore($quote, $topicWords, self::places($said)))) {
             return true;
         }
-        $line = $quote->line;
-        $clause = $quote->clause();
-        $isNamed = array_filter(Thing::places($topicWords, $line), static fn (array $name): bool => $clause->holds($name[0], $name[1])) !== [];
         $isAlone = $mine[0][3] === 'in_at_end' && count(self::said(new Span($line, 0, mb_strlen($line->text, 'UTF-8')))) === count($mine);
 
-        return $isNamed || $isAlone || $mine[0][0] === 'cancelled' ? null : Thing::own($quote, self::places($said));
+        if ($isAlone || $mine[0][0] === 'cancelled') {
+            return null;
+        }
+
+        // "The cable for the printer is not included" names the printer, and is still about the cable.
+        return ($isNamed ? null : Thing::own($quote, self::places($said))) ?? Thing::long($quote, self::places($said));
     }
 
     /**
@@ -184,6 +247,94 @@ final class ScopeGate
         }
 
         return $names;
+    }
+
+    /**
+     * What one may do is not done: "orders can be cancelled within 14 days", "hosting can be included", "کینسل کر سکتے ہیں".
+     * "As you can see, it is included" says that it is.
+     *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
+     */
+    private static function isOnlyPossible(Span $quote, array $words): bool
+    {
+        [$line, $clause, $lang] = [$quote->line, (new Span($quote->line, $words[1], $words[2]))->clause(), $quote->line->lang()];
+        $isBeside = static fn (int $from, int $to): bool => Nearby::isOnly(['may_between'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang);
+        foreach (['may_do' => true, 'may_do_behind' => false] as $list => $isInFront) {
+            foreach (Words::spans($list, $line->text, $lang) as [$from, $to]) {
+                if ($clause->holds($from, $to) && ($isInFront ? $to <= $words[1] && $isBeside($to, $words[1]) : $from >= $words[2] && $isBeside($words[2], $from))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * "Cancelling", "the cancellation", "إلغاء" is only a name in "cancelling the visit costs 50" and "to request the cancellation,
+     * write to us". Something is cancelled where somebody is doing it ("we are cancelling the logo"), wants or confirms it right
+     * in front of the name, says behind the thing that it is done and nothing after that, or asks for it and for nothing else
+     * ("إلغاء الشعار لو سمحت").
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function isDoneByName(Span $clause, int $from, int $to, array $topicWords): bool
+    {
+        [$line, $lang] = [$clause->line, $clause->line->lang()];
+        $text = static fn (int $start, int $end): string => mb_substr($line->text, $start, max(0, $end - $start), 'UTF-8');
+        $isOnly = static fn (array $lists, int $start, int $end): bool => Nearby::isOnly($lists, $text($start, $end), $lang);
+        $spans = static fn (string $list): array => array_filter(Words::spans($list, $line->text, $lang), static fn (array $one): bool => $clause->holds($one[0], $one[1]));
+        if (array_any($spans('am_doing'), static fn (array $one): bool => $one[1] <= $from && $isOnly(['may_between'], $one[1], $from)) && ! Words::has('whoever', $text($clause->from, $from), $lang)) {
+            return true;
+        }
+        // "For cancelling": "لإلغاء".
+        if ($lang === 'ar' && $text($from, $from + 1) === 'ل') {
+            return false;
+        }
+        $ends = array_map(static fn (array $one): int => $one[1], array_filter(Thing::places($topicWords, $line), static fn (array $one): bool => $clause->holds($one[0], $one[1])));
+        $behind = max([$to, ...$ends]); // The thing can stand in another clause: "About the logo. Cancellation confirmed."
+        $isHowTo = static fn (string $front): bool => Words::has('how_to', $front, $lang) && Nearby::isOnly(['how_to'], $front, $lang);
+        $isDone = static fn (array $one): bool => $one[1] <= $from
+            ? $isOnly(['name_between', 'may_between'], $one[1], $from) && ! $isHowTo($text($clause->from, $one[0]))
+            : $one[0] >= $behind && $isOnly(['name_is'], $behind, $one[0]) && $isOnly(['asks_nicely', 'tags'], $one[1], $clause->to);
+        $rest = $text($clause->from, $from).' '.$text($behind, $clause->to);
+
+        return array_any($spans('cancel_is_done'), $isDone) || (Words::has('asks_nicely', $rest, $lang) && Nearby::isOnly(['asks_nicely'], $rest, $lang));
+    }
+
+    /**
+     * A paper says how cancelling works, and nothing is cancelled: "cancellation fee", "cancelled visits are charged", "visits
+     * cancelled on the same day are charged", "to cancel the visit, call us", "رسوم إلغاء الزيارة".
+     *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
+     * @param  list<string>  $topicWords
+     */
+    private static function isOnlyNamed(Line $line, array $words, array $topicWords): bool
+    {
+        [, $from, $to] = $words;
+        [$clause, $lang] = [(new Span($line, $from, $to))->clause(), $line->lang()];
+        $text = static fn (int $start, int $end): string => mb_substr($line->text, $start, max(0, $end - $start), 'UTF-8');
+        $front = $text($clause->from, $from);
+        if (Words::has('cancel_as_name', $text($from, $to), $lang)) {
+            return ! self::isDoneByName($clause, $from, $to, $topicWords);
+        }
+        if ($front !== '' && Words::has('how_to', $front, $lang) && Nearby::isOnly(['how_to'], $front, $lang)) {
+            return true;
+        }
+        if (! Words::has('cancel_attribute', $text($from, $to), $lang)) {
+            return false;
+        }
+        [$before, $after] = [Nearby::wordBefore($clause, $from), Nearby::wordAfter($clause, $to)];
+        foreach (Thing::places($topicWords, $line) as [$start, $end]) {
+            if ($after !== null && $start === $after[0] && ($before === null || $lang !== 'en' || Words::has('before_a_name', $text($before[0], $before[1]), $lang))) {
+                return true;
+            }
+            if ($before !== null && $end === $before[1] && Words::has('is_now', $text($to, $clause->to), $lang)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Something in the sentence leaves it open, whatever the words say. */

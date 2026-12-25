@@ -78,6 +78,10 @@ export interface LiveBeforeProps {
   privacy?: PrivacyKind;
   /** What stands before all others: whether everybody in the call said yes. */
   first?: ReactNode;
+  /** The page comes at once with it. False: it asks nothing yet, so it waits with the page. */
+  atOnce?: boolean;
+  /** "Read only" is chosen for the call that comes. */
+  keepsNothing?: boolean;
 }
 
 export function LiveBefore(props: LiveBeforeProps) {
@@ -89,7 +93,8 @@ export function LiveBefore(props: LiveBeforeProps) {
     const end = setTimeout(() => setNone(true), NO_CALL_MS);
     return () => clearTimeout(end);
   }, [state]);
-  return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
+  const { atOnce = Boolean(props.first), ...page } = props;
+  return state || none || atOnce ? <BeforeNow {...page} call={call} /> : null;
 }
 
 const NO_LOOKS: FileNow["looks"] = { data: null, gone: false, again: () => {} };
@@ -113,27 +118,33 @@ function useFile(id: string | null, { data: answer, gone, again }: FileNow["look
     setTold(answer);
     void api.madadWhereSet(id!, country, city ?? null).catch(() => setTold(null)).then(again);
   };
+  /** The two that were chosen from, by their ids: a look at the page that was on its way meanwhile does not bring them back. */
+  const [chose, setChose] = useState<string | null>(null);
+  const two = answer?.which?.facts.map((one) => one.id).join() ?? null;
+  const onWhich = (topic: string, given: { fact: string } | "later") => {
+    setChose(two);
+    void api.madadWhich(topic, given === "later" ? null : given.fact).catch(() => setChose(null)).then(again);
+  };
   const known = answer && beforeFrom(answer, lang);
   return {
-    gone, find, onWhere, onAnswer,
-    // Nobody prepares sentences yet, so none is announced.
-    known: known && { ...known, sentences: null, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm) },
+    gone, find, onWhere, onWhich, onAnswer,
+    known: known && { ...known, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm), which: chose !== null && chose === two ? [] : known.which },
   };
 }
 
 /** Its goal is written when it goes, so with the first word of the call at the latest. */
-function BeforeNow({ call, file = null, looks = NO_LOOKS, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & LiveBeforeProps) {
+function BeforeNow({ call, file = null, looks = NO_LOOKS, onPick, onGone, privacy = "not_checked", ...page }: { call: CallView } & Omit<LiveBeforeProps, "atOnce">) {
   const store = useLineStore();
   // Without a state there is no call yet, whatever call this window showed before.
   const of = (call.state && store.callId()) ?? null;
   const { goal, onGoal, keep } = useGoal(of, useMemo(() => goalOf(of), [of]));
-  const { known, gone, find, onWhere, onAnswer } = useFile(call.state ? null : file?.id ?? null, call.state ? NO_LOOKS : looks, page.lang);
+  const { known, gone, find, onWhere, onWhich, onAnswer } = useFile(call.state ? null : file?.id ?? null, call.state ? NO_LOOKS : looks, page.lang);
   useEffect(() => { if (gone) onGone?.(); }, [gone]);
   const said = beforeLive(callFor(call, privacy), page.lang);
   const name = file?.called;
   const data = known ? { ...said, ...known } : name && !call.state ? { ...said, them: { id: file!.id, name, initial: initial(name) } } : said;
   return (
     <Before {...page} data={data} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} goalCovered={privacy !== "private"} onCheck={null} onPick={onPick ?? null} onHear={null}
-      onWhere={onWhere} findPlaces={find} onConfirm={(id, answer) => void onAnswer(id, answer)} />
+      onWhere={onWhere} findPlaces={find} onWhich={onWhich} onConfirm={(id, answer) => void onAnswer(id, answer)} />
   );
 }

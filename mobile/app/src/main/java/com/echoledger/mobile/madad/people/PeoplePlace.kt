@@ -34,7 +34,9 @@ class PeopleAround(
     /** The calls in no file. */
     val onLoose: () -> Unit = {},
     /** The app's language was chosen in Settings, so the phone's own does not count. */
-    val languageChosen: Boolean = false
+    val languageChosen: Boolean = false,
+    /** Where "Teach Madad" reads and writes; left out, there is no such page. */
+    val teach: TeachSource? = null
 )
 
 /**
@@ -58,8 +60,17 @@ internal fun PeoplePages(names: List<ClientDto>, around: PeopleAround, modifier:
 
         // Each person has a page of their own: nothing of the one before is left in it.
         else -> key(id) {
-            BackHandler { open = null }
-            PersonScreen(id, names.firstOrNull { it.id == id }, around, onBack = { open = null }, modifier = modifier)
+            val look = names.firstOrNull { it.id == id }
+            // Teaching writes, so a viewer has no way to it.
+            val teach = around.teach?.takeIf { !around.viewer }
+            var teaching by rememberSaveable { mutableStateOf(false) }
+            if (teach != null && teaching) {
+                BackHandler { teaching = false }
+                TeachScreen(id, look, around, teach, onBack = { teaching = false }, modifier = modifier)
+            } else {
+                BackHandler { open = null }
+                PersonScreen(id, look, around, { open = null }, modifier, onTeach = teach?.let { { teaching = true } })
+            }
         }
     }
 }

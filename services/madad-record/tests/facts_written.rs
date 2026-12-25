@@ -1,0 +1,324 @@
+//! What the screen shows where an engine wrote a word in its own way: a "not" inside the word beside it (موكراتشي is مو كراتشي, "not
+//! Karachi"), and a coin as it sounds to it ("750 reals"). The words of the screen are those of the shared rules, whichever ear they
+//! come from, and a fact stands in the ear's own words with whole words.
+
+mod facts_help;
+mod one_line;
+
+use std::collections::BTreeSet;
+
+use facts_help::{at, ear2, heard, job, names, row, settled_row, state, words};
+use madad_core::settle::{settle as rules, show_from_default};
+use madad_record::facts::{HeardLine, alone, finished, with_ear2, with_late_ear2};
+use madad_record::input::Settled;
+use one_line::Call;
+use serde_json::{Value, json};
+
+/// Language, what ear 1 heard, the words of the screen, and the facts: a row as in facts_lines.rs, and behind "of" what was heard.
+type One = &'static [(&'static str, &'static str, &'static str, &'static str)];
+
+const ONE_EAR: One = &[
+    ("ar", "الاجتماع موكراتشي.", "الاجتماع مو كراتشي.", "not not «مو» of «موكراتشي»"),
+    ("ar", "👍 الاجتماع موكراتشي.", "👍 الاجتماع مو كراتشي.", "not not «مو» of «موكراتشي»"),
+    (
+        "ar",
+        "موخالد المنصوري بيدفع.",
+        "مو خالد المنصوري بيدفع.",
+        "not not «مو» of «موخالد» · name خالد_المنصوري =khalid «خالد المنصوري» of «موخالد المنصوري»",
+    ),
+    // Lahore is on no list of this call, and still written as everybody writes it.
+    ("ar", "نروح لهورمودبي.", "نروح لاهور مو دبي.", "not not «مو» of «لهورمودبي»"),
+    // Nobody can tell whether this is ديفيد or مو ديفيد: it stays as it was heard, and waits for one more ear.
+    ("ar", "مديفيد بيوقع.", "مديفيد بيوقع.", "not not «مديفيد» of «مديفيد»"),
+    ("ar", "السعر 4600 ديرهمس.", "السعر 4600 درهم.", "amount 4600 dirham «4600 درهم» of «4600 ديرهمس»"),
+    ("ur", "قیمت 5000 ڈالرز ہے۔", "قیمت 5000 ڈالر ہے۔", "amount 5000 dollar «5000 ڈالر» of «5000 ڈالرز»"),
+    ("ur", "یہ 76,000 ڈیرہمز ہے۔", "یہ 76,000 درہم ہے۔", "amount 76000 dirham «76,000 درہم» of «76,000 ڈیرہمز»"),
+    ("en", "That is 750 reals.", "That is 750 riyals.", "amount 750 riyal «750 riyals» of «750 reals»"),
+    (
+        "en",
+        "Khalid Al Mansuri pays 750 reals today.",
+        "Khalid Al Mansoori pays 750 riyals today.",
+        "name Khalid_Al_Mansoori =khalid «Khalid Al Mansoori» of «Khalid Al Mansuri» · amount 750 riyal «750 riyals» of «750 reals» · \
+         day today «today» of «today»",
+    ),
+    // Reels are also something else, and one ear alone may be wrong: nothing is written over them.
+    ("en", "We order 1,200 reels.", "We order 1,200 reels.", "amount 1200 riyal «1,200 reels» of «1,200 reels»"),
+];
+
+#[test]
+fn one_ear() {
+    let names = names();
+    let mut wrong = Vec::new();
+    for (lang, text, screen, wanted) in ONE_EAR {
+        let words = words(text, &[]);
+        let line = HeardLine { words: &words, ..heard(text, lang) };
+        let (shown, facts) = finished(&line, &names);
+        assert_eq!(shown.text, rules(text, None, lang, &[], None, Some(&names)).shown, "the shared rules write it");
+        assert_eq!(shown.names, shown.text != *text, "{text}: it says when it is written in another way");
+        let of = |place| at(text, place);
+        let got: Vec<String> = facts.iter().map(|f| format!("{} of «{}»", row(f, &shown.text), of(f.in_heard.unwrap()))).collect();
+        if (shown.text.as_str(), got.join(" · ").as_str()) != (*screen, *wanted) {
+            wrong.push(format!("{lang} {text}\n  wanted {screen} {wanted}\n  got    {} {}", shown.text, got.join(" · ")));
+        }
+        for fact in alone(&line, facts) {
+            assert!(!matches!(fact.kind.as_str(), "not" | "name") || state(&fact) == "held", "one ear is not enough: {text}");
+            let (button, screen) = (fact.readings[0].text.replace(',', ""), at(&shown.text, fact.in_shown).replace(',', ""));
+            assert!(fact.kind == "name" || button == screen, "{text}: the button {button} says what is shown, {screen}");
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), ONE_EAR.len(), wrong.join("\n"));
+}
+
+/// Language, ear 1, ear 2, the words of the screen, whose they are ("agrees": both say the same, and the shared rules choose), and the
+/// facts as in facts_ears.rs.
+type Two = &'static [(&'static str, &'static str, &'static str, &'static str, &'static str, &'static [&'static str])];
+
+const TWO_EARS: Two = &[
+    (
+        "ar",
+        "الاجتماع موكراتشي.",
+        "الاجتماع موكراتشي.",
+        "الاجتماع مو كراتشي.",
+        "agrees",
+        &["clear not not «مو» [not=مو(2)]"],
+    ),
+    ("ar", "الاجتماع موكراتشي.", "الاجتماع مو كراتشي.", "الاجتماع مو كراتشي.", "agrees", &["clear not not «مو» [not=مو(2)]"]),
+    ("ar", "الاجتماع مو كراتشي.", "الاجتماع موكراتشي.", "الاجتماع مو كراتشي.", "agrees", &["clear not not «مو» [not=مو(2)]"]),
+    (
+        "ar",
+        "الاجتماع موكراتشي.",
+        "الاجتماع كراتشي.",
+        "الاجتماع مو كراتشي.",
+        "Ear1",
+        &["checking not not «مو كراتشي» [not=مو كراتشي(1) | null=كراتشي(1)]"],
+    ),
+    (
+        "ar",
+        "الاجتماع كراتشي.",
+        "الاجتماع موكراتشي.",
+        "الاجتماع كراتشي.",
+        "Ear1",
+        &["checking not not «كراتشي» -heard-shown [null=كراتشي(1) | not=مو كراتشي(1)]"],
+    ),
+    ("en", "That is 750 reals.", "That is 750 riyals.", "That is 750 riyals.", "agrees", &["clear amount 750 riyal «750 riyals» [750 riyal=750 riyals(2)]"]),
+    ("en", "That is 750 riyals.", "That is 750 reals.", "That is 750 riyals.", "agrees", &["clear amount 750 riyal «750 riyals» [750 riyal=750 riyals(2)]"]),
+    ("en", "That is 750 reals.", "That is 750 reals.", "That is 750 riyals.", "agrees", &["clear amount 750 riyal «750 riyals» [750 riyal=750 riyals(2)]"]),
+    (
+        "en",
+        "That is 750 reals.",
+        "That is 715 reals.",
+        "That is 750 riyals.",
+        "Ear1",
+        &["checking amount 750 riyal «750 riyals» [750 riyal=750 riyals(1) | 715 riyal=715 riyals(1)]"],
+    ),
+    // The other ear heard the coin, so these reels are riyals.
+    ("en", "We pay 1,200 reels.", "We pay 1,200 riyals.", "We pay 1,200 riyals.", "agrees", &["clear amount 1200 riyal «1,200 riyals» [1200 riyal=1,200 riyals(2)]"]),
+    ("ur", "یہ 76,000 ڈیرہمز ہے۔", "یہ 76,000 درہم ہے۔", "یہ 76,000 درہم ہے۔", "agrees", &["clear amount 76000 dirham «76,000 درہم» [76000 dirham=76,000 درہم(2)]"]),
+];
+
+fn of_two(lang: &str, one: &str, two: &str, how: fn(&madad_record::output::SecondEar, &madad_record::facts::Ear2Words, &madad_core::names::NameList) -> Settled) -> Settled {
+    how(&job(one, lang, words(one, &[]), &names()), &ear2(two), &names())
+}
+
+#[test]
+fn two_ears() {
+    let mut wrong = Vec::new();
+    for (lang, one, two, screen, who, facts) in TWO_EARS {
+        let settled = of_two(lang, one, two, with_ear2);
+        assert_eq!(settled.shown.names, settled.shown.text != *if settled.shown.from == madad_record::record::Ear::Ear2 { two } else { one }, "{one} / {two}");
+        let agrees = settled.ear2.as_ref().is_some_and(|e| e.agrees);
+        let got: Vec<String> = settled.facts.iter().map(|f| settled_row(f, &settled.shown.text)).collect();
+        let who_got = if agrees { "agrees".to_string() } else { format!("{:?}", settled.shown.from) };
+        assert!(!agrees || format!("{:?}", settled.shown.from).to_lowercase() == show_from_default(lang), "{one} / {two}: whose words they are");
+        if (settled.shown.text.as_str(), who_got.as_str()) != (*screen, *who) || got != *facts {
+            wrong.push(format!("{lang} {one} / {two}\n  wanted {screen} {who} {facts:#?}\n  got    {} {who_got} {got:#?}", settled.shown.text));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), TWO_EARS.len(), wrong.join("\n"));
+}
+
+/// The words of a line that has settled stay as they are, whatever a late ear writes, and so do its facts.
+#[test]
+fn a_late_ear() {
+    for (lang, one, two, ..) in TWO_EARS {
+        let first = finished(&heard(one, lang), &names()).0;
+        assert_eq!(of_two(lang, one, two, with_late_ear2).shown.text, first.text, "{one} / {two}");
+    }
+    // So do its facts: 250 is another reading of the 200, and not one price in the place of both.
+    let settled = of_two("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", with_late_ear2);
+    let facts: Vec<String> = settled.facts.iter().map(|fact| settled_row(fact, &settled.shown.text)).collect();
+    let own = ["checking number 200 «200» [200=200(1) | amount:250 dirham=250 dirhams(1)]", "held amount 50 dirham «50 dirhams» [50 dirham=50 dirhams(1)]"];
+    assert_eq!(facts[..2], own);
+}
+
+/// Through the whole call: the line of the record, what it says about itself, and what is given to the engine that translates.
+/// Somebody listens to a fact again in the sound of its own words, also behind a word that is written apart.
+#[test]
+fn where_it_was_said() {
+    let text = "موخالد المنصوري يروح لهورمودبي يوم 15 يناير بمبلغ 750 ريال.";
+    let words = words(text, &[]);
+    let line = HeardLine { words: &words, ..heard(text, "ar") };
+    let (_, facts) = finished(&line, &names());
+    let said = |fact: &madad_record::record::Fact| {
+        let [from, to] = fact.sound.expect("a sound");
+        let inside = words.iter().filter(|word| word.start_ms.unwrap() >= from && word.end_ms.unwrap() <= to);
+        format!("{} {}", fact.kind, inside.map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "))
+    };
+    let all: Vec<String> = facts.iter().map(said).collect();
+    assert_eq!(all, ["not موخالد", "name موخالد المنصوري", "not لهورمودبي", "date يوم 15 يناير", "amount 750 ريال."]);
+}
+
+#[test]
+fn the_line_of_a_call() {
+    for (from, heard, second, screen, fact, own) in [
+        ("ar", "الاجتماع موكراتشي.", "الاجتماع موكراتشي.", "الاجتماع مو كراتشي.", "مو", "موكراتشي"),
+        ("en", "That is 750 reals.", "That is 750 reals.", "That is 750 riyals.", "750 riyals", "750 reals"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(heard, from);
+        let check = |line: &Value, state: &str| {
+            assert_eq!((&line["shown"]["text"], &line["shown"]["names"], &line["heard"]["text"]), (&json!(screen), &json!(true), &json!(heard)), "{line}");
+            let one = &line["facts"][0];
+            let place = |of: &Value, text: &str| at(text, serde_json::from_value(of.clone()).expect("a place"));
+            assert_eq!((one["state"].as_str(), place(&one["in_shown"], screen), place(&one["in_heard"], heard)), (Some(state), fact.into(), own.into()), "{line}");
+        };
+        check(call.lines("line.final").next().expect("a finished line"), "held");
+        assert_eq!(call.asked[0].text, screen, "the engine that translates reads the words of the screen");
+        call.heard(2_900, second);
+        check(call.lines("line.settled").next().expect("a settled line"), "clear");
+        assert_eq!(call.asked.len(), 1, "the words are the same, so nothing is translated again");
+    }
+}
+
+/// The words of an ear that listened again are written in the same way.
+#[test]
+fn what_is_heard_again() {
+    // Its place is the one of the question: all the words that were asked for.
+    for (from, one, two, fact, words, screen) in [
+        ("en", "That is 750 reals.", "That is 715 reals.", "715 riyals", "715 reals", "That is 715 riyals."),
+        ("en", "We pay 7,500 riyals.", "We pay 7,150 riyals.", "7,150 riyals", "7,150 reels", "We pay 7,150 riyals."),
+        // Behind less than a thousand reels are no coin, and a number alone is no price: the words of the ear that had it stand there.
+        ("en", "That is 750 riyals.", "That is 715 riyals.", "715 riyals", "715 reels", "That is 715 riyals."),
+        ("en", "That is 750 riyals.", "That is 715 riyals.", "715 riyals", "715", "That is 715 riyals."),
+        ("ar", "الاجتماع كراتشي.", "الاجتماع موكراتشي.", "مو كراتشي", "موكراتشي", "الاجتماع مو كراتشي."),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        let mut now = call.now()["facts"][0].clone();
+        assert_eq!(now["state"], "checking", "{}", call.now());
+        assert!(now["readings"].to_string().contains(fact), "the question asks for the words of the screen: {now}");
+        now["readings"][1]["ears"] = json!(2);
+        (now["value"], now["ears"], now["state"]) = (now["readings"][1]["value"].clone(), json!(2), json!("clear"));
+        let made_from = call.now()["shown"]["text"].clone();
+        call.put(4_000, "fact", json!({"line_id": "them-1", "made_from": made_from, "round": 1, "by": "listen_again", "words": words, "fact": now}));
+        let line = call.now();
+        assert_eq!((&line["shown"]["text"], &line["shown"]["corrected"], &line["facts"][0]["state"]), (&json!(screen), &json!(true), &json!("clear")), "{line}");
+        assert_eq!(at(screen, serde_json::from_value(line["facts"][0]["in_shown"].clone()).expect("a place")), fact);
+    }
+}
+
+/// A "not" that one ear heard is asked for with the word beside it. Both readings say all the words of their place, because the question
+/// stands there: "not or included?" would have lost the breakfast its "included", and so would whoever taps "not".
+#[test]
+fn a_question_says_every_word_of_its_place() {
+    for (from, one, two, both, screen) in [
+        ("en", "Breakfast is not included today.", "Breakfast is included today.", ["not included", "included"], "Breakfast is not included or included? today."),
+        ("ar", "ما نقدر نسلم اليوم.", "نقدر نسلم اليوم.", ["ما نقدر", "نقدر"], "ما نقدر أو نقدر؟ نسلم اليوم."),
+        ("ur", "ہم کل نہیں بھیج سکتے۔", "ہم کل بھیج سکتے۔", ["نہیں بھیج", "بھیج"], "ہم کل نہیں بھیج یا بھیج؟ سکتے۔"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        let asked = line["facts"].as_array().expect("facts").iter().find(|fact| fact["state"] == "ask").unwrap_or_else(|| panic!("no question: {line}"));
+        let said: Vec<&str> = asked["readings"].as_array().expect("readings").iter().filter_map(|r| r["text"].as_str()).collect();
+        assert_eq!((said.as_slice(), line["shown"]["text"].as_str()), (both.as_slice(), Some(screen)), "{line}");
+    }
+}
+
+/// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
+/// as one fact with the words of both pieces. When both ears wrote the pieces they may be two prices: the words stay, and nothing is clear.
+#[test]
+fn a_number_in_two_pieces_is_one() {
+    for (from, one, two, screen, wanted) in [
+        ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "It is 250 dirhams today.", "clear 250 «250 dirhams» of «200 and 50 dirhams»"),
+        ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,200 rupees» of «7,000, 200 rupees»"),
+        ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "خليها لك 2400 درهم للحبة.", "clear 2400 «2400 درهم» of «2000، و400 درهم»"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "not_checked 150 «100 and 50 dirhams» of «100 and 50 dirhams»"),
+        ("en", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "not_checked 1200 «1,200 reels» of «1,200 reels»"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        let place = |of: &Value, text: &str| at(text, serde_json::from_value(of.clone()).expect("a place"));
+        let prices: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(|fact| ["amount", "number"].contains(&fact["kind"].as_str().unwrap_or(""))).collect();
+        let [price] = prices.as_slice() else { panic!("one price: {line}") };
+        let got = format!("{} {} «{}» of «{}»", price["state"].as_str().unwrap_or(""), price["value"], place(&price["in_shown"], screen), place(&price["in_heard"], one));
+        assert_eq!((line["shown"]["text"].as_str(), got.as_str()), (Some(screen), wanted), "{line}");
+        assert_eq!(price["readings"].as_array().map(Vec::len), Some(1), "the pieces are no readings of it: {line}");
+    }
+}
+
+/// The same when ear 2 answers after the line has settled: the words stay as they are, and they are one price. Until then nobody uses one
+/// of the pieces, however surely ear 1 heard it. When ear 2 heard two pieces as well, both stay unused.
+#[test]
+fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
+    for (from, one, two, wanted) in [
+        ("ar", "هذا الـ price 5000 و600 درهم بدون installation.", "هذا الـ Price 5600 درهم بدون Installation", "clear 5600 «5000 و600 درهم»"),
+        ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "clear 2400 «2000، و400 درهم»"),
+        ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "clear 250 «200 and 50 dirhams»"),
+        ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,000, 200 rupees»"),
+        ("en", "It is 200 and 50 dirhams today.", "It is 200 and 50 dirhams today.", "not_checked 200 «200», not_checked 50 «50 dirhams»"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end_sure(one, from);
+        call.until(3_600);
+        let prices = |line: &Value| -> Vec<Value> { line["facts"].as_array().expect("facts").iter().filter(|fact| ["amount", "number"].contains(&fact["kind"].as_str().unwrap_or(""))).cloned().collect() };
+        let line = call.now();
+        assert!(prices(line).iter().all(|fact| fact["state"] == "held"), "one ear is not enough for a piece: {line}");
+        call.heard(3_700, two);
+        let settled = call.now().clone();
+        call.until(30_000);
+        let line = call.now();
+        let place = |of: &Value, text: &str| at(text, serde_json::from_value(of.clone()).expect("a place"));
+        let said = |line: &Value| prices(line).iter().map(|fact| format!("{} {} «{}»", fact["state"].as_str().unwrap_or(""), fact["value"], place(&fact["in_shown"], one))).collect::<Vec<_>>().join(", ");
+        assert_eq!((line["shown"]["text"].as_str(), said(line).as_str()), (Some(one), wanted), "{line}");
+        assert!(!wanted.starts_with("clear") || said(&settled) == wanted, "at once: {settled}");
+        assert!(prices(line).iter().all(|fact| fact["readings"].as_array().map(Vec::len) == Some(1)), "the pieces are no readings of it: {line}");
+    }
+}
+
+/// Every way in which the shared lists know a word to be written: "(a|b|)" is one of these letters, or none.
+fn spellings(pattern: &str) -> Vec<String> {
+    let Some((before, rest)) = pattern.split_once('(') else { return vec![pattern.to_string()] };
+    let (letters, after) = rest.split_once(')').expect("a closed bracket");
+    let ends = spellings(after);
+    letters.split('|').flat_map(|letter| ends.iter().map(move |end| format!("{before}{letter}{end}"))).collect()
+}
+
+/// Outside of a fact everything stays as it was heard, but for these three words of numbers (contract 4.2, `shown.names`).
+#[test]
+fn what_changes_outside_of_a_fact() {
+    let data: Value = serde_json::from_str(include_str!("../../madad-core/data/number_words.json")).expect("the shared lists");
+    let names = names();
+    let mut alone = BTreeSet::new();
+    for (lang, lines) in [("ur", ["وہ X کہتا ہے", "وہ 5 X کہتا ہے"]), ("ar", ["قال X وراح", "قال 5 X وراح"])] {
+        for (usual, patterns) in data["as_heard"][lang].as_object().expect("words") {
+            let patterns = patterns.as_array().into_iter().flatten().filter_map(Value::as_str);
+            for heard_as in patterns.flat_map(|pattern| spellings(pattern).into_iter().take(3)) {
+                for line in lines.map(|line| line.replace('X', &heard_as)) {
+                    let (shown, facts) = finished(&heard(&line, lang), &names);
+                    let is_in_a_fact = || facts.iter().any(|fact| at(&shown.text, fact.in_shown).contains(usual.as_str()));
+                    if shown.text != line && !is_in_a_fact() {
+                        alone.insert(usual.clone());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(alone, ["پرسنٹ", "منتھس", "ایئرز"].map(String::from).into());
+}

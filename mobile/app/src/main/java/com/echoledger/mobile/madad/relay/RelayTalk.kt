@@ -21,11 +21,14 @@ internal class RelayTalk(
     private val steadyMs: () -> Long = SystemClock::elapsedRealtime
 ) : Talk,
     AutoCloseable {
-    /** The two ways into the record of the call, [KeptCall.result] and [KeptCall.relayIs]. */
+    /** The ways into the record of the call: [KeptCall.result], [KeptCall.relayIs] and [KeptCall.whole]. */
     interface ToRecord {
         fun result(call: String, result: String)
 
         fun relayIs(call: String, now: String)
+
+        /** Somebody follows the call on a web page and has nothing of it yet: [RelayTalk.whole] takes the answer. */
+        fun whole(call: String)
     }
 
     /** [CallRelay.wake], once there is a connection: there is something new to send. */
@@ -56,6 +59,13 @@ internal class RelayTalk(
         wake()
     }
 
+    /** The record's thread: the whole call as it is now. It takes the place of an older one that still waits. */
+    fun whole(parts: List<KeptMessage>) {
+        // The record writes each message as one line.
+        locked { TalkLibrary.whole(it, parts.joinToString("\n") { part -> part.json }.encodeToByteArray()) }
+        wake()
+    }
+
     override fun sound(): Sound = when (locked { TalkLibrary.sound(it) }) {
         0 -> Sound.Goes
         1 -> Sound.Waits
@@ -65,6 +75,7 @@ internal class RelayTalk(
     override fun next(): Next = when (locked { TalkLibrary.next(it, steadyMs()) }) {
         1 -> Next.Text
         2 -> Next.AfterSound
+        3 -> Next.Part
         else -> Next.Nothing
     }
 
@@ -93,6 +104,7 @@ internal class RelayTalk(
     private fun tell(says: ByteArray?) = says?.decodeToString().orEmpty().split('\n').forEach { text ->
         when {
             text.startsWith("is ") -> toRecord.relayIs(call, text.substring(3))
+            text == "whole" -> toRecord.whole(call)
             text.startsWith("r") -> toRecord.result(call, text.substring(1))
         }
     }

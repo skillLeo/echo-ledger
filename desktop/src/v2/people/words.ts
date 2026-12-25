@@ -186,7 +186,7 @@ const LINES = {
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
-  dropKindsApp: ["PDF, Word and text files", "ملفات PDF وWord ونصوص", "PDF، Word اور متن کی فائلیں"],
+  dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.
@@ -340,8 +340,10 @@ const LINES = {
   couldSay: ["What could {name} say?", "ماذا قد يقول {name}؟", "{name} کیا کہہ سکتے ہیں؟"],
   goodAnswer: ["Good answer", "إجابة جيدة", "اچھا جواب"],
   correctIt: ["Correct it", "صحّحه", "اسے ٹھیک کریں"],
-  correctAbout: ["What should {assistant} say here?", "ماذا يجب أن يقول {assistant} هنا؟", "یہاں {assistant} کو کیا کہنا چاہیے؟"],
-  thanks: ["Thank you. {assistant} keeps this.", "شكرًا. سيحتفظ {assistant} بهذا.", "شکریہ۔ {assistant} یہ یاد رکھے گا۔"],
+  whatIsRight: ["What is right?", "ما الصحيح؟", "درست کیا ہے؟"],
+  correctAbout: ["{assistant} reads it. What it finds then waits under “Check”.", "يقرؤه {assistant}. وما يجده ينتظرك بعدها تحت «راجع».", "{assistant} اسے پڑھے گا۔ جو ملے گا وہ ”چیک کریں“ کے نیچے ہوگا۔"],
+  thanks: ["Thank you.", "شكرًا.", "شکریہ۔"],
+  thanksReads: ["Thank you. {assistant} reads it now.", "شكرًا. {assistant} يقرؤه الآن.", "شکریہ۔ {assistant} اسے ابھی پڑھ رہا ہے۔"],
   "gist.quiet": ["{assistant} stays quiet", "يبقى {assistant} صامتًا", "{assistant} خاموش رہتا ہے"],
   "gist.rule": ["Against your rule", "يخالف تعليماتك", "آپ کی ہدایت کے خلاف"],
   "gist.changed": ["Careful: it changed", "انتبه: تغيّر", "دھیان دیں: بدل گیا"],

@@ -8,62 +8,10 @@ use App\Services\Documents\SheetFile;
 use App\Services\Documents\SheetFormat;
 use App\Services\Documents\SheetText;
 
+require_once __DIR__.'/Support/office_files.php';
+require_once dirname(__DIR__, 2).'/Support/left_behind.php';
+
 /* The cells of an Excel file with their places (MM-03c, second step): "Prices!B4". The files are made here, part by part. */
-
-const SHEET_XMLNS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-
-/**
- * An .xlsx file: sheets by name (with ! before it: hidden) and their XML, the styles', the shared words, what follows the
- * sheets in the book, and parts to add or replace.
- *
- * @param  array<string, string>  $sheets
- * @param  list<string>  $words
- * @param  array<string, string>  $parts
- */
-function workbookFile(array $sheets, string $styles = '', array $words = [], string $book = '', array $parts = []): string
-{
-    $link = fn (string $id, string $type, string $to): string => "<Relationship Id=\"{$id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{$type}\" Target=\"{$to}\"/>";
-    $links = fn (string $all): string => '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$all.'</Relationships>';
-    $all = [];
-    [$list, $to, $n] = ['', '', 0];
-    foreach ($sheets as $name => $xml) {
-        $n++;
-        $list .= '<sheet name="'.htmlspecialchars(ltrim($name, '!')).'" sheetId="'.$n.'"'.($name[0] === '!' ? ' state="veryHidden"' : '')." r:id=\"s{$n}\"/>";
-        $to .= $link("s{$n}", 'worksheet', "worksheets/sheet{$n}.xml");
-        $all["xl/worksheets/sheet{$n}.xml"] = '<?xml version="1.0"?><worksheet '.SHEET_XMLNS.'>'.$xml.'</worksheet>';
-    }
-    $words = array_map(fn (string $word): string => '<si>'.($word[0] === '<' ? $word : '<t>'.htmlspecialchars($word).'</t>').'</si>', $words);
-    $all = $parts + $all + [
-        '_rels/.rels' => $links($link('book', 'officeDocument', 'xl/workbook.xml')),
-        'xl/workbook.xml' => '<?xml version="1.0"?><workbook '.SHEET_XMLNS."><sheets>{$list}</sheets>{$book}</workbook>",
-        'xl/_rels/workbook.xml.rels' => $links($to.$link('st', 'styles', 'styles.xml').$link('ss', 'sharedStrings', '/xl/sharedStrings.xml')),
-        'xl/styles.xml' => '<styleSheet '.SHEET_XMLNS.">{$styles}</styleSheet>",
-        'xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.implode('', $words).'</sst>',
-    ];
-    $path = tempnam(sys_get_temp_dir(), 'el-test-');
-    $zip = new ZipArchive;
-    $zip->open($path, ZipArchive::OVERWRITE);
-    foreach ($all as $name => $part) {
-        $zip->addFromString($name, $part);
-    }
-    $zip->close();
-    $bytes = (string) file_get_contents($path);
-    unlink($path);
-
-    return $bytes;
-}
-
-/** A cell's XML: its place, its value, its style, its type. */
-function cellXml(string $at, string|int|float $value, int $style = 0, string $type = 'n'): string
-{
-    return "<c r=\"{$at}\" s=\"{$style}\" t=\"{$type}\"><v>{$value}</v></c>";
-}
-
-/** One sheet named Prices with these rows. */
-function pricesSheet(string $rows, string $before = '', string $after = ''): array
-{
-    return ['Prices' => "{$before}<sheetData>{$rows}</sheetData>{$after}"];
-}
 
 /** @return list<string> */
 function hiddenPlaces(SheetFile $file): array
@@ -376,7 +324,7 @@ it('takes the last cell of the widest row without making the row', function () {
 });
 
 it('skips what is no part of the sheet, and leaves no file behind', function () {
-    $before = glob(sys_get_temp_dir().'/el-xlsx-*') ?: [];
+    $before = temporaryFiles('el-xlsx-*');
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1"><x:c xmlns:x="urn:other" r="A1"><x:v>1000</x:v></x:c>'.cellXml('B1', 5000).'</row>')));
-    expect($file->text())->toBe("=== Sheet Prices ===\nB1: 5000")->and(array_diff(glob(sys_get_temp_dir().'/el-xlsx-*') ?: [], $before))->toBe([]);
+    expect($file->text())->toBe("=== Sheet Prices ===\nB1: 5000")->and(leftBehind('el-xlsx-*', $before))->toBe([]);
 });

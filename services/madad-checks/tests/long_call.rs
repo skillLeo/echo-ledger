@@ -6,7 +6,7 @@ mod talk;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use madad_checks::{Checks, Step};
+use madad_checks::{Checks, Step, ready};
 use madad_record::record::{Fact, Line, State};
 use serde_json::{Value, json};
 use talk::{answer, json as sent, later, line, open_call, say};
@@ -45,17 +45,25 @@ type Lines = Box<dyn Fn(u64) -> Line>;
 
 /// No call may hold more, whatever is in its lines.
 const MOST: isize = 40_000_000;
+/// What the checks hold beside the lines.
+const EMPTY: isize = 100_000;
 
-/// Says these lines and gives the most that was held at one time.
+/// Says these lines and gives the most that was held at one time. Whoever has many calls counts on what the checks say of it.
 fn most_held(checks: &mut Checks, lines: impl Iterator<Item = Line>) -> isize {
+    // The lists of words belong to the program, not to a call: whoever has calls has read them before the first one.
+    ready();
     let before = HELD.get();
     let mut most = 0;
+    let mut said = 0;
     for line in lines {
         if let (Step::Look(id), _) = checks.line(&line) {
             checks.no_look(&id);
         }
         most = most.max(HELD.get() - before);
+        said = said.max(checks.kept_bytes().cast_signed());
     }
+    println!("held {} KB, said {} KB", most / 1_000, said / 1_000);
+    assert!(most <= said + EMPTY, "{most} bytes are held, and the checks say {said}");
     most
 }
 

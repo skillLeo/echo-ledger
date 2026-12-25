@@ -56,6 +56,9 @@ internal class PlayedCall(
     val ears = CopyOnWriteArrayList<PlayedEar>()
     val ways = CopyOnWriteArrayList<PlayedWay>()
 
+    /** What it gave of its lines at its end: the whole record in parts. */
+    val lastLines = CopyOnWriteArrayList<List<String>>()
+
     /** False: the relay can't be reached. */
     @Volatile
     var relayThere = true
@@ -156,6 +159,10 @@ internal class PlayedCall(
         log += "way: begins"
     }
 
+    override fun lines(contract: String, snapshot: List<String>) {
+        lastLines += snapshot
+    }
+
     override fun withoutWords() {
         log += "news: without words"
     }
@@ -210,6 +217,13 @@ internal class PlayedCall(
             log += "ear: $input"
         }
 
+        /** Whose file it was told, each time it changed. */
+        val with = CopyOnWriteArrayList<String?>()
+
+        override fun isWith(file: String?) {
+            if (with.isEmpty() || with.last() != file) with += file
+        }
+
         override fun finish() {
             log += "ear: finish"
         }
@@ -254,6 +268,13 @@ internal class PlayedCall(
             return true
         }
 
+        /** What a web page that follows the call got. */
+        val whole = CopyOnWriteArrayList<List<KeptMessage>>()
+
+        override fun whole(parts: List<KeptMessage>) {
+            whole += parts
+        }
+
         override fun wake() = Unit
 
         override fun hole(word: String) {
@@ -262,6 +283,13 @@ internal class PlayedCall(
 
         override fun names(json: String) {
             told += json
+        }
+
+        /** Whose file it was told, each time it changed. */
+        val with = CopyOnWriteArrayList<String?>()
+
+        override fun isWith(file: String?) {
+            if (with.isEmpty() || with.last() != file) with += file
         }
 
         override fun stop() {

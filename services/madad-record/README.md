@@ -56,7 +56,11 @@ Its own translation comes with the `end` (`translation`) or after it. Ear 1 may 
 ```
 
 When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
-next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line.
+next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line. All these lines
+are `cut`, the new one too. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
+one whose last words have no room (more than 1,600 units or 50 facts). "Yes, we agree" may have gone on with "but not now", and whoever
+hears it again hears the same half. So nothing in such a line gets clear, and the line does not, whoever listens. Only a tap of our
+user on a value (`fact.pick`) takes `cut` away and makes this one value clear.
 
 ## What the relay sends
 
@@ -64,7 +68,8 @@ No `seq`, no `at_ms`, no `rev`, and no `id` for a new fact. Each result says whi
 changed since, it is dropped.
 
 Ear 2 has answered (`made_from` is `heard.text`). In time, 1.5 s after the end of the line, its words and facts are taken as they are.
-Later the words stay, and until 6 s after the end only another value still opens a doubt:
+Later the words stay, and until 6 s after the end only another value still opens a doubt. In a line whose `sound` was `quiet`, `clipped`
+or `gaps`, a fact that both ears heard alike stays `held` until somebody has listened to it once more, or until those 6 s are over:
 
 ```json
 {"in": "settled", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.",
@@ -84,11 +89,19 @@ stands in the same place stays. For `ask` it stays out: the keeper writes "A or 
 ```
 
 A translation is only its text. The keeper compares every fact and every "not" with it, finds the places, asks once more when something
-is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked:
+is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked.
+
+One engine alone never settles a translation that only may be right (one "not" of two could be lost). A second engine is asked, and what
+that one writes has no mark. When it says nothing, or nobody can be asked, the first text stands there with a mark over all of it, until a
+right one comes. `again` is that of the job and says whose answer it is: after a break the first job goes out twice, and its second
+answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion:
 
 ```json
-{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
+{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
 ```
+
+Of a line in a language without word lists (French, Hindi) only the digits can be compared. Every price, number, day and "not" of its
+translation that the line does not show has a mark at its place, and never the whole text.
 
 Nobody could hear the line again, so nothing waits for it: what one ear is enough for is clear, as when ear 2 is late, and the rest is
 `not_checked`: grey, never red, and never clear by itself. `why` is `too_old`, `gap`, `not_yet`, `empty`, `too_long`, `busy`, `no_ear` or
@@ -199,6 +212,12 @@ After a break the keeper gives the jobs for every line that is still open again.
 ## What the keeper does by itself
 
 - Numbers, order, the calm rules on moving lines, at most 10 `line.words` a second for each side.
+- The words of the screen are the ones that were heard, as the shared rules write them (`madad_core::settle`): a name as our user's list has
+  it, a coin in its usual form ("750 riyals" for "750 reals"), and a "not" that stuck to the next word on its own (مو كراتشي for موكراتشي).
+  Outside of a fact only two kinds of words are written in another way than they were heard: a name that everybody knows, in Arabic and Urdu
+  letters (لاهور for لهور, عدنان for ادنان), and three Urdu words of numbers (پرسنٹ, منتھس, ایئرز).
+- The words of ear 2 come on the screen only when both ears have the same facts, one for one, and nothing is in doubt. Else the words of ear 1
+  stay, also where the shared rules alone would take the other ones: no fact may lose its place.
 - Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
 - "15% or 50%?" in the words and in the translation, and the red card for it (check 7). What was said has room for 1,600 units in a line,
   the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.

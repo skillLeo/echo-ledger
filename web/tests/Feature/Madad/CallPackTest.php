@@ -292,6 +292,11 @@ it('has no promise any more that somebody called off', function (Closure $change
         'status' => 'cancelled', 'closed_by' => 'user', 'answer' => ['said_by' => 'them', 'quote' => 'Thank you.', 'start_ms' => 5000]]), ['them 2']],
     'before the newest one was made' => [fn (array $s) => packCalledOff(packCall($s['file'], '2026-12-02 10:00'), $s['topics']['logo'], 'them'), ['them 1', 'me 1']],
     'something else' => [fn (array $s) => packCalledOff(packCall($s['file'], '2026-12-16 10:00'), $s['topics']['app'], 'them'), ['them 2', 'me 1']],
+    // Nobody said these: a paper has no side, and with one microphone a line may have none either.
+    'a paper that says what one may do' => [fn (array $s) => packWritten($s['paper'], $s['topics']['logo'], 1, 'Orders for the logo can be cancelled within 14 days.', packOff()), ['them 2', 'me 1']],
+    'a paper that says it is cancelled' => [fn (array $s) => packWritten($s['paper'], $s['topics']['logo'], 1, 'Logo payment: cancelled.', packOff()), ['them 2', 'me 1']],
+    'a line nobody knows the speaker of' => [fn (array $s) => packSaid(packCall($s['file'], '2026-12-16 10:00'), $s['topics']['logo'], 1000, 'We cancel it.', packOff()), ['them 2', 'me 1']],
+    'a paper, and the person says that it is right' => [fn (array $s) => packDoorOf($s)->confirm(packWritten($s['paper'], $s['topics']['logo'], 1, 'Logo payment: cancelled.', packOff())->id), []],
 ]);
 
 it('brings no older promise back when the person said that the newest one is not important', function () {
@@ -331,6 +336,31 @@ it('knows which money a word means only when the file leaves no doubt', function
     'dirhams only' => [['AED'], ['bare' => 'AED', 'dirham' => 'AED']],
 ]);
 
+it('lets no paper change which money a word means', function (array $said, ?string $rule, array $written, array $money) {
+    ['file' => $file, 'paper' => $paper, 'topics' => $topics] = packStory();
+    ClientFact::query()->where('client_id', $file->id)->delete();
+    ClientRule::query()->where('client_id', $file->id)->delete();
+    $call = packCall($file, '2026-12-01 10:00');
+    foreach ($said as $n => $unit) {
+        packSaid($call, null, 1000 * $n, 'A price.', ['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 100 + $n, 'unit' => $unit]]);
+    }
+    if ($rule !== null) {
+        factsRule(['client' => $file], ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => $rule]]);
+    }
+    foreach ($written as $n => $unit) {
+        packWritten($paper, $topics['website'], $n + 1, "The website costs 100 {$unit}.", ['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => 100, 'unit' => $unit]]);
+    }
+
+    expect(packOf($file)['money'])->toBe($money);
+})->with([
+    'said in one money, and their paper has the riyals of another country' => [['riyal', 'SAR'], null, ['QAR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'said in one money, and a paper in dollars' => [['SAR'], null, ['USD'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'only the rule has a code' => [['riyal'], 'SAR', ['OMR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'nobody named a code: then the paper says it' => [['riyal'], null, ['SAR'], ['bare' => 'SAR', 'riyal' => 'SAR']],
+    'nobody named a code, and two papers have two' => [['riyal'], null, ['SAR', 'QAR'], []],
+    'two were said' => [['riyal', 'SAR', 'QAR'], 'SAR', [], []],
+]);
+
 it('gives the ears names, and never one with a number in it', function () {
     $user = User::factory()->create();
     $file = Client::factory()->create(['user_id' => $user->id, 'name' => 'خالد · Studio 54 · Blue Dunes', 'kind' => 'client', 'speaker_names' => ['1' => 'Sara Malik', '2' => 'خالد']]);
@@ -345,7 +375,8 @@ it('gives the ears names, and never one with a number in it', function () {
 
     $names = array_map(fn (array $name): array => array_diff_key($name, ['id' => 0]), packOf($file)['names']);
     expect($names)->toBe([
-        ['kind' => 'person', 'ur' => 'بلال أحمد'],
+        // Only a contact of the file is known to be the other side of a call: Nadia and Sara may be anybody.
+        ['kind' => 'person', 'contact' => true, 'ur' => 'بلال أحمد'],
         ['kind' => 'person', 'en' => 'Nadia Hussain', 'ar' => 'نادية حسين'],
         ['kind' => 'person', 'en' => 'Sara Malik'],
         ['kind' => 'person', 'ar' => 'خالد'],

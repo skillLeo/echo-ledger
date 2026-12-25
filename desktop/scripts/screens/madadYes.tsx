@@ -1,5 +1,5 @@
 // "Everybody said yes" in the call window (flag md_window), for its pictures.
-//   madadYes.html?show=ask|failed|refused|stopped|two|read-only|live&lang=en|ar|ur&theme=dark|light&platform=macos|windows&their=en|ar|ur
+//   madadYes.html?show=ask|starting|failed|refused|stopped|two|read-only|live&lang=en|ar|ur&theme=dark|light&platform=macos|windows&their=en|ar|ur
 // Before a call the step stands in picture 02, above what the page says about the other person; during a call its sign stands
 // beside the privacy sign. A press changes the step as the core would, so the keyboard walk of the picture script goes
 // through all of it.
@@ -15,7 +15,7 @@ import * as sample from "./madadPagesData";
 const params = new URLSearchParams(location.search);
 const pick = <T extends string>(name: string, all: readonly T[]): T => all.find((v) => v === params.get(name)) ?? all[0];
 const lang = pick<WindowLang>("lang", ["en", "ar", "ur"]);
-const show = pick("show", ["ask", "failed", "refused", "stopped", "two", "read-only", "live"] as const);
+const show = pick("show", ["ask", "starting", "failed", "refused", "stopped", "two", "read-only", "live"] as const);
 const their = pick("their", ["en", "ar", "ur"] as const);
 const platform = pick("platform", ["windows", "macos"] as const);
 document.documentElement.dataset.theme = pick("theme", ["dark", "light"] as const);
@@ -28,6 +28,7 @@ const FIRST: YesStepState = {
   answers: show === "two" ? [{ question: "record", yes: true }, { question: "translate", yes: false }] : [{ question: show === "read-only" ? "translate" : "record_and_translate", yes: false }],
   refused: show === "refused" || show === "stopped",
   stopped: show === "stopped",
+  starting: show === "starting",
   // As the core says it: in the app's language where it has the sentence, else in English.
   why: show === "failed" ? "Audio error: the microphone is used by another app" : null,
 };
