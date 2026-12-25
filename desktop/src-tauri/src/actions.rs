@@ -996,7 +996,7 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         // Its files could not be finished: what was written waits in the Library as recovered, never lost.
         Err(e) => {
             eprintln!("[echoledger] finishing a stopped recording: {e}");
-            if running.as_deref().is_some_and(|r| keep_unfinished(app, r)) { Ok(()) } else { Err(e) }
+            if running.as_deref().is_some_and(|r| keep_unfinished(app, r) || crate::said_yes::gate::goes(r)) { Ok(()) } else { Err(e) }
         }
     };
     forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
@@ -2710,6 +2710,12 @@ fn keep_unfinished(app: &AppHandle, client_ref: &str) -> bool {
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
     let _ = delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());
     let dir = paths::recordings(&state.data_dir).join(client_ref);
+    // Somebody said no to it: what was written goes, as it does where the files could be finished.
+    if crate::said_yes::gate::decided(client_ref) {
+        drop_for_rule(app, &dir, client_ref, late.as_slice(), state.recording_sign_ins.of(client_ref).as_ref());
+        state.recording_sign_ins.forget(client_ref);
+        return false;
+    }
     // Put back for its own account (its owner.json, under the queue lock); its sign-in is let go of then.
     let kept = crate::recovery::recover_now(&state.data_dir, &dir, Utc::now(), &state.queue_lock);
     state.recording_sign_ins.forget(client_ref);
@@ -4339,7 +4345,12 @@ mod pill_tests {
         // Asked once, and before anything is stored, sent or shown.
         let decide = body(code(), "fn decide_finished(");
         let place = |what: &str| decide.find(what).unwrap_or_else(|| panic!("{what}"));
-        assert_eq!(code().matches("said_yes::gate::decided(").count(), 1);
+        assert_eq!(code().matches("said_yes::gate::decided(").count(), 2, "here, and where the files could not be finished");
+        let keep = body(code(), "fn keep_unfinished(");
+        let place_in_keep = |what: &str| keep.find(what).unwrap_or_else(|| panic!("{what}"));
+        let gone = place_in_keep("if crate::said_yes::gate::decided(client_ref) {\n        drop_for_rule(app, &dir, client_ref,");
+        assert!(gone < place_in_keep("crate::recovery::recover_now("), "it is never recovered");
+        assert!(body(code(), "pub async fn stop_recording(").contains("keep_unfinished(app, r) || crate::said_yes::gate::goes(r)"), "and that is no error");
         let asked = place("let said_no = crate::said_yes::gate::decided(&client_ref);");
         let gone = place("if end.drops || said_no {");
         assert!(decide[gone..].find("drop_for_rule(app, ").unwrap() < decide[gone..].find("return Ok(false);").unwrap());

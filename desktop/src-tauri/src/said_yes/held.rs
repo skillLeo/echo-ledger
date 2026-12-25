@@ -43,7 +43,8 @@ pub struct Held {
     why: Option<String>,
     /// The recording that ended because somebody said no while it ran.
     stopped: Option<String>,
-    /// The recording that is over and not decided yet: its files are being finished, and a no still finds it.
+    /// The recording that is over and not decided yet: its files are being finished, and a no still finds it. Not once the next
+    /// question stands in the window: from then on a no answers that one.
     over: Option<String>,
     /// The last recording somebody said no to. It goes, whatever else was chosen for it.
     goes: Option<String>,
@@ -75,10 +76,10 @@ impl Held {
             // The same call, asked for once more: what either start wanted.
             self.wants = Wants { captions: self.wants.captions || wants.captions, project: wants.project.or(self.wants.project.take()) };
         } else {
-            (self.wants, self.stopped, self.over) = (wants, None, None);
+            (self.wants, self.stopped) = (wants, None);
         }
         if opens {
-            self.why = None;
+            (self.why, self.over) = (None, None);
         }
         self.waits = true;
         opens
@@ -160,7 +161,7 @@ impl Held {
         }
         let pressed_at = yes.pressed.iter().map(|(_, at)| *at).max().unwrap_or_default();
         self.given = Some(Given { recording: recording.to_owned(), kind: yes.kind, pressed_at });
-        self.waits = false;
+        (self.waits, self.stopped) = (false, None);
         true
     }
 
@@ -188,7 +189,7 @@ impl Held {
     pub fn recording_over(&mut self) {
         // None: a voice note ended, or a recording from before the window was switched on.
         let Some(given) = self.given.take() else { return };
-        if self.stopped.is_some() {
+        if self.stopped.as_deref() == Some(&given.recording) {
             return;
         }
         (self.waits, self.over) = (false, Some(given.recording));
@@ -415,6 +416,24 @@ mod tests {
         assert!(held.ask("teams", Kind::Recording, true, false, wants(true)));
         assert_eq!(held.no(), None);
         assert!(!held.decided("rec-1") && !held.after_a_stop());
+        // Also in the same call, and also when nothing decided about the one before (it was discarded, or the app quit).
+        let mut held = just_over("zoom", true);
+        assert!(held.ask("zoom", Kind::Recording, true, false, wants(true)));
+        assert_eq!(held.no(), None);
+        assert!(!held.after_a_stop());
+    }
+
+    #[test]
+    fn a_no_to_one_recording_says_nothing_of_the_next() {
+        let mut held = just_over("zoom", true);
+        assert_eq!(held.no().as_deref(), Some("rec-1"));
+        held.ask_again();
+        let start = held.yes(Q, 9).expect("asked again, and everybody said yes");
+        assert!(held.began("rec-2", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        held.recording_over();
+        assert!(held.decided("rec-1") && !held.decided("rec-2"));
+        assert!(!held.after_a_stop() && !held.must_tell("rec-2"));
     }
 
     #[test]
