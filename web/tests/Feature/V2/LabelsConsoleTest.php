@@ -93,7 +93,7 @@ describe('the sidebar', function () {
         $labels = (string) preg_replace('~^.*?(<div class="v2-sb-group" data-labels-v2>.*?</details>).*$~s', '$1', $html);
 
         expect($labels)->toContain('data-label-key="clients"')->toContain('v2-lbl v2-lbl-dot v2-lbl--red')
-            ->toMatch('~data-label="clients">.*?<bdi>Clients</bdi>.*?<span class="v2-sb-subcount">1</span>~s')
+            ->toMatch('~data-label="clients">.*?<span class="v2-sb-label" dir="auto">Clients</span>.*?<span class="v2-sb-subcount">1</span>~s')
             // A custom colour draws with its own shades, for light and dark.
             ->toMatch('~v2-lbl--own" aria-hidden="true"\s+style="--lbl-fill-l: #[0-9a-f]{6}; --lbl-text-l: #[0-9a-f]{6}; --lbl-dot-l: #123456; --lbl-fill-d: #[0-9a-f]{6};~')
             ->toContain('data-label-menu="clients"')->toContain('aria-haspopup="menu"')
@@ -357,6 +357,19 @@ describe('Urdu and a read-only console', function () {
         Livewire::test(LabelWindows::class)->call('openNew')->assertSee('نیا لیبل')->assertSee('لیبل کا نام')->assertSee('اپنا رنگ')->assertSee('گہرا نیلا');
         Livewire::test(LabelWindows::class)->call('askDelete', 'clients')->assertSeeHtml('<bdi>Clients</bdi>')->assertSee('حذف کریں؟')->assertSee('ریکارڈنگ پر ہے۔ ریکارڈنگ رہے گی؛ صرف لیبل ہٹے گا۔');
         Livewire::test(LabelSettings::class)->assertSee('آپ کے لیبلز')->assertSee('پہلے سے طے شدہ لیبل بحال کریں');
+    });
+
+    it('keeps each name beside its dot in Urdu: the name takes its own direction and keeps the right edge', function () {
+        // dir="auto" skips a bdi: a span holding only the name's bdi went left to right and put an Urdu name at the far end.
+        $this->owner->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        $this->actingAs($this->owner->fresh(), 'web');
+        app()->setLocale('ur');
+        $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+        $labels = (string) preg_replace('~^.*?(<div class="v2-sb-group" data-labels-v2>.*?</details>).*$~s', '$1', $html);
+        expect($labels)->toContain('<span class="v2-sb-label" dir="auto">Clients</span>')->not->toContain('<bdi>Clients</bdi>');
+        Livewire::test(LabelSettings::class)->assertSeeHtml('<span class="el-set-title" dir="auto">Clients</span>')->assertDontSeeHtml('<bdi>Clients</bdi>');
+        $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
+        expect($css)->toContain("html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'], html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] { text-align: right; }");
     });
 
     it('changes nothing from a read-only console', function () {

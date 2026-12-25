@@ -3316,6 +3316,14 @@ html.dark .v2-lbl--own { --lbl-fill: var(--lbl-fill-d); --lbl-text: var(--lbl-te
     block-size: var(--el-space-12);
 }
 
+/* Right to left: a label's name takes its own direction (dir="auto"), keeps the row's right edge beside its dot, and a long
+   English name's "…" falls at the end of its own words. Not a bdi inside it: dir="auto" skips a bdi, finds no letters and
+   goes left to right, which put an Urdu name at the far end. */
+html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: right;
+}
+
 .v2-label-settings__empty {
     display: grid;
     gap: var(--el-space-12);

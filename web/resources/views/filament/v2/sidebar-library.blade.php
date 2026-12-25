@@ -105,7 +105,7 @@
                         data-v2-object="label" data-v2-object-id="{{ $label['key'] }}" data-v2-object-not="{{ trim(($i === 0 ? 'view.moveUp' : '').' '.($i === count($nav['labels']) - 1 ? 'view.moveDown' : '')) }}">
                         <a href="{{ $label['url'] }}" @class(['v2-sb-subitem', 'is-on' => $label['active']]) @if ($label['active']) aria-current="page" @endif data-label="{{ $label['key'] }}">
                             <span @class(['v2-lbl', 'v2-lbl-dot', $look['class']]) aria-hidden="true" @if ($look['style'] !== null) style="{{ $look['style'] }}" @endif></span>
-                            <span class="v2-sb-label" dir="auto"><bdi>{{ $label['label'] }}</bdi></span>
+                            <span class="v2-sb-label" dir="auto">{{ $label['label'] }}</span>
                             @if ($label['count'] > 0)
                                 <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($label['count']) }}</span>
                             @endif

@@ -22,7 +22,7 @@
                 <div class="el-set-row v2-label-settings__row" data-label-row="{{ $label['key'] }}">
                     <span @class(['v2-lbl', 'v2-lbl-dot', $label['look']['class']]) aria-hidden="true" @if ($label['look']['style'] !== null) style="{{ $label['look']['style'] }}" @endif></span>
                     <span class="el-set-text">
-                        <span class="el-set-title" dir="auto"><bdi>{{ $label['name'] }}</bdi></span>
+                        <span class="el-set-title" dir="auto">{{ $label['name'] }}</span>
                         <span class="el-set-sub">{{ trans_choice(':count recording|:count recordings', $label['count'], ['count' => \Illuminate\Support\Number::format($label['count'])]) }}</span>
                     </span>
                     @unless ($readOnly)
