@@ -160,9 +160,10 @@ missing:
 ```
 
 - `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
-- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` or left out before the first. When
-  another choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that
-  counts, and the app shows that one.
+- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` before the first. When another
+  choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that counts, and
+  the app shows that one. Left out, `file_id` counts in any case: so an app sends it once, when its person picks, and not again when
+  it only asks for the next ticket.
 - `langs`: the language of each side, when known.
 
 `200`, never kept by a cache:

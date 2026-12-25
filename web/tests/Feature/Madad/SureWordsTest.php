@@ -163,6 +163,7 @@ describe('a brief made from call notes', function (): void {
         $ai->shouldReceive('brief')->once()->andReturn(['sections' => ['goal' => $lines[0], 'scope' => array_slice($lines, 1), 'constraints' => [], 'deadlines' => [], 'budget' => [], 'people' => [], 'glossary' => []],
             'input_tokens' => 10, 'output_tokens' => 10, 'model' => 'claude-sonnet-5-5']);
         app()->instance(ClientAi::class, $ai);
+        checkNumbers(); // Its sign in a brief is behind this switch.
         $made = app(ClientWorkspace::class)->refreshBrief($client);
         expect($made->status)->toBe('ready');
 

@@ -88,6 +88,8 @@ impl Kit {
 
     /// The same with the model at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
+        // Otherwise the first line of the first call waits for the lists of words.
+        madad_checks::ready();
         let key = Arc::new(Shared::new(None));
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::new(base, key.clone(), config, costs);
