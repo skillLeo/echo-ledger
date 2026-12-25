@@ -2250,6 +2250,18 @@
       "ar": "يظهر فقط في نافذة خاصة",
       "ur": "صرف نجی ونڈو میں نظر آتا ہے",
       "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
+    },
+    "strip.usedUp": {
+      "en": "Suggested answers are used up for this call.",
+      "ar": "نفدت الردود المقترحة لهذه المكالمة.",
+      "ur": "اس کال کے تجویز کردہ جواب ختم ہو گئے ہیں۔",
+      "note": "New text, not in the design: this call has had as many as it may. No offer beside it"
+    },
+    "strip.goOn": {
+      "en": "Captions and checks go on.",
+      "ar": "الترجمة والتنبيهات مستمرة.",
+      "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
+      "note": "New text, not in the design: behind strip.usedUp, while it is true"
     }
   }
 }
