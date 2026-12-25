@@ -1,0 +1,286 @@
+//! What to say, in the running call: a card has its sentence, our user's taps have theirs, and one that is not right any more is
+//! taken back. The app sends its lines to the relay, and the server and the models only pretend, on 127.0.0.1. How a sentence is
+//! asked for and checked has its own tests (`say_it.rs`). All words, names and numbers here are invented.
+
+mod checks;
+mod common;
+mod hearing;
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use checks::{A_MOMENT, World, james, price, say_price, state, total_of, with_file};
+use hearing::{App, number, ticket};
+use serde_json::{Value, json};
+use tokio::io::DuplexStream;
+use tokio::time::Instant;
+
+const KEEP: &str = "We agreed 5,000 riyals for the website. Can we keep it like that?\nاتفقنا على 5,000 ريال للموقع. هل نبقى على اتفاقنا؟";
+const FINE: &str = "I’m well, thank you. And you?\nبخير، شكرًا لك. وأنت؟";
+/// However busy this machine is, by then it is there.
+const AT_LAST: Duration = Duration::from_secs(20);
+
+/// The kinds of result among these messages, and what is in them.
+fn results(messages: &[Value]) -> Vec<(String, Value)> {
+    let of = |message: &Value| Some((message["of"].as_str()?.to_owned(), message["data"].clone()));
+    messages.iter().filter_map(of).collect()
+}
+
+fn of<'r>(results: &'r [(String, Value)], kind: &str) -> Vec<&'r Value> {
+    results.iter().filter(|(of, _)| of == kind).map(|(_, data)| data).collect()
+}
+
+/// All that comes until there are so many of this kind, and a moment more.
+async fn until(app: &mut App<DuplexStream>, kind: &str, count: usize) -> Vec<(String, Value)> {
+    let (end, mut came) = (Instant::now() + AT_LAST, Vec::new());
+    while of(&came, kind).len() < count && Instant::now() < end {
+        came.extend(results(&app.stay(Duration::from_millis(10)).await));
+    }
+    came.extend(results(&app.stay(A_MOMENT).await));
+    came
+}
+
+/// James's file is open, and a price that is not the agreed one was said: its card, and its sentence.
+async fn with_a_sentence(world: &World) -> (App<DuplexStream>, Value, Value) {
+    let mut app = world.call(&james()).await;
+    say_price(&mut app, 1, 5_600).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(came.iter().map(|(of, _)| of.as_str()).collect::<Vec<_>>(), ["card", "say"], "{came:?}");
+    (app, came[0].1["item"].clone(), came[1].1.clone())
+}
+
+async fn command(app: &mut App<DuplexStream>, command: &str, id: &str, data: Value) {
+    app.job("command", json!({"command": command, "command_id": id, "call": app.call, "data": data})).await;
+}
+
+/// A line of theirs without a number.
+fn plain(n: u32, text: &str) -> Value {
+    let mut line = price(n, 1, "clear", 2);
+    (line["heard"]["text"], line["shown"]["text"], line["facts"]) = (json!(text), json!(text), json!([]));
+    line
+}
+
+#[tokio::test]
+async fn a_card_has_its_sentence_and_then_the_app_has_both() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let (_app, card, say) = with_a_sentence(&world).await;
+    let (sentence, meaning) = KEEP.split_once('\n').expect("two lines");
+    let item = &say["item"];
+    assert_eq!((&item["text"], &item["meaning"]["text"], &item["lang"]), (&json!(sentence), &json!(meaning), &json!("en")));
+    assert_eq!((&item["card_id"], &item["file_id"], &item["purpose"]), (&card["id"], &json!("p_james"), &json!("reply")));
+    assert_eq!(say["made_from"], json!([{"line_id": "them-1", "text": "The website is 5600 riyals."}]));
+    assert!(item.get("command_id").is_none(), "nobody asked for it");
+    let asked = world.model.wrote_for();
+    assert_eq!((asked.len(), &asked[0]["about"]), (1, &json!("changed_since_agreed")));
+}
+
+#[tokio::test]
+async fn without_a_model_the_ready_sentence_comes_in_time() {
+    let world = World::simple().await;
+    // Switched off, down, and too slow.
+    for (n, is_on) in [(1, false), (2, true), (3, true)] {
+        if is_on {
+            world.sentences(move |_| (n == 3).then(|| KEEP.into()));
+        }
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        world.model.takes_ms.store(20, Ordering::SeqCst);
+        app.say("line.final", json!({"line": price(1, 5_600, "held", 1)})).await;
+        assert_eq!(app.stay(A_MOMENT * 2).await, Vec::<Value>::new());
+        if n == 3 {
+            world.model.takes_ms.store(4_000, Ordering::SeqCst);
+        }
+        let clear = Instant::now();
+        app.say("line.settled", json!({"line": price(1, 5_600, "clear", 2)})).await;
+        let came = until(&mut app, "say", 1).await;
+        let says = of(&came, "say");
+        assert_eq!(says.len(), 1, "{n}: {came:?}");
+        let text = says[0]["item"]["text"].as_str().expect("a text");
+        assert!(text.contains("5,000") && !text.contains("5,600") && text != KEEP.lines().next().unwrap(), "{n}: {text}");
+        assert!(clear.elapsed() < Duration::from_secs(5), "{n}: {:?}", clear.elapsed());
+    }
+}
+
+#[tokio::test]
+async fn our_user_can_have_another_one_or_none() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let (mut app, card, say) = with_a_sentence(&world).await;
+    let first = say["item"]["id"].clone();
+    world.model.writes(|about| (about["not_again"] != json!([])).then(|| "We said 5,000 riyals for the website. Is that still okay?\nقلنا 5,000 ريال للموقع. هل ما زال مناسبًا؟".into()));
+    command(&mut app, "say.another", "k-1", json!({"id": first})).await;
+    let came = until(&mut app, "say", 1).await;
+    let [(_, other)] = &came[..] else { panic!("{came:?}") };
+    assert_eq!((&other["item"]["command_id"], &other["item"]["card_id"]), (&json!("k-1"), &card["id"]));
+    assert_ne!(other["item"]["id"], first);
+    assert!(other["item"]["text"].as_str().unwrap().starts_with("We said"), "{other}");
+    // The app has closed it: nobody tells it of that sentence again.
+    command(&mut app, "say.close", "k-2", json!({"id": other["item"]["id"]})).await;
+    app.say("line.gone", json!({"line_id": "them-1"})).await;
+    let came = until(&mut app, "card_gone", 1).await;
+    assert_eq!(of(&came, "say_gone"), Vec::<&Value>::new());
+}
+
+#[tokio::test]
+async fn help_me_brings_an_answer_to_their_newest_line() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    assert!(results(&app.stay(A_MOMENT * 2).await).is_empty(), "nobody asked, and the level is `needed`");
+    // The app sends a command again when it does not know whether it came.
+    for _ in 0..2 {
+        command(&mut app, "say.ask", "k-1", json!({"text": ""})).await;
+    }
+    let came = until(&mut app, "say", 1).await;
+    let [(_, say)] = &came[..] else { panic!("{came:?}") };
+    assert_eq!((&say["item"]["purpose"], &say["item"]["command_id"], &say["item"]["why"]["line_id"]), (&json!("answer"), &json!("k-1"), &json!("them-1")));
+    // A question in words is no wish for a sentence.
+    command(&mut app, "say.ask", "k-2", json!({"text": "What did we agree?"})).await;
+    app.stay(A_MOMENT).await;
+    assert_eq!(world.model.wrote_for().len(), 1);
+}
+
+#[tokio::test]
+async fn a_sentence_that_is_not_right_any_more_is_taken_back() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    for (n, reason) in [(1, "line_gone"), (2, "fact_changed"), (3, "wrong"), (4, "file_changed")] {
+        world.files.has(&checks::pack("p_james", 5_000));
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        say_price(&mut app, 1, 5_600).await;
+        let came = until(&mut app, "say", 1).await;
+        let (card, say) = (of(&came, "card")[0]["item"].clone(), of(&came, "say")[0]["item"].clone());
+        match n {
+            1 => app.say("line.gone", json!({"line_id": "them-1"})).await,
+            2 => app.say("line.settled", json!({"line": price(1, 5_700, "clear", 3)})).await,
+            3 => command(&mut app, "card.wrong", "k-1", json!({"card_id": card["id"]})).await,
+            _ => app.say("call.state", state(None)).await,
+        }
+        let came = until(&mut app, "say_gone", 1).await;
+        assert_eq!(of(&came, "say_gone"), [&json!({"id": say["id"], "reason": reason})], "{reason}: {came:?}");
+        // A new sentence, when there is one, comes after the end of the old one.
+        let at = |kind: &str| came.iter().position(|(of, _)| of == kind);
+        assert!(at("say").is_none_or(|new| at("say_gone").is_some_and(|gone| gone < new)), "{reason}: {came:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_sentence_that_is_on_its_way_does_not_come_to_another_person() {
+    let world = World::simple().await;
+    world.files.has(&checks::pack("p_sara", 7_000));
+    world.sentences(|_| Some(KEEP.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.final", json!({"line": price(1, 5_600, "held", 1)})).await;
+    app.stay(A_MOMENT * 2).await;
+    world.model.takes_ms.store(600, Ordering::SeqCst);
+    app.say("line.settled", json!({"line": price(1, 5_600, "clear", 2)})).await;
+    let end = Instant::now() + AT_LAST;
+    while world.model.wrote_for().is_empty() && Instant::now() < end {
+        app.stay(Duration::from_millis(10)).await;
+    }
+    app.say("ticket", json!({"token": hearing::signed(&with_file(2, "p_sara", number(2, ticket("31", "12", "c-1"))))})).await;
+    app.say("call.state", state(Some("p_sara"))).await;
+    let came = results(&app.stay(Duration::from_millis(2_500)).await);
+    assert_eq!(of(&came, "say"), Vec::<&Value>::new(), "{came:?}");
+}
+
+#[tokio::test]
+async fn a_new_connection_is_told_the_sentence_again() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let (app, card, say) = with_a_sentence(&world).await;
+    drop(app);
+    let mut app = world.relay.open(&number(2, james())).await.expect("a place");
+    assert_eq!(app.next().await["type"], "ready");
+    app.say("call.state", state(Some("p_james"))).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(came.iter().map(|(of, data)| (of.as_str(), &data["item"]["id"])).collect::<Vec<_>>(), [("card", &card["id"]), ("say", &say["item"]["id"])]);
+    assert_eq!(world.model.wrote_for().len(), 1, "it is the same one");
+}
+
+#[tokio::test]
+async fn at_the_level_every_line_each_line_of_theirs_has_one_short_reply() {
+    let world = World::simple().await;
+    world.sentences(|about| Some(if about["about"] == "short_reply" { FINE } else { KEEP }.into()));
+    let mut app = world.call(&james()).await;
+    let mut every_line = state(Some("p_james"));
+    every_line["level"] = json!("every_line");
+    app.say("call.state", every_line).await;
+    for kind in ["line.final", "line.settled"] {
+        app.say(kind, json!({"line": plain(1, "How are you today?")})).await;
+    }
+    let came = until(&mut app, "say", 1).await;
+    let [(_, reply)] = &came[..] else { panic!("one line, one reply: {came:?}") };
+    assert_eq!((&reply["item"]["purpose"], reply["item"].get("card_id"), &reply["item"]["why"]["line_id"]), (&json!("reply"), None, &json!("them-1")));
+    let mut ours = plain(1, "Very well, and the family?");
+    (ours["id"], ours["side"]) = (json!("me-1"), json!("me"));
+    app.say("line.settled", json!({"line": ours})).await;
+    assert!(results(&app.stay(A_MOMENT * 2).await).is_empty(), "our own line needs no reply");
+    // A line with a card has the sentence of the card and no other one, and while the card is open there is no small talk.
+    say_price(&mut app, 2, 5_600).await;
+    let came = until(&mut app, "say", 1).await;
+    app.say("line.settled", json!({"line": plain(3, "What do you think?")})).await;
+    let more = results(&app.stay(A_MOMENT * 3).await);
+    assert_eq!((of(&came, "say").len(), of(&more, "say").len(), of(&came, "say")[0]["item"].get("card_id").is_some()), (1, 0, true), "{came:?}, {more:?}");
+    let about: Vec<Value> = world.model.wrote_for().iter().map(|call| call["about"].clone()).collect();
+    assert_eq!(about, ["short_reply", "changed_since_agreed"]);
+}
+
+#[tokio::test]
+async fn a_ticket_without_the_right_has_cards_and_no_sentences() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let mut claims = james();
+    claims.rights = Some(vec!["ear2".into(), "checks".into()]);
+    let mut app = world.relay.open(&claims).await.expect("a place");
+    app.say("call.state", state(Some("p_james"))).await;
+    app.stay(A_MOMENT * 2).await;
+    say_price(&mut app, 1, 5_600).await;
+    let came = until(&mut app, "card", 1).await;
+    assert_eq!((of(&came, "card").len(), of(&came, "say").len(), world.model.wrote_for().len()), (1, 0, 0), "{came:?}");
+    command(&mut app, "say.ask", "k-1", json!({"text": ""})).await;
+    assert!(results(&app.stay(A_MOMENT * 2).await).is_empty());
+}
+
+/// The small week of a day off: the day our user takes has a sentence of its own, with the number of the tap.
+#[tokio::test]
+async fn another_day_on_the_card_has_its_own_sentence() {
+    let world = World::with(|_| total_of("none")).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    // It says the day that stands in the facts, and nothing else.
+    world.sentences(|_| None);
+    let mut app = world.call(&james()).await;
+    let text = "Can it be live on Friday the 15th of January?";
+    let mut line = plain(1, text);
+    let from = text.find("Friday").unwrap();
+    line["facts"] = json!([{"id": "them-1/f1", "kind": "date", "value": {"day": 15, "month": 1}, "state": "clear", "in_shown": [from, text.len() - 1]}]);
+    app.say("line.settled", json!({"line": line})).await;
+    let came = until(&mut app, "say", 1).await;
+    let ([card], [say]) = (&of(&came, "card")[..], &of(&came, "say")[..]) else { panic!("{came:?}") };
+    let text = say["item"]["text"].as_str().unwrap();
+    assert!(text.contains("14 January"), "{text}");
+    command(&mut app, "card.day", "k-1", json!({"card_id": card["item"]["id"], "date": "2027-01-12"})).await;
+    let came = until(&mut app, "say", 1).await;
+    assert_eq!(came.iter().map(|(of, _)| of.as_str()).collect::<Vec<_>>(), ["say_gone", "card", "say"], "{came:?}");
+    let (card, say) = (&came[1].1["item"], &came[2].1["item"]);
+    assert_eq!((&card["vars"]["better"], &say["command_id"], &say["card_id"]), (&json!("2027-01-12"), &json!("k-1"), &card["id"]));
+    assert!(say["text"].as_str().unwrap().contains("12 January"), "{say}");
+}
+
+#[tokio::test]
+async fn a_model_that_says_what_it_may_not_is_not_heard() {
+    let world = World::with(|_| total_of("t-website")).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    // 4,567 is our user's own limit, 5,600 what they want, and 9,999 nothing at all.
+    for (n, words) in ["We cannot go below 4,567 riyals.", "Yes, 5,600 riyals is fine.", "The website is 9,999 riyals."].into_iter().enumerate() {
+        world.sentences(move |_| Some(format!("{words}\n{words}")));
+        let mut app = world.call(&with_file(1, "p_james", ticket("31", "12", &format!("c-{n}")))).await;
+        say_price(&mut app, 1, 5_600).await;
+        let came = until(&mut app, "say", 1).await;
+        let [say] = &of(&came, "say")[..] else { panic!("{came:?}") };
+        let text = say.to_string();
+        assert!(!["4,567", "9,999", "is fine"].iter().any(|word| text.contains(word)), "{text}");
+        assert_eq!(world.model.wrote_for().len(), n + 1);
+    }
+}

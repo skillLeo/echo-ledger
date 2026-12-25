@@ -647,6 +647,11 @@ impl Call {
                     away = json!({"id": id, "reason": reason});
                     ("card_gone", &away)
                 }
+                Say::Sentence(say) => ("say", say),
+                Say::SentenceGone { id, reason } => {
+                    away = json!({"id": id, "reason": reason});
+                    ("say_gone", &away)
+                }
             };
             let call = self.record.as_deref();
             let reply = Reply::Checked { call, of, data }.text();

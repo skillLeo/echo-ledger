@@ -2,6 +2,8 @@
 //! with a file open, and invented lines, prices and packs.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
+pub mod story;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +11,8 @@ use std::time::Duration;
 
 use assist_relay::checks::look::{CostLine, Costs, MODEL};
 use assist_relay::checks::run::Kit;
-use assist_relay::config::{RelayConfig, Secret, Shared};
+use assist_relay::checks::say;
+use assist_relay::config::{Price, RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::InternalApi;
@@ -31,15 +34,29 @@ pub const A_MOMENT: Duration = Duration::from_millis(150);
 // ---- the pretend model
 
 pub type Knows = Box<dyn Fn(&Value) -> Value + Send + Sync>;
+/// The two lines of a sentence for a block `<call>`. `None`: the company is down.
+pub type Writes = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 
 pub struct Model {
     /// Its answer to the block `<call>`.
     pub knows: Knows,
     pub takes_ms: AtomicU64,
     pub asked: Mutex<Vec<String>>,
+    pub writes: Mutex<Writes>,
+    /// What it was asked to write a sentence for.
+    pub wrote_for: Mutex<Vec<Value>>,
 }
 
 impl Model {
+    /// From now on it writes this.
+    pub fn writes(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        *self.writes.lock().unwrap() = Box::new(writes);
+    }
+
+    pub fn wrote_for(&self) -> Vec<Value> {
+        self.wrote_for.lock().unwrap().clone()
+    }
+
     pub fn times(&self) -> usize {
         self.asked.lock().unwrap().len()
     }
@@ -54,6 +71,9 @@ pub fn block(body: &Value, at: usize, name: &str) -> Value {
 
 pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
     let asked: Value = serde_json::from_str(&body).expect("JSON");
+    if asked["stream"] == true {
+        return write(&model, &asked).await;
+    }
     model.asked.lock().unwrap().push(body);
     let text = (model.knows)(&block(&asked, 1, "call")).to_string();
     sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
@@ -61,6 +81,26 @@ pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
     json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage})
         .to_string()
         .into_response()
+}
+
+/// A sentence, as the company streams it.
+async fn write(model: &Model, asked: &Value) -> Response {
+    let about = block(asked, 1, "call");
+    let text = (model.writes.lock().unwrap())(&about);
+    model.wrote_for.lock().unwrap().push(about);
+    sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
+    let Some(text) = text else { return StatusCode::from_u16(529).unwrap().into_response() };
+    let usage = json!({"input_tokens": 420, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1_900, "output_tokens": 1});
+    let events = [
+        json!({"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": asked["model"], "content": [], "stop_reason": null, "usage": usage}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 95}}),
+        json!({"type": "message_stop"}),
+    ];
+    let events: String = events.iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().expect("its type"))).collect();
+    ([("content-type", "text/event-stream; charset=utf-8")], events).into_response()
 }
 
 // ---- the pretend server
@@ -129,13 +169,17 @@ pub fn switches() -> Value {
 
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
-        let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default() });
+        let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
         let files = Arc::new(Files::default());
         let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
         let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
         let mut config = RelayConfig::built_in();
         config.calls.enabled = true;
         config.calls.keys = vec![signer().public()];
+        // The model for the short replies is not in the price list yet.
+        let mut short = config.model(say::MODEL).expect("it is in the list").clone();
+        short.price = Price { input: 2.0, cache_write: 2.5, cache_read: 0.1, output: 10.0 };
+        config.models.insert(say::SHORT_MODEL.into(), short);
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
         let kit = Arc::new(Kit::at(&model_at, config.clone(), bills.clone()));
@@ -151,6 +195,13 @@ impl World {
         let world = World::with(|_| total_of("t-website")).await;
         world.files.has(&pack("p_james", 5_000));
         world
+    }
+
+    /// Sentences are on too, and the model writes these.
+    pub fn sentences(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        self.model.writes(writes);
+        let row = |model: &str| json!({"models": [model], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15});
+        self.switch(|rows| (rows["asks"]["sentence"], rows["asks"]["short_reply"]) = (row(say::MODEL), row(say::SHORT_MODEL)));
     }
 
     pub fn switch(&self, change: impl FnOnce(&mut Value)) {

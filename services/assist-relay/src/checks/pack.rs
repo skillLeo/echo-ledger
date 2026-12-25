@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
+use super::say::SayPack;
 use crate::internal::{InternalApi, InternalError};
 
 pub const PATH: &str = "/api/internal/madad/calls/pack";
@@ -30,7 +31,8 @@ pub(crate) struct Whose {
 
 /// What the server said about the file.
 pub(crate) enum Brought {
-    Pack(Box<Pack>),
+    /// For the rules, and for the sentences. Without the second one no model writes any: nobody would know what it may not say.
+    Pack(Box<Pack>, Option<Arc<SayPack>>),
     /// It gives this file no more: the file was deleted, or our user may not see it now.
     Gone,
     /// Nobody can read it. The call goes on without it.
@@ -83,7 +85,7 @@ fn read(answer: &[u8], whose: &Whose, file_id: &str) -> Result<Brought, &'static
     if pack.file_id() != file_id || !is(&of.user_id, &whose.person) || !is(&of.workspace_id, &whose.workspace) {
         return Err("of_somebody_else");
     }
-    Ok(Brought::Pack(Box::new(pack)))
+    Ok(Brought::Pack(Box::new(pack), SayPack::read(text)))
 }
 
 #[cfg(test)]
