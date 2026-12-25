@@ -14,6 +14,8 @@ use App\Jobs\AssembleRecordingJob;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Recording;
+use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Data\CompleteOutcome;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
@@ -60,6 +62,17 @@ final class ChunkedUploadService
         $step = 256 * 1024;
 
         return max($step, min($max, intdiv($raw, $step) * $step));
+    }
+
+    /**
+     * One start of a recording at a time for the person, until the caller's transaction ends: its first statement, so what it
+     * reads next has every start before it. The workspace's row before the person's (docs/runbooks/DATABASE_LOCKS.md), only
+     * shared: the new recording points at it, and other people's starts go on.
+     */
+    public static function holdStarts(int $workspaceId, int $userId): void
+    {
+        Workspace::query()->whereKey($workspaceId)->sharedLock()->value('id');
+        User::query()->whereKey($userId)->lockForUpdate()->value('id');
     }
 
     /** @param array<string, mixed> $artifact validated artifact (docs/API.md) */

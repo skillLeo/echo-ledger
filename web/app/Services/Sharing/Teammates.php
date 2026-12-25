@@ -20,6 +20,7 @@ use App\Models\SentItem;
 use App\Models\SessionMarker;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
@@ -84,6 +85,9 @@ final class Teammates
         DB::transaction(function () use ($sender, $target, $people, $note, $kind, $title): void {
             // The same thing sent twice at once: one after the other, so each person has one item of it, and Stop sharing on
             // it takes all of their access away.
+            // The people before it, shared, as the new item points at them (docs/runbooks/DATABASE_LOCKS.md).
+            Workspace::query()->whereKey($target->workspace_id)->sharedLock()->value('id');
+            User::query()->whereKey([$sender->id, ...$people->modelKeys()])->orderBy('id')->sharedLock()->pluck('id');
             $target->newQueryWithoutScopes()->whereKey($target->getKey())->lockForUpdate()->value('id');
             $held = $target instanceof Client ? $this->heldBy($target) : null;
             foreach ($people as $person) {
@@ -318,6 +322,7 @@ final class Teammates
                 // One copy at a time in the workspace, with its projects' other changes waiting: two saves at once
                 // cannot both pass the plan's storage, and copied folders take names that are free (ProjectTree::place).
                 ProjectTree::lock($workspaceId);
+                User::query()->whereKey($person->id)->lockForUpdate()->value('id');
                 // As it is now: the sender may have stopped sharing it, and then nothing of it is copied any more.
                 $now = SentItem::query()->whereKey($item->id)->where('to_user_id', $person->id)->lockForUpdate()->first();
                 if ($now === null) {

@@ -90,6 +90,9 @@ beforeEach(function () {
 afterEach(function () {
     Fx::cleanupDisks();
     putBackWhatWasThere($this);
+    if (locksRows()) {
+        DB::beginTransaction(); // Open at the end, as RefreshDatabase left it: else every test builds the tables again.
+    }
 });
 
 describe('storage', function () {
@@ -484,14 +487,14 @@ it('locks first what everything else about it waits for', function (string $tabl
 
     expect($first)->not->toBe([])->and($first[0])->toMatch("/^select .* from {$table} where /");
 })->with([
-    'a file picked in the browser' => ['users', fn () => fn () => app(ConsoleUploads::class)->start($this->owner, $this->team, ['name' => 'a.mp3', 'size' => 9, 'sha256' => hash('sha256', 'a'), 'type' => 'audio/mpeg'], 1024)],
-    'a recording of a device' => ['users', fn () => fn () => app(SessionLifecycle::class)->createWithArtifacts($this->device, Fixtures::sessionBody(Fixtures::audio(3000)))],
+    'a file picked in the browser' => ['workspaces', fn () => fn () => app(ConsoleUploads::class)->start($this->owner, $this->team, ['name' => 'a.mp3', 'size' => 9, 'sha256' => hash('sha256', 'a'), 'type' => 'audio/mpeg'], 1024)],
+    'a recording of a device' => ['workspaces', fn () => fn () => app(SessionLifecycle::class)->createWithArtifacts($this->device, Fixtures::sessionBody(Fixtures::audio(3000)))],
     'a change of a recording' => ['capture_sessions', function () {
         $session = Fx::session($this->owner);
 
         return fn () => app(LibraryOrganiser::class)->update($session, ['pinned' => true]);
     }],
-    'a change of its labels' => ['label_lists', function () {
+    'a change of its labels' => ['workspaces', function () {
         $session = Fx::session($this->owner);
 
         return fn () => app(LibraryOrganiser::class)->update($session, ['labels' => ['Budget']]);
@@ -501,23 +504,23 @@ it('locks first what everything else about it waits for', function (string $tabl
 
         return fn () => app(LibraryOrganiser::class)->bulk($this->team, [$session->id], 'pin');
     }],
-    'a label on many recordings' => ['label_lists', function () {
+    'a label on many recordings' => ['workspaces', function () {
         $session = Fx::session($this->owner);
 
         return fn () => app(LibraryOrganiser::class)->bulk($this->team, [$session->id], 'label', label: 'Budget');
     }],
-    'the order of the labels' => ['label_lists', function () {
+    'the order of the labels' => ['workspaces', function () {
         ($this->label)(Fx::session($this->owner), 'Budget');
 
         return fn () => app(LabelLists::class)->order($this->team, $this->owner->id, ['budget']);
     }],
-    'a recording sent to somebody' => ['capture_sessions', function () {
+    'a recording sent to somebody' => ['workspaces', function () {
         Fx::user(['email' => 'ana@example.test']);
         $session = Fx::session($this->owner);
 
         return fn () => app(Teammates::class)->send($this->owner, $session, ['ana@example.test'], null);
     }],
-    'a deleted project' => ['workspaces', function () {
+    'a deleted project' => ['request_links', function () {
         $project = ($this->project)('Acme');
 
         return fn () => app(ProjectTree::class)->delete($project);
@@ -527,8 +530,9 @@ it('locks first what everything else about it waits for', function (string $tabl
 it('locks all labels of the person before one is deleted', function () {
     ($this->label)(Fx::session($this->owner), 'Budget');
     ($this->label)(Fx::session($this->owner), 'Sales');
+    $held = meanwhile('/^select \* from label_lists where workspace_id = \? and user_id = \? order by id asc/', fn () => null);
     $first = firstQueries(fn () => app(LabelLists::class)->delete($this->team, $this->owner->id, 'budget'));
 
-    expect($first[0])->toMatch('/^select \* from label_lists where workspace_id = \? and user_id = \? order by id asc/')
+    expect($first[0])->toMatch('/^select .* from workspaces where /')->and($held())->toBe(1)
         ->and(LabelList::query()->sole())->name->toBe('Sales')->position->toBe(0);
 });

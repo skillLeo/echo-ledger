@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\ConfigController;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\RequestLink;
+use App\Models\RequestSubmission;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
@@ -367,6 +369,10 @@ final class ProjectTree
         $paths = [];
 
         $result = DB::transaction(function () use ($project, &$paths): array {
+            // Its request links and what was sent through them lose their project with it: locked before the workspace, as
+            // sending, filing and moving a message do (docs/runbooks/DATABASE_LOCKS.md).
+            RequestLink::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('id');
+            RequestSubmission::acrossPeople()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('id');
             // No subfolder, name or file of the project changes meanwhile (moving them up checks names in the parent).
             self::lock($project->workspace_id);
             // Read again: moved meanwhile, its subfolders go to the folder it is in now; deleted by the other device, `404`.
@@ -391,7 +397,7 @@ final class ProjectTree
             $project->delete();
 
             return ['moved_sessions' => $moved, 'moved_projects' => $children->count()];
-        });
+        }, attempts: 3);
 
         // The rows are gone; the encrypted originals of the project's files go after the commit.
         app(RecordingFiles::class)->erase($paths);

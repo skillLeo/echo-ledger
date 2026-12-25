@@ -14,6 +14,7 @@ use App\Models\Client;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ConsoleUploads;
 use App\Services\FinalTranscriptCoordinator;
@@ -238,7 +239,14 @@ final class RequestSubmissionFiling
     public static function held(RequestSubmission $submission): ?RequestSubmission
     {
         // A plain locked select: a lock inside EXISTS (…) is not one every database takes.
-        return RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
+        $now = RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
+        // The workspace after it, shared, before any recording or file: a project deleted meanwhile waits, or is gone before
+        // (docs/runbooks/DATABASE_LOCKS.md).
+        if ($now !== null) {
+            Workspace::query()->whereKey($now->workspace_id)->sharedLock()->value('id');
+        }
+
+        return $now;
     }
 
     /**

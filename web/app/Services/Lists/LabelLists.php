@@ -10,6 +10,7 @@ use App\Models\LabelColor;
 use App\Models\LabelList;
 use App\Models\LabelListUndo;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\AuditLog;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
@@ -98,12 +99,16 @@ final class LabelLists
 
     /**
      * The person's lists as they are now, all locked until the transaction ends: the first thing a change of labels reads,
-     * before the recordings, so that two devices wait for each other here and never each for the other.
+     * before the recordings, so that two devices wait for each other here and never each for the other. The workspace and the
+     * person before them, shared: a new list points at both (docs/runbooks/DATABASE_LOCKS.md).
      *
      * @return Collection<int, LabelList>
      */
     public function hold(int $workspaceId, int $userId): Collection
     {
+        Workspace::query()->whereKey($workspaceId)->sharedLock()->value('id');
+        User::query()->whereKey($userId)->sharedLock()->value('id');
+
         return LabelList::query()->where('workspace_id', $workspaceId)->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
     }
 

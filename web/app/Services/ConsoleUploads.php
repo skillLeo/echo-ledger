@@ -156,9 +156,8 @@ final class ConsoleUploads
         $size = (int) $file['size'];
 
         return DB::transaction(function () use ($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize): array {
-            // One start at a time for the person: the same file in two tabs, or two files with one upload left today, wait
-            // for each other here, and the second finds what the first one made. Everything is read after this lock.
-            User::query()->whereKey($user->id)->lockForUpdate()->first(['id']);
+            // The same file in two tabs, or two files with one upload left today: the second finds what the first one made.
+            ChunkedUploadService::holdStarts($workspaceId, $user->id);
 
             return $this->startNow($user, $workspaceId, $file, $mime, $size, $sha, $chunkSize);
         });

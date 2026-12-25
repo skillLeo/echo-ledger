@@ -11,7 +11,6 @@ use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
-use App\Models\User;
 use App\Services\Callers\CallerMatcher;
 use App\Services\Projects\FilingRules;
 use App\Services\Workspaces\PlanLimits;
@@ -59,8 +58,8 @@ final class SessionLifecycle
     public function createWithArtifacts(Device $device, array $data): CaptureSession
     {
         return DB::transaction(function () use ($device, $data): CaptureSession {
-            // One start at a time for the person, on all their devices: the limits are counted on what is saved by then.
-            User::query()->whereKey($device->user_id)->lockForUpdate()->first(['id']);
+            // On all their devices: the limits are counted on what is saved by then.
+            ChunkedUploadService::holdStarts($device->workspace_id, $device->user_id);
             // The same create sent twice at once: the first one has made it, and nothing counts twice.
             $made = CaptureSession::withTrashed()->where('device_id', $device->id)->where('client_ref', $data['client_ref'])->first();
             if ($made !== null) {
