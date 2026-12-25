@@ -104,7 +104,7 @@ return [
     $price('en', '4 to 5 thousand riyals.', '5 thousand riyals', 'range', 'a range'),
     $price('en', 'Between 4,000 and 5,000 riyals.', '5,000 riyals', 'range', 'between two'),
     $price('ar', 'بين أربعة وخمسة آلاف ريال', 'خمسة آلاف ريال', 'range', 'between two'),
-    $price('ar', 'بين أربعة آلاف وخمسة آلاف ريال', 'خمسة آلاف ريال', 'cut', 'between two, which the reader joins into one'),
+    $price('ar', 'بين أربعة آلاف وخمسة آلاف ريال', 'خمسة آلاف ريال', 'range', 'between two, which the reader joins into one'),
     $price('ur', 'چار سے پانچ ہزار ریال', 'پانچ ہزار ریال', 'range', 'a range'),
     $price('ur-Latn', 'chaar se paanch hazaar riyal', 'paanch hazaar riyal', 'range', 'a range'),
     $price('ur-Latn', 'chaar paanch hazaar riyal lagenge', 'paanch hazaar riyal', 'range', 'two numbers side by side'),

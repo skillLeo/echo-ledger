@@ -36,7 +36,8 @@ The locks are those of today's addresses, and `MadadRoutesTest` compares them: a
   unknown, has ended, was taken back, has no link's form, or the flag is off.
 - A right link always opens. Wrong links are counted for each network (an IPv6 address by its /64): 30 in 10 minutes, or the
   card's own `wrong_links` in `config/madad.php`; past that a wrong link gets `429` with `Retry-After`. An answer that is an
-  error counts as wrong, a form sent back (422) does not. One network may make 120 requests a minute.
+  error counts as wrong, but not `409`, `422` or `429`: a card gives those only for a link that opened. One network may make
+  120 requests a minute.
 - Every answer, also 404, 429 and 500, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and
   `Referrer-Policy: no-referrer`.
 - There is no session and no cookie. So there is no `$errors` in a view, no `old()`, and no CSRF token, which nothing needs:
@@ -201,6 +202,7 @@ tests against the same file.
 | `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
+| `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
 | `cents` | What this call may still spend from now on, in US cents: at most 50 in a whole call, less what was reported for it. The relay spends no more than `cents` less what it spent on the call and did not report yet, and reports a call's costs with its recording when the call ends |
 
 No ticket holds a name, a title or a price.
@@ -223,79 +225,6 @@ relay, and there must be only one: a second one could miss the new key for up to
 
 For a stolen key: make a new one, then "End the old key now". The old one ends at the server at once, and at the relay with
 its next look, within 10 minutes. Until then calls have captions without checks.
-
-## MA-06a
-
-The live streams of a translated call: one engine hears each side and translates it while it is said.
-
-### `POST /api/madad/calls/{session}/ear1`
-
-`{session}` is the recording's id. Needs the right `stt:token`, and the flag `gt_captions` or `md_window`.
-
-```json
-{
-  "sides": {
-    "me": {"language": "ur", "chosen": true, "into": "ar"},
-    "client": {"language": null, "into": "ur"}
-  },
-  "file_id": "01J…",
-  "sample_rate": 16000,
-  "reports_all": true
-}
-```
-
-- `sides`: one or both, with the names of `POST /api/stt/token`. `client` is the other people, `them` in the call's record.
-- `into` (`ar`, `ur` or `en`): for `client` the language our user reads, for `me` the language the other side hears. The
-  server does not compare it with `language`: a side that already speaks it gets a translated stream all the same.
-- `language`: what this side speaks. Missing or `null`: nobody knows yet, and the engine listens for Arabic, Urdu and
-  English. English may always be mixed in.
-- `chosen`: the user picked this language. Only then does the engine keep to it. Leave it out for a language that was
-  guessed, or words in another one are lost.
-- `file_id`: the project of the call. Its names are heard better and are never translated.
-- `sample_rate`, `reports_all`: as in `POST /api/stt/token`.
-
-`200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
-`"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
-header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
-(`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
-while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as all its streams have ended, also
-with 0 ms: until then they keep their places. No report while one of them still runs, as the first one frees both. After a
-lost connection send the report of the dead streams first, then ask for new ones.
-
-When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
-
-| Answer | When (in this order) |
-|---|---|
-| `404` | The door is shut, or both flags are off for this person |
-| `429 rate_limited` | More than 30 keys a minute for this device, together with `POST /api/stt/token` |
-| `403 not_allowed` | The person may only view in this workspace |
-| `422` | A field is not as above |
-| `404 session_not_found` | Not a recording this device made in this workspace |
-| `409 session_not_recording` | The recording is over, or older than 4 hours |
-| `404 client_not_found` | `file_id` is not the person's own project in this workspace |
-| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
-| `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
-| `403 budget_exceeded` | The server's month is used up |
-| `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
-| `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
-| `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
-| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
-
-After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
-`retry_after_ms`) says when to ask here again. A call never waits for its translation.
-
-One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 40. At most 6 streams are
-open at the same time, which is 3 calls (`config/madad.php`): the engine gives us 10, and Live Translate and the captions of
-a busy minute need theirs from the same 10. A person has one translated call at a time. In that call each side may have one
-new stream beside its old one, also when all places are taken. The old one counts until it is reported or its time is over,
-and until then a third one gets the `503`. One person starts at most 16 streams in 15 minutes, whatever was reported about
-them; then `Retry-After` says when the oldest one is over for certain.
-
-Admin counts what was given and refused here with the live captions (Settings, Monthly limit).
-
-Before Madad opens: the price of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and
-more streams at the same time asked from the engine. Short grants (`streaming.short_grants`) are not needed for this address:
-its streams end after 15 minutes either way.
 
 ## MA-12b
 
@@ -338,7 +267,83 @@ captions.
 They hang on the live transcript, packed and sealed. They go with it in every way a recording can go, stay when only the sound
 is deleted, and stand in the person's own export as `live-captions-records.json`. Records that cannot be opened never stop an
 export: they are left out, and `could_not_be_opened` names their file at that recording in `manifest.json`. No address gives
-them back, and no page shows them. In the server's own code `App\Services\Madad\CallLines::of($recording)` does.
+them back. In the server's own code `App\Services\Madad\CallLines::of($recording)` does, for the export and for one page of the
+console: `/app/recordings/{id}/captions` (MA-12c) lays them beside the transcript, for the person whose recording it is alone.
+
+## MA-06a
+
+The live streams of a translated call: one engine hears each side and translates it while it is said.
+
+### `POST /api/madad/calls/{session}/ear1`
+
+`{session}` is the recording's id, or that of a call read without saving (`keep: "nothing"`): its captions keep nothing. Needs the
+right `stt:token`, and the flag `gt_captions` or `md_window`.
+
+```json
+{
+  "sides": {
+    "me": {"language": "ur", "chosen": true, "into": "ar"},
+    "client": {"language": null, "into": "ur"}
+  },
+  "file_id": "01J…",
+  "sample_rate": 16000,
+  "reports_all": true
+}
+```
+
+- `sides`: one or both, with the names of `POST /api/stt/token`. `client` is the other people, `them` in the call's record.
+- `into` (`ar`, `ur` or `en`): for `client` the language our user reads, for `me` the language the other side hears. The
+  server does not compare it with `language`: a side that already speaks it gets a translated stream all the same.
+- `language`: what this side speaks. Missing or `null`: nobody knows yet, and the engine listens for Arabic, Urdu and
+  English. English may always be mixed in.
+- `chosen`: the user picked this language. Only then does the engine keep to it. Leave it out for a language that was
+  guessed, or words in another one are lost.
+- `file_id`: the project of the call. Its names are heard better and are never translated.
+- `sample_rate`, `reports_all`: as in `POST /api/stt/token`.
+
+`200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
+`"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
+header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
+(`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
+while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as all its streams have ended, also
+with 0 ms: until then they keep their places. No report while one of them still runs, as the first one frees both. After a
+lost connection send the report of the dead streams first, then ask for new ones.
+
+When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
+
+| Answer | When (in this order) |
+|---|---|
+| `404` | The door is shut, or both flags are off for this person |
+| `429 rate_limited` | More than 30 keys a minute for this device, together with `POST /api/stt/token` |
+| `403 not_allowed` | The person may only view in this workspace |
+| `422` | A field is not as above |
+| `404 session_not_found` | Not a recording this device made in this workspace |
+| `409 session_not_recording` | The recording is over, or older than 4 hours |
+| `409 keep_nothing` | A call read without saving that another device opened, or that is older than 4 hours |
+| `404 client_not_found` | `file_id` is not the person's own project in this workspace |
+| `403 feature_not_in_plan` | The plan has no translated captions (`feature`: `call_translate`) |
+| `403 not_allowed` | The server asks for `reports_all` and the app does not send it |
+| `403 budget_exceeded` | The server's month is used up |
+| `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
+| `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
+| `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
+| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, more than 16 streams of this person in 15 minutes, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
+
+After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
+`retry_after_ms`) says when to ask here again. A call never waits for its translation.
+
+One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 40. At most 6 streams are
+open at the same time, which is 3 calls (`config/madad.php`): the engine gives us 10, and Live Translate and the captions of
+a busy minute need theirs from the same 10. A person has one translated call at a time. In that call each side may have one
+new stream beside its old one, also when all places are taken. The old one counts until it is reported or its time is over,
+and until then a third one gets the `503`. One person starts at most 16 streams in 15 minutes, whatever was reported about
+them; then `Retry-After` says when the oldest one is over for certain.
+
+Admin counts what was given and refused here with the live captions (Settings, Monthly limit).
+
+Before Madad opens: the price of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and
+more streams at the same time asked from the engine. Short grants (`streaming.short_grants`) are not needed for this address:
+its streams end after 15 minutes either way.
 
 ## MA-04e
 
@@ -379,6 +384,44 @@ in the answer. No answer, or one that is not exactly this form, changes nothing:
 the end of the ticket stays the last stop. AI that is paused for everybody does not end a running call; the next ticket is
 refused. Engines that were switched off are not named here either: the relay reads those itself.
 
+## MA-14a
+
+Which engines, judges and models may get something of a call. A super admin switches them on Admin › Engines for calls. A row
+can be on only while nothing in it is missing: its price, its time limit, how long the company keeps what it gets, how that is
+deleted, that it does not train on it, its name on our privacy page, and a key of its own.
+
+### `GET /api/internal/madad/engines`
+
+For the relay, which asks every 15 seconds. Never kept by a cache, so a switch counts with the next question:
+
+```json
+{
+  "engines": {
+    "mai-2.5": {"enabled": true, "model": "MAI-Transcribe-2", "region": "southeastasia", "timeout_ms": 4000, "relays": 1},
+    "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
+  },
+  "models": {"claude-haiku-5-5": {"timeout_ms": 5000}},
+  "asks": {"first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15}},
+  "companies": {
+    "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
+    "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
+    "anthropic": {"at_once": null, "streams": null, "a_minute": 1999, "a_day": null, "wait_seconds": 41}
+  }
+}
+```
+
+- What is not named is off, also when its company has a key in `engine-keys`. `engines` holds the engines and the judges by
+  their ids in `services/madad-engines`, with the settings that crate takes; `models` the models that read words of a call.
+- `opted_out` stands only where an engine asks for it: an admin confirmed that training is switched off in our account.
+- `asks` holds what the models may be asked during a call (MM-14b, below).
+- `companies` has each company of an open row. The four numbers are the room of ONE relay: under half of what the company
+  allows our account, all relays together, because the customers' transcripts run in the same accounts. `null`: the company
+  names no such limit. `streams` are live connections; a call with translation takes two.
+- `wait_seconds` above 0: the company told the server itself "too many". The relay sends nothing there until the seconds are
+  over, and goes on without it.
+- Nothing open is `{"engines":{},"models":{},"asks":{},"companies":{}}`. No answer, or one that is not exactly this form: the relay keeps
+  what it has for one minute at most, then uses no engine.
+
 ## MA-13a
 
 How well the calls are heard, in weekly counts, and what that costs. No word, name, number that was said, or id of anybody is
@@ -402,9 +445,11 @@ then the answer is `404`. A part counts once: sent again it changes nothing, als
 
 `200 {"counted": true}`, or `{"counted": false}` for a part that was counted before.
 
+A part may also hold `checks` and `quiet`: see [MM-07a](#mm-07a).
+
 - `call`: the recording's id, one that got a ticket (MA-04d). `part`: a whole number from 1 to 100,000 that only goes up within
   a call; numbers may be left out. A part goes on with the same number until it is answered.
-- `rows` and `screen`: at most 100 each, one of them not empty. A count that is left out is 0.
+- `rows`, `screen`, `checks` and `quiet`: at most 100 each, one of them not empty. A count that is left out is 0.
 - `language`, `engine`, `job`: only what `config('madad.MA-13a')` lists. Arabic also by country when it is known (`ar-AE`),
   `ar-mixed` and `ur-mixed` with English words inside, `other` for a language that is not listed. `job`: `ear1`, `ear2`, `again`,
   `judge`, `translation`, `checks` (is an advice proven), `answers` (What to say and the short answers), `missed` (What did I
@@ -539,14 +584,245 @@ The place goes with the file when it is deleted, and stands in the account's own
 
 No address yet.
 
+## MM-07a
+
+How often each check of a call was wrong, in weekly counts (`madad_check_numbers`, `madad_quiet_numbers`), and which checks are
+off. As above: no word, name, number that was said, or id of anybody. The page is Admin › Usage › Checks: how often are they
+wrong?, for the super admin.
+
+No address of its own: two more lists in a part of `POST /api/internal/madad/calls/numbers`, counted with it, both or neither.
+
+```json
+{"call": "01J…", "part": 3,
+ "checks": [{"language": "ar-AE", "check": 1, "shown": 2, "wrong": 1, "not_important": 0, "closed": 0, "answered": 1,
+             "expired": 0, "taken_back": 0}],
+ "quiet": [{"language": "ar-AE", "check": 1, "rule": "part_or_change", "times": 3},
+           {"language": "ar-AE", "check": 0, "rule": "year", "times": 1}]}
+```
+
+- `language`: of the other side, as above. `check`: 1 to 9, the card's number (docs/MADAD_CONTRACT.md, 6.1).
+- `shown`: cards that stood on a screen, each once. The rest says how a card left (`reason` of `check.gone`): `not_important`,
+  `wrong`, `closed`, `answered`, `expired` as they are; `taken_back` for `replaced`, `fact_changed`, `line_gone`, `file_changed`
+  and `call_ended`. A card may leave in a later part than it came in. Of one part at most 3 `wrong` count for a check.
+- `quiet`: how often a rule held a card of this check back. `check` 0: it held a number back before any check looked at it.
+  `rule`: only what `config('madad.MM-07a.rules')` lists, with the names of `services/madad-checks`.
+- The server counts the calls itself: a call once for each check that came in it, and once for each that was called wrong. For
+  the second a person counts once a week for a check, however many calls they have.
+- Who called a check wrong is remembered in two places, only as long as it is needed: as a keyed hash of the person, the check
+  and the week (`madad_check_marks`) until the week is over, and in the call's own row (`madad_calls`, `checks_came` and
+  `checks_wrong`) until 24 hours after its last ticket, when no part is taken any more. A job at midnight UTC clears both.
+
+**The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
+relay makes no card for them.
+
+- **By the rule, for new people only:** once a day, when the exact 95% range proves that more than 1 in 20 of a check's shown
+  cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls, of one
+  person at most one a week: nobody does it alone. Whose first call with checks was before that moment keeps the check.
+- **By hand, for everybody:** the super admin, on the page. Only there it is switched on again; the rule then counts it anew
+  from the next Monday.
+
 ## MM-13a
 
-No address yet.
+The page where a client says whether an agreement is right. It needs no account and no JavaScript, sends nobody on to another
+address, and speaks the languages of the agreement (`?lang=`, else the browser's, else the agreement's first). It stands
+behind `md_agreed` of the person who made the link.
+
+| Address | What it does |
+|---|---|
+| `GET /m/a/{token}` | The newest version that was sent: from whom, when the call was, the points. `?step=different` shows the same points to tap, with a field; `?step=done` the last answer's page |
+| `POST /m/a/{token}` | One answer: `answer` (`yes` or `different`), `fingerprint` and `code` from the page that was opened; with `different` also `line` (the tapped point, from 0), `words` (at most 500 letters), or both |
+| `GET /m/a/{token}/copy` | The same in all its languages with the last answer, as `agreement-record.html` |
+
+`POST` answers with a page too: `200` saved; `409` the text is another one now, and the page shows it; `422` not saved (no
+code of an opened page or one older than 24 hours, sent from another website, too long, nothing said, or pressed by the
+person who made the link, in a browser where they are signed in); `429` five answers came through this link in 24 hours. The
+same press sent twice is saved once; another answer with a code that was used is `422`.
+
+`App\Services\Madad\AgreementLinks` is the only way to the links:
+
+```php
+['link' => $link, 'url' => $url] = $links->make($agreementId, $projectId, $workspaceId, $userId); // version 1's id; the address is given this once
+$links->sentAgain($link);                              // it was sent once more: open for 90 days from now; false when it is over
+$links->takeBack($agreementId, $workspaceId, $userId); // every link to the agreement, from the next request on
+```
+
+- A link ends 90 days after it was last sent or answered, never later than 365 days after it was made. Opening it does not
+  count. A link that ended or was taken back never opens again, not from a restored backup either: `takeBack` tells the
+  list of deletions (below).
+- It is also shut while its person only watches in the workspace, is deleting their account, or does not have `md_agreed`;
+  when they leave the workspace it is taken back.
+- `client_agreement_links` keeps the SHA-256 of the secret. `client_agreement_answers` is only ever added to: the version,
+  the fingerprint of the text that was shown, the answer, the words (encrypted) and the time. Nobody knows who pressed, so
+  every sentence says "someone with the link".
+- The words are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
+- The names, topics and prices stand only in the page's body, never in its address, title, preview, headers or file name.
+
+## MM-13b
+
+The app's side of that page, for the person who made the agreement and nobody else: every other id answers `404`. It stands
+behind `md_agreed`. `{agreement}` is the id of any version. The server sends nothing to the client: the app gets the address
+and opens WhatsApp or the share sheet, and a person presses send.
+
+| Address | Right | What it does |
+|---|---|---|
+| `GET /api/madad/agreements/{agreement}/links` | `library:read` | Whether a link is open and what came back |
+| `POST /api/madad/agreements/{agreement}/links` | `sessions:write` | Marks this version as sent and makes a new address. `client_ref` (1 to 64 letters, digits, `_`, `-`), a new one for each press. 20 a minute |
+| `DELETE /api/madad/agreements/{agreement}/links` | `sessions:write` | Takes back every link to every version: `204`, also when there is none |
+
+```json
+{"data": {
+  "state": "open", "open": 1, "ends_at": "2027-03-25T10:00:00+00:00",
+  "sent": {"version": 2, "at": "2026-12-25T10:00:00+00:00"},
+  "first_yes": {"version": 2, "at": "2026-12-25T10:20:00+00:00"},
+  "answers": [
+    {"version": 2, "answer": "different", "line": 1, "words": "We said 40%.", "at": "2026-12-25T13:20:00+00:00"},
+    {"version": 2, "answer": "yes", "line": null, "words": null, "at": "2026-12-25T10:20:00+00:00"}
+  ]
+}}
+```
+
+- `state` is `null` (no link was ever made), `open`, `taken_back` or `ended`. `sent` is the newest version that was sent; the
+  page always shows that one. `first_yes` is the first yes to that version and never moves; it is `null` after a new version
+  went out. `answers` are the newest 50 to all versions, newest first; `line` counts from 0.
+- `words` are a stranger's: show them as text, and give them to no AI and no fact before the person tapped "Right".
+- `POST` answers `201` with `{"data": {"url", "ends_at"}}`. The address is told here and nowhere else. An app that lost the
+  answer asks again with the same `client_ref` and gets the same address for 15 minutes; a new `client_ref` makes a second
+  link, and the first goes on.
+- `409` from `POST`: `newer_version` (a newer version was sent, send that one), `agreement_taken_back`, `link_taken_back`
+  (the link of this `client_ref` was taken back or ended: press again), `busy` (it is being made, try again). `POST` and
+  `DELETE` answer `403` to somebody who may only watch in the workspace; their links do not open meanwhile.
+- For each answer the person's bell rings once: `kind` `agreement_answered` in `GET /api/activity`, with `agreement_id` and
+  `client_id`. At most one email an hour goes out for an agreement, and none when emails about sharing are off. Neither says
+  a name, a price, a topic, the client's words or whether it was a yes.
+
+## MM-14b
+
+What a call may ask a model for. A super admin switches each kind on Admin › AI in calls, with its time limit and the most
+questions and the most money one call may take of it. Everything is off at the start. A kind can be on only while one of its
+models is open on Admin › Engines for calls (MA-14a); which models it asks stands in `config/madad.php`, `MM-14b`.
+
+### `asks` in `GET /api/internal/madad/engines`
+
+```json
+"asks": {
+  "first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15},
+  "sentence": {"models": ["claude-opus-5-5"], "timeout_ms": 1500, "most_asks": 75, "most_cents": 130}
+}
+```
+
+- The kinds are those of the list of AI calls (`CallCosts::STEPS`): `translation`, `first_look`, `second_look`, `sentence`,
+  `short_reply`, `answer`, `missed`, `keep_warm`. The ears and the judges are in `engines`. **A kind that is not named is off**:
+  no question of it is sent from then on; one that is under way may end.
+- `models`, in this order: the second is asked only when the first gave no answer that can be used. `keep_warm` is different: it
+  asks each of them, but only the ones of a kind that is on.
+- `timeout_ms`: the longest wait for the whole answer. For `sentence` and `short_reply` it is the wait for the first words; the
+  whole answer then has the time limit of its model in `models`.
+- `most_asks` and `most_cents` count for one call and one kind, all its models together. A question that was sent counts, also
+  without an answer. A question is sent only when what the kind has cost so far and the most this question can cost fit into
+  `most_cents`. Reached: the kind is quiet for the rest of the call; the captions and the checks by code go on.
+
+### What the server asks itself
+
+`before_call` and `after_call` are never in `asks`. The server calls `AiSteps::ask()` right before every single question, with
+how often this call was asked and what that has cost. It reads the switch again each time, also in a job that runs for minutes.
+`null`: the question is not sent.
+
+A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
+`after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
+
+## MM-01b
+
+After a restore from a backup the site stays closed until the list of deletions has run (docs/runbooks/BACKUP_RESTORE.md).
+The list holds a kind, an id and two times, never a word. These kinds are a project's memory: `own_rule`, `topic`, `fact`,
+`agreement` (taken back) and `agreement_link` (taken back). What goes with its project, its call, its file or its person
+needs no line: it goes with them again.
+
+- Delete a row, or set `withdrawn_at`, through its model (`$rule->delete()`, `$link->update([…])`): the model tells the list.
+  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it.
+- A new table behind the door: add its kind to `ProjectFacts::deletions()`, or its reason to `modelsWithoutAKind()` in that test.
 
 ## MM-15
 
 No address yet.
 
+## MM-15a
+
+"Your rules" of a file ("Not below 4,500 SAR"), one set of addresses for the computer, the phone and the website, behind
+`md_window`. Only the person who made the file gets them, in the file's workspace; for everybody else, a teammate and a
+shared project too, every one is a 404. Reading needs `library:read`. The others need `sessions:write` and a role that may
+change its own content, and take 60 calls a minute from one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/rules` | The rules in the order they were added |
+| `POST /api/madad/projects/{project}/rules/read-back` | What the typed words mean, before anything is saved: `kind`, `op`, `value`, `language`, `which_money`, `watched` |
+| `POST /api/madad/projects/{project}/rules` | Adds one: `201` with the rule |
+| `PUT /api/madad/projects/{project}/rules/{rule}` | The whole rule again, in the same place of the list; the old words are gone |
+| `DELETE /api/madad/projects/{project}/rules/{rule}` | `204`. Really gone: for an Undo the app sends the words once more |
+
+**What an app sends:** `text` (the words the person typed, one line, at most 500 letters), `op` (`at_least`, `at_most`,
+`never`), `kind` (`price`, `payment`, `date`, `scope`, `quantity`, `person`, `place`, `promise`, `condition`, `other`) or a
+`topic_id` of the same file, whose kind then counts, and `language` (`en`, `ar`, `ur`, `ur-Latn`) when it is known. `PUT` also
+needs the `updated_at` the screen had (`422` without it), so a change made on another screen meanwhile is never lost unseen. To read back, only `text` is needed.
+
+```json
+{"id": "01KDB2", "topic_id": null, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"},
+ "text": "Not below 4,500 SAR", "language": "en", "private": true, "watched": true, "updated_at": "2026-12-25T08:20:00+00:00"}
+```
+
+- **The number is read by code, never guessed and never sent.** `at_least` and `at_most` need exactly one. `never` needs none
+  and keeps a day or a number it names. The value has the shape of the call record, with `per` when it was typed.
+- **Money:** "riyals" are the ones this file already speaks of. When that can be more than one country's, the word stays and
+  `which_money` is `true`: the screen asks, and the person types the code. A bare number of a price or a payment is in the
+  money of the file, else the answer is `rule_needs_money`.
+- **Read back:** `op` and `kind` are `null` when the words do not say them for sure. Then the person picks; an app never
+  fills them in by itself.
+- **`watched`:** `false` when nothing said in a call can break the rule: a `never` that names neither a topic nor a number, a day
+  or a time ("Never in instalments"). It is saved all the same, but Madad stays silent about it, so the screen says that where
+  the person writes it and offers the topics of the file. Read back, it is `null` as long as `op` is.
+- There is no field for where a rule came from. A call, a file, a page or an AI makes none: the most they can do is put
+  words into the field for the person to save.
+- Never show a rule in a window that is being shared, and never put its words into an error, a log or a report.
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 422 | `rule_needs_number` | No number was read in the words |
+| 422 | `rule_one_number` | Two numbers, a range, or one that can be read in two ways ("4.500") |
+| 422 | `rule_needs_money` | A price without a currency, in a file that has none or more than one |
+| 422 | `rules_full` | The file has 50 rules |
+| 409 | `rule_changed` | It was changed somewhere else since `updated_at`; nothing was saved |
+
+`App\Services\Madad\Rules` is the only way to the rules; the website's tab uses the class itself.
+
 ## MM-16
 
 No address yet.
+
+## MM-16b
+
+### `POST /api/madad/calls/who`
+
+Who may be on the call: what stands first in the list our user picks from, before they typed anything. Flag `md_window`, right
+`sessions:write`; a viewer of the workspace gets `403 not_allowed`, because only who can record needs it. It is a POST so that a
+name or a number stands in no address, and so in no log. It keeps nothing and changes nothing.
+
+Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4567", "title": "Weekly call | Zoom", "app": "zoom"}`.
+`app` is the app of the call as in a recording's `source_app`.
+
+```json
+{"files": [{"id": "01…", "name": "Harbor Foods", "kind": "client", "why": "name"}, {"id": "01…", "name": "Ali Hassan", "kind": null, "why": "name"}], "more": true}
+```
+
+| Field | Rule |
+|---|---|
+| `files` | at most two of our user's own files, or none. Two equal ones are both there |
+| `why` | `number`: the last ten digits are the same. `email`: the address is. `name`: the whole name is. `title`: the name stands in the title as whole words. `last`: the one they last spoke to in this app. In this order; among equal ones the file they spoke to last comes first, then the newest |
+| `more` | more files fit than the two that are shown: the page offers the search |
+
+- **It is a question, never an answer.** Anybody can take any name for a meeting. The app opens no file, asks for no ticket and
+  shows nothing of a file until our user picked it (`file.pick`), also when only one is suggested.
+- `last` comes only when the screen says nothing about who it is. A name or a number that no file has is a new person, and gets
+  no suggestion.
+- The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
+  A name that is only similar, or the same one in another script, is not suggested: they may be two people.
+- A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.

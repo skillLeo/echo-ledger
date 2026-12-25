@@ -59,7 +59,9 @@ final class Invitations
         return DB::transaction(function () use ($workspace, $inviter, $email, $role, $existing, $days): string {
             // One invitation of the workspace at a time, so two cannot both take its last seat.
             Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
-            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $email)->whereNull('accepted_at')->delete();
+            // One by one: each is written down as taken back (Deletions\DeletedKinds).
+            WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', $email)->whereNull('accepted_at')->get()
+                ->each(static fn (WorkspaceInvitation $older) => $older->delete());
             $this->limits->assertSeat($workspace->id, null, $inviter->id);
             $token = Str::random(48);
             $invitation = WorkspaceInvitation::query()->create([
@@ -80,6 +82,14 @@ final class Invitations
     public function signUpUrl(string $token): string
     {
         return Filament::getPanel('app')->getRegistrationUrl(['invite' => $token]) ?? url('/app/register?invite='.$token);
+    }
+
+    /** The open invitation's page, for someone who opened its sign-up link while signed in; null when it is used or over. */
+    public function pageUrl(string $token): ?string
+    {
+        $invitation = $this->find($token);
+
+        return $invitation !== null ? $this->acceptUrl($invitation, $token) : null;
     }
 
     /** The signed page that asks an account to join; the signature ends with the invitation. */
@@ -121,18 +131,20 @@ final class Invitations
     /**
      * Joins the workspace with the invited role, once; `403 seat_limit_reached` when its plan has no seat left, and
      * since v1.8 P6.3 `410 invitation_closed` when whoever invited may no longer invite there or give that role
-     * (removed, demoted or deleted since). The workspace's row is locked, so two cannot take its last seat.
+     * (removed, demoted or deleted since), or it was used or taken back meanwhile. The workspace's row is locked, then
+     * the invitation's, so two cannot take its last seat.
      */
     public function accept(WorkspaceInvitation $invitation, User $user): void
     {
         DB::transaction(function () use ($invitation, $user): void {
             $workspace = Workspace::query()->whereKey($invitation->workspace_id)->lockForUpdate()->firstOrFail();
+            $locked = WorkspaceInvitation::query()->whereKey($invitation->id)->lockForUpdate()->first();
             if ($workspace->roleOf($user) === null) {
-                if (! self::inviterMay($invitation, $workspace)) {
+                if (! $locked instanceof WorkspaceInvitation || ! $locked->usable() || ! self::inviterMay($locked, $workspace)) {
                     throw new ApiError(410, 'invitation_closed', self::CLOSED);
                 }
                 $this->limits->assertSeat($workspace->id, $invitation->id);
-                $this->workspaces->addMember($workspace, $user, $invitation->role);
+                $this->workspaces->addMember($workspace, $user, $locked->role);
             }
             // The team they were invited to is what they came for.
             $user->forceFill(['current_workspace_id' => $workspace->id])->save();

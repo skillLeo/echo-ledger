@@ -15,12 +15,16 @@ use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
+use App\Models\ClientPlace;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\Deletions\DeletedKind;
+use App\Services\Deletions\DeletedStep;
+use App\Services\Deletions\DeletionLine;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -1084,6 +1088,31 @@ final class ProjectFacts
         }
 
         return array_map(static fn (array $file): array => [...$file, 'last_call_at' => $file['last_call_at'] === null ? null : Carbon::parse($file['last_call_at'])], $there);
+    }
+
+    // ---- After a restore -------------------------------------------------------------------------------------------
+
+    /**
+     * What goes or is taken back alone, for the list of deletions that a restored backup repeats (DeletedKinds). What went
+     * with its project, its call or its file goes with them again. No screen deletes a topic or a fact yet; the first one
+     * that does finds its line here.
+     *
+     * @return list<DeletedKind>
+     */
+    public static function deletions(): array
+    {
+        return [
+            DeletedKind::deleted('own_rule', ClientRule::class, 'own rules of a project'),
+            DeletedKind::deleted('topic', ClientTopic::class, 'topics of a project'),
+            DeletedKind::deleted('fact', ClientFact::class, 'facts of a project'),
+            DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line): void {
+                $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
+            }),
+            // Taken away, its row stays without a country, so our user is not asked again.
+            new DeletedKind('place', ClientPlace::class, new DeletedStep('places of the other side', static fn (ClientPlace $place): bool => $place->country !== null, static function (ClientPlace $place): void {
+                $place->forceFill(['country' => null, 'city' => null])->save();
+            }), columns: ['country'], lost: static fn (ClientPlace $place): bool => $place->country === null),
+        ];
     }
 
     // ---- Inside --------------------------------------------------------------------------------------------------

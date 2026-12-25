@@ -158,7 +158,7 @@ describe('what is noted', function () {
         Schema::drop('live_token_answers');
 
         ltaAsk($this, 'dictation')->assertOk()->assertJsonStructure(['grant_id']);
-        expect(implode("\n", $logged))->toContain('error')->toContain('no such table: live_token_answers');
+        expect(implode("\n", $logged))->toMatch('/^error .*(no such table: |Table \'\w+\.)live_token_answers\b/m');
     });
 
     it('keeps answers 7 days', function () {

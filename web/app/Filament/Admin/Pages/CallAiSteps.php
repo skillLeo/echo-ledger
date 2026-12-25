@@ -1,0 +1,230 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Admin\Pages;
+
+use App\Filament\Support\ConfirmItsYou;
+use App\Filament\Support\Notice as Notification;
+use App\Models\User;
+use App\Services\AuditLog;
+use App\Services\Madad\AiSteps;
+use App\Services\SettingsRepository;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Pages\Page;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\EmbeddedSchema;
+use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Carbon;
+use Livewire\Attributes\Locked;
+use UnitEnum;
+
+/**
+ * Admin panel → AI in calls: each kind of question a call may ask a model (AiSteps), with its switch, its time limit, and how
+ * many questions and how much money one call may take of it. A kind whose model is not open cannot be switched on; one that is
+ * on can always be switched off.
+ *
+ * @property-read Schema $form
+ */
+class CallAiSteps extends Page
+{
+    /** What a kind is for, and what is left when it is off. */
+    private const ABOUT = [
+        'translation' => 'Translates a line again after its words were corrected. Off: the corrected line stands there without a translation.',
+        'first_look' => 'Reads each new line together with the file. Off: only the checks by code look at it.',
+        'second_look' => 'Reads a line a second time.',
+        'sentence' => 'Writes the sentence to say when something does not fit. Off: the card shows what does not fit, without a sentence.',
+        'short_reply' => 'Writes a short reply after each line, for people who chose “Every line”. Off: they get none.',
+        'answer' => 'Looks a question up on the web. Off: only the call and the file are asked.',
+        'before_call' => 'Writes the sentences to prepare a call. Off: the file is shown without them.',
+        'missed' => 'Chooses the lines for “What did I miss?”. Off: the newest lines with a clear number or day are shown.',
+        'after_call' => 'Reads a finished call, or a document, for new facts. Off: nothing new is learned from it.',
+        'keep_warm' => 'Small questions that keep the file ready while nobody speaks. Off: the next answer after a pause is slower and costs more.',
+    ];
+
+    /** The fields of a row, as the form and the log name them. */
+    private const FIELDS = ['on', 'seconds', 'asks', 'cents'];
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChatBubbleBottomCenterText;
+
+    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::ChatBubbleBottomCenterText;
+
+    protected static string|UnitEnum|null $navigationGroup = 'System';
+
+    protected static ?int $navigationSort = 2;
+
+    protected static ?string $title = 'AI in calls';
+
+    protected static ?string $slug = 'ai-in-calls';
+
+    protected ?string $subheading = 'What a call may ask an AI model for. A switch counts from the next question on, for running calls too. The captions, the live translation and the checks by code go on without any of it.';
+
+    /** @var array<string, mixed>|null */
+    public ?array $data = [];
+
+    /**
+     * What the page showed when it was opened: only what was changed here is written, so that an open page never brings back
+     * what somebody else switched off in the meantime.
+     *
+     * @var array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null}>
+     */
+    #[Locked]
+    public array $shown = [];
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return config('madad.open') === true && $user instanceof User && $user->is_super_admin;
+    }
+
+    public function mount(AiSteps $steps): void
+    {
+        $this->fillForm($steps);
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        // "Confirm it's you" before a switch changes (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+        return $schema->statePath('data')->components([...array_map($this->rowOf(...), app(AiSteps::class)->ids()), ConfirmItsYou::field()]);
+    }
+
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            Form::make([EmbeddedSchema::make('form')])->id('form')->livewireSubmitHandler('save')
+                ->footer([Actions::make([Action::make('save')->label('Save')->submit('save')->keyBindings(['mod+s'])])]),
+        ]);
+    }
+
+    public function save(AiSteps $steps): void
+    {
+        abort_unless(self::canAccess(), 403);
+        $state = $this->form->getState();
+        ConfirmItsYou::confirm($state, $this->form);
+
+        $rows = [];
+        app(SettingsRepository::class)->flush();
+        foreach ($this->shown as $id => $before) {
+            $before = self::typed($before); // the browser gives 2.0 back as 2
+            // A field that cannot be used is not sent: it stays as it was.
+            $now = self::typed(array_replace($before, array_intersect_key((array) ($state['asks'][$id] ?? []), array_flip(self::FIELDS))));
+            // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
+            $saved = self::saved($id, $steps);
+            $row = array_replace($saved, array_diff_assoc($now, $before));
+            if ($row !== $saved) {
+                $rows[$id] = $row;
+            }
+        }
+        $shut = array_keys(array_filter($rows, fn (array $row, string $id): bool => $row['on'] && self::needs($id, $steps) !== null, ARRAY_FILTER_USE_BOTH));
+        if ($shut !== []) {
+            foreach ($shut as $id) {
+                $this->addError("data.asks.{$id}.on", 'It cannot be switched on: something is still missing.');
+            }
+            Notification::make()->title('Nothing saved')->body('Correct what is marked in red.')->danger()->send();
+
+            return;
+        }
+
+        $by = (int) auth()->id();
+        $log = [];
+        foreach ($rows as $id => $row) {
+            $steps->set($id, $row['on'], (int) round($row['seconds'] * 1000), (int) $row['asks'], (int) $row['cents'], $by);
+            $log[] = ($steps->row($id)['name'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s, {$row['asks']} questions, {$row['cents']} cents";
+        }
+        if ($log !== []) {
+            app(AuditLog::class)->record('settings_changed', $by, null, 'AI in calls: '.implode(' · ', $log));
+        }
+        $this->fillForm($steps);
+        Notification::make()->title($log === [] ? 'Nothing to save' : 'Saved')->success()->send();
+    }
+
+    private function rowOf(string $id): Section
+    {
+        $row = (array) app(AiSteps::class)->row($id);
+        if ($row['models'] === []) {
+            return Section::make((string) $row['name'])->description(self::ABOUT[$id] ?? null)->schema([Text::make((string) self::needs($id, app(AiSteps::class)))]);
+        }
+
+        return Section::make((string) $row['name'])->description(self::ABOUT[$id] ?? null)->columns(['default' => 1, 'sm' => 3])->schema([
+            Toggle::make("asks.{$id}.on")->label('On')->columnSpanFull()
+                // Off and with something missing: it cannot be switched on. One that is on can always be switched off.
+                ->disabled(fn (AiSteps $steps): bool => ! ($this->shown[$id]['on'] ?? false) && self::needs($id, $steps) !== null)
+                ->helperText(fn (AiSteps $steps): string => self::needs($id, $steps) ?? 'Asks '.implode(', then ', $row['models']).'.'),
+            TextInput::make("asks.{$id}.seconds")->label(in_array($id, AiSteps::FIRST_WORDS, true) ? 'Time to the first words' : 'Time limit')
+                ->suffix('seconds')->numeric()->step(0.1)->required()->minValue(AiSteps::MIN_MS / 1000)->maxValue(AiSteps::longest($id) / 1000),
+            TextInput::make("asks.{$id}.asks")->label('Most questions in one call')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
+            TextInput::make("asks.{$id}.cents")->label('Most money in one call')->suffix('US cents')->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_CENTS),
+            Text::make(fn (AiSteps $steps): string => self::changed($steps->row($id) ?? []))
+                ->visible(fn (AiSteps $steps): bool => ($steps->row($id)['at'] ?? null) !== null)->columnSpanFull(),
+        ]);
+    }
+
+    /** What must be done elsewhere before [$id] can be switched on; null when nothing. */
+    private static function needs(string $id, AiSteps $steps): ?string
+    {
+        $missing = $steps->missing($id);
+
+        return match (true) {
+            in_array('known', $missing, true) => 'It is not built yet.',
+            in_array('model', $missing, true) => 'First switch on '.implode(' or ', $steps->row($id)['models'] ?? []).' under Engines for calls.',
+            default => null,
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
+     */
+    private static function typed(array $row): array
+    {
+        $number = static fn (string $name): ?float => is_numeric($row[$name] ?? null) ? (float) $row[$name] : null;
+
+        return [
+            'on' => (bool) ($row['on'] ?? false),
+            'seconds' => $number('seconds'),
+            'asks' => $number('asks') === null ? null : (int) $number('asks'),
+            'cents' => $number('cents') === null ? null : (int) $number('cents'),
+        ];
+    }
+
+    /** @param  array<string, mixed>  $row */
+    private static function changed(array $row): string
+    {
+        $at = Carbon::parse((string) ($row['at'] ?? 'now'))->setTimezone(app(SettingsRepository::class)->consoleTimezone());
+
+        return 'Changed by '.(User::query()->whereKey($row['by'] ?? 0)->value('name') ?? 'somebody who is gone').' on '.$at->format('j M Y, g:i A');
+    }
+
+    /**
+     * The row [$id] as it is saved now, with the usual numbers where it has none.
+     *
+     * @return array{on: bool, seconds: float|null, asks: int|null, cents: int|null}
+     */
+    private static function saved(string $id, AiSteps $steps): array
+    {
+        $row = (array) $steps->row($id);
+        $usual = $steps->usual($id);
+        $ms = $row['timeout_ms'] ?? $usual['timeout_ms'];
+
+        return self::typed(['on' => $row['on'], 'seconds' => $ms === null ? null : $ms / 1000, 'asks' => $row['most_asks'] ?? $usual['most_asks'], 'cents' => $row['most_cents'] ?? $usual['most_cents']]);
+    }
+
+    private function fillForm(AiSteps $steps): void
+    {
+        $this->shown = [];
+        foreach ($steps->ids() as $id) {
+            if (($steps->row($id)['models'] ?? []) !== []) {
+                $this->shown[$id] = self::saved($id, $steps);
+            }
+        }
+        $this->form->fill(['asks' => $this->shown]);
+    }
+}

@@ -16,11 +16,14 @@ use Illuminate\Testing\TestResponse;
 | For the tests of the calls' tickets: a relay that takes them, a key, and a person with every flag and the Pro plan.
 */
 
+require_once __DIR__.'/open_engines.php';
+
 const CALL_FLAGS = ['md_ear2', 'gt_doubt', 'md_check', 'md_agreed'];
 
-/** The relay takes calls (after assistRelaySetUp()) and the server has a key. */
+/** The relay takes calls (after assistRelaySetUp()), the server has a key and made-up engines are open. */
 function callTicketsSetUp(): void
 {
+    openEngines();
     app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', 'features' => ['companion', CallTicket::RELAY_FEATURE]]);
     if (! app(CallKeys::class)->ready()) {
         app(CallKeys::class)->rotate();

@@ -27,21 +27,27 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
+    // The app's addresses for the client's link: which agreement is the asking person's own, and that it was sent (MM-13b).
+    'app/Http/Controllers/Api/Madad/AgreementLinkController.php',
+    // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
+    'app/Services/Deletions/DeletedKinds.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.
     'app/Services/Madad/Reading/FactModel.php', 'app/Services/Madad/Reading/NamedTopic.php', 'app/Services/Madad/Reading/Saver.php',
+    // "Your rules": the person's own list, and what they type into it.
+    'app/Services/Madad/Rules.php',
 ];
 
 /**
  * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
  * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
  */
-const ONE_DOOR_PAGE = [];
+const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php'];
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

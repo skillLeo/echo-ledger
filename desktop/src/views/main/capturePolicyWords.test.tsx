@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { act, render, screen, within } from "@testing-library/react";
 import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makePrivacyStatus, makeSettings } from "../../test/fixtures";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 import { setting } from "../../lib/settingsRegistry";
 import { BADGE_HINT } from "../../lib/privacy";
 import { HONEST_LINE, LAST_CHECK_SENTENCE, SHARE_PRIVACY_LEAD, SharePrivacyPage } from "./PrivacySettings";
@@ -29,6 +30,9 @@ describe("the account's switch and what private means (V23-11)", () => {
 });
 
 describe("the capture policy's words (FIX-01)", () => {
+  // The page before ca_privacy_v2; with it, each window's own switch and line: src/components/privacyV2.test.tsx.
+  keepsFlagsAsSet(["ca_privacy_v2"]);
+
   it("says what the page is about in one line, and how far hiding goes on each system", () => {
     expect(SHARE_PRIVACY_LEAD).toBe("What others see when you share your screen.");
     expect(HONEST_LINE.macos).toBe("Hidden from screenshots and most screen shares. If you share your entire screen in some apps, it may still show. Share a single window to be safe.");

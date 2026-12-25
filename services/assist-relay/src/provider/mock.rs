@@ -13,8 +13,7 @@ use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt, stream};
 
 use super::{CompletionRequest, Provider, ProviderError, Purpose, StreamEvent, TokenStream, Usage};
-use crate::config::{MockLatency, RelayConfig};
-use crate::context::Context;
+use crate::config::{MockLatency, RelayConfig, caches_an_hour};
 use crate::domain::ProviderKind;
 use crate::text::{looks_like_question, normalize, words};
 
@@ -158,8 +157,9 @@ impl MockProvider {
     }
 
     /// Cache accounting: the longest prefix at a cache point seen before is read; up to the last cache point is
-    /// written; the rest is plain input.
-    fn account(&self, model: &str, context: &Context) -> Usage {
+    /// written, for an hour when the request asks for it; the rest is plain input.
+    fn account(&self, request: &CompletionRequest) -> Usage {
+        let (model, context) = (request.model.as_str(), &request.context);
         let mut hasher = DefaultHasher::new();
         let mut tokens = 0u32;
         let mut points = Vec::new();
@@ -179,7 +179,8 @@ impl MockProvider {
             cache.insert((model.to_owned(), hash));
         }
         let written = last.saturating_sub(hit);
-        Usage { input_tokens: tokens - hit - written, cached_input_tokens: hit, cache_write_tokens: written, output_tokens: 0 }
+        let hour = if caches_an_hour(&request.options) { written } else { 0 };
+        Usage { input_tokens: tokens - hit - written, cached_input_tokens: hit, cache_write_tokens: written, cache_write_hour_tokens: hour, output_tokens: 0 }
     }
 }
 
@@ -359,7 +360,7 @@ impl Provider for MockProvider {
                     _ => unreachable!("matched above"),
                 };
                 let next = Duration::from_millis(latency.token_ms);
-                let mut usage = self.account(&request.model, &request.context);
+                let mut usage = self.account(&request);
                 usage.output_tokens = 0;
                 let chunks: Vec<String> = mock_reply(request.purpose, &request.question).split_inclusive(char::is_whitespace).map(str::to_owned).collect();
                 let (before, after) = chunks.split_at(words.min(chunks.len()));
@@ -431,7 +432,7 @@ impl Provider for MockProvider {
             None => mock_reply(request.purpose, &request.question),
         };
         let chunks: VecDeque<String> = text.split_inclusive(char::is_whitespace).map(str::to_owned).collect();
-        let mut usage = self.account(&request.model, &request.context);
+        let mut usage = self.account(&request);
         usage.output_tokens = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
         let early = Some(Usage { output_tokens: 0, ..usage });
         let state = Streaming {
@@ -464,7 +465,7 @@ impl Provider for MockProvider {
         if let Ok(mut warms) = self.warms.lock() {
             warms.push(request.model.clone());
         }
-        let mut usage = self.account(&request.model, &request.context);
+        let mut usage = self.account(&request);
         // A warm-up sends the cached prefix and a one-line placeholder, and asks for no output.
         usage.input_tokens = 8;
         let delay = Duration::from_millis(self.latency_for(&request.model).first_token_ms / 2);
