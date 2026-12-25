@@ -367,6 +367,7 @@ final class DeviceSignIn
         // "Keep my account" (since 2.0.0-l) counts only with the sign-in: a device that cannot be added keeps nothing.
         $kept = $keep && $user->isBeingDeleted();
         [$device, $token] = DB::transaction(function () use ($kept, $user, $workspaceId, $attributes, $ip, $country, $via): array {
+            PairingService::onePersonAtATime($workspaceId, $user->id); // before "Keep my account", which changes the person's row
             if ($kept) {
                 $this->deletion->cancel($user);
             }

@@ -202,25 +202,7 @@ final class UpgradeRequests
         if (! $plan instanceof Plan) {
             throw ValidationException::withMessages(['plan' => 'Choose one of the plans on offer.']);
         }
-        // Since PR-H06 from the plan paid for: during the free trial, Pro is a move up from Free.
-        $current = app(Entitlements::class)->paidPlan($workspaceId);
-        $change = Plan::changeBetween($current, $plan);
-        if ($change === Plan::SAME) {
-            // The plan in use, or one at the same place and price (Plan::changeBetween()).
-            throw ValidationException::withMessages(['plan' => $current->is($plan) ? "You are on {$plan->name} already." : 'Choose one of the plans on offer.']);
-        }
-        $lower = $change === Plan::LOWER;
-        if (! self::mayChange($user, $workspaceId)) {
-            throw new ApiError(403, 'not_allowed', self::NOT_ALLOWED);
-        }
-        // Any change, higher or lower, that keeps the workspace's recordings for fewer days (PlanChange::keeping()); a
-        // higher one only when the asker can answer it ([$confirmHigher]: the web, and apps from CONFIRM_HIGHER_SINCE).
-        if (! $confirmRetention && ($lower || $confirmHigher)) {
-            $keeping = app(PlanChange::class)->keeping($user, $workspaceId, $plan);
-            if ($keeping['shorter'] === true) {
-                throw new ApiError(422, 'needs_confirm', (string) $keeping['message'], ['retention_days' => $keeping]);
-            }
-        }
+        self::changeTo($user, $workspaceId, $plan, $confirmRetention, $confirmHigher);
         $promoCode = filled($promoCode) ? (string) $promoCode : null;
         if ($promoCode !== null) {
             // A code sent with a request is a try like Apply's (PromoCodes::countTry()), and a wrong one is in the audit log.
@@ -235,10 +217,13 @@ final class UpgradeRequests
             }
         }
 
-        $request = DB::transaction(function () use ($user, $workspaceId, $plan, $message, $promoCode, $lower, $current): UpgradeRequest {
+        $request = DB::transaction(function () use ($user, $workspaceId, $plan, $message, $promoCode, $confirmRetention, $confirmHigher): UpgradeRequest {
             // The workspace first, then the person: two admins asking at once take turns (one change waits at a time).
             Workspace::query()->whereKey($workspaceId)->lockForUpdate()->first();
             User::query()->whereKey($user->id)->lockForUpdate()->first();
+            // Asked again from the plan the workspace is on now: staff or a card payment may have changed it meanwhile.
+            app(Entitlements::class)->forget();
+            [$current, $lower] = self::changeTo($user, $workspaceId, $plan, $confirmRetention, $confirmHigher);
             $pending = $this->pendingFor($user);
             if ($pending instanceof UpgradeRequest) {
                 throw new ApiError(409, 'request_pending', "Your request for {$this->planName($pending->plan)} is still waiting. We will tell you once it is decided.", ['request' => $this->payload($pending, created: true)]);
@@ -321,6 +306,37 @@ final class UpgradeRequests
     }
 
     /**
+     * The plan the workspace is on (since PR-H06 the one paid for: during the free trial, Pro is a move up from Free) and
+     * whether [$plan] is below it. Refuses the plan in use, a person who may not change it, and, unless confirmed, one
+     * that keeps the recordings for fewer days.
+     *
+     * @return array{0: Plan, 1: bool}
+     */
+    private static function changeTo(User $user, int $workspaceId, Plan $plan, bool $confirmRetention, bool $confirmHigher): array
+    {
+        $current = app(Entitlements::class)->paidPlan($workspaceId);
+        $change = Plan::changeBetween($current, $plan);
+        if ($change === Plan::SAME) {
+            // The plan in use, or one at the same place and price (Plan::changeBetween()).
+            throw ValidationException::withMessages(['plan' => $current->is($plan) ? "You are on {$plan->name} already." : 'Choose one of the plans on offer.']);
+        }
+        $lower = $change === Plan::LOWER;
+        if (! self::mayChange($user, $workspaceId)) {
+            throw new ApiError(403, 'not_allowed', self::NOT_ALLOWED);
+        }
+        // Any change, higher or lower, that keeps the workspace's recordings for fewer days (PlanChange::keeping()); a
+        // higher one only when the asker can answer it ([$confirmHigher]: the web, and apps from CONFIRM_HIGHER_SINCE).
+        if (! $confirmRetention && ($lower || $confirmHigher)) {
+            $keeping = app(PlanChange::class)->keeping($user, $workspaceId, $plan);
+            if ($keeping['shorter'] === true) {
+                throw new ApiError(422, 'needs_confirm', (string) $keeping['message'], ['retention_days' => $keeping]);
+            }
+        }
+
+        return [$current, $lower];
+    }
+
+    /**
      * Approves: the workspace goes on [$planKey], until [$until], with an optional [$message]; the person is told.
      * Since 2.0.0-ap a plan below the one the workspace is on while its paid time runs starts when that ends
      * (startsAt()); [$until] must then be after that (`422 validation_failed`), and `409 plan_change_waiting` while
@@ -354,8 +370,11 @@ final class UpgradeRequests
             // The workspace first (as create() and cancelWaiting()), then the request.
             Workspace::query()->whereKey($request->workspace_id)->lockForUpdate()->first();
             self::assertOpen(self::lock($request));
-            self::assertNothingWaiting($request->workspace_id, $request->id);
-            $startsAt = self::startsFor($request->workspace_id, $plan);
+            // Read with a lock, and never from this request's memory: a card payment's transaction has read before it came
+            // here, and plain reads would show the workspace as it was then.
+            app(Entitlements::class)->forget();
+            self::assertNothingWaiting($request->workspace_id, $request->id, lock: true);
+            $startsAt = self::startsFor($request->workspace_id, $plan, lock: true);
             if ($noEndDate) {
                 $until = null;
             } elseif ($until === null && ! $plan->costsNothing()) {
@@ -405,10 +424,13 @@ final class UpgradeRequests
         return Plan::changeBetween($current, $plan) === Plan::LOWER && $plan->costsNothing() && $plan->sort_order <= $current->sort_order;
     }
 
-    /** When the workspace's paid time ends, if it is still running; null when it has no end or it is past. */
-    public static function paidEnd(int $workspaceId): ?Carbon
+    /**
+     * When the workspace's paid time ends, if it is still running; null when it has no end or it is past. With [$lock]
+     * (the caller holds its row) as it is now, whatever the transaction has read before.
+     */
+    public static function paidEnd(int $workspaceId, bool $lock = false): ?Carbon
     {
-        $end = Workspace::query()->whereKey($workspaceId)->value('plan_expires_at');
+        $end = Workspace::query()->whereKey($workspaceId)->when($lock, fn ($q) => $q->lockForUpdate())->value('plan_expires_at');
         $end = $end === null ? null : Carbon::parse($end);
 
         return $end !== null && $end->isFuture() ? $end : null;
@@ -416,13 +438,13 @@ final class UpgradeRequests
 
     /**
      * When [$plan] would start in the workspace if approved now: when the paid plan ends for a plan below it while it
-     * runs, else null (at once).
+     * runs, else null (at once). With [$lock] as paidEnd().
      */
-    public static function startsFor(int $workspaceId, Plan $plan): ?Carbon
+    public static function startsFor(int $workspaceId, Plan $plan, bool $lock = false): ?Carbon
     {
-        $current = app(Entitlements::class)->paidPlan($workspaceId);
+        $current = app(Entitlements::class)->paidPlan($workspaceId, $lock);
 
-        return Plan::changeBetween($current, $plan) === Plan::LOWER ? self::paidEnd($workspaceId) : null;
+        return Plan::changeBetween($current, $plan) === Plan::LOWER ? self::paidEnd($workspaceId, $lock) : null;
     }
 
     /** What the admin's approval would start from for [$request]'s plan: as startsFor(), else now. */
@@ -439,16 +461,17 @@ final class UpgradeRequests
         return $request->status === UpgradeRequest::APPROVED && $request->starts_at !== null && $request->started_at === null;
     }
 
-    /** The approved plan change waiting to start in the workspace (one at a time), or null. */
-    public static function waitingFor(int $workspaceId): ?UpgradeRequest
+    /** The approved plan change waiting to start in the workspace (one at a time), or null. With [$lock] as paidEnd(). */
+    public static function waitingFor(int $workspaceId, bool $lock = false): ?UpgradeRequest
     {
-        return UpgradeRequest::query()->waitingToStart()->where('workspace_id', $workspaceId)->latest('starts_at')->first();
+        return UpgradeRequest::query()->waitingToStart()->where('workspace_id', $workspaceId)->latest('starts_at')
+            ->when($lock, fn ($q) => $q->lockForUpdate())->first();
     }
 
     /** `409 plan_change_waiting` (with `plan` and `starts_at`) while an approved change waits to start in the workspace. */
-    private static function assertNothingWaiting(int $workspaceId, ?string $except = null): void
+    private static function assertNothingWaiting(int $workspaceId, ?string $except = null, bool $lock = false): void
     {
-        $waiting = self::waitingFor($workspaceId);
+        $waiting = self::waitingFor($workspaceId, $lock);
         if ($waiting instanceof UpgradeRequest && $waiting->id !== $except) {
             $name = (string) (Plan::query()->where('key', $waiting->approved_plan)->value('name') ?? $waiting->approved_plan);
             $when = $waiting->starts_at?->format('M j, Y');
