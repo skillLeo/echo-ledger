@@ -16,6 +16,7 @@ use App\Models\RequestUpload;
 use App\Models\Screen;
 use App\Models\SentItem;
 use App\Models\SessionLabel;
+use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\ChunkedUploadService;
 use App\Services\ClientAi\ClientWorkspace;
@@ -276,7 +277,7 @@ describe('sharing', function () {
     })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
 
     it('tells the bell again when another request has just told it', function () {
-        $tell = fn () => app(ActivityFeed::class)->sharedWithYou($this->ana, ActivityFeed::line('A recording couldn\'t be saved'), ActivityFeed::line('Urgent'), $this->call->id, $this->owner);
+        $tell = fn () => app(ActivityFeed::class)->sharedWithYou(User::query()->findOrFail($this->ana->id), ActivityFeed::line('A recording couldn\'t be saved'), ActivityFeed::line('Urgent'), $this->call->id, $this->owner);
         DB::transaction(function () use ($tell): void {
             $this->ana->notifications()->count(); // A plain read: from here on they show what is saved now.
             asSomebodyElse($tell);
@@ -357,6 +358,7 @@ describe('submissions', function () {
         expect(CaptureSession::acrossPeople()->sole()->recordings()->count())->toBe(1);
     });
 
+    // Its upload is locked and points at it, so the database lets a delete wait; this keeps it so.
     it('leaves no file behind of a document deleted while it is moved', function (bool $toProject) {
         $document = ClientFile::query()->withoutGlobalScopes()->where('name', 'scope.txt')->sole();
         $delete = fn () => DB::transaction(fn () => ClientFile::query()->withoutGlobalScopes()->whereKey($document->id)->delete());
