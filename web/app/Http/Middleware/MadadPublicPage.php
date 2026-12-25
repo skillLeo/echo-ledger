@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
  * - A right link always opens: thousands of people can share one mobile network's address, so one of them trying links
  *   must not shut the page for the rest. Wrong links are counted per network (IpNetwork: an IPv6 address by its /64);
  *   past WRONG in WINDOW seconds, or the card's own `wrong_links` (config/madad.php), a wrong one gets 429. An answer
- *   that is an error counts as wrong too, but a form sent back (422) comes from a link that opened.
+ *   that is an error counts as wrong too, but not one a card gives only for a link that opened (OPENED).
  * - Every link that does not open gets one and the same page, whatever the card answered with its 404: not a link's
  *   form, unknown, ended, taken back, the flag or the door off.
  * - Every answer, an error too, stays out of caches and search engines and gives the address to no other site.
@@ -37,6 +37,9 @@ final class MadadPublicPage
 
     /** Every request of one network, right links too, a minute. */
     public const REQUESTS = 120;
+
+    /** A form sent back, a text that changed meanwhile, no more answers today: a link that does not open gets 404. */
+    private const OPENED = [409, 422, 429];
 
     public const HEADERS = [
         'Cache-Control' => 'no-store, private',
@@ -68,7 +71,7 @@ final class MadadPublicPage
     {
         $answer = preg_match(self::TOKEN, (string) $request->route('token')) === 1 ? $next($request) : null;
         $status = $answer?->getStatusCode() ?? 404;
-        if ($status < 400 || $status === 422) {
+        if ($status < 400 || in_array($status, self::OPENED, true)) {
             return $answer;
         }
 

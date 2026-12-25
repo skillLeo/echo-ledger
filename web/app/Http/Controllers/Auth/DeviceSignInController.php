@@ -42,7 +42,7 @@ final class DeviceSignInController extends Controller
     {
         $params = $this->params($request->query());
         if ($params === null) {
-            return $this->message(400, 'This sign-in link is not valid', 'Start the sign-in again from the '.Brand::name().' app.');
+            return $this->message(400, __('This sign-in link is not valid'), __('Start the sign-in again from the :brand app.', ['brand' => Brand::name()]));
         }
         $user = Auth::guard('web')->user();
         if (! $user instanceof User) {
@@ -52,7 +52,7 @@ final class DeviceSignInController extends Controller
         try {
             $this->signIn->assertCanSignIn($user);
         } catch (ApiError $e) {
-            return $this->message(403, 'This account cannot sign in a device', $e->getMessage(), url('/app'), 'Open the console');
+            return $this->message(403, __('This account cannot sign in a device'), $e->said(), url('/app'), __('Open the console'));
         }
 
         $response = response()->view('auth.device-sign-in', [
@@ -74,7 +74,7 @@ final class DeviceSignInController extends Controller
     {
         $params = $this->params($request->post());
         if ($params === null) {
-            return $this->message(400, 'This sign-in link is not valid', 'Start the sign-in again from the '.Brand::name().' app.');
+            return $this->message(400, __('This sign-in link is not valid'), __('Start the sign-in again from the :brand app.', ['brand' => Brand::name()]));
         }
         /** @var User $user */
         $user = $request->user('web');
@@ -85,7 +85,7 @@ final class DeviceSignInController extends Controller
             // An account that cannot sign a device in hears so before any proof is asked for or counted.
             $this->signIn->assertCanSignIn($user);
         } catch (ApiError $e) {
-            return $this->message(403, 'This device cannot be signed in', $e->getMessage(), url('/app'), 'Open the console');
+            return $this->message(403, __('This device cannot be signed in'), $e->said(), url('/app'), __('Open the console'));
         }
         if (! WebProof::fresh()) {
             $kind = AccountProof::accepts($user)[0] ?? 'password';
@@ -98,14 +98,14 @@ final class DeviceSignInController extends Controller
             try {
                 $this->proof->check($user, [$kind => $kind === 'password' ? $value : trim($value)]);
             } catch (ApiError $e) {
-                return $back->withErrors(['proof' => __($e->getMessage())]);
+                return $back->withErrors(['proof' => $e->said()]);
             }
             WebProof::remember();
         }
         try {
             $code = $this->signIn->approve($user, $params);
         } catch (ApiError $e) {
-            return $this->message(403, 'This device cannot be signed in', $e->getMessage(), url('/app'), 'Open the console');
+            return $this->message(403, __('This device cannot be signed in'), $e->said(), url('/app'), __('Open the console'));
         }
 
         return redirect()->away(DeviceSignIn::REDIRECT_URI.'?'.http_build_query(['code' => $code, 'state' => $params['state']]));

@@ -26,8 +26,9 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
     expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers", "ca_phone_view"]);
     // The picture scripts' CA_FLAGS_ON=1 asks for the same ones (scripts/cardV2.mjs, assistantHub.mjs, screenHelpShots.mjs).
     expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
-    // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers.
-    expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers"]);
+    // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers, the
+    // "Record?" prompt's second look and the privacy switches.
+    expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers", "ca_mic_prompt_v2", "ca_privacy_v2"]);
     for (const flag of [...FLAGS.split(","), ...LAUNCH_FLAGS.split(",")]) expect(UI_FLAG_NAMES, flag).toContain(flag);
     const was = caFlagsSwitchMode();
     try {
@@ -50,11 +51,11 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
       keepCaFlagsForTests([]);
       caFlagsOnForTests("launch");
       const launch = await readUiState();
-      expect(CA_FLAG_NAMES.filter((n) => launch.flags[n])).toEqual(["ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
+      expect(CA_FLAG_NAMES.filter((n) => launch.flags[n])).toEqual(["ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
       expect(UI_FLAG_NAMES.filter((n) => !n.startsWith("ca_") && launch.flags[n])).toEqual(["ui_v2.library"]);
       keepCaFlagsForTests(["ca_names"]);
       const launchKept = await readUiState();
-      expect(CA_FLAG_NAMES.filter((n) => launchKept.flags[n])).toEqual(["ca_card_v2", "ca_prep_v2", "ca_tiers"]);
+      expect(CA_FLAG_NAMES.filter((n) => launchKept.flags[n])).toEqual(["ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_prep_v2", "ca_tiers"]);
       // The parser itself never changes what the core said.
       expect(parseUiState({ ui_flags: {} })).toEqual(ALL_OFF);
     } finally {
@@ -105,9 +106,10 @@ describe("the pictures show the launch's flags", () => {
       for (const m of code.matchAll(/\$\{(V2_FLAGS|FLAGS)\}(.{0,30})/g)) {
         if (!/^,\$\{(LAUNCH_FLAGS|caFlags\(LAUNCH_FLAGS\))\}/.test(m[2])) problems.push(`${file}: \${${m[1]}}${m[2]}`);
       }
-      // Nor FLAGS alone outside a template (comments and the import left out).
+      // Nor FLAGS alone outside a template, in a list neither ("[FLAGS, …].join", which left the launch's out of the
+      // "Record?" prompt's pictures); comments and the import left out.
       const bare = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/^import .*$/gm, "");
-      for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?![,}])/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
+      for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?!\})/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
       // Nor added to a string ("…&uiflags=" + FLAGS).
       for (const m of bare.matchAll(/\+\s*(V2_FLAGS|FLAGS)\b|\b(V2_FLAGS|FLAGS)\s*\+/g)) problems.push(`${file}: ${m[0]}`);
       // A flag list of its own beside FLAGS ("${FLAGS},ca_names") says less than the launch.
@@ -418,12 +420,15 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
   /** useUiFlags in a view whose recording state is set like MainApp's status: drawn on the next render. */
   function renderRecordingView() {
     let setRecording: (on: boolean) => void = () => undefined;
+    let setScreen: (screen: string) => void = () => undefined;
     const view = renderHook(() => {
       const [recording, set] = useState(false);
+      const [screen, show] = useState("library");
       setRecording = set;
-      return useUiFlags(true, "library", recording);
+      setScreen = show;
+      return useUiFlags(true, screen, recording);
     });
-    return { ...view, setRecording: (on: boolean) => setRecording(on) };
+    return { ...view, setRecording: (on: boolean) => setRecording(on), setScreen: (screen: string) => setScreen(screen) };
   }
 
   it("ui:flags that comes as a recording starts, before that render, waits for the recording's end", async () => {
@@ -445,11 +450,15 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
   });
 
   it("a read that answers as a recording starts, before that render, waits for the recording's end too", async () => {
+    respond("ui_flags", BEFORE_CONFIG);
+    const { result, setRecording, setScreen } = renderRecordingView();
+    await act(flushAsync);
+    // The window has drawn; the next page's read is on its way when the recording starts.
     let answer: (value: unknown) => void = () => undefined;
     respondWith("ui_flags", () => new Promise((done) => { answer = done; }));
-    const { result, setRecording } = renderRecordingView();
+    await act(async () => setScreen("settings"));
     await act(flushAsync);
-    expect(callsOf("ui_flags")).toHaveLength(1);
+    expect(callsOf("ui_flags")).toHaveLength(2);
     await act(async () => {
       setRecording(true);
       answer(V2);
@@ -460,6 +469,22 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
     respond("ui_flags", V2);
     await act(async () => setRecording(false));
     await act(flushAsync);
+    expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+  });
+
+  it("the window's first read that answers as a recording starts is drawn at once: it had drawn nothing to change (BW-104)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    respondWith("ui_flags", () => new Promise((done) => { answer = done; }));
+    const { result, setRecording } = renderRecordingView();
+    await act(flushAsync);
+    expect(result.current[3]).toBe(true);
+    await act(async () => {
+      setRecording(true);
+      answer(V2);
+      for (let i = 0; i < 25; i++) await Promise.resolve();
+    });
+    await act(flushAsync);
+    expect(result.current[3]).toBe(false);
     expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
   });
 
@@ -640,10 +665,68 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
       expect(failing.result.current[2]).toBeNull();
     });
 
-    it("never waits signed out, while recording, or in the pill and the after-call card (atOnce: false)", async () => {
+    // BW-104: the main window is built each time it opens, so its first read may fall in a call.
+    it("opened in the middle of a recording it reads the flags for its start; then nothing changes until the recording ends", async () => {
+      respond("ui_flags", HEARD_V2);
+      const { result, rerender } = renderHook(({ screen, recording }) => useUiFlags(true, screen, recording), { initialProps: { screen: "library", recording: true } });
+      expect(result.current[3]).toBe(true);
+      await act(flushAsync);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      expect(result.current[2]).toBe("library");
+      respond("ui_flags", CLASSIC);
+      await emitEvent("ui:flags", CLASSIC);
+      rerender({ screen: "settings", recording: true });
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(1);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      rerender({ screen: "settings", recording: false });
+      await act(flushAsync);
+      expect(result.current[0].classic).toBe(true);
+      expect(result.current[2]).toBe("settings");
+    });
+
+    it("opened in a recording before the core has heard, it waits for the core's ui:flags, FLAGS_WAIT_MS at most", async () => {
+      vi.useFakeTimers();
+      respond("ui_flags", NOT_YET);
+      const answered = renderHook(() => useUiFlags(true, "library", true));
+      await act(flushAsync);
+      expect(answered.result.current[3]).toBe(true);
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(answered.result.current[3]).toBe(false);
+      expect(answered.result.current[0].flags["ui_v2.shell"]).toBe(true);
+      answered.unmount();
+      const late = renderHook(({ recording }) => useUiFlags(true, "library", recording), { initialProps: { recording: true } });
+      await act(flushAsync);
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS));
+      expect(late.result.current[3]).toBe(false);
+      expect(late.result.current[2]).toBe("library");
+      // Drawn as the read had it: a late answer waits for the end of the recording.
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      await act(flushAsync);
+      expect(late.result.current[0]).toEqual(ALL_OFF);
+      late.rerender({ recording: false });
+      await act(flushAsync);
+      expect(late.result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("a recording that starts while the window still waits does not end its wait with everything off", async () => {
+      respond("ui_flags", NOT_YET);
+      const { result, rerender } = renderHook(({ recording }) => useUiFlags(true, "library", recording), { initialProps: { recording: false } });
+      await act(flushAsync);
+      rerender({ recording: true });
+      await act(flushAsync);
+      expect(result.current[3]).toBe(true);
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("never waits signed out, or in the pill and the after-call card (atOnce: false)", async () => {
       respond("ui_flags", NOT_YET);
       expect(renderHook(() => useUiFlags(false, "library", false)).result.current[3]).toBe(false);
-      expect(renderHook(() => useUiFlags(true, "library", true)).result.current[3]).toBe(false);
+      expect(renderHook(() => useUiFlags(false, "library", true)).result.current[3]).toBe(false);
       const pill = renderHook(() => useUiFlags(true, "run-1", false, { atOnce: false }));
       expect(pill.result.current[3]).toBe(false);
       await act(flushAsync);

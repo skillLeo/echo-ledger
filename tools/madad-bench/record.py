@@ -83,7 +83,7 @@ def read_call(messages) -> Call:
         for f in rec["facts"]:
             r = line.red.get(f["id"])
             if f["state"] in RED and r is None:
-                line.red[f["id"]] = {"from": now, "until": None, "end": f["state"], "in_heard": f.get("in_heard"), "missing": "heard" in f.get("missing", [])}
+                line.red[f["id"]] = {"from": now, "until": None, "end": f["state"], "in_heard": f.get("in_heard"), "missing": "heard" in f.get("missing", []), "kind": f["kind"]}
             elif r is not None:
                 r["end"] = f["state"]
                 r["until"] = now if f["state"] != "checking" and r["until"] is None else r["until"]
@@ -138,7 +138,7 @@ def score_rows(call: Call, truth: list[dict], base: dict, side: str = "them") ->
     rows, reds = [], []
     for lines, said in together([l for l in call.lines.values() if l.rec["side"] == side], truth):
         lang = said[0]["lang"] if said else lines[0].rec.get("lang", "en")
-        text, red, grey, first, first_red, second = "", [], [], "", [], []
+        text, red, grey, first, first_red, second, own = "", [], [], "", [], [], [[], []]
         for l in lines:
             shown, r, g = on_screen(l.rec)
             text, first = (text + "\n" if text else ""), (first + "\n" if first else "")
@@ -150,16 +150,22 @@ def score_rows(call: Call, truth: list[dict], base: dict, side: str = "them") ->
                 first_red.append((x, l, (place[0] + len(first), place[1] + len(first)) if place else None))
             text, first = text + shown, first + heard
             second += [l.rec["ear2"]["text"]] if l.rec.get("ear2", {}).get("text") else []
+            for k, x in enumerate(l.rec.get("as heard", ())):              # before the names list was asked: what an ear can do alone
+                own[k] += [x] if x else []
         what = "\n".join(t["truth"] for t in said)
         rows.append({**base, "lang": lang, "clip": "+".join(t["clip"] for t in said) or "nothing was said", "set": "+".join(sorted({t["set"] for t in said})),
-                     "truth": what, "truth_facts": [f for t in said for f in t["truth_facts"]], **({"words": [w for t in said for w in t["words"]]} if all(t.get("words") is not None for t in said) else {}), "heard": text, "marked": red, "not checked": grey, "ear1": first, "ear2": "\n".join(second),
+                     "truth": what, "truth_facts": [f for t in said for f in t["truth_facts"]], **({"words": [w for t in said for w in t["words"]]} if all(t.get("words") is not None for t in said) else {}), **({"names": True} if any(t.get("names") for t in said) else {}), "heard": text, "marked": red, "not checked": grey, "ear1": "\n".join(own[0]) or first, "ear2": "\n".join(own[1] or second),
                      "first_word_ms": min((l.words_ms - l.rec["start_ms"] for l in lines if l.words_ms is not None), default=None),
                      "settled_ms": max((l.settled_ms - l.rec["end_ms"] for l in lines if l.settled_ms is not None), default=None),
                      "done_ms": max((l.done_ms - l.rec["end_ms"] for l in lines if l.done_ms is not None), default=None)})
         real, seen = key_facts.read(what, lang), key_facts.read(first, lang)
         wrong = key_facts.compare_facts(real, seen)
+        bad_names = []
+        if rows[-1].get("names"):
+            from bench_score import judge
+            bad_names = [v.place for v in judge({**rows[-1], "heard": first, "marked": []}).facts if v.kind in ("name", "new name") and v.verdict != "right" and v.place]
         for x, l, place in first_red:
-            useful = any((d.second and place and d.second.start < place[1] and place[0] < d.second.end) or (d.second is None and x["missing"]) for d in wrong)
+            useful = x["kind"] == "name" and bool(place) and any(a < place[1] and place[0] < b for a, b in bad_names) or any((d.second and place and d.second.start < place[1] and place[0] < d.second.end) or (d.second is None and x["missing"]) for d in wrong)
             reds.append({**{k: base[k] for k in base if k in ("engine", "condition", "family", "voice")}, "lang": lang, "line": l.rec["id"], "end": x["end"],
                          "ms": None if x["until"] is None else x["until"] - x["from"], "useful": useful})
     return rows, reds
