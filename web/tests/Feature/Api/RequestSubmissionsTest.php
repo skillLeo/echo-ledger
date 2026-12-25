@@ -331,12 +331,21 @@ it('counts a start whose anti-bot check did not pass', function () {
 });
 
 it('reads at most 60 refused messages an hour from one network', function () {
-    RateLimiter::increment('request-refused:127.0.0.1', LimitRequestSends::SECONDS, LimitRequestSends::REFUSED - 1);
+    RateLimiter::increment('request-uncounted:127.0.0.1', LimitRequestSends::SECONDS, LimitRequestSends::UNCOUNTED - 1);
 
     submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(422);
     submitPost($this, ['message_html' => '<p>'.str_repeat('x', 1001).'</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
     submitPost($this, ['message_html' => '<p>Hi</p>'])->assertCreated();
+});
+
+it('reads the same message sent again at most 60 times an hour from one network', function () {
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertCreated();
+    foreach (range(1, LimitRequestSends::UNCOUNTED) as $ignored) {
+        submitPost($this, ['message_html' => '<p>Once</p>'])->assertOk();
+    }
+    submitPost($this, ['message_html' => '<p>Once</p>'])->assertStatus(429)->assertHeader('Retry-After');
+    expect(RequestSubmission::acrossPeople()->count())->toBe(1);
 });
 
 it('takes 100 submissions a day on a link, counting only those it made', function () {

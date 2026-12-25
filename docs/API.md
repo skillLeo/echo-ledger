@@ -2458,7 +2458,7 @@ Once its send made its submission, a file call on it is `409 already_sent` ("Sen
 - `POST /r/{token}/submissions` — throttled (the request page's limiter, 100 a day per link, and since 2.0.0-cn the same
   10 and 60 an hour as `sends`, counted apart from them; `429 rate_limited` with `Retry-After`). A message refused for
   its form or for want of room, and one sent again, is not counted; a wrong send token or anti-bot answer is. Past 60
-  refused calls an hour a network waits too:
+  of those uncounted calls an hour a network waits too:
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
    "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}
