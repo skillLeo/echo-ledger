@@ -1,8 +1,11 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -67,9 +70,10 @@ class SettingsLabelsTest : ScreenTest() {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             val toasts = rememberEchoToastState()
             CompositionLocalProvider(LocalEchoToasts provides toasts) {
-                Box {
+                // The message at the bottom, as in the app: at the top it would lie over Back.
+                Box(Modifier.fillMaxSize()) {
                     V2SettingsScreen(vm, flags, {}, {}, { p, _ -> Text("classic $p") }, { _, _ -> }, {})
-                    EchoToastHost(toasts)
+                    EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
