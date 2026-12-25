@@ -19,7 +19,8 @@ internal class CallSound(
     private val tap: SoundTap,
     private val library: Door = Door.Real,
     private val steadyMs: () -> Long = SystemClock::elapsedRealtime
-) : SoundOut, AutoCloseable {
+) : SoundOut,
+    AutoCloseable {
     /** [SoundLibrary], so that a test can stand in its place. */
     interface Door {
         fun create(): Long
@@ -84,7 +85,7 @@ internal class CallSound(
 
     /** The helper's word about a side without sound. */
     fun hole(hole: Hole) {
-        holes += hole
+        if (!stopped) holes += hole
     }
 
     override fun take(flush: Boolean): ByteArray? {

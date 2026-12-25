@@ -278,6 +278,9 @@ class RecordingService : LifecycleService() {
         }
     private var destroyed = false
 
+    /** Who takes the sound of a call for its checks, asked once a call when its first sound is kept; null: nobody. */
+    internal var callEar: (recordingId: String) -> CallEar? = { null }
+
     private var capture: Capture? = null
         set(value) {
             field = value
@@ -2669,7 +2672,12 @@ class RecordingService : LifecycleService() {
         val levels by lazy { CaptureLevels(this.channels) }
         private val debugWav by lazy { DebugWav.open(this@RecordingService, id, this.channels, Pcm.CAPTURE_RATE) }
 
+        /** What came until now, kept or not: the capture helper counts its frames in the same way. */
+        private var frames = 0L
+        private val ear = CaptureEar { callEar(id) }
+
         fun consume(bytes: ByteArray, length: Int) {
+            frames += length / (2 * channels)
             if (paused) return // not captured, not streamed
             if (!soundLogged && length > 0) {
                 soundLogged = true
@@ -2747,6 +2755,7 @@ class RecordingService : LifecycleService() {
             debugWav?.write(bytes, length)
             levels.add(samples)
             speech.add(samples)
+            if (stream && channels == 2) ear.put(samples, encoder.framesWritten, frames)
             if (!stream || streamers.isEmpty()) return
             if (channels == 2) {
                 val (me, client) = Pcm.deinterleave(samples)
@@ -2776,6 +2785,7 @@ class RecordingService : LifecycleService() {
             active = false
             helperStop?.invoke()
             readerThread?.join(3_000)
+            ear.over()
             streamers.values.forEach { it.stop() }
             if (streamers.isNotEmpty()) Thread.sleep(1_500) // last caption turns arrive
             reportUsage()
@@ -2859,6 +2869,7 @@ class RecordingService : LifecycleService() {
             active = false
             helperStop?.invoke()
             readerThread?.join(3_000)
+            ear.over()
             streamers.values.forEach { it.stop() }
             reportUsage()
             runCatching { encoder.finish() }

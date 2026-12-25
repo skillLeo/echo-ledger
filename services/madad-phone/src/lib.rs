@@ -2,6 +2,8 @@
 //! here is only what Kotlin needs to reach them (README.md).
 
 pub mod call;
+#[cfg(feature = "trial")]
+mod ear;
 pub mod fault;
 mod java;
 mod sound;

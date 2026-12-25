@@ -111,9 +111,16 @@ class CallRelayTest {
         waitFor("all of it") { relay.connections[0].came.size == 21 }
         assertEquals(listOf("call.state") + both(0, 1_000), relay.connections[0].came.toList())
 
+        // Spoken while the second connection is not ready yet. (What went into the broken one in the moment before
+        // the phone knew of the break is lost with it; the packets' own times say so to the ear.)
+        relay.saysReady = false
         relay.cut()
+        waitFor("the second connection") { relay.connections.size == 2 }
         call.speak(1_000, 1_300)
-        waitFor("the rest") { relay.connections.size == 2 && relay.connections[1].came.size == 7 }
+        Thread.sleep(200)
+        assertEquals(emptyList<String>(), relay.connections[1].came.toList())
+        relay.connections[1].socket!!.send(PretendRelay.READY)
+        waitFor("the rest") { relay.connections[1].came.size == 7 }
         assertEquals(listOf("call.state") + both(1_000, 1_300), relay.connections[1].came.toList())
         assertEquals("one ticket is enough", 1, asked.get())
         assertEquals("a short break tells nobody", emptyList<CallNews>(), news.toList())
@@ -469,7 +476,7 @@ class CallRelayTest {
         connected(1)
         val before = threads("OkHttp")
         for (n in 1..1_000) {
-            relay.connections[n - 1].socket!!.cancel()
+            relay.cut()
             waitFor("connection ${n + 1}") { relay.connections.size > n && relay.connections[n].came.isNotEmpty() }
         }
         assertEquals("one for the whole call", 1, threads("call-relay"))

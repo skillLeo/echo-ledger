@@ -23,6 +23,9 @@ class Connection(val ticket: String?, val path: String) {
     val came = CopyOnWriteArrayList<String>()
     val texts = CopyOnWriteArrayList<String>()
 
+    /** The pieces of sound byte for byte. */
+    val sounds = CopyOnWriteArrayList<ByteString>()
+
     @Volatile var socket: WebSocket? = null
 
     @Volatile var closed: Int? = null
@@ -83,6 +86,7 @@ class PretendRelay : Closeable {
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            one.sounds += bytes
             one.came += PretendSound.name(bytes)
         }
 
@@ -94,7 +98,6 @@ class PretendRelay : Closeable {
 
     override fun close() {
         cable.close()
-        connections.forEach { it.socket?.cancel() }
         server.close()
     }
 
