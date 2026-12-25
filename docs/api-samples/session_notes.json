@@ -1,7 +1,7 @@
 {
     "data": {
-        "id": "01m6s1x81c95ew4gqyrmzeej5v",
-        "session_id": "01m6s1x6v38xtqnqa6exvtgtmn",
+        "id": "01map0gjwvs110xeh22pwz2txy",
+        "session_id": "01map0gb30t4xw0e1gbx97z819",
         "status": "ready",
         "error": null,
         "language": "en",
@@ -41,11 +41,18 @@
                 "items": [
                     {
                         "text": "Launch on November 15",
-                        "verify": false,
+                        "verify": true,
                         "lines": [
                             3
                         ],
-                        "at_ms": 14575
+                        "at_ms": 14575,
+                        "check": [
+                            {
+                                "kind": "date",
+                                "shown": "November 15",
+                                "heard": null
+                            }
+                        ]
                     }
                 ]
             },
@@ -64,11 +71,11 @@
                 ]
             }
         ],
-        "created_at": "2026-11-06T18:28:33Z",
+        "created_at": "2026-12-25T07:09:14Z",
         "session": {
-            "id": "01m6s1x6v38xtqnqa6exvtgtmn",
+            "id": "01map0gb30t4xw0e1gbx97z819",
             "title": "Retainer check-in, renamed",
-            "started_at": "2026-11-05T10:15:00Z",
+            "started_at": "2026-12-24T10:15:00Z",
             "duration_ms": 19375
         }
     }

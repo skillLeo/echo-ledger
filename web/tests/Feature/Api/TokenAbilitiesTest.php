@@ -114,6 +114,9 @@ function abilityRoutes(): array
         'order lists' => ['PUT', '/api/lists/order', 'sessions:write'],
         'change list' => ['PATCH', "/api/lists/{$id}", 'sessions:write'],
         'delete list' => ['DELETE', "/api/lists/{$id}", 'sessions:write'],
+        // Since 2.0.0-ce: the default labels, and Undo of a delete.
+        'add default lists' => ['POST', '/api/lists/defaults', 'sessions:write'],
+        'restore list' => ['POST', "/api/lists/{$id}/restore", 'sessions:write'],
         // Since 2.0.0-p: saved views and the filter panel's counts.
         'views' => ['GET', '/api/views', 'library:read'],
         'make view' => ['POST', '/api/views', 'sessions:write'],

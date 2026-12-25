@@ -60,8 +60,15 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
     /** A model id as Google writes them (it goes into the request path). */
     public const MODEL_PATTERN = '/^gemini-[a-z0-9][a-z0-9.\-]{1,70}$/';
 
-    /** Offered in Settings: the current Pro model first, the flagship and the last stable Flash (docs, 2026-11-04). */
-    public const SUGGESTED_MODELS = ['gemini-3.1-pro-preview', 'gemini-4-argon', 'gemini-3.6-flash'];
+    /** Offered in Settings: the current Pro model first, the flagship and the last stable Flash (docs, 2026-12-25). */
+    public const SUGGESTED_MODELS = ['gemini-3.1-pro-preview', 'gemini-4-carbon', 'gemini-3.6-flash'];
+
+    /**
+     * Names Google closed and what answers for them (docs, 2026-12-25): since 2026-12-15 `gemini-4-argon` is answered by
+     * Carbon, at the same price, and refused for new projects. A name saved in Settings or brought back by an older
+     * settings file is read as the new one.
+     */
+    public const RENAMED_MODELS = ['gemini-4-argon' => 'gemini-4-carbon'];
 
     private const BASE = 'https://generativelanguage.googleapis.com';
 
@@ -131,10 +138,11 @@ final class GeminiDriver implements ClipTranscriber, SttProvider
         return self::modelOr($this->settings->get('gemini.model', self::DEFAULT_MODEL));
     }
 
-    /** [$value] when it reads as a Gemini model id, else the default. */
+    /** [$value] when it reads as a Gemini model id (a closed one as its new name), else the default. */
     public static function modelOr(mixed $value): string
     {
         $value = is_string($value) ? trim($value) : '';
+        $value = self::RENAMED_MODELS[$value] ?? $value;
 
         return preg_match(self::MODEL_PATTERN, $value) === 1 ? $value : self::DEFAULT_MODEL;
     }
