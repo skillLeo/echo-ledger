@@ -1,0 +1,40 @@
+{
+  "wrong": "data.line.facts[0].value: yes, no or not yet",
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-76",
+      "side": "them",
+      "n": 76,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "ur",
+      "ears": 2,
+      "heard": {"text": "جی ہاں، ٹھیک ہے۔"},
+      "shown": {"text": "جی ہاں، ٹھیک ہے۔", "from": "ear1"},
+      "translation": {"lang": "en", "text": "Yes, that's fine.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-76/f1",
+          "kind": "yesno",
+          "value": true,
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [0, 6],
+          "in_shown": [0, 6],
+          "in_translation": [0, 3],
+          "sound": [40400, 40900],
+          "readings": [{"value": "yes", "text": "جی ہاں", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}
