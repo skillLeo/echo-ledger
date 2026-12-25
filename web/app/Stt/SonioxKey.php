@@ -22,8 +22,15 @@ final class SonioxKey
     /** The `protocols` value of an app that sends Soniox's key with the connection, never in a message. */
     public const ON_CONNECT = 'soniox_rt_header';
 
-    /** Soniox's own date, at its earliest moment, when config names none. */
-    public const DEFAULT_CUTOFF = '2027-01-15T00:00:00Z';
+    /**
+     * When config names no moment: Soniox names a day and no time zone, and 15 January begins at 14 January, 10:00 UTC
+     * (UTC+14). Earlier than Soniox costs older apps Live Translate only, in proper words; later would give them keys
+     * that are refused once the stream opens.
+     */
+    public const DEFAULT_CUTOFF = '2027-01-14T10:00:00Z';
+
+    /** A whole moment: date, time and time zone. `now`, a year or a day alone would be read as some other time. */
+    private const MOMENT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/D';
 
     /** Whether the app sends Soniox's key with the connection: ON_CONNECT is in its `protocols`. */
     public static function sentWithConnection(mixed $protocols): bool
@@ -37,10 +44,13 @@ final class SonioxKey
         $configured = config('echoledger.soniox_key_in_message_until');
         if (is_string($configured) && $configured !== '') {
             try {
-                return CarbonImmutable::parse($configured);
+                if (preg_match(self::MOMENT, $configured) === 1) {
+                    return CarbonImmutable::parse($configured);
+                }
             } catch (Throwable) {
-                Log::warning('A cutoff in the configuration is not a date; the default is used', ['config' => 'echoledger.soniox_key_in_message_until']);
+                // No such day or hour: said below.
             }
+            Log::warning('A cutoff in the configuration is not a date with a time and a time zone; the default is used', ['config' => 'echoledger.soniox_key_in_message_until']);
         }
 
         return CarbonImmutable::parse(self::DEFAULT_CUTOFF);
