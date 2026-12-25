@@ -17,8 +17,8 @@ use App\Services\TranscriptExporter;
  */
 final class CheckMarks
 {
-    /** The words of the mark by kind; every other kind (amount, number, percent, duration, code) is AMOUNT. */
-    public const LABELS = ['date' => 'Check date', 'time' => 'Check time'];
+    /** The words of the mark by kind; every other kind (amount, percent, duration) is AMOUNT. */
+    public const LABELS = ['number' => 'Check number', 'code' => 'Check number', 'date' => 'Check date', 'time' => 'Check time'];
 
     public const AMOUNT = 'Check amount';
 

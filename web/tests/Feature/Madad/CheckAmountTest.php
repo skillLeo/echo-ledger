@@ -76,9 +76,9 @@ beforeEach(function () {
 });
 
 describe('the words of the mark', function () {
-    it('says amount for amounts, numbers, percents, durations and codes, date for dates and time for times', function () {
-        expect(array_map(CheckMarks::label(...), ['amount', 'number', 'percent', 'duration', 'code', 'date', 'time']))
-            ->toBe(['Check amount', 'Check amount', 'Check amount', 'Check amount', 'Check amount', 'Check date', 'Check time']);
+    it('says amount for amounts, percents and durations, number for numbers and codes, date for dates and time for times', function () {
+        expect(array_map(CheckMarks::label(...), ['amount', 'percent', 'duration', 'number', 'code', 'date', 'time']))
+            ->toBe(['Check amount', 'Check amount', 'Check amount', 'Check number', 'Check number', 'Check date', 'Check time']);
     });
 
     it('says "check", never "wrong": the translation may be right', function () {
@@ -96,7 +96,7 @@ describe('the words of the mark', function () {
         'left out of the translation' => ['T27', ' [Check amount: ثلاثة أسابيع]'],
         'added by the translation: there are no original words' => ['T29', ' [Check amount]'],
         'two percents that changed places' => ['T16', ' [Check amount: ثلاثين بالمية]'],
-        'a code' => ['T26', ' [Check amount: صفر خمسة خمسة واحد اثنين]'],
+        'a code' => ['T26', ' [Check number: صفر خمسة خمسة واحد اثنين]'],
     ]);
 
     it('names each of several things on one line, and has no mark for none', function () {
