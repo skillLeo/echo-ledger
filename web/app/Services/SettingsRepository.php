@@ -175,7 +175,9 @@ final class SettingsRepository
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
-            'elevenlabs' => ['live_captions' => 0.47, 'dictation' => 0.47, 'final_transcript' => 0.27, 'voice_note' => 0.27],
+            // https://elevenlabs.io/pricing/api, read on 25 Dec 2026: a recording US$0.20, live 0.22, word hints 0.05 more. A
+            // saved table moves too (migration 2027_02_12).
+            'elevenlabs' => ['live_captions' => 0.27, 'dictation' => 0.27, 'final_transcript' => 0.25, 'voice_note' => 0.25],
             // Since 24 Dec 2026: Azure's MAI-Transcribe-2 price (US$0.54 an hour, Microsoft's retail price, a promotion until
             // 31 Dec 2026; what it costs after that was not published). A stored 0.10 moves too (migration 2027_02_06).
             'azure_mai' => ['final_transcript' => 0.54, 'voice_note' => 0.54],

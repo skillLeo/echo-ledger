@@ -4420,8 +4420,8 @@ the usage ledger:
   one (one multiplexed file). whisper.cpp and Parakeet rows have cost 0 and are not billable.
 - `cost_usd = billed_ms / 3 600 000 × price` with the price (USD per audio hour per channel) of
   `(provider, use case)` at the time the row is written. Defaults (keyterm add-ons included, so the estimate errs
-  high): AssemblyAI live captions 0.45, dictation 0.45, final transcript 0.26, voice note 0.26; ElevenLabs 0.47,
-  0.47, 0.27, 0.27; Azure MAI final transcript 0.10, voice note 0.10 (launch price until 2026-12-31; the standard
+  high): AssemblyAI live captions 0.45, dictation 0.45, final transcript 0.26, voice note 0.26; ElevenLabs 0.27,
+  0.27, 0.25, 0.25; Azure MAI final transcript 0.10, voice note 0.10 (launch price until 2026-12-31; the standard
   model is 0.36).
 - The month is the calendar month in the console's display time zone. The limit applies to the whole server.
 - When the limit is reached: `stt/token` → `403 budget_exceeded`; a final transcript that has not been submitted
