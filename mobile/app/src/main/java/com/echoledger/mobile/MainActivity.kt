@@ -91,6 +91,7 @@ import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.Motion
 import com.echoledger.mobile.ui.OnboardingScreen
 import com.echoledger.mobile.ui.PairingScreen
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.ProjectsScreen
 import com.echoledger.mobile.ui.ProjectsTarget
 import com.echoledger.mobile.ui.ReadyCheckSheet
@@ -806,12 +807,10 @@ class MainActivity : FragmentActivity() {
                             val activityBell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
                             EchoBottomBar(
                                 tabs = MAIN_TABS.map {
-                                    if (it.key ==
-                                        TAB_ACTIVITY
-                                    ) {
-                                        it.copy(bell = activityBell)
-                                    } else {
-                                        it
+                                    when (it.key) {
+                                        TAB_ACTIVITY -> it.copy(bell = activityBell)
+                                        TAB_CLIENTS -> it.copy(label = PlaceNames.classic(settings.uiFlags))
+                                        else -> it
                                     }
                                 },
                                 current = tab,
@@ -1224,7 +1223,7 @@ private val TAB_ORDER = listOf(TAB_LIBRARY, TAB_CLIENTS, TAB_RECORD, TAB_ACTIVIT
 /** Library · Clients · [record] · Activity · You (since v1.3). */
 internal val MAIN_TABS = listOf(
     NavTab(TAB_LIBRARY, "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    NavTab(TAB_CLIENTS, "Projects", Icons.Outlined.Folder, Icons.Rounded.Folder),
+    NavTab(TAB_CLIENTS, PlaceNames.classic(emptyMap()), Icons.Outlined.Folder, Icons.Rounded.Folder),
     NavTab(TAB_ACTIVITY, "Activity", Icons.Outlined.Notifications, Icons.Rounded.Notifications),
     NavTab(TAB_YOU, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)
 )

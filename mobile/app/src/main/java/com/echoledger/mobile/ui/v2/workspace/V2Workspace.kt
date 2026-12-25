@@ -57,8 +57,10 @@ import com.echoledger.mobile.data.MemoryItemDto
 import com.echoledger.mobile.data.ProjectScreenDto
 import com.echoledger.mobile.data.WorkspaceDto
 import com.echoledger.mobile.ui.MainViewModel
+import com.echoledger.mobile.ui.PlaceNames
 import com.echoledger.mobile.ui.ProjectMenuDialogs
 import com.echoledger.mobile.ui.ProjectTree
+import com.echoledger.mobile.ui.placeText
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBanner
@@ -432,9 +434,9 @@ fun V2WorkspaceScreen(
             com.echoledger.mobile.ui.v2.components.EchoBackToTop(pageScroll, Modifier.align(Alignment.BottomEnd))
         }
     }
-    val archivedWords = stringResource(R.string.v2_ws_archived_done, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
+    val archivedWords = placeText(PlaceNames.Line.Archived, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
     val unarchivedWords = stringResource(R.string.v2_ws_unarchived_done)
-    val pinnedWords = stringResource(R.string.v2_ws_pinned_done, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
+    val pinnedWords = placeText(PlaceNames.Line.Pinned, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
     val unpinnedWords = stringResource(R.string.v2_ws_unpinned_done)
     if (menuOpen) {
         EchoBottomSheet(onDismiss = { menuOpen = false }, title = project.name) {
@@ -535,7 +537,7 @@ private fun Crumbs(path: List<ClientDto>, onOpenProject: (String?) -> Unit) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EchoButton(stringResource(R.string.v2_ws_projects), { onOpenProject(null) }, kind = EchoButtonKind.Plain)
+        EchoButton(placeText(PlaceNames.Line.Heading), { onOpenProject(null) }, kind = EchoButtonKind.Plain)
         path.forEach { crumb ->
             Text("›", style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
             EchoButton(crumb.name, { onOpenProject(crumb.id) }, kind = EchoButtonKind.Plain)

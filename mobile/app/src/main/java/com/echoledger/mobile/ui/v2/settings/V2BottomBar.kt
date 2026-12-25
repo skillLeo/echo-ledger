@@ -60,6 +60,7 @@ import com.echoledger.mobile.ui.v2.shell.EchoRecordButton
 import com.echoledger.mobile.ui.v2.shell.V2Tab
 import com.echoledger.mobile.ui.v2.shell.barDestination
 import com.echoledger.mobile.ui.v2.shell.barIcon
+import com.echoledger.mobile.ui.v2.shell.barLabels
 import com.echoledger.mobile.ui.v2.shell.barWords
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -158,6 +159,7 @@ private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
     val sep = stringResource(R.string.v2_chp_list_sep)
     val read = (onBar.take(half).map { words.getValue(it) } + record + onBar.drop(half).map { words.getValue(it) }).joinToString(sep)
     val described = stringResource(R.string.v2_bar_preview, read)
+    val labels = barLabels()
     Box(
         Modifier
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
@@ -178,7 +180,7 @@ private fun BarPreview(onBar: List<V2Tab>, words: Map<V2Tab, String>) {
             }
     ) {
         EchoBottomBar(
-            destinations = onBar.map { barDestination(it, words) },
+            destinations = onBar.map { barDestination(it, labels, words) },
             selectedKey = onBar.firstOrNull()?.name.orEmpty(),
             onSelect = {},
             centreAt = half,
