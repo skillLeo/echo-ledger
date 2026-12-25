@@ -1,4 +1,4 @@
-// Pictures and measures of the call window's frame (MC-03) and its Adjust panel, sizes and drag line (MC-07): scripts/screens/madadFrame.html in the Mac engine (WebKit) and
+// Pictures and measures of the call window's frame and its Adjust panel, sizes and drag line: scripts/screens/madadFrame.html in the Mac engine (WebKit) and
 // the Windows engine (Chromium, as WebView2). For every picture: page errors, sideways or page scrolling, buttons that
 // leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
 // everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.

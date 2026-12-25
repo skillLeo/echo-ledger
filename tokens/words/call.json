@@ -1081,7 +1081,7 @@
     },
     "before.reading": {
       "en": "{assistant} has read {read} of {of} calls",
-      "ar": "قرأ {assistant} {read} من {of} مكالمات",
+      "ar": "قرأ {assistant} من المكالمات: {read} من {of}",
       "ur": "{assistant} نے {of} میں سے {read} کالیں پڑھ لیں",
       "note": "New text, not in the design"
     },

@@ -23,6 +23,10 @@ describe("the frame's styles", () => {
     expect([...used].filter((name) => !new RegExp(`${name}\\s*:`).test(known))).toEqual([]);
   });
 
+  it("never cut off the reason of a button in a low window's strip", () => {
+    expect(css).toMatch(/\.mdf\[data-strip="row"\] \.mdf-strip-cards \{[^}]*overflow: visible/);
+  });
+
   it("are the only styles: no part of the frame sets one itself", () => {
     const parts = [here, adjust, pages, strip].flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => join(dir, f)));
     expect(parts.length).toBeGreaterThan(8);

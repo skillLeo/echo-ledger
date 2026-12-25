@@ -6,6 +6,7 @@ import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
 import type { BeforeData, Check, Known } from "./data";
+import { Words } from "./Words";
 
 export interface BeforeProps {
   lang: WindowLang;
@@ -32,7 +33,8 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
   const { them, file } = data;
   const name = them?.name ?? "";
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
-  const ready = data.checks.every((c) => c.state === "ok");
+  // Every kind has to be looked at: with none of them nothing is known.
+  const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
   const wrong = data.checks.some((c) => c.state === "wrong");
   return (
     <div className="mdp">
@@ -48,7 +50,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
           {data.checks.map((c) => (
             <button key={c.kind} type="button" className="mdp-check" data-state={c.state} onClick={() => onCheck(c.kind)}>
               <FrameIcon name={ICON[c.kind]} />
-              <span className="mdp-words"><span className="mdp-quiet">{w(NAME[c.kind], { name: name || w("before.they") })}</span><span className="mdp-value">{c.value}</span>{c.state === "wrong" && c.help && <span className="mdp-help">{c.help}</span>}</span>
+              <span className="mdp-words"><span className="mdp-quiet">{w(NAME[c.kind], { name: name || w("before.they") })}</span><span className="mdp-value"><Words lang={lang}>{c.value}</Words></span>{c.state === "wrong" && c.help && <span className="mdp-help"><Words lang={lang}>{c.help}</Words></span>}</span>
               <FrameIcon name={c.state === "ok" ? "check" : c.state === "wrong" ? "warn" : "more"} />
             </button>
           ))}
@@ -66,15 +68,15 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
         ) : (
           <>
             <div className="mdp-two">
-              <Brief icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
-              <Brief icon="clock" tone="care" name={w("L.openT")} known={data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
+              <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
+              <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
             </div>
             <h3 className="mdp-title">{w("L.lines")}</h3>
             {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
             <ul className="mdp-sentences">
               {data.sentences.map((s) => (
                 <li key={s.id} className="mdp-sentence">
-                  <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}>{s.text.text}</span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}>{s.meaning.text}</span>}</span>
+                  <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}><Words lang={s.text.lang}>{s.text.text}</Words></span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}><Words lang={s.meaning.lang}>{s.meaning.text}</Words></span>}</span>
                   <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} reason={onHear ? null : w("after.notYet")} onPress={() => onHear?.(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>
                 </li>
               ))}
@@ -86,12 +88,12 @@ export function Before({ lang, assistant, data, goal, onGoal, onCheck, onPick, o
   );
 }
 
-function Brief({ icon, tone, name, known, none }: { icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; none: string }) {
+function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; none: string }) {
   return (
     <section className="mdp-brief" aria-label={name}>
       <h3 data-tone={known.length > 0 ? tone : undefined}><FrameIcon name={icon} />{name}</h3>
       {known.length === 0 && <p className="mdp-quiet">{none}</p>}
-      {known.map((k) => <p key={k.id} className="mdp-known"><strong>{k.text}</strong><span className="mdp-quiet">{k.from}</span></p>)}
+      {known.map((k) => <p key={k.id} className="mdp-known"><strong><Words lang={lang}>{k.text}</Words></strong><span className="mdp-quiet"><Words lang={lang}>{k.from}</Words></span></p>)}
     </section>
   );
 }

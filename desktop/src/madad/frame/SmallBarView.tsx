@@ -12,7 +12,7 @@ export interface SmallBarViewProps {
   state: "recording" | "paused" | "crashed";
   privacy: ShareLineKind;
   onOpen: () => void;
-  /** The last line and the open card (MC-04, MC-06), under the bar. */
+  /** The last line and the open card, under the bar. */
   children?: ReactNode;
 }
 

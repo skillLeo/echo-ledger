@@ -8,6 +8,7 @@ import { Act } from "./Act";
 import { AgreementCard } from "./AgreementCard";
 import type { AfterData } from "./data";
 import { LearnedCards, type LearnedCardsProps } from "./LearnedCards";
+import { Words } from "./Words";
 
 export interface AfterProps {
   lang: WindowLang;
@@ -43,13 +44,13 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
         {!data.reading && data.steps.length === 0 && <p className="mdp-quiet">{w("after.noSteps")}</p>}
         <div className="mdp-list">
           {data.steps.map((s) => (
-            <label key={s.id} className="mdp-step" data-done={s.done || undefined}><input type="checkbox" checked={s.done} onChange={(e) => onStep(s.id, e.target.checked)} /><span className="mdp-words"><span className="mdp-value">{s.text}</span><span className="mdp-quiet">{s.from}</span></span></label>
+            <label key={s.id} className="mdp-step" data-done={s.done || undefined}><input type="checkbox" checked={s.done} onChange={(e) => onStep(s.id, e.target.checked)} /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{s.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{s.from}</Words></span></span></label>
           ))}
         </div>
         {data.open.length > 0 && <h2 className="mdp-big-title">{w("L.openT")}</h2>}
         <div className="mdp-list">
           {data.open.map((o) => (
-            <div key={o.id} className="mdp-open"><FrameIcon name="clock" /><span className="mdp-words"><span className="mdp-value">{o.text}</span><span className="mdp-quiet">{o.from}</span></span>
+            <div key={o.id} className="mdp-open"><FrameIcon name="clock" /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{o.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{o.from}</Words></span></span>
               <Act look="outlined" icon={o.reminded ? "check" : undefined} label={`${w(o.reminded ? "after.reminderOn" : "L.openB")}: ${o.text}`} pressed={o.reminded ?? false} reason={onRemind ? null : w("after.notYet")} onPress={() => onRemind?.(o.id)}>{w(o.reminded ? "after.reminderOn" : "L.openB")}</Act></div>
           ))}
         </div>
@@ -63,7 +64,7 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
               <ol className="mdp-three">{([["after.step1"], ["after.step2", { name }], ["after.step3"]] as const).map(([key, fill], n) => <li key={key}><span aria-hidden="true">{n + 1}</span>{w(key, fill)}</li>)}</ol>
             ) : <p className="mdp-quiet" role="status">{w("after.saidOnly")}</p>}
             {message && (
-              <div className="mdp-message"><span className="mdp-quiet">{w("L.msgT", { name })}</span><span {...langProps(message.text.lang)}>{message.text.text}</span>{message.meaning && <span className="mdp-meaning" {...langProps(message.meaning.lang)}>{message.meaning.text}</span>}</div>
+              <div className="mdp-message"><span className="mdp-quiet">{w("L.msgT", { name })}</span><span {...langProps(message.text.lang)}><Words lang={message.text.lang}>{message.text.text}</Words></span>{message.meaning && <span className="mdp-meaning" {...langProps(message.meaning.lang)}><Words lang={message.meaning.lang}>{message.meaning.text}</Words></span>}</div>
             )}
             <div className="mdp-acts">
               <Act look="main" icon="chat" reason={built(onWhatsApp)} onPress={() => onWhatsApp?.()}>{w("L.wa")}</Act>
