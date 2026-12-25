@@ -12,6 +12,15 @@ use super::PROTECTED;
 /// The bundle id of EchoLedger and the prefix of its helpers'.
 pub const OWN_BUNDLE: &str = "com.echoledger";
 
+/// The program files of EchoLedger and of EchoLedger Test on Windows (tauri.test.conf.json `mainBinaryName`).
+const OWN_PROGRAMS: [&str; 2] = ["echoledger-desktop.exe", "echoledger-test.exe"];
+
+/// Whether a program on Windows is EchoLedger or EchoLedger Test (pure), by its file's name: when both run, neither takes
+/// the other's microphone for a call, as on a Mac, where [`OWN_BUNDLE`] covers both.
+pub fn is_own_program(image: &str) -> bool {
+    OWN_PROGRAMS.iter().any(|own| image.trim().eq_ignore_ascii_case(own))
+}
+
 /// One process Core Audio lists, as call detection reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioUse {
@@ -72,6 +81,20 @@ mod tests {
 
     fn used(pid: u32, bundle: &str, input: bool, output: bool) -> AudioUse {
         AudioUse { pid, bundle: bundle.into(), input, output }
+    }
+
+    #[test]
+    fn echoledger_and_a_test_build_beside_it_are_never_each_others_call() {
+        // Windows, by the program's file name.
+        assert!(["echoledger-desktop.exe", "EchoLedger-Desktop.EXE", "echoledger-test.exe"].iter().all(|own| is_own_program(own)));
+        assert!(!["", "chrome.exe", "echoledger.exe.zoom.exe", "my-echoledger-test.exe"].iter().any(|other| is_own_program(other)));
+        let test: serde_json::Value = serde_json::from_str(include_str!("../../tauri.test.conf.json")).unwrap();
+        assert!(is_own_program(&format!("{}.exe", test["mainBinaryName"].as_str().unwrap())));
+        assert!(is_own_program(&format!("{}.exe", env!("CARGO_PKG_NAME"))));
+        // A Mac, by the bundle id.
+        for identifier in ["com.echoledger.desktop", "com.echoledger.desktop.test"] {
+            assert!(is_own(1, identifier, OWN, None, &[]), "{identifier}");
+        }
     }
 
     #[test]

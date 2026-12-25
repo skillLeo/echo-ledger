@@ -69,6 +69,27 @@ describe("what our user wants from the call", () => {
     expect(other.current.goal).toBe("");
   });
 
+  it("an emptied field takes back what stood there, also when the core said late what that was", async () => {
+    for (const first of ["", "The new one"]) {
+      let answer = (_text: string) => {};
+      const late = { ...core(), read: () => new Promise<string>((done) => { answer = done; }) };
+      const { result } = renderHook(() => useGoal(late));
+      act(() => result.current.onGoal(first || "x"));
+      if (first) await pass(GOAL_PAUSE_MS);
+      await act(async () => answer("The old one"));
+      act(() => result.current.onGoal(""));
+      await pass(GOAL_PAUSE_MS);
+      expect(written(late)).toEqual(first ? [first, ""] : [""]);
+    }
+  });
+
+  it("a page that goes before the core has answered writes nothing over what it keeps", async () => {
+    const late = { ...core(), read: () => new Promise<string>(() => {}) };
+    renderHook(() => useGoal(late)).unmount();
+    await pass(GOAL_PAUSE_MS);
+    expect(late.write).not.toHaveBeenCalled();
+  });
+
   it("tries again when a text could not be kept", async () => {
     const kept = core();
     kept.write.mockRejectedValueOnce(new Error("disk full"));

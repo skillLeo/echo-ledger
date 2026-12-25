@@ -30,7 +30,7 @@ commands.allow = [
   "client_rule_delete", "client_rules", "client_screens", "client_update", "client_workspace", "copy_last_minutes",
   "core_words_set", "delete_session", "device_rename", "device_revoke", "diagnostic_report_copy", "dictation_history",
   "dictation_history_clear", "dock_activity_set", "entitlements_get", "error_report", "export_for_ai",
-  "export_transcript", "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new",
+  "export_transcript", "fact_answer", "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new",
   "import_pick", "import_voice_notes", "input_devices", "last_device_report", "library_folder", "library_list",
   "library_refresh", "library_views", "library_views_version", "link_open", "links_resolve", "list_clients",
   "list_create", "list_delete", "list_restore", "list_update", "lists_defaults", "lists_get", "lists_order", "live_translate_status", "lock_now",
@@ -39,8 +39,9 @@ commands.allow = [
   "mic_last_not_recorded", "mic_users", "native_menu_popup", "notification_send", "notification_test",
   "notify_when_ready", "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize", "pair_device",
   "pause_recording", "pending_assign_client", "pending_delete", "pending_delete_undo", "pending_keep",
-  "pending_keep_audio", "pending_list", "pending_rename", "pending_set_language", "permission_notice_dismiss",
-  "permission_request", "permissions_status", "plan_change_cancel", "plan_change_preview", "plan_change_request",
+  "pending_keep_audio", "pending_list", "pending_rename", "pending_set_language", "people_list", "permission_notice_dismiss",
+  "permission_request", "permissions_status", "person_get", "person_label", "person_rule_delete", "person_rule_read",
+  "person_rule_save", "person_rules", "person_where", "person_where_set", "plan_change_cancel", "plan_change_preview", "plan_change_request",
   "playable_audio", "privacy_concealed", "privacy_diagnostics", "privacy_hide_again", "privacy_main_hide",
   "privacy_main_show", "privacy_move_to_other_display", "privacy_open_check", "privacy_open_share_settings",
   "privacy_set_hidden", "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
@@ -66,7 +67,7 @@ commands.allow = [
   "sign_in_password", "skipped_list", "skipped_restore", "stop_recording", "stop_sharing", "storage_addons",
   "storage_free_up", "storage_get_more_open", "storage_info", "storage_space", "support_contact", "support_send",
   "support_whatsapp_open", "test_capture", "title_double_click", "toggle_captions", "toggle_mic_note",
-  "toggle_voice_note", "transcript_detail", "transcript_edit", "transcript_replace", "transcript_restore",
+  "toggle_voice_note", "topic_answer", "transcript_detail", "transcript_edit", "transcript_replace", "transcript_restore",
   "transcript_revisions", "transcript_suggestion", "transcript_views", "transcript_views_make",
   "transcription_key_delete", "transcription_key_set", "translate_apps", "translate_start", "translate_status",
   "translate_stop", "translate_toggle_lock", "trash_keep_hours", "ui_classic_set", "ui_design_set", "ui_flags",
@@ -206,16 +207,18 @@ commands.allow = [
 identifier = "window-call"
 description = "The call window (views/call/CallApp)."
 commands.allow = [
-  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "privacy_concealed",
-  "privacy_status", "set_window_theme", "title_double_click", "translate_apps", "translate_start", "translate_status",
-  "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "madad_command", "madad_follow",
+  "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps",
+  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance",
+  "window_ready", "window_titlebar",
 ]
 
 [[permission]]
 identifier = "window-call-bar"
 description = "The call window's small bar (views/call/CallBar)."
 commands.allow = [
-  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "privacy_concealed",
-  "privacy_status", "set_window_theme", "title_double_click", "translate_apps", "translate_start", "translate_status",
-  "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_facts", "call_share", "call_window", "error_report", "live_translate_status", "madad_command", "madad_follow",
+  "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps",
+  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance",
+  "window_ready", "window_titlebar",
 ]
