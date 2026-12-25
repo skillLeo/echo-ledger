@@ -11,12 +11,13 @@
 //! | A sentence that both microphone and loudspeaker gave is kept once, on the side it was said | [`echo`], [`turns`], [`levels`] |
 //! | A long line is cut where a person would stop, never inside a price, a date or a name | [`cut`] |
 //! | Which words are which line, the late translation, a line that is taken back | [`heard`] |
+//! | They go on in another language than the one we think | [`speaks`] |
 //! | All of it for one call | [`FirstEar`] |
 //!
 //! No clock, no thread, no network, no logging: the app says what time it is and what came. What people said never has a
 //! `Debug` that prints it where a log or a panic message could take it by accident ([`protocol::HeardLine`]).
 //!
-//! The parts were copied from `desktop/src-tauri/src/stt/{protocol,seam,echo,captions,cut,heard}.rs` and
+//! The parts but `speaks` were copied from `desktop/src-tauri/src/stt/{protocol,seam,echo,captions,cut,heard}.rs` and
 //! `audio/levels.rs`. Until the computer uses this crate itself, a change to one of them belongs into both.
 
 pub mod cut;
@@ -26,6 +27,7 @@ pub mod heard;
 pub mod levels;
 pub mod protocol;
 pub mod seam;
+pub mod speaks;
 pub mod turns;
 
 pub use first_ear::{Engine, FirstEar};
