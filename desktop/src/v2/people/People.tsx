@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Banner, Icons, Toast, ToastRegion } from "../components";
 import {
-  isReading, shortName, whyOf, type PeopleError, type PeopleList as ListData, type PeopleSource, type Person, type PersonRow, type Proof, type CallRow, type DocumentRow, type Rule, type RuleMeaning,
+  isReading, shortName, whyOf, type PeopleError, type PeopleList as ListData, type PeopleSource, type Person, type Proof, type CallRow, type DocumentRow, type Rule, type RuleMeaning,
   type Teaching, type Topic, type Verdict,
 } from "./data";
 import { failedWords, PeoplePlace, useWords } from "./context";
@@ -37,7 +37,7 @@ export interface PeopleProps {
   onOpenFile?: (id: string, page: number | null) => void;
   /** Today's menus of Projects (Archived, Shared with me, sort; members, filing rules, screens, archive…). */
   listMenu?: ReactNode;
-  personMenu?: (row: PersonRow) => ReactNode;
+  personMenu?: ReactNode;
 }
 
 type Loaded<T> = { state: "loading" } | { state: "failed"; why: PeopleError["why"] } | { state: "there"; value: T; stale: PeopleError["why"] | null };
@@ -185,7 +185,8 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
 
   const listPage = () => {
     if (list.state === "loading") return instead(<Waiting />);
-    if (list.state === "failed") return instead(<Failed why={list.why} onAgain={() => void listAgain()} />);
+    // The menu leads to today's projects, which have answers of their own: they stay in reach when this one fails.
+    if (list.state === "failed") return instead(<Failed why={list.why} onAgain={() => void listAgain()} menu={listMenu} />);
     const data = list.value;
     const loose = {
       data, filing, onChoose: () => setOpen({ what: "file" }),
@@ -199,7 +200,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
   const onePage = (who: string) => {
     const known = people.find((one) => one.id === who)?.name;
     if (person.state === "loading") return instead(<Waiting rows />, known);
-    if (person.state === "failed") return instead(<Failed why={person.why} onAgain={() => void personAgain()} />, known);
+    if (person.state === "failed") return instead(<Failed why={person.why} onAgain={() => void personAgain()} menu={personMenu} />, known);
     const p = person.value;
     const openCall = onOpenCall && (() => onOpenCall(who));
     const { setAuto, tryIt: ask, rateTry, addText } = source;
@@ -207,7 +208,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
     const files = filesFor(who);
     if (view.page === "teach") {
       if (teaching.state === "loading") return instead(<Waiting rows />, known);
-      if (teaching.state === "failed") return instead(<Failed why={teaching.why} onAgain={() => void teachingAgain()} />, known);
+      if (teaching.state === "failed") return instead(<Failed why={teaching.why} onAgain={() => void teachingAgain()} menu={personMenu} />, known);
       return (
         <TeachMadad person={p} teaching={teaching.value} actions={{
           back: () => go({ page: "person", id: who }), openCall, talk: onTalk && (() => onTalk(who)), openProof, tryIt, failed, files,
@@ -220,7 +221,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
       );
     }
     return (
-      <PersonPage person={p} tab={tab} onTab={setTab} menu={personMenu?.(p.row)} actions={{
+      <PersonPage person={p} tab={tab} onTab={setTab} menu={personMenu} actions={{
         back: () => go({ page: "list" }), rename: () => setOpen({ what: "rename" }), teach: () => go({ page: "teach", id: who }), openCall, openProof, tryIt, files,
         setLabel: (label) => save(() => source.setLabel(who, label)),
         setAuto: setAuto && ((on) => save(() => setAuto(who, on))),
@@ -261,7 +262,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
           onSave={async (place) => { await setWhere(row.id, place); close(); toPlace(); }} />
       )}
       {open?.what === "rule" && row && (
-        <WriteRule title={w("fix")} start={open.rule.text} topicId={open.rule.topicId} onRead={(text) => source.readRule(row.id, text)} onClose={close}
+        <WriteRule title={w("fix")} start={open.rule.text} topic={open.rule.topicId ? { id: open.rule.topicId, kind: open.rule.meaning?.kind ?? null } : undefined} onRead={(text) => source.readRule(row.id, text)} onClose={close}
           onSave={async (rule) => { await act(() => source.changeRule(row.id, open.rule, rule)); close(); }} />
       )}
       {open?.what === "ask-rule" && row && (
