@@ -133,7 +133,7 @@ class PlaceNamesShotsTest : ScreenTest() {
         page {
             V2WorkspaceScreen(
                 vm,
-                WorkspaceFixtures.PROJECT,
+                WorkspaceFixtures.FOLDER,
                 onBack = {},
                 onOpenProject = {},
                 onOpenRecording = {},
