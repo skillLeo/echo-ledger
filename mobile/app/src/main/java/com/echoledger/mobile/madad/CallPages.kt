@@ -48,7 +48,7 @@ internal fun Before(now: CallNow, around: CallAround, modifier: Modifier = Modif
             val theirs = writtenIn(sides?.them?.lang)
             Said(words.texts.words.of("phone.consent", theirs), theirs, EchoTokens.Phone.callSay, app.textPrimary, Modifier.fillMaxWidth())
             if (theirs != words.code) {
-                Word(words.word("phone.consent"), EchoTokens.Phone.callMeaning, app.textSecondary, Modifier.fillMaxWidth())
+                Said(words.word("phone.consent"), words.code, EchoTokens.Phone.callMeaning, app.textSecondary, Modifier.fillMaxWidth())
             }
         }
         val rows = listOfNotNull(
@@ -78,7 +78,8 @@ private fun LastAgreed(agreed: Agreed) {
         PartTitle(BothYes, words.word("phone.lastAgreed"), tone.ink)
         for ((topic, value, proof) in known) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
-                Word("${own(topic.names.of(words.code))}: ${own(value)}", EchoTokens.Phone.callLastAgreed, app.textPrimary)
+                val point = "${own(topic.names.of(words.code))}: ${own(value)}"
+                Said(point, words.code, EchoTokens.Phone.callLastAgreed, app.textPrimary)
                 proof?.let { words.texts.values.proof(it, words.code) }?.let { Word(it, EchoTokens.Phone.callStatus, app.textSecondary) }
             }
         }
@@ -138,7 +139,7 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
                     heading()
                     liveRegion = LiveRegionMode.Polite
                 }
-                Word(words.word("W.agreed"), EchoTokens.Phone.callAgreed, tone.ink, title)
+                Said(words.word("W.agreed"), words.code, EchoTokens.Phone.callAgreed, tone.ink, title)
                 Cross { actions.send(CallCommand.closeCard(card.id)) }
             }
             now.agreed.agreedAt?.let { words.texts.values.timeOf(it, words.code) }?.let {
@@ -174,6 +175,6 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
 @Composable
 private fun Point(topic: Topic, value: CallValue, language: String, modifier: Modifier) = Column(modifier) {
     val app = CallLook.colors.app
-    Said(topic.names.of(language), language, EchoTokens.Phone.callStatus, app.textSecondary)
-    Said(CallLook.words.texts.values.of(value, language).orEmpty(), language, EchoTokens.Phone.callTitle, app.textPrimary)
+    Word(topic.names.of(language), EchoTokens.Phone.callStatus, app.textSecondary, language = language)
+    Word(CallLook.words.texts.values.of(value, language).orEmpty(), EchoTokens.Phone.callTitle, app.textPrimary, language = language)
 }

@@ -35,7 +35,7 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
  * weight, so no word moves when it becomes clear.
  */
 
-/** Words with one look, such as a label, a value or a sentence to say. */
+/** Words with one look, such as a sentence to say. */
 @Composable
 internal fun Said(
     text: String,
@@ -44,10 +44,14 @@ internal fun Said(
     color: Color,
     modifier: Modifier = Modifier,
     align: TextAlign = TextAlign.Start,
-    maxLines: Int = Int.MAX_VALUE
-) = Said(remember(text, language) { PaintedRow(language, listOf(Piece(text))) }, style, color, modifier, align, maxLines)
+    maxLines: Int = Int.MAX_VALUE,
+    letters: Letters = Letters.of(language)
+) {
+    val row = remember(text, language) { PaintedRow(language, listOf(Piece(text))) }
+    Said(row, style, color, modifier, align, maxLines, letters = letters)
+}
 
-/** Words of the call screen itself, in its own language. */
+/** The screen's own words (a title, a label, a value, a button), in the plain letters of its language. */
 @Composable
 internal fun Word(
     text: String,
@@ -55,8 +59,9 @@ internal fun Word(
     color: Color,
     modifier: Modifier = Modifier,
     align: TextAlign = TextAlign.Start,
-    maxLines: Int = Int.MAX_VALUE
-) = Said(text, CallLook.words.code, style, color, modifier, align, maxLines)
+    maxLines: Int = Int.MAX_VALUE,
+    language: String = CallLook.words.code
+) = Said(text, language, style, color, modifier, align, maxLines, Letters.plain(language))
 
 /** A row in pieces. [fine]: small words, whose marks are thinner and closer. */
 @Composable
@@ -67,11 +72,11 @@ internal fun Said(
     modifier: Modifier = Modifier,
     align: TextAlign = TextAlign.Start,
     maxLines: Int = Int.MAX_VALUE,
-    fine: Boolean = false
+    fine: Boolean = false,
+    letters: Letters = Letters.of(row.lang)
 ) {
     val look = CallLook.colors
-    val letters = Letters.of(row.lang)
-    val drawn = remember(row, look) { draw(row, letters, look) }
+    val drawn = remember(row, letters, look) { draw(row, letters, look) }
     var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
     val marks = if (drawn.marks.isEmpty()) {
         Modifier

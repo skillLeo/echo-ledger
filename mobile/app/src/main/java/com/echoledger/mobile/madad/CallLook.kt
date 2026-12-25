@@ -90,7 +90,10 @@ internal fun CallTheme(language: String, dark: Boolean, content: @Composable () 
     }
 }
 
-/** The letters a language is drawn in. They follow the language, never a guess from the text; "ur-Latn" is Latin. */
+/**
+ * The letters a language is drawn in. They follow the language, never a guess from the text; "ur-Latn" is Latin. Urdu has
+ * two: Nastaliq for what is said and what it means, and the plain Arabic letters for the screen's own words ([plain]).
+ */
 internal enum class Letters(val rtl: Boolean, val family: FontFamily) {
     LATIN(false, Inter),
     ARABIC(true, ArabicNaskh),
@@ -124,6 +127,9 @@ internal enum class Letters(val rtl: Boolean, val family: FontFamily) {
                 else -> LATIN
             }
         }
+
+        /** For titles, labels, values and buttons, as on the computer. */
+        fun plain(language: String): Letters = of(language).let { if (it.rtl) ARABIC else it }
 
         private val ARABIC_SCRIPT = setOf("ar", "fa", "ps", "ckb")
     }

@@ -20,6 +20,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import com.echoledger.mobile.ui.design.ArabicNaskh
+import com.echoledger.mobile.ui.design.Inter
+import com.echoledger.mobile.ui.design.UrduNastaliq
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -197,6 +200,19 @@ class CallScreensTest {
         language = "en"
         compose.waitForIdle()
         assertTrue(box(words("bar.9")).left > box(words("bar.2")).left)
+    }
+
+    @Test
+    fun `what is said is in Nastaliq, and the words of the screen are in plain letters`() {
+        show(SavedCall.at("ur", SavedCall.PRICE))
+        fun letters(text: String) = compose.onAllNodes(reads(text), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+            .layouts().first().layoutInput.style.fontFamily
+        assertEquals(UrduNastaliq, letters(now.say!!.meaning!!.text))
+        assertEquals(ArabicNaskh, letters(now.say!!.text!!))
+        for (key in listOf("L.sayT", "L.another", "bar.9", "phone.wasAgreed")) assertEquals(key, ArabicNaskh, letters(words(key)))
+        language = "en"
+        compose.waitForIdle()
+        assertEquals(Inter, letters(words("bar.9")))
     }
 
     @Test

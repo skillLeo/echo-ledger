@@ -83,7 +83,12 @@ private fun ValueBox(box: CardBox, tone: Tone, modifier: Modifier) {
             .semantics(mergeDescendants = true) { }
     ) {
         if (box.label.isNotEmpty()) Word(box.label, EchoTokens.Phone.callStatus, app.textSecondary)
-        Said(box.text, box.language ?: CallLook.words.code, EchoTokens.Phone.callValue, if (box.marked) tone.ink else app.textPrimary)
+        val ink = if (box.marked) tone.ink else app.textPrimary
+        if (box.language != null) {
+            Said(box.text, box.language, EchoTokens.Phone.callValue, ink)
+        } else {
+            Word(box.text, EchoTokens.Phone.callValue, ink)
+        }
         if (box.under != null) Word(box.under, EchoTokens.Phone.callStatus, app.textSecondary)
     }
 }
