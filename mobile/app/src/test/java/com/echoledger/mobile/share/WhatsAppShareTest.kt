@@ -70,6 +70,10 @@ class WhatsAppShareTest : ScreenTest() {
         assertEquals(audio, voice.clipData!!.getItemAt(0).uri)
         assertNull(voice.`package`)
         assertTrue(WhatsAppShare.clip("x".repeat(WhatsAppShare.MAX_TEXT + 5)).endsWith("(cut: the whole transcript is in EchoLedger)"))
+        // A last line whose "[Check amount]" did not fit is left out: its number would be read as a sure one.
+        val before = "x".repeat(WhatsAppShare.MAX_TEXT - 20)
+        val cut = WhatsAppShare.clip("$before\nIt is 50,000 riyals. [Check amount: \u2068خمسة عشر\u2069]")
+        assertEquals("$before\n… (cut: the whole transcript is in EchoLedger)", cut)
     }
 
     private fun install(vararg packages: String) = packages.forEach { pkg ->
