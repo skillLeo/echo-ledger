@@ -1,0 +1,52 @@
+[package]
+name = "madad-engines"
+version = "0.1.0"
+description = "Speech engines that check a live caption: a short clip in, the words out. One driver per vendor, one shape for all."
+authors = ["EchoLedger"]
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# The pretend vendor on 127.0.0.1 and the checks every driver must pass (src/testing.rs). Never in a release build.
+testing = ["dep:axum", "dep:futures-util"]
+
+[dependencies]
+base64 = "0.22.1"
+madad-core = { path = "../madad-core" }
+# The vendors' APIs. TLS through rustls with ring, as in the relay; the system's root certificates; HTTP/1.1 only.
+reqwest = { version = "0.13.5", default-features = false, features = ["multipart", "rustls-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+# The pretend vendor's server (feature `testing`).
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"], optional = true }
+
+[dev-dependencies]
+# This crate's own tests use the pretend vendor.
+madad-engines = { path = ".", features = ["testing"] }
+tokio = { version = "1.54.1", features = ["net", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+# Quick test builds: no debug info, and no time spent on taking out what little there is.
+[profile.dev]
+debug = false
+strip = "none"
