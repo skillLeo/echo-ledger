@@ -61,7 +61,7 @@ describe("the step in the real window", () => {
 
   it("while the call is being started only a no counts, and the step says that it starts", async () => {
     await draw({ ...ASKS, step: { ...ASKS.step!, starting: true } });
-    expect(screen.getByRole("status").textContent).toBe("Nothing is recorded yetIt starts in a moment. Nothing is heard yet.");
+    expect(screen.getAllByRole("status")[0].textContent).toBe("Nothing is recorded yetIt starts in a moment. Nothing is heard yet.");
     press("Everybody said yes");
     press("Not yet");
     expect(notYet).not.toHaveBeenCalled();

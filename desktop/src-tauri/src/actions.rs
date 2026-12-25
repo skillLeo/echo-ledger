@@ -2382,7 +2382,7 @@ pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
         return;
     }
     let dir = paths::recordings(&state.data_dir).join(&client_ref);
-    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&client_ref);
+    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_of(&client_ref);
     // Its sessions are deleted for the account it started in (another account signed in since: held for it).
     let started = state.recording_sign_ins.of(&client_ref);
     if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock, || delete_for_locked(&state, started.as_ref())) {
@@ -2707,15 +2707,17 @@ async fn end_after_problem(app: &AppHandle) {
 /// Library or kept at once as "After a call" says. True when it is kept.
 fn keep_unfinished(app: &AppHandle, client_ref: &str) -> bool {
     let state = app.state::<crate::AppState>();
-    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
-    let _ = delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());
     let dir = paths::recordings(&state.data_dir).join(client_ref);
-    // Somebody said no to it: what was written goes, as it does where the files could be finished.
+    // Somebody said no to it: what was written goes, as it does where the files could be finished, and every session it has on
+    // the server with it.
     if crate::said_yes::gate::decided(client_ref) {
-        drop_for_rule(app, &dir, client_ref, late.as_slice(), state.recording_sign_ins.of(client_ref).as_ref());
+        let sessions = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_failed_stop(client_ref);
+        drop_for_rule(app, &dir, client_ref, &sessions, state.recording_sign_ins.of(client_ref).as_ref());
         state.recording_sign_ins.forget(client_ref);
         return false;
     }
+    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
+    let _ = delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());
     // Put back for its own account (its owner.json, under the queue lock); its sign-in is let go of then.
     let kept = crate::recovery::recover_now(&state.data_dir, &dir, Utc::now(), &state.queue_lock);
     state.recording_sign_ins.forget(client_ref);
@@ -4348,7 +4350,9 @@ mod pill_tests {
         assert_eq!(code().matches("said_yes::gate::decided(").count(), 2, "here, and where the files could not be finished");
         let keep = body(code(), "fn keep_unfinished(");
         let place_in_keep = |what: &str| keep.find(what).unwrap_or_else(|| panic!("{what}"));
-        let gone = place_in_keep("if crate::said_yes::gate::decided(client_ref) {\n        drop_for_rule(app, &dir, client_ref,");
+        let gone = place_in_keep("if crate::said_yes::gate::decided(client_ref) {");
+        let dropped = place_in_keep("drop_for_rule(app, &dir, client_ref, &sessions,");
+        assert!(gone < place_in_keep(".end_failed_stop(client_ref);") && place_in_keep(".end_failed_stop(client_ref);") < dropped, "with every session it has on the server");
         assert!(gone < place_in_keep("crate::recovery::recover_now("), "it is never recovered");
         assert!(body(code(), "pub async fn stop_recording(").contains("keep_unfinished(app, r) || crate::said_yes::gate::goes(r)"), "and that is no error");
         let asked = place("let said_no = crate::said_yes::gate::decided(&client_ref);");
@@ -4545,7 +4549,7 @@ mod pill_tests {
         // window behind others or a notification turned off. The pill, still on screen as it closes, says it now.
         let decide = body(code(), "fn decide_finished(");
         let silent = &decide[decide.find("if silent {").unwrap()..decide.find("return Ok(false);").unwrap()];
-        let on_purpose = silent.find("if pill != Some(CallChoice::Delete) {").expect("not for Stop and delete");
+        let on_purpose = silent.find("if pill != Some(CallChoice::Delete) && !said_no {").expect("not for Stop and delete, nor after a no");
         let said = silent
             .find("crate::lifecycle::emit(app, crate::overlay::PILL, \"pill:nothing\", crate::words::tr(crate::overlay::pill_life::nothing_recorded(withheld)));")
             .expect("{silent}");
