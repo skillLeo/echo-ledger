@@ -31,6 +31,8 @@ final readonly class NamedTopic
 
     private const MAX_WORDS = 4;
 
+    private const MAX_JOINERS = 3;
+
     private const MAX_LETTERS = 40;
 
     /** So many words for it are looked for, and so many kept in each language. */
@@ -99,16 +101,37 @@ final readonly class NamedTopic
     }
 
     /**
-     * A few words of letters only, no number, and nothing that tells anybody to do something. Two words that the sign of
-     * Urdu holds together are looked at as two as well.
+     * A few words of letters only, no number, and nothing that tells anybody to do something, in whatever way the joiners
+     * in it are read.
      */
     private static function isName(string $name, string $script): bool
     {
-        $apart = (string) preg_replace('/'.self::JOINER.'/u', ' ', $name);
+        $readings = self::readings($name);
 
         return preg_match('/^(?:'.$script.'|\p{M})+(?:(?:[ \'’&\/-]|'.self::JOINER.')(?:'.$script.'|\p{M})+)*$/u', $name) === 1
-            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $apart) <= self::MAX_WORDS
-            && preg_match('/'.Orders::UNSEEN.'/u', $apart) !== 1 && ! Orders::isOne(new Line(ref: '', text: $name)) && self::hasNoNumber($name) && self::hasNoNumber($apart);
+            && $readings !== [] && preg_match('/'.Orders::UNSEEN.'/u', $readings[0]) !== 1
+            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTERS && preg_match_all('/[^\s\/-]+/u', $readings[count($readings) - 1]) <= self::MAX_WORDS
+            && array_all($readings, static fn (string $reading): bool => ! Orders::isOne(new Line(ref: '', text: $reading)) && self::hasNoNumber($reading));
+    }
+
+    /**
+     * Each joiner can hold one word together or stand between two: all ways to read the name, from none of them between two
+     * words to every one of them.
+     *
+     * @return list<string> none when it has more of them than any name has
+     */
+    private static function readings(string $name): array
+    {
+        $parts = preg_split('/'.self::JOINER.'/u', $name) ?: [$name];
+        if (count($parts) > self::MAX_JOINERS + 1) {
+            return [];
+        }
+        $readings = [array_shift($parts)];
+        foreach ($parts as $part) {
+            $readings = [...array_map(static fn (string $reading): string => $reading.$part, $readings), ...array_map(static fn (string $reading): string => $reading.' '.$part, $readings)];
+        }
+
+        return $readings;
     }
 
     private static function hasNoNumber(string $text): bool
