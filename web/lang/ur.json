@@ -3906,5 +3906,8 @@
     "Live Translate needs the latest version of the app.": "لائیو ترجمہ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔",
     "Download all": "سب ڈاؤن لوڈ کریں",
     "A ZIP of yours is being made already. Try again once it is done.": "آپ کی ایک ZIP پہلے ہی بن رہی ہے۔ اس کے مکمل ہونے کے بعد دوبارہ کوشش کریں۔",
-    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔"
+    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔",
+    "It came with a request message and stays with it in Submissions. Only the copy in this project is deleted.": "یہ درخواست کے لنک سے آئے پیغام کے ساتھ آئی تھی اور موصول پیغامات میں اسی کے ساتھ رہتی ہے۔ صرف اس پروجیکٹ والی کاپی حذف ہوتی ہے۔",
+    "The message is in Trash.": "پیغام ردی میں ہے۔",
+    "What came with request messages stays in Submissions.": "جو کچھ درخواست کے لنک سے آئے پیغامات کے ساتھ آیا، وہ موصول پیغامات میں رہتا ہے۔"
 }
