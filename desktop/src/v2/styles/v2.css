@@ -4149,10 +4149,5 @@ button.el-submission__part-main:hover .el-submission__part-name { text-decoratio
 /* An Urdu window's text is a step bigger, so small and large keep a step either side of it. */
 :lang(ur) .msg-size-small { font-size: var(--el-text-urdu-caption-size); }
 :lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
-.msg-colour-gray { color: var(--el-role-label-grey-text); }
-.msg-colour-red { color: var(--el-role-label-red-text); }
-.msg-colour-amber { color: var(--el-role-label-amber-text); }
-.msg-colour-green { color: var(--el-role-label-green-text); }
-.msg-colour-blue { color: var(--el-role-label-blue-text); }
-/* The sixth colour a sender may pick is drawn in the pink label's words (lib/messageHtml.tsx says why). */
-.msg-colour-pink { color: var(--el-role-label-pink-text); }
+/* A sender's colour: the label preset of that name (.el-label--<name>, a data colour of lib/dataColours) sets the shade. */
+.msg-colour { color: var(--label-text); }
