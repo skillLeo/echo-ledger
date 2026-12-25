@@ -277,7 +277,11 @@ class LabelWindows extends Component
         $this->code = $name === null ? strtoupper($stored) : '';
     }
 
-    /** Empty, too long (a new name), a fixed chip's name, or another label's in any letter case; null when fine. */
+    /**
+     * Empty, too long (a new name), a fixed chip's name, or another label's in any letter case; null when fine.
+     *
+     * @param  array<string, mixed>|null  $own
+     */
     private function nameProblem(string $name, ?array $own): ?string
     {
         if ($name === '') {
