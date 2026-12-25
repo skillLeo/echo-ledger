@@ -240,11 +240,10 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
-  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  Live captions and dictation need one that streams: AssemblyAI, Soniox or Azure Speech. A plan without
   any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
   Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
-  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
-  keeps the captions it had in every language.
+  list that the plan has. ElevenLabs is for recordings only: it keeps live sessions and can't delete them.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -453,18 +452,8 @@ Server settings (`.env`):
     workspace they belong to; people with labels are left as they are. Each account is looked at once, so running it
     again changes nothing for them. It is never part of an update, and it refuses to run (except `--dry-run`) until the
     flag is on for everyone.
-- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
-  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`, and, each once its
-    condition in step 4 is met, `ca_screen_help`, `ca_mic_prompt_v2` and `ca_privacy_v2`; the v2.1 flags
-    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
-    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
-    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
-    language); and `call_rules` (After each call, and the rules per contact and app);
-  - off: `ca_phone_view` (the phone app's side comes after launch), `ca_project_folder` (for the first week, then on
-    for everyone, with the plans set to Business only first) and `v21_win_titlebar` (the desktop's own title row on
-    Windows, until its pictures pass and the Microsoft Store certifies the app);
-  - off until you decide: `sidebar_custom` (customize the sidebar) and `projects_v2` (the redesigned Projects);
-  - `aud_win10_follow` stays on, as it starts.
+- **At launch**, **Interface flags** are set as the table in docs/runbooks/LAUNCH_DAY.md, step 4, says: which go on for
+  everyone, which wait for a check, and which stay off.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
