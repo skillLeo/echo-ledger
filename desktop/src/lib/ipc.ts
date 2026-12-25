@@ -3493,6 +3493,10 @@ export const api = {
   callFacts: () => invoke<CallFacts>("call_facts"),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
+  callGoal: () => invoke<string>("call_goal"),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
+  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
