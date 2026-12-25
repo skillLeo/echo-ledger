@@ -853,7 +853,7 @@ it('starts every file in turn at night, also behind those that cannot be read', 
     }
     sort($files);
     $ids = fn (array $rows): array => array_column($rows, 'client');
-    expect($ids(ProjectFacts::whereCallsWait(2)))->toBe([$files[0], $files[1]])->and($ids(ProjectFacts::whereCallsWait(2, $files[1])))->toBe([$files[2]]);
+    expect($ids(ProjectFacts::whereSourcesWait(2)))->toBe([$files[0], $files[1]])->and($ids(ProjectFacts::whereSourcesWait(2, $files[1])))->toBe([$files[2]]);
     foreach ([1, 2] as $night) {
         app(ReadForFacts::class)->nightly();
         expect(Queue::pushed(ReadForFactsJob::class)->pluck('clientId')->unique()->sort()->values()->all())->toBe($files);
