@@ -118,7 +118,7 @@ final class PackNames
     }
 
     /**
-     * @param  array<string, string>  $name
+     * @param  array<string, string|true>  $name
      * @return array<string, string> its words by language, as they are compared
      */
     private static function folded(array $name): array
@@ -172,15 +172,15 @@ final class PackNames
     }
 
     /**
-     * @param  array<string, string>  $name
+     * @param  array<string, string|true>  $name
      * @return array<string, string> by language, what was typed first
      */
     public static function words(array $name): array
     {
-        return array_diff_key($name, ['id' => 0, 'kind' => 0, 'contact' => 0]);
+        return array_filter(array_diff_key($name, ['id' => 0, 'kind' => 0, 'contact' => 0]), is_string(...));
     }
 
-    /** @param  array<string, string>  $name */
+    /** @param  array<string, string|true>  $name */
     public static function typed(array $name): string
     {
         return (string) (array_values(self::words($name))[0] ?? '');
