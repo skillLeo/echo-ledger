@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use assist_relay::hearing::money::Money;
+use assist_relay::hearing::numbers::Job;
 use assist_relay::hearing::ticket::CallClaims;
 use futures_util::future::join_all;
 use madad_engines::price::Rate;
@@ -97,10 +98,10 @@ async fn a_thousand_clips_one_by_one_or_all_at_once_never_cost_more_than_the_tic
         let (engine, clip, money) = (engine(&stage), clip(), Money::of(5));
         let ask = Ask::new("en", &[]);
         for _ in 0..1_000 / at_once {
-            join_all((0..at_once).map(|_| money.hear(&engine, &clip, &ask))).await;
+            join_all((0..at_once).map(|_| money.hear(Job::Ear2, &engine, &clip, &ask))).await;
             assert!(money.used() <= 5 * CENT, "{at_once}: {}", money.used());
         }
-        money.hear(&engine, &clip, &ask).await;
+        money.hear(Job::Ear2, &engine, &clip, &ask).await;
         let fit = 5 * CENT / CLIP;
         assert_eq!(money.used(), fit * CLIP, "{at_once}");
         assert_eq!(stage.asked().len() as u64, fit, "{at_once}: what left");
@@ -120,7 +121,9 @@ async fn an_engine_without_a_price_is_never_asked() {
         stage: Arc::clone(&stage),
     };
     let money = Money::of(50);
-    let told = money.hear(&engine, &clip(), &Ask::new("en", &[])).await;
+    let told = money
+        .hear(Job::Ear2, &engine, &clip(), &Ask::new("en", &[]))
+        .await;
     assert_eq!(
         (told.sent, told.answer.err()),
         (false, Some(EngineError::Off))
@@ -136,16 +139,20 @@ async fn a_clip_that_left_without_an_answer_stays_paid_and_one_that_never_left_c
     let (engine, clip, money) = (engine(&stage), clip(), Money::of(5));
     let ask = Ask::new("en", &[]);
     stage.does("mai-2.5", fails(0, EngineError::Off));
-    assert!(!money.hear(&engine, &clip, &ask).await.sent);
+    assert!(!money.hear(Job::Ear2, &engine, &clip, &ask).await.sent);
     assert_eq!(money.used(), 0);
 
     stage.does("mai-2.5", fails(300, EngineError::Network));
-    assert!(money.hear(&engine, &clip, &ask).await.sent);
+    assert!(money.hear(Job::Ear2, &engine, &clip, &ask).await.sent);
     assert_eq!(money.used(), CLIP, "nobody knows whether it is billed");
 
     // The line is taken back while the engine has its sound.
     stage.does("mai-2.5", says(5_000, EIGHT));
-    let given_up = timeout(Duration::from_millis(100), money.hear(&engine, &clip, &ask)).await;
+    let given_up = timeout(
+        Duration::from_millis(100),
+        money.hear(Job::Ear2, &engine, &clip, &ask),
+    )
+    .await;
     assert!(given_up.is_err());
     assert_eq!(money.used(), 2 * CLIP);
 }

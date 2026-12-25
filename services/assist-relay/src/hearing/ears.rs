@@ -34,6 +34,7 @@ use super::keys::{EarsConfig, Engines, Given, Make, MakeJudge};
 use super::limits::Hold;
 use super::lines::{Answer, Word};
 use super::money::Money;
+use super::numbers::{live, row_of};
 use super::row::Question;
 use crate::internal::InternalApi;
 use crate::session::SessionDeps;
@@ -387,10 +388,12 @@ fn answers(
         start_ms,
         end_ms,
         lang,
+        ear1,
         text,
         words,
         facts,
         names,
+        money,
         held,
         ..
     } = ask;
@@ -400,6 +403,14 @@ fn answers(
     let Ok(facts) = facts else {
         return Box::pin(stream::once(ready(no_ear())));
     };
+    let speech = Speech::of(lang.as_deref(), &text, ear1.as_deref());
+    let row = row_of(&speech.language, speech.english_inside);
+    let asked = facts.len() as u64;
+    let mut ear1 = live(ear1.as_deref());
+    let heard = heard.inspect(move |(_, heard)| {
+        // The live engine heard the line once, however many heard it again.
+        money.heard(row, ear1.take(), heard.engine, asked);
+    });
     let job = SecondEar {
         // The call puts the line beside the answer.
         line_id: String::new(),

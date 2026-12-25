@@ -1171,6 +1171,27 @@ comes at once. News that is lost with the connection does not come again: the ap
 seconds. A clip goes out with the language and at most 100 names, to a judge without the names, and never with a word
 about who, which call or which file it is. relay.toml, `[again]`.
 
+### What the server is told
+
+For its weekly table, and to book what a call cost, the relay sends plain counts to the server (`POST
+/api/internal/madad/calls/numbers`, docs/MADAD_API.md), signed as every report of the relay: for each language, engine and
+job (`ear1`, `ear2`, `again`, `judge`) how many facts were asked and heard right or wrong, how many clips were sent, why
+there was no answer, how fast the answers were, how much sound went out and what it cost. Never a word, a name or a time of
+the call: the names of languages, engines and jobs are the relay's own, and a language it has no row for is `other`.
+
+- **When:** every minute, half a second after a call has ended, and before the relay itself ends. While calls are switched
+  off too: what was spent before is still to be booked.
+- **A part counts once.** It keeps its number and its counts until the server has answered; what is counted meanwhile waits
+  for the next one. The numbers only go up, and not one by one: they come from the clock, so a relay that has started anew
+  in the middle of a call does not use one again. A part that the server can never take (`400`, `404`, `413`, `422`) is given
+  up and logged without its content.
+- **Money:** a question that brought no bill counts at its highest price, the same one that the call's money lost. When the
+  server has booked a part, a ticket it gives out more than 30 seconds later has that taken off already: its `cents` are for
+  what comes after. The whole call never costs more than the highest `cents` one of its tickets gave.
+- **Right and wrong** come only from a fact that was listened to again and became clear: the live engine was right when its
+  words stayed. A fact on which both ears agreed at once is only asked.
+- What is lost: the counts since the last part when the process dies. At most a minute of them.
+
 ### Relay → app, in a call
 
 Each has `call`, and none has `seq`, `at_ms` or `rev`: the app numbers what it passes on.

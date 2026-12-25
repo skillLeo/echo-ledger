@@ -19,6 +19,7 @@ use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard};
 use tokio::time::Instant;
 
 use super::money::Money;
+use super::numbers::Job;
 
 /// A line is settled 1.5 s after its end and a clip takes about 0.6 s: a next engine asked later than this is too late.
 pub const LONGEST_PATIENCE: Duration = Duration::from_millis(900);
@@ -210,7 +211,9 @@ impl<F: Fn(&Heard) -> bool> Round<F> {
                 let ask = Ask::new(&question.language, &question.names)
                     .with_english(question.english_inside);
                 let money = &question.money;
-                let told = money.hear(&*seat.engine, &question.clip, &ask).await;
+                let told = money
+                    .hear(Job::Ear2, &*seat.engine, &question.clip, &ask)
+                    .await;
                 (vendor, key, told.answer)
             }));
             return true;

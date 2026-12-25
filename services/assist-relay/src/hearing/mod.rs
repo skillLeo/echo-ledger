@@ -23,6 +23,8 @@
 //!    at all: the app gets the result `{"no_clip": "too_old"}` at once.
 //!
 //! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line.
+//!
+//! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
 mod call;
@@ -34,6 +36,7 @@ pub mod keys;
 mod limits;
 pub mod lines;
 pub mod money;
+pub mod numbers;
 pub mod pause;
 pub mod ring;
 pub mod row;

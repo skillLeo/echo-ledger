@@ -15,6 +15,8 @@ use madad_engines::{ClipEngine, Judge, Key, Settings, SetupError, Sound, registr
 use serde::Deserialize;
 
 use super::again::{AgainConfig, Listeners};
+use super::money::Money;
+use super::numbers::row_of;
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
 
 /// The server's name for each company, and the one the engines have.
@@ -197,6 +199,9 @@ impl Engines {
             engines,
             judges: now.judges.clone(),
             show_words: self.again.show_words,
+            language: row_of(language, english_inside),
+            // The call gives its own.
+            money: Money::default(),
         })
     }
 
@@ -310,7 +315,6 @@ fn vendor(company: &str) -> Option<&'static str> {
 mod tests {
     use madad_engines::Clip;
 
-    use super::super::money::Money;
     use super::super::row::Question;
     use super::*;
 

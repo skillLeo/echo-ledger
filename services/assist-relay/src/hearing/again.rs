@@ -40,6 +40,7 @@ use tokio::time::Instant;
 use super::ears::Names;
 use super::limits::Hold;
 use super::lines::{Answer, MAX_ID_BYTES};
+use super::money::Money;
 
 /// The sound a longer clip has around the line, on both sides.
 pub(super) const AROUND_MS: u64 = 1_800;
@@ -186,6 +187,10 @@ pub struct Listeners {
     pub engines: Vec<Arc<dyn ClipEngine>>,
     pub judges: Vec<Arc<dyn Judge>>,
     pub show_words: bool,
+    /// The row their answers count in ([`super::numbers`]).
+    pub language: &'static str,
+    /// What pays for them.
+    pub money: Money,
 }
 
 /// What an engine wrote for a line, as the line was compared with it.
@@ -1028,6 +1033,7 @@ impl Again {
                     let _ = tell.send((number, checking));
                 })
                 .await;
+            listeners.money.looped(&place, &done);
             Says::End(number, Box::new((place, done)))
         });
         let (stop, stopped) = AbortHandle::new_pair();
