@@ -299,6 +299,66 @@ async fn a_line_that_changes_or_goes_while_it_is_asked_is_not_told_as_it_was() {
     call.is_quiet().await;
 }
 
+/// A second ear that agrees changes no word: what the model chose still stands.
+#[tokio::test]
+async fn a_line_that_a_second_ear_agreed_to_is_still_the_same() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    claude.inside.takes_ms.store(100, Ordering::SeqCst);
+    let mut call = Call::new(&claude);
+    call.hears(&a_minute());
+    call.press();
+    let mut heard_twice = line("them-1", 50, "The office moved to the second floor");
+    heard_twice["rev"] = json!(2);
+    heard_twice["ears"] = json!(2);
+    heard_twice["ear2"] = json!({"ms": 700, "agrees": true});
+    call.hears(&[heard_twice]);
+    assert_eq!(call.points().await, ["them-1|The office moved to the second floor"]);
+}
+
+/// The next record begins at 0 on its own clock, and its first line has the same id as the first one before.
+#[tokio::test]
+async fn another_record_begins_with_nothing_of_the_one_before() {
+    let claude = Claude::that_says(r#"{"points": [1]}"#).await;
+    claude.inside.takes_ms.store(100, Ordering::SeqCst);
+    let mut call = Call::new(&claude);
+    let say = |call: &mut Call, id: &str, end_ms: u64, text: &str, words: &str, value: u32| {
+        let mut said = price(id, 0, text, value, words, "clear");
+        said["start_ms"] = json!(end_ms - 2_000);
+        said["end_ms"] = json!(end_ms);
+        call.minute.line(&serde_json::from_value(said).unwrap(), end_ms);
+    };
+    say(&mut call, "them-1", 10_000, "The villa is 90,000 riyals", "90,000 riyals", 90_000);
+    say(&mut call, "them-2", 40_000, "The land is 70,000 riyals", "70,000 riyals", 70_000);
+    call.minute.ask(Some(&call.asker), &call.model, 40_000, "en");
+
+    call.minute.begin();
+    call.is_quiet().await;
+    call.minute.ask(Some(&call.asker), &call.model, 5_000, "en");
+    call.is_quiet().await;
+    say(&mut call, "them-1", 42_000, "The website is 4,000 riyals", "4,000 riyals", 4_000);
+    say(&mut call, "them-3", 44_000, "The app is 9,000 riyals", "9,000 riyals", 9_000);
+    call.minute.ask(Some(&call.asker), &call.model, 45_000, "en");
+    assert_eq!(call.points().await, ["them-1|The website is 4,000 riyals"]);
+    let asked = claude.asked().last().unwrap().to_string();
+    assert!(!asked.contains("villa") && !asked.contains("land is"), "{asked}");
+}
+
+/// A line is no longer than people speak, whatever an app sends.
+#[tokio::test]
+async fn a_line_that_nobody_can_have_said_is_left_out() {
+    let claude = Claude::that_says(r#"{"points": [1, 2, 3, 4]}"#).await;
+    let mut call = Call::with(&claude, 50, None);
+    call.hears(&a_minute());
+    let mut long = price("them-2", 40, "The website is 4,000 riyals", 4_000, "4,000 riyals", "clear");
+    long["shown"]["text"] = json!(format!("The website is 4,000 riyals{}", " and so on".repeat(600)));
+    let mut many = price("them-4", 20, "The app is 9,000 riyals", 9_000, "9,000 riyals", "clear");
+    many["facts"] = json!(vec![many["facts"][0].clone(); 101]);
+    call.hears(&[long, many]);
+    assert_eq!(format!("{:?}", call.minute), "Minute { lines: 2, asking: false }");
+    call.press();
+    call.is_quiet().await;
+}
+
 #[tokio::test]
 async fn after_a_stop_nothing_comes_and_no_word_is_in_a_debug_text() {
     let claude = Claude::that_says(r#"{"points": [1]}"#).await;

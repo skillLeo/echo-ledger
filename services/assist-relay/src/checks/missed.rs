@@ -3,9 +3,10 @@
 //! by their numbers. Here stand the minute, the request and its clock.
 //!
 //! How a call uses it:
-//! 1. Every line of the call goes into [`Minute::line`], and out with [`Minute::gone`].
-//! 2. The button: [`Minute::ask`]. Then [`Minute::next`] waits for the points, as the app gets them.
-//! 3. The checks were switched off, or the ticket is over: [`Minute::stop`].
+//! 1. A record begins, also one after another in the same connection: [`Minute::begin`].
+//! 2. Every line of the call goes into [`Minute::line`], and out with [`Minute::gone`].
+//! 3. The button: [`Minute::ask`]. Then [`Minute::next`] waits for the points, as the app gets them.
+//! 4. The checks were switched off, or the ticket is over: [`Minute::stop`].
 //!
 //! **The time.** 1.5 seconds from the press, all together. After that, or without a key, room or money, code chooses: the
 //! newest lines with a clear number. When there is none, nothing comes, and the window says so in its own words.
@@ -34,7 +35,7 @@ use super::look::{FirstLook, MODEL};
 use super::used::{Asker, Kind, Question, WhyNot};
 use crate::hearing::numbers::row_of;
 use crate::provider::Usage;
-use crate::text::{estimate_tokens, upper_tokens};
+use crate::text::upper_tokens;
 
 /// All the time there is from the press.
 pub const IN_TIME: Duration = Duration::from_millis(1_500);
@@ -42,6 +43,9 @@ pub const IN_TIME: Duration = Duration::from_millis(1_500);
 const MOST_TOKENS: u32 = 60;
 /// Nobody says so many lines in a minute.
 const MOST_LINES: usize = 200;
+/// Nobody says so much in one line either. All lines are read again at each press.
+const MOST_BYTES: usize = 6_000;
+const MOST_FACTS: usize = 100;
 
 /// The last minute of one call.
 #[derive(Default)]
@@ -72,8 +76,17 @@ impl fmt::Debug for Minute {
 }
 
 impl Minute {
+    /// Another record begins, with nothing of the one before: no line of it, and no answer to its press.
+    pub fn begin(&mut self) {
+        *self = Self::default();
+    }
+
     /// A line as it stands now, told at `at_ms` of the recording.
     pub fn line(&mut self, line: &Line, at_ms: u64) {
+        if is_too_long(line) {
+            // What it was before is not what was said.
+            return self.gone(&line.id);
+        }
         match self.lines.iter_mut().find(|known| known.id == line.id) {
             Some(known) => known.clone_from(line),
             None => self.lines.push_back(line.clone()),
@@ -103,7 +116,7 @@ impl Minute {
         self.asking = Some(Asking { missed, lines, at_ms, reads: reads.to_owned(), over: Box::pin(sleep_until(until)), answer });
     }
 
-    /// Nothing comes any more for the last press.
+    /// Nothing comes any more for the last press. The lines stay: the checks may be switched on again in the same minute.
     pub fn stop(&mut self) {
         self.asking = None;
     }
@@ -135,7 +148,8 @@ impl Minute {
     fn say(&self, asking: &Asking, answer: Option<&str>) -> Option<Value> {
         let chosen = answer.map_or_else(|| asking.missed.without_model(), |answer| asking.missed.points(answer));
         let now = |id: &str| self.lines.iter().find(|line| line.id == id);
-        let is_same = |point: &Point| now(&point.line_id).is_some() && now(&point.line_id) == asking.lines.iter().find(|line| line.id == point.line_id);
+        let was = |id: &str| asking.lines.iter().find(|line| line.id == id);
+        let is_same = |point: &Point| now(&point.line_id).zip(was(&point.line_id)).is_some_and(|(now, was)| says(now) == says(was));
         // Other words or a doubt came while the model read: code looks at the lines as they are now.
         let points = if chosen.iter().all(is_same) { chosen } else { Missed::new(&self.lines, asking.at_ms).without_model() };
         let newest = points.last()?;
@@ -144,6 +158,17 @@ impl Minute {
         let item = json!({"id": id, "purpose": "missed", "lang": asking.reads, "points": points, "why": {"line_id": newest.line_id}});
         Some(json!({"made_from": made_from, "item": item}))
     }
+}
+
+fn is_too_long(line: &Line) -> bool {
+    let heard = line.heard.as_ref().map(|heard| &heard.text);
+    let translation = line.translation.as_ref().map(|translation| &translation.text);
+    line.facts.len() > MOST_FACTS || [Some(&line.shown.text), heard, translation].into_iter().flatten().any(|text| text.len() > MOST_BYTES)
+}
+
+/// What a point of this line is made of. That a second ear agreed, for example, changes none.
+fn says(line: &Line) -> impl PartialEq + '_ {
+    (&line.side, &line.state, line.echo, &line.lang, &line.shown.text, &line.translation, &line.facts)
 }
 
 /// The question leaves with the first poll. An error: it may not.
@@ -160,10 +185,9 @@ fn send(asker: &Asker, model: &Arc<FirstLook>, request: &Request, reads: &str, u
     })
     .to_string()
     .into();
-    let of = |input_tokens: u32| Usage { input_tokens, output_tokens: MOST_TOKENS, ..Usage::default() };
-    let most = of(std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens));
-    let guess = of(estimate_tokens(instruction) + estimate_tokens(text));
-    let leave = asker.open(Question { kind: Kind::Missed, model: MODEL, language: row_of(reads, false), most, guess, until })?;
+    let input_tokens = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
+    let most = Usage { input_tokens, output_tokens: MOST_TOKENS, ..Usage::default() };
+    let leave = asker.open(Question { kind: Kind::Missed, model: MODEL, language: row_of(reads, false), most, until })?;
     Ok(Box::pin(model.clone().text(key, body, leave)))
 }
 
