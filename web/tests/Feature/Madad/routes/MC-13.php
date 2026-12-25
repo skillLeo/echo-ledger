@@ -12,7 +12,7 @@ $call = function (Device $owner, string $end = ''): array {
     callTicketsSetUp();
     callChecksFor($owner);
 
-    return ['uri' => '/madad/calls/'.Fx::session($owner->user, $owner, ['status' => SessionStatus::Recording])->id.$end];
+    return ['uri' => '/madad/calls/'.Fx::session($owner->user, $owner, ['status' => SessionStatus::Recording, 'ended_at' => null])->id.$end];
 };
 
 return [
