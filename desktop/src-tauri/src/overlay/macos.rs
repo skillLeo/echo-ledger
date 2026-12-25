@@ -71,9 +71,46 @@ extern "C-unwind" fn never(_panel: *mut AnyObject, _cmd: Sel) -> Bool {
 /// (`overlay::keyboard`). Every other panel, and this one at any other time, never takes the keyboard.
 static KEYBOARD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Whether `panel` may become key (pure): its keyboard was asked for, and only then.
-pub fn takes_keyboard(asked: usize, panel: usize) -> bool {
-    asked != 0 && asked == panel
+/// The panel that takes the keyboard by a press in it, while it shows (its NSWindow's address; 0: none): the call
+/// window. Nothing here ever makes it the key window; AppKit does, at the press.
+static BY_CLICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The panel AppKit is handing a press to right now ([`send_event`]; 0: none).
+static PRESSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether `panel` may take the keyboard (pure, the one rule): the card, whose keyboard was asked for (`asked`), and the
+/// call window (`by_click`) at a press in it (`pressed`) and for as long as it then has the keyboard (`has_it`). Opening
+/// a window, or a key window of ours that goes, never gives it to one; every other panel never takes it.
+pub fn takes_keyboard(panel: usize, asked: usize, by_click: usize, pressed: usize, has_it: bool) -> bool {
+    panel != 0 && (panel == asked || panel == by_click && (panel == pressed || has_it))
+}
+
+/// [`takes_keyboard`] as things stand now. On the main thread.
+fn may_be_key(panel: &AnyObject) -> bool {
+    // SAFETY: one of our panels, an NSWindow; asked on the main thread, it only answers.
+    let has_it: bool = unsafe { msg_send![panel, isKeyWindow] };
+    let [asked, by_click, pressed] = [&KEYBOARD, &BY_CLICK, &PRESSED].map(|address| address.load(Ordering::SeqCst));
+    takes_keyboard(panel as *const AnyObject as usize, asked, by_click, pressed, has_it)
+}
+
+/// A press in `window` gives it the keyboard from now on (`on`), as a non-activating panel: the app in front stays the
+/// active one. `off`: not any more, and if it has the keyboard it gives it back, as [`keyboard`] does.
+pub fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        let address = pointer as usize;
+        if on {
+            BY_CLICK.store(address, Ordering::SeqCst);
+            return;
+        }
+        let _ = BY_CLICK.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst);
+        // SAFETY: the window's own NSWindow (alive while `target` is), on the main thread.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        if ns_window.isKeyWindow() {
+            ns_window.orderOut(None);
+            ns_window.orderFrontRegardless();
+        }
+    });
 }
 
 /// The card is gone: no panel takes the keyboard (one made later at the same address never could).
@@ -81,9 +118,10 @@ pub fn forget_keyboard() {
     KEYBOARD.store(0, Ordering::SeqCst);
 }
 
-/// `canBecomeKeyWindow`: no, but for the panel whose keyboard was asked for, while it is.
+/// `canBecomeKeyWindow`: no, but for the panel whose keyboard was asked for, while it is, and the call window at a press.
 extern "C-unwind" fn key_when_asked(panel: *mut AnyObject, _cmd: Sel) -> Bool {
-    Bool::new(takes_keyboard(KEYBOARD.load(Ordering::SeqCst), panel as usize))
+    // SAFETY: AppKit asks one of our panels, alive for the call.
+    Bool::new(unsafe { panel.as_ref() }.is_some_and(may_be_key))
 }
 
 /// The card's Ask field is in use (`on`): its panel becomes the key window, so the field takes typing. It stays a
@@ -168,7 +206,10 @@ extern "C-unwind" fn send_event(panel: *mut AnyObject, _cmd: Sel, event: *mut An
         if kind == LEFT_MOUSE_UP {
             let _ = DRAG_ARMED.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst);
         }
+        // AppKit asks `canBecomeKeyWindow` inside this call: a press is known as one for just that long.
+        PRESSED.store(if kind == LEFT_MOUSE_DOWN { address } else { 0 }, Ordering::SeqCst);
         let _: () = msg_send![super(panel, superclass), sendEvent: event];
+        PRESSED.store(0, Ordering::SeqCst);
     }
 }
 
@@ -592,8 +633,8 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
             spaces_ok: mac_follows_spaces(ns_window.collectionBehavior().0),
             class: object.class().name().to_string_lossy().into_owned(),
             style,
-            // Never key, but for the card while its Ask field has the keyboard (`keyboard`).
-            panel: is_panel && style & MAC_NONACTIVATING as u64 != 0 && (!ns_window.canBecomeKeyWindow() || takes_keyboard(KEYBOARD.load(Ordering::SeqCst), object as *const AnyObject as usize)),
+            // Never key, but for the card while its Ask field has the keyboard, and the call window ([`takes_keyboard`]).
+            panel: is_panel && style & MAC_NONACTIVATING as u64 != 0 && (!ns_window.canBecomeKeyWindow() || may_be_key(object)),
             ns_panel: is_panel,
             activation_setter: activation_setter_applied(ns_window),
             sharing: ns_window.sharingType().0 as u64,
@@ -749,6 +790,25 @@ mod tests {
             assert_eq!(older_arrows(corner, true), UpDown, "{corner:?}: nearer the top or bottom, before macOS 15");
             assert_eq!(older_arrows(corner, false), LeftRight, "{corner:?}: nearer the side");
         }
+    }
+
+    #[test]
+    fn only_a_press_in_the_call_window_gives_it_the_keyboard_and_every_other_panel_is_as_before() {
+        let (card, call, pill) = (0x1000, 0x2000, 0x3000);
+        assert!(!takes_keyboard(call, 0, call, 0, false), "opened, shown or loaded again: never");
+        assert!(takes_keyboard(call, 0, call, call, false), "a press in it");
+        assert!(takes_keyboard(call, 0, call, 0, true), "it keeps it until another window is pressed");
+        assert!(!takes_keyboard(call, 0, 0, call, true), "closed: not any more, whatever is pressed");
+        assert!(!takes_keyboard(call, 0, call, pill, false), "a press in another window of ours");
+        for other in [card, pill] {
+            assert!(!takes_keyboard(other, 0, call, other, true), "only the call window takes it by a press");
+        }
+        assert!(takes_keyboard(card, card, call, 0, false) && !takes_keyboard(card, 0, 0, 0, false), "the card: asked for, and only then");
+        assert!(!takes_keyboard(pill, card, call, 0, false) && !takes_keyboard(0, 0, 0, 0, true));
+        // Only the card is ever made the key window from here.
+        let code = include_str!("macos.rs").split("#[cfg(test)]").next().unwrap();
+        assert_eq!(code.matches("makeKey").count(), 1);
+        assert!(code.contains("KEYBOARD.store(address, Ordering::SeqCst);\n            ns_window.makeKeyWindow();"));
     }
 
     #[test]

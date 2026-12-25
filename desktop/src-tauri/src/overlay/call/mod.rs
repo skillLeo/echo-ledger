@@ -1,0 +1,1007 @@
+//! The call window (label [`CALL`]) and the small bar that stands in for it once it is closed ([`BAR`]). Both are built
+//! hidden as a call's recording starts, come on without taking the keyboard, and are left out of screen shares like the
+//! captions (`privacy::KNOWN`).
+//!
+//! The X closes the window, never the recording: the page empties, the window lets clicks through and, on a Mac, is
+//! see-through. It is never `hide()`n: what is on the screen belongs to the privacy service, which would bring a hidden
+//! window back. [`state`] says what shows, [`place`] where, [`crash`] what happens when the page dies or hangs.
+//!
+//! Everything here follows one task ([`follow`]): whatever happens is noted under the lock ([`note`]), and the task then
+//! makes the screen what the note says. So twenty quick closes and opens end where the last one says, and no lock is
+//! held while something waits for the main thread (`main_thread`).
+
+pub mod crash;
+#[cfg(target_os = "macos")]
+mod mac;
+pub mod place;
+pub mod state;
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tokio::sync::Notify;
+
+use super::compact::{self, FloatSpot, Rect};
+use super::geometry::WorkArea;
+use crate::privacy::share::{Pinned, ShareLine};
+use crash::{Step, Watch};
+use state::{Call, Event, Recording, Shows};
+
+/// The call window.
+pub const CALL: &str = "call";
+/// The small bar: "Window closed. Recording continues."
+pub const BAR: &str = "call-bar";
+pub const WINDOWS: [&str; 2] = [CALL, BAR];
+
+/// The one switch: off until the flag `md_window` is merged, then it goes and the flag decides. Off, nothing listens,
+/// nothing is built, and the app is what it was.
+pub const ON: bool = false;
+
+/// Whether the call window is there at all: [`ON`], or its own smoke test (`smoke::drive_call_window`).
+pub fn on() -> bool {
+    ON || crate::smoke::tests_call_window()
+}
+
+/// The page draws itself or, told false, nothing (`call:show`).
+pub const SHOW_EVENT: &str = "call:show";
+/// What the small bar says (`call:bar`, [`state::BarNews`]).
+pub const BAR_EVENT: &str = "call:bar";
+/// "Are you alive?" (`call:ask`), answered with [`Does::Alive`].
+pub const ASK_EVENT: &str = "call:ask";
+/// Something in [`CallFacts`] may have changed (`call:changed`): the page reads them again.
+pub const CHANGED_EVENT: &str = "call:changed";
+
+/// Where the window was left on each display, in the app's data folder. No name and no word of a call is in it.
+const PLACES_FILE: &str = "call-window.json";
+/// A window moved or sized by hand is kept once it stood still for this long.
+const KEEP_AFTER: Duration = Duration::from_millis(500);
+
+/// What a page asks for (`call_window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+    /// It listens and has drawn.
+    Ready,
+    /// The answer to [`ASK_EVENT`].
+    Alive,
+    /// The X.
+    Close,
+    /// "Open again".
+    Open,
+    /// The square (Windows; a Mac's green button is the system's own).
+    Enlarge,
+    /// A narrow column beside the meeting, and back to the place and size from before.
+    Side,
+    Full,
+    /// Above the meeting's own window, or only where the last click leaves it.
+    OnTop,
+    NotOnTop,
+}
+
+/// How the window stands (`call_facts`): what the system says, never what was last clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallFacts {
+    /// The narrow column.
+    pub side: bool,
+    pub on_top: bool,
+    /// The person shows the window and its small bar in screen shares.
+    pub shown: bool,
+    /// The line for both, that of the one of which more must be said; in the app's English words too.
+    pub line: ShareLine,
+    pub line_words: &'static str,
+}
+
+/// Whether the page of `label` may ask for this (pure): each window only what its own buttons do.
+pub fn may(label: &str, does: Does) -> bool {
+    match does {
+        Does::Ready => WINDOWS.contains(&label),
+        Does::Alive | Does::Close | Does::Enlarge | Does::Side | Does::Full | Does::OnTop | Does::NotOnTop => label == CALL,
+        Does::Open => label == BAR,
+    }
+}
+
+/// Which of the two windows are built (pure): both while a call records, so either is there at once; else only a window
+/// that shows. An idle app runs no page.
+pub fn built_for(call: Call) -> (bool, bool) {
+    let recording = call.recording != Recording::Off;
+    (recording && call.bar().is_none_or(|bar| bar.why != state::Why::Failed) || call.shows == Shows::Window, recording)
+}
+
+/// What a window was last set to: wanted on the screen, its page drawn. None: not yet, or its page starts anew.
+type LastSet = Option<(bool, bool)>;
+
+struct Inner {
+    call: Call,
+    /// The window's page, watched while the window is built.
+    watch: Option<Watch>,
+    /// The page has drawn, for the window and for the bar.
+    drawn: (bool, bool),
+    /// What each window and the bar's words were last set to (wanted, drawn): done again only when something changed.
+    /// Forgotten as a page says it is there, which knows nothing yet.
+    set: (LastSet, LastSet),
+    said: Option<state::BarNews>,
+    /// How many pages the window has had (the smoke test's count of loads).
+    pages: u64,
+    /// A load asked for here is under way: its start is no crash.
+    loading: bool,
+    places: Vec<FloatSpot>,
+    /// The display the window is on ([`compact::display_key`]).
+    display: Option<[i64; 4]>,
+    /// Where it was last put from here: that is not a move of the person's.
+    put: Option<Rect>,
+    /// Its place before it was made as large as the screen.
+    before: Option<Rect>,
+    /// It is the narrow column, and its place before that.
+    side: Option<Rect>,
+    /// The page's zoom, as it was when the column was asked for ([`place::zoomed`]).
+    zoom: f64,
+    /// Kept above other windows; for as long as the app runs.
+    on_top: bool,
+    /// The person moved or sized it, last at this time; not kept yet.
+    moved: Option<Instant>,
+}
+
+static INNER: Mutex<Inner> = Mutex::new(Inner {
+    call: Call { recording: Recording::Off, shows: Shows::Nothing },
+    watch: None,
+    drawn: (false, false),
+    set: (None, None),
+    said: None,
+    pages: 0,
+    loading: false,
+    places: Vec::new(),
+    display: None,
+    put: None,
+    before: None,
+    side: None,
+    zoom: 1.0,
+    on_top: true,
+    moved: None,
+});
+/// Something was noted: the task looks at it at once.
+static NEWS: Notify = Notify::const_new();
+
+fn inner() -> MutexGuard<'static, Inner> {
+    INNER.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Notes what happened; the task does the rest.
+fn note(event: Event) {
+    let changed = {
+        let mut inner = inner();
+        let after = inner.call.after(event);
+        std::mem::replace(&mut inner.call, after) != after
+    };
+    if changed {
+        NEWS.notify_one();
+    }
+}
+
+/// Listens to the recording from now on. Nothing happens while the window is off ([`on`]).
+pub fn start(app: &AppHandle) {
+    if !on() {
+        return;
+    }
+    let places = app.try_state::<crate::AppState>().map(|state| read_places(&state.data_dir)).unwrap_or_default();
+    inner().places = places;
+    app.listen_any("recording:state", |event| {
+        if let Some(recording) = state::heard(event.payload()) {
+            note(Event::Recording(recording));
+        }
+    });
+    let changed = app.clone();
+    app.listen_any("privacy:changed", move |_| tell_changed(&changed));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { follow(app).await });
+}
+
+fn tell_changed<R: Runtime>(app: &AppHandle<R>) {
+    for label in WINDOWS {
+        let _ = app.emit_to(label, CHANGED_EVENT, ());
+    }
+}
+
+/// The one task: makes the screen what was noted, and looks at the page while there is one. With nothing built it waits
+/// for news and costs nothing.
+async fn follow(app: AppHandle) {
+    let mut screens_looked = Instant::now();
+    loop {
+        let watching = inner().watch.is_some();
+        if watching {
+            tokio::select! {
+                _ = NEWS.notified() => {}
+                _ = tokio::time::sleep(crash::ASK_EVERY) => {}
+            }
+        } else {
+            NEWS.notified().await;
+        }
+        let look = screens_looked.elapsed() >= super::SCREEN_CHECK;
+        if look {
+            screens_looked = Instant::now();
+        }
+        let app = app.clone();
+        // Builds and frame reads wait for the main thread: never on the runtime's own threads.
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            look_at_page(&app);
+            settle(&app);
+            keep_place(&app);
+            if look {
+                keep_on_a_display(&app);
+            }
+        })
+        .await;
+    }
+}
+
+/// Makes the windows what [`Call`] says: built or gone, on the screen or not, the bar with its words.
+fn settle<R: Runtime>(app: &AppHandle<R>) {
+    let call = inner().call;
+    let (window, bar) = built_for(call);
+    for (label, wanted) in [(CALL, window), (BAR, bar)] {
+        match (app.get_webview_window(label), wanted) {
+            (None, true) => {
+                if let Err(e) = build(app, label) {
+                    eprintln!("[echoledger] the {} could not be opened: {e}", crate::privacy::window_name(label));
+                }
+            }
+            (Some(built), false) => {
+                {
+                    let mut inner = inner();
+                    if label == CALL {
+                        inner.watch = None;
+                        (inner.drawn.0, inner.set.0) = (false, None);
+                        inner.display = None;
+                        (inner.before, inner.side) = (None, None);
+                    } else {
+                        (inner.drawn.1, inner.set.1, inner.said) = (false, None, None);
+                    }
+                }
+                // A window that is gone has no keyboard to take.
+                if label == CALL {
+                    keyboard_by_click(&built, false);
+                }
+                let _ = built.destroy();
+            }
+            _ => {}
+        }
+    }
+    let (window, bar, news) = {
+        let mut inner = inner();
+        let drawn = inner.drawn;
+        let news = call.bar().filter(|_| drawn.1);
+        let changed = |was: &mut LastSet, now: (bool, bool)| (was.replace(now) != Some(now)).then_some(now);
+        (
+            changed(&mut inner.set.0, (call.shows == Shows::Window, drawn.0)),
+            changed(&mut inner.set.1, (call.bar().is_some(), drawn.1)),
+            news.filter(|news| inner.said.replace(*news) != Some(*news)),
+        )
+    };
+    // The bar's words before the bar.
+    if let Some(news) = news {
+        let _ = app.emit_to(BAR, BAR_EVENT, news);
+    }
+    for (label, now) in [(CALL, window), (BAR, bar)] {
+        if let Some((wanted, drawn)) = now {
+            show(app, label, wanted, drawn);
+        }
+    }
+}
+
+/// Puts a built window on the screen or takes it off: its page is told, clicks go to it or through it, a press in the
+/// window gives it the keyboard or it gives that back, and a Mac's is solid or see-through. One whose page has not
+/// drawn yet stays unseen; [`Does::Ready`] brings the task back here.
+fn show<R: Runtime>(app: &AppHandle<R>, label: &str, wanted: bool, drawn: bool) {
+    let Some(window) = app.get_webview_window(label) else { return };
+    let seen = wanted && drawn;
+    let _ = window.set_ignore_cursor_events(!seen);
+    if label == CALL {
+        keyboard_by_click(&window, seen);
+    }
+    if drawn {
+        let _ = app.emit_to(label, SHOW_EVENT, wanted);
+    }
+    #[cfg(target_os = "macos")]
+    if seen { super::macos::show_drawn(&window, false) } else { super::macos::see_through(&window) }
+}
+
+/// Whether a press in the window gives it the keyboard. Opening it, or anything it draws, never does. Taken off the
+/// screen it gives the keyboard back to the app that had it.
+#[cfg(target_os = "macos")]
+fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
+    super::macos::keyboard_by_click(window, on);
+}
+
+#[cfg(windows)]
+fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
+        // Focusable: `WS_EX_NOACTIVATE` goes, and a press makes it the window in front.
+        let _ = target.set_focusable(on);
+        let Ok(own) = target.hwnd() else { return };
+        let before = BEFORE.load(std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: each takes any handle or none and only reads, or brings another window to the front, which the system
+        // allows the process in front; a window that is gone is never brought back.
+        unsafe {
+            if !on && GetForegroundWindow().0 == own.0 && before != 0 && IsWindow(Some(HWND(before as *mut _))).as_bool() {
+                let _ = SetForegroundWindow(HWND(before as *mut _));
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
+    let _ = window.set_focusable(on);
+}
+
+/// Windows: the last window in front that is not the call window (its handle; 0: none), looked at while a call runs.
+#[cfg(windows)]
+static BEFORE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+#[cfg(windows)]
+fn note_front<R: Runtime>(window: &WebviewWindow<R>) {
+    let Ok(own) = window.hwnd() else { return };
+    // SAFETY: it takes nothing and answers a handle, null for none.
+    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    if !front.0.is_null() && front.0 != own.0 {
+        BEFORE.store(front.0 as isize, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Builds one of the two, hidden, at its place. It is never focused and never takes the keyboard by itself.
+fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    let window = {
+        let (app, label) = (app.clone(), label.to_string());
+        let (on_main, on_top) = (app.clone(), inner().on_top);
+        super::macos::build_on_main_as_panel(&on_main, move || {
+            let window = build_window(&app, &label)?;
+            super::macos::unseen_until_drawn(&window);
+            super::macos::note_built(&window);
+            mac::frame(&window, on_top);
+            if label == CALL {
+                mac::colour_strip(&window);
+            }
+            Ok(window)
+        })
+        .unwrap_or(Err(tauri::Error::FailedToReceiveMessage))?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let window = build_window(app, label)?;
+    let _ = window.set_ignore_cursor_events(true);
+    #[cfg(windows)]
+    if label == CALL {
+        watch_process(&window);
+    }
+    if label == CALL {
+        let mut inner = inner();
+        inner.watch = Some(Watch::new(Instant::now()));
+        inner.drawn.0 = false;
+        inner.loading = true;
+    }
+    if let Some(desk) = super::Desk::read(&window) {
+        // On the display the main window or the pill would open on: the primary one, until it was moved.
+        let (area, scale) = desk.primary();
+        put_on(&window, area, scale, None);
+    }
+    Ok(())
+}
+
+fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<WebviewWindow<R>> {
+    let call = label == CALL;
+    let size = if call { place::LEAST } else { place::BAR };
+    let on_top = !call || inner().on_top;
+    let builder = crate::smoke::isolate(WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())))
+        .title("EchoLedger")
+        .inner_size(size.width, size.height)
+        .resizable(call)
+        .min_inner_size(size.width, size.height)
+        .always_on_top(on_top)
+        .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
+        .focused(false)
+        .focusable(false)
+        .accept_first_mouse(true)
+        // Built off the screen: the privacy service brings it on once its capture flag reads back as set.
+        .visible(false)
+        .on_page_load(|window, load| {
+            if window.label() == CALL && load.event() == PageLoadEvent::Started {
+                page_starts();
+            }
+        });
+    // A Mac's window has the system's own title strip with its three buttons; everywhere else the page draws its frame.
+    #[cfg(target_os = "macos")]
+    let builder = if call { mac::with_strip(builder) } else { builder.decorations(false).shadow(false).transparent(true) };
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false).shadow(false).transparent(true).no_redirection_bitmap(true);
+    crate::privacy::window(app, builder, label, crate::privacy::kind_for(label), |b| b)
+}
+
+/// The window's page starts to load. Asked for here, that is the load under way; else the system loads a page whose
+/// process died (a Mac does so by itself).
+fn page_starts() {
+    let mut inner = inner();
+    inner.drawn.0 = false;
+    if std::mem::take(&mut inner.loading) {
+        return;
+    }
+    let step = inner.watch.as_mut().map_or(Step::Wait, |watch| watch.died(Instant::now(), true));
+    if step == Step::GiveUp {
+        inner.call = inner.call.after(Event::Failed);
+    }
+    drop(inner);
+    NEWS.notify_one();
+}
+
+/// Windows: the page's process died or hangs (WebView2 says so; nothing loads it again by itself).
+#[cfg(windows)]
+fn watch_process<R: Runtime>(window: &WebviewWindow<R>) {
+    let _ = window.with_webview(|webview| {
+        use webview2_com::ProcessFailedEventHandler;
+        // SAFETY: WebView2's COM calls on the controller this window owns, made on the thread Tauri runs this on.
+        unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else { return };
+            let mut token = 0i64;
+            let _ = core.add_ProcessFailed(
+                &ProcessFailedEventHandler::create(Box::new(|_, _| {
+                    FAILED.store(true, std::sync::atomic::Ordering::SeqCst);
+                    NEWS.notify_one();
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
+    });
+}
+
+/// WebView2 said that the page's process failed; the task takes it up.
+#[cfg(windows)]
+static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn process_failed() -> bool {
+    #[cfg(windows)]
+    return FAILED.swap(false, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(windows))]
+    false
+}
+
+/// One look at the page: asked whether it is alive, loaded again when it is not, given up when that keeps happening.
+fn look_at_page<R: Runtime>(app: &AppHandle<R>) {
+    let failed = process_failed();
+    let step = {
+        let mut inner = inner();
+        let seen = inner.call.shows == Shows::Window;
+        let now = Instant::now();
+        let step = match inner.watch.as_mut() {
+            None => return,
+            Some(watch) if failed => watch.died(now, false),
+            Some(watch) => watch.tick(now, seen),
+        };
+        match step {
+            Step::Load => {
+                inner.loading = true;
+                inner.drawn.0 = false;
+            }
+            Step::GiveUp => inner.call = inner.call.after(Event::Failed),
+            Step::Wait | Step::Ask => {}
+        }
+        step
+    };
+    let Some(window) = app.get_webview_window(CALL) else { return };
+    #[cfg(windows)]
+    note_front(&window);
+    match step {
+        Step::Ask => {
+            let _ = app.emit_to(CALL, ASK_EVENT, ());
+        }
+        Step::Load => {
+            eprintln!("[echoledger] the call window's page stopped answering: loaded again, the recording goes on");
+            let _ = window.reload();
+        }
+        Step::GiveUp => eprintln!("[echoledger] the call window's page failed {} times in a minute: the small bar stays, the recording goes on", crash::FAILURES),
+        Step::Wait => {}
+    }
+}
+
+/// The page of one of the two asks for something. Another window, or something it has no button for, is refused. `zoom`,
+/// in percent, goes with the side view: larger text needs a wider column.
+#[tauri::command]
+pub async fn call_window<R: Runtime>(window: WebviewWindow<R>, does: Does, zoom: Option<u16>) -> crate::error::AppResult<()> {
+    if !may(window.label(), does) {
+        return Err(crate::error::AppError::msg("Only the call window can do that."));
+    }
+    match does {
+        Does::Ready => {
+            {
+                let mut inner = inner();
+                if window.label() == CALL {
+                    (inner.drawn.0, inner.set.0) = (true, None);
+                    inner.loading = false;
+                    inner.pages += 1;
+                    if let Some(watch) = inner.watch.as_mut() {
+                        watch.drawn();
+                    }
+                } else {
+                    (inner.drawn.1, inner.set.1, inner.said) = (true, None, None);
+                }
+            }
+            NEWS.notify_one();
+        }
+        Does::Alive => {
+            if let Some(watch) = inner().watch.as_mut() {
+                watch.answered();
+            }
+        }
+        Does::Close => note(Event::Close),
+        Does::Open => note(Event::Open),
+        Does::Enlarge => {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                enlarge(&window);
+                tell_changed(window.app_handle());
+            })
+            .await;
+        }
+        Does::Side | Does::Full => {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                to_side(&window, does == Does::Side, place::zoomed(zoom));
+                tell_changed(window.app_handle());
+            })
+            .await;
+        }
+        Does::OnTop | Does::NotOnTop => {
+            let on_top = does == Does::OnTop;
+            inner().on_top = on_top;
+            keep_on_top(&window, on_top)?;
+            tell_changed(window.app_handle());
+        }
+    }
+    Ok(())
+}
+
+/// How the window stands now ([`CallFacts`]).
+#[tauri::command]
+pub async fn call_facts(window: WebviewWindow) -> crate::error::AppResult<CallFacts> {
+    if !WINDOWS.contains(&window.label()) {
+        return Err(crate::error::AppError::msg("Only the call window can do that."));
+    }
+    let app = window.app_handle().clone();
+    let (shown, line) = crate::privacy::call_window_share(&app).await;
+    let (side, on_top) = tauri::async_runtime::spawn_blocking(move || {
+        let call = app.get_webview_window(CALL);
+        (call.as_ref().is_some_and(is_side), call.as_ref().is_some_and(is_on_top))
+    })
+    .await
+    .unwrap_or_default();
+    Ok(CallFacts { side, on_top, shown, line, line_words: line.words() })
+}
+
+/// Shows the call window and its small bar in screen shares, or leaves them out; the facts after it.
+#[tauri::command]
+pub async fn call_share(window: WebviewWindow, shown: bool) -> crate::error::AppResult<CallFacts> {
+    if window.label() != CALL {
+        return Err(crate::error::AppError::msg("Only the call window can do that."));
+    }
+    crate::privacy::set_shown_in_shares(window.app_handle(), Pinned::Captions, shown)?;
+    tell_changed(window.app_handle());
+    call_facts(window).await
+}
+
+/// Above ordinary windows, or only where the last click leaves it.
+fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::keep_on_top(window, on_top);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    window.set_always_on_top(on_top)
+}
+
+/// Whether the system keeps the window above ordinary ones.
+fn is_on_top<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOPMOST};
+        // SAFETY: it takes any handle and only reads.
+        return window.hwnd().is_ok_and(|own| unsafe { GetWindowLongPtrW(own, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize != 0);
+    }
+    #[cfg(target_os = "macos")]
+    return mac::is_on_top(window);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    window.is_always_on_top().unwrap_or(false)
+}
+
+/// How things stand, for the smoke test: what shows, whether each page has drawn, and how many pages the window has had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub shows: Shows,
+    pub drawn: (bool, bool),
+    pub pages: u64,
+}
+
+pub fn standing() -> Standing {
+    let inner = inner();
+    Standing { shows: inner.call.shows, drawn: inner.drawn, pages: inner.pages }
+}
+
+/// The X and "Open again" pressed by the smoke test.
+pub fn press(open: bool) {
+    note(if open { Event::Open } else { Event::Close });
+}
+
+/// Whether one of the two windows has the keyboard now (the smoke test only).
+pub fn has_keyboard<R: Runtime>(app: &AppHandle<R>) -> bool {
+    WINDOWS.iter().any(|label| app.get_webview_window(label).is_some_and(|window| window.is_focused().unwrap_or(false)))
+}
+
+/// A press in the window's page, handed to it as AppKit does (the smoke test only).
+#[cfg(target_os = "macos")]
+pub fn press_in_page<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(CALL) {
+        mac::press(&window);
+    }
+}
+
+/// The side view and back, the square from the side view and back, and "Keep on top" off and on, each read back from the
+/// system (the smoke test only): what is wrong, if anything.
+pub fn side_and_top_hold<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let window = app.get_webview_window(CALL).ok_or("the call window is not there")?;
+    let within = |what: &str, done: &dyn Fn() -> bool| {
+        let from = Instant::now();
+        while !done() {
+            if from.elapsed() > Duration::from_secs(2) {
+                return Err(format!("{what} did not happen ({:?})", super::frame_of(&window)));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    };
+    let before = super::frame_of(&window).ok_or("the call window has no frame")?;
+    to_side(&window, true, 1.0);
+    within("the side view", &|| is_side(&window))?;
+    to_side(&window, false, 1.0);
+    within("the way back from the side view", &|| super::frame_of(&window) == Some(before))?;
+    to_side(&window, true, 1.0);
+    within("the side view again", &|| is_side(&window))?;
+    enlarge(&window);
+    within("the square in the side view", &|| !is_side(&window) && super::frame_of(&window).is_some_and(|(_, size)| size.0 > before.1.0))?;
+    enlarge(&window);
+    within("the way back from the square", &|| super::frame_of(&window) == Some(before))?;
+    for on_top in [false, true] {
+        keep_on_top(&window, on_top).map_err(|e| e.to_string())?;
+        within(if on_top { "keeping it on top" } else { "letting it go under other windows" }, &|| is_on_top(&window) == on_top)?;
+    }
+    Ok(())
+}
+
+/// Kills the process that draws the window's page, as a crash would (the smoke test only). False when it cannot.
+pub fn kill_page<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(window) = app.get_webview_window(CALL) else { return false };
+    #[cfg(target_os = "macos")]
+    return mac::kill_page(&window);
+    #[cfg(windows)]
+    return window
+        .with_webview(|webview| {
+            // SAFETY: WebView2's COM calls on the controller this window owns, made on the thread Tauri runs this on.
+            unsafe {
+                let Ok(core) = webview.controller().CoreWebView2() else { return };
+                let done = webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = core.CallDevToolsProtocolMethod(windows::core::w!("Page.crash"), windows::core::w!("{}"), &done);
+            }
+        })
+        .is_ok();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = window;
+        false
+    }
+}
+
+/// What a window event of the two means: a Mac's red and yellow buttons and Alt+F4 are the X (nothing is ever really
+/// closed), a move or a new size is the person's, and a window that is gone is not watched any more.
+pub fn window_event(window: &tauri::Window, event: &WindowEvent) {
+    if !WINDOWS.contains(&window.label()) {
+        return;
+    }
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            if window.label() == CALL {
+                note(Event::Close);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        WindowEvent::ThemeChanged(_) if window.label() == CALL => {
+            if let Some(call) = window.app_handle().get_webview_window(CALL) {
+                mac::colour_strip(&call);
+            }
+        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == CALL => {
+            inner().moved = Some(Instant::now());
+        }
+        _ => {}
+    }
+}
+
+// ---- Its place ------------------------------------------------------------------------------------------------------
+
+/// Screen units in one CSS px: 1 on a Mac (points), the display's scale on Windows.
+fn unit_for(scale: f64) -> f64 {
+    if cfg!(target_os = "macos") { 1.0 } else { scale }
+}
+
+/// A body on a display ([`compact::local_work`]'s px) as a window's top-left in screen units and its size in CSS px.
+fn frame_on(body: Rect, area: WorkArea, unit: f64) -> ((i32, i32), (f64, f64)) {
+    let at = |start: i32, v: f64| start + (v * unit).round() as i32;
+    ((at(area.x, body.x), at(area.y, body.y)), (body.width, body.height))
+}
+
+/// [`frame_on`] the other way round.
+fn body_on(at: (i32, i32), size: (u32, u32), area: WorkArea, unit: f64) -> Rect {
+    let own = |v: i32| (f64::from(v) / unit).round();
+    Rect { x: own(at.0 - area.x), y: own(at.1 - area.y), width: own(size.0 as i32), height: own(size.1 as i32) }
+}
+
+/// Puts a window on a display: the bar in its place, the window at `body` or where it was left there.
+fn put_on<R: Runtime>(window: &WebviewWindow<R>, area: WorkArea, scale: f64, body: Option<Rect>) {
+    let unit = unit_for(scale);
+    let work = compact::local_work(area, unit);
+    let body = if window.label() == BAR {
+        place::bar(work)
+    } else {
+        let mut inner = inner();
+        let display = compact::display_key(area);
+        let body = match body {
+            None => place::opens(&inner.places, display, work),
+            Some(body) if inner.side.is_some() => place::beside(body, work, inner.zoom),
+            Some(body) => place::inside(body, work),
+        };
+        inner.display = Some(display);
+        inner.put = Some(body);
+        body
+    };
+    let (at, size) = frame_on(body, area, unit);
+    super::set_frame(window, at, size, Some(scale));
+}
+
+/// The square: as large as the screen allows, and back. In the side view too, which it ends, as a Mac's green button does.
+fn enlarge<R: Runtime>(window: &WebviewWindow<R>) {
+    let (Some(desk), Some((at, size))) = (super::Desk::read(window), super::frame_of(window)) else { return };
+    let (area, scale) = desk.holding(super::centre(at, size));
+    let unit = unit_for(scale);
+    let work = compact::local_work(area, unit);
+    let (body, was_side) = {
+        let mut inner = inner();
+        let column = inner.side.take();
+        let (body, before) = match column {
+            Some(was) => place::enlarged_from_side(was, inner.before, work),
+            None => place::enlarged(body_on(at, size, area, unit), inner.before, work),
+        };
+        inner.before = before;
+        (body, column.is_some())
+    };
+    if was_side {
+        allow(window, false);
+    }
+    put_on(window, area, scale, Some(body));
+}
+
+/// The window as a narrow column at the nearer edge, or back at its place and size from before. Asked for again with
+/// another zoom, the column takes the width for that.
+fn to_side<R: Runtime>(window: &WebviewWindow<R>, side: bool, zoom: f64) {
+    let (Some(desk), Some((at, size))) = (super::Desk::read(window), super::frame_of(window)) else { return };
+    let (area, scale) = desk.holding(super::centre(at, size));
+    let now = body_on(at, size, area, unit_for(scale));
+    let body = {
+        let mut inner = inner();
+        match (side, inner.side) {
+            (true, None) => {
+                (inner.side, inner.zoom) = (Some(now), zoom);
+                now
+            }
+            (true, Some(_)) if inner.zoom != zoom => {
+                inner.zoom = zoom;
+                now
+            }
+            (false, Some(before)) => {
+                inner.side = None;
+                before
+            }
+            _ => return,
+        }
+    };
+    // Its smallest size first, or the system would keep the column at the large window's.
+    allow(window, side);
+    put_on(window, area, scale, Some(body));
+}
+
+/// The smallest size the person can give it.
+fn allow<R: Runtime>(window: &WebviewWindow<R>, side: bool) {
+    let least = if side { place::SIDE_LEAST } else { place::LEAST };
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(least.width, least.height)));
+}
+
+/// Whether it is the narrow column now: asked for, and not made wide again by hand.
+fn is_side<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    // The lock is let go before the frame is read: that waits for the main thread.
+    let limit = {
+        let inner = inner();
+        inner.side.map(|_| place::SIDE_BELOW * inner.zoom)
+    };
+    let unit = unit_for(window.scale_factor().unwrap_or(1.0));
+    limit.is_some_and(|limit| super::frame_of(window).is_some_and(|(_, size)| f64::from(size.0) / unit < limit))
+}
+
+/// Keeps the place the person gave the window, once it stands still.
+fn keep_place<R: Runtime>(app: &AppHandle<R>) {
+    let still = inner().moved.is_some_and(|at| at.elapsed() >= KEEP_AFTER);
+    if !still {
+        return;
+    }
+    let Some(window) = app.get_webview_window(CALL) else { return };
+    let (Some(desk), Some((at, size))) = (super::Desk::read(&window), super::frame_of(&window)) else { return };
+    let (area, scale) = desk.holding(super::centre(at, size));
+    let body = body_on(at, size, area, unit_for(scale));
+    let column = is_side(&window);
+    if !column && inner().side.take().is_some() {
+        // Made wide again by hand: the large window it is, at least as large as that gets, and all of it on the display.
+        allow(&window, false);
+        put_on(&window, area, scale, Some(body));
+        inner().moved = None;
+        tell_changed(app);
+        return;
+    }
+    let places = {
+        let mut inner = inner();
+        inner.moved = None;
+        if column {
+            // The column's place is no place for the large window.
+            inner.display = Some(compact::display_key(area));
+            return;
+        }
+        let display = compact::display_key(area);
+        inner.display = Some(display);
+        if inner.put.is_some_and(|put| place::same(put, body)) {
+            return;
+        }
+        inner.put = Some(body);
+        inner.places = compact::remember(&inner.places, display, body, None);
+        inner.places.clone()
+    };
+    if let Some(state) = app.try_state::<crate::AppState>()
+        && let Err(e) = write_places(&state.data_dir, &places)
+    {
+        eprintln!("[echoledger] the call window's place could not be kept: {e}");
+    }
+}
+
+/// The window's display is gone: it goes to the nearest one, completely visible, and the bar with it.
+fn keep_on_a_display<R: Runtime>(app: &AppHandle<R>) {
+    let Some(was) = inner().display else { return };
+    let Some(window) = app.get_webview_window(CALL) else { return };
+    let (Some(desk), Some((at, size))) = (super::Desk::read(&window), super::frame_of(&window)) else { return };
+    let Some(home) = place::new_home(&desk.rects(), was, super::centre(at, size)) else { return };
+    let (area, scale) = desk.areas[home];
+    let known = inner().places.iter().any(|spot| spot.display == compact::display_key(area));
+    // Where it was left on that display before; else as it is, moved the least.
+    let body = (!known || inner().side.is_some()).then(|| body_on(at, size, area, unit_for(scale)));
+    eprintln!("[echoledger] the call window's display is gone: it goes to the nearest one");
+    inner().before = None;
+    put_on(&window, area, scale, body);
+    if let Some(bar) = app.get_webview_window(BAR) {
+        put_on(&bar, area, scale, None);
+    }
+}
+
+/// The places kept; none when there is no file, or one that cannot be read (the window opens in the middle then).
+fn read_places(dir: &std::path::Path) -> Vec<FloatSpot> {
+    std::fs::read(dir.join(PLACES_FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Written beside the file first, so a crash meanwhile never leaves half of it.
+fn write_places(dir: &std::path::Path, places: &[FloatSpot]) -> std::io::Result<()> {
+    let (file, tmp) = (dir.join(PLACES_FILE), dir.join(format!("{PLACES_FILE}.tmp")));
+    std::fs::write(&tmp, serde_json::to_vec(places)?)?;
+    std::fs::rename(tmp, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use state::Why;
+
+    #[test]
+    fn it_is_off_until_its_flag_decides() {
+        const { assert!(!ON, "md_window decides once it is merged") };
+        let start = include_str!("mod.rs");
+        let start = &start[start.find("pub fn start(").unwrap()..];
+        assert!(start[..start.find("listen_any").unwrap()].contains("if !on() {\n        return;"), "off, nothing listens and nothing is built");
+    }
+
+    #[test]
+    fn both_windows_are_there_for_a_whole_call_and_no_page_runs_without_one() {
+        let on = |shows| Call { recording: Recording::On, shows };
+        assert_eq!(built_for(Call::default()), (false, false));
+        assert_eq!(built_for(on(Shows::Window)), (true, true));
+        assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (true, true), "closed: kept, so it is back at once");
+        assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (false, true), "given up: its page is let go");
+        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window }), (true, true));
+        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window }), (true, false), "after the call, until it is closed");
+    }
+
+    #[test]
+    fn each_page_may_only_do_what_its_own_buttons_do() {
+        let own = [Does::Alive, Does::Close, Does::Enlarge, Does::Side, Does::Full, Does::OnTop, Does::NotOnTop];
+        for does in own.into_iter().chain([Does::Ready]) {
+            assert!(may(CALL, does), "{does:?}");
+        }
+        assert!(!may(CALL, Does::Open));
+        assert!(may(BAR, Does::Ready) && may(BAR, Does::Open));
+        for does in own {
+            assert!(!may(BAR, does), "{does:?}");
+        }
+        for other in ["main", "overlay", "pill", "assist", ""] {
+            for does in own.into_iter().chain([Does::Ready, Does::Open]) {
+                assert!(!may(other, does), "{other} {does:?}");
+            }
+        }
+    }
+
+    /// The panel draws what the system says, so the page gets these names and no others.
+    #[test]
+    fn the_facts_reach_the_page_under_the_names_it_reads() {
+        let facts = CallFacts { side: false, on_top: true, shown: false, line: ShareLine::CouldNotHide, line_words: ShareLine::CouldNotHide.words() };
+        let json = serde_json::to_value(facts).unwrap();
+        assert_eq!(json, serde_json::json!({ "side": false, "onTop": true, "shown": false, "line": "could_not_hide", "lineWords": ShareLine::CouldNotHide.words() }));
+        // One line for two windows: the one of which more must be said.
+        assert_eq!(ShareLine::Private.max(ShareLine::CouldNotHide), ShareLine::CouldNotHide);
+        assert_eq!(ShareLine::Visible.max(ShareLine::MayShow), ShareLine::Visible);
+        assert_eq!([CALL, BAR].map(Pinned::of_label), [Some(Pinned::Captions); 2], "one switch for both");
+    }
+
+    #[test]
+    fn nothing_in_this_folder_can_stop_or_pause_a_recording_or_hide_a_window() {
+        for (file, code) in [("mod.rs", include_str!("mod.rs")), ("state.rs", include_str!("state.rs")), ("place.rs", include_str!("place.rs")), ("crash.rs", include_str!("crash.rs")), ("mac.rs", include_str!("mac.rs"))] {
+            let run = code.split("#[cfg(test)]").next().unwrap();
+            for never in ["actions::", ".capture", "stop_recording", "pause_recording", ".hide()", ".show()", ".set_focus()", "makeKey"] {
+                let called = run.lines().filter(|line| !line.trim_start().starts_with("//")).any(|line| line.contains(never));
+                assert!(!called, "{file} has {never}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_reads_back_as_it_was_put_on_every_scale() {
+        for (area, unit) in [
+            (WorkArea { x: 0, y: 25, w: 1512, h: 919 }, 1.0),
+            (WorkArea { x: 1920, y: 0, w: 2560, h: 1392 }, 1.25),
+            (WorkArea { x: -2880, y: 40, w: 2880, h: 1700 }, 1.5),
+            (WorkArea { x: 0, y: 0, w: 3840, h: 2080 }, 2.0),
+        ] {
+            let body = place::first(compact::local_work(area, unit));
+            let (at, size) = frame_on(body, area, unit);
+            let physical = ((size.0 * unit).round() as u32, (size.1 * unit).round() as u32);
+            assert_eq!(body_on(at, physical, area, unit), body, "{area:?} at {unit}");
+        }
+    }
+
+    #[test]
+    fn the_places_are_kept_in_a_file_and_a_broken_one_is_no_harm() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read_places(dir.path()), []);
+        let places = compact::remember(&[], [0, 25, 1512, 919], Rect { x: 10.0, y: 20.0, width: 900.0, height: 700.0 }, None);
+        write_places(dir.path(), &places).unwrap();
+        assert_eq!(read_places(dir.path()), places);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing is left beside it");
+        for broken in ["", "{", "{}", "[1]", r#"[{"display":[0]}]"#] {
+            std::fs::write(dir.path().join(PLACES_FILE), broken).unwrap();
+            assert_eq!(read_places(dir.path()), [], "{broken}");
+        }
+    }
+}

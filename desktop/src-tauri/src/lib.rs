@@ -772,6 +772,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
+                } else if smoke::tests_call_window() {
+                    overlay::call::start(&handle);
+                    smoke::drive_call_window(handle);
                 } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
                     // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
                     package_check::drive(handle, out);
@@ -809,6 +812,7 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            overlay::call::start(&handle);
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
             // Nor a call's toast in the Action Centre that nothing answers now (Windows).
@@ -900,6 +904,9 @@ pub fn run() {
         // The smoke test's trail (`stall`): each command, the thread that received it and when it returned there.
         .invoke_handler(stall::traced(tauri::generate_handler![
             commands::app_status,
+            overlay::call::call_window,
+            overlay::call::call_facts,
+            overlay::call::call_share,
             commands::privacy_status,
             commands::share_check_run,
             commands::share_check_drawn,
@@ -1382,6 +1389,7 @@ pub fn run() {
 
 /// What the windows' events do (`on_window_event`).
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    overlay::call::window_event(window, event);
     match event {
         // C9: closing the main window destroys it (the app keeps running: in the Dock and the menu bar of a Mac, the
         // notification area of Windows, see `ExitRequested`); the next open builds a new one on the same page

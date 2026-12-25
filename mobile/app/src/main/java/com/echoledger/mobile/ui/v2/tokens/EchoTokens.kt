@@ -15,6 +15,8 @@ object EchoTokens {
         val bgSubtle = Color(0xFFF4F4F2)
         val bgOverlay = Color(0xFFFFFFFF)
         val bgPanel = Color(0xFFF4F4F2)
+        val bgCall = Color(0xFFF4F4F2)
+        val bgCallRaised = Color(0xFFFFFFFF)
         val borderDefault = Color(0xFFE4E4E0)
         val borderStrong = Color(0xFFB8B8B2)
         val borderControl = Color(0xFFB8B8B2)
@@ -107,6 +109,10 @@ object EchoTokens {
         val hudWarning = Color(0xFFFDB022)
         val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
+        val callLineWarn = Color(0x66B56508)
+        val callLineDoubt = Color(0x59B42318)
+        val callLineAgreed = Color(0x4D14693A)
+        val callWordChanged = Color(0xFFE9E9E6)
     }
 
     object Dark {
@@ -115,6 +121,8 @@ object EchoTokens {
         val bgSubtle = Color(0xFF1F1F23)
         val bgOverlay = Color(0xFF1F1F23)
         val bgPanel = Color(0xFF141416)
+        val bgCall = Color(0xFF111113)
+        val bgCallRaised = Color(0xFF141416)
         val borderDefault = Color(0xFF2C2C31)
         val borderStrong = Color(0xFF6E6E73)
         val borderControl = Color(0xFF2C2C31)
@@ -207,6 +215,10 @@ object EchoTokens {
         val hudWarning = Color(0xFFFDB022)
         val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
+        val callLineWarn = Color(0x61FDB022)
+        val callLineDoubt = Color(0x66F97066)
+        val callLineAgreed = Color(0x524ADE80)
+        val callWordChanged = Color(0xFF252528)
     }
 
     object Space {
