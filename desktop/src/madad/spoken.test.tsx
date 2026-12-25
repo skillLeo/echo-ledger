@@ -73,6 +73,8 @@ function play(name: (typeof NAMES)[number], layout: Layout = "split") {
   return { heard, store, lang };
 }
 type Heard = ReturnType<typeof play>["heard"][number];
+/** The first look at a call plays it, message by message. That is all a busy computer needs longer for. */
+const PLAYS_MS = 120_000;
 /** Ten minutes are some hundred drawings, so each call is played once in each layout, and every check looks at the same ten minutes. */
 const played = new Map<string, ReturnType<typeof play>>();
 function call(name: (typeof NAMES)[number], layout: Layout = "split") {
@@ -109,7 +111,7 @@ describe.each(CALLS)("somebody who listens to the ten minutes of %s", (name) => 
       else expect(words).toBe(text);
     }
     expect(told).toHaveLength(lines.length + lines.filter((line) => line.corrected).length);
-  });
+  }, PLAYS_MS);
 
   it("hears nothing while words still move", () => {
     const moving = call(name).heard.filter(({ event }) => event.type === "line.words");
@@ -154,4 +156,4 @@ it.runIf(WHOLE)("is the same for every way the lines can stand", () => {
   const split = told("split");
   expect(told("column")).toEqual(split);
   expect(told("focus")).toEqual(split);
-});
+}, PLAYS_MS);

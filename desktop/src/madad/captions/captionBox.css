@@ -19,6 +19,10 @@
 /* While the lines go up they lie a little lower than their place. That must not make the box longer. */
 .mdb-page { flex: none; overflow: visible clip; }
 .mdb-page > .mdw-lines { will-change: transform; }
+/* A row that gets longer goes up, and the row under it stands still (stayPut.ts). Until it has gone up, its new words lie
+   behind the one that stands: they come out from under its ground. */
+[data-covers] :is(.mdw-top, .mdw-small, .mdw-big) + :is(.mdw-small, .mdw-big) { position: relative; background: var(--mdb-ground); }
+[data-covers] .mdw-note { background: var(--mdb-ground); }
 /* Older lines fade out at the top. A veil in the colour of the ground, not a mask: a mask would be drawn anew with every
    step of the lines behind it. */
 .mdb-column::before { content: ""; position: absolute; z-index: 1; inset-block-start: 0; inset-inline: 0; block-size: var(--el-call-box-fade); background: linear-gradient(var(--mdb-ground), transparent); pointer-events: none; }

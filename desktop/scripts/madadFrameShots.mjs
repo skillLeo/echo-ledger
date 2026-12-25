@@ -45,7 +45,7 @@ const inPanel = ".mdf-top .mdf-icon-button[aria-expanded]";
 /** The side panel at one moment of a call, in the wide window, over the page, at 200% and in the side view. */
 const SIDE = [
   ["file", "", 1440, 900], ["file-others-see", "privacy=visible", 1440, 900], ["file-1024", "", 1024, 700, 1, inPanel], ["file-1024-at-200", "", 1024, 700, 2, inPanel],
-  ["ask", "", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-empty", "asked=0", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-1024-at-200", "", 1024, 700, 2, [inPanel, ".mdf-tab >> nth=2"]],
+  ["ask", "", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-empty", "asked=0", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-others-see", "asked=rule&privacy=visible", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-rule", "asked=rule&privacy=private", 1440, 900, 1, ".mdf-tab >> nth=2"], ["ask-1024-at-200", "", 1024, 700, 2, [inPanel, ".mdf-tab >> nth=2"]],
   ...["this_call", "call", "voice_note", "document", "calendar", "web", "user", "rule"].map((kind) => [`proof-${kind}`, `open=${kind}`, 1440, 900]),
   ["proof-rule-others-see", "open=rule&privacy=visible", 1440, 900],
   ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],
@@ -53,7 +53,7 @@ const SIDE = [
   ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
-const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
+const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
   ["live", "moment=live", 1440, 900],
   ["before", "moment=before", 1440, 900],
   ["paused", "moment=paused", 1440, 900],
@@ -63,6 +63,7 @@ const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0"
   ["1024-black-box", "moment=live&privacy=black_box", 1024, 700],
   ["1024-panel", "moment=live&full=1", 1024, 700, 1, ".mdf-top .mdf-icon-button[aria-expanded]"],
   ["1024-at-200", "moment=live", 1024, 700, 2],
+  ["least-at-200", "moment=live", 860, 620, 2],
   ["1024-at-200-more", "moment=live", 1024, 700, 2, ".mdf-more-place button"],
   ["1440-at-200", "moment=live", 1440, 900, 2],
   ["smallest", "moment=live&privacy=black_box", 860, 620],
@@ -121,7 +122,7 @@ function measure() {
     const b = bar.getBoundingClientRect();
     if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) problems.push(`${bar.className} leaves the window`);
     // What a pop-up scrolls out of sight is not lost: only its width counts there.
-    const scrolls = bar.scrollHeight > bar.clientHeight + 1;
+    const scrolls = [bar, ...bar.querySelectorAll(".mdf-panel-body")].some((one) => one.scrollHeight > one.clientHeight + 1);
     const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-size > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
     const boxes = buttons.map((el) => [el.textContent.trim() || el.getAttribute("aria-label"), el.getBoundingClientRect()]);
     for (const [name, r] of boxes) if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || (!scrolls && (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))) problems.push(`"${name}" leaves its bar`);
@@ -144,6 +145,8 @@ function measure() {
   for (const place of document.querySelectorAll(".mdf:not([data-side]) .mds-place")) {
     const { bottom } = place.getBoundingClientRect();
     const under = [...place.querySelectorAll("*")].filter((el) => seen(el) && !el.closest(".mdf-tip") && el.getBoundingClientRect().bottom > bottom + 0.5);
+    // Neither at its side: there nobody can scroll.
+    for (const card of place.querySelectorAll(".mdc, .mds-good, .mds-ask")) if (card.scrollWidth > card.clientWidth + 1) problems.push(`a card of the strip is wider than its place by ${card.scrollWidth - card.clientWidth}`);
     if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
   }
   // The one line of a low window: nothing higher than it.
@@ -178,6 +181,8 @@ function measure() {
     const out = Math.max(row.left - own.left, own.right - row.right);
     if (out > 1) problems.push(`"${el.textContent.replace(/^[ ·]+/, "")}" leaves its row by ${Math.round(out)}`);
   }
+  // The two buttons of a low window: the words of each stand inside of it.
+  for (const button of document.querySelectorAll(".mds-row > button")) if (seen(button) && button.scrollWidth > button.clientWidth + 1) problems.push(`"${button.textContent.trim().slice(0, 40)}" runs out of its button by ${button.scrollWidth - button.clientWidth}`);
   // "5…" is another price than 5,000: a shortened line shows a number whole or not at all.
   for (const el of document.querySelectorAll(".mdf *")) {
     const own = getComputedStyle(el);
@@ -230,7 +235,8 @@ const stopped = () => {
 
 async function walk(page) {
   const names = await page.evaluate(stops);
-  await page.evaluate(() => document.activeElement?.blur());
+  // An open pop-up closes when the key leaves it, so the walk begins at its start.
+  await page.evaluate(() => { const [open] = [...document.querySelectorAll(".mdf-popup")].slice(-1); if (open) open.focus(); else document.activeElement?.blur(); });
   const reached = new Set();
   const wrong = [];
   // An open pop-up starts the walk at itself: behind the last button it leaves the page once and goes on from the top.
