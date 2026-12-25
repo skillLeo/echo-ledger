@@ -181,6 +181,7 @@ describe("Urdu in a text field", () => {
     expect(value(".el-titlerow__search", "block-size")).toBe("var(--el-desktop-search-height)");
     expect(value(".el-titlerow__search", "font-size")).toBe("var(--el-desktop-text-secondary-size)");
     expect(value(".el-titlerow__field", "padding")).toMatch(/^0(px)?$/);
+    expect(value(".el-titlerow__field::-webkit-search-cancel-button", "margin-inline-start")).toBe("");
     expect(value(".el-titlerow__scope", "font-size")).toBe("var(--el-desktop-text-small-size)");
     expect(value(".el-palette .palette-input", "padding")).toMatch(/^var\(--el-space-16\) 0(px)?$/);
     expect(value(".el-palette--row .palette-input", "padding")).toMatch(/^var\(--el-space-8\) 0(px)?$/);
@@ -252,6 +253,11 @@ describe("Urdu in the other fields that clip it", () => {
     expect(chip).toBeCloseTo(px("--el-text-urdu-caption-line") + 2 * px("--el-space-4"), 3);
     expect(chip).toBeLessThanOrEqual(resolve(value(":root:lang(ur)", "--el-desktop-search-height")) - 2 * px("--el-border-hairline"));
     expect(reach).toBeLessThan(0);
+    // Beside that chip the field is narrower: its clear button (the field's own, at its end) keeps a gap from the words,
+    // a small one, so a short word still fits the field at the box's widest without scrolling.
+    const clear = resolve(value(":lang(ur) .el-titlerow__field::-webkit-search-cancel-button", "margin-inline-start"));
+    expect(clear).toBeGreaterThanOrEqual(px("--el-space-4"));
+    expect(clear).toBeLessThanOrEqual(px("--el-space-8"));
   });
 
   it("draws the command palette's field on the field face's line at its size, the same empty or typed", () => {

@@ -225,13 +225,15 @@
    never shorter than the box, as it is never shorter than its other controls. The field and the button's words draw
    on that line, their start indents given back, so the words start where they did. The scope chip is an Urdu chip's
    height (the caption line and its padding, D4 §3); its words keep the face's whole line, reaching past the chip above
-   and below, so the clip their ellipsis needs cuts nothing. */
+   and below, so the clip their ellipsis needs cuts nothing. Beside that chip the field is narrower: its clear button
+   keeps a gap from the words (a small one: the field's words keep their room). */
 :root:lang(ur) { --el-desktop-search-height: calc(var(--el-text-urdu-caption-size) * 2.9375 + 2 * var(--el-border-hairline)); }
 :lang(ur) .el-titlerow__search { font-size: var(--el-text-urdu-caption-size); }
 :lang(ur) :is(.el-titlerow__field, .el-titlerow__placeholder, .el-titlerow__scope > span) { font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); line-height: normal; }
 :lang(ur) .el-titlerow__field::placeholder { line-height: normal; }
 :lang(ur) :is(.el-titlerow__field, .el-titlerow__placeholder) { margin-inline-start: calc(var(--el-space-8) * -1); }
 :lang(ur) .el-titlerow__field { min-block-size: calc(var(--el-text-urdu-caption-size) * 2.9375); text-indent: var(--el-space-8); }
+:lang(ur) .el-titlerow__field::-webkit-search-cancel-button { margin-inline-start: var(--el-space-4); }
 :lang(ur) :is(.el-titlerow__placeholder, .el-titlerow__scope > span) { padding-inline-start: var(--el-space-8); }
 :lang(ur) .el-titlerow__scope { padding-block: var(--el-space-4); padding-inline-start: 0; font-size: var(--el-text-urdu-caption-size); }
 :lang(ur) .el-titlerow__scope > span { margin-block: calc((var(--el-text-urdu-caption-line) - var(--el-text-urdu-caption-size) * 2.9375) / 2); }
