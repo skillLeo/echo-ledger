@@ -25,8 +25,8 @@ pub const SIDE_LEAST: BoxSize = BoxSize { width: 360.0, height: 420.0 };
 
 /// The small bar's window: the notice and the room for its shadow. Its text may be a third longer in Urdu.
 pub const BAR: BoxSize = BoxSize { width: 520.0, height: 84.0 };
-/// The bar's distance from the bottom of the display.
-pub const BAR_FROM_BOTTOM: f64 = 24.0;
+/// The bar's distance from the bottom of the display: above the row where a meeting has its mute and leave buttons.
+pub const BAR_FROM_BOTTOM: f64 = 96.0;
 
 /// One side: as asked, within `least` and the room there is; the room wins.
 fn side(want: f64, least: f64, room: f64) -> f64 {
@@ -120,11 +120,26 @@ pub fn beside(body: Rect, work: Rect, zoom: f64) -> Rect {
     Rect { x: if left { 0.0 } else { (work.width - width).round() }, y: 0.0, width, height: work.height.round() }
 }
 
-/// The small bar: in the middle, near the bottom.
-pub fn bar(work: Rect) -> Rect {
+/// The small bar: in the middle, near the bottom. Where it would cover the captions it stands right above them, or below
+/// them where there is no room above.
+pub fn bar(work: Rect, captions: Option<Rect>) -> Rect {
     let size = BoxSize { width: BAR.width.min(work.width), height: BAR.height.min(work.height) };
-    let y = (work.height - size.height - BAR_FROM_BOTTOM).max(0.0);
-    Rect::at(((work.width - size.width) / 2.0).round(), y.round(), size)
+    let own = Rect::at(((work.width - size.width) / 2.0).round(), (work.height - size.height - BAR_FROM_BOTTOM).max(0.0).round(), size);
+    let Some(captions) = captions.filter(|captions| cover(own, *captions)) else { return own };
+    let (above, below) = ((captions.y - size.height).round(), (captions.y + captions.height).round());
+    let y = if above >= 0.0 {
+        above
+    } else if below + size.height <= work.height {
+        below
+    } else {
+        own.y
+    };
+    Rect::at(own.x, y, size)
+}
+
+/// Whether the two stand on each other anywhere.
+fn cover(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
 /// The display the window goes to because the one it was on (`was`) is gone or changed its size: the one that holds its
@@ -199,9 +214,34 @@ mod tests {
         assert_eq!(first(DISPLAYS[2]), rect(24.0, 24.0, 1318.0, 680.0));
         for work in DISPLAYS {
             assert!(completely_on(first(work), work), "{work:?}");
-            assert!(completely_on(bar(work), work), "{work:?}");
+            assert!(completely_on(bar(work, None), work), "{work:?}");
         }
         assert_eq!(first(DISPLAYS[4]), rect(0.0, 0.0, 800.0, 560.0), "less room than the smallest window: the whole display");
+    }
+
+    #[test]
+    fn the_small_bar_never_stands_on_the_captions_and_leaves_the_meeting_s_buttons_free() {
+        for work in DISPLAYS.into_iter().chain(LOW) {
+            let own = bar(work, None);
+            assert!(own.y + own.height <= work.height - 72.0, "{work:?}: over the meeting's buttons");
+            // The captions in the middle near the bottom, as high as one line and as five.
+            for height in [64.0, 146.0, 300.0] {
+                let captions = rect(((work.width - 570.0) / 2.0).round(), work.height - height - 18.0, 570.0, height);
+                let bar = bar(work, Some(captions));
+                assert!(completely_on(bar, work) && !cover(bar, captions), "{work:?}, {height}: {bar:?}");
+                assert_eq!((bar.x, bar.width, bar.height), (own.x, own.width, own.height));
+                assert!(bar.y == own.y || bar.y + bar.height == captions.y, "right above them");
+            }
+        }
+        let screen = DISPLAYS[1];
+        // Captions somewhere else do not move it.
+        for elsewhere in [rect(16.0, 16.0, 460.0, 146.0), rect(1030.0, 780.0, 460.0, 146.0), rect(500.0, 100.0, 500.0, 200.0)] {
+            assert_eq!(bar(screen, Some(elsewhere)), bar(screen, None), "{elsewhere:?}");
+        }
+        // No room above them: below; no room at all, or a frame that makes no sense: its own place.
+        assert_eq!(bar(screen, Some(rect(400.0, 40.0, 700.0, 800.0))).y, 840.0);
+        assert_eq!(bar(screen, Some(rect(0.0, 0.0, 1512.0, 944.0))), bar(screen, None));
+        assert_eq!(bar(screen, Some(rect(f64::NAN, 0.0, 100.0, 100.0))), bar(screen, None));
     }
 
     #[test]
