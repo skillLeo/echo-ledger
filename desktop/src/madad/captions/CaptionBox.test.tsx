@@ -100,6 +100,15 @@ describe("one column", () => {
     const it = open({ layout: "column" }, [finished("both-1", "Good morning.", "صباح الخير.", { speaker: "s2" })]);
     expect([it.container.querySelector(".mdb-face")!.textContent, it.container.querySelector(".mdb-name")]).toEqual(["2", null]);
   });
+
+  it("the round picture stands where the big words begin, whatever the window's language", () => {
+    const it = open({ layout: "column", uiLang: "en" }, talk);
+    const ways = () => [...it.container.querySelectorAll<HTMLElement>(".mdb-row")].map((row) => row.dir);
+    expect(ways()).toEqual(["rtl", "rtl", "rtl", "rtl"]);
+    // Only what was said: Arabic from one side, English from the other.
+    it.now({ uiLang: "en", translation: false });
+    expect(ways()).toEqual(["rtl", "ltr", "rtl", "ltr"]);
+  });
 });
 
 describe("only the last line", () => {
@@ -120,6 +129,13 @@ describe("only the last line", () => {
     it.gone("me-7");
     it.lines(finished("them-8", "Bye.", "وداعًا."));
     expect(it.big()).toEqual(["وداعًا. *"]);
+  });
+
+  it("who said it stands where the big words begin, whatever the window's language", () => {
+    const it = open({ layout: "focus", uiLang: "en" }, talk);
+    expect(it.container.querySelector<HTMLElement>(".mdb-who")!.dir).toBe("rtl");
+    it.now({ uiLang: "en", translation: false });
+    expect(it.container.querySelector<HTMLElement>(".mdb-who")!.dir).toBe("ltr");
   });
 });
 
@@ -220,6 +236,10 @@ describe("who and when", () => {
   it("you are You in the window's language, with the letter of your own name when it is known", () => {
     expect(nameOf(moving("me-1", ""), call, "ur")).toEqual({ name: "آپ", letter: "R" });
     expect(nameOf(moving("me-1", ""), callState, "en")).toEqual({ name: "You", letter: "Y" });
+    // A call does not carry it, the window knows it.
+    expect(nameOf(moving("me-1", ""), callState, "en", "Khalid")).toEqual({ name: "You", letter: "K" });
+    const it = open({ layout: "column", myName: "خالد" }, [finished("me-1", "نعم.", "Yes.")], callState);
+    expect(it.container.querySelector(".mdb-face")!.textContent).toBe("خ");
   });
 
   it("the time says how far into the recording, with hours only after the first one", () => {
