@@ -2551,9 +2551,9 @@
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.off": {
-      "en": "Off in this call: checks, answers to say, Agreed, Ask, marks and Look at screen.",
-      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» والعلامات و«انظر للشاشة».",
-      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، نشان اور ”اسکرین دیکھیں“۔",
+      "en": "Off in this call: checks, answers to say, Agreed, Ask, Languages, marks, Read back and Look at screen.",
+      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» و«اللغات» والعلامات و«راجع الاتفاق» و«انظر للشاشة».",
+      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، ”بات پکی“، ”پوچھیں“، ”زبانیں“، نشان، ”دہرائیں“ اور ”اسکرین دیکھیں“۔",
       "note": "Draft for Hassam and the lawyer"
     },
     "readOnly.offHere": {
