@@ -369,7 +369,9 @@ describe('Urdu and a read-only console', function () {
         expect($labels)->toContain('<span class="v2-sb-label" dir="auto">Clients</span>')->not->toContain('<bdi>Clients</bdi>');
         Livewire::test(LabelSettings::class)->assertSeeHtml('<span class="el-set-title" dir="auto">Clients</span>')->assertDontSeeHtml('<bdi>Clients</bdi>');
         $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
-        expect($css)->toContain("html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'], html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] { text-align: right; }");
+        expect($css)->toContain("html[dir='rtl'] [data-labels-v2] .v2-sb-label[dir='auto'], html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] { text-align: right; }")
+            // An Urdu name on an English page keeps the left edge, beside its dot.
+            ->toContain("html[dir='ltr'] [data-labels-v2] .v2-sb-label[dir='auto'], html[dir='ltr'] .v2-label-settings__row .el-set-title[dir='auto'] { text-align: left; }");
     });
 
     it('changes nothing from a read-only console', function () {

@@ -3324,6 +3324,12 @@ html[dir='rtl'] .v2-label-settings__row .el-set-title[dir='auto'] {
     text-align: right;
 }
 
+/* Left to right: the left edge, so an Urdu name on an English page sits beside its dot too, not at the far right. */
+html[dir='ltr'] [data-labels-v2] .v2-sb-label[dir='auto'],
+html[dir='ltr'] .v2-label-settings__row .el-set-title[dir='auto'] {
+    text-align: left;
+}
+
 .v2-label-settings__empty {
     display: grid;
     gap: var(--el-space-12);
