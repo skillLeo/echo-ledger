@@ -2584,6 +2584,8 @@ export interface CallFacts {
   /** The one line for both windows: of the one of which more must be said. */
   line: ShareLineKind;
   lineWords: string;
+  /** Private now, and nothing but a press in the window itself can change that. Missing is no. */
+  staysPrivate?: boolean;
 }
 
 /** The small bar's words: the recording goes on or is paused, and why the window is not there. */
@@ -2924,6 +2926,8 @@ export const api = {
   translateStart: (request: import("./translate").TranslateStartRequest) => invoke<string[]>("translate_start", { request }),
   translateStop: () => invoke<void>("translate_stop"),
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
+  /** What the user does in the call window. No answer: what changes comes to `followCall`. */
+  madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3588,6 +3592,36 @@ export async function listenForFileDrops(handlers: FileDropHandlers): Promise<Un
 export async function subscribeCaptions(onEvent: (e: CaptionEvent) => void): Promise<void> {
   const channel = new Channel<CaptionEvent>(onEvent);
   await invoke("subscribe_captions", { onEvent: channel });
+}
+
+/** One message of the record of a call (docs/MADAD_CONTRACT.md, section 3). `type` and `data` are the contract's. */
+export interface CallMessage {
+  v: number;
+  /** Grows by one with every message of a call; a snapshot carries the number of the newest message in it. */
+  seq: number;
+  type: string;
+  call: string;
+  at_ms: number;
+  data: unknown;
+}
+
+/** What the user does in a window of the call (section 7). A new `command_id` for each tap: a double tap counts once. */
+export interface CallCommand {
+  v: 1;
+  command: string;
+  command_id: string;
+  call: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * This window follows the call this computer records (section 8): first every message from number `from` on or, without it,
+ * the call as it is now with its newest `lines` lines, then every message that comes, in order. Called again, it takes the
+ * place of the last time. It comes to life with the next call when there is none.
+ */
+export async function followCall(onMessage: (message: CallMessage) => void, from?: number, lines?: number): Promise<void> {
+  const channel = new Channel<CallMessage>(onMessage);
+  await invoke("madad_follow", { from, lines, channel });
 }
 
 export function errorMessage(e: unknown): string {

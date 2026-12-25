@@ -1,5 +1,5 @@
-// The call window's two parts, drawn by src/madad/frame/ (index.ts: CallFrame, SmallBar). Until that folder is there the
-// windows show a plain line instead, so the core's side of them can be built and tested on its own.
+// The call window's two parts, drawn by src/madad/frame/. Loaded by their name, so the test of each window's commands
+// (tests/window_commands.rs) follows them too.
 import type { ComponentType } from "react";
 import type { CallBarNews } from "../../lib/ipc";
 
@@ -21,10 +21,5 @@ export interface FrameParts {
   SmallBar: ComponentType<SmallBarProps>;
 }
 
-const found = import.meta.glob<FrameParts>("../../madad/frame/index.{ts,tsx}");
-
-/** The parts, or null while they are not in this build. */
-export async function loadFrame(files: Record<string, () => Promise<FrameParts>> = found): Promise<FrameParts | null> {
-  const load = Object.values(files)[0];
-  return load ? load() : null;
-}
+/** The parts. When they cannot be loaded the page shows its plain line. */
+export const loadFrame = (): Promise<FrameParts> => import("../../madad/frame");
