@@ -4,6 +4,8 @@
 //!
 //! What is written down is what the person pressed and when, never that anybody agreed.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::call_guard::IN_PERSON_SOURCE as NO_APP;
 
 /// What is about to begin.
@@ -37,6 +39,17 @@ impl Kind {
     }
 }
 
+/// One round of asking: from the question to a no, or to the next time it is asked. No two are the same, in no two calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Round(u64);
+
+impl Round {
+    fn new() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// The step before one call: its questions, and what the person pressed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Step {
@@ -44,6 +57,7 @@ pub struct Step {
     /// Each question and when its yes was pressed (Unix time in ms).
     answers: Vec<(Question, Option<u64>)>,
     refused: bool,
+    round: Round,
 }
 
 impl Step {
@@ -52,7 +66,7 @@ impl Step {
     }
 
     fn asking(kind: Kind, questions: &[Question]) -> Self {
-        Self { kind, answers: questions.iter().map(|q| (*q, None)).collect(), refused: false }
+        Self { kind, answers: questions.iter().map(|q| (*q, None)).collect(), refused: false, round: Round::new() }
     }
 
     pub fn kind(&self) -> Kind {
@@ -85,12 +99,18 @@ impl Step {
 
     pub fn someone_said_no(&mut self) {
         self.refused = true;
-        self.forget();
+        self.start_over();
     }
 
     /// Asked again after a no: every question from the start.
     pub fn ask_again(&mut self) {
         self.refused = false;
+        self.start_over();
+    }
+
+    /// Nothing that was pressed before counts any more, also not a yes that is under way to a start.
+    fn start_over(&mut self) {
+        self.round = Round::new();
         self.forget();
     }
 
@@ -105,18 +125,19 @@ impl Step {
         }
         let pressed = self.answers.iter().map(|(q, at)| at.map(|at| (*q, at))).collect::<Option<Vec<_>>>()?;
         self.forget();
-        Some(Yes { kind: self.kind, pressed })
+        Some(Yes { kind: self.kind, pressed, round: self.round })
     }
 
-    /// The start this yes was taken for did not begin: what was pressed counts again, so one press can try once more. A no
-    /// that came meanwhile stays a no.
+    /// The start this yes was taken for did not begin: what was pressed counts again, so one press can try once more. Only
+    /// in the round it was pressed in: after a no, once it was asked again, and for another call it is worth nothing.
     pub fn did_not_start(&mut self, yes: Yes) {
-        if self.refused || self.kind != yes.kind {
+        if self.round != yes.round {
             return;
         }
         for (question, pressed_at) in yes.pressed {
             if let Some((_, at)) = self.answers.iter_mut().find(|(q, _)| *q == question) {
-                *at = Some(pressed_at);
+                // Pressed again meanwhile: the newer press stays.
+                at.get_or_insert(pressed_at);
             }
         }
     }
@@ -128,6 +149,7 @@ impl Step {
 pub struct Yes {
     kind: Kind,
     pressed: Vec<(Question, u64)>,
+    round: Round,
 }
 
 impl Yes {
@@ -394,6 +416,34 @@ mod tests {
         assert_eq!(step.take_yes(), None);
         step.ask_again();
         assert_eq!(step.take_yes(), None);
+    }
+
+    /// The start takes its time. What happens meanwhile counts, and an old yes never comes back over it.
+    #[test]
+    fn an_old_yes_never_comes_back_into_a_new_round_or_another_call() {
+        let yes_of = |step: &mut Step, at: u64| {
+            step.everybody_said_yes(Question::RecordAndTranslate, at);
+            step.take_yes().unwrap()
+        };
+        let mut step = Step::new(Kind::Recording);
+        let yes = yes_of(&mut step, 1);
+        step.someone_said_no();
+        step.ask_again();
+        step.did_not_start(yes);
+        assert_eq!(step.take_yes(), None, "no, asked again, and only then the start failed");
+
+        let mut now = Now::default();
+        now.ask("zoom", Kind::Recording, true);
+        let yes = yes_of(now.step().unwrap(), 1);
+        now.over();
+        now.ask("zoom", Kind::Recording, true);
+        now.step().unwrap().did_not_start(yes);
+        assert_eq!(now.step().unwrap().take_yes(), None, "the next call in the same app");
+
+        let yes = yes_of(&mut step, 2);
+        step.everybody_said_yes(Question::RecordAndTranslate, 3);
+        step.did_not_start(yes);
+        assert_eq!(step.take_yes().unwrap().to_keep(), [(Question::RecordAndTranslate, 3)], "a newer press stays");
     }
 
     #[test]
