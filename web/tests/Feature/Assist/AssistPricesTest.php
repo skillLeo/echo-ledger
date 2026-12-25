@@ -101,7 +101,9 @@ it('counts a model the list does not know at the dearest price it knows, never a
 
     expect(AssistModels::spec('claude-unknown-9'))->toBeNull()
         ->and(Pricing::cost('claude-unknown-9', $tokens))->toBe(Pricing::cost('claude-opus-4-8', $tokens))->toBe(7500)
-        ->and(AssistReport::costUsd('claude-unknown-9', $tokens))->toBe(0.0075);
+        ->and(AssistReport::costUsd('claude-unknown-9', $tokens))->toBe(0.0075)
+        // Before the call: more than any budget, so a report or an Ask never starts on it.
+        ->and(AssistReport::worstCaseCentsOf('claude-unknown-9', 100, 'Hello'))->toBeGreaterThan(100_000_000);
 });
 
 it('knows the price of every model a declined question can be handed to', function () {

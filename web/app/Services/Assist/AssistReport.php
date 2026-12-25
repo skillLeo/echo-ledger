@@ -339,13 +339,15 @@ final class AssistReport
         return self::worstCaseCentsOf((string) config('assist.report.model', 'claude-sonnet-5-5'), (int) config('assist.report.max_output_tokens', 6000), $prompt);
     }
 
-    /** The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. */
+    /**
+     * The most one call of [$model] with [$prompt] and at most [$maxOutput] tokens out can cost, in US cents. For a model
+     * the list doesn't know that is more than any budget holds (Pricing::bound), so it isn't asked.
+     */
     public static function worstCaseCentsOf(string $model, int $maxOutput, string $prompt): int
     {
         $tokens = self::worstCaseTokens($prompt);
-        $price = Pricing::price($model, $tokens);
 
-        return (int) ceil(($tokens * max($price['input'], $price['cache_write']) + $maxOutput * $price['output']) / 1_000_000 * 100);
+        return (int) ceil(Pricing::bound($model, $tokens, $tokens, $maxOutput) / 10_000);
     }
 
     /**
