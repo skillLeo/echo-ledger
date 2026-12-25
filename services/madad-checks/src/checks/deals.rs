@@ -478,7 +478,7 @@ fn taken_back(case: &Case, at: usize, found: &mut Found) {
     let named = known.named(seen);
     let is_before = |open: &&Open| open.line_id != seen.line.id && known.position(&open.line_id).is_some_and(|line| line < case.at);
     let is_price = |open: &&Open| matches!(open.finding.what, What::Deal { .. } | What::SameCall { .. });
-    let Some(open) = case.cards.iter().filter(is_before).filter(is_price).last() else { return };
+    let Some(open) = case.cards.iter().filter(is_before).filter(is_price).next_back() else { return };
     let mut topics = known.topics().filter(|topic| open.finding.is_about(&topic.id));
     let Some(topic) = topics.find(|topic| said::stands_for(known, case.at, at, topic).is_some_and(|value| is_answer(known, &open.finding, &value))) else { return };
     let words = [List::Plain, List::Tags, List::TakesBack, List::Filler, List::No];
