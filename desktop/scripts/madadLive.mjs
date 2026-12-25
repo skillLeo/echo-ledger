@@ -774,10 +774,11 @@ async function tools(browser, engine) {
   const platform = engine === "webkit" ? "macos" : "windows";
   const TITLES = ["Omar.xlsx", "Salaries", "Re: your", "Zoom Meeting"];
   for (const [name, lang] of [["en", "en"], ["ur", "ur"]]) {
-    const messages = await story(name);
+    // The call stands still, so a line that is another one afterwards was changed by the press.
+    const messages = (await story(name)).filter(({ at }, _, [first]) => at <= first.at + 60_000);
     const w = (key) => WORDS[key][lang];
     for (const [width, height, theme, line] of [[1440, 900, "dark", "private"], [1440, 900, "light", "visible"], [560, 860, "dark", "visible"]]) {
-      const core = await pretendCore(messages, { at: 60_000 });
+      const core = await pretendCore(messages, { at: 60_000, waits: true });
       const view = await open(browser, core.address, { width, height, theme, lang, platform, more: `&look=1&line=${line}` });
       const { page } = view;
       const wrong = [];
@@ -788,9 +789,13 @@ async function tools(browser, engine) {
       const picture = async (what) => {
         await page.screenshot({ path: join(out, `tools-${what}-${lang}-${width}-${line}-${engine}.png`) });
         const cut = await page.evaluate(() => {
-          const outside = [...document.querySelectorAll(".mdt, .mdt button, .mdf-proof button")].filter((el) => { const at = el.getBoundingClientRect(); return at.width > 0 && !el.closest(".mdt-windows") && (at.left < -1 || at.right > innerWidth + 1 || at.top < -1 || at.bottom > innerHeight + 1); });
-          const wide = [...document.querySelectorAll(".mdt, .mdf-tool")].filter((el) => el.scrollWidth > el.clientWidth + 1);
-          return [...outside, ...wide].map((el) => (el.textContent || el.className).slice(0, 30));
+          const isSeen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
+          const over = (at, box) => at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1;
+          const whole = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+          return [...document.querySelectorAll(".mdf-tool, .mdf-proof")].flatMap((box) => [
+            ...(over(box.getBoundingClientRect(), whole) ? [box.className] : []),
+            ...[...box.querySelectorAll("*")].filter((el) => isSeen(el) && !el.closest(".mdt-windows > *") && over(el.getBoundingClientRect(), box.getBoundingClientRect())).map((el) => `${el.tagName.toLowerCase()}.${el.className?.baseVal ?? el.className} ${(el.textContent ?? "").slice(0, 30)}`),
+          ]);
         });
         if (cut.length > 0) wrong.push(`${what}: not whole: ${cut.join(", ")}`);
         const html = await page.evaluate(() => document.body.innerHTML);
@@ -809,7 +814,7 @@ async function tools(browser, engine) {
         await page.getByText(w("langs.changed"), { exact: true }).waitFor({ timeout: 8000 });
         await picture("languages-changed");
         const after = await inPage(page);
-        if (!lines.every((text, n) => n === lines.length - 1 || after.includes(text))) wrong.push("a line of before went away or changed");
+        if (!isDeepStrictEqual(after, lines)) wrong.push(`a line of before went away or changed: ${lines.length} lines, then ${after.length}`);
         await page.keyboard.press("Escape");
         await page.waitForTimeout(200);
         if (await page.locator(".mdt").count()) wrong.push("Escape does not close it");

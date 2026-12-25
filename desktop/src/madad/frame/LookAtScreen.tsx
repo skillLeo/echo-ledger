@@ -88,7 +88,7 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
       {step === "ready" && !windows && <Act look="main" icon="screen" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
-      {canLook && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
+      {canLook && !windows && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}
     </ToolPage>
   );
 }
