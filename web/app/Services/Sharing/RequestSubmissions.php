@@ -45,8 +45,9 @@ final class RequestSubmissions
         sort($ids);
 
         return DB::transaction(function () use ($link, $send, $data, $ids): array {
-            // One at a time on a link, then for a send, before anything is read (a plain read would fix the database's
-            // snapshot before the lock): two retries cannot make two submissions, nor two senders pass the link's day.
+            // One at a time for a link, then for a send: two retries at once cannot make two submissions, and the link's
+            // counts below (its day, its files) see every submission made before. The link is locked before any plain
+            // read, as on MariaDB the first plain read fixes what the whole transaction reads.
             RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
             RequestSend::query()->whereKey($send->id)->lockForUpdate()->first();
             $done = RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->first();
@@ -63,6 +64,10 @@ final class RequestSubmissions
             }
             [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
             $uploads = $this->uploads($link, $send, $ids);
+            // The link's number of files, again now that this send's files count for everyone (held, they counted only for it).
+            if ($uploads !== [] && app(RequestLinks::class)->filesTaken($link) + count($uploads) > $link->max_files) {
+                throw RequestLinks::tooManyFiles($link);
+            }
             if (trim($text) === '' && $uploads === []) {
                 throw new ApiError(422, 'empty_submission', 'Write a message or add a file to send.');
             }

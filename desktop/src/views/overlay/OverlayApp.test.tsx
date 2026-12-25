@@ -173,6 +173,22 @@ describe("caption overlay", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
+  it("names the plan that has live captions when the plan refused them, and opens the plans only on See plans", async () => {
+    respond("see_plans", undefined);
+    await renderOverlay();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true, plan: { plan: "pro", name: "Pro" } });
+    expect(screen.getByTestId("caption-stream")).toHaveTextContent("Live captions are in the Pro plan.");
+    // In place of Try again, which would only be refused again; nothing opens by itself over the call.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(callsOf("see_plans")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    await waitFor(() => expect(callsOf("see_plans")).toEqual([{ plan: "pro" }]));
+    // Any other status says its own line again.
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Connecting…" });
+    expect(screen.queryByRole("button", { name: "See plans" })).not.toBeInTheDocument();
+    expect(screen.getByText("Connecting…")).toBeInTheDocument();
+  });
+
   it("connecting, reconnecting and unavailable are all calm lines, never the error red", async () => {
     await renderOverlay();
     for (const [message, retry] of [["Connecting…", false], ["Captions paused · reconnecting", true], ["Captions aren't available right now. Your recording is safe.", true]] as const) {

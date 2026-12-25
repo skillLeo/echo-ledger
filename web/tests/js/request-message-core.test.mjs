@@ -109,3 +109,32 @@ test('reads out what is left in words that fit the number', () => {
     assert.equal(core.countSaid(words, 60, 60, number), 'The message is at its limit of 60 characters.');
     assert.equal(core.countSaid(words, 61, 60, number), 'The message is at its limit of 60 characters.');
 });
+
+const stopWords = {
+    steps: { offline: 'offline', storageFull: 'full', rateLimited: 'later', tooLong: 'longer than :limit', voiceTooLong: 'over :minutes min', humanCheck: 'check',
+        voiceUnreadable: 'unreadable', reopen: 'reopen', gone: 'gone', nothing: 'nothing', alreadySent: 'already sent', serverTrouble: 'server', failed: 'failed' },
+    files: { tooMany: 'up to :count files', notTaken: 'not taken' },
+};
+const stopped = (status, json = {}) => core.stoppedWords({ status, code: json.code ?? (status === 0 ? 'offline' : ''), json }, stopWords, { maxFiles: 5, messageMaxChars: 300 });
+
+test('a stopped send says the page\'s own words, never the server\'s', () => {
+    // An address the server does not know answers with the framework's text and no code.
+    assert.equal(stopped(404, { message: 'The route r/abc/submissions could not be found.' }), 'gone');
+    assert.equal(stopped(410, { message: 'Gone.' }), 'gone');
+    assert.equal(stopped(409, { message: 'Conflict.' }), 'already sent');
+    assert.equal(stopped(429, { message: 'Too Many Attempts.' }), 'later');
+    assert.equal(stopped(422, { message: 'The given data was invalid.' }), 'failed');
+    assert.equal(stopped(403, { message: 'This action is unauthorized.' }), 'failed');
+    assert.equal(stopped(500, { message: 'Server Error' }), 'server');
+    assert.equal(stopped(0), 'offline');
+});
+
+test('a known refusal keeps its own words, filled from the server\'s numbers or the page\'s settings', () => {
+    assert.equal(stopped(422, { code: 'too_many_files', message: 'This link takes at most 5 files.' }), 'up to 5 files');
+    assert.equal(stopped(422, { code: 'message_too_long', limit: 1200 }), 'longer than 1,200');
+    assert.equal(stopped(422, { code: 'message_too_long' }), 'longer than 300');
+    assert.equal(stopped(403, { code: 'send_token_invalid' }), 'reopen');
+    assert.equal(stopped(404, { code: 'not_found' }), 'gone');
+    assert.equal(stopped(422, { code: 'unsupported_type' }), 'not taken');
+    assert.equal(core.stoppedWords({ status: 422, code: 'too_many_files', json: {} }, stopWords, { maxFiles: 5 }, true), 'up to \u20685\u2069 files');
+});

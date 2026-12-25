@@ -33,6 +33,7 @@ use App\Http\Controllers\SiteController;
 use App\Http\Controllers\StudentEmailController;
 use App\Http\Controllers\WorkspaceSwitchController;
 use App\Http\Middleware\AccountGate;
+use App\Http\Middleware\AccountLanguage;
 use App\Http\Middleware\ConsoleLanguage;
 use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
@@ -182,8 +183,9 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
     Route::get('/p/{token}/{session}/download', [PublicShareController::class, 'projectDownload'])->whereUlid('session')->name('share.project.download');
 });
 
-// Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload.
-Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware('throttle:share')->name('request.show');
+// Request links (v1.5): a public page where anyone with the link sends files (no account), chunked like Upload. The page
+// reads in the visitor's language (VisitorLanguage), or a signed-in person's own (AccountLanguage), as sign-in does.
+Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware(['throttle:share', VisitorLanguage::class, AccountLanguage::class])->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
 Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
 // The same 10 an hour per address as a send (they count together); 100 a day per link (RequestSubmissions).

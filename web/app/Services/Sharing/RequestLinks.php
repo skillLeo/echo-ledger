@@ -184,7 +184,7 @@ final class RequestLinks
         if ($unfinished instanceof RequestUpload) {
             return $unfinished;
         }
-        $this->assertFilesLeft($link, 0);
+        $this->assertFilesLeft($link, 0, $send);
         if ($size > $link->max_mb * 1024 * 1024) {
             throw new ApiError(413, 'too_large', "Files can be at most {$link->max_mb} MB here.");
         }
@@ -219,7 +219,7 @@ final class RequestLinks
             Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
             $upload = $send !== null ? $this->heldUpload($link, $send, $part, $audioMime, $document, $name, $size, $sha)
                 : $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
-            $this->assertFilesLeft($link, 1);
+            $this->assertFilesLeft($link, 1, $send);
             $this->assertRoom($link, 0);
             if ($audioMime !== null) {
                 app(PlanLimits::class)->assertUploadsToday($link->workspace_id, $link->user_id, 1);
@@ -229,14 +229,33 @@ final class RequestLinks
         });
     }
 
-    /** `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken. */
-    private function assertFilesLeft(RequestLink $link, int $mine): void
+    /**
+     * `422 too_many_files` when the link's files (finished or still coming, $mine of them this request's) are all taken.
+     */
+    private function assertFilesLeft(RequestLink $link, int $mine, ?RequestSend $send): void
     {
-        $taken = $link->uploads()->where(fn ($q) => $q->where('status', 'ready')
-            ->orWhere(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
-        if ($taken - $mine >= $link->max_files) {
-            throw new ApiError(422, 'too_many_files', 'This link takes at most '.$link->max_files.($link->max_files === 1 ? ' file.' : ' files.'));
+        if ($this->filesTaken($link, $send) - $mine >= $link->max_files) {
+            throw self::tooManyFiles($link);
         }
+    }
+
+    /**
+     * How many of the link's files are taken (finished, or still coming): since 2.0.0-cc a message page's files count once
+     * their send is sent, and before that only for their own [$send]. A send left unsent holds none of the link's files
+     * for anyone else, so the submission checks the number again (RequestSubmissions).
+     */
+    public function filesTaken(RequestLink $link, ?RequestSend $send = null): int
+    {
+        return $link->uploads()
+            ->where(fn ($q) => $q->whereNull('request_send_id')->orWhereNotNull('request_submission_id')
+                ->when($send !== null, fn ($q) => $q->orWhere('request_send_id', $send?->id)))
+            ->where(fn ($q) => $q->where('status', 'ready')
+                ->orWhere(fn ($q) => $q->where('status', 'uploading')->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))))->count();
+    }
+
+    public static function tooManyFiles(RequestLink $link): ApiError
+    {
+        return new ApiError(422, 'too_many_files', 'This link takes at most '.$link->max_files.($link->max_files === 1 ? ' file.' : ' files.'));
     }
 
     /**
