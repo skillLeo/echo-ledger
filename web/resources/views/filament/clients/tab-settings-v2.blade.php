@@ -74,7 +74,7 @@
     <section class="v2-ps-rules" aria-labelledby="ps-rules" data-settings-rules>
         <h3 id="ps-rules" class="v2-po-title">{{ __('Filing rules') }}</h3>
         <p class="v2-po-muted">{{ __('Calls that match a rule go into this project by themselves.') }}</p>
-        @include('filament.clients.tab-rules')
+        @include('filament.clients.tab-rules-v2')
     </section>
 
     @unless ($readOnly)

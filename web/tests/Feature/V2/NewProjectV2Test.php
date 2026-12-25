@@ -161,5 +161,7 @@ it('says the dialog in Urdu', function () {
         ->assertMountedActionModalSeeHtml(['aria-label="رنگ"', 'aria-label="فیروزی"'])
         // The icon picker's words, and each icon's own first Urdu word.
         ->assertMountedActionModalSee(['آئیکن', 'کوئی آئیکن نہیں', 'کوئی آئیکن نہیں ملا'])
-        ->assertMountedActionModalSeeHtml(['placeholder="آئیکن تلاش کریں"', 'data-icon-choice="building-store"', 'aria-label="دکان" title="دکان"']);
+        ->assertMountedActionModalSeeHtml(['placeholder="آئیکن تلاش کریں"', 'data-icon-choice="building-store"', 'aria-label="دکان" title="دکان"'])
+        // The Name field's required mark, as a screen reader says it (BW-92).
+        ->assertMountedActionModalSee('(ضروری)')->assertMountedActionModalDontSee('(required)');
 });

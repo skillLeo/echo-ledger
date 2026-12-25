@@ -46,6 +46,7 @@ use App\Http\Controllers\Api\ProjectMembersController;
 use App\Http\Controllers\Api\PromoCodeController;
 use App\Http\Controllers\Api\RecordingController;
 use App\Http\Controllers\Api\RequestLinkController;
+use App\Http\Controllers\Api\RequestSubmissionController;
 use App\Http\Controllers\Api\SavedViewController;
 use App\Http\Controllers\Api\ScreenController;
 use App\Http\Controllers\Api\SearchController;
@@ -336,6 +337,14 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Changing what a link takes is like making one: a viewer may do neither.
             Route::patch('request-links/{id}', [RequestLinkController::class, 'update'])->middleware(EnsureCanRecord::class)->name('api.request-links.update');
             Route::delete('request-links/{id}', [RequestLinkController::class, 'destroy'])->name('api.request-links.destroy');
+            // Since 2.0.0-cc ("Request messages"): a submission deleted, its recordings to Trash.
+            Route::delete('request-submissions/{id}', [RequestSubmissionController::class, 'destroy'])->whereUlid('id')->middleware($own)->name('api.request-submissions.destroy');
+            // A part is an upload's id, or `message`.
+            Route::post('request-submissions/{id}/move', [RequestSubmissionController::class, 'move'])->whereUlid('id')->middleware($own)->name('api.request-submissions.move');
+            Route::delete('request-submissions/{id}/parts/{part}', [RequestSubmissionController::class, 'removePart'])->whereUlid('id')
+                ->where('part', '[0-9A-Za-z]{26}|message')->middleware($own)->name('api.request-submissions.parts.destroy');
+            Route::post('request-submissions/{id}/parts/{part}/restore', [RequestSubmissionController::class, 'restorePart'])->whereUlid('id')
+                ->where('part', '[0-9A-Za-z]{26}|message')->middleware($own)->name('api.request-submissions.parts.restore');
             Route::post('vocabulary/keyterms', [VocabularyController::class, 'addKeyterm'])->middleware($own)->name('api.vocabulary.keyterms');
             Route::post('vocabulary/replacements', [VocabularyController::class, 'addReplacement'])->middleware($own)->name('api.vocabulary.replacements');
             Route::patch('transcripts/{id}', [TranscriptEditController::class, 'update'])->middleware($own)->name('api.transcripts.update');
@@ -383,6 +392,10 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('sent', [TeammateController::class, 'sent'])->name('api.sent');
             Route::get('shared-with-me', [TeammateController::class, 'index'])->name('api.shared');
             Route::get('request-links', [RequestLinkController::class, 'index'])->name('api.request-links');
+            // Since 2.0.0-cc ("Request messages"): the maker's submissions, while the flag is on for them.
+            Route::get('request-submissions', [RequestSubmissionController::class, 'index'])->name('api.request-submissions');
+            Route::get('request-submissions/{id}', [RequestSubmissionController::class, 'show'])->whereUlid('id')->name('api.request-submissions.show');
+            Route::get('request-submissions/{id}/zip', [RequestSubmissionController::class, 'zip'])->whereUlid('id')->name('api.request-submissions.zip');
             // Links in the apps (v1.5): what a /s/, /p/ or /r/ link is for this device, to open it in place.
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');
