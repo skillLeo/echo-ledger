@@ -128,6 +128,7 @@ class RecentlyDeleted extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            ->modelLabel(__('recording'))->pluralModelLabel(__('recordings'))
             // Deleted recordings, and since STO-A recordings whose audio alone is in Trash (retention's Audio only, Free up
             // space): the recording and its transcript stay, the audio comes back with Restore or goes with Delete now.
             ->query(fn (): Builder => CaptureSession::withTrashed()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())
