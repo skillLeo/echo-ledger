@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::hearing::sender::{Next, Sound, Talk};
 use desktop_lib::madad::door::{FromRelay, Next as There, Order, Orders, queue};
 use desktop_lib::madad::link::Way;
@@ -560,6 +561,74 @@ fn a_line_of_ours_from_a_time_when_their_voice_was_off_stays_here() {
     assert!(!frames(&stage.goes()).is_empty(), "said while both were on");
     stage.give(NOW, again("me-2", 1, 1));
     assert_as_it_is(&stage, "their voice was off");
+}
+
+// ---- when the computer sleeps
+
+/// The computer's clocks, moved by hand.
+#[derive(Clone, Default)]
+struct Hand(Arc<Mutex<Reading>>);
+
+impl SleepClock for Hand {
+    fn read(&self) -> Reading {
+        *self.0.lock().unwrap()
+    }
+}
+
+impl Hand {
+    fn sleep(&self, seconds: u64) {
+        self.0.lock().unwrap().asleep_ns += seconds * 1_000_000_000;
+    }
+}
+
+/// A call that runs, on a computer that can sleep.
+fn that_can_sleep() -> (Stage, Hand) {
+    let (mut stage, clocks) = (Stage::new(Format::Plain), Hand::default());
+    stage.way = stage.way.with_sleep_clock(Box::new(clocks.clone()));
+    stage.way.ready(READY);
+    stage.give(0, state("live", "on", "on"));
+    (stage, clocks)
+}
+
+#[test]
+fn a_side_muted_right_after_a_sleep_is_muted_from_there_on() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(100_000, state("live", "on", "on"));
+    clocks.sleep(60);
+    stage.way.mute(Side::Them, true);
+    stage.give(105_000, state("live", "on", "on"));
+    stage.way.mute(Side::Them, false);
+    stage.give(106_000, line("them-1", 101_000, 103_000));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "said while it was muted");
+}
+
+#[test]
+fn a_relay_that_came_back_after_a_sleep_has_what_is_said_from_then_on() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(NOW, state("live", "on", "on"));
+    clocks.sleep(60);
+    stage.way.lost();
+    stage.way.ready(&READY.replace(r#""resumed":true"#, r#""resumed":false"#));
+    stage.give(NOW + 5_000, line("them-1", NOW + 1_000, NOW + 2_000));
+    stage.texts();
+    stage.give(NOW + 5_000, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "a line after the sleep");
+}
+
+#[test]
+fn a_relay_lets_go_in_a_pause_with_a_sleep_in_it_too() {
+    let (stage, clocks) = that_can_sleep();
+    stage.give(NOW, line("them-1", NOW - 20_000, NOW - 19_000));
+    stage.give(NOW, state("paused", "on", "paused"));
+    clocks.sleep(60);
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    let from = NOW - 20_000 - AROUND_MS;
+    assert_is(&samples(&stage.goes(), Side::Them, from), Side::Them, from, NOW - 19_000 + AROUND_MS);
 }
 
 // ---- what ends it

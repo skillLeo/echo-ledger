@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use chrono::Utc;
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Piece};
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::sender::{Next, NoTicket, Policy, Sound, Talk};
 use desktop_lib::madad::call::{Calls, Here, Person};
@@ -401,7 +402,6 @@ struct Stage {
     calls: Arc<Calls>,
     door: Door,
     window: Window,
-    base: Instant,
     ms: Arc<AtomicU64>,
     ear_line: AtomicU64,
 }
@@ -423,16 +423,16 @@ impl Stage {
     /// The links of the calls go through `change` first.
     fn with(app: &Arc<App>, policy: Policy, change: impl FnOnce(Links) -> Links) -> Self {
         let calls = Calls::looking_every(app.clone(), tokio::runtime::Handle::current(), policy, Duration::from_millis(100));
-        let (base, ms) = (Instant::now(), Arc::new(AtomicU64::new(1_000_000)));
+        let ms = Arc::new(AtomicU64::new(1_000_000));
         let clock = {
             let ms = ms.clone();
-            move || time(base, ms.load(Ordering::SeqCst))
+            move || time(ms.load(Ordering::SeqCst))
         };
         let door = desk::start(Desk::new(change(calls.links()), Box::new(|| None), || "2026-12-25T11:00:00.000+03:00".into()), clock).unwrap();
         calls.joined(door.clone());
         let window = Window::default();
         door.put(Order::Follow { label: "call".into(), from: None, lines: None, reader: Box::new(window.clone()) });
-        Self { app: app.clone(), calls, door, window, base, ms, ear_line: AtomicU64::new(0) }
+        Self { app: app.clone(), calls, door, window, ms, ear_line: AtomicU64::new(0) }
     }
 
     /// The app says how the recording is, `elapsed_ms` into it.
@@ -452,7 +452,7 @@ impl Stage {
     }
 
     fn time(&self) -> Time {
-        time(self.base, self.ms.load(Ordering::SeqCst))
+        time(self.ms.load(Ordering::SeqCst))
     }
 
     fn passes(&self, ms: u64) {
@@ -481,8 +481,8 @@ impl Stage {
     }
 }
 
-fn time(base: Instant, ms: u64) -> Time {
-    Time { steady_ms: ms, at: base + Duration::from_millis(ms) }
+fn time(ms: u64) -> Time {
+    Time::of(Reading { awake_ns: ms * 1_000_000, asleep_ns: 0 })
 }
 
 /// The other engine heard `text`, and is as sure as the first one of every fact.
@@ -1215,6 +1215,29 @@ const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["e
 /// Every `ready` also says that sentences can be written, unless it says that nobody can.
 fn answers_come() -> Value {
     json!({"in": "sentences", "data": {"state": "on"}})
+}
+
+/// What the way itself says to the relay has a place in the recording, which a sleep does not move.
+#[test]
+fn after_a_sleep_the_names_and_the_ticket_stand_where_the_recording_is() {
+    /// The computer's clocks: seconds awake, and seconds asleep.
+    #[derive(Clone, Default)]
+    struct Hand(Arc<Mutex<(u64, u64)>>);
+    impl SleepClock for Hand {
+        fn read(&self) -> Reading {
+            let (awake, asleep) = *lock(&self.0);
+            Reading { awake_ns: awake * 1_000_000_000, asleep_ns: asleep * 1_000_000_000 }
+        }
+    }
+    let (clocks, (way, _orders)) = (Hand::default(), way());
+    let way = way.with_sleep_clock(Box::new(clocks.clone()));
+    way.ready(READY);
+    way.give(at(10_000), &state("c_1", "live", "on"));
+    *lock(&clocks.0) = (2, 60);
+    way.names(vec![Name { id: "n1".into(), kind: None, forms: vec!["Rafid".into()] }]);
+    way.ticket("t2");
+    let said: Vec<Value> = taken(&way).iter().skip(1).map(|text| json!([text["type"], text["at_ms"]])).collect();
+    assert_eq!(said, [json!(["names", 12_000]), json!(["ticket", 12_000])]);
 }
 
 #[test]

@@ -32,6 +32,7 @@ use zeroize::Zeroizing;
 
 use super::hear::sound_begins;
 use crate::audio::recorder::IN_THE_ROOM;
+use crate::audio::sleep::Reading;
 
 /// The sound that goes with a line, before it and behind it: what the relay itself takes for every listen.
 pub const AROUND_MS: u64 = 1_800;
@@ -40,7 +41,7 @@ pub const MOST_MS: u64 = 20_000;
 /// A line that began this long ago is still in the relay, which keeps 90 seconds. The window counts the same (`again/rule.ts`).
 pub const STILL_THERE_MS: u64 = 80_000;
 /// When the recording stands still this long, the relay lets go of what it holds: it waits 8 seconds, and its clock is not ours.
-const RESTS_MS: u64 = 5_000;
+const RESTS: Duration = Duration::from_secs(5);
 /// One message holds this much, always.
 const FRAME_MS: u64 = PACKETS as u64 * PACKET_MS;
 /// Silence behind the sound: Opus keeps the end of a packet for the next one.
@@ -271,7 +272,7 @@ struct Run {
 struct State {
     times: Times,
     lines: HashMap<String, Line>,
-    /// Where the recording was, when, and whether it runs.
+    /// Where the recording was, when (on the clock that stands still in a sleep), and whether it runs.
     at: (u64, u64, bool),
     /// The relay said that it takes older lines, and that this call may have a line heard again.
     takes: bool,
@@ -281,7 +282,7 @@ struct State {
     /// The relay has nothing of this call from before this time.
     since_ms: u64,
     /// Since when the recording stands still, by the clock that never does.
-    rests: Option<u64>,
+    rests: Option<Reading>,
     run: Option<Run>,
     /// Counts them: what was read for one that was stopped is for nobody.
     nr: u64,
@@ -343,8 +344,8 @@ impl Older {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Reads what the record says: how the call is, and its finished lines.
-    pub fn message(&self, now: Now, message: &Message) {
+    /// Reads what the record says: how the call is, and its finished lines. `read`: both clocks of the computer now.
+    pub fn message(&self, now: Now, read: Reading, message: &Message) {
         #[derive(Deserialize)]
         struct Whole<T> {
             data: T,
@@ -371,10 +372,10 @@ impl Older {
                 let rested = match (state.at.2, state.rests) {
                     (true, then) => {
                         state.rests = None;
-                        then.is_some_and(|then| now.steady_ms.saturating_sub(then) >= RESTS_MS)
+                        then.is_some_and(|then| read.since(then) >= RESTS)
                     }
                     (false, then) => {
-                        state.rests = then.or(Some(now.steady_ms));
+                        state.rests = then.or(Some(read));
                         false
                     }
                 };

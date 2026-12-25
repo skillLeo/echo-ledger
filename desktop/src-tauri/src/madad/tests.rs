@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::unbounded_channel;
 
 use super::door::{Next, queue};
+use super::recorded::Place;
 use super::*;
+use crate::audio::sleep::Reading;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -185,6 +187,44 @@ fn both_clocks_go_forward_and_the_time_of_day_has_its_offset() {
         chrono::DateTime::parse_from_rfc3339(&wall).is_ok(),
         "{wall}"
     );
+}
+
+/// How far a recording is, on the computer's clocks moved by hand: seconds awake, and seconds asleep.
+#[test]
+fn the_place_in_the_recording_stands_still_in_a_sleep_and_every_limit_runs_on() {
+    let time = |awake: u64, asleep: u64| {
+        Time::of(Reading {
+            awake_ns: (1_000 + awake) * 1_000_000_000,
+            asleep_ns: (500 + asleep) * 1_000_000_000,
+        })
+    };
+    let recorded = |paused, elapsed_ms| Recorded {
+        recording: "r1".into(),
+        paused,
+        elapsed_ms,
+        captions: Captions::On,
+        app: None,
+        reads: "en".into(),
+        speaks: None,
+        with: None,
+    };
+    let begins = time(0, 0);
+    let limit = |now: Time| now.steady_ms - begins.steady_ms;
+    let mut place = Place::of(&recorded(false, 10_000), begins);
+    let cases = [
+        ("no sleep", time(5, 0), 15_000, 5_000),
+        ("right after a sleep", time(5, 60), 15_000, 65_000),
+        ("two sleeps", time(9, 3_660), 19_000, 3_669_000),
+    ];
+    for (what, now, ms, steady_ms) in cases {
+        assert_eq!((place.ms(now), limit(now)), (ms, steady_ms), "{what}");
+    }
+    // It ends right after the second sleep, and stays there.
+    place.stop(time(9, 3_660));
+    assert_eq!(place.ms(time(20, 7_200)), 19_000);
+    // A pause with a sleep in it.
+    let place = Place::of(&recorded(true, 19_000), time(9, 3_660));
+    assert_eq!(place.ms(time(12, 7_200)), 19_000);
 }
 
 #[tokio::test]
