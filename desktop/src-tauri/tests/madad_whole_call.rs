@@ -32,7 +32,7 @@ use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
 use desktop_lib::stt::heard::{Became, Ears, Recording};
 use desktop_lib::stt::one_stream::BACKOFF;
-use desktop_lib::stt::protocol::{SttEvent, keep_words};
+use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::seam::{Said, Seams, Words};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
 use futures_util::future::BoxFuture;
@@ -131,7 +131,6 @@ async fn a_whole_call() {
     door.put(Order::Follow { label: "window".into(), from: None, lines: None, reader: Box::new(window) });
 
     // ---- ear 1, wired as `RunSpec::spawn_run` does it for the app's windows
-    keep_words(true);
     let ears = Arc::new(Ears::default());
     let mut told = ears.listen();
     let to_desk = door.clone();
@@ -427,7 +426,7 @@ async fn listen(
         }
     };
     let mut usage = SessionUsage::default();
-    let ended = run_session_into(grant, sound, stop, hear, SessionOptions::LIVE, &mut usage).await;
+    let ended = run_session_into(grant, sound, stop, hear, SessionOptions::LIVE.with_words(true), &mut usage).await;
     captions.seams.ended(channel, 0);
     ear.ended(ended.is_err());
     // Before the call begins, one that never started says why.
