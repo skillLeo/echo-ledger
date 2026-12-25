@@ -35,8 +35,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
-    // What the relay gets for a call that runs, and the person's own page before one.
-    'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
+    'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
