@@ -7,6 +7,7 @@ use madad_core::key_facts::arabic_prefixes;
 use madad_core::text::{Token, is_mark, tokens};
 use serde_json::Value as J;
 
+use crate::deeds::Deeds;
 use crate::lang::{LANGS, Lang};
 
 /// What a found word is worth.
@@ -72,6 +73,27 @@ impl Joined {
     }
 }
 
+/// The "no" of an answer, and what stands around it.
+struct Answer {
+    no: HashSet<Vec<String>>,
+    beside: HashSet<Vec<String>>,
+    /// Without a pause between them: a word that answers, and one that a sentence begins with.
+    fast: HashSet<String>,
+    then: HashSet<String>,
+    /// The words of the longest phrase of the two lists.
+    longest: usize,
+}
+
+/// Whether a word is the "no" of an answer: "No, we can't pay that."
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answers {
+    Not,
+    /// Nothing comes behind it that is a sentence of its own: "No." and "No, thanks."
+    Alone,
+    /// It is about something that was asked, and what is said comes behind it.
+    Before,
+}
+
 pub(crate) struct Hit {
     pub at: usize,
     pub len: usize,
@@ -100,14 +122,24 @@ pub(crate) struct Words {
     first: [Table; 4],
     /// For the first step only: "works for us", "we'll confirm it" binds as "we agree" does.
     pub suits: [Table; 4],
-    /// "Want to", "let us", "must": what is agreed then is not agreed yet.
-    pub wish: [Table; 4],
     /// "بس" is "only" and "but": one of the two must be in the answer.
     pub just: [Table; 4],
     pub or_but: [Table; 4],
     /// What is dear when nobody said it: money, a signature. With the parts of words that are enough in the line.
     dear: Vec<(Group, [HashSet<String>; 4])>,
     joined: Joined,
+    tied: [Option<Tied>; 4],
+    answer: [Answer; 4],
+    pub deeds: Deeds,
+}
+
+/// A "not" that only says "only" or "until" together with another word.
+struct Tied {
+    /// The group that the other text must have.
+    means: String,
+    with: Table,
+    /// The other word stands behind the "not".
+    is_behind: bool,
 }
 
 /// Arabic "ما" is "not" and also "what".
@@ -118,6 +150,8 @@ struct Ma {
     /// "ما هو" in two words, and in one.
     he: HashSet<String>,
     in_one: HashSet<String>,
+    /// "هذا ما هو المبلغ" is "this is not the amount".
+    this: HashSet<String>,
     /// What "ما هو" asks for when it stands in front of it.
     asked: HashSet<String>,
     /// Words for "what", "all", "how" in every language: a kind that stands in both texts says nothing about a "ما".
@@ -128,7 +162,11 @@ impl Ma {
     fn load(d: &J, one: impl Fn(&J, Lang) -> HashSet<String>) -> Self {
         let words = |name: &str| one(&d[name], Lang::Ar);
         let kinds = list_of(&d["kinds"]).map(|kind| LANGS.map(|lang| one(&kind[lang.tag()], lang))).collect();
-        Self { words: words("ma"), before_he: words("before_he"), he: words("he"), in_one: words("in_one"), asked: words("asked"), kinds }
+        Self { words: words("ma"), before_he: words("before_he"), he: words("he"), in_one: words("in_one"), this: words("this"), asked: words("asked"), kinds }
+    }
+
+    fn is_behind_this(&self, toks: &[Token], i: usize) -> bool {
+        i > 0 && self.this.contains(&toks[i - 1].word) && !is_pause(&toks[i].gap, false)
     }
 
     /// How many words "ما هو" or "ماهي" are here.
@@ -144,11 +182,18 @@ impl Ma {
     fn he(&self, toks: &[Token], i: usize) -> Option<(usize, Level)> {
         let len = self.len(toks, i)?;
         let next = toks.get(i + len).filter(|t| !t.gap.contains(|c: char| !c.is_whitespace()))?;
+        if self.is_behind_this(toks, i) {
+            return Some((len, Level::Sure));
+        }
         let whose = || ["كم", "ك", "ها", "ه", "هم", "نا", "ي"].iter().filter_map(|end| next.word.strip_suffix(*end)).any(|word| self.asked.contains(word));
         let asks = next.word.starts_with("ال") || self.asked.contains(&next.word) || whose();
         Some(if asks { (len, Level::Other) } else { (len + 1, Level::Sure) })
     }
 }
+
+/// The lists of `deeds.waits` in data/words.json.
+const WAITS: [(&str, Level); 6] =
+    [("other", Level::Other), ("wish", Level::Sure), ("will", Level::Likely), ("if", Level::Maybe), ("that", Level::Weak), ("behind", Level::Near)];
 
 /// A "ما" that is a "what".
 const WHAT: &str = "=what";
@@ -321,7 +366,6 @@ impl Words {
             question: LANGS.map(|lang| one(&d["question"][lang.tag()], lang)),
             first: LANGS.map(|lang| table(&d["groups"]["yes"], lang, &[("first", Level::Sure), ("first_okay", Level::Maybe)], false, false)),
             suits: LANGS.map(|lang| table(&d["groups"]["agreed"], lang, &[("suits", Level::Sure)], false, false)),
-            wish: LANGS.map(|lang| table(&d["groups"]["agreed"], lang, &[("wish", Level::Sure)], false, false)),
             just: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("just", Level::Sure)], false, false)),
             or_but: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("or_but", Level::Sure)], false, false)),
             dear: ["money", "contract"]
@@ -329,6 +373,19 @@ impl Words {
                 .into(),
             ma: Ma::load(&d["what"], one),
             joined: Joined::load(&d["joined"], two),
+            tied: LANGS.map(|lang| {
+                let of = &d["tied"][lang.tag()];
+                let with = table(&d["tied"], lang, &[("other", Level::Other), ("behind", Level::Sure), ("front", Level::Sure)], false, false);
+                Some(Tied { means: of["means"].as_str()?.to_string(), with, is_behind: of["behind"].is_array() })
+            }),
+            deeds: Deeds::load(&d["deeds"], keys, |waits, lang| table(waits, lang, &WAITS, false, false)),
+            answer: LANGS.map(|lang| {
+                let of = |name: &str| lists(&d["answer"][name], lang).into_iter().flat_map(|(words, _)| keys(words, lang)).collect::<Vec<_>>();
+                let (no, beside) = (of("no"), of("beside"));
+                let longest = no.iter().chain(&beside).map(Vec::len).max().unwrap_or(0);
+                let words = |name: &str| of(name).into_iter().flatten().collect();
+                Answer { no: no.into_iter().collect(), beside: beside.into_iter().collect(), fast: words("fast"), then: words("then"), longest }
+            }),
             apart,
         }
     }
@@ -382,6 +439,51 @@ impl Words {
         (out, marked)
     }
 
+    /// For each token whether it is the "no" of an answer. That one stands between two pauses, alone or with a "thanks" or a
+    /// "sir" beside it. Behind other words it is a "not" like every other: "یہ ممکن نہیں، ..." (this is not possible, ...).
+    pub fn answers(&self, text: &Text) -> Vec<Answers> {
+        let (toks, lists) = (&text.toks, &self.answer[text.lang as usize]);
+        let mut out = vec![Answers::Not; toks.len()];
+        let mut waiting: Vec<usize> = Vec::new();
+        let mut i = 0;
+        while i < toks.len() {
+            // the phrases at the beginning of this part of the text, up to the first word that is in no list
+            let (mut noes, mut fast, mut at, mut is_over) = (Vec::new(), Vec::new(), i, false);
+            while at < toks.len() && !is_over {
+                let most = lists.longest.min(toks.len() - at);
+                let inside = (1..most).find(|n| is_pause(&toks[at + n].gap, false)).unwrap_or(most);
+                let known = (1..=inside).rev().find_map(|len| {
+                    let words: Vec<String> = toks[at..at + len].iter().map(|t| t.word.clone()).collect();
+                    if lists.no.contains(&words) { Some((len, true)) } else { lists.beside.contains(&words).then_some((len, false)) }
+                });
+                let Some((len, is_no)) = known else { break };
+                if is_no {
+                    noes.extend(at..at + len);
+                    // "No way we can pay" is no "No, we can pay".
+                    fast.extend((len == 1 && lists.fast.contains(&toks[at].word)).then_some(at));
+                }
+                at += len;
+                is_over = toks.get(at).is_none_or(|next| is_pause(&next.gap, !noes.is_empty()));
+            }
+            if is_over {
+                // nothing else stands in it
+                waiting.extend(noes);
+                i = at;
+                continue;
+            }
+            // here a sentence is said, and it is what every "no" before it answers with
+            let begins = lists.then.contains(short(&toks[at].word));
+            for no in waiting.drain(..).chain(fast.into_iter().filter(|_| begins)) {
+                out[no] = Answers::Before;
+            }
+            i = (at + 1..toks.len()).find(|n| is_pause(&toks[*n].gap, false)).unwrap_or(toks.len());
+        }
+        for no in waiting {
+            out[no] = Answers::Alone;
+        }
+        out
+    }
+
     /// How many of the words "ما" in the Arabic text are a "what": the other text has more words for "what" or "all" than
     /// this one has of the same kind.
     pub fn whats(&self, arabic: &Text, other: &Text) -> usize {
@@ -432,23 +534,102 @@ impl Words {
     /// Money or a signature that only the answer speaks of. In the line a part of a word is enough: "أسعاركم", "هيدفع", "$5".
     pub fn dear(&self, said: &Text, shown: &Text) -> Option<&'static str> {
         let has = |(group, parts): &(Group, [HashSet<String>; 4])| {
-            let part = |t: &Token| parts[said.lang as usize].iter().any(|part| t.word.contains(part.as_str()));
-            !group.hits(said).is_empty() || said.toks.iter().any(|t| part(t) || [&t.gap, &t.text].iter().any(|text| text.contains(['$', '€', '£', '₹', '﷼'])))
+            let hits = group.hits(said);
+            // "حول" is "about", and "taxi" is no "tax".
+            let is_other = |k: usize| hits.iter().any(|hit| hit.level == Level::Other && (hit.at..hit.at + hit.len).contains(&k));
+            let part = |t: &Token| parts[said.lang as usize].iter().any(|part| has_part(&t.word, part, said.lang));
+            hits.iter().any(|hit| hit.level > Level::Other)
+                || said.toks.iter().enumerate().any(|(k, t)| (!is_other(k) && part(t)) || (group.name == "money" && speaks_of_money(t)))
         };
         let new = |group: &Group| group.hits(shown).iter().any(|hit| hit.level == Level::Sure);
         self.dear.iter().find(|dear| new(&dear.0) && !has(dear)).map(|(group, _)| group.name)
     }
 
-    /// Every "not" of a text for the first step, without question tags and without the "ما" that is a "what". "No, no"
-    /// is one.
-    pub fn noes(&self, text: &Text, other: &Text) -> usize {
-        let mut toks = text.toks.clone();
-        if text.lang == Lang::Ar {
-            self.take_out(&mut toks, self.whats(text, other));
+    /// Each "not" that says something else together with another word: "ما نبدأ إلا بعد الدفعة" is "we only start after the payment", and
+    /// "جب تک ادائیگی نہیں ہوتی" is "until the payment is made".
+    fn tied_nots(&self, toks: &[Token], lang: Lang) -> Vec<std::ops::Range<usize>> {
+        /// So many words may stand between the two.
+        const BETWEEN: usize = 8;
+        let Some(tied) = &self.tied[lang as usize] else { return Vec::new() };
+        let with: Vec<Hit> = tied.with.hits(toks, lang).into_iter().filter(|hit| hit.level == Level::Sure).collect();
+        if with.is_empty() {
+            return Vec::new();
         }
-        let hits = self.wide[text.lang as usize].hits(&toks, text.lang);
+        let nots: Vec<_> = self.wide[lang as usize].hits(toks, lang).into_iter().filter(|hit| hit.level == Level::Sure).map(|hit| hit.at..hit.at + hit.len).collect();
+        let nearest = |word: Hit| {
+            let away = |not: &std::ops::Range<usize>| match tied.is_behind {
+                true => fluent(toks, not.end, word.at),
+                false => fluent(toks, word.at + word.len, not.start),
+            };
+            nots.iter().filter_map(|not| Some((away(not).filter(|words| *words <= BETWEEN)?, not.clone()))).min_by_key(|(words, _)| *words)
+        };
+        with.into_iter().filter_map(|word| Some(nearest(word)?.1)).collect()
+    }
+
+    /// Where the other text says it in the other way, the "not" of [`Self::tied_nots`] is taken out of these words.
+    pub fn take_out_tied(&self, toks: &mut [Token], lang: Lang, other: &Text) {
+        let Some(tied) = &self.tied[lang as usize] else { return };
+        let means = self.groups.iter().find(|group| group.name == tied.means).expect("a group of data/words.json");
+        let says = means.hits(other).iter().map(|hit| hit.level).max();
+        // "We have just one car" is what "ما عندنا إلا سيارة" says. "We don't start until then" keeps its "not", and so does the line.
+        if says == Some(Level::Sure) || (tied.is_behind && says >= Some(Level::Maybe) && self.noes(other) == 0) {
+            self.tied_nots(toks, lang).into_iter().flatten().for_each(|k| toks[k].word = "=tied".to_string());
+        }
+    }
+
+    /// "ما ندفع إلا النص" is "we only pay half", and no "we don't pay half".
+    pub fn has_not_but(&self, text: &Text) -> bool {
+        text.lang == Lang::Ar && !self.tied_nots(&text.toks, text.lang).is_empty()
+    }
+
+    /// The "not" of a limit denies nothing: "not more than 5,000" is "5,000 at most", and so is "we won't pay more than 5,000". Where
+    /// both texts have the same limits, it is taken out of these words. In every other text it stays a "not".
+    pub fn take_out_limits(&self, toks: &mut [Token], lang: Lang, other: &[Token], other_lang: Lang) {
+        for (limit, compared) in [("most", "more"), ("least", "less")] {
+            let own = self.limits(limit, compared, toks, lang);
+            if !own.is_empty() && own.len() == self.limits(limit, compared, other, other_lang).len() {
+                own.into_iter().flatten().for_each(|k| toks[k].word = "=limit".to_string());
+            }
+        }
+    }
+
+    /// Each "at most" of a text ("at least" too): the words of its phrase, or those of the "not" that makes one of a "more than".
+    fn limits(&self, limit: &str, compared: &str, toks: &[Token], lang: Lang) -> Vec<std::ops::Range<usize>> {
+        /// So many words may stand between the two: "we won't pay them more than".
+        const BETWEEN: usize = 4;
+        let sure = |name: &str| {
+            let group = self.opposites.iter().flatten().find(|group| group.name == name).expect("a side of a pair");
+            group.tables[lang as usize].hits(toks, lang).into_iter().filter(|hit| hit.level == Level::Sure).map(|hit| hit.at..hit.at + hit.len)
+        };
+        let mut out: Vec<_> = sure(limit).collect();
+        let more: Vec<_> = sure(compared).filter(|more| !out.iter().any(|known| known.start < more.end && more.start < known.end)).collect();
+        if more.is_empty() {
+            return out;
+        }
+        let mut nots: Vec<_> = self.wide[lang as usize].hits(toks, lang).into_iter().filter(|hit| hit.level == Level::Sure).map(|hit| hit.at..hit.at + hit.len).collect();
+        for more in more {
+            let away = |not: &std::ops::Range<usize>| match not.start < more.start {
+                true => fluent(toks, not.end, more.start),
+                // In Urdu the "not" stands behind it.
+                false => matches!(lang, Lang::Ur | Lang::UrLatn).then(|| fluent(toks, more.end, not.start)).flatten(),
+            };
+            let nearest = (0..nots.len()).filter_map(|k| Some((away(&nots[k]).filter(|words| *words <= BETWEEN)?, k))).min();
+            out.extend(nearest.map(|(_, k)| nots.remove(k)));
+        }
+        out
+    }
+
+    /// Whether the answer says "more", "less", "before" or another word that has an opposite, and the line does not.
+    pub fn compares_anew(&self, said: &Text, shown: &Text) -> bool {
+        self.opposites.iter().flatten().any(|side| !side.hits(shown).is_empty() && side.hits(said).is_empty())
+    }
+
+    /// Every "not" of a text for the first step, without question tags. "No, no" is one.
+    pub fn noes(&self, text: &Text) -> usize {
+        let toks = &text.toks;
+        let hits = self.wide[text.lang as usize].hits(toks, text.lang);
         let again = |at: usize| at > 0 && toks[at - 1].word == toks[at].word;
-        hits.iter().filter(|h| h.level == Level::Sure && !again(h.at) && !(text.lang == Lang::En && is_tag(&toks, h.at))).count()
+        hits.iter().filter(|h| h.level == Level::Sure && !again(h.at) && !(text.lang == Lang::En && is_tag(toks, h.at))).count()
     }
 
     /// Whether a text alone has any word that can be a "not". Every "ما" counts: nothing tells that it is a "what".
@@ -462,7 +643,7 @@ impl Words {
         if count == 0 {
             return;
         }
-        let ma: Vec<usize> = (0..toks.len()).rev().filter(|i| self.ma.words.contains(&toks[*i].word) && !self.is_not(toks, *i)).collect();
+        let ma: Vec<usize> = (0..toks.len()).rev().filter(|i| self.ma.words.contains(&toks[*i].word) && !self.is_not(toks, *i) && !self.ma.is_behind_this(toks, *i)).collect();
         let (is_not, other): (Vec<usize>, Vec<usize>) = ma.into_iter().partition(|i| self.ma.he(toks, *i).is_some_and(|(_, level)| level == Level::Sure));
         for i in other.into_iter().chain(is_not).take(count) {
             toks[i].word = WHAT.to_string();
@@ -483,6 +664,36 @@ fn read(text: &str, lang: Lang, apart: &HashSet<String>) -> Vec<Token> {
         }
     }
     toks
+}
+
+/// Whether somebody pauses between two words. A colon is one only behind an answer: "He said: no" is one sentence.
+pub(crate) fn is_pause(gap: &str, is_answered: bool) -> bool {
+    gap.contains([',', '،', '.', '۔', '!', '?', '؟', ';', '؛', '…', '–', '—', '\n']) || gap.contains(" - ") || (is_answered && gap.contains(':'))
+}
+
+/// How many words stand between two places, when nobody pauses there.
+fn fluent(toks: &[Token], from: usize, to: usize) -> Option<usize> {
+    (from <= to && (from..=to).all(|k| !is_pause(&toks[k].gap, false))).then(|| to - from)
+}
+
+/// "Paid" in "unpaid" and "prepaid", and not "rent" in "different". An Arabic word has letters in front of its root.
+fn has_part(word: &str, part: &str, lang: Lang) -> bool {
+    let begins = || ["", "un", "re", "pre", "non"].iter().any(|front| word.strip_prefix(front).is_some_and(|rest| rest.starts_with(part)));
+    if lang == Lang::Ar { word.contains(part) } else { begins() }
+}
+
+/// "$5", "50%" and "4,000": a word of money may stand beside it in the answer.
+fn speaks_of_money(t: &Token) -> bool {
+    let has_sign = [&t.gap, &t.text].iter().any(|text| text.contains(['$', '€', '£', '₹', '﷼', '%', '٪']));
+    has_sign || t.word.chars().filter(char::is_ascii_digit).count() >= 3
+}
+
+/// "we" of "we're" and "we'll"; "can't" stays.
+fn short(word: &str) -> &str {
+    match word.split_once(['\'', '’']) {
+        Some((first, "re" | "ll" | "ve" | "s" | "m" | "d")) if first != "let" => first,
+        _ => word,
+    }
 }
 
 /// "..., isn't it?" at the end of a sentence says nothing about a "not".

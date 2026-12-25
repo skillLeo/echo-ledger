@@ -55,7 +55,7 @@ export interface LiveReadOnlyStripProps {
 export function LiveReadOnlyStrip({ lang, as, read, onFailed, onRecord }: LiveReadOnlyStripProps) {
   const asks = read.facts?.asks ?? false;
   if (read.now?.moment === "before" && !asks) return <ReadOnlyWaits lang={lang} as={as} />;
-  return <ReadOnlyStrip lang={lang} as={as} asks={asks} onGoOn={() => void read.keepReading().catch(onFailed)} onRecord={() => void read.stopAndRecord().then(onRecord, onFailed)} />;
+  return <ReadOnlyStrip lang={lang} as={as} asks={asks} untranslated={read.facts?.untranslated ?? false} onGoOn={() => void read.keepReading().catch(onFailed)} onRecord={() => void read.stopAndRecord().then(onRecord, onFailed)} />;
 }
 
 /** The sign beside the privacy sign: when it was pressed that everybody said yes. "Someone said no" ends the reading. */

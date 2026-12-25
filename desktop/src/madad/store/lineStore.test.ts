@@ -205,6 +205,27 @@ describe("the fast call: 6 words a second on both sides for 30 minutes", () => {
     expect(store.line("me-1")?.record).toMatchObject({ end_ms: 9999 });
   });
 
+  it("never stops painting at the frame times a browser really gives: tenths of a millisecond, and often a whole second apart", () => {
+    let now = 0;
+    let timers: { at: number; run: () => void }[] = [];
+    let frames: ((now: number) => void)[] = [];
+    const store = createLineStore({ clock: { now: () => now, later: (run, ms) => void timers.push({ at: now + (ms < Infinity ? ms : 0), run }), frame: (run) => void frames.push(run) } });
+    /** In tenths of a millisecond. */
+    const paints: number[] = [];
+    store.subscribeLine("me-1", () => paints.push(Math.round(now * 10)));
+    // Ten minutes in which something new comes for every frame.
+    for (let i = 1; i <= 600 * 60; i++) {
+      now = Math.round((i * 10_000) / 60) / 10;
+      store.push({ v: 1, seq: i, type: "line.final", call: CALL, at_ms: i, data: { line: line("me-1", { rev: i }) } });
+      const due = timers.filter(({ at }) => at <= now);
+      timers = timers.filter(({ at }) => at > now);
+      due.forEach(({ run }) => run());
+      frames.splice(0).forEach((run) => run(now));
+    }
+    const most = paints.reduce((most, at, i) => Math.max(most, paints.slice(i, i + 20).filter((next) => next < at + 10_000).length), 0);
+    expect({ seconds: Math.round(paints[paints.length - 1] / 10_000), most }).toEqual({ seconds: 600, most: 12 });
+  });
+
   it("paints a new word with the next frame while few come, also when both sides speak at the same moment", () => {
     // Two words of each side in a second, theirs right behind ours: more than people say while they listen to each other.
     const words = Array.from({ length: 120 }, (_, i) => ({ at_ms: 500 * (i >> 1) + (i % 2) * 40, id: i % 2 ? "them-1" : "me-1", rev: i + 1 }));

@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.9.0
+# Madad contract · one line, one record · version 1.10.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.9.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.10.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -154,7 +154,7 @@ The same line while the person still speaks:
 |---|---|
 | `shown.text` | the words on the screen |
 | `shown.from` | `ear1` or `ear2`: whose words these are |
-| `shown.names?` | `true` when a name is written the way the user's own list writes it (the same sound, never another name). Possible from `line.final` on |
+| `shown.names?` | `true` when a fact is written in another way than the ear wrote it and says the same: a name the way the user's own list writes it (the same sound, never another name), a coin in its usual form ("750 riyals" for "750 reals"), a "not" as a word of its own («مو كراتشي» for «موكراتشي»). Everything outside of the facts stays as it was heard, but for two kinds of words that have their usual form wherever they stand: a name that everybody knows, in Arabic and Urdu letters («لاهور» for «لهور», «عدنان» for «ادنان»), and three Urdu words of numbers (پرسنٹ, منتھس, ایئرز). Possible from `line.final` on |
 | `shown.corrected?` | `true` when listening again changed a fact in it |
 | `shown.stable?` | only while `moving`, see below. Missing means 0 |
 | `translation.lang`, `.text` | lines of `them`: the language our user reads. Lines of `me`: the language the other side hears. One translation for all readers |
@@ -194,7 +194,7 @@ The same line while the person still speaks:
 | `two_meanings?` | for a word like کل: `["yesterday", "tomorrow"]` |
 | `also?` | `[{"kind": "time", "value": {"min": 590}}]`: the same words can mean this too ("nine fifty"). The checks use such a fact only when the line makes clear which one is meant |
 | `ref?` | for a name: its id in the user's own list |
-| `in_heard`, `in_shown`, `in_translation?` | where the fact stands in each text |
+| `in_heard`, `in_shown`, `in_translation?` | where the fact stands in each text. In `heard` a "not" can be a part of the word beside it («موكراتشي»): then its place there is that whole word, and so is the one of a fact beside it |
 | `missing?` | the texts in which the value itself does not stand: `["heard", "shown"]`. The place there covers the words it changes |
 | `sound` | `[start_ms, end_ms]` of the fact, for "Hear it again" |
 | `state` | section 5 |
@@ -611,11 +611,12 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |
+| 1.10.0 | 2026-12-25 | Said exactly, no new field: what `sound` says, and that every fact of a line with bad sound gets the quiet check. Two ears can write the same wrong price when nobody could hear it well |
 | 1.9.0 | 2026-12-25 | `checks_why` in `call.state`: when the checks of a call were used up a window said that they are off right now, as if they came back |
 | 1.8.0 | 2026-12-25 | The earlier value on a card of check 6: one number gave two cards, and the second one said only half of it |
 | 1.7.0 | 2026-12-25 | `looks` in `call.state`, `pack` never says more than the relay has, and what stands in the place of "Nothing to fix". While nobody looked at the lines, or nobody could read the file, a line without a card looked as if it fitted |
 | 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
-| 1.7.0 | 2026-12-25 | Said exactly, no new field: what `sound` says, and that every fact of a line with bad sound gets the quiet check. Two ears can write the same wrong price when nobody could hear it well |
 | 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |
 | 1.5.0 | 2026-12-25 | The `text` of `say.ask` may be empty: "Help me" with an empty field did nothing |

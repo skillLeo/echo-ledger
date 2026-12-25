@@ -2,6 +2,7 @@
 // next. `refuse(rule, text)` is called for everything that breaks a rule; check.mjs lists the rules. The texts name ids,
 // states, counts and places, never the words: what people said does not belong in a log (section 2, rule 7).
 
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { countSaid, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
 
@@ -11,6 +12,29 @@ export const WORST_FIRST = ['ask', 'checking', 'unsure', 'not_checked', 'held', 
 const WORDS = /(?:[\p{L}\p{M}\p{N}\u200c\u200d]|(?<=\p{L}\p{M}*)['’-](?=\p{L})|(?<=\p{N})[.,:/٫٬](?=\p{N}))+/gu;
 /** Arabic writes "and", "with", "for" and "the" in one piece with the next word, so a place covers them too. */
 const ARABIC_START = /^[وفبلك]?(?:ال)?ـ?$/;
+
+const NAMES = JSON.parse(readFileSync(new URL('../../services/madad-core/data/names.json', import.meta.url), 'utf8'));
+
+/** Percent, months and years, which an engine writes in many ways in Urdu. */
+const NUMBER_WORDS = new Set(['پرسنٹ', 'منتھس', 'ایئرز']);
+
+/** A city as everybody writes it, and as an engine hears it: لاهور, لهور. */
+const CITIES = Object.values(NAMES.as_heard).flat().map((row) => row.split(' '));
+
+/** Letters that Urdu says alike: ط, ٹ and ت are one sound. */
+const SOUNDS = new Map(['تٹط', 'دڈ', 'رڑ', 'سثص', 'زذضظج', 'کقك', 'نں', 'یيىےئ', 'اآأإٱع', 'وؤ'].flatMap((row) => [...row].map((letter) => [letter, row[0]])));
+const soundOf = (word) => [...word.replace(/[ہهةۃ]$/u, 'ا')].filter((c) => !/[\p{M}ءہهةۃحھ]/u.test(c)).map((c) => SOUNDS.get(c) ?? c).join('').replace(/(.)\1+/gu, '$1');
+
+/**
+ * Whether a word is only written in its usual form, which the screen does wherever it stands: a word of numbers, and a name that everybody
+ * knows (لاهور for لهور, عدنان for ادنان), also when no list has it.
+ */
+function isUsual(old, word) {
+  const [[before, signs], [now, same]] = [old, word].map((one) => [one.replace(/[^\p{L}\p{M}]/gu, ''), one.replace(/[\p{L}\p{M}]/gu, '')]);
+  if (signs !== same) return false;
+  const isCity = ([name, ...heard]) => now.endsWith(name) && heard.some((one) => before === now.slice(0, -name.length) + one);
+  return NUMBER_WORDS.has(now) || CITIES.some(isCity) || (NAMES.urdu_names.includes(now) && soundOf(before) === soundOf(now));
+}
 
 const MOST_UNITS = 2000;
 const LONGEST_LINE_MS = 18_000;
@@ -64,6 +88,19 @@ function standing(text, place, fact) {
   const readings = readingsOf(fact);
   if (tooWide(text, place, readings)) return undefined;
   return readings.find((reading) => holds(text, place, reading.text)) ?? readings.find((reading) => saysTheSame({ range: fact.range, ...reading }, at(text, place)));
+}
+
+/**
+ * The reading that ear 1 heard at this place. Its engine may have written a "not" into the word beside it, موكراتشي for مو كراتشي
+ * (`shown.names` says that something is written in another way on the screen): then the place covers that whole word.
+ */
+function heardAt({ heard, shown }, fact) {
+  const first = { ...fact, readings: fact.readings.slice(0, 1) };
+  const there = standing(heard.text, fact.in_heard, first);
+  if (there || !shown.names) return there;
+  const apart = at(heard.text, fact.in_heard).replace(/م[وؤبش]|(?<=\p{L}{2})م[اى](?!\p{L})/gu, (not) => ` ${not.replace('ؤ', 'و')} `).trim();
+  const [reading] = readingsOf(first);
+  return whereIs(reading.text, apart) >= 0 || saysTheSame({ range: fact.range, ...reading }, apart) ? reading : undefined;
 }
 
 /** Whether the words of an open question hold the reading whose words the line shows: the one of ear 1, or any of them. */
@@ -166,7 +203,7 @@ function checkFact(fact, { start_ms, end_ms, heard, shown, facts }, refuse) {
 
   const covered = at(shown.text, fact.in_shown);
   const now = standing(shown.text, fact.in_shown, fact);
-  if (standing(heard.text, fact.in_heard, { ...fact, readings: readings.slice(0, 1) }) === undefined) refuse('covers', `${id}: in_heard ${written(fact.in_heard)} does not cover the words of reading 0`);
+  if (heardAt({ heard, shown }, fact) === undefined) refuse('covers', `${id}: in_heard ${written(fact.in_heard)} does not cover the words of reading 0`);
   if (state === 'ask') {
     if (!asks(covered, fact, shown.from, true)) refuse('covers', `${id}: in_shown ${written(fact.in_shown)} does not hold the words of ${shown.from}`);
     if (!showsBoth(fact, shown.text)) refuse('question', `${id} is an open question, and shown.text does not hold two of its readings`);
@@ -229,7 +266,28 @@ const around = (text, places) => {
   for (const [from, to] of [...places].sort((a, b) => b[0] - a[0])) rest = `${rest.slice(0, from)}\0${rest.slice(to)}`;
   return rest;
 };
-const factPlaces = (facts, field, kind) => facts.filter((fact) => fact.kind === kind).map((fact) => fact[field]);
+
+/** The words outside of these places, and one mark where places stand beside each other. */
+function outside(text, places) {
+  const units = text.split('');
+  for (const [from, to] of places) units.fill('\0', from, to);
+  return (units.join('').match(/\0(?:[\s\0]*\0)?|[^\s\0]+/g) ?? []).map((word) => (word[0] === '\0' ? '\0' : word));
+}
+
+/**
+ * Whether two texts differ only where these facts stand. `shown.names` allows no more: a name as the user's list has it, a coin in its
+ * usual form (750 riyals for "750 reals"), and a "not" as a word of its own. Elsewhere only what `isUsual` lets through.
+ */
+function onlyFacts([before, places], [now, their]) {
+  const [old, words] = [outside(before, places), outside(now, their)];
+  return old.length === words.length && words.every((word, i) => word === old[i] || isUsual(old[i], word));
+}
+
+/** The place of a fact in what was heard. A "not" shares its place with the word it was written into, so only its own letters count. */
+function ownPlace(text, { kind, in_heard: [from, to], readings: [{ text: words }] }) {
+  const at = kind === 'not' ? text.slice(from, to).replaceAll('ؤ', 'و').indexOf(words) : -1;
+  return at < 0 ? [from, to] : [from + at, from + at + words.length];
+}
 
 /** Whether `now` is `before` with other words at the place of a fact, or with none there. */
 function onlyThere(before, place, now) {
@@ -297,10 +355,11 @@ function checkSpeaking(before, line, refuse) {
   }
 }
 
-/** At line.final the words on the screen are the ones ear 1 heard. Only a name may be written the way the user's list does. */
+/** At line.final the words on the screen are the ones ear 1 heard. Only a fact may be written in another way, when `names` says so. */
 function checkFinal({ id, heard, shown, facts }, refuse) {
-  const names = (field) => (shown.names ? factPlaces(facts, field, 'name') : []);
-  if (around(heard.text, names('in_heard')) !== around(shown.text, names('in_shown'))) refuse('words', `${id}: shown.text is not what ear 1 heard`);
+  const places = [facts.map((fact) => ownPlace(heard.text, fact)), facts.map((fact) => fact.in_shown)];
+  const same = shown.names ? onlyFacts([heard.text, places[0]], [shown.text, places[1]]) : heard.text === shown.text;
+  if (!same) refuse('words', `${id}: shown.text is not what ear 1 heard`);
 }
 
 /** Every reading stays, in its place. */
@@ -327,8 +386,9 @@ function checkDoubt(old, now, refuse) {
 function checkSettled({ line, changed }, before, refuse) {
   const { id, state, shown, facts } = line;
   if (changed !== (shown.text !== before.shown.text)) refuse('changed', `${id}: changed is ${changed}, and the text is ${changed ? 'the same' : 'another one'}`);
-  const names = (record) => (shown.names ? factPlaces(record.facts, 'in_shown', 'name') : []);
-  if (shown.from === 'ear1' && around(shown.text, names(line)) !== around(before.shown.text, names(before))) refuse('words', `${id}: the words changed, and they are still the ones of ear 1`);
+  const places = (record) => record.facts.filter(({ id: known }) => before.facts.some((fact) => fact.id === known)).map((fact) => fact.in_shown);
+  const same = shown.names ? onlyFacts([before.shown.text, places(before)], [shown.text, places(line)]) : shown.text === before.shown.text;
+  if (shown.from === 'ear1' && !same) refuse('words', `${id}: the words changed, and they are still the ones of ear 1`);
   if (shown.from === 'ear2' && facts.some((fact) => fact.state === 'checking')) refuse('words', `${id} has a doubt and does not keep the words of ear 1`);
   if (shown.corrected) refuse('words', `${id} is corrected before anybody listened again`);
   if (facts.length === 0 && state !== 'clear') refuse('line-state', `${id} is ${state} after line.settled and has no fact`);

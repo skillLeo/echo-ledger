@@ -174,7 +174,17 @@ pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: 
         }
     }
     let before: Vec<Reading> = old.map(|old| kind_of_readings(old, &kind)).unwrap_or_default();
-    fact.readings = add_readings(&fact, &before, &fact.readings);
+    let news = std::mem::take(&mut fact.readings);
+    fact.readings = add_readings(&fact, &before, &news);
+    // Its place may have taken the words beside it, "ما نقدر" for "ما". A reading that still says only its own word would lose them
+    // as soon as the question stands there.
+    if old.is_some_and(|old| old.in_shown != fact.in_shown) {
+        for reading in &news {
+            if let Some(k) = fact.readings.iter().position(|one| is_same_reading(&fact, one, reading)) {
+                fact.readings[k].text.clone_from(&reading.text);
+            }
+        }
+    }
     let mine = reading_of(&fact)?;
     fact.ears = Some(fact.readings[mine].ears);
     fact.tries = Some(fact.tries.unwrap_or(0).min(3).max(old.and_then(|old| old.tries).unwrap_or(0)));

@@ -220,8 +220,26 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     assert_eq!(heard(result("ear2", json!({"ears": 2, "facts": []}))), [json!({"in": "settled", "data": {"line_id": "them-2", "made_from": "It is 15.", "ears": 2, "facts": []}})]);
     let news = json!({"line_id": "them-2", "made_from": "It is 15.", "round": 1, "by": "listen_again", "fact": {}});
     assert_eq!(heard(result("fact", news.clone())), [json!({"in": "fact", "data": news})]);
-    let translated = json!({"line_id": "them-2", "made_from": "It is 15.", "text": "السعر 15."});
-    assert_eq!(heard(result("translation", json!({"text": "السعر 15."}))), [json!({"in": "translation", "data": translated})]);
+    // A translation says whether it answers the second try. An older relay does not, and what is no yes and no no is left out.
+    let translated = |data: Value| result("translation", data);
+    let input = |again: Option<bool>| {
+        let mut data = json!({"line_id": "them-2", "made_from": "It is 15.", "text": "إنها 15."});
+        if let Some(again) = again {
+            data["again"] = json!(again);
+        }
+        [json!({"in": "translation", "data": data})]
+    };
+    for again in [true, false] {
+        assert_eq!(heard(translated(json!({"text": "إنها 15.", "again": again}))), input(Some(again)));
+    }
+    for data in [json!({"text": "إنها 15."}), json!({"text": "إنها 15.", "again": "yes"})] {
+        assert_eq!(heard(translated(data)), input(None));
+    }
+    let mut others = translated(json!({"text": "إنها 15.", "again": false}));
+    others["call"] = json!("c_2");
+    for message in [others, translated(json!({})), translated(json!({"text": 15})), translated(json!("إنها 15."))] {
+        assert_eq!(heard(message.clone()), [] as [Value; 0], "{message}");
+    }
     // Nothing comes for these: nobody waits any longer.
     for why in ["busy", "no_ear", "gap", "too_old"] {
         assert_eq!(heard(result("ear2", json!({"no_clip": why}))), [json!({"in": "not_heard_again", "data": {"line_id": "them-2", "why": why}})]);
@@ -247,7 +265,7 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     way.heard(&format!(r#"{{"type":"result","call":"c_1","line_id":"them-2","text":"{}","of":"ear2","data":{{}}}}"#, "x".repeat(70_000)));
     assert_eq!(way.told(), [] as [Value; 0]);
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 8, 8), "{counts:?}");
+    assert_eq!((counts.results, counts.unheard, counts.unread), (6, 8, 12), "{counts:?}");
 }
 
 /// They name their lines themselves, so the message has none.
@@ -631,6 +649,9 @@ struct Joined {
     /// The kinds of the messages about cards and sentences.
     checks: Vec<&'static str>,
     jobs: usize,
+    /// The newest line, and the jobs for a translation as the relay reads them.
+    line: Value,
+    translate: Vec<Value>,
 }
 
 impl Joined {
@@ -638,7 +659,7 @@ impl Joined {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (keeper, first) = Keeper::new("c_1", Now { steady_ms: 0, rec_ms: 0 }, serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: true });
-        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), jobs: 0 };
+        let mut joined = Self { way: Way::new("c_1".into(), 0), keeper, at: 0, states: Vec::new(), checks: Vec::new(), jobs: 0, line: Value::Null, translate: Vec::new() };
         joined.take(first);
         joined.ready(READY);
         joined
@@ -654,10 +675,32 @@ impl Joined {
             match out {
                 Out::Send(message) if message.kind == "call.state" => self.states.push(serde_json::from_str::<Value>(&message.json).unwrap()["data"].take()),
                 Out::Send(message) if message.kind.starts_with("check.") || message.kind.starts_with("say.") => self.checks.push(message.kind),
-                Out::Send(_) => {}
-                Out::Do(_) => self.jobs += 1,
+                Out::Send(message) => {
+                    let line = serde_json::from_str::<Value>(&message.json).unwrap()["data"]["line"].take();
+                    if line.is_object() {
+                        self.line = line;
+                    }
+                }
+                Out::Do(job) => {
+                    let job = serde_json::to_value(&job).unwrap();
+                    if job["do"] == "translate" {
+                        self.translate.push(job["data"].clone());
+                    }
+                    self.jobs += 1;
+                }
             }
         }
+    }
+    /// The relay answers the newest job for a translation, as it does: the words of the job, and its `again`.
+    fn translated(&mut self, text: &str) {
+        let job = self.translate.last().expect("a job").clone();
+        let data = json!({"text": text, "again": job["again"] == true});
+        self.relay(&json!({"type": "result", "call": "c_1", "line_id": job["line_id"], "text": job["text"], "of": "translation", "data": data}).to_string());
+    }
+    /// The translation that stands there: its text, its state, and whether it has a mark.
+    fn shown(&self) -> (&str, &str, bool) {
+        let translation = &self.line["translation"];
+        (translation["text"].as_str().unwrap(), translation["state"].as_str().unwrap(), translation.get("doubt").is_some())
     }
     fn hand_on(&mut self, says: Says) {
         let now = self.now();
@@ -781,6 +824,31 @@ fn a_card_and_a_sentence_of_the_relay_come_into_the_window_and_leave_it() {
     call.relay(&json!({"type": "result", "call": "c_1", "of": "say", "data": say}).to_string());
     call.relay(&json!({"type": "result", "call": "c_1", "of": "say_gone", "data": {"id": "say-1", "reason": "closed"}}).to_string());
     assert_eq!(call.checks[2..], ["say.text", "say.gone"]);
+}
+
+/// The whole way of a translation: the record gives the job, the relay answers, and the line has it. When the first one may have
+/// lost a "not", the second job goes out, and only its answer is shown.
+#[test]
+fn a_translation_of_the_relay_comes_into_the_line() {
+    let line = |call: &mut Joined, text: &str| {
+        call.put(json!({"in": "end", "data": {"side": "them", "ear_line": 1, "start_ms": 100, "end_ms": 900, "text": text, "lang": "en"}}));
+        let settled = json!({"shown": {"text": text, "from": "ear1"}, "ears": 2, "facts": []});
+        call.relay(&json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": text, "of": "ear2", "data": settled}).to_string());
+    };
+    let mut call = Joined::new();
+    line(&mut call, "We will send the goods.");
+    assert_eq!((call.translate.len(), call.shown()), (1, ("", "moving", false)));
+    call.translated("ہم سامان بھیجیں گے۔");
+    assert_eq!((call.translate.len(), call.shown()), (1, ("ہم سامان بھیجیں گے۔", "settled", false)));
+
+    let mut call = Joined::new();
+    line(&mut call, "We don't have the drawings and we can't start.");
+    call.translated("ہمارے پاس نقشے نہیں ہیں اور ہم شروع کر سکتے ہیں۔");
+    assert_eq!(call.shown().1, "moving", "one of its two nots may be lost");
+    assert_eq!(call.translate.iter().map(|job| job["again"] == true).collect::<Vec<_>>(), [false, true]);
+    let right = "ہمارے پاس نقشے نہیں ہیں اور ہم شروع نہیں کر سکتے۔";
+    call.translated(right);
+    assert_eq!(call.shown(), (right, "settled", false));
 }
 
 #[test]

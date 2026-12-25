@@ -29,7 +29,10 @@ pub type Trusts = fn(&str, Option<&str>, &str, &str, &str, &NameList) -> bool;
 pub enum Translator {
     /// The engine that hears.
     Ear1,
+    /// The one that was asked first.
     Model,
+    /// The one that was asked because an answer before it did not look right.
+    Second,
 }
 
 /// What is known about a settled translation.
@@ -40,6 +43,8 @@ pub enum Trust {
     Right,
     /// The time was over, or something does not fit: a finished translation that comes later is better.
     Replaceable,
+    /// The same, but a second engine wrote it: only what is marked in it does not fit.
+    Seconded,
     /// A model wrote something nobody can believe, so all of the translation that stays carries the mark.
     Doubted,
 }
@@ -59,6 +64,8 @@ pub struct Translating {
     keep: Vec<String>,
     is_last: bool,
     first: Option<First>,
+    /// What the engine that was asked first has answered.
+    answered: Option<String>,
     /// When it has to be settled with what is there.
     until: Option<u64>,
     pub pending: Option<Pending>,
@@ -98,12 +105,31 @@ impl Translating {
 
     /// What ear 1 wrote, to hold the text of a model against.
     fn live_for(&self, by: Translator) -> Option<&str> {
-        self.own.as_deref().or(self.live.as_deref()).filter(|_| by == Translator::Model)
+        self.own.as_deref().or(self.live.as_deref()).filter(|_| by != Translator::Ear1)
     }
 
     /// Another text has to be translated: what was tried for the old one says nothing about it.
     fn start_again(&mut self) {
-        (self.first, self.own, self.keep, self.is_last) = (None, None, Vec::new(), false);
+        (self.first, self.answered, self.own, self.keep, self.is_last) = (None, None, None, Vec::new(), false);
+    }
+
+    /// Whose answer this is. The relay says it; one that does not yet gives the same words twice only when the same engine wrote
+    /// them. `None`: the first one says it once more (after a break its job went out twice), and a second one is asked already.
+    /// Nothing waits for that.
+    fn whose(&self, said: &Translated) -> Option<Translator> {
+        let (text, made_from) = (tidy(&said.text), tidy(&said.made_from));
+        let asked = self.asked.as_ref().map(|(job, _)| job).filter(|job| job.text == made_from);
+        let answered = self.answered.as_deref();
+        let is_second = said.again.unwrap_or_else(|| match asked {
+            Some(job) => job.again && answered != Some(text.as_str()),
+            None => self.is_last && answered.is_some_and(|first| first != text.as_str()),
+        });
+        let is_too_late = asked.map_or(self.is_last && answered.is_some(), |job| job.again);
+        match (is_second, is_too_late) {
+            (true, _) => Some(Translator::Second),
+            (false, false) => Some(Translator::Model),
+            (false, true) => None,
+        }
     }
 
     /// Remembers a try that does not fit everywhere.
@@ -128,7 +154,10 @@ impl Translating {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Words {
     Certain,
-    /// Something looks different, so somebody else is asked when that is possible. It can be right.
+    /// Nothing in the words looks wrong, but nobody is sure: only what ear 1 wrote while they were spoken says something else, and
+    /// that was never finished. Or the line is in a language that nobody can read here; each value of its translation has a mark.
+    Unproven,
+    /// Something looks different: one "not" of two may be lost. It can be right, but one engine alone is not enough for it.
     Possible,
     /// Something was lost or made up.
     Wrong,
@@ -144,6 +173,8 @@ struct Fit {
     words: Words,
     /// All of it carries the mark, whatever its words say.
     is_doubted: bool,
+    /// Its words are only possible, and no second engine wrote it. When nobody else does, all of it carries the mark.
+    is_alone: bool,
 }
 
 impl Fit {
@@ -316,12 +347,13 @@ impl Keeper {
             // It is the translation of the whole line, also of a "yes" that is no fact here ("jee haan").
             (found.doubt, found.keep) = (Vec::new(), Vec::new());
         }
-        let trusts = |k: usize| self.trusts[k](line, live, text, &from, to, &self.names);
+        let trusts = |k: usize, live| self.trusts[k](line, live, text, &from, to, &self.names);
         let is_ready = seen.is_ready;
-        let words = seen.words(live, || match is_ready || trusts(0) {
+        let words = seen.words(live, || match is_ready || trusts(0, live) {
             true => Words::Certain,
-            false if trusts(1) => Words::Possible,
-            false => Words::Wrong,
+            false if !trusts(1, live) => Words::Wrong,
+            false if madad_translate::says("", &from).is_none() || (live.is_some() && trusts(0, None)) => Words::Unproven,
+            false => Words::Possible,
         });
         let places: Vec<_> = (0..plain.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
@@ -335,7 +367,14 @@ impl Keeper {
             let nots = plain.facts.iter().zip(&places).filter(|(fact, place)| fact.kind == "not" && is_said(fact) && place.is_none());
             found.keep.extend(nots.filter_map(|(fact, _)| at(&plain.shown.text, fact.in_shown)).map(str::to_string));
         }
-        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false }
+        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false }
+    }
+
+    /// What this engine wrote about the words of the line.
+    fn compare_new(&self, i: usize, plain: &Line, text: &str, to: &str, by: Translator) -> Fit {
+        let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(by));
+        let fit = self.compare(plain, text, to, live);
+        Fit { is_alone: fit.words == Words::Possible && by != Translator::Second, ..fit }
     }
 
     /// The translation that stands there against the line as it is now: also what was found out about it since it was made.
@@ -344,6 +383,11 @@ impl Keeper {
         let text = entry.plain_translation().to_string();
         let mut fit = self.compare(plain, &text, to, None);
         fit.is_doubted = entry.trust == Trust::Doubted;
+        // What a second engine wrote is believed, but only about the words it was made from.
+        let is_settled = entry.line.translation.as_ref().is_some_and(|now| now.state == TranslationState::Settled);
+        let is_believed = is_settled && matches!(entry.trust, Trust::Right | Trust::Seconded);
+        let is_same = || Entry::plain_line(&entry.line, &entry.asked).shown.text == plain.shown.text;
+        fit.is_alone = fit.words == Words::Possible && !(is_believed && is_same());
         for id in entry.work.iter().flat_map(|work| &work.translating.changed) {
             fit.doubts.push(TranslationDoubt { at: [0, units(&text)], fact_id: Some(id.clone()) });
         }
@@ -380,8 +424,8 @@ impl Keeper {
             }
         }
         let is_settled = state == TranslationState::Settled;
-        if fit.is_doubted || (is_settled && fit.words == Words::Wrong) {
-            // Its only "not" is lost, or something else in it is wrong and no fact says what.
+        if fit.is_doubted || (is_settled && (fit.words == Words::Wrong || fit.is_alone)) {
+            // Its only "not" is lost, or something else in it is wrong and no fact says what, or one engine alone says so.
             let mut nots = line.facts.iter().enumerate().filter(|(k, fact)| fact.kind == "not" && fit.is_said[*k]);
             let lost = nots.next().filter(|(k, _)| fit.words == Words::Wrong && places[*k].is_none() && nots.next().is_none());
             doubts.push(TranslationDoubt { at: [0, units(&now)], fact_id: lost.map(|(_, fact)| fact.id.clone()) });
@@ -543,12 +587,17 @@ impl Keeper {
         let Some(before) = line.translation.clone() else { return true };
         let Some(translating) = self.lines[i].work.as_ref().map(|work| &work.translating) else { return true };
         let plain = Entry::plain_line(line, asked);
-        let fit = self.compare(&plain, text, &before.lang, translating.live_for(by));
+        let fit = self.compare_new(i, &plain, text, &before.lang, by);
         // The answer of a model that is still at work may be better than what ear 1 wrote.
         let is_waited_for = by == Translator::Ear1 && translating.asked.is_some();
-        let is_worth_another = self.relay == Relay::On && (!translating.is_last || is_waited_for);
-        // The first one has to be sure, or somebody else is asked. The last one only has to be possible.
-        let is_believed = fit.words == Words::Certain || (!is_worth_another && fit.words == Words::Possible);
+        let is_worth_another = self.relay == Relay::On && by != Translator::Second && (!translating.is_last || is_waited_for);
+        // The first one has to be sure, or somebody else is asked. What only may be right has to come from a second engine.
+        let is_believed = match fit.words {
+            Words::Certain => true,
+            Words::Unproven => !is_worth_another,
+            Words::Possible => !is_worth_another && !fit.is_alone,
+            Words::Wrong => false,
+        };
         let is_right = is_believed && fit.doubts.is_empty();
         if !is_right && is_worth_another {
             if let Some(work) = &mut self.lines[i].work {
@@ -558,16 +607,16 @@ impl Keeper {
         }
         let (text, fit, trust) = if is_right {
             (text.to_string(), fit, Trust::Right)
-        } else if by == Translator::Model && fit.words == Words::Wrong {
+        } else if by != Translator::Ear1 && fit.words == Words::Wrong {
             let (text, fit) = self.doubted(i, &plain, &before.lang);
             (text, fit, Trust::Doubted)
         } else {
             let first = translating.first.as_ref().filter(|first| first.mistakes < fit.mistakes());
-            let (text, fit) = first.map_or_else(
-                || (text.to_string(), fit),
-                |first| (first.text.clone(), self.compare(&plain, &first.text, &before.lang, translating.live_for(first.by))),
-            );
-            (text, fit, Trust::Replaceable)
+            let (text, fit, by) = match first {
+                Some(first) => (first.text.clone(), self.compare_new(i, &plain, &first.text, &before.lang, first.by), first.by),
+                None => (text.to_string(), fit, by),
+            };
+            (text, fit, if by == Translator::Second { Trust::Seconded } else { Trust::Replaceable })
         };
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);
@@ -611,8 +660,15 @@ impl Keeper {
 
     /// The answer of a model came.
     pub(super) fn translation(&mut self, translated: &Translated) {
-        match self.by_id.get(&translated.line_id) {
-            Some(&i) => self.finished_translation(i, &translated.text, &translated.made_from, Translator::Model),
+        let whose = self.by_id.get(&translated.line_id).and_then(|&i| {
+            let by = match &self.lines[i].work {
+                Some(work) => work.translating.whose(translated),
+                None => Translating::default().whose(translated),
+            };
+            Some((i, by?))
+        });
+        match whose {
+            Some((i, by)) => self.finished_translation(i, &translated.text, &translated.made_from, by),
             None => self.counts.late += 1,
         }
     }
@@ -649,12 +705,7 @@ impl Keeper {
         let is_done = entry.trust == Trust::Right && entry.line.translation.as_ref().is_some_and(|now| now.state == TranslationState::Settled && !now.text.is_empty());
         let pending = entry.work.as_ref().and_then(|work| work.translating.pending.as_ref());
         if pending.is_some_and(|pending| pending.made_from == made_from) {
-            if by == Translator::Model
-                && let Some(work) = &mut self.lines[i].work
-            {
-                // It has answered, so somebody else can be asked for the same words.
-                work.translating.asked.take_if(|(asked, _)| asked.text == made_from);
-            }
+            self.job_done(i, &text, &made_from, by);
             self.release(i, Some((text, by)));
             return;
         }
@@ -669,17 +720,25 @@ impl Keeper {
             return;
         }
         let ended_at = self.passed(entry.line.end_ms.unwrap_or(self.at_ms));
-        let translating = &mut self.lines[i].work_from(ended_at).translating;
-        match by {
-            Translator::Ear1 => translating.own = Some(text.clone()),
-            Translator::Model => {
-                translating.asked.take_if(|(asked, _)| asked.text == made_from);
-            }
-        }
+        self.lines[i].work_from(ended_at);
+        self.job_done(i, &text, &made_from, by);
         if self.lines[i].phase == Phase::Final {
             self.wait_for_settled(i, &plain, text, by);
         } else {
             self.take_translation(i, &text, by, plain.shown.text);
+        }
+    }
+
+    /// The job of a model is done, so another one can be asked.
+    fn job_done(&mut self, i: usize, text: &str, made_from: &str, by: Translator) {
+        let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
+        match by {
+            Translator::Ear1 => translating.own = Some(text.to_string()),
+            Translator::Model => translating.answered = Some(text.to_string()),
+            Translator::Second => {}
+        }
+        if by != Translator::Ear1 {
+            translating.asked.take_if(|(asked, _)| asked.text == made_from);
         }
     }
 
@@ -747,10 +806,10 @@ impl Keeper {
         let Some(work) = entry.work.as_deref().filter(|_| entry.phase == Phase::Settled) else { return };
         let to = &translation.lang;
         let plain = Entry::plain_line(&entry.line, &entry.asked);
-        // Nobody else has answered, so the first one has to do, if anybody can believe it.
+        // Nobody else has answered, so the first one has to do, if anybody can believe it. What only may be right gets the mark.
         let first = work.translating.first.as_ref().map(|first| {
-            let fit = self.compare(&plain, &first.text, to, work.translating.live_for(first.by));
-            match first.by == Translator::Model && fit.words == Words::Wrong {
+            let fit = self.compare_new(i, &plain, &first.text, to, first.by);
+            match first.by != Translator::Ear1 && fit.words == Words::Wrong {
                 true => self.doubted(i, &plain, to),
                 false => (first.text.clone(), fit),
             }
@@ -814,8 +873,7 @@ impl Keeper {
         // Somebody else is asked because no check is certain about the new one. Until then it stands here all the same when it has
         // fewer mistakes than the old one, which is about other words: nobody reads the old number beside the new one.
         let new = text.and_then(|(text, by)| {
-            let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(by));
-            let new = self.compare(&plain, &text, &before.lang, live);
+            let new = self.compare_new(i, &plain, &text, &before.lang, by);
             (new.words != Words::Wrong && (fit.is_doubted || new.mistakes() < fit.mistakes())).then_some((text, new))
         });
         let is_new = new.is_some();
@@ -824,7 +882,7 @@ impl Keeper {
         let state = if is_right || !can_ask { TranslationState::Settled } else { TranslationState::Moving };
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, state, is_new);
-        if is_new || (!is_right && entry.trust == Trust::Right) {
+        if is_new || (!is_right && matches!(entry.trust, Trust::Right | Trust::Seconded)) {
             entry.trust = Trust::Replaceable;
         }
         let changed = &mut entry.work_from(ended_at).translating.changed;
@@ -933,6 +991,11 @@ mod tests {
         call.put(at, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": text}));
     }
 
+    /// The same from a relay that says whether it is the answer of the second job.
+    fn answer_of_try(call: &mut Call, at: u64, text: &str, again: bool) {
+        call.put(at, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": text, "again": again}));
+    }
+
     fn own(call: &mut Call, at: u64) {
         call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": SECOND}));
     }
@@ -978,8 +1041,8 @@ mod tests {
     }
 
     #[test]
-    fn without_a_second_engine_the_first_answer_only_has_to_be_possible() {
-        for (believable, wanted) in [(true, (FIRST, false)), (false, (LIVE, true))] {
+    fn without_a_second_engine_an_answer_that_is_only_possible_is_shown_with_a_mark() {
+        for (believable, wanted) in [(true, (FIRST, true)), (false, (LIVE, true))] {
             // Nobody is there to ask.
             let call = first_answer(false, believable, true);
             assert_eq!((shown(&call), again(&call)), ((wanted.0.to_string(), wanted.1), vec![false]));
@@ -999,8 +1062,8 @@ mod tests {
         let mut call = settled(yes, no);
         own(&mut call, 2_950);
         assert_eq!((shown(&call), again(&call)), ((SECOND.to_string(), false), vec![]));
-        // Not certain: a model that is asked may do better, and when nobody answers it stands there, marked if nobody can believe it.
-        for (believable, is_marked) in [(true, false), (false, true)] {
+        // Not certain: a model that is asked may do better, and when nobody answers it stands there with a mark.
+        for believable in [true, false] {
             for nobody in [None, Some("not_translated"), Some("relay"), Some("call")] {
                 let mut call = settled(no, answer_of(believable));
                 own(&mut call, 2_950);
@@ -1014,13 +1077,94 @@ mod tests {
                     call.put(3_000, name, data);
                 }
                 call.until(4_100);
-                assert_eq!(shown(&call), (SECOND.to_string(), is_marked), "{nobody:?}");
+                assert_eq!(shown(&call), (SECOND.to_string(), true), "{believable} {nobody:?}");
             }
         }
         let mut call = settled(of_a_model, no);
         own(&mut call, 2_950);
         answer(&mut call, 3_000, FIRST);
         assert_eq!((shown(&call), again(&call)), ((FIRST.to_string(), false), vec![false]));
+    }
+
+    /// The words are right as far as anybody can see, and only what ear 1 wrote while they were spoken is far from them.
+    #[test]
+    fn a_live_text_that_says_something_else_is_no_reason_for_a_mark() {
+        fn but_for_live(_: &str, live: Option<&str>, _: &str, _: &str, _: &str, _: &NameList) -> bool {
+            live.is_none()
+        }
+        for is_away in [true, false] {
+            let mut call = settled(but_for_live, yes);
+            if is_away {
+                call.put(2_950, "relay", json!("away"));
+            }
+            answer_of_try(&mut call, 3_000, FIRST, false);
+            call.until(4_100);
+            assert_eq!(shown(&call), (FIRST.to_string(), false), "{is_away}");
+        }
+    }
+
+    /// After a break the first job goes out twice. Its two answers are one opinion, whatever the relay says about them.
+    #[test]
+    fn the_first_engine_twice_is_no_second_engine() {
+        for says_again in [true, false] {
+            let first = |call: &mut Call, at: u64| match says_again {
+                true => answer_of_try(call, at, FIRST, false),
+                false => answer(call, at, FIRST),
+            };
+            let twice = || {
+                let mut call = settled(no, yes);
+                first(&mut call, 3_000);
+                assert_eq!(again(&call), [false, true]);
+                let (sent, due) = (call.sent.len(), call.keeper.next_ms());
+                first(&mut call, 3_050);
+                assert_eq!((call.sent.len(), call.keeper.next_ms(), call.keeper.counts().late), (sent, due, 1), "nothing changes, and the second one is waited for");
+                call
+            };
+            // The second engine comes in time.
+            let mut call = twice();
+            answer_of_try(&mut call, 3_500, SECOND, true);
+            assert_eq!((shown(&call), again(&call).len()), ((SECOND.to_string(), false), 2));
+            // Or later: until then the first one stands there with a mark.
+            let mut call = twice();
+            call.until(4_100);
+            assert_eq!(shown(&call), (FIRST.to_string(), true));
+            first(&mut call, 4_200);
+            assert_eq!((shown(&call), call.keeper.counts().late), ((FIRST.to_string(), true), 2));
+            answer_of_try(&mut call, 5_000, SECOND, true);
+            assert_eq!(shown(&call), (SECOND.to_string(), false));
+            // Two engines that write the same.
+            let mut call = twice();
+            answer_of_try(&mut call, 3_500, FIRST, true);
+            assert_eq!(shown(&call), (FIRST.to_string(), false));
+        }
+    }
+
+    /// Our user wants a word heard again, and the line keeps its words: what was found out about the translation stays true.
+    #[test]
+    fn what_two_engines_wrote_stays_without_a_mark_and_what_one_wrote_keeps_it() {
+        for engines in ["a model", "two models", "ear 1"] {
+            let mut call = settled(no, yes);
+            if engines == "ear 1" {
+                // Nobody can be asked while it comes, and later the line is finished.
+                call.put(2_950, "relay", json!("away"));
+                own(&mut call, 3_000);
+                call.until(9_000);
+                call.put(9_000, "relay", json!("on"));
+            } else {
+                answer_of_try(&mut call, 3_000, FIRST, false);
+            }
+            if engines == "two models" {
+                answer_of_try(&mut call, 3_100, FIRST, true);
+            }
+            call.until(9_500);
+            let (text, is_marked) = (if engines == "ear 1" { SECOND } else { FIRST }, engines != "two models");
+            assert_eq!(shown(&call), (text.to_string(), is_marked), "{engines}");
+            let data = json!({"line_id": "them-1", "at": [0, 4]});
+            call.put(10_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": data}));
+            let translation = &call.newest("fact.checking")["line"]["translation"];
+            let mark = json!([{"at": all_of(text)}]);
+            assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(text), &json!("settled"), is_marked.then_some(&mark)), "{engines}");
+        }
     }
 
     #[test]
@@ -1090,6 +1234,47 @@ mod tests {
         assert_eq!((&line["translation"]["state"], &line["translation"]["doubt"]), (&json!("settled"), &json!([{"at": all_of(NOT_IN_IT), "fact_id": "them-1/f1"}])));
     }
 
+    const TWO_NOTS: &str = "We have no plan and we can send the goods.";
+    const ONE_OF_THEM: &str = "ليس لدينا خطة ونستطيع إرسال البضاعة.";
+
+    /// The same with another "not" in the line: the old translation has one, and the line has two now.
+    fn a_second_not_comes_in(relay: &str) -> (Call, &'static str) {
+        let mut call = translated(TWO_NOTS, json!([]), ONE_OF_THEM);
+        call.put(2_970, "relay", json!(relay));
+        let readings = json!([{"value": null, "text": "can", "ears": 1}, {"value": "can't", "text": "can't", "ears": 1}]);
+        let mut not = json!({"id": "", "kind": "not", "value": "can't", "state": "checking", "ears": 1, "in_heard": [23, 26], "in_shown": [23, 26], "readings": readings});
+        news(&mut call, 3_000, TWO_NOTS, None, &not);
+        not = call.newest("fact.checking")["line"]["facts"].as_array().unwrap().iter().find(|fact| fact["in_shown"] == json!([23, 26])).expect("the new one").clone();
+        (not["state"], not["ears"]) = (json!("clear"), json!(2));
+        not["readings"][1]["ears"] = json!(2);
+        news(&mut call, 3_500, TWO_NOTS, Some("can't"), &not);
+        (call, "We have no plan and we can't send the goods.")
+    }
+
+    #[test]
+    fn an_old_translation_that_may_have_lost_a_not_is_marked_when_nobody_can_be_asked() {
+        let (call, words) = a_second_not_comes_in("away");
+        let line = now(&call);
+        assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!(words), &json!(ONE_OF_THEM)));
+        assert_eq!((&line["translation"]["state"], line["translation"].get("doubt")), (&json!("settled"), Some(&json!([{"at": all_of(ONE_OF_THEM)}]))));
+    }
+
+    #[test]
+    fn a_second_engine_is_asked_about_changed_words_too() {
+        let (mut call, words) = a_second_not_comes_in("on");
+        let right = "ليس لدينا خطة ولا نستطيع إرسال البضاعة.";
+        assert_eq!(asked(&call).last().map(|job| (job.text.as_str(), job.again)), Some((words, false)));
+        let mut say = |at: u64, text: &str, again: bool| {
+            call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": text, "again": again}));
+            let job = asked(&call).last().map(|job| (job.text.clone(), job.again));
+            (now(&call)["translation"].clone(), job)
+        };
+        let (translation, job) = say(3_800, ONE_OF_THEM, false);
+        assert_eq!((&translation["state"], job), (&json!("moving"), Some((words.to_string(), true))));
+        let (translation, _) = say(4_300, right, true);
+        assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(right), &json!("settled"), None));
+    }
+
     const GLASS: &str = "The glass costs 5,000 riyals.";
     const OF_GLASS: &str = "الزجاج يكلف 5,000 ريال.";
 
@@ -1127,14 +1312,14 @@ mod tests {
         let (words, right) = ("The glass costs 9,000 riyals.", "الزجاج يكلف 9,000 ريال.");
         let last = |call: &Call| asked(call).last().map(|job| (job.text.clone(), job.again));
         assert_eq!((last(&call), &now(&call)["shown"]["text"]), (Some((words.to_string(), false)), &json!(GLASS)), "the words wait for their translation");
-        let answer = |call: &mut Call, at: u64| call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": right}));
+        let answer = |call: &mut Call, at: u64, again: bool| call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": right, "again": again}));
 
-        answer(&mut call, 3_900);
+        answer(&mut call, 3_900, false);
         let line = now(&call);
         assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!(words), &json!(right)), "never the old number beside the new one");
         assert_eq!((&line["translation"]["state"], last(&call)), (&json!("moving"), Some((words.to_string(), true))), "somebody else is asked at once");
 
-        answer(&mut call, 4_600);
+        answer(&mut call, 4_600, true);
         let line = now(&call);
         assert_eq!((&line["translation"]["text"], &line["translation"]["state"], line["translation"].get("doubt")), (&json!(right), &json!("settled"), None));
     }

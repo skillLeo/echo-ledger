@@ -6,6 +6,7 @@
         "color": "#64748b",
         "expires_at": null,
         "trial_minutes_left": 0,
+        "own_key_after_minutes": false,
         "trial": null,
         "next": null,
         "trial_offer": null

@@ -90,24 +90,36 @@ pub(super) struct Look {
     pub pieces: Vec<Piece>,
     /// See [`soft_facts`].
     pub soft: Vec<Span>,
-    /// See [`spellings`].
-    pub spellings: Vec<(Span, String)>,
 }
 
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
-    look(text, names).pieces
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &[], shared).pieces
 }
 
-pub(super) fn look(text: &Text, names: &NameList) -> Look {
-    let shared = key_facts::read(text.raw, Some(text.lang));
+/// The same for one of two ears, with the facts of the shared rules as they were compared with those of the other one.
+pub(super) fn read_beside(text: &Text, names: &NameList, shared: Vec<Core>) -> Vec<Piece> {
+    all(text, names, &[], shared).pieces
+}
+
+/// The facts of what one ear heard, with every word that may hold a "not" (مديفيد): like each other "not" it waits for one more ear. When
+/// both ears have heard the line the shared rules doubt such a word themselves.
+pub(super) fn read_alone(text: &Text, names: &NameList) -> Look {
+    let shared = key_facts::read(&text.read, Some(text.lang));
+    all(text, names, &text.maybe, shared)
+}
+
+fn all(text: &Text, names: &NameList, maybe: &[Span], shared: Vec<Core>) -> Look {
     let soft_facts = soft_of(&shared);
     let mut found: Vec<Piece> = shared.into_iter().filter_map(Piece::of_core).collect();
+    for at in maybe {
+        put(&mut found, Piece { covers: vec![*at], ..Piece::new("not", Some(json!("not")), *at) });
+    }
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }
-    let (names, spellings) = names_in(text, names);
-    for name in names {
+    for name in names_in(text, names) {
         put(&mut found, name);
     }
     found.sort_by_key(|p| p.at);
@@ -115,12 +127,12 @@ pub(super) fn look(text: &Text, names: &NameList) -> Look {
     said_twice(text, &mut found);
     ranges(text, &mut found);
     soft(text, &mut found);
-    Look { pieces: found, soft: soft_facts, spellings }
+    Look { pieces: found, soft: soft_facts }
 }
 
 /// Where the shared rules find a fact that they never miss when it is gone: the "a" of "a week".
 pub(super) fn soft_facts(text: &Text) -> Vec<Span> {
-    soft_of(&key_facts::read(text.raw, Some(text.lang)))
+    soft_of(&key_facts::read(&text.read, Some(text.lang)))
 }
 
 fn soft_of(facts: &[Core]) -> Vec<Span> {
@@ -287,9 +299,8 @@ fn condition(text: &Text, yes: usize, from: usize) -> Option<((usize, usize), bo
 // ---------------------------------------------------------------- names
 
 /// The names of the list. A name with the same sound has its id and the value the list writes; one that is only near keeps
-/// the words that were heard; one that could be two names of the list has no value, so nobody uses it by mistake. And the
-/// [`spellings`] of the text, from the same search.
-fn names_in(text: &Text, names: &NameList) -> (Vec<Piece>, Vec<(Span, String)>) {
+/// the words that were heard; one that could be two names of the list has no value, so nobody uses it by mistake.
+fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
     let mut out: Vec<(&'static str, Piece)> = Vec::new();
     let mut add = |line: &str, only_same: bool| {
         let found = names.search(line, text.lang);
@@ -314,13 +325,12 @@ fn names_in(text: &Text, names: &NameList) -> (Vec<Piece>, Vec<(Span, String)>) 
             }
             out.push((f.how, piece));
         }
-        written
     };
-    let spellings = add(text.raw, false);
+    add(&text.read, false);
     if let Some(loose) = without_joined_letters(text) {
         add(&loose, true);
     }
-    (out.into_iter().map(|(_, p)| p).collect(), spellings)
+    out.into_iter().map(|(_, p)| p).collect()
 }
 
 /// The text with a space for each letter that is written in one piece with the next word (لخالد, وخالد) and for the English
@@ -346,12 +356,8 @@ fn without_joined_letters(text: &Text) -> Option<String> {
     changed.then(|| chars.into_iter().collect())
 }
 
-/// What the list writes in another way than it was heard: place and new words. All together they give `names.write(line)`.
-pub(super) fn spellings(line: &str, lang: &str, names: &NameList) -> Vec<(Span, String)> {
-    changes(&names.write_with_map(line, lang))
-}
-
-fn changes(new: &Written) -> Vec<(Span, String)> {
+/// What is written in another way than it was heard: place and new words.
+pub(super) fn changes(new: &Written) -> Vec<(Span, String)> {
     let chars: Vec<char> = new.text.chars().collect();
     new.changes.iter().map(|c| (c.from, slice(&chars, c.to.0, c.to.1))).collect()
 }

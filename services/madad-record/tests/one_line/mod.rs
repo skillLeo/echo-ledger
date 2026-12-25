@@ -99,8 +99,19 @@ impl Call {
         self.take(at, Input::Settled(settled));
     }
 
+    /// The answer to the newest job for these words.
     pub fn answer(&mut self, at: u64, made_from: &str, text: &str) {
-        self.put(at, "translation", json!({"line_id": "them-1", "made_from": made_from, "text": text}));
+        let again = self.asked.iter().rev().find(|job| job.text == made_from).is_some_and(|job| job.again);
+        self.answer_of_try(at, made_from, text, Some(again));
+    }
+
+    /// `again`: whether it is the answer of the second try. `None`: from a relay that does not say it yet.
+    pub fn answer_of_try(&mut self, at: u64, made_from: &str, text: &str, again: Option<bool>) {
+        let mut data = json!({"line_id": "them-1", "made_from": made_from, "text": text});
+        if let Some(again) = again {
+            data["again"] = json!(again);
+        }
+        self.put(at, "translation", data);
     }
 
     /// The line in every message of this kind.
@@ -149,7 +160,12 @@ impl Case {
     }
 
     pub fn is_right(&self) -> bool {
-        self.row["doubts"].as_array().is_some_and(Vec::is_empty) && self.row["check"].is_null()
+        self.row["doubts"].as_array().is_some_and(Vec::is_empty) && self.row["check"].is_null() && !self.only_asks()
+    }
+
+    /// A wrong one that only looks different: it asks a second engine, and what two engines say alike is believed.
+    pub fn only_asks(&self) -> bool {
+        self.row["asks"].is_string() && self.row["doubts"].as_array().is_some_and(Vec::is_empty)
     }
 }
 

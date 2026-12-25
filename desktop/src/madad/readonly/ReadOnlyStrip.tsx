@@ -34,12 +34,14 @@ export interface ReadOnlyStripProps {
   as: FrameSize["strip"];
   /** Somebody pressed Record: the question stands here until it is answered. */
   asks: boolean;
+  /** The captions that listen now have no translation. */
+  untranslated: boolean;
   onGoOn: () => void;
   /** Reading stops; the window then asks everybody for the recording. */
   onRecord: () => void;
 }
 
-export function ReadOnlyStrip({ lang, as, asks, onGoOn, onRecord }: ReadOnlyStripProps) {
+export function ReadOnlyStrip({ lang, as, asks, untranslated, onGoOn, onRecord }: ReadOnlyStripProps) {
   const title = useId();
   const choices = useRef<HTMLSpanElement>(null);
   const w = (key: WordKey) => word(key, lang);
@@ -51,12 +53,14 @@ export function ReadOnlyStrip({ lang, as, asks, onGoOn, onRecord }: ReadOnlyStri
     return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
   }, [asks]);
   const row = as === "row";
+  const plain = untranslated && !asks;
   return (
     <section className="mdk-strip" data-as={as} data-asks={asks || undefined} aria-labelledby={title}>
       <FrameIcon name={asks ? "start" : "captions"} />
       <div className="mdk-words" role="status">
         <strong id={title}>{w(asks ? "readOnly.switch" : "readOnly.live")}</strong>
-        <Line as={as}>{w(asks ? "readOnly.switch.more" : "readOnly.live.more")}</Line>
+        {plain && !row && <span className="mdk-plain">{w("readOnly.untranslated")}</span>}
+        <Line as={as}>{plain && row ? `${w("readOnly.untranslated")} ${w("readOnly.live.more")}` : w(asks ? "readOnly.switch.more" : "readOnly.live.more")}</Line>
         {!asks && !row && <span className="mdk-quiet">{w("readOnly.off")}</span>}
       </div>
       {asks && (

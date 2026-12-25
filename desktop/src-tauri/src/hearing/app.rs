@@ -143,6 +143,12 @@ fn translated(reads: &str, speaks: Option<&str>, is_picked: bool) -> Option<Lang
     Some(Languages { me: side(ours, into(speaks.unwrap_or(reads))?), them: side(speaks, into(reads)?) })
 }
 
+/// The same for a call that is read only: its record has both sides exactly so (`madad::read_now`), and nobody picks a
+/// language for it alone.
+pub fn read_only_translated(recording: &str, speaks: Option<&str>) -> Option<Languages> {
+    translated(&languages::reads(recording), speaks, false)
+}
+
 /// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay, and with
 /// it the file of the person our user picked. When the server does not have that person (deleted a moment ago, or shared
 /// with him no more), the call goes on without a file: it never loses its second hearing for that.

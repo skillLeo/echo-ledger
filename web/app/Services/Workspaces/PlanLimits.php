@@ -173,10 +173,8 @@ final class PlanLimits
         if (AiOff::is(AiOff::TRANSCRIPTION)) {
             return TranscriptErrorCode::TurnedOff;
         }
-        // A run after the one that took the person's minutes takes none, so the plan's limit does not stop it.
-        $left = UsageLedger::minutesTaken($transcript) ? null : $this->minutesLeft($session->workspace_id, $session->user_id, $transcript);
 
-        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || self::estimatedMinutes($session, $provider) > $left))
+        return app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ! FinalTranscriptCoordinator::fitsTheMonth($session, $provider, $transcript)
             ? TranscriptErrorCode::BudgetExceeded : null;
     }
 

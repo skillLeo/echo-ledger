@@ -2981,7 +2981,7 @@ it('works out what contacts and rules are found by again, keeps every number as 
 });
 
 /** What people say about the answers to the sentences they try: counts for a week, and nothing about anybody. */
-const CYCLE_TRY_NUMBERS = '2027_03_13_000001_create_madad_try_numbers_table';
+const CYCLE_TRY_NUMBERS = '2027_03_13_000002_create_madad_try_numbers_table';
 
 it('has no counts of tried sentences before, and one row for a week and a check after', function () {
     $db = cycleConnection();

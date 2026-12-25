@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 
+use madad_core::glued::part;
 use madad_core::key_facts::said_numbers;
+use madad_core::settle::settle;
 use madad_record::record::{
     Agreed, AgreedItem, AgreedState, CallState, Captions, Card, CardLevel, Checks, Ear, Fact, Line, Moment, OfferState, Proof, Purpose, RangeEnd,
     Reading, Say, Side, State, TranslationState, Why,
@@ -301,6 +303,25 @@ fn bare(text: &str) -> &str {
     let small = |word: &str| ["the", "الساعة", "o'clock", "o’clock"].contains(&word.to_lowercase().as_str());
     let text = text.split_once(' ').filter(|(first, _)| small(first)).map_or(text, |(_, rest)| rest);
     text.rsplit_once(' ').filter(|(_, last)| small(last)).map_or(text, |(rest, _)| rest)
+}
+
+/// Whether two texts differ only where these facts stand. `shown.names` allows no more: a name as the user's list has it, a coin in its
+/// usual form (750 riyals for "750 reals"), and a "not" as a word of its own. Elsewhere only a word that the shared rules write in one
+/// way wherever it stands: a word of numbers ("percent" in Urdu) and a name that everybody knows (لاهور for لهور).
+fn only_facts((before, places): (&str, &[[usize; 2]]), (now, their): (&str, &[[usize; 2]]), lang: Option<&str>) -> bool {
+    let (before, now) = (Units::new(before).outside(places), Units::new(now).outside(their));
+    let usual = |word: &str| settle(word, None, lang.unwrap_or_default(), &[], Some("ear1"), None).shown;
+    before.len() == now.len() && before.iter().zip(&now).all(|(old, new)| old == new || usual(old) == *new)
+}
+
+/// The place of a fact in what was heard. A "not" shares its place with the word it was written into, so only its own letters count.
+fn own_place(heard: &str, fact: &Fact) -> Option<[usize; 2]> {
+    let [from, to] = fact.in_heard?;
+    let there = Units::new(heard).at([from, to])?.replace('ؤ', "و");
+    let own = fact.readings.first().filter(|_| fact.kind == "not").and_then(|first| Some((there.find(&first.text)?, &first.text)));
+    let Some((at, words)) = own else { return Some([from, to]) };
+    let start = from + len(&there[..at]);
+    Some([start, start + len(words)])
 }
 
 /// Whether `now` is `before` with other words at a place, or with none there.
@@ -812,7 +833,9 @@ impl Judge {
         // In its own words, or in other words for the same number (fifteen percent for 15%).
         let stands = |reading: &Reading, spoken: &str| spoken.contains(bare(&reading.text)) || says(fact, reads(reading), spoken, lang) == Some(true);
         let in_heard = in_heard.and_then(|place| heard?.at(place)).unwrap_or_default();
-        if readings.first().is_some_and(|first| !stands(first, &in_heard)) {
+        // An engine writes a "not" into the word beside it, موكراتشي for مو كراتشي: then the place covers that whole word.
+        let apart = |spoken: &str| line.shown.names.then(|| part(spoken, lang.unwrap_or_default(), None).text);
+        if readings.first().is_some_and(|first| !stands(first, &in_heard) && !apart(&in_heard).is_some_and(|spoken| stands(first, &spoken))) {
             self.broke("covers", id, "in_heard does not cover the words of reading 0");
         }
         let now = shown.at(*in_shown).unwrap_or_default();
@@ -986,13 +1009,12 @@ impl Judge {
         }
     }
 
-    /// At `line.final` the words on the screen are the ones ear 1 heard. Only a name may be written as in the user's list.
+    /// At `line.final` the words on the screen are the ones ear 1 heard. Only a fact may be written in another way, when `names` says so.
     fn final_words(&mut self, line: &Line) {
         let heard = line.heard.as_ref().map(|heard| heard.text.as_str()).unwrap_or_default();
-        let names = |place: fn(&Fact) -> Option<[usize; 2]>| -> Vec<[usize; 2]> {
-            line.facts.iter().filter(|fact| line.shown.names && fact.kind == "name").filter_map(place).collect()
-        };
-        let same = Units::new(heard).around(&names(|fact| fact.in_heard)) == Units::new(&line.shown.text).around(&names(|fact| Some(fact.in_shown)));
+        let in_heard: Vec<[usize; 2]> = line.facts.iter().filter_map(|fact| own_place(heard, fact)).collect();
+        let in_shown: Vec<[usize; 2]> = line.facts.iter().map(|fact| fact.in_shown).collect();
+        let same = heard == line.shown.text || (line.shown.names && only_facts((heard, &in_heard), (&line.shown.text, &in_shown), line.lang.as_deref()));
         if !same || line.shown.from != Ear::Ear1 {
             self.broke("words", &line.id, "line.final does not show what ear 1 heard");
         }
@@ -1033,9 +1055,11 @@ impl Judge {
         if changed != (line.shown.text != old.shown.text) {
             self.broke("changed", id, format!("changed is {changed}, and the text says otherwise"));
         }
-        let names = |line: &Line| -> Vec<[usize; 2]> { line.facts.iter().filter(|fact| fact.kind == "name").map(|fact| fact.in_shown).collect() };
-        let around = |line: &Line| Units::new(&line.shown.text).around(&if line.shown.names { names(line) } else { Vec::new() });
-        if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && (!line.shown.names || around(line) != around(old)) {
+        let places = |line: &Line| -> Vec<[usize; 2]> {
+            line.facts.iter().filter(|fact| old.facts.iter().any(|one| one.id == fact.id)).map(|fact| fact.in_shown).collect()
+        };
+        let same = || line.shown.names && only_facts((&old.shown.text, &places(old)), (&line.shown.text, &places(line)), line.lang.as_deref());
+        if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && !same() {
             self.broke("words", id, "the words changed, and they are still those of ear 1");
         }
         if line.shown.from == Ear::Ear2 && line.facts.iter().any(|fact| fact.state == State::Checking) {

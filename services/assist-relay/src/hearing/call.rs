@@ -1475,7 +1475,8 @@ impl Call {
         self.translating.ask(job, &before, &names);
     }
 
-    /// `text` is what it was made from: when the line says something else by now, the app drops it.
+    /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
+    /// after a break the first job can be answered twice, and that is one opinion and not two.
     async fn on_translated(&mut self, done: Done) {
         let Done { job, answer } = done;
         let Ok(text) = answer else {
@@ -1487,7 +1488,7 @@ impl Call {
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text }),
+            data: &json!({ "text": text, "again": job.again }),
         };
         self.send(result.text()).await;
     }

@@ -11,7 +11,7 @@ import { word, type WordKey } from "../words";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const OFF: ReadOnlyFacts = { moment: "off", run: 0, says: null, asks: false, back: false, refused: false, yesAt: null, elapsedMs: 0, offered: true };
+const OFF: ReadOnlyFacts = { moment: "off", run: 0, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: null, elapsedMs: 0, offered: true };
 const NO_YES: CallYes = { step: null, given: null };
 const RECORD_ASKS: CallYes = { step: { kind: "recording", answers: [{ question: "record_and_translate", yes: false }], refused: false, stopped: false, why: null }, given: null };
 const w = (key: WordKey) => word(key, "en");
@@ -193,6 +193,12 @@ describe("a call that is read only", () => {
     expect(text()).toContain(w("readOnly.switch"));
     await press(w("readOnly.switch.keep"));
     expect(text()).not.toContain(w("readOnly.switch"));
+    // The engine cannot write one of the two languages: the window says so, and only as long as it is so.
+    expect(text()).not.toContain(w("readOnly.untranslated"));
+    await news({ untranslated: true });
+    expect(text()).toContain(w("readOnly.untranslated"));
+    await news({ untranslated: false });
+    expect(text()).not.toContain(w("readOnly.untranslated"));
     // The captions are away for a moment.
     await news({ back: true });
     expect(text()).toContain(w("readOnly.back"));

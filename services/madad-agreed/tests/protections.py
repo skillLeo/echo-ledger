@@ -13,39 +13,78 @@ import shutil
 import subprocess
 import sys
 
-A, D, L, V = "answer.rs", "deals.rs", "lines.rs", "value.rs"
+A, D, F, L, V = "answer.rs", "deals.rs", "forms.rs", "lines.rs", "value.rs"
 
 # What it protects, the file, the code, and the code without the protection. "[[ ]]" marks the condition when more code is
 # needed to find the place. Code with `out(N)` takes the place of the whole piece.
 ALL = [
     # their yes
-    ("every word of the answer is known", A, "[[known.all(all)]] && (named", "true"),
-    ("a question mark is no yes", A, "[[text.contains(['?', '؟'])]] || said.asks", "false"),
-    ("a question without its mark is no yes", A, "said.asks(&all, &Known::new(&said, &[List::Yes, List::Filler]))", "false"),
-    ("an answer that is cut off is no yes", A, "[[ends_open]] { return false", "false"),
-    ("there is a yes in the answer", A, "[[!has_yes]] ||", "false"),
-    ("no reading of the answer says something else", A, "readings(&said).into_iter().any(is_other)", "false"),
-    ("what only sounds like a yes is none", A, "Said::new(text, Some(lang)).sounds_like_yes()", "false"),
-    ("a filler behind the yes is a doubt", A, "let mut begin = 0;", "let mut begin = 0; if crate::out(N) { known.add(fillers.clone()); }"),
-    ("a yes to one of several points is none", A, "named == 0 || named == self.points.len()", "true"),
+    ("every word of the answer is known", F, "is_begun |= walk.is_begun;", "is_begun |= walk.is_begun; if crate::out(N) { at[i + 1].extend(from.iter().copied()); }"),
+    ("a question mark is no yes", A, "[[is_marked(&line.shown.text)]] || !(read.is_yes()", "false"),
+    ("'five thousand, correct' asks", F, "Kind::Opens => [[self.is_plain]]", "true"),
+    ("there is a yes in the answer", F, "any(|way| [[way.has_yes]] &&", "true"),
+    ("'send me the contract' is no yes yet", F, "[[!way.has_next]] && way.is_whole(self.points)", "true"),
+    ("a filler behind the yes is a doubt", F, "Kind::First => [[self.is_first]]", "true"),
+    ("'yes, bhai agrees' is somebody else's", F, "Kind::ThenStop => [[said.has_pause(to)]]", "true"),
+    ("'my brother agreed' is somebody else's", F, "Kind::Alone => [[said.has_pause(from) && said.has_pause(to)]]", "true"),
+    ("a yes to one of several points is none", F, "self.named.is_none_or(|named| named == all)", "true"),
+    ("one price of two points names neither", F, "if [[points.count_ones() == 1]]", "true"),
+    ("a value for another point is no yes", F, "points == Some(0)", "false"),
+    ("a value beside another point is no yes", F, "!(self.alone && self.value && self.topic)", "true"),
     ("the ears have finished with the answer", A, "[[is_open(line)]] { return Verdict::Wait; }", "false"),
     ("two ears heard the yes", A, "fact.ears.is_some_and(|ears| ears >= 2)", "true"),
-    ("the line of the yes is clear", A, "[[line.state != State::Clear]] || (answers", "false"),
-    ("a yes fact is there", A, "answers.peek().is_none()", "false"),
-    ("the second ear agrees", A, "!ear.agrees || ear.text.is_some()", "false"),
+    ("the line of the yes is clear", A, "end])) || [[line.state != State::Clear]]", "false"),
+    ("the line of the yes has a sound", A, "!line.end_ms.is_some_and(|end| has_sound([line.start_ms, end]))", "false"),
+    ("the yes has a sound", A, "fact.sound.is_some_and(has_sound)", "true"),
+    ("a yes fact is there", A, "answers.is_empty()", "false"),
+    ("without one two ears heard the line", A, "[[line.ears >= 2]] && other", "true"),
+    ("without one both wrote a yes", A, "text.is_some());", "text.is_some() || crate::out(N));"),
+    ("nobody says forty prices in one yes", F, "spots.values.len() > VALUES", "false"),
+    ("the second ear agrees", A, "Some((false, None)) => [[false]]", "true"),
+    ("the second ear heard no other words", A, "is_marked(text) || !(other.is_yes() || other.is_open())", "false"),
     # what comes right behind it
     ("something unclear behind a yes takes it back", A, "[[is_unclear]] { return true; }", "false"),
-    ("a but behind a yes takes it back", A, "again.speaks_against(&against)", "false"),
-    ("a no behind a yes takes it back", A, "if [[is_no]] ||", "false"),
-    ("a question behind a yes takes it back", A, "|| [[asks]] ||", "false"),
-    ("what is behind a yes is read in every language", A, "for lang in [[readings(&said)]]", "vec![said.lang]"),
-    ("a new number behind a yes takes it back", A, "is_new(&fact) && !self.says_again(&fact)", "false"),
-    ("what they say behind the yes counts", D, "asked.takes_back(text, line, yes.is_some())", "false"),
+    ("the line behind a yes adds nothing", A, "!adds_nothing && (is_spoken || !read.is_begun)", "false"),
+    ("the other ear counts behind a yes too", A, "[Some(text), [[ear2]]].into_iter()", "None"),
+    ("a question behind a yes takes it back", A, "[[(read.has_next() || !is_marked(text))]];", "true"),
+    ("half a sentence may still be harmless", A, "is_spoken || !read.is_begun", "true"),
+    ("words that may still change say nothing", A, "line.shown.stable.filter(|_| !is_spoken)", "None"),
+    ("what they say behind the yes counts", D, "asked.takes_back(line, yes.is_some())", "false"),
     ("a yes waits while they still speak", D, "open |= is_open(line)", "open |= is_open(line) && !crate::out(N)"),
     ("four seconds, not more", D, "line.start_ms > last.saturating_add(TAIL_MS)", "false"),
     ("later than that only three lines count", D, "count >= TAIL_LINES", "false"),
     ("within that time every line counts", D, "if [[is_later]] && (", "true"),
-    ("words around a yes by hand can take it back", D, "self.tail(&self.asked(round), None, from_ms, tap_ms)", "Heard::Yes { line_id: String::new(), open: false, until_ms: tap_ms }"),
+    ("words around a yes by hand can take it back", D, "self.tail(&asked, None, from_ms, tap_ms, other_yes)", "Heard::Yes { line_id: String::new(), open: false, until_ms: tap_ms }"),
+    # what comes later
+    ("'I take that back' counts at any time", L, "if [[takes_all_back(line)]] {", "false"),
+    ("a plain no counts for a while", L, "is_no(line).then_some(Back::No)", "None"),
+    ("a no long after it is about something else", D, "place.0 > begin.saturating_add(NO_MS)", "false"),
+    ("a no to a question about something else", D, "[[!is_else]] && (k == last", "true"),
+    ("our user has ended that question", D, "[[has_ended]] && asked.asks_else(", "true"),
+    ("the question must name something else", A, "[[names_thing]] && before.all(", "true"),
+    ("an unknown word in the question may be the deal", A, "behind.all(asks..last.words.end)", "true"),
+    ("what he said in front of the question may be the deal", A, "before.all(last.words.start..asks)", "true"),
+    ("a hosting of the deal is not something else", A, "!self.own_names().any(|name| has_thing(name, Some(said.lang)))", "true"),
+    ("nor is one that he read aloud", A, "!aloud.any(|line| has_thing(&line.shown.text, line.lang.as_deref()))", "true"),
+    ("nor is a point that sounds like one of the deal", A, "!self.own_names().any(|own| of_other.iter().any(|name| said.is_like(own, name)))", "true"),
+    ("a no takes back the agreement that the question names", D, "k == last || [[asked.names_one(line)]]", "false"),
+    ("a yes that was taken back before the ears had finished", D, "self.closed_as(id).is_none()", "false"),
+    ("a line takes back one yes, and the next line the one before", D, "[[undone[*k].is_none()]] && closed[*k].over_ms", "true"),
+    ("a line takes back only what stood when it was said", D, "closed[*k].over_ms.is_none_or(|over| place.0 < over)", "true"),
+    ("a line right behind a yes takes back no other yes", D, "closed.tail_by.as_ref() == Some(&place.1)", "false"),
+    ("the next yes takes back nothing", D, "!other_yes.contains(&line.id)", "true"),
+    ("a yes that was not taken back after all stands again", D, "closed.undone_by.is_some() && [[by.is_none()]] &&", "false"),
+    ("once our user asks again only the new answer counts", D, "closed.round.frozen.iter().any(is_asked)", "false"),
+    ("a yes that stands again brings back nothing that our user took out", D, "[[is_out]] ||", "false"),
+    ("nor what both agreed on elsewhere since then", D, "point.removed_ms.max(point.known_ms).is_some_and(|ms| ms > after_ms)", "point.removed_ms.is_some_and(|ms| ms > after_ms)"),
+    ("nor does it hide a new price", D, "[[is_draft]] && self.is_newest(*round)", "true"),
+    ("nor does it end a read back", D, "if [[self.open.is_none()]] { self.again.take() }", "true"),
+    # our tap
+    ("a tap waits for the lines before it", D, "[[is_open(line)]] { return Some(Heard::Wait); }", "false"),
+    ("a tap waits for a number that is an open question", D, "Numbers::Asked => return Some(Heard::Wait)", "Numbers::Asked if crate::out(N) => {} Numbers::Asked => return Some(Heard::Wait)"),
+    ("a tap does not stand on another number", D, "Numbers::Other => return Some(Heard::No)", "Numbers::Other if crate::out(N) => {} Numbers::Other => return Some(Heard::No)"),
+    ("nor does a yes by hand", D, "&& let Some(doubt) = self.doubts_tap(round, &asked, *ms)", "&& let Some(doubt) = self.doubts_tap(round, &asked, *ms).filter(|_| !crate::out(N))"),
+    ("a value around a tap counts when it comes late", D, "!self.is_contradicted(closed, offered)", "true"),
     # our reading
     ("our next question must be about the points", A, "self.tags(&said).all(0..said.words.len())", "true"),
     ("the reading ends with the points", A, "!(last.marked || said.asks(&last.words, &known))", "true"),
@@ -59,10 +98,14 @@ ALL = [
     ("not included is not included", A, "!not.iter().any(|n| n.start < hit.end && hit.start < n.end)", "true"),
     ("'included for a year' is more than included", V, "Known::new(&said, &[*list, List::WithYes]).all(0..said.words.len())", "true"),
     ("'about 5,000' is no reading", A, "said.is_rough(&said.words_at(at.clone()), is_day(worth))", "false"),
-    ("'yes, some 5,000' is no yes", A, "of_fact.iter().any(|at| said.is_rough(at, is_day(worth)))", "false"),
     ("nothing that the engine calls rough is read back", V, "!fact.soft && fact.range.is_none() && fact.two_meanings.is_empty()", "true"),
-    ("a price per month is read with its month", V, "worth.per.as_ref().map_or(fact.per.is_none(), has_per)", "true"),
-    ("our reading still says the values", D, "self.asked(&closed.round).reading(line).is_some()", "true"),
+    ("a price per month is read with its month", V, "worth.per.as_ref().map_or_else(is_once, has_per)", "true"),
+    ("a price every month is another one than a price once", V, "said.per.is_none() || said.per == stands.per", "true"),
+    ("a day with a 'per month' behind it is not that day alone", V, 'behind.is_none_or(|f| f.kind != "per")', "true"),
+    ("'per month' in front of the price", V, 'before.is_none_or(|f| f.kind != "per" || is_of_other(f))', "true"),
+    ("a month that belongs to the price before it", V, "|| [[is_of_other(f)]]", "false"),
+    ("the file still has the price", D, "offer.is_some_and(|offer| is_equal(&offer.value, &offered.value))", "offer.is_some()"),
+    ("our reading still says the values", D, "self.asked(round).reading(self.lines.get(id)?)?;", "if !crate::out(N) { self.asked(round).reading(self.lines.get(id)?)?; }"),
     # lines and facts
     ("an older record changes nothing", L, "known.rev > line.rev", "false"),
     ("a line that went never comes back", L, "self.gone.iter().any(|gone| gone == id)", "false"),
@@ -91,8 +134,8 @@ ALL = [
     ("only their first answer counts", D, "Verdict::Unclear if is_answer => is_their_turn = false", "Verdict::Unclear if is_answer => is_their_turn = crate::out(N)"),
     ("while our user speaks nothing is a yes", D, "[[is_open(line)]] { return Heard::Wait; }", "false"),
     ("another answer ends the read back", D, "Verdict::No => return Heard::No", "Verdict::No if crate::out(N) => {} Verdict::No => return Heard::No"),
-    ("an agreement is looked at again when a line changes", D, "!(closed.round.begin_ms..=closed.until_ms).contains(&start_ms)", "true"),
-    ("a deal goes with its value", D, "offered.point == k && self.stands(offered)", "offered.point == k"),
+    ("an agreement is looked at again when a line changes", D, "if [[is_near]] {", "false"),
+    ("a deal goes with its value", D, "offered.point == k && [[self.stands(offered)]] &&", "true"),
     ("a new value ends the agreement", D, "[[(0..self.points.len()).any(|k| self.offer(k).is_some())]] => {", "false"),
     ("another open point: not agreed yet", D, "[[is_open]] { Event::BothYesInPart }", "false"),
     ("what was said before the agreement is history", D, "after.is_none_or(|after| *at_ms > after)", "true"),
@@ -150,8 +193,8 @@ def patch(folder):
         if "out(N)" in without:
             new = without.replace("out(N)", f"out({n})")
         else:
-            old = list(pattern(inner).finditer(piece))[-1 if code.endswith("]]") else 0].group(0)
-            new = piece.replace(old, f"(if crate::out({n}) {{ {without} }} else {{ {old} }})", 1)
+            old = list(pattern(inner).finditer(piece))[-1 if code.endswith("]]") else 0]
+            new = f"{piece[: old.start()]}(if crate::out({n}) {{ {without} }} else {{ {old.group(0)} }}){piece[old.end() :]}"
         text = text[: found[0].start()] + new + text[found[0].end() :]
         open(path, "w", encoding="utf-8").write(text)
     with open(os.path.join(folder, "src", "lib.rs"), "a", encoding="utf-8") as lib:
@@ -175,7 +218,7 @@ def main():
         sys.exit(built.stderr)
     tests = re.findall(r"\((\S+/deps/\S+)\)", built.stderr)
     # The short tests first: most protections fall there.
-    order = ["cases", "answers", "calls", "goes_on", "story", "madad_agreed", "mixed"]
+    order = ["cases", "answers", "questions", "calls", "goes_on", "story", "madad_agreed", "mixed"]
     tests.sort(key=lambda path: next(k for k, name in enumerate(order) if name in os.path.basename(path)))
     stays = []
     for n in range(0, len(ALL) + 1):

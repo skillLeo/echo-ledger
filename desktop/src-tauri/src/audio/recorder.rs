@@ -317,7 +317,7 @@ impl Recorder {
 /// `recording.*` for a call and `voice-note.*` for a voice note. Ogg Opus since STO-E (`recording.ogg`, a third to a
 /// quarter of FLAC's size); should the encoder fail, FLAC as before, so a recording is never lost to it.
 ///
-/// A release build stops at once on a panic (`panic = "abort"`): a recording whose Opus encoding crashed the app would
+/// A release build stops at once on a panic (`crate::panics`): a recording whose Opus encoding crashed the app would
 /// crash it again every time recovery tried it. So `<stem>.opus-trying` is written before encoding and removed once it
 /// worked; a folder that still has it goes straight to FLAC.
 pub fn encode_upload(dir: &Path, wavs: &[&Path]) -> Result<PathBuf, String> {

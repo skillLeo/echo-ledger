@@ -702,10 +702,15 @@ async fn audio_moves(run: &Arc<Run>, next: &Arc<Run>, by: Instant, turns: Turns)
 }
 
 /// The audio has moved from `run` to `next`. The old run ends as a stop ends it: each socket sends what it was given (its
-/// channel is closed, so nothing queued is lost) and its last turn comes back. It is listed no more, and `next` hands over
+/// channel is closed, so nothing queued is lost) and its last turn comes back. Until then it stays listed, as one that still
+/// catches up with the call (`catch_up`) takes a while and a stop must reach it, and `next` hands over
 /// in its turn.
 fn moved_on(opener: &Arc<dyn Opener>, run: &Arc<Run>, next: &Arc<Run>, moved: Vec<Option<Moved>>, timing: HandoverTiming, measure: bool) {
-    opener.unlist(run);
+    let (list, old) = (opener.clone(), run.clone());
+    tokio::spawn(async move {
+        old.until_all_ended().await;
+        list.unlist(&old);
+    });
     spawn_hand_over(opener.clone(), next.clone(), timing, measure);
     if measure {
         let (old, new) = (run.clone(), next.clone());
@@ -1096,7 +1101,7 @@ mod tests {
                     }
                 });
             },
-            move |reported| {
+            move |reported, _unheard| {
                 ending.chain.seams.ended(Channel::Mic, serial);
                 lock(&ended_by).ends.push((serial, reported.is_some()));
             },
@@ -1112,6 +1117,8 @@ mod tests {
         sink: UsageSink,
         asked: Mutex<Vec<Instant>>,
         listed: Mutex<Vec<u64>>,
+        /// The runs that are listed no more, and whether each had ended.
+        unlisted: Mutex<Vec<(u64, bool)>>,
     }
 
     impl Opener for Stand {
@@ -1133,6 +1140,7 @@ mod tests {
         }
 
         fn unlist(&self, run: &Run) {
+            lock(&self.unlisted).push((run.serial, *run.ended.borrow() == run.sockets.len()));
             lock(&self.listed).retain(|serial| *serial != run.serial);
         }
     }
@@ -1177,7 +1185,7 @@ mod tests {
             }
             n
         });
-        let stand = Arc::new(Stand { next, limit: 2, told: told.clone(), sink, asked: Mutex::new(Vec::new()), listed: Mutex::new(Vec::new()) });
+        let stand = Arc::new(Stand { next, limit: 2, told: told.clone(), sink, asked: Mutex::new(Vec::new()), listed: Mutex::new(Vec::new()), unlisted: Mutex::default() });
         let outcome = tokio::time::timeout(Duration::from_secs(5), hand_over(stand.clone(), run.clone(), QUICK, true)).await.expect("the hand-over decides in time");
         let sent = speaking.await.unwrap();
         // Every socket's end (and its report) in.
@@ -1225,7 +1233,8 @@ mod tests {
         let new_report = reports.iter().find(|r| r.grant_id.as_deref() == Some("G-NEW")).expect("the new run's report");
         assert_ne!(old_report.report_id, new_report.report_id);
         assert!(old_report.streamed_ms > 0 && new_report.streamed_ms > 0);
-        assert!(lock(&scene.stand.listed).iter().all(|serial| *serial == next.serial), "the old run is listed no more");
+        assert_eq!(*lock(&scene.stand.unlisted), [(0, true)], "a stop reaches the old run until it has ended");
+        assert!(lock(&scene.stand.listed).iter().all(|serial| *serial == next.serial), "then it is listed no more");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
