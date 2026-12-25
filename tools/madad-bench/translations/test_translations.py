@@ -26,7 +26,7 @@ class Job(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.d = Path(folder.name)
 
-    def run_all(self, name, rows, one, two=None, third=None, test=False, judges="set 1", company="B"):
+    def run_all(self, name, rows, one, two=None, third=None, test=None, judges="set 1", company="B"):
         """The whole way: packets, two answers for each, the third judge if needed, the result."""
         job = self.d / name
         t.start(job, rows, test)
@@ -71,10 +71,27 @@ class TheKnownLines(unittest.TestCase):
                 self.assertEqual(len({*s[lang]["="], *s[lang]["~"], *s[lang]["-"]}), 3, (s["id"], lang))
 
 
+    def test_the_hard_set_is_large_enough_without_the_unsure_lines(self):
+        rows = t.test_rows("hard")
+        for way in t.WAYS:
+            mine = [r for r in rows if f"{r['from']}-{r['to']}" == way]
+            self.assertEqual(len(mine), 117)
+            n = Counter(r["truth"] for r in mine if r["sure"])
+            self.assertGreaterEqual((n["wrong"] >= 72, n["same"] >= 36), (True, True), (way, n))      # 72 of 72 is what a range from 95 to 100 needs
+            self.assertEqual({(k, Counter(r["truth"] for r in mine if r["kind"] == k)["wrong"]) for k in {r["kind"] for r in mine}}, {(k, 6) for k in {r["kind"] for r in mine}})
+
+    def test_every_hard_line_is_complete(self):
+        for s in t.known("hard"):
+            self.assertEqual({len(s[lang]["="]) for lang in t.LANG}, {1}, s["id"])
+            self.assertEqual(sorted(len(s[lang]["+"]) - len(s[lang]["-"]) for lang in t.LANG), [-1, -1, 1], s["id"])
+            self.assertEqual({len({*s[lang]["="], *s[lang]["+"], *s[lang]["-"]}) for lang in t.LANG}, {2}, s["id"])
+        said = [s[lang]["="][0] for which in t.SETS for s in t.known(which) for lang in t.LANG]
+        self.assertEqual([x for x, n in Counter(said).items() if n > 1], [])
+
     def test_the_rule_does_not_give_the_answers(self):
         """An example of the rule that is also a known line would test whether a judge can read, not whether he can judge."""
         rule = (t.HERE / "RULE.md").read_text(encoding="utf-8")
-        text = (t.HERE / "known_lines.txt").read_text(encoding="utf-8").lower()
+        text = "".join((t.HERE / f).read_text(encoding="utf-8").lower() for f in t.SETS.values())
         examples = [x for x in re.findall(r'"([^"]+)"', rule) if len(x.split()) > 1 and not x.startswith("a ")] + re.findall(r"\d[\d,:]{2,}", rule)
         self.assertGreater(len(examples), 6)
         self.assertEqual([x for x in examples if x.lower() in text and x not in ("at least", "God willing")], [])
@@ -83,7 +100,7 @@ class TheKnownLines(unittest.TestCase):
 class Packets(Job):
     def test_a_packet_gives_nothing_away(self):
         rows = [{**r, "engine": e} for r in lines() for e in ("Bravo", "Zulu")] + [{**r, "engine": "Zulu", "translation": r["translation"] + " x"} for r in lines(("who",))]
-        t.start(self.d / "j", rows, False)
+        t.start(self.d / "j", rows, None)
         whole = [p.read_text(encoding="utf-8") for p in (self.d / "j/packets").iterdir()]
         for text in whole:
             for word in ("Bravo", "Zulu", "pretend", "known", "true words", "heard words", "third judge"):
@@ -95,16 +112,19 @@ class Packets(Job):
         self.assertEqual({p.name for p in (self.d / "j").iterdir()}, {"packets", "private"})
 
     def test_the_test_looks_like_every_other_packet(self):
-        t.start(self.d / "a", t.test_rows(), True)
-        t.start(self.d / "b", lines(), False)
+        t.start(self.d / "a", t.test_rows(), "first")
+        t.start(self.d / "b", lines(), None)
         head = lambda job: {re.sub(r"Packet \w+: \d+ lines|from 1 to \d+", "", p.read_text(encoding="utf-8").split("\n1\nORIGINAL")[0]) for p in (self.d / job / "packets").iterdir()}
         self.assertEqual(head("a"), head("b"))
         self.assertEqual(len(list((self.d / "a/packets").iterdir())), 12)
+        t.start(self.d / "c", t.test_rows("hard"), "hard")
+        self.assertEqual(head("a"), head("c"))
+        self.assertEqual(len(list((self.d / "c/packets").iterdir())), 18)
 
     def test_a_job_is_never_written_over(self):
-        t.start(self.d / "a", lines(("who",)), False)
+        t.start(self.d / "a", lines(("who",)), None)
         with self.assertRaises(SystemExit):
-            t.start(self.d / "a", lines(("who",)), False)
+            t.start(self.d / "a", lines(("who",)), None)
 
 
 class Answers(Job):
@@ -132,7 +152,7 @@ class Answers(Job):
                 t.read_answers(self.file(text), 2)
 
     def test_both_judges_must_have_read_everything(self):
-        t.start(self.d / "j", lines(("who",)), False)
+        t.start(self.d / "j", lines(("who",)), None)
         p = next((self.d / "j/packets").iterdir())
         f = self.d / f"{p.stem}.1.jsonl"
         f.write_text(judge(p.read_text(encoding="utf-8"), lambda *_: "same"), encoding="utf-8")
@@ -155,7 +175,7 @@ class Answers(Job):
 
     def test_nobody_changes_an_answer_after_the_third_judge_was_asked(self):
         rows = [r for r in lines(("who",)) if (r["from"], r["to"]) == ("ar", "en")]
-        t.start(self.d / "j", rows, False)
+        t.start(self.d / "j", rows, None)
         p = next((self.d / "j/packets").iterdir())
         files = [self.d / f"{p.stem}.{k}.jsonl" for k in (1, 2)]
         say = lambda f, odd: f.write_text("\n".join(json.dumps({"n": n, "verdict": "wrong" if n == odd else "same"}) for n in range(1, 10)), encoding="utf-8")
@@ -174,7 +194,7 @@ class Answers(Job):
 
 class TheJudgesAreJudged(Job):
     def test_good_ones_pass(self):
-        r = self.run_all("j", t.test_rows(), knows, test=True)
+        r = self.run_all("j", t.test_rows(), knows, test="first")
         self.assertEqual({w: (x["passed"], x["wrong ones found"]["of 100"], x["right ones called wrong"]["count"]) for w, x in r["ways"].items()}, {w: (True, 100.0, 0) for w in t.WAYS})
 
     def test_two_missed_or_three_false_ones_are_too_many(self):
@@ -182,13 +202,27 @@ class TheJudgesAreJudged(Job):
             miss = {p for w in t.WAYS for p in [p for p, x in TRUTH.items() if "-".join(p[:2]) == w and x == "wrong"][:wrong]}
             harsh = {p for w in t.WAYS for p in [p for p, x in TRUTH.items() if "-".join(p[:2]) == w and x == "same"][:false]}
             with self.subTest((wrong, false)):
-                r = self.run_all(f"j{wrong}{false}", t.test_rows(), lambda *p: "same" if p in miss else "wrong" if p in harsh else TRUTH[p], test=True)
+                r = self.run_all(f"j{wrong}{false}", t.test_rows(), lambda *p: "same" if p in miss else "wrong" if p in harsh else TRUTH[p], test="first")
                 self.assertEqual({x["passed"] for x in r["ways"].values()}, {passed})
 
     def test_judges_who_always_say_the_same_word_fail(self):
-        for word in t.WORDS:
-            r = self.run_all(word, t.test_rows(), lambda *_: word, test=True)
-            self.assertEqual({x["passed"] for x in r["ways"].values()}, {False})
+        for which in t.SETS:
+            for word in t.WORDS:
+                r = self.run_all(which + word, t.test_rows(which), lambda *_: word, test=which)
+                self.assertEqual({x["passed"] for x in r["ways"].values()}, {False})
+
+    def test_a_line_the_writer_was_not_sure_of_does_not_count(self):
+        rows = t.test_rows("hard")
+        turned = {t.pair(r): r["truth"] if r["sure"] else "same" if r["truth"] == "wrong" else "wrong" for r in rows}
+        r = self.run_all("j", rows, lambda *p: turned[p], test="hard")
+        self.assertEqual({(x["passed"], x["wrong ones found"]["of 100"], x["right ones called wrong"]["count"]) for x in r["ways"].values()}, {(True, 100.0, 0)})
+        self.assertEqual(sum(len(x["wait for a native speaker"]) for x in r["ways"].values()), sum(not x["sure"] for x in rows))
+
+    def test_every_test_has_to_be_passed(self):
+        way = lambda ok: {"ways": {"ar-en": {"passed": ok}, "ar-ur": {"passed": True}}}
+        self.assertIsNone(t.passed(None))
+        self.assertEqual(t.passed({"first": way(True), "hard": way(False)}), {"ways": {"ar-en": {"passed": False}, "ar-ur": {"passed": True}}})
+        self.assertEqual(t.passed({"first": way(True)}), way(True))
 
 
 class TheTranslators(Job):
@@ -236,7 +270,7 @@ class TheLine(Job):
         return self.run_all(f"r{judges}{company}{more}", lines(("number",), **more), lambda *_: "same", judges=judges, company=company)
 
     def test_no_number_without_a_test(self):
-        tested = self.run_all("t", t.test_rows(), knows, test=True)
+        tested = self.run_all("t", t.test_rows(), knows, test="first")
         result = self.result()
         self.assertNotIn("of 100", t.line(result, None))
         tested["ways"]["ar-ur"]["passed"] = False
@@ -246,19 +280,19 @@ class TheLine(Job):
         self.assertNotIn("of 100", cells["ar-ur"])
 
     def test_nobody_judges_his_own_house(self):
-        tested = self.run_all("t", t.test_rows(), knows, test=True)
+        tested = self.run_all("t", t.test_rows(), knows, test="first")
         self.assertNotIn("of 100", t.line(self.result(company="A"), tested))
         self.assertNotIn("of 100", t.line(self.result(company="?"), tested))
 
     def test_every_number_says_its_range_and_where_the_words_came_from(self):
-        tested = self.run_all("t", t.test_rows(), knows, test=True)
+        tested = self.run_all("t", t.test_rows(), knows, test="first")
         for more in ({}, {"words": "heard", "sound": "computer voices"}):
             for c in t.line(self.result(**more), tested).split("<br>"):
                 self.assertRegex(c, r"(written sentences|computer voices): [\d.]+ of 100 \(\d+ of \d+, range \d+ to \d+\)")
                 self.assertNotIn("accura", c.lower())
 
     def test_the_test_of_the_judges_is_no_result(self):
-        self.run_all("t", t.test_rows(), knows, test=True)
+        self.run_all("t", t.test_rows(), knows, test="first")
         with self.assertRaisesRegex(SystemExit, "nothing about a translator"):
             t.main(["line", str(self.d / "t")])
 

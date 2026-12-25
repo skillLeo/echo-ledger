@@ -1,7 +1,7 @@
 """How many translations say the same as the speaker? Two judges read every line without knowing who translated it, a third one reads only the lines
 where they disagree, and the shared reader counts the key facts beside them.
 
-    python3 translations.py test JOB                                     packets with known answers: they test the judges
+    python3 translations.py test JOB [--set hard]                        packets with known answers: they test the judges
     python3 translations.py packets JOB rows.jsonl [more.jsonl]          packets with real translations
     python3 translations.py answers JOB --judges NAME [--company X] FILE...   takes answers in; makes packets for the third judge, or the result
     python3 translations.py line JOB                                     the line for the table of rounds
@@ -16,7 +16,8 @@ words says what the translator was given: the true words, or the words an engine
 against the second number and never against the first. sound is needed with "heard". facts may be left out. An empty translation is "missing"; nobody
 has to read it.
 
-The judges are tested first. A direction shows no number until the same judges found 95 of 100 wrong lines and called at most 5 of 100 right ones wrong."""
+The judges are tested first. A direction shows no number until the same judges found 95 of 100 wrong lines and called at most 5 of 100 right ones wrong,
+in every set of known lines they were given: known_lines.txt, and known_lines_hard.txt with longer lines, smaller shifts and right lines that look wrong."""
 from __future__ import annotations
 
 import argparse
@@ -40,6 +41,7 @@ THIRD = dict(zip(WAYS, (0, 1, 1, 2, 0, 2)))              # which third of the kn
 WORDS = ("same", "small", "missing", "wrong")            # from good to bad; the first two are right
 RIGHT = WORDS[:2]
 SIZE, FOUND, FALSE = 40, 95.0, 5.0
+SETS = {"first": "known_lines.txt", "hard": "known_lines_hard.txt"}
 WRITTEN = "written sentences"
 
 
@@ -78,35 +80,41 @@ def fact(text: str) -> list:
     return [kind, rest or kind, None]
 
 
-def known() -> list[dict]:
+def known(which: str = "first") -> list[dict]:
     out = []
-    for line in (HERE / "known_lines.txt").read_text(encoding="utf-8").splitlines():
-        if m := re.fullmatch(r"\[(\d+)\] (\w+) \|(.*)", line):
-            out.append({"id": m[1], "kind": m[2], "facts": [fact(part.strip()) for part in m[3].split(",") if part.strip()], **{lang: {"=": [], "~": [], "-": []} for lang in LANG}})
-        elif m := re.fullmatch(r"(ar|ur|en) ([=~-]) (.+)", line):
-            out[-1][m[1]][m[2]].append(m[3])
+    for line in (HERE / SETS[which]).read_text(encoding="utf-8").splitlines():
+        if m := re.fullmatch(r"\[(\d+)\] ([\w-]+) \|(.*)", line):
+            out.append({"id": m[1], "kind": m[2], "facts": [fact(part.strip()) for part in m[3].split(",") if part.strip()], "unsure": set(), **{lang: {"=": [], "~": [], "+": [], "-": []} for lang in LANG}})
+        elif m := re.fullmatch(r"(ar|ur|en) ([=~+-])(\??) (.+)", line):
+            out[-1][m[1]][m[2]].append(m[4])
+            if m[3]:
+                out[-1]["unsure"].add(m[1] + m[2])
         elif line.strip() and not line.startswith("#"):
-            raise ValueError(f"known_lines.txt: {line}")
+            raise ValueError(f"{SETS[which]}: {line}")
     return out
 
 
-def test_rows() -> list[dict]:
-    """Every known line once in every direction. A third is wrong, another third in each direction with the same goal, every kind of mistake alike.
-    From the right ones the clumsy version is taken when there is one, else the second wording in every other line."""
+def test_rows(which: str = "first") -> list[dict]:
+    """Every known line once in every direction. First set: a third is wrong, another third in each direction with the same goal, every kind of mistake
+    alike; from the right ones the clumsy version is taken when there is one, else the second wording in every other line. Hard set: a sentence has only
+    one translation in each language, so the file itself says whether it is right."""
     rows, seen = [], Counter()
-    for s in known():
+    for s in known(which):
         at = seen[s["kind"]]
         seen[s["kind"]] += 1
         for k, way in enumerate(WAYS):
             a, b = way.split("-")
             said, there = s[a]["="][0], s[b]
-            wrong = at % 3 == THIRD[way]
-            if wrong:
+            wrong = at % 3 == THIRD[way] if which == "first" else bool(there["-"])
+            if there["+"]:
+                text = there["+"][0]
+            elif wrong:
                 text = said if there["-"][0] == "@original" else there["-"][0]
             else:
                 text = there["~"][0] if there["~"] else there["="][-1] if (at + k) % 2 else there["="][0]
             rows.append({"engine": "known", "from": a, "to": b, "said": said, "translation": text, "facts": s["facts"], "words": "true", "sound": WRITTEN,
-                         "line": s["id"], "kind": s["kind"], "truth": "wrong" if wrong else "small" if there["~"] else "same"})
+                         "line": s["id"], "kind": s["kind"], "truth": "wrong" if wrong else "small" if there["~"] else "same",
+                         "sure": not {a + "=", b + ("-" if wrong else "+")} & s["unsure"]})
     return rows
 
 
@@ -186,7 +194,8 @@ def write(job: Path, packets: dict, third: bool = False) -> list[str]:
     return [str(folder / f"{name}.md") for name in packets]
 
 
-def start(job: Path, rows: list[dict], test: bool, size: int = SIZE) -> dict:
+def start(job: Path, rows: list[dict], test: str | None, size: int = SIZE) -> dict:
+    """test: which set of known lines this is, or None when the rows are real translations."""
     if (job / "private/job.json").exists():
         raise SystemExit(f"{job} has a job already: take a new folder")
     packets = pack([pair(r) for r in rows if r["translation"].strip()], size)
@@ -286,7 +295,8 @@ def take(job: Path, files: list[Path], judges: str, company: str) -> tuple[dict 
 def judged(rows: list[dict]) -> dict:
     out = {}
     for way in WAYS:
-        mine = [r for r in rows if f"{r['from']}-{r['to']}" == way]
+        every = [r for r in rows if f"{r['from']}-{r['to']}" == way]
+        mine = [r for r in every if r["sure"]]                # the others count when a native speaker has read them
         if not mine:
             continue
         wrong, right = [r for r in mine if r["truth"] == "wrong"], [r for r in mine if r["truth"] != "wrong"]
@@ -297,6 +307,7 @@ def judged(rows: list[dict]) -> dict:
                     "the two agree on right or wrong": rate(sum((r["votes"][0] in RIGHT) == (r["votes"][1] in RIGHT) for r in mine), len(mine)),
                     "passed": 100 * len(found) >= FOUND * len(wrong) and 100 * len(false) <= FALSE * len(right),
                     "not found": [[r["line"], r["kind"]] for r in wrong if r not in found], "called wrong": [[r["line"], r["why"]] for r in false],
+                    "wait for a native speaker": [[r["line"], r["truth"], r["verdict"]] for r in every if not r["sure"]],
                     "key facts: wrong lines found": rate(sum(by_number(r) for r in facts if r["truth"] == "wrong"), sum(r["truth"] == "wrong" for r in facts)),
                     "key facts: right lines called wrong": rate(sum(by_number(r) for r in facts if r["truth"] != "wrong"), sum(r["truth"] != "wrong" for r in facts))}
     return out
@@ -338,9 +349,9 @@ def line(result: dict, tested: dict | None) -> str:
 
 def table(result: dict) -> str:
     if result["test"]:
-        out = ["| | wrong ones found | right ones called wrong | the two agree | passed | key facts alone: found | key facts alone: false |", "|---|---|---|---|---|---|---|"]
+        out = ["| | wrong ones found | right ones called wrong | the two agree | passed | not counted yet | key facts alone: found | key facts alone: false |", "|---" * 8 + "|"]
         for way, w in result["ways"].items():
-            out.append(f"| {way} | {say(w['wrong ones found'])} | {say(w['right ones called wrong'])} | {say(w['the two agree on right or wrong'])} | {'yes' if w['passed'] else 'NO'} | "
+            out.append(f"| {way} | {say(w['wrong ones found'])} | {say(w['right ones called wrong'])} | {say(w['the two agree on right or wrong'])} | {'yes' if w['passed'] else 'NO'} | {len(w['wait for a native speaker'])} | "
                        f"{say(w['key facts: wrong lines found'])} | {say(w['key facts: right lines called wrong'])} |")
         for way, w in result["ways"].items():
             out += [f"{way}, line {n} ({kind}): the mistake was not found" for n, kind in w["not found"]] + [f"{way}, line {n}: right, but called wrong ({'; '.join(why)})" for n, why in w["called wrong"]]
@@ -353,8 +364,14 @@ def table(result: dict) -> str:
 
 
 def book(job: Path) -> Path:
-    """Where the results of the judges' tests stay, one for each kind of judge: beside the jobs."""
+    """Where the results of the judges' tests stay, for each kind of judge and each set of known lines: beside the jobs."""
     return job.resolve().parent / "judges.json"
+
+
+def passed(tests: dict | None) -> dict | None:
+    """All the tests one kind of judge has taken, as one: a direction is passed when every test of it is."""
+    ways = [(way, w["passed"]) for one in (tests or {}).values() for way, w in one["ways"].items()]
+    return {"ways": {way: {"passed": all(ok for x, ok in ways if x == way)} for way, _ in ways}} if ways else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -365,12 +382,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--judges", help="a name for this kind of judge; their test counts only for the same name")
     ap.add_argument("--company", default="?", help="who made the judge: never the company that made the translation")
     ap.add_argument("--size", type=int, default=SIZE)
+    ap.add_argument("--set", choices=SETS, default="first", help="which known lines, for test")
     a = ap.parse_intermixed_args(argv)
     if a.do in ("test", "packets"):
-        rows = test_rows() if a.do == "test" else [checked(json.loads(x), f"{f.name} line {n}") for f in a.files for n, x in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if x.strip()]
+        rows = test_rows(a.set) if a.do == "test" else [checked(json.loads(x), f"{f.name} line {n}") for f in a.files for n, x in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if x.strip()]
         if not rows:
             raise SystemExit("no rows")
-        state = start(a.job, rows, a.do == "test", a.size)
+        state = start(a.job, rows, a.set if a.do == "test" else None, a.size)
         print(f"{len(rows)} rows, {len(state['packets'])} packets, two judges for each:\n" + "\n".join(str(a.job / "packets" / f"{n}.md") for n in state["packets"]))
     elif a.do == "answers":
         if not a.judges:
@@ -382,14 +400,15 @@ def main(argv: list[str] | None = None) -> int:
         if result["test"]:
             b = book(a.job)
             all_of_them = json.loads(b.read_text(encoding="utf-8")) if b.exists() else {}
-            b.write_text(json.dumps({**all_of_them, a.judges: {"job": a.job.name, "ways": result["ways"]}}, ensure_ascii=False, indent=1), encoding="utf-8")
+            all_of_them.setdefault(a.judges, {})[result["test"]] = {"job": a.job.name, "ways": result["ways"]}
+            b.write_text(json.dumps(all_of_them, ensure_ascii=False, indent=1), encoding="utf-8")
         print(table(result))
     else:
         result = load(a.job, "result.json")
         if result["test"]:
             raise SystemExit("this job tested the judges; it says nothing about a translator")
         b = book(a.job)
-        print(line(result, json.loads(b.read_text(encoding="utf-8")).get(result["judges"]) if b.exists() else None))
+        print(line(result, passed(json.loads(b.read_text(encoding="utf-8")).get(result["judges"])) if b.exists() else None))
     return 0
 
 
