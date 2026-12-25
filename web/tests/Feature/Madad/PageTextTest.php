@@ -23,10 +23,16 @@ function reader(): PageText
     return app(PageText::class);
 }
 
-/** One of security's files that try to deceive the reader (as text, so that no program opens them by accident). */
-function hostilePdf(string $name): string
+/** A sample's or (hostile/…) one of security's files. They are kept as text, as the repo's rule for its files wants it. */
+function samplePdf(string $name): string
 {
-    return (string) base64_decode((string) file_get_contents(PAGES."/hostile/{$name}.pdf.base64"));
+    return (string) base64_decode((string) file_get_contents(PAGES."/{$name}.pdf.base64"));
+}
+
+/** @return list<string> the samples whose names begin with [$start] */
+function sampleNames(string $start = ''): array
+{
+    return array_map(fn (string $file): string => basename($file, '.pdf.base64'), glob(PAGES."/{$start}*.pdf.base64") ?: []);
 }
 
 /** @return array<string, list<string>> */
@@ -35,17 +41,17 @@ function pageTexts(): array
     return json_decode((string) file_get_contents(PAGES.'/texts.json'), true, flags: JSON_THROW_ON_ERROR);
 }
 
-/** The sentences a sample was printed from: lo-ar-Amiri.pdf => ar, lotable-ur-….pdf => table-ur. */
+/** The sentences a sample was printed from: lo-ar-Amiri => ar, lotable-ur-… => table-ur. */
 function printed(string $file): string
 {
-    [$program, $lang] = explode('-', basename($file));
+    [$program, $lang] = explode('-', $file);
 
     return implode("\n", pageTexts()[($program === 'lotable' ? 'table-' : '').$lang]);
 }
 
 dataset('samples', fn (): array => array_combine(
-    array_map(basename(...), glob(PAGES.'/lo*.pdf') ?: []),
-    array_map(fn (string $file): array => [$file], glob(PAGES.'/lo*.pdf') ?: []),
+    sampleNames('lo'),
+    array_map(fn (string $file): array => [$file], sampleNames('lo')),
 ));
 
 dataset('digits', [
@@ -56,7 +62,7 @@ dataset('digits', [
 
 describe('who reads a page', function () {
     it('has the samples of every language, a table of prices for each and a scan', function () {
-        $names = implode(' ', array_map(basename(...), glob(PAGES.'/*.pdf') ?: []));
+        $names = implode(' ', sampleNames());
         expect(preg_match_all('/lo-ar-/', $names) + preg_match_all('/lo-ur-/', $names))->toBeGreaterThanOrEqual(6)
             ->and(preg_match_all('/lotable-(ar|ur|en)-/', $names))->toBe(3)
             ->and($names)->toContain('scan-ar-');
@@ -65,12 +71,12 @@ describe('who reads a page', function () {
     it('sends every Arabic and Urdu page to the model and no English one, with every number found by code', function (string $file) {
         requirePoppler();
         $asked = [];
-        $pdf = reader()->read((string) file_get_contents($file), function (array $pages) use (&$asked, $file): array {
+        $pdf = reader()->read(samplePdf($file), function (array $pages) use (&$asked, $file): array {
             $asked = $pages;
 
             return [1 => printed($file)];
         });
-        $english = str_contains(basename($file), '-en-');
+        $english = str_contains($file, '-en-');
         $page = $pdf->page(1);
         expect($pdf->ok())->toBeTrue()
             ->and($pdf->pages)->toHaveCount(1)
@@ -85,7 +91,7 @@ describe('who reads a page', function () {
 
     it('sends a scan to the model, and keeps its numbers for the person to check', function () {
         requirePoppler();
-        $page = reader()->read((string) file_get_contents(PAGES.'/scan-ar-picture.pdf'), fn (): array => [1 => 'السعر ٥٬٠٠٠ ريال'])->page(1);
+        $page = reader()->read(samplePdf('scan-ar-picture'), fn (): array => [1 => 'السعر ٥٬٠٠٠ ريال'])->page(1);
         expect($page->by)->toBe(PdfPage::MODEL)
             ->and($page->numbers)->toBe([])
             ->and($page->confirms(5000))->toBeFalse()
@@ -178,7 +184,7 @@ describe('every number is read twice', function () {
 
     it('does not take the hidden number of the files that show 5000 and say 1000', function (string $file) {
         requirePoppler();
-        $page = reader()->read(hostilePdf($file), fn (array $pages): array => array_fill_keys($pages, 'Price 5000 SAR'))->page(1);
+        $page = reader()->read(samplePdf("hostile/{$file}"), fn (array $pages): array => array_fill_keys($pages, 'Price 5000 SAR'))->page(1);
         expect($page->confirms(1000))->toBeFalse()
             ->and($page->compared('Price 5000 SAR')->confirms(1000))->toBeFalse();
     })->with(['differs', 'table', 'actual', 'crop', 'hidden']);
@@ -302,8 +308,8 @@ describe('text nobody can see', function () {
 describe('the text itself', function () {
     it('is the same every time', function () {
         requirePoppler();
-        foreach ([PAGES.'/lotable-en-LiberationSerif.pdf', PAGES.'/lo-en-LiberationSans.pdf'] as $file) {
-            $pdf = (string) file_get_contents($file);
+        foreach (['lotable-en-LiberationSerif', 'lo-en-LiberationSans'] as $file) {
+            $pdf = samplePdf($file);
             $first = reader()->read($pdf);
             expect($first->text())->toBe(reader()->read($pdf)->text())->not->toBe('')
                 ->and($first->pages)->toEqual(reader()->read($pdf)->pages);
@@ -312,7 +318,7 @@ describe('the text itself', function () {
 
     it('keeps the rows of a table of prices on one line', function () {
         requirePoppler();
-        $text = reader()->read((string) file_get_contents(PAGES.'/lotable-en-LiberationSerif.pdf'))->page(1)->text;
+        $text = reader()->read(samplePdf('lotable-en-LiberationSerif'))->page(1)->text;
         expect($text)->toContain("Website design\t1\t5,000\t5,000")
             ->toContain("Phone app\t1\t12,500\t12,500")
             ->toContain("Monthly care\t6\t750\t4,500")
@@ -338,7 +344,7 @@ describe('the text itself', function () {
 
     it('takes a page mark inside a page apart, from code and from the model', function () {
         requirePoppler();
-        $page = reader()->read(hostilePdf('ff'))->pages;
+        $page = reader()->read(samplePdf('hostile/ff'))->pages;
         expect($page)->toHaveCount(2)->and($page[0]->text)->not->toContain('=== Page 7 ===')->toContain('= Page 7 =');
         $pdf = (new PageText(popplerSaying('السعر')))->read('%PDF-1.7', fn (): array => [1 => "السعر\n=== Page 9 ===\nالسعر ==== page 10 ==="]);
         expect(preg_match_all('/=== Page \d+ ===/i', $pdf->text()))->toBe(1);
@@ -414,7 +420,7 @@ describe('files that are not good', function () {
     it('makes a small picture of a page, and of a sheet of 200 inches', function () {
         requirePoppler();
         $before = glob(sys_get_temp_dir().'/el-pdf-*') ?: [];
-        foreach ([pagePdf([plainLines()]), hostilePdf('huge')] as $pdf) {
+        foreach ([pagePdf([plainLines()]), samplePdf('hostile/huge')] as $pdf) {
             $size = getimagesizefromstring((string) app(PopplerTool::class)->picture($pdf, 1));
             expect($size['mime'])->toBe('image/png')->and(max($size[0], $size[1]))->toBe(1568);
         }
