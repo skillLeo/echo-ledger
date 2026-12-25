@@ -226,7 +226,8 @@ class CallEngines extends Page
     }
 
     /**
-     * "Still missing" and the points below it; nothing when nothing is.
+     * "Still missing" and the points below it, one below the other; nothing when nothing is. The text is inline: as a block of
+     * its own the list would set its point at the last line of a long one.
      *
      * @param  callable(Engines): list<string>  $points
      * @return list<Component>
@@ -237,8 +238,8 @@ class CallEngines extends Page
 
         return [
             Text::make('Still missing:')->visible($isThere)->columnSpanFull(),
-            UnorderedList::make(fn (Engines $engines): array => array_map(fn (string $point): Text => Text::make($point), $points($engines)))
-                ->visible($isThere)->columnSpanFull(),
+            UnorderedList::make(fn (Engines $engines): array => array_map(fn (string $point): Text => Text::make($point)->extraAttributes(['style' => 'display: inline']), $points($engines)))
+                ->columns(['default' => 1, 'sm' => 1, 'lg' => 1])->visible($isThere)->columnSpanFull(),
         ];
     }
 

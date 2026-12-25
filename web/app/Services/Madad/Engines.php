@@ -181,14 +181,16 @@ final class Engines
     }
 
     /**
-     * What the relay hands to each open engine and judge, and to the models, by id.
+     * What the relay hands to each open engine and judge, and to the models, by id, and the companies they belong to: all
+     * from one look at the switches.
      *
-     * @return array{engines: array<string, array<string, mixed>>, models: array<string, array<string, mixed>>}
+     * @return array{engines: array<string, array<string, mixed>>, models: array<string, array<string, mixed>>, companies: list<string>}
      */
     public function give(): array
     {
         $engines = $models = [];
-        foreach ($this->open() as $id => $row) {
+        $open = $this->open();
+        foreach ($open as $id => $row) {
             if ($row['kind'] === 'model') {
                 $models[$id] = ['timeout_ms' => $row['timeout_ms']];
 
@@ -205,7 +207,7 @@ final class Engines
             ];
         }
 
-        return ['engines' => $engines, 'models' => $models];
+        return ['engines' => $engines, 'models' => $models, 'companies' => array_values(array_unique(array_column($open, 'company')))];
     }
 
     private function hasKey(string $company): bool
