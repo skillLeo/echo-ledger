@@ -133,6 +133,19 @@ pub fn num_str(v: f64) -> String {
     py_float_repr(v)
 }
 
+/// "20,250": a whole number the way most engines write a long one.
+pub fn num_with_commas(v: f64) -> String {
+    let digits = num_str(v);
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Python's `repr(float)`: the shortest digits that read back the same, fixed notation for exponents from -4 to 15,
 /// else `1e-05` style.
 pub fn py_float_repr(v: f64) -> String {
