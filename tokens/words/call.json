@@ -1854,6 +1854,18 @@
       "ar": "مستند",
       "ur": "دستاویز",
       "note": "New text, not in the design: \"From a document\" in a tile, where it does not fit"
+    },
+    "again.ask": {
+      "en": "Listen again",
+      "ar": "تحقّق مرة أخرى",
+      "ur": "دوبارہ جانچیں",
+      "note": "New text. The person asks the machine to hear a line once more. Not 'Hear it again', which plays the sound for the person"
+    },
+    "again.askFor": {
+      "en": "Listen again to: {words}",
+      "ar": "تحقّق مرة أخرى: {words}",
+      "ur": "دوبارہ جانچیں: {words}",
+      "note": "New text. The button's name for people who listen to the screen, with the words of the line"
     }
   }
 }

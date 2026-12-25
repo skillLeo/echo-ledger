@@ -1,0 +1,31 @@
+// When a person can ask for a line to be heard again, and which words they mean. It only says whether the wish can be sent:
+// what is heard, and what is clear, the core decides.
+import type { Note } from "../CaptionLine";
+import type { CallState, LineRecord, TextRange } from "../store/events";
+import type { StoredLine } from "../store/lineStore";
+
+/** The relay keeps the last 90 seconds of sound. A line that began longer ago than this is not offered, so that its sound is
+ *  still there when the wish arrives. */
+export const STILL_HEARD_MS = 80_000;
+
+/** One of its facts is being listened to at this moment. */
+export const isListening = ({ facts }: LineRecord) => facts.some(({ state }) => state === "checking");
+
+/** `now_ms`: the time of the call. `note`: what stands under the line now; the button has its place, so never both. */
+export function canAskAgain({ record, gone }: StoredLine, note: Note | undefined, call: CallState | undefined, now_ms: number): boolean {
+  if (gone || note || record.state === "moving" || isListening(record)) return false;
+  if (call?.state !== "live" || call.checks !== "on") return false;
+  return now_ms - record.start_ms <= STILL_HEARD_MS;
+}
+
+const WORD = /\S+/gu;
+const EDGE = /^[^\p{L}\p{M}\p{N}%$€£]+|[^\p{L}\p{M}\p{N}%$€£]+$/gu;
+
+/** The places of the words in a text, without the signs around them: "(5,000)." is 5,000. */
+export function wordsOf(text: string): TextRange[] {
+  return [...text.matchAll(WORD)].flatMap(({ 0: word, index }): TextRange[] => {
+    const before = word.length - word.replace(/^[^\p{L}\p{M}\p{N}%$€£]+/u, "").length;
+    const bare = word.replace(EDGE, "");
+    return bare ? [[index + before, index + before + bare.length]] : [];
+  });
+}

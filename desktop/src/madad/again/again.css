@@ -1,0 +1,16 @@
+/* "Listen again" by hand. It stands in the room the small note has under every line, so it comes and goes without moving a word.
+   Not red: red only says that something was not heard for sure. */
+.mdg-place { --mdg-high: var(--el-space-24); position: absolute; inset-inline: 0; inset-block-start: calc(100% + var(--el-space-4)); display: flex; pointer-events: none; }
+/* Between two older lines there is only their gap: the button is as high as that, so it never lies on the next line. */
+.mdw-line--old > .mdg-place { --mdg-high: var(--el-call-caption-gap-them); inset-block-start: 100%; }
+.mdw-line--me.mdw-line--old > .mdg-place { --mdg-high: var(--el-call-caption-gap-me); }
+/* In the window's language under captions that run the other way: under their beginning, as the note. */
+.mdw-line[data-big-dir="rtl"] .mdg-place[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdg-place[dir="rtl"] { justify-content: flex-end; }
+.mdg-again { display: inline-flex; align-items: center; gap: 6px; block-size: var(--mdg-high); margin-inline: calc(-1 * var(--el-space-8)); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: none; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; opacity: 0; pointer-events: auto; }
+.mdw-line:hover > .mdg-place > .mdg-again, .mdg-again:focus-visible, .mdg-again[aria-busy] { opacity: 1; }
+.mdg-again:hover { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mdg-again:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; }
+.mdg-again[aria-busy] { cursor: default; }
+.mdg-icon { flex: none; inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* The words that can be pressed: what was said, and the values in its translation. */
+.mdw-line[data-again="big"] > .mdw-big, .mdw-line[data-again="small"] :is(.mdw-small, .mdw-w[data-look]) { cursor: pointer; }
