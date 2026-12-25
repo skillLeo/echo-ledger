@@ -565,8 +565,9 @@ impl App {
             self.told.push((word("code"), word("message")));
             return;
         }
-        // Whether anybody can write a sentence: this app shows no switch for it.
-        if result["type"] == "ticket" || result["type"] == "sentences" {
+        // What the relay can do now, and what it has of the file: this app shows no switch for it.
+        let kind = result["type"].as_str().unwrap_or_default();
+        if ["ticket", "sentences", "looks", "pack"].contains(&kind) {
             return;
         }
         assert_eq!(result["type"], "result", "{result}");

@@ -592,9 +592,12 @@ mod tests {
         let keys = verifier(&[&good]);
         let read = |claims: &Value| keys.verify(&good.sign(claims), NOW).map(|_| ());
         assert_eq!(read(&claims()), Ok(()));
-        for name in ["langs", "file_id", "file_v", "pack_v", "cents"] {
+        for name in ["langs", "file_id", "file_v", "cents"] {
             assert_eq!(read(&without(name)), Ok(()), "{name}");
         }
+        // The server does not write this one yet, so the finished ticket has none.
+        assert_eq!(read(&with("pack_v", json!(7))), Ok(()));
+        assert_eq!(read(&with("pack_v", json!(-1))), Err(AuthError::Claims));
         for name in [
             "iss", "aud", "sub", "ws", "sid", "dev", "n", "iat", "exp", "jti",
         ] {

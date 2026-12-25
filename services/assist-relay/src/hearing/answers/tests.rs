@@ -337,7 +337,7 @@ fn a_paper_and_a_price_of_this_call_in_one_answer_go_with_the_price() {
     let mut talk = Talk::new();
     talk.answers.pack(&pack.to_string());
     talk.offers("them-1", "The website is 5,000 riyals.", 5_000);
-    talk.asks("What did we agree for the website and the hosting?");
+    talk.asks("How much is the website and the hosting?");
     let say = talk.answer();
     let note = note(&say);
     assert!(note.contains("5,000") && note.contains("300"), "{note}");
