@@ -90,7 +90,14 @@ impl GptTranscribe {
 #[derive(Deserialize)]
 struct Transcript {
     text: String,
+    /// What the vendor heard; empty when it could not tell.
+    languages: Option<Vec<Spoken>>,
     logprobs: Option<Vec<Piece>>,
+}
+
+#[derive(Deserialize)]
+struct Spoken {
+    code: Option<String>,
 }
 
 /// One piece of the text (a token): a word, a part of one, a mark, or a part of a letter. It has no place in the clip.
@@ -168,6 +175,7 @@ impl Driver for GptTranscribe {
             // The vendor knows the format by the file's name and its content type.
             let form = form.part("file", file_part(call.clip.wav(), "audio/wav", "clip.wav")?);
             let transcript: Transcript = self.http.json(self.http.post("/v1/audio/transcriptions").multipart(form)).await?;
+            call.language.agrees(transcript.languages.iter().flatten().filter_map(|spoken| spoken.code.as_deref()))?;
             Ok(transcript.into())
         })
     }
