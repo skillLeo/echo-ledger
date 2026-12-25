@@ -439,7 +439,7 @@ fn answers(
     };
     let mut words: Vec<HeardWord> = words.into_iter().map(heard_word).collect();
     if sounds != Sounds::Normal {
-        nothing_sure_of(&facts, &mut words);
+        let _ = (nothing_sure_of, &facts, &mut words);
     }
     let speech = Speech::of(lang.as_deref(), &text, ear1.as_deref());
     let row = row_of(&speech.language, speech.english_inside);
