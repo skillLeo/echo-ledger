@@ -38,6 +38,9 @@ final class PageText
 
     private const PICTURES = 30;
 
+    /** The most pieces of text this class looks at in one file: a page of a book has 60, a full table 700. */
+    private const PIECES = 50_000;
+
     /** Smaller letters (in points), or fainter ones (share of full ink), are not for a person to read. */
     private const TINY = 3.0;
 
@@ -48,7 +51,7 @@ final class PageText
 
     private const BACKGROUND = 0.25;
 
-    public function __construct(private readonly PopplerTool $poppler) {}
+    public function __construct(private readonly PopplerTool $poppler, private readonly float $seconds = self::SECONDS) {}
 
     /**
      * The pages of [$pdf]. [$model] gets the numbers of the pages that are not for code and answers their texts by number
@@ -160,7 +163,7 @@ final class PageText
      */
     private function file(string $path): array
     {
-        $end = microtime(true) + self::SECONDS;
+        $end = microtime(true) + $this->seconds;
         $left = fn (): float => $end - microtime(true);
 
         $rows = $this->poppler->text($path, true, $left());
@@ -169,18 +172,19 @@ final class PageText
         }
         $flow = $this->poppler->keepsHyphens() && $left() > 0 ? $this->poppler->text($path, false, $left()) : null;
         $seen = $left() > 0 ? $this->poppler->seen($path, $left()) : null;
-        // A file can hold a sign that looks like the end of a page: then its pages can't be told apart.
-        if ($seen !== null && count($seen) !== count($rows['pages'])) {
-            return ['state' => PopplerTool::BROKEN, 'pages' => []];
+        // A file can hold a sign that looks like the end of a page: then its pages can't be told apart. Not compared, a
+        // proof could open the wrong page.
+        if ($seen === null || count($seen) !== count($rows['pages'])) {
+            return ['state' => $seen === null && $left() <= 0 ? PopplerTool::TOO_SLOW : PopplerTool::BROKEN, 'pages' => []];
         }
-        $xml = $seen !== null && $left() > 0 ? $this->poppler->pieces($path, true, $left()) : null;
+        $xml = $left() > 0 ? $this->poppler->pieces($path, true, $left()) : null;
         $inked = $xml !== null && $left() > 0 ? $this->poppler->pieces($path, false, $left()) : null;
         $same = $flow !== null && count($flow['pages']) === count($rows['pages']);
         $texts = [];
         foreach ($rows['pages'] as $i => $text) {
             $texts[$i + 1] = self::clean($same && ! self::hasRows($text) ? $flow['pages'][$i] : self::cells($text));
         }
-        $hidden = $inked === null ? [] : $this->hidden($path, self::pieces($xml), self::pieces($inked), $seen, $left);
+        $hidden = $inked === null ? [] : $this->hidden($path, self::pieces($xml, $left), self::pieces($inked, $left), $seen, $left);
 
         $pages = [];
         foreach ($texts as $number => $text) {
@@ -239,21 +243,32 @@ final class PageText
      *
      * pdftohtml writes a font's name into its answer as the file has it, so a name can hold a quote and pretend to be
      * another font or a text. So an answer counts only when every part of it is one we know, in the order pdftohtml
-     * writes them: fonts before the texts of a page, numbered one after another, each used by a text.
+     * writes them: fonts before the texts of a page, numbered one after another, each used by a text. It ends when the time
+     * is over or after [PIECES], and then it is not sure of any page.
      *
+     * @param  callable(): float  $left
      * @return array<int, array{width: int, height: int, sure: bool, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>
      */
-    private static function pieces(string $xml): array
+    private static function pieces(string $xml, callable $left): array
     {
         $xml = mb_scrub($xml, 'UTF-8');
         $pages = $fonts = $used = [];
-        $number = 0;
+        $number = $count = $at = 0;
         $sure = true;
         $texts = false;
-        // Whole elements, not lines: a sign in a page's text can be an end of line.
-        $known = '/<page ([^>]*)>|\t<fontspec ([^>]*)>\n|<text ([^>]*)>(.*?)<\/text>/su';
-        preg_match_all($known, $xml, $found, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
-        foreach ($found as [, $page, $font, $piece, $words]) {
+        // Whole elements, not lines: a sign in a page's text can be an end of line. One after the other, not all at once:
+        // together they take many times the memory of the answer.
+        $known = '/<page ([^>]*)>|\t<fontspec ([^>]*)>\n|<text ([^>]*)>(.*?)<\/text>/s';
+        $between = '/\G(?:<\?xml[^>]*\?>|<!DOCTYPE[^>]*>|<\/?pdf2xml[^>]*>|<\/page>|<outline>.*?<\/outline>|\s+)*+/s';
+        while (preg_match($known, $xml, $m, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $at) === 1) {
+            [$from, $page, $font, $piece, $words] = [$m[0][1], $m[1][0], $m[2][0], $m[3][0], $m[4][0]];
+            if (++$count > self::PIECES || ($count % 500 === 0 && $left() <= 0)) {
+                $sure = false;
+                break;
+            }
+            // (The space before a font is part of its element.)
+            $sure = $sure && preg_match($between, $xml, $gap, 0, $at) === 1 && $at + strlen($gap[0]) >= $from;
+            $at = $from + strlen((string) $m[0][0]);
             if ($page !== null) {
                 if (preg_match('/^number="(\d+)"[^>]* height="(\d+)" width="(\d+)"$/', $page, $m) !== 1 || (int) $m[1] !== $number + 1) {
                     return [];
@@ -285,8 +300,8 @@ final class PageText
                 }
             }
         }
-        $rest = preg_replace([$known, '/<\?xml[^>]*\?>|<!DOCTYPE[^>]*>|<\/?pdf2xml[^>]*>|<\/page>|<outline>.*?<\/outline>|\s+/s'], '', $xml);
-        if (! $sure || $rest !== '' || array_diff_key($fonts, $used) !== []) {
+        $sure = $sure && preg_match($between, $xml, $gap, 0, $at) === 1 && $at + strlen($gap[0]) === strlen($xml);
+        if (! $sure || array_diff_key($fonts, $used) !== []) {
             $pages = array_map(fn (array $page): array => ['sure' => false] + $page, $pages);
         }
 
@@ -309,6 +324,9 @@ final class PageText
         $out = [];
         $toLook = [];
         foreach ($pages as $number => $page) {
+            if ($left() <= 0) {
+                return $out;
+            }
             $places = array_count_values(array_map(self::place(...), $inked[$number]['pieces'] ?? []));
             [$first, $top, $last, $bottom] = $seen[$number] ?? [0, 0, $page['width'], $page['height']];
             $hidden = [];
@@ -340,6 +358,9 @@ final class PageText
                 for ($number = $first; $number <= $last && ($picture = self::picture($greys, $at)) !== null; $number++) {
                     if (! isset($toLook[$number])) {
                         continue;
+                    }
+                    if ($left() <= 0) {
+                        return $out;
                     }
                     foreach ($toLook[$number] as $piece) {
                         if (! self::shows($greys, $picture, $piece, $pages[$number]['width'])) {

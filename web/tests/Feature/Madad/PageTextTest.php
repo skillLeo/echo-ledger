@@ -303,6 +303,7 @@ describe('text nobody can see', function () {
         'a font whose name is another font' => [str_replace('Helvetica', "x\" color=\"#000000\"/>\n\t<fontspec id=\"1\" size=\"18\" family=\"y", FONT).'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
         'a font whose name is a text and a font' => [str_replace('Helvetica', "x\" color=\"#000000\"/>\n<text top=\"1\" left=\"1\" width=\"9\" height=\"9\" font=\"1\">.</text>\n\t<fontspec id=\"1\" size=\"18\" family=\"y", FONT)
             .'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
+        'more pieces than it looks at' => [FONT.str_repeat('<text top="100" left="100" width="300" height="20" font="0">1</text>', 50_000), false],
     ]);
 
     it('says so when it could not look', function () {
@@ -375,6 +376,25 @@ describe('the text itself', function () {
             }
         };
         expect((new PageText($odd))->read('%PDF-1.7')->state)->toBe(PopplerTool::BROKEN);
+    });
+
+    it('is not told when there was no time to compare the pages', function () {
+        $slow = new class extends PopplerTool
+        {
+            public function version(): ?string
+            {
+                return '26.12.0';
+            }
+
+            public function text(string $path, bool $rows, float $seconds): array
+            {
+                usleep(60_000);
+
+                return ['state' => self::OK, 'pages' => ['one', 'two', 'three']];
+            }
+        };
+        $read = (new PageText($slow, 0.05))->read('%PDF-1.7');
+        expect($read->state)->toBe(PopplerTool::TOO_SLOW)->and($read->pages)->toBe([]);
     });
 });
 

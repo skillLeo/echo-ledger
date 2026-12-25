@@ -40,6 +40,18 @@ final class SheetText
 
     private const SHEETS = 250;
 
+    /** Excel's own limits: cell formats (fonts and fills are never more), columns, numbered colours. */
+    private const FORMATS = 65_490;
+
+    private const COLUMNS = 16_384;
+
+    private const COLOURS = 256;
+
+    private const JOINED = 100_000;
+
+    /** What reading one file may take of PHP's memory: a server stops a request at 256 MB, and then nothing cleans up. */
+    private const MEMORY = 96 * 1024 * 1024;
+
     /** All words together: as much as the text of a PDF may have. */
     private const WORDS_BYTES = 8 * 1024 * 1024;
 
@@ -50,10 +62,23 @@ final class SheetText
 
     private const CONTRAST = 20;
 
+    /** A column narrower than this (in signs) shows nothing; what a column has when nobody says it, and its margin. */
+    private const NARROW = 0.5;
+
+    private const WIDTH = 9.14;
+
+    private const MARGIN = 0.71;
+
     /** What the parts are written in (the usual form and the strict one); anything else in them is an addition, and skipped. */
     private const OWN = [
         'http://schemas.openxmlformats.org/spreadsheetml/2006/main', 'http://purl.oclc.org/ooxml/spreadsheetml/main',
         'http://schemas.openxmlformats.org/package/2006/relationships',
+    ];
+
+    /** The elements this class takes something from; found where it does not look, they make a part one with two ways. */
+    private const READ = [
+        'workbookPr', 'calcPr', 'sheets', 'sheet', 'numFmts', 'fonts', 'fills', 'cellXfs', 'si', 't', 'clrScheme',
+        'sheetView', 'sheetFormatPr', 'cols', 'col', 'sheetData', 'row', 'c', 'v', 'is', 'mergeCells', 'mergeCell',
     ];
 
     /** The colours of a theme are drawings' own. */
@@ -84,10 +109,12 @@ final class SheetText
 
     private int $words = 0;
 
-    /** @var list<array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}> */
+    private int $memory;
+
+    /** @var list<string|array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}> most have no colours of their own */
     private array $strings = [];
 
-    /** @var list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool}> */
+    /** @var list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool, size: float}> */
     private array $styles = [];
 
     /** @var array<int, array{float, float, float}> the file's theme, by its number in a cell */
@@ -100,6 +127,9 @@ final class SheetText
 
     /** Excel works every formula out again when it opens the file: what stands there may be old, or never was true. */
     private bool $worksOut = false;
+
+    /** A part says something in two ways (mc:AlternateContent), and which one Excel takes, this class does not know. */
+    private bool $twoWays = false;
 
     private function __construct()
     {
@@ -124,10 +154,13 @@ final class SheetText
         $reader = new self;
         $reader->zip = new ZipArchive;
         $reader->end = microtime(true) + self::SECONDS;
+        $reader->memory = memory_get_usage() + self::MEMORY;
         try {
             if (file_put_contents($path, $bytes) !== strlen($bytes) || $reader->zip->open($path, ZipArchive::RDONLY) !== true) {
                 return new SheetFile(PopplerTool::BROKEN);
             }
+            // Open, it stays readable without its name: so nothing that stops PHP can leave the customer's file behind.
+            unlink($path);
             try {
                 return new SheetFile(PopplerTool::OK, $reader->cells());
             } finally {
@@ -150,10 +183,14 @@ final class SheetText
         return trim((string) preg_replace('/={2,}(\s*(?:Page|Sheet)\b)/iu', '=$1', $text));
     }
 
-    private function inTime(): void
+    /** Looked at again and again while something is read: the time and the memory. */
+    private function inLimits(): void
     {
         if (microtime(true) > $this->end) {
             self::stop(PopplerTool::TOO_SLOW);
+        }
+        if (memory_get_usage() > $this->memory) {
+            self::stop(self::TOO_LARGE);
         }
     }
 
@@ -165,7 +202,7 @@ final class SheetText
     /** @return list<SheetCell> */
     private function cells(): array
     {
-        $book = array_values(array_filter($this->links('_rels/.rels', ''), fn (array $link): bool => $link['type'] === 'officeDocument'))[0]['part'] ?? self::stop(PopplerTool::BROKEN);
+        $book = self::only($this->links('_rels/.rels', ''), 'officeDocument') ?? self::stop(PopplerTool::BROKEN);
         $links = $this->links(dirname($book).'/_rels/'.basename($book).'.rels', dirname($book));
         $sheets = [];
         foreach ($this->elements($this->part($book)) as $parent => $xml) {
@@ -186,27 +223,45 @@ final class SheetText
             }
         }
         // In this order: styles count the theme's colours, and words the styles' own numbered ones.
-        foreach (['theme', 'styles', 'sharedStrings'] as $type) {
-            foreach ($links as $link) {
-                if ($link['type'] === $type) {
-                    match ($type) {
-                        'theme' => $this->theme($link['part']),
-                        'styles' => $this->styles = $this->styles($link['part']),
-                        'sharedStrings' => $this->strings = $this->strings($link['part']),
-                    };
-                }
-            }
+        if (($part = self::only($links, 'theme')) !== null) {
+            $this->theme($part);
+        }
+        if (($part = self::only($links, 'styles')) !== null) {
+            $this->styles = $this->styles($part);
+        }
+        if (($part = self::only($links, 'sharedStrings')) !== null) {
+            $this->strings = $this->strings($part);
         }
         $cells = [];
+        $twoWays = $this->twoWays;
         foreach (array_filter($sheets) as $sheet) {
-            foreach ($this->sheet($sheet['part'], $sheet['hidden']) as $row => $columns) {
+            $this->twoWays = $twoWays;
+            $rows = $this->sheet($sheet['part'], $sheet['hidden']);
+            foreach ($rows as $row => $columns) {
                 foreach ($columns as $column => $cell) {
-                    $cells[] = new SheetCell($sheet['name'], self::columnName($column).$row, $cell['kind'], $cell['text'], $cell['value'], $cell['exact'], $cell['hidden']);
+                    $cells[] = new SheetCell($sheet['name'], self::columnName($column).$row, $cell['kind'], $cell['text'], $cell['value'], $cell['exact'] && ! $this->twoWays, $cell['hidden']);
                 }
+                unset($rows[$row]);
             }
+            $this->inLimits();
         }
 
         return $cells;
+    }
+
+    /**
+     * The one part of a kind. With two of them nobody knows which one Excel takes.
+     *
+     * @param  array<string, array{type: string, part: string}>  $links
+     */
+    private static function only(array $links, string $type): ?string
+    {
+        $parts = array_values(array_filter($links, fn (array $link): bool => $link['type'] === $type));
+        if (count($parts) > 1) {
+            self::stop(PopplerTool::BROKEN);
+        }
+
+        return $parts[0]['part'] ?? null;
     }
 
     /** One part of the file, unpacked; never more of it than the limits, whatever size it says it has. */
@@ -247,11 +302,12 @@ final class SheetText
                 self::stop(PopplerTool::BROKEN);
             }
             if ($n % 500 === 0) {
-                $this->inTime();
+                $this->inLimits();
             }
             if ($xml->nodeType === XMLReader::ELEMENT) {
                 if (! in_array($xml->namespaceURI, $own, true)) {
-                    $more = $xml->next();
+                    $this->pass($xml, $own);
+                    $more = $xml->read();
 
                     continue;
                 }
@@ -265,6 +321,49 @@ final class SheetText
         if ($bad !== []) {
             self::stop(PopplerTool::BROKEN);
         }
+    }
+
+    /**
+     * Goes behind an element that is not written in the part's own language. What stands in it can still count for Excel
+     * (mc:AlternateContent holds the same thing in two ways): then `twoWays`.
+     *
+     * @param  list<string>  $own
+     */
+    private function pass(XMLReader $xml, array $own): void
+    {
+        $depth = $xml->depth;
+        if ($xml->isEmptyElement) {
+            return;
+        }
+        for ($n = 1; $xml->read() && $xml->depth > $depth; $n++) {
+            if ($n % 500 === 0) {
+                $this->inLimits();
+            }
+            $this->twoWays = $this->twoWays || ($xml->nodeType === XMLReader::ELEMENT && in_array($xml->localName, self::READ, true) && in_array($xml->namespaceURI, $own, true));
+        }
+    }
+
+    /** The words of an element that holds nothing but words, and no more of them than one file may have. */
+    private function said(XMLReader $xml): string
+    {
+        if ($xml->isEmptyElement) {
+            return '';
+        }
+        $said = '';
+        $depth = $xml->depth;
+        while ($xml->read() && $xml->depth > $depth) {
+            if ($xml->nodeType === XMLReader::ELEMENT) {
+                self::stop(PopplerTool::BROKEN);
+            }
+            if (in_array($xml->nodeType, [XMLReader::TEXT, XMLReader::CDATA, XMLReader::WHITESPACE, XMLReader::SIGNIFICANT_WHITESPACE], true)) {
+                if (strlen($said) + strlen($xml->value) > self::WORDS_BYTES) {
+                    self::stop(self::TOO_LARGE);
+                }
+                $said .= $xml->value;
+            }
+        }
+
+        return $said;
     }
 
     /**
@@ -288,7 +387,11 @@ final class SheetText
                     $steps[] = $step;
                 }
             }
-            $links[(string) $xml->getAttribute('Id')] = ['type' => basename((string) $xml->getAttribute('Type')), 'part' => implode('/', $steps)];
+            $id = (string) $xml->getAttribute('Id');
+            if (isset($links[$id])) {
+                self::stop(PopplerTool::BROKEN);
+            }
+            $links[$id] = ['type' => basename((string) $xml->getAttribute('Type')), 'part' => implode('/', $steps)];
         }
 
         return $links;
@@ -297,31 +400,39 @@ final class SheetText
     /**
      * The words that cells share, each as one line (once here, not for each cell that has them).
      *
-     * @return list<array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}>
+     * @return list<string|array{text: string, inks: list<array{float, float, float}|null>, tiny: bool}>
      */
     private function strings(string $name): array
     {
         $strings = [];
-        $at = -1;
+        $none = ['text' => '', 'inks' => [], 'tiny' => false];
+        $string = null;
+        $bytes = 0;
+        $keep = function () use (&$strings, &$string): void {
+            if ($string !== null) {
+                $string['text'] = self::words($string['text']);
+                $strings[] = $string['inks'] === [] && ! $string['tiny'] ? $string['text'] : $string;
+            }
+        };
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
             if ($xml->localName === 'si' && $parent === 'sst') {
-                if (++$at === self::STRINGS) {
+                $keep();
+                if (count($strings) === self::STRINGS) {
                     self::stop(self::TOO_LARGE);
                 }
-                $strings[$at] = ['text' => '', 'inks' => [], 'tiny' => false];
-            } elseif ($at >= 0 && $xml->localName === 't' && ($parent === 'si' || $parent === 'r')) {
+                $string = $none;
+            } elseif ($string !== null && $xml->localName === 't' && ($parent === 'si' || $parent === 'r')) {
                 // (rPh holds how a word is spoken: no part of it.)
-                $strings[$at]['text'] .= $xml->readString();
-            } elseif ($at >= 0 && $parent === 'rPr') {
-                $this->letters($xml, $strings[$at]);
+                $words = $this->said($xml);
+                if (($bytes += strlen($words)) > self::WORDS_BYTES) {
+                    self::stop(self::TOO_LARGE);
+                }
+                $string['text'] .= $words;
+            } elseif ($string !== null && $parent === 'rPr') {
+                $this->letters($xml, $string);
             }
         }
-        foreach ($strings as $i => $string) {
-            $strings[$i]['text'] = self::words($string['text']);
-            if ($i % 500 === 0) {
-                $this->inTime();
-            }
-        }
+        $keep();
 
         return $strings;
     }
@@ -341,8 +452,9 @@ final class SheetText
     {
         if ($xml->localName === 'color') {
             $ink = $this->colour(self::told($xml), self::BLACK);
+            // One colour that is not known, or a few that are: more of them change nothing (`null` makes a cell not exact).
             if (! in_array($ink, $cell['inks'], true)) {
-                $cell['inks'][] = $ink;
+                count($cell['inks']) < self::COLOURS ? $cell['inks'][] = $ink : $cell['inks'][0] = null;
             }
         } elseif ($xml->localName === 'sz' && (float) $xml->getAttribute('val') < self::TINY) {
             $cell['tiny'] = true;
@@ -370,7 +482,7 @@ final class SheetText
     /**
      * What the cells' styles say about their number format, and the colour of letters and paper (null: not known).
      *
-     * @return list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool}>
+     * @return list<array{code: string|null, ink: array{float, float, float}|null, paper: array{float, float, float}|null, tiny: bool, size: float}>
      */
     private function styles(string $name): array
     {
@@ -384,14 +496,17 @@ final class SheetText
             if (! in_array($in, ['numFmts', 'fonts', 'fills', 'cellXfs', 'colors'], true)) {
                 continue;
             }
+            if (max(count($codes), count($fonts), count($fills), count($cells)) > self::FORMATS || count($own) > self::COLOURS) {
+                self::stop(self::TOO_LARGE);
+            }
             if ($is === 'numFmts/numFmt') {
                 $codes[(int) $xml->getAttribute('numFmtId')] = (string) $xml->getAttribute('formatCode');
             } elseif ($is === 'fonts/font') {
-                $fonts[] = ['ink' => null, 'tiny' => false];
+                $fonts[] = ['ink' => null, 'size' => null];
             } elseif ($is === 'font/color' && $fonts !== []) {
                 $fonts[array_key_last($fonts)]['ink'] = self::told($xml);
             } elseif ($is === 'font/sz' && $fonts !== []) {
-                $fonts[array_key_last($fonts)]['tiny'] = (float) $xml->getAttribute('val') < self::TINY;
+                $fonts[array_key_last($fonts)]['size'] = (float) $xml->getAttribute('val');
             } elseif ($is === 'fills/fill') {
                 $fills[] = ['known' => true, 'told' => null];
             } elseif ($is === 'fill/patternFill' && $fills !== []) {
@@ -412,14 +527,17 @@ final class SheetText
             $this->palette[$i] = $this->colour($told, self::BLACK) ?? self::BLACK;
         }
         $styles = [];
+        // A column's width counts the signs of the file's first font.
+        $normal = max(self::TINY, $fonts[0]['size'] ?? 11.0);
         foreach ($cells as [$format, $font, $fill]) {
-            $font = $fonts[$font] ?? ['ink' => null, 'tiny' => false];
+            $font = $fonts[$font] ?? ['ink' => null, 'size' => null];
             $fill = $fills[$fill] ?? ['known' => true, 'told' => null];
             $styles[] = [
                 'code' => $codes[$format] ?? SheetFormat::builtIn($format),
                 'ink' => $this->colour($font['ink'], self::BLACK),
                 'paper' => $fill['known'] ? $this->colour($fill['told'], self::WHITE) : null,
-                'tiny' => $font['tiny'],
+                'tiny' => $font['size'] !== null && $font['size'] < self::TINY,
+                'size' => ($font['size'] ?? $normal) / $normal,
             ];
         }
 
@@ -483,11 +601,14 @@ final class SheetText
      */
     private function sheet(string $name, bool $hidden): array
     {
-        $rows = $joined = $doubts = $away = [];
+        $rows = $joined = $doubts = $needs = [];
+        // The columns' widths as the sheet gives them, 0 for a hidden one; the others have the sheet's own.
+        $widths = [];
+        [$width, $height] = [self::WIDTH, null];
         [$row, $column] = [0, 0];
         $rowAway = $allAway = $formulas = $rules = false;
         $cell = null;
-        $keep = function () use (&$rows, &$row, &$column, &$cell, &$doubts, &$away, &$rowAway, &$formulas, $hidden): void {
+        $keep = function () use (&$rows, &$row, &$column, &$cell, &$doubts, &$needs, &$widths, &$width, &$rowAway, &$formulas, $hidden): void {
             // Most cells of a sheet are empty: a colour, a border.
             if ($cell === null || ($cell['value'] ?? '') === '' && ($cell['words'] ?? '') === '' && ! $cell['formula']) {
                 $cell = null;
@@ -510,8 +631,12 @@ final class SheetText
             if ($read['white']) {
                 $doubts[] = [$row, $column];
             }
-            unset($read['white']);
-            $read['hidden'] = $read['hidden'] || $hidden || $rowAway || $this->within($column, $away);
+            $room = $widths[$column] ?? $width;
+            if (in_array($read['kind'], [SheetCell::NUMBER, SheetCell::DATE], true) && $read['wide'] > $room - self::MARGIN) {
+                $needs[$row][$column] = $read['wide'];
+            }
+            unset($read['white'], $read['wide']);
+            $read['hidden'] = $read['hidden'] || $hidden || $rowAway || $room < self::NARROW;
             $rows[$row][$column] = $read;
         };
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
@@ -521,10 +646,18 @@ final class SheetText
                     break;
                 case 'worksheet/sheetFormatPr':
                     $allAway = self::yes($xml->getAttribute('zeroHeight'));
+                    $height = $xml->getAttribute('defaultRowHeight');
+                    $width = self::size($xml->getAttribute('defaultColWidth')) ?? (self::size($xml->getAttribute('baseColWidth')) ?? self::WIDTH - self::MARGIN) + self::MARGIN;
                     break;
                 case 'cols/col':
-                    if (self::yes($xml->getAttribute('hidden')) || self::none($xml->getAttribute('width'))) {
-                        $away[] = [(int) $xml->getAttribute('min'), (int) $xml->getAttribute('max')];
+                    [$from, $to] = [(int) $xml->getAttribute('min'), (int) $xml->getAttribute('max')];
+                    if ($from < 1 || $to < $from || $to > self::COLUMNS) {
+                        self::stop(PopplerTool::BROKEN);
+                    }
+                    $wide = self::yes($xml->getAttribute('hidden')) ? 0.0 : (self::size($xml->getAttribute('width')) ?? $width);
+                    for ($c = $from; $c <= $to; $c++) {
+                        // A column told twice: which one Excel takes, nobody knows. (It also ends this list.)
+                        isset($widths[$c]) ? self::stop(PopplerTool::BROKEN) : $widths[$c] = $wide;
                     }
                     break;
                 case 'sheetData/row':
@@ -535,14 +668,15 @@ final class SheetText
                     }
                     [$row, $column] = [$next, 0];
                     $shown = $xml->getAttribute('hidden');
-                    $rowAway = self::yes($shown) || self::none($xml->getAttribute('ht')) || ($allAway && $shown === null);
+                    $tall = self::size($xml->getAttribute('ht') ?? $height);
+                    $rowAway = self::yes($shown) || ($tall !== null && $tall < self::TINY) || ($allAway && $shown === null);
                     break;
                 case 'row/c':
                     $keep();
                     $at = $xml->getAttribute('r');
                     [$inRow, $next] = $at === null ? [$row, $column + 1] : self::at($at);
                     // Two cells in one place, or a cell in another row than its own: which one Excel shows, nobody knows.
-                    if ($inRow !== $row || $next <= $column || $next > 16_384) {
+                    if ($inRow !== $row || $next <= $column || $next > self::COLUMNS) {
                         self::stop(PopplerTool::BROKEN);
                     }
                     $column = $next;
@@ -552,11 +686,17 @@ final class SheetText
                     $cell === null ?: $cell['formula'] = true;
                     break;
                 case 'c/v':
-                    $cell === null ?: $cell['value'] = $xml->readString();
+                    $cell === null ?: $cell['value'] = $this->said($xml);
                     break;
                 case 'is/t':
                 case 'r/t':
-                    $cell === null ?: $cell['words'] .= $xml->readString();
+                    $words = $this->said($xml);
+                    if ($cell !== null) {
+                        if (strlen($words) + strlen((string) $cell['words']) > self::WORDS_BYTES) {
+                            self::stop(self::TOO_LARGE);
+                        }
+                        $cell['words'] .= $words;
+                    }
                     break;
                 case 'rPr/color':
                 case 'rPr/sz':
@@ -566,6 +706,9 @@ final class SheetText
                     break;
                 case 'mergeCells/mergeCell':
                     $joined[] = (string) $xml->getAttribute('ref');
+                    if (count($joined) > self::JOINED) {
+                        self::stop(self::TOO_LARGE);
+                    }
                     break;
                 case 'worksheet/conditionalFormatting':
                 case 'worksheet/tableParts':
@@ -579,28 +722,25 @@ final class SheetText
             $rows[$r][$c][$rules ? 'exact' : 'hidden'] = ! $rules;
         }
 
-        return $this->covered($rows, $joined);
-    }
-
-    /**
-     * Hides the cells that lie under a joined one: only its first cell is seen.
-     *
-     * @param  array<int, array<int, array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool}>>  $rows
-     * @param  list<string>  $joined
-     * @return array<int, array<int, array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool}>>
-     */
-    private function covered(array $rows, array $joined): array
-    {
         foreach ($joined as $range) {
-            $this->inTime();
+            $this->inLimits();
             $ends = explode(':', $range);
             [[$top, $left], [$bottom, $right]] = [self::at($ends[0]), self::at($ends[1] ?? $ends[0])];
-            foreach ($bottom - $top < count($rows) ? range($top, max($top, $bottom)) : array_keys($rows) as $r) {
-                foreach ($r < $top || $r > $bottom ? [] : ($rows[$r] ?? []) as $c => $cell) {
-                    if ($c >= $left && $c <= $right && ($r !== $top || $c !== $left)) {
-                        $rows[$r][$c]['hidden'] = true;
-                    }
+            // A joined cell has the width of all its columns.
+            if (isset($needs[$top][$left])) {
+                for ([$room, $c] = [-self::MARGIN, $left]; $c <= min($right, self::COLUMNS); $c++) {
+                    $room += $widths[$c] ?? $width;
                 }
+                if ($needs[$top][$left] <= $room) {
+                    unset($needs[$top][$left]);
+                }
+            }
+            $this->cover($rows, $top, $left, $bottom, $right);
+        }
+        // A number that does not fit shows as ####, or with fewer digits.
+        foreach ($needs as $r => $columns) {
+            foreach (array_keys($columns) as $c) {
+                $rows[$r][$c]['exact'] = false;
             }
         }
 
@@ -608,18 +748,36 @@ final class SheetText
     }
 
     /**
-     * What a cell shows, null for an empty one; `white` when its letters have the colour of paper that no style coloured.
+     * Hides the cells that lie under a joined one: only its first cell is seen.
+     *
+     * @param  array<int, array<int, array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool}>>  $rows
+     */
+    private function cover(array &$rows, int $top, int $left, int $bottom, int $right): void
+    {
+        foreach ($bottom - $top < count($rows) ? range($top, max($top, $bottom)) : array_keys($rows) as $r) {
+            foreach ($r < $top || $r > $bottom ? [] : ($rows[$r] ?? []) as $c => $cell) {
+                if ($c >= $left && $c <= $right && ($r !== $top || $c !== $left)) {
+                    $rows[$r][$c]['hidden'] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * What a cell shows, null for an empty one; `white` when its letters have the colour of paper that no style coloured,
+     * `wide` how many signs of room it takes.
      *
      * @param  array{type: string, style: int, formula: bool, value: string|null, words: string|null, inks: list<array{float, float, float}|null>, tiny: bool}  $cell
-     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, white: bool}|null
+     * @return array{kind: string, text: string, value: int|float|string|null, exact: bool, hidden: bool, white: bool, wide: float}|null
      */
     private function cell(array $cell, bool $formulas): ?array
     {
-        $style = $this->styles[$cell['style']] ?? ['code' => 'General', 'ink' => self::BLACK, 'paper' => self::WHITE, 'tiny' => false];
+        $style = $this->styles[$cell['style']] ?? ['code' => 'General', 'ink' => self::BLACK, 'paper' => self::WHITE, 'tiny' => false, 'size' => 1.0];
         $raw = $cell['value'];
         $marks = $cell;
         if ($cell['type'] === 's' && $raw !== null) {
             $marks = $this->strings[(int) $raw] ?? self::stop(PopplerTool::BROKEN);
+            $marks = is_string($marks) ? ['text' => $marks, 'inks' => [], 'tiny' => false] : $marks;
             $words = $marks['text'];
         } else {
             $words = $cell['type'] === 'inlineStr' ? $cell['words'] : ($cell['type'] === 'str' ? $raw : null);
@@ -653,19 +811,13 @@ final class SheetText
         $exact = $read['exact'] && $same !== null && ! $part && ! ($cell['formula'] && ($formulas || $this->worksOut));
         unset($read['colour']);
 
-        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same === true && ! $white), 'white' => $white] + $read;
+        return ['exact' => $exact, 'hidden' => $read['hidden'] || $style['tiny'] || ($same === true && ! $white), 'white' => $white, 'wide' => self::wide($read['text']) * $style['size']] + $read;
     }
 
-    /** @param list<array{int, int}> $ranges */
-    private function within(int $column, array $ranges): bool
+    /** About how many digits wide a text is: a comma and a space are half a digit, a capital letter is a little more. */
+    private static function wide(string $text): float
     {
-        foreach ($ranges as [$from, $to]) {
-            if ($column >= $from && $column <= $to) {
-                return true;
-            }
-        }
-
-        return false;
+        return mb_strlen($text) - 0.5 * preg_match_all('/[.,:;\' ]/', $text) + 0.1 * preg_match_all('/[A-Z]/', $text);
     }
 
     private static function yes(?string $value): bool
@@ -673,10 +825,10 @@ final class SheetText
         return $value === '1' || $value === 'true';
     }
 
-    /** A width or a height of nothing. */
-    private static function none(?string $size): bool
+    /** A width or a height; null when the file does not say it. */
+    private static function size(?string $size): ?float
     {
-        return $size !== null && (float) $size <= 0;
+        return $size === null ? null : (float) $size;
     }
 
     /** @return array{int, int} the row and the column (1-based) of a place such as B4 */

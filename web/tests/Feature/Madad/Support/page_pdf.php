@@ -102,6 +102,11 @@ function popplerSaying(string ...$pages): PopplerTool
 
         public function seen(string $path, float $seconds): ?array
         {
+            return array_fill(1, count($this->said), [0.0, 0.0, 918.0, 1188.0]);
+        }
+
+        public function pieces(string $path, bool $invisible, float $seconds): ?string
+        {
             return null;
         }
     };

@@ -251,6 +251,59 @@ it('answers a file it can not read in words', function (string $bytes, string $s
     'one long word in very many cells' => [fn () => workbookFile(pricesSheet(implode('', array_map(fn (int $r): string => "<row r=\"{$r}\"><c r=\"A{$r}\" t=\"s\"><v>0</v></c></row>", range(1, 1000)))), '', [str_repeat('word ', 2000)]), SheetText::TOO_LARGE],
 ]);
 
+it('answers a small file that wants much memory, and takes little itself', function (Closure $file, array $states) {
+    $bytes = $file();
+    memory_reset_peak_usage();
+    $before = memory_get_usage();
+    $state = SheetText::read($bytes)->state;
+    expect($state)->toBeIn($states)->and(memory_get_peak_usage() - $before)->toBeLessThan(140 << 20);
+})->with([
+    'more cell formats than Excel has' => [fn () => workbookFile(pricesSheet(''), '<cellXfs>'.str_repeat('<xf/>', 65_600).'</cellXfs>'), [SheetText::TOO_LARGE]],
+    'more fonts than Excel has' => [fn () => workbookFile(pricesSheet(''), '<fonts>'.str_repeat('<font/>', 65_600).'</fonts>'), [SheetText::TOO_LARGE]],
+    'a column told again and again' => [fn () => workbookFile(pricesSheet('', '<cols>'.str_repeat('<col min="1" max="16384" hidden="1"/>', 20_000).'</cols>')), [PopplerTool::BROKEN]],
+    'columns without a place' => [fn () => workbookFile(pricesSheet('', '<cols>'.str_repeat('<col hidden="1"/>', 20_000).'</cols>')), [PopplerTool::BROKEN]],
+    'very many joined cells' => [fn () => workbookFile(pricesSheet('', after: '<mergeCells>'.str_repeat('<mergeCell ref="A1:B2"/>', 100_001).'</mergeCells>')), [SheetText::TOO_LARGE]],
+    'words inside words inside words' => [fn () => workbookFile(pricesSheet('<row r="1"><c r="A1" t="inlineStr">'.str_repeat('<is><t>', 60).str_repeat('A', 4 << 20).str_repeat('</t></is>', 60).'</c></row>')), [PopplerTool::BROKEN]],
+    'shared words inside each other' => [fn () => workbookFile(pricesSheet(''), '', [str_repeat('<r><t>', 60).str_repeat('A', 4 << 20).str_repeat('</t></r>', 60)]), [PopplerTool::BROKEN]],
+    'an element inside a number' => [fn () => workbookFile(pricesSheet('<row r="1"><c r="A1"><v>50<v>00</v></v></c></row>')), [PopplerTool::BROKEN]],
+    'many shared words, as a long list has them' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.str_repeat('<si><t>a</t></si>', 249_000).'</sst>']), [PopplerTool::OK, PopplerTool::TOO_SLOW]],
+    'as many, each with a colour of its own' => [fn () => workbookFile(pricesSheet(''), parts: ['xl/sharedStrings.xml' => '<sst '.SHEET_XMLNS.'>'.str_repeat('<si><r><rPr><color rgb="FF000001"/></rPr><t>a</t></r></si>', 249_000).'</sst>']), [SheetText::TOO_LARGE, PopplerTool::TOO_SLOW]],
+]);
+
+it('confirms no number a person does not see for its row or its column', function (string $before, string $row, bool $hidden, bool $confirms, string $after = '') {
+    $cell = SheetText::read(workbookFile(pricesSheet("<row r=\"4\" {$row}>".cellXml('B4', 5000, 1).'</row>', $before, $after), PRICE_STYLES))->cell('Prices!B4');
+    expect($cell->hidden)->toBe($hidden)->and($cell->confirms(5000))->toBe($confirms);
+})->with([
+    'nothing said' => ['', '', false, true],
+    'a row of half a point' => ['', 'ht="0.5" customHeight="1"', true, false],
+    'a low row that is still read' => ['', 'ht="9" customHeight="1"', false, true],
+    'a column of a tenth of a sign' => ['<cols><col min="2" max="2" width="0.1" customWidth="1"/></cols>', '', true, false],
+    'all columns of no width' => ['<sheetFormatPr defaultColWidth="0" defaultRowHeight="15"/>', '', true, false],
+    'all columns of no width but this one' => ['<sheetFormatPr defaultColWidth="0" defaultRowHeight="15"/><cols><col min="2" max="2" width="12"/></cols>', '', false, true],
+    'all rows of no height' => ['<sheetFormatPr defaultRowHeight="0" customHeight="1"/>', '', true, false],
+    'all rows of no height but this one' => ['<sheetFormatPr defaultRowHeight="0" customHeight="1"/>', 'ht="15"', false, true],
+    'a number wider than its column: ####' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, false],
+    'as narrow, but joined with the next one' => ['<cols><col min="2" max="2" width="5"/></cols>', '', false, true, '<mergeCells><mergeCell ref="B4:C4"/></mergeCells>'],
+]);
+
+it('takes nothing for sure that a sheet says in two ways', function (string $before, string $after, bool $confirms) {
+    $two = fn (string $in): string => $in === '' ? '' : '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="r">'.$in.'</mc:Choice></mc:AlternateContent>';
+    $file = SheetText::read(workbookFile([...pricesSheet('<row r="1">'.cellXml('B1', 7).'</row>', $two($before), $after), 'Other' => '<sheetData><row>'.cellXml('A1', 8).'</row></sheetData>']));
+    expect($file->cell('Prices!B1')->confirms(7))->toBe($confirms)->and($file->cell('Other!A1')->confirms(8))->toBeTrue();
+})->with([
+    'nothing' => ['', '', true],
+    'a hidden column' => ['<cols><col min="2" max="2" width="9" hidden="1"/></cols>', '', false],
+    'a button, as many files have' => ['<controls><control shapeId="1" r:id="x"/></controls>', '', true],
+    'a newer rule with its own font' => ['', '<extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:cfRule><x14:dxf><font><color rgb="FFFFFFFF"/></font></x14:dxf></x14:cfRule></ext></extLst>', true],
+]);
+
+it('does not choose between two parts of one kind', function (string $more) {
+    $link = fn (string $id, string $type, string $to): string => "<Relationship Id=\"{$id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{$type}\" Target=\"{$to}\"/>";
+    $links = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$link('s1', 'worksheet', 'worksheets/sheet1.xml').$link('st', 'styles', 'styles.xml').$link('ss', 'sharedStrings', 'sharedStrings.xml');
+    $read = fn (string $all): string => SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 5000).'</row>'), PRICE_STYLES, parts: ['xl/_rels/workbook.xml.rels' => $all.'</Relationships>']))->state;
+    expect($read($links))->toBe(PopplerTool::OK)->and($read($links.preg_replace_callback('/^(\S+) (\S+) (\S+)$/', fn (array $m): string => $link($m[1], $m[2], $m[3]), $more)))->toBe(PopplerTool::BROKEN);
+})->with(['styles' => 's9 styles styles.xml', 'words' => 's9 sharedStrings sharedStrings.xml', 'two themes' => 'st theme styles.xml', 'one name for two links' => 's1 worksheet worksheets/sheet1.xml']);
+
 it('takes the last cell of the widest row without making the row', function () {
     $before = memory_get_peak_usage();
     $file = SheetText::read(workbookFile(pricesSheet('<row r="1048576" spans="1:999999999">'.cellXml('XFD1048576', 1).'</row>')));
