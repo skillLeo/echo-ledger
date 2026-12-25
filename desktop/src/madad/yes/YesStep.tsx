@@ -22,7 +22,8 @@ export interface YesStepProps {
 export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAskAgain }: YesStepProps) {
   const title = useId();
   const head = useRef<HTMLHeadingElement>(null);
-  const { kind, answers, refused, stopped, why } = step;
+  const { kind, answers, refused, stopped, starting, why } = step;
+  const waits = starting ? word("readOnly.opening", lang) : null;
   const w = (key: WordKey) => word(key, lang);
   // The button that was pressed is gone then: the keyboard goes on from the heading.
   const before = useRef(refused);
@@ -35,7 +36,7 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
       <div className="mdy-head" role="status">
         <FrameIcon name={refused ? "close" : "start"} />
         <h3 id={title} ref={head} tabIndex={-1}>{w(`yes.${refused ? "refused" : "none"}.${kind}`)}</h3>
-        <p className="mdy-quiet">{w(!refused ? "yes.first" : stopped ? `yes.stopped.${kind}` : "yes.refused.more")}</p>
+        <p className="mdy-quiet">{w(refused ? (stopped ? `yes.stopped.${kind}` : "yes.refused.more") : starting ? "readOnly.opening" : "yes.first")}</p>
       </div>
       {refused ? (
         <div className="mdy-acts"><Act look="outlined" onPress={onAskAgain}>{w("yes.again")}</Act></div>
@@ -51,14 +52,15 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
               return (
                 <div key={question} className="mdy-question">
                   <h4>{asked}</h4>
-                  {/* With two questions a press answers one of them, so its button stays and shows it. */}
-                  <Act look={yes ? "outlined" : "main"} icon="check" label={one ? undefined : `${asked} ${w("yes.all")}`} pressed={one ? undefined : yes} onPress={() => onYes(question)}>{w("yes.all")}</Act>
+                  {/* With two questions a press answers one of them, so its button stays and shows it. While the call is being
+                      started another press does nothing, and the button says why; "Someone said no" still counts. */}
+                  <Act busy={starting} reason={waits} look={yes ? "outlined" : "main"} icon="check" label={one ? undefined : `${asked} ${w("yes.all")}`} pressed={one ? undefined : yes} onPress={() => onYes(question)}>{w("yes.all")}</Act>
                 </div>
               );
             })}
             <div className="mdy-acts mdy-others">
               <Act look="outlined" onPress={onNo}>{w("yes.no")}</Act>
-              <Act look="quiet" onPress={onNotYet}>{w("yes.notYet")}</Act>
+              <Act reason={waits} look="quiet" onPress={onNotYet}>{w("yes.notYet")}</Act>
             </div>
           </div>
         </div>

@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import file from "../../../../tokens/words/call.json";
+import { timeText } from "../cards/valueText";
 import { word, type WindowLang } from "../words";
 import { startWhy, TheirYes, YesStep, type YesStepProps, type YesStepState } from "./index";
+import { pressedAt } from "./said";
 
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
 const one: YesStepState = { kind: "recording", answers: [{ question: "record_and_translate", yes: false }], refused: false };
@@ -104,12 +106,15 @@ describe("the sign during the call", () => {
     return { onNo, box: within(screen.getByRole("dialog")) };
   };
 
-  it("says what was pressed and when, with the same digits in all three languages", () => {
+  it("says what was pressed and when, with the clock the whole window uses", () => {
     for (const lang of LANGS) {
       const { box } = open("recording", lang);
-      expect(box.getByText(/16:05/), lang).toBeTruthy();
+      const time = timeText("16:05", lang)!;
+      expect(time).toContain("4:05");
+      expect(box.getByText(word("yes.pressed", lang, { time })), lang).toBeTruthy();
       cleanup();
     }
+    expect(pressedAt(new Date(2026, 11, 28, 0, 7), "en")).toBe(timeText("00:07", "en"));
   });
 
   it("asks once before it stops and deletes, and the keyboard lands on the choice that deletes nothing", () => {

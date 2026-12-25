@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const NOTHING: CallYes = { step: null, given: null };
-const ASKS: CallYes = { step: { kind: "recording", answers: [{ question: "record_and_translate", yes: false }], refused: false, stopped: false, why: null }, given: null };
+const ASKS: CallYes = { step: { kind: "recording", answers: [{ question: "record_and_translate", yes: false }], refused: false, stopped: false, starting: false, why: null }, given: null };
 const RUNS: CallYes = { step: null, given: { kind: "recording", pressedAt: new Date(2026, 11, 28, 16, 20).getTime() } };
 
 const notYet = vi.fn();
@@ -57,6 +57,20 @@ describe("the step in the real window", () => {
     expect(screen.getByRole("alert").textContent).toBe("It did not start. Press once more to try again.Audio error: no microphone");
     press("Everybody said yes");
     expect(pressed()).toEqual([{ yes: "record_and_translate" }]);
+  });
+
+  it("while the call is being started only a no counts, and the step says that it starts", async () => {
+    await draw({ ...ASKS, step: { ...ASKS.step!, starting: true } });
+    expect(screen.getAllByRole("status")[0].textContent).toBe("Nothing is recorded yetIt starts in a moment. Nothing is heard yet.");
+    press("Everybody said yes");
+    press("Not yet");
+    expect(notYet).not.toHaveBeenCalled();
+    for (const name of ["Everybody said yes", "Not yet"]) {
+      const why = screen.getByRole("button", { name }).getAttribute("aria-describedby");
+      expect(document.getElementById(why!)?.textContent, name).toBe("It starts in a moment. Nothing is heard yet.");
+    }
+    press("Someone said no");
+    expect(pressed()).toEqual(["no"]);
   });
 
   it("after a no in the call never says that nothing was heard", async () => {
