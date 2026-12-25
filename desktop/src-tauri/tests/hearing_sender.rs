@@ -356,7 +356,9 @@ async fn the_recording_is_the_same_byte_for_byte_whatever_the_relay_does() {
             let first = does[0];
             let relay = Relay::start(does).await;
             let (sender, _events) = sender_to(&relay, Policy::default());
-            SIDES.map(|side| recording.listen(side, Some(&sender)));
+            for side in SIDES {
+                recording.listen(side, Some(&sender));
+            }
             let got = || relay.got.lock().unwrap().raw;
             match first {
                 Does::Listens => {
@@ -405,7 +407,9 @@ async fn what_is_sent_is_what_is_in_the_file_at_the_same_place_and_a_gap_stays_a
     let relay = Relay::start(vec![Does::Listens]).await;
     let (sender, events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     play(&recording, a_call()).await;
     let (files, _) = recording.end();
     sender.stop();
@@ -430,7 +434,9 @@ async fn a_relay_that_is_away_is_told_once_the_last_five_seconds_wait_and_it_com
     let relay = Relay::start([vec![Does::Away; 40], vec![Does::Listens]].concat()).await;
     let (sender, events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     // 12 seconds in a moment: the relay is still away.
     for packet in 0..1_200 {
         for side in SIDES {
@@ -465,7 +471,9 @@ async fn a_relay_that_never_reads_is_told_and_left() {
     let policy = Policy { ping_every: Duration::from_millis(100), lost_after: Duration::from_millis(600), ..quick() };
     let (sender, events) = sender_to(&relay, policy);
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     // Until the network's own buffers are full nothing is seen; the missing answers to the pings end it.
     play(&recording, a_call()).await;
     until("a second connection with sound", || relay.got.lock().unwrap().raw > 0).await;
@@ -572,7 +580,9 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
     let relay = Relay::start(vec![Does::Listens]).await;
     let (sender, _events) = sender_to(&relay, quick());
     let recording = Recording::start();
-    SIDES.map(|side| recording.listen(side, Some(&sender)));
+    for side in SIDES {
+        recording.listen(side, Some(&sender));
+    }
     let give = |from: u64, to: u64, mic: f32| {
         for packet in from..to {
             for (side, value) in [(Channel::Mic, mic), (Channel::System, 0.1)] {
