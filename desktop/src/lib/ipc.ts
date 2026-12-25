@@ -3159,6 +3159,10 @@ export const api = {
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
   /** What a call would show if they said this: a card, or that it stays quiet. */
   trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  /** Whether that was good: `check` is the number of the check that spoke, 0 when none did. No word goes with it. */
+  rateTry: (id: string, check: number, good: boolean) => invoke<unknown>("person_try_rate", { id, check, good }),
+  /** One more text to learn from, read as a document is. */
+  addPersonText: (id: string, text: string) => invoke<unknown>("person_text_add", { id, text }),
   oldCalls: (id: string) => invoke<unknown>("old_calls", { id }),
   readOldCalls: (id: string, calls: number, usd: number) => invoke<unknown>("old_calls_read", { id, calls, usd }),
   stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),

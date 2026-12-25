@@ -83,8 +83,6 @@ if (only === "try") {
   const { person, teaching } = source;
   source.person = async (id) => ({ ...(await person(id)), tries: [] });
   source.teaching = async (id) => ({ ...(await teaching(id)), examples: [] });
-  delete source.addText;
-  delete source.rateTry;
   // Cards as the relay sends them.
   const sar = (value: number) => ({ kind: "amount" as const, value, unit: "SAR" });
   const card = { id: "card-them-1-1", why: { line_id: "them-1" }, since_ms: 0, level: "amber" as const };
