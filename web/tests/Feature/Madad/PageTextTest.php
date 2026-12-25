@@ -212,6 +212,32 @@ describe('every number is read twice', function () {
         'none' => ['no number here', []],
     ]);
 
+    it('takes no part of a number that is written with spaces', function (string $text, array $values) {
+        expect(PageText::numbers($text))->toBe($values);
+    })->with([
+        'a space' => ['15 000 SAR in 2 parts', [2]],
+        'a space nobody can break' => ["15\u{00A0}000 SAR", []],
+        'a narrow one' => ["15\u{202F}000 SAR", []],
+        'millions with a part' => ['1 234 567,50 and 7', [7]],
+        'Arabic digits' => ["\u{0661}\u{0665} \u{0660}\u{0660}\u{0660}", []],
+        'with a direction sign beside the space' => ["15\u{200E} 000", []],
+        'three packs of 100 g look the same' => ['3 100 g', []],
+        'a year, a time, a row of a list and a phone are none' => ['2026 100, at 10:30 100 people, 1. 500, 123 4567', [2026, 100, 10, 30, 100, 1, 500, 123, 4567]],
+        'two cells and two lines are two numbers' => ["15\t000\n15\n000", [15, '000', 15, '000']],
+    ]);
+
+    it('takes no part of a number with a sign in it that nobody sees', function (string $sign) {
+        expect(PageText::numbers("1{$sign}5 SAR and 15{$sign}000 SAR and 7"))->toBe([7]);
+    })->with(["\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2060}", "\u{00AD}", "\u{061C}", "\u{202C}", "\u{FEFF}"]);
+
+    it('does not confirm 15 on a page that says 15 000', function () {
+        $says = 'The price of the whole website is 15 000 SAR.';
+        $page = (new PageText(popplerSaying($says)))->read('%PDF-1.7')->page(1)->compared($says);
+        expect($page->confirms(15))->toBeFalse()
+            ->and($page->confirms(0))->toBeFalse()
+            ->and($page->compared(str_replace('15 000', '15,000', $says))->confirms(15))->toBeFalse();
+    });
+
     it('finds a code by its digits', function () {
         $page = (new PageText(popplerSaying('رقم الطلب 05512 والعدد 5512')))->read('%PDF-1.7', fn (): array => [1 => 'رقم الطلب 05512 والعدد 5512'])->page(1);
         expect($page->confirms('05512'))->toBeTrue()

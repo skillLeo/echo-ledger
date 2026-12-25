@@ -30,6 +30,18 @@ final class PageText
     /** The Arabic script: letters, vowel signs, digits, marks and joined shapes (not U+FEFF, which is no letter). */
     private const ARABIC = '/[\x{0600}-\x{06FF}\x{0750}-\x{077F}\x{0870}-\x{08FF}\x{FB50}-\x{FDFF}\x{FE70}-\x{FEFC}]/u';
 
+    /** Signs nobody sees: soft hyphen, joiners, direction signs, spaces without a width. */
+    private const UNSEEN = '[\x{00AD}\x{034F}\x{061C}\x{180E}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FE00}-\x{FE0F}\x{FEFF}]';
+
+    /**
+     * Digits a person may read as one number and a program as several: with a sign between them that nobody sees, or in
+     * threes with a space ("15 000"; "3 100 g" looks the same).
+     */
+    private const DOUBTFUL = '/(?<!\p{Nd})(?<!\p{Nd}[.,:\/٬٫،])(?:'
+        .'(?:\p{Nd}++[.,٬٫،])*+\p{Nd}{1,3}+(?:'.self::UNSEEN.'*+[ \x{00A0}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]'.self::UNSEEN.'*+\p{Nd}{3}(?!\p{Nd}))++'
+        .'|\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+(?:'.self::UNSEEN.'++\p{Nd}++(?:[.,:\/٬٫،]\p{Nd}++)*+)++'
+        .')(?:[.,٬٫،]\p{Nd}++)*+/u';
+
     /** Seconds for all runs on one file together: with what is left to do here, a file is answered in 10. */
     private const SECONDS = 8;
 
@@ -124,12 +136,14 @@ final class PageText
     /**
      * The numbers written in digits (Latin, Arabic or Urdu), as values, in their order and as often as they stand there;
      * a date or a time as its parts. A code (05512) and a number of more than 15 digits stay their digits: as values two
-     * different ones could look the same.
+     * different ones could look the same. What may be one number or several (DOUBTFUL) is left out: "15 000" must confirm
+     * neither 15 nor 15000, so a person looks at it.
      *
      * @return list<int|float|string>
      */
     public static function numbers(string $text): array
     {
+        $text = (string) preg_replace(self::DOUBTFUL, ' ', $text);
         preg_match_all('/\p{Nd}+(?:[.,:\/٬٫،]\p{Nd}+)*/u', self::spaced($text), $found);
         $out = [];
         foreach ($found[0] as $raw) {
