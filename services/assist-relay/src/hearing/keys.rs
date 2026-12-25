@@ -504,7 +504,7 @@ mod tests {
         for (says, wanted) in [("", Sound::Customers), ("sound = \"test\"", Sound::Test)] {
             for opted_out in [false, true] {
                 let mut ears: EarsConfig = toml::from_str(&format!("{says}\n{EARS}")).unwrap();
-                for id in ["munsit", "gpt-6.3-astra"] {
+                for id in ["munsit", "munsit-en-ar", "gpt-6.3-astra"] {
                     let own = ears.engines.entry(id.to_owned()).or_default();
                     own.opted_out = opted_out;
                 }
