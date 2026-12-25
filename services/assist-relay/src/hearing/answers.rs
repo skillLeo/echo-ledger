@@ -474,20 +474,27 @@ impl CallAnswers {
             // A question about a limit reads the same with a limit as without one, and it is never looked up.
             Answer::Nothing => {
                 let reply = madad_answers::not_sure(By::Me, (speak, read));
-                self.not_sure(&command_id, &reply);
-            }
-            Answer::NotSure(otherwise) => match self.search(text) {
-                Some(looks) => {
-                    self.counts.searches += 1;
-                    self.asked = Some(Asked {
-                        command_id,
-                        looks,
-                        otherwise,
-                    });
+                if is_public_limit(text, &today) {
+                    self.look_up(command_id, text, reply);
+                } else {
+                    self.not_sure(&command_id, &reply);
                 }
-                None => self.not_sure(&command_id, &otherwise),
-            },
+            }
+            Answer::NotSure(otherwise) => self.look_up(command_id, text, otherwise),
         }
+    }
+
+    /// `otherwise`: the answer when the web does not know it either.
+    fn look_up(&mut self, command_id: String, text: &str, otherwise: Reply) {
+        let Some(looks) = self.search(text) else {
+            return self.not_sure(&command_id, &otherwise);
+        };
+        self.counts.searches += 1;
+        self.asked = Some(Asked {
+            command_id,
+            looks,
+            otherwise,
+        });
     }
 
     /// A search for a public fact, when the text is a question for one and the web may be asked.
@@ -714,13 +721,24 @@ fn by_word(by: By) -> &'static str {
 /// The proofs that an answer may bring (docs/MADAD_CONTRACT.md, 6.2).
 fn may_be_shown(source: &&Value) -> bool {
     let kind = source.get("kind").and_then(Value::as_str);
-    matches!(kind, Some("web" | "document" | "call"))
+    matches!(kind, Some("web" | "document" | "call" | "voice_note"))
 }
 
 fn line_of(source: &Value) -> Option<String> {
     let is_here = source.get("kind").and_then(Value::as_str) == Some("this_call");
     let id = source.get("line_id").and_then(Value::as_str);
     id.filter(|_| is_here).map(str::to_owned)
+}
+
+/// "Minimum" is a word for our user's own limit, and it stands in the name of one public fact: the minimum wage. It is that one
+/// only when the question names its country; then the home country changes nothing.
+fn is_public_limit(text: &str, today: &str) -> bool {
+    let Some(day) = date(today) else { return false };
+    let country_for = |home| {
+        let search = Search::from_question(text, None, home, day).ok()?;
+        (search.subject_id() == "minimum_wage").then(|| search.country())
+    };
+    country_for("SA").is_some_and(|country| country_for("PK") == Some(country))
 }
 
 /// `2026-12-25`.

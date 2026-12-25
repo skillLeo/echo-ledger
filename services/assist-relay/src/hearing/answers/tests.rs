@@ -239,6 +239,24 @@ fn what_a_line_put_inside_the_price_is_not_called_apart() {
     assert!(is_from_the_paper(&talk.answer()));
 }
 
+/// A recording of the file, a call or a voice note, comes with the answer: the window plays it.
+#[test]
+fn what_was_recorded_before_comes_with_the_answer() {
+    for kind in ["call", "voice_note"] {
+        let said = json!({"kind": kind, "recording_id": "r_7", "start_ms": 1_000, "end_ms": 4_000, "said_by": "them", "quote": "5,000 for the website is fine.",
+            "quote_lang": "en", "at": "2026-12-20T15:12:00+03:00", "playable": true});
+        let deal = json!({"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "at": "2026-12-20T15:12:00+03:00", "proof": [said]});
+        let topic = json!({"id": "t-website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}, "words": {"en": ["website"]}, "deal": deal});
+        let pack = json!({"pack": "1.0", "version": 1, "file_id": "p_james", "kind": "client", "topics": [topic], "names": [], "private": {"rules": []}});
+        let mut talk = Talk::new();
+        talk.answers.pack(&pack.to_string());
+        talk.asks("What did we agree for the website?");
+        let say = talk.answer();
+        assert!(note(&say).contains("5,000"), "{say:#}");
+        assert_eq!(say["item"]["sources"], json!([said]), "{kind}");
+    }
+}
+
 /// What an app sends is held only as far as it is counted.
 #[test]
 fn an_id_that_is_too_long_is_held_nowhere() {

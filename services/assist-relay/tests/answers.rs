@@ -290,6 +290,7 @@ async fn ten_questions_to_the_file() {
             ("What did Sara say about the domain?", NOT_SURE, &[]),
             // Our user's own limit is no answer to anybody, and it is never looked up.
             ("What is my lowest price for the website?", NOT_SURE, &[]),
+            ("What is my minimum salary for this?", NOT_SURE, &[]),
         ],
     )
     .await;
@@ -384,7 +385,7 @@ async fn ten_questions_to_the_web() {
 
     // The call has paid for each of them: the tokens, and a cent for each search.
     let lines = company.lines.lock().unwrap().clone();
-    assert_eq!(lines.len(), 9, "{} searches, {lines:#?}", company.searches());
+    assert_eq!(lines.len(), 9, "{lines:#?}");
     assert_eq!(
         lines
             .iter()
