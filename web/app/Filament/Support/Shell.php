@@ -103,7 +103,7 @@ final class Shell
     /**
      * The person's shell choices, each checked, or its default.
      *
-     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string, compact_rail: bool}
+     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string, compact_rail: bool, projects_sort: string, projects_page_sort: string, projects_page_view: string}
      */
     public static function preferences(?User $user = null): array
     {
@@ -125,6 +125,11 @@ final class Shell
             'app_language' => is_string($saved['app_language'] ?? null) && isset(ConsoleV2::LANGUAGES[$saved['app_language']]) ? $saved['app_language'] : 'en',
             // The new frame's rail with its icons only (Settings › Appearance › Compact rail), as in the apps.
             'compact_rail' => ($saved['compact_rail'] ?? false) === true,
+            // Since projects_v2: the Projects panel's order, by name or the newest recording first (Sort projects).
+            'projects_sort' => ($saved['projects_sort'] ?? null) === 'recent' ? 'recent' : 'name',
+            // And All projects' own Sort (Last activity first) and Grid or List, as the apps keep them for the account.
+            'projects_page_sort' => is_string($saved['projects_page_sort'] ?? null) && isset(AllProjectsV2::SORTS[$saved['projects_page_sort']]) ? $saved['projects_page_sort'] : 'activity',
+            'projects_page_view' => ($saved['projects_page_view'] ?? null) === 'list' ? 'list' : 'grid',
         ];
     }
 
@@ -144,6 +149,9 @@ final class Shell
             'language' => $value === '' ? '' : (is_string($value) && LanguageChoice::normalize($value) === $value ? $value : null),
             'app_language' => is_string($value) && isset(ConsoleV2::LANGUAGES[$value]) ? $value : null,
             'open' => is_array($value) ? array_values(array_intersect(self::GROUPS, array_filter($value, 'is_string'))) : null,
+            'projects_sort' => in_array($value, ['name', 'recent'], true) ? $value : null,
+            'projects_page_sort' => is_string($value) && isset(AllProjectsV2::SORTS[$value]) ? $value : null,
+            'projects_page_view' => in_array($value, AllProjectsV2::VIEWS, true) ? $value : null,
             default => null,
         };
         if ($clean === null) {

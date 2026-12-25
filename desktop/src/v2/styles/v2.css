@@ -217,6 +217,86 @@
    tallest strokes stay inside. */
 :lang(ur) .el-input--area { padding: 0; }
 :lang(ur) :is(.el-input > textarea, textarea.el-input) { padding: var(--el-space-16) var(--el-space-12) var(--el-space-8); }
+/* The other fields that clip Urdu the same way. A text area scrolls, so its room goes inside it: the Assistant's
+   Composer (its frame keeps its look: the field reaches into the gaps beside it by as much as its start grew), a sent
+   item being edited, and a transcript line being edited (by the line's own language: an Urdu transcript's line in an
+   English window too, never an English transcript's in an Urdu window). */
+:lang(ur) .el-box__field { padding: var(--el-space-16) var(--el-space-8) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1); }
+:lang(ur) .el-bubble__field { padding-block: var(--el-space-16) var(--el-space-8); }
+.el-line-editor:lang(ur) { padding-block: var(--el-space-16) var(--el-space-8); }
+/* The title row's search: its box is the field face's line at urdu.caption (D4: Urdu never under 14 px) with its
+   border, 43 px in a row of 52 (48 with Windows' own title row), so the row keeps its height; zoomed in, the row is
+   never shorter than the box, as it is never shorter than its other controls. The field and the button's words draw
+   on that line, their start indents given back, so the words start where they did. The scope chip is an Urdu chip's
+   height (the caption line and its padding, D4 §3); its words keep the face's whole line, reaching past the chip above
+   and below, so the clip their ellipsis needs cuts nothing. Beside that chip the field is narrower: its clear button
+   keeps a gap from the words (a small one: the field's words keep their room). */
+:root:lang(ur) { --el-desktop-search-height: calc(var(--el-text-urdu-caption-size) * 2.9375 + 2 * var(--el-border-hairline)); }
+:lang(ur) .el-titlerow__search { font-size: var(--el-text-urdu-caption-size); }
+:lang(ur) :is(.el-titlerow__field, .el-titlerow__placeholder, .el-titlerow__scope > span) { font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font); line-height: normal; }
+:lang(ur) .el-titlerow__field::placeholder { line-height: normal; }
+:lang(ur) :is(.el-titlerow__field, .el-titlerow__placeholder) { margin-inline-start: calc(var(--el-space-8) * -1); }
+:lang(ur) .el-titlerow__field { min-block-size: calc(var(--el-text-urdu-caption-size) * 2.9375); text-indent: var(--el-space-8); }
+:lang(ur) .el-titlerow__field::-webkit-search-cancel-button { margin-inline-start: var(--el-space-4); }
+:lang(ur) :is(.el-titlerow__placeholder, .el-titlerow__scope > span) { padding-inline-start: var(--el-space-8); }
+:lang(ur) .el-titlerow__scope { padding-block: var(--el-space-4); padding-inline-start: 0; font-size: var(--el-text-urdu-caption-size); }
+:lang(ur) .el-titlerow__scope > span { margin-block: calc((var(--el-text-urdu-caption-line) - var(--el-text-urdu-caption-size) * 2.9375) / 2); }
+/* The command palette's field: the face's line at the field's size, the same empty or typed in (from the title row,
+   v2's, at the desktop body size with no padding of its own). */
+:lang(ur) .el-palette .palette-input {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font);
+  line-height: normal;
+  min-block-size: calc(var(--el-text-title-s-size) * 2.9375 + 2 * var(--el-space-4));
+  padding-block: var(--el-space-4);
+  text-indent: var(--el-space-8);
+  margin-inline-start: calc(var(--el-space-8) * -1);
+}
+:lang(ur) .el-palette .palette-input::placeholder { line-height: normal; }
+:lang(ur) .el-palette--row .palette-input { min-block-size: calc(var(--el-desktop-text-body-size) * 2.9375); padding-block: 0; }
+/* Urdu typed with the window in English. A field reads its direction from its words (dir="auto", D4 §8), so a field
+   holding words written right to left takes the Urdu field's face, line and room, at the Urdu sizes; English words keep
+   the English field. Each on its own rule: an engine without :dir() drops these and keeps the rest. */
+:is(.el-input > input, input.el-input:not([type="date"]), .el-menu__search-field):dir(rtl):not(:lang(ur)) {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font);
+  font-size: var(--el-text-urdu-body-size);
+  line-height: normal;
+  block-size: auto;
+  min-block-size: calc(var(--el-text-urdu-body-size) * 2.9375);
+  padding-block: 0;
+  text-indent: var(--el-space-8);
+}
+.el-input > input:dir(rtl):not(:lang(ur)) { margin-inline-start: calc(var(--el-space-8) * -1); }
+:is(input.el-input:not([type="date"]), .el-menu__search-field):dir(rtl):not(:lang(ur)) { min-block-size: calc(var(--el-text-urdu-body-size) * 2.9375 + 2 * var(--el-border-hairline)); }
+input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start: var(--el-space-4); }
+.el-menu__search-field:dir(rtl):not(:lang(ur)) { padding-inline-start: 0; }
+/* The whole top row grows with the title row's search box (zoomed in, the rail's top and the panel's head match it). */
+:root:has(.el-titlerow__field:dir(rtl)):not(:lang(ur)) { --el-desktop-search-height: calc(var(--el-text-urdu-caption-size) * 2.9375 + 2 * var(--el-border-hairline)); }
+.el-titlerow__field:dir(rtl):not(:lang(ur)) {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font);
+  font-size: var(--el-text-urdu-caption-size);
+  line-height: normal;
+  min-block-size: calc(var(--el-text-urdu-caption-size) * 2.9375);
+  text-indent: var(--el-space-8);
+  margin-inline-start: calc(var(--el-space-8) * -1);
+}
+.el-palette .palette-input:dir(rtl):not(:lang(ur)) {
+  font-family: "Noto Nastaliq Urdu Field", var(--el-text-urdu-body-font);
+  line-height: normal;
+  min-block-size: calc(var(--el-text-title-s-size) * 2.9375 + 2 * var(--el-space-4));
+  padding-block: var(--el-space-4);
+  text-indent: var(--el-space-8);
+  margin-inline-start: calc(var(--el-space-8) * -1);
+}
+.el-palette--row .palette-input:dir(rtl):not(:lang(ur)) { min-block-size: calc(var(--el-desktop-text-body-size) * 2.9375); padding-block: 0; }
+:is(.el-input > textarea, textarea.el-input, .el-box__field, .el-bubble__field, .el-line-editor):dir(rtl):not(:lang(ur)) {
+  font-family: var(--el-text-urdu-body-font);
+  font-size: var(--el-text-urdu-body-size);
+  line-height: var(--el-text-urdu-body-line);
+}
+.el-input--area:has(> textarea:dir(rtl)):not(:lang(ur)) { padding: 0; }
+:is(.el-input > textarea, textarea.el-input):dir(rtl):not(:lang(ur)) { padding: var(--el-space-16) var(--el-space-12) var(--el-space-8); }
+.el-box__field:dir(rtl):not(:lang(ur)) { padding: var(--el-space-16) var(--el-space-8) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1); }
+:is(.el-bubble__field, .el-line-editor):dir(rtl):not(:lang(ur)) { padding-block: var(--el-space-16) var(--el-space-8); }
 
 /* ---- Select ------------------------------------------------------------------------------------------------- */
 .el-select { position: relative; min-inline-size: 0; }
