@@ -199,8 +199,9 @@ describe("words of another language inside a sentence", () => {
       unmount();
       return found;
     };
-    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10"]);
+    expect(whole("We agreed 5,000 riyals, not $5k. That is 15% at 5:10 PM.", "en")).toEqual(["5,000", "$5k", "15%", "5:10 PM"]);
     expect(whole("From 5,000–6,000 or 4,500.50.", "en")).toEqual(["5,000", "6,000", "4,500.50"]);
+    expect(whole("کال · منگل 1 دسمبر 2026، 3:12 PM", "ur")).toEqual(["1", "2026", "3:12 PM"]);
     expect(whole("+2 more, −3 degrees", "en")).toEqual(["+2", "−3"]);
     expect(whole("ہاں کہنے کا مطلب: 4,000 ریال", "ur")).toEqual(["4,000"]);
     expect(whole("اتفقنا على 5,000 ريال", "ar", "local")).toEqual(["٥٬٠٠٠"]);
@@ -297,7 +298,6 @@ describe("a sentence to say", () => {
     const { container } = render(<div className="mdw">{says.map((say) => <SayCard key={say.id} say={say} lang={lang} digits="local" />)}</div>);
     for (const say of says) if (say.text) expect(container).toHaveTextContent(say.text);
     expect(container.querySelector(".mdc-say[lang='ur']")).toHaveAttribute("dir", "rtl");
-    // As many as the samples of the contract have: a new version brings more.
     const sources = says.flatMap((say) => say.sources ?? []);
     expect(sources.length).toBeGreaterThan(1);
     expect(container.querySelectorAll(".mdc-proof")).toHaveLength(sources.length);
