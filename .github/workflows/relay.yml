@@ -10,8 +10,8 @@ name: Relay
 on:
   push:
     # Branch pushes run only when the relay, one of Madad's crates (it is built from most of them), its deploy files, a
-    # file that its tests read or this file changed.
-    branches: ['**']
+    # file that its tests read or this file changed. A cc/ branch is tested on CircleCI (.circleci/config.yml).
+    branches: ['**', '!cc/**']
     paths:
       - 'services/assist-relay/**'
       - 'services/madad-*/**'
