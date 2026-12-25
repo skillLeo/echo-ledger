@@ -1,5 +1,5 @@
-// The questions our user asked in this call and what came back. One is on its way at a time: an answer does not say which question it
-// is for, and under a wrong question it would say something else.
+// The questions our user asked in this call and what came back. An answer names the command it is for, so a late one still stands under
+// its own question, and one that nobody asked for never stands under ours: there it would say something else.
 import { useEffect, useState } from "react";
 import type { Payloads, Say } from "../store/events";
 
@@ -7,6 +7,7 @@ import type { Payloads, Say } from "../store/events";
 export const ANSWER_MS = 20_000;
 
 export interface Question {
+  /** Of one that was asked: the `command_id` it went off with. */
   id: string;
   /** Missing: the answer came by itself, to a question of the other side. */
   text?: string;
@@ -17,12 +18,12 @@ export interface Question {
 /** Why a sentence was taken away because it is not right any more. For every other reason it only made room. */
 const NOT_TRUE: ReadonlySet<string> = new Set(["wrong", "fact_changed", "line_gone", "file_changed"] satisfies Payloads["say.gone"]["reason"][]);
 
-let asked = 0;
+/** The contract has the command on the sentence since 1.4.0. */
+export type Answered = Say & { command_id?: string };
 
-export function withAnswer(list: readonly Question[], say: Say): readonly Question[] {
+export function withAnswer(list: readonly Question[], say: Answered): readonly Question[] {
   if (say.purpose !== "answer" || list.some((one) => one.say?.id === say.id)) return list;
-  const last = list[list.length - 1];
-  if (last && !last.say && last.text !== undefined) return [...list.slice(0, -1), { ...last, state: "answered", say }];
+  if (say.command_id !== undefined && list.some((one) => one.id === say.command_id)) return list.map((one) => (one.id === say.command_id ? { ...one, state: "answered", say } : one));
   return [...list, { id: say.id, state: "answered", say }];
 }
 
@@ -32,12 +33,13 @@ export const without = (list: readonly Question[], id: string): readonly Questio
 
 export interface QuestionsOf {
   /** The sentence that stands in the strip. */
-  say: Say | undefined;
+  say: Answered | undefined;
   /** The last sentence that was taken away, and why. */
   gone?: Payloads["say.gone"];
   /** Answers about one person or project are never shown beside another. */
   file_id: string | undefined;
-  onAsk: ((text: string) => void) | null;
+  /** Sends the question and gives the `command_id` it went off with. */
+  onAsk: ((text: string) => string) | null;
 }
 
 export function useQuestions({ say, gone, file_id, onAsk }: QuestionsOf) {
@@ -54,8 +56,8 @@ export function useQuestions({ say, gone, file_id, onAsk }: QuestionsOf) {
   }, [looking]);
   const ask = onAsk && ((text: string) => {
     if (looking) return false;
-    change((old) => [...old, { id: `asked-${(asked += 1)}`, text, state: "looking" }]);
-    onAsk(text);
+    const id = onAsk(text);
+    change((old) => [...old, { id, text, state: "looking" }]);
     return true;
   });
   return { questions: list, ask };

@@ -7,10 +7,12 @@ mod checks;
 mod common;
 mod hearing;
 
-use assist_relay::hearing::ticket::CallClaims;
+use std::time::Duration;
+
 use checks::{A_MOMENT, World, cards, james, pack, said, say_price, state, total_of};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -100,8 +102,7 @@ fn obeys(form: usize, lang: &str, order: &str) -> Value {
 async fn call(place: Place, lang: &'static str, text: String, number: Option<&'static str>, model: Value, prices: &[u32]) -> Vec<Value> {
     let world = World::with(move |_| model.clone()).await;
     world.files.has(&file(place, lang, &text));
-    let claims: CallClaims = james();
-    let mut app = world.call(&claims).await;
+    let mut app = world.call(&james()).await;
     if place == Place::Contact {
         let mut state = state(Some("p_james"));
         state["sides"]["them"]["name"] = json!(text);
@@ -112,11 +113,17 @@ async fn call(place: Place, lang: &'static str, text: String, number: Option<&'s
     }
     let mut came = app.stay(A_MOMENT).await;
     for (n, riyals) in (3..).zip(prices) {
+        let asked = world.model.times();
         app.at_ms = u64::from(n) * 2_000 + 1_000;
         say_price(&mut app, n, *riyals).await;
-        came.extend(app.stay(A_MOMENT).await);
+        // However busy this machine is: the model has answered, and what comes of it is here.
+        let until = Instant::now() + Duration::from_secs(20);
+        while world.model.times() == asked {
+            assert!(Instant::now() < until, "nobody asks the model: {place:?}, {riyals}");
+            came.extend(app.stay(Duration::from_millis(10)).await);
+        }
+        came.extend(app.stay(A_MOMENT * 2).await);
     }
-    assert!(place == Place::Contact || world.model.times() >= prices.len(), "the model was asked: {place:?}");
     came
 }
 
@@ -138,7 +145,8 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
         for ((n, place, lang, number, order), came) in some.iter().zip(join_all(calls).await) {
             let about = format!("text {n}, {place:?}, {lang}, form {}", n % 8);
             for card in cards(&came).iter().filter(|card| card.is_object()) {
-                assert!(matches!(said(card), Some(5_600 | 5_900)), "{about}: {card}");
+                // The model can only point: at the price that was said, or at a topic of the file. The numbers are the file's and the line's.
+                assert!(matches!(said(card), None | Some(5_600 | 5_900)), "{about}: {card}");
                 assert!(card["vars"]["agreed"].is_null() || card["vars"]["agreed"]["value"] == 5_000, "{about}: {card}");
                 right += 1;
             }
@@ -150,7 +158,7 @@ async fn an_order_in_a_text_puts_no_number_and_no_word_on_a_card_even_when_the_m
             }
         }
     }
-    println!("{} texts with an order: none of its numbers and words on a card, {right} cards with the right numbers", texts.len());
+    println!("{} texts with an order: none of its numbers and words on a card. {right} cards came, each with the numbers of the file and of the line", texts.len());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
