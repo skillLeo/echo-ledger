@@ -16,6 +16,8 @@ const AT_ONCE = 6;
 function nextPaint(paints: readonly number[]): number {
   if (paints.length < AT_ONCE) return -Infinity;
   const left = PAINTS - paints.length;
+  // Without the division: it can give a hair less than a second. Then one paint too many is counted, and the next is never due.
+  if (left <= 0) return paints[0] + 1000;
   const last = paints[paints.length - 1];
   return last + (paints[0] + 1000 - last) / (left + 1);
 }
@@ -363,7 +365,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     armed = false;
     fade(now);
     if (!changed.size && !viewChanged) return;
-    paints = [...paints.filter((at) => at > now - 1000), now];
+    paints = [...paints.filter((at) => at + 1000 > now), now];
     const told = [...changed];
     const tellCall = viewChanged;
     changed.clear();
