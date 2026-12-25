@@ -1323,7 +1323,7 @@ fn read_together(rows: &mut [Row], places: &[Option<(usize, usize)>]) {
 }
 
 /// Whether a form in Arabic letters is written as this language writes: آمنة in Arabic, آمنہ in Urdu.
-fn letters_of(form: &str, lang: &str) -> bool {
+pub fn letters_of(form: &str, lang: &str) -> bool {
     let other = match lang {
         "ar" => "ہیکےںٹڈڑھۃۂ",
         "ur" => "ةيكىهأإ",

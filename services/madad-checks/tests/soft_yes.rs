@@ -164,7 +164,7 @@ fn quiet_while_the_checks_do_not_speak() {
 fn a_line_longer_than_anybody_speaks_is_quiet_and_asks_no_model() {
     let mut checks = asked_for_the_payment();
     let long = |times: usize| format!("{}the app is 4000 riyals, inshallah.", "and we will see ".repeat(times));
-    let many = line("them-4", 8_000, &("5 riyals. ".repeat(101) + "And the app, inshallah."));
+    let many = line("them-4", 8_000, &("5 riyals. ".repeat(250) + "And the app, inshallah."));
     assert!(many.facts.len() > 100, "{} facts", many.facts.len());
     for too_long in [line("them-3", 8_000, &long(400)), many] {
         let (step, out) = checks.line(&too_long);

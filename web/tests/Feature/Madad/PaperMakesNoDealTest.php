@@ -29,6 +29,7 @@ use Illuminate\Http\Client\Request as Sent;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -154,6 +155,8 @@ it('says of all twenty together only what a paper says: on the pages, in the nex
     }
     app(InterfaceFlags::class)->forget();
     $address = (string) parse_url(app(AgreementLinks::class)->make($s['agreement']->id, $s['file']->id, (int) $s['file']->workspace_id, (int) $s['user']->id)['url'], PHP_URL_PATH);
+    // A Livewire page of an earlier test would add its style and script to the first look at the card, and only to that.
+    Livewire::flushState();
     $card = fn (): string => (string) preg_replace('/name="code" value="[^"]+"/', '', (string) $this->api(json: false)->get($address)->assertOk()->assertSee('5,000 SAR')->getContent());
     [$before, $shown, $knew] = [tryUntouched($s), $card(), array_column(Known::of($s['file'])->facts, 'id')];
 

@@ -29,8 +29,8 @@ const PAIRS: Rows = &[
         "السعر تسعة آلاف ريال.",
         "السعر 9,000 ريال.",
         "",
-        "Ear2 agrees",
-        &["clear amount 9000 riyal «9,000 ريال» [9000 riyal=9,000 ريال(2)]"],
+        "Ear1 agrees",
+        &["clear amount 9000 riyal «تسعة آلاف ريال» [9000 riyal=9,000 ريال(2)]"],
     ),
     (
         "ar",
@@ -45,8 +45,8 @@ const PAIRS: Rows = &[
         "السعر تسعة آلاف ريال.",
         "السّعرُ تِسعةُ آلافِ ريال.",
         "",
-        "Ear2 agrees",
-        &["clear amount 9000 riyal «تِسعةُ آلافِ ريال» [9000 riyal=9,000 ريال(2)]"],
+        "Ear1 agrees",
+        &["clear amount 9000 riyal «تسعة آلاف ريال» [9000 riyal=9,000 ريال(2)]"],
     ),
     (
         "en",
@@ -428,7 +428,7 @@ const PAIRS: Rows = &[
         "",
         "Ear1",
         &[
-            "checking name خالد_المنصوري =khalid «لخالد المنصوري» [خالد_المنصوري=لخالد المنصوري(1) | null=للحل المنصوري(1)]",
+            "checking name خالد_المنصوري =khalid «لخالد المنصوري» [خالد_المنصوري=لخالد المنصوري(1) | للحل=للحل(1)]",
             "clear day today «اليوم» [today=اليوم(2)]",
         ],
     ),
@@ -480,7 +480,7 @@ const PAIRS: Rows = &[
         &["clear yesno no «No» [no=No(2)]", "clear not not «no» [not=no(2)]", "clear not not «can't» [not=can't(2)]"],
     ),
     ("en", "Half of it is paid now.", "A quarter of it is paid now.", "", "Ear1", &["checking number ? «Half» [?=Half(1) | ?=quarter(1)]"]),
-    ("ar", "لست موافق على السعر.", "لست موافق على السعر.", "", "Ear2 agrees", &["clear not not «لست» [not=لست(2)]"]),
+    ("ar", "لست موافق على السعر.", "لست موافق على السعر.", "", "Ear1 agrees", &["clear not not «لست» [not=لست(2)]"]),
     ("ar", "لست موافق على السعر.", "أنا موافق على السعر.", "", "Ear1", &["checking not not «لست» [not=لست(1) | null=أنا(1)]"]),
     (
         "en",
