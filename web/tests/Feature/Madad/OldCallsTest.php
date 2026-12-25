@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
@@ -148,6 +150,17 @@ it('tells how far it is, stops when they say so, and keeps what was read', funct
     oldCallsAsk($w, '/read', ['calls' => 2, 'usd' => 0.4])->assertStatus(202);
     readJobRun();
     expect($this->model->asked)->toBe(3);
+});
+
+it('stops an old call too that was written down anew while it waited', function () {
+    $w = oldCallsFile(1);
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.2])->assertStatus(202);
+    $w['calls'][0]['transcript']->update(['kind' => TranscriptKind::Alternate]);
+    $w['calls'][0]['session']->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'x', 'segments' => readJobLines(READ_CALL_JOB), 'completed_at' => now()->subHour()]);
+    expect(readJobSource($w['calls'][0])->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'asked']);
+    oldCallsAsk($w, '/stop', [])->assertJson(['data' => ['waiting' => 0, 'price' => ['calls' => 1]]]);
+    readJobRun();
+    expect($this->model->asked)->toBe(0);
 });
 
 it('finishes the call that is being read when they stop, and does not stop a call that ended just now', function () {

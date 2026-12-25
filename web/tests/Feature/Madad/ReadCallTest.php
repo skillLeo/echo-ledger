@@ -159,6 +159,15 @@ it('gives a price and a day of one thing two topics, and the next call the same 
         ->and(readCallFile($w))->toBe(['website-date monday said', 'website-date thursday said', 'website-price 5000 offered', 'website-price 6000 offered']);
 });
 
+it('puts a price to the very topic that was named when another one has the same name', function () {
+    $w = factsWorld();
+    readCallDoor($w)->saveTopic('website-old', 'price', ['en' => 'Website'], 'code');
+    $second = readCallDoor($w)->saveTopic('website-new', 'price', ['en' => 'Website'], 'code');
+    [, $taken] = readCallTaken($w, [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.']]);
+    readCallSaved($w, $taken, [new Claim('L1', 'five thousand riyals', 'price', 'offered', topic: $second)], []);
+    expect(ClientFact::query()->where('kind', 'price')->sole()->topic_id)->toBe($second);
+});
+
 it('adds nothing twice when a call is read again, and what nobody answered and nobody says any more is gone', function () {
     $w = factsWorld();
     [, $taken] = readCallTaken($w);

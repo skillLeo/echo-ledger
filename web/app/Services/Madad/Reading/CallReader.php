@@ -37,7 +37,7 @@ use Throwable;
  *
  * @phpstan-import-type Taken from ProjectFacts
  *
- * @phpstan-type Going array{taken: Taken, part: int, key: string}
+ * @phpstan-type Going array{taken: Taken, part: int, key: string, again?: int}
  */
 final class CallReader
 {
@@ -88,6 +88,10 @@ final class CallReader
             if (! $isFirst || $taken['try'] > self::TRIES) {
                 return $over('failed', 'lost');
             }
+            // Taken anew while this part stood in the queue: asking it would be paid for nothing.
+            if ($going !== null && ! $door->isBeingRead($taken)) {
+                return null;
+            }
             $lines = Lines::ofCall($segments, $taken['my_speaker']);
             if (array_filter($lines, static fn (Line $line): bool => $line->clear) === []) {
                 return $over('skipped', 'empty');
@@ -106,7 +110,15 @@ final class CallReader
 
             return null;
         } catch (NotRead $e) {
-            return $over($e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
+            if ($going !== null && $e->later && ($going['again'] ?? 0) + 1 < self::TRIES && $door->isBeingRead($taken)) {
+                // The parts before it are read and paid: only this one is asked again.
+                ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, [...$going, 'again' => ($going['again'] ?? 0) + 1, 'key' => (string) Str::ulid()])
+                    ->delay(now()->addMinutes(ReadForFacts::BUSY_MINUTES));
+
+                return $e->why;
+            }
+
+            return $over($going === null && $e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
         } catch (ApiError $e) {
             // Nothing was asked: no key, turned off, or the money of the month is used up. It waits for better days.
             return $over('waiting', $e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', asked: false);
