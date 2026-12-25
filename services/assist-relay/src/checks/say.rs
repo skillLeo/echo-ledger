@@ -880,7 +880,7 @@ fn block(name: &str, json: &str) -> String {
 }
 
 /// The whole request. Nothing that changes from question to question stands before the cache mark.
-fn body(model: &str, file: &str, call: &str) -> Bytes {
+fn body(model: &str, is_fast: bool, file: &str, call: &str) -> Bytes {
     let mut body = json!({
         "model": model,
         "output_config": {"effort": "low"},
@@ -892,8 +892,7 @@ fn body(model: &str, file: &str, call: &str) -> Bytes {
         ]}],
         "max_tokens": MOST_TOKENS,
     });
-    // The other model has no fast way and refuses the word.
-    if model == MODEL {
+    if is_fast {
         body["speed"] = "fast".into();
     }
     body.to_string().into()
@@ -1201,9 +1200,12 @@ impl SayModel {
         Some(value)
     }
 
-    /// The price list of this moment, with the price of the fast way for the model that is asked in it. The server's list does not have
-    /// that one: it is in the relay's own.
-    fn books(&self) -> Arc<Books> {
+    /// The price list of this moment. For a question in the fast way it has the price of that for the model that is asked in it. The
+    /// server's list does not have that one: it is in the relay's own.
+    fn books(&self, is_fast: bool) -> Arc<Books> {
+        if !is_fast {
+            return Books::new(self.config.clone(), self.costs.clone());
+        }
         let mut config = (*self.config.get()).clone();
         let own = RelayConfig::built_in().models.remove(MODEL);
         let fast = config.model(MODEL).and_then(|spec| spec.fast).or(own.as_ref().and_then(|spec| spec.fast));
@@ -1661,11 +1663,13 @@ impl Sayings {
         }
         let (file, call) = (file_block(facts), call_block(about, facts, &self.seen(about)));
         let (kind, model) = about.who();
-        let body = body(model, &file, &call);
+        // The other model has no fast way and refuses the word.
+        let is_fast = model == MODEL && self.door.is_fast(kind);
+        let body = body(model, is_fast, &file, &call);
         // The most it can cost, also paid when nobody sees how it ends: nothing of it is in the cache, and it writes as much as it may.
         let everything = std::str::from_utf8(&body).map_or(u32::MAX, upper_tokens);
         let most = Usage { cache_write_tokens: everything, output_tokens: MOST_TOKENS, ..Usage::default() };
-        let asker = Asker::new(self.door.clone(), self.model.books(), &self.call, self.clock);
+        let asker = Asker::new(self.door.clone(), self.model.books(is_fast), &self.call, self.clock);
         let leave = asker.open(used::Question { kind, model, language: row_of(about.speak.code(), false), most, until })?;
         self.counts.sent += 1;
         Ok(Box::pin(self.model.clone().send(key, body, leave)))
@@ -1988,10 +1992,11 @@ mod tests {
         let usage = Usage { input_tokens: 100, cached_input_tokens: 1_000, cache_write_tokens: 10, cache_write_hour_tokens: 0, output_tokens: 50 };
         let config = Arc::new(Shared::new(RelayConfig::built_in()));
         let model = SayModel::new("http://127.0.0.1:9", Arc::new(Shared::new(None)), config.clone(), Arc::new(used::LogCosts));
-        let price = |name: &str| model.books().price(name, &usage);
+        let price = |name: &str| model.books(true).price(name, &usage);
         let usual = |name: &str| Books::new(config.clone(), Arc::new(used::LogCosts)).price(name, &usage);
         assert_eq!((price(MODEL), usual(MODEL)), (100 * 8 + 400 + 10 * 10 + 50 * 40, 100 * 4 + 200 + 10 * 5 + 50 * 20));
         assert_eq!(price("claude-haiku-5-5"), usual("claude-haiku-5-5"));
+        assert_eq!(model.books(false).price(MODEL, &usage), usual(MODEL), "only in the fast way");
         let mut other = RelayConfig::built_in();
         let spec = other.models.get_mut(MODEL).expect("it is in the list");
         (spec.price.output, spec.fast) = (30.0, None);
