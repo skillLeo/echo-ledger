@@ -1,5 +1,6 @@
-//! `data/answers.json`: what people really answer after a read back, in four writings. No friendly "maybe" is ever a yes.
+//! `data/answers*.json`: what people really answer after a read back, in four writings. No friendly "maybe" is ever a yes.
 //! A real yes that is missed costs one more tap: `MISSED` holds how many are, so that nobody loses one by accident.
+//! `data/next-lines.json`: what they say right behind their yes, and whether it opens everything again.
 
 mod common;
 
@@ -11,7 +12,7 @@ use serde_json::json;
 /// For each writing: the real yeses that are not taken, and how many of them this crate refuses. The others are missed
 /// because the shared number reader finds no answer in their words, so the ears never compare one.
 const MISSED: [(&str, usize, usize); 4] =
-    [("en", 2, 0), ("ar", 2, 1), ("ur", 4, 0), ("ur-Latn", 3, 1)];
+    [("en", 6, 0), ("ar", 3, 0), ("ur", 9, 0), ("ur-Latn", 6, 0)];
 
 #[derive(Deserialize)]
 struct Row {
@@ -22,7 +23,13 @@ struct Row {
 }
 
 fn rows() -> Vec<Row> {
-    serde_json::from_str(include_str!("../data/answers.json")).expect("answers.json")
+    let files = [
+        include_str!("../data/answers.json"),
+        include_str!("../data/answers-2.json"),
+        include_str!("../data/answers-3.json"),
+    ];
+    let read = |text| -> Vec<Row> { serde_json::from_str(text).expect("answers") };
+    files.into_iter().flat_map(read).collect()
 }
 
 /// Whether the deal stands after this answer. `heard`: the ears found a yes in it, whatever the shared reader says.
@@ -50,7 +57,8 @@ fn is_agreed(row: &Row, read_aloud: bool, heard: bool) -> bool {
         &row.lang,
         WELL,
     );
-    if heard && answer.facts.iter().all(|fact| fact.kind != "yesno") {
+    if heard {
+        answer.facts.retain(|fact| fact.kind != "yesno");
         answer.facts.push(common::from(json!({
             "id": "them-9/yes", "kind": "yesno", "value": "yes", "state": "clear", "ears": 2,
             "in_shown": [0, 1], "sound": [from, from + 2_000], "soft": false,
@@ -66,7 +74,7 @@ fn enough_answers_of_both_kinds() {
         let rows: Vec<Row> = rows().into_iter().filter(|row| row.lang == lang).collect();
         let yes = rows.iter().filter(|row| row.yes).count();
         assert!(
-            rows.len() >= 30 && rows.len() - yes >= yes,
+            rows.len() >= 80 && rows.len() - yes >= yes,
             "{lang}: {yes} of {}",
             rows.len()
         );
@@ -111,4 +119,40 @@ fn real_yeses_are_taken() {
         }
     }
     assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[derive(Deserialize)]
+struct Next {
+    lang: String,
+    next: String,
+    opens: bool,
+}
+
+/// "Yes, that works." and right behind it "And the app is free.": only what adds nothing leaves the yes as it is.
+#[test]
+fn the_line_behind_a_yes_is_read_like_the_yes() {
+    let rows: Vec<Next> =
+        serde_json::from_str(include_str!("../data/next-lines.json")).expect("next-lines.json");
+    let offers = [
+        ("en", "The website is 5,000 riyals.", "Yes, that works for me."),
+        ("ar", "الموقع بخمسة آلاف ريال.", "نعم، تمام."),
+        ("ur", "ویب سائٹ پانچ ہزار ریال کی ہے۔", "جی ہاں، ٹھیک ہے۔"),
+        ("ur-Latn", "Website paanch hazaar riyal ki hai.", "Haan, theek hai."),
+    ];
+    let mut wrong = Vec::new();
+    for (lang, offer, yes) in offers {
+        let rows: Vec<&Next> = rows.iter().filter(|row| row.lang == lang).collect();
+        assert!(rows.iter().filter(|row| row.opens).count() >= 14 && rows.iter().filter(|row| !row.opens).count() >= 10);
+        for row in rows {
+            let mut call = Call::new(lang);
+            call.read_out(offer);
+            call.them(yes);
+            assert!(call.state_now() == AgreedState::Agreed, "{yes}");
+            call.says(Side::Them, 700, &row.next);
+            if (call.state_now() == AgreedState::Agreed) == row.opens {
+                wrong.push(format!("{lang}: {} opens {}", row.next, row.opens));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

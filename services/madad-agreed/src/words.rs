@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use madad_core::data::{number_words, strings};
+use madad_core::data::number_words;
+pub use madad_core::data::strings;
 use madad_core::key_facts::{arabic_prefixes, guess_lang, language, read};
 use madad_core::text::{Token, tokens};
 use serde_json::Value;
@@ -18,10 +19,6 @@ const LIVE: &str = include_str!("../data/live.json");
 pub enum List {
     /// The yes itself: "yes", "no problem", "تمام".
     Yes,
-    /// It sounds like a yes and is none: "got it", "yeah right".
-    NeverYes,
-    /// Nice words that finished calls take for a yes when nothing else is said: "great", "زبردست". Beside a yes they are fine.
-    Praise,
     /// Words that may stand beside a yes: "that works for me".
     WithYes,
     Filler,
@@ -31,7 +28,16 @@ pub enum List {
     Asks,
     /// A question only at the begin of a sentence: "can you".
     AsksFirst,
-    Hesitates,
+    /// The begin of a question that may be about something else than the deal: "do you need".
+    AsksElse,
+    /// "Anything else", "any questions": about something else, whatever is in the deal.
+    AnythingElse,
+    /// What a call speaks about beside the deal: a receipt, the hosting.
+    OtherThing,
+    /// The small words of such a question: "send you a", "for tomorrow".
+    ElseWords,
+    /// What may stand in front of it: "okay", "by the way".
+    BeforeElse,
     Maybe,
     /// "About", "or so".
     Roughly,
@@ -39,16 +45,8 @@ pub enum List {
     LimitBefore,
     /// "5,000 or more".
     LimitAfter,
-    Wished,
-    But,
-    Except,
     Condition,
     Rejected,
-    TakeBack,
-    /// "When can you start?", "send me the contract": what people say once they agree.
-    ThenNext,
-    /// "Yes, that's", "okay, we": somebody who goes on in a moment.
-    Unfinished,
     Thanks,
     Included,
     NotIncluded,
@@ -56,28 +54,24 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 25] = [
+    pub const ALL: [List; 21] = [
         List::Yes,
-        List::NeverYes,
-        List::Praise,
         List::WithYes,
         List::Filler,
         List::Tags,
         List::Asks,
         List::AsksFirst,
-        List::Hesitates,
+        List::AsksElse,
+        List::AnythingElse,
+        List::OtherThing,
+        List::ElseWords,
+        List::BeforeElse,
         List::Maybe,
         List::Roughly,
         List::LimitBefore,
         List::LimitAfter,
-        List::Wished,
-        List::But,
-        List::Except,
         List::Condition,
         List::Rejected,
-        List::TakeBack,
-        List::ThenNext,
-        List::Unfinished,
         List::Thanks,
         List::Included,
         List::NotIncluded,
@@ -87,26 +81,22 @@ impl List {
     fn keys(self) -> &'static [&'static str] {
         match self {
             List::Yes => &["yes_strong", "yes_weak"],
-            List::NeverYes => &["never_yes"],
-            List::Praise => &["yes_strong", "yes_weak"],
             List::WithYes => &["with_yes"],
             List::Filler => &["filler"],
             List::Tags => &["tags"],
             List::Asks => &["asks"],
             List::AsksFirst => &["asks_first"],
-            List::Hesitates => &["hesitates"],
+            List::AsksElse => &["asks_else"],
+            List::AnythingElse => &["anything_else"],
+            List::OtherThing => &["other_thing"],
+            List::ElseWords => &["else_words"],
+            List::BeforeElse => &["before_else"],
             List::Maybe => &["maybe"],
             List::Roughly => &["roughly"],
             List::LimitBefore => &["limit_before"],
             List::LimitAfter => &["limit_after"],
-            List::Wished => &["wished"],
-            List::But => &["but"],
-            List::Except => &["except"],
             List::Condition => &["condition"],
             List::Rejected => &["rejected"],
-            List::TakeBack => &["take_back"],
-            List::ThenNext => &["then_next"],
-            List::Unfinished => &["unfinished"],
             List::Thanks => &["thanks"],
             List::Included => &["included"],
             List::NotIncluded => &["not_included"],
@@ -118,29 +108,18 @@ impl List {
     /// it (`not_in`). With each, whether Arabic letters may grow onto it.
     fn phrases(self, tables: &Tables, lang: &str) -> Vec<(String, bool)> {
         let mut out = Vec::new();
-        let words = number_words();
-        let yes = strings(&words["meaning"]["answer"]["yes"]);
-        if self == List::Praise {
-            for (key, writing) in self.keys().iter().flat_map(|key| LANGS.map(|w| (key, w))) {
-                let left_out = strings(&tables.live["leave_out"][key][writing]).into_iter();
-                out.extend(
-                    left_out
-                        .filter(|phrase| !yes.contains(phrase))
-                        .map(|phrase| (phrase, writing == "ar")),
-                );
-            }
-            return out;
-        }
         if self == List::Yes {
             // The shared list of answers does not say which language a phrase is in.
+            let words = number_words();
             let not_in = strings(&words["not_in"][lang]);
-            let yes = yes.into_iter();
+            let yes = strings(&words["meaning"]["answer"]["yes"]).into_iter();
             out.extend(
                 yes.filter(|phrase| !not_in.contains(phrase))
                     .map(|phrase| (phrase, true)),
             );
         }
-        let not_in = strings(&tables.calls["not_in"][lang]);
+        let of_both = [&tables.calls, &tables.live].map(|table| strings(&table["not_in"][lang]));
+        let not_in = of_both.concat();
         for key in self.keys() {
             for writing in LANGS {
                 let left_out = strings(&tables.live["leave_out"][key][writing]);
@@ -167,7 +146,7 @@ type Phrase = (Vec<String>, bool);
 /// Phrases by their first word.
 type Phrases = HashMap<String, Vec<Phrase>>;
 
-const LANGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
+pub const LANGS: [&str; 4] = ["en", "ar", "ur", "ur-Latn"];
 
 /// A language without its own lists is read like English.
 fn folded(lang: &str) -> &'static HashMap<List, Phrases> {
@@ -211,6 +190,7 @@ pub fn load() {
         folded(lang);
         read("", Some(lang));
     }
+    crate::forms::load();
 }
 
 const ENDS: [char; 6] = ['.', '!', '?', '؟', '۔', '\n'];
@@ -271,6 +251,12 @@ impl<'a> Said<'a> {
             .is_some_and(|words| words.iter().zip(phrase).skip(1).all(|(a, b)| a.word == *b))
     }
 
+    /// A pause before this word, or the line begins or ends here.
+    pub fn has_pause(&self, word: usize) -> bool {
+        const PAUSES: [char; 12] = [',', '،', '؛', ';', ':', '.', '۔', '!', '?', '؟', '–', '—'];
+        word == 0 || self.words.get(word).is_none_or(|word| word.gap.contains(PAUSES))
+    }
+
     /// These words ask something, also without a question mark. `before`: the words that may stand in front of a question,
     /// such as "okay, so".
     pub fn asks(&self, words: &Range<usize>, before: &Known) -> bool {
@@ -309,17 +295,6 @@ impl<'a> Said<'a> {
             let mut hits = self.hits(*list).into_iter();
             hits.any(|hit| !is_kind(&hit) && !is_name(&hit))
         })
-    }
-
-    /// "Got it", "I'm with you": it is no yes, unless more words make it one: "I agree with you".
-    pub fn sounds_like_yes(&self) -> bool {
-        let with_yes = self.hits(List::WithYes);
-        let is_more = |hit: &Range<usize>, with: &Range<usize>| {
-            with.start <= hit.start && hit.end <= with.end && with.len() > hit.len()
-        };
-        self.hits(List::NeverYes)
-            .iter()
-            .any(|hit| !with_yes.iter().any(|with| is_more(hit, with)))
     }
 
     /// "About 5,000", "5,000 or so", and for a value that is no day also "at least 5,000" and "from 5,000". The `كذا` of
@@ -370,6 +345,15 @@ impl<'a> Said<'a> {
             .filter(|i| self.stands(&name, *i))
             .map(|i| i..i + name.len())
             .collect()
+    }
+
+    /// Two names have a word in common: "first payment", "second payment".
+    pub fn is_like(&self, a: &str, b: &str) -> bool {
+        let words = |name: &str| -> Vec<String> {
+            tokens(name, self.lang).into_iter().flat_map(|token| forms(&token.word, self.lang)).collect()
+        };
+        let a = words(a);
+        words(b).iter().any(|word| a.contains(word))
     }
 
     /// The words that these characters cover.

@@ -1,0 +1,142 @@
+{
+ "about": "The whole answers that are a yes, and what may stand beside one. A line is a yes only when every word of it is covered by these forms and one of them is a yes. (a|b) is one of these, (a|b)? may be missing, <name> is one of the set with this name. {v} is a value that was read back, {t} the name of its topic, {me} the name of our user.",
+ "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
+ "kinds": {
+  "yes": "a yes when it stands alone",
+  "opens": "a yes, but behind a value it asks: 'five thousand, correct'",
+  "beside": "stands beside a yes and is none: 'good', 'perfect'",
+  "first": "only at the begin of a line",
+  "then_stop": "a pause or the end of the line follows: 'yes brother, okay', and not 'my brother agreed'",
+  "alone": "a pause or an end on both sides",
+  "next": "only in the line behind a yes: what people say once they agree",
+  "undo": "takes the yes back at any time, wherever it stands in the line",
+  "no": "a whole line that says no"
+ },
+ "not_in": {"ur": ["تم", "إي", "أي", "اي"]},
+ "the": ["the", "our", "your", "my", "this"],
+ "sets": {
+  "it": "it|that|this",
+  "its": "it's|its|it is|that's|thats|that is|this is",
+  "i": "i|we",
+  "im": "i'm|im|i am|we're|we are",
+  "lets": "let's|lets|let us",
+  "very": "very|really|totally|fully|completely|absolutely|perfectly|quite|just",
+  "fine": "fine|okay|ok|good|great|perfect|alright|all right",
+  "forme": "for me|for us|with me|with us|by me|by us",
+  "tome": "to me|to us",
+  "yes": "yes|yeah|yep|yup|sure|okay|ok",
+  "naam": "نعم|ايه|أيوه|ايوا|إيوه|إي|أي|إي نعم|ايه نعم|أكيد|طبعا|أوكي|اوكيه|تمام|أبشر|ماشي|تم|حاضر",
+  "ana": "أنا|احنا|إحنا|نحن|حنا",
+  "zain": "زين|زينة|حلو|حلوة|كويس|كويسة|ممتاز|ممتازة|جميل|رائع|جيد|مناسب|مناسبة",
+  "haan": "ہاں|ہاں جی|جی ہاں|جی بالکل|بالکل|بلکل|ضرور|جی ضرور|یقینا|اوکے|بے شک",
+  "manzoor": "منظور|قبول|ٹھیک|صحیح|درست|مناسب|پکا|پکی|ڈن|فائنل|اوکے|طے",
+  "kardein": "کر دیں|کر دو|کر دیجیے|کر لیں|کرتے ہیں|کر لیتے ہیں|کر دیتے ہیں",
+  "han": "haan|han|haan ji|han ji|ji haan|ji han|ji bilkul|bilkul|zaroor|ji zaroor|yaqeenan|ok|okay|beshak",
+  "theek": "theek|thik|teek|theik",
+  "hai": "hai|he|hay",
+  "pakka": "manzoor|manzur|qubool|qabool|theek|thik|teek|sahi|durust|munasib|pakka|pakki|done|final|ok|okay|tay",
+  "kardo": "kar dein|kar den|kar do|kar lein|karte hain|kar lete hain|kar dete hain",
+  "raazi": "raazi|razi|muttafiq",
+  "acha": "acha|achha|accha",
+  "bohat": "bohat|bahut|bohot"
+ },
+ "forms": {
+  "yes": {
+   "en": ["yes|yeah|yep|yup|sure|okay|ok|absolutely|definitely|certainly|of course|exactly|indeed|alright|all right|sure thing", "(yes|yeah|okay|ok|alright|all right|sure|deal|agreed|done) then", "(yes|yeah|yep) (it|that) is",
+    "(all|we're|we are|it's|it is|that's|that is)? agreed ((on|to|with|at) (it|that|this|the price|{v}))?", "<i> (do|<very>)? agree ((on|to|with) (it|that|this|you|the price|{v}))?",
+    "<i> (do|can|<very>)? accept (it|that|this|the price|that price|this price|the offer|your offer|{v})?", "<i> confirm (it|that|this|the price|{v})?", "confirmed|accepted|approved",
+    "(i'll|we'll|i will|we will|i|we) take it ((for|at) {v})?", "<i> can (do|live with|work with) (it|that|this|{v})",
+    "(<its>|i have|we have|we've got|we got|you have|you've got|you got) a deal (then|on that|(for|at|on) {v})?", "deal|done|done deal|consider it done", "(deal|done) (for|at|on) {v}",
+    "that works (well|fine|great|perfectly)?", "<it>? works (well|fine|great|perfectly)? <forme>", "(<it> (will|would|does)|that'll) work (well|fine|great|perfectly)? <forme>?",
+    "<its>? (<very>|all)? <fine> <forme>", "<its> <very>? fine", "the price is <very>? (fine|okay|ok) <forme>?",
+    "<im> (<very>|more than)? (happy|fine|okay|ok|good|cool|comfortable|satisfied|pleased|on board) with (it|that|this|the price|that price|this price|{v})", "<very>? happy with (it|that|this|the price)", "<im> (in|on board)",
+    "<lets> (do|shake on|go with|go for|go ahead with) (it|that|this|{v})", "<lets> go ahead", "<lets> close the deal",
+    "<it>? sounds <very>? good <tome>?", "no (problem|problems|issue|issues|objection|objections) (at all|with (it|that|this)|(from|on) (my|our) side|for me|for us)?", "not a problem",
+    "<its> <very>? (right|correct)", "<it> suits (me|us) (well|fine)?",
+    "{v} (is|sounds|would be|will be) <very>? <fine> <forme>?", "{v} works (well|fine|great|perfectly)? <forme>?", "{v} it is", "{v} is (a deal|agreed|the deal)", "{v} <fine> <forme>",
+    "{v} for {t} (is|sounds) <very>? <fine> <forme>?", "{v} for {t} works (well|fine)? <forme>?", "{t} (for|at) {v} (is|sounds) <very>? <fine> <forme>?", "{t} (for|at) {v} works (well|fine)? <forme>?", "{t} is <very>? <fine> <forme>?"],
+   "ar": ["<naam>", "خلاص تم", "ماشي الحال", "تمام التمام", "إي والله|ايه والله", "بالتأكيد", "أبشر بسعدك",
+    "(<ana>|كلنا)? (موافق|موافقة|موافقين|موافقون) (عليه|عليها|معك|معاك|معكم|تماما|على (هذا|كذا|السعر|هالسعر|الاتفاق|{v}))?", "<ana>? (متفق|متفقة|متفقين|متفقون) (عليه|معك|معاك|معكم|على (هذا|كذا|السعر|{v}))?", "<ana> (راضي|راضية|راضين)",
+    "اتفقنا (خلاص|عليه|على (هذا|كذا|السعر|{v}))?", "(أوافق|نوافق) (عليه|على (هذا|كذا|السعر|{v}))?", "(قبلت|قبلنا|أقبل|نقبل) (به|فيه|بهذا|بالسعر|بهالسعر|العرض|{v})?", "(معتمد|نعتمد|اعتمد|اعتمدنا) (هذا|كذا|السعر)?",
+    "ما (في|فيه|به) (أي)? (مشكلة|مانع|إشكال|اعتراض) (أبدا)?", "(مافي|مافيه|مفيش|لا|مو|مهي|مش) (مشكلة|مانع|إشكال)", "ما (عندي|عندنا) (أي)? (مشكلة|مانع|إشكال|اعتراض) (أبدا)?",
+    "(هذا|السعر|السعر هذا|هالسعر|كذا|المبلغ)? (يناسبني|يناسبنا|مناسب لي|مناسب لنا|مناسبة لي|مناسبة لنا|زين لي|كويس لي|يمشي معي|يمشي معنا|ماشي معي)",
+    "(كذا|كده|هيك|كله|كل شيء) تمام", "تمام (كذا|كده|هيك|معي|معنا|عندي|جدا)", "توكلنا على الله|على بركة الله", "تم الاتفاق (عليه|على (هذا|كذا|السعر|{v}))?", "(خلينا|خلنا|يلا)? نمشي (عليه|على (هذا|كذا|{v}))",
+    "{v} <zain>", "(هذا|هذا الكلام|كلامك) (صحيح|صح|مضبوط|سليم)"],
+   "ur": ["<haan>", "ہاں ہاں|جی ہاں بالکل|بالکل جی", "(بالکل|بلکل|یہ|یہی|سب|یہ بالکل)? ٹھیک ہے (جی)?", "(بالکل|بلکل) <manzoor> (ہے)?", "(صحیح|درست|مناسب|پکا|پکی|ڈن|فائنل|اوکے|طے|قبول|منظور) ہے",
+    "(مجھے|ہمیں|ہم کو|مجھ کو|میری طرف سے|ہماری طرف سے) (یہ|بالکل|یہ بالکل|یہ قیمت|{v})? (منظور|قبول|ٹھیک|اوکے|ڈن|پکا) (ہے|ہیں)?", "منظور|قبول|ڈن|پکا|پکی|ڈیل|ڈیل ڈن|ڈن ڈیل|پکا ڈن",
+    "(ڈیل|سودا|بات) (پکی|پکا|ڈن|فائنل|طے) (ہے|سمجھیں|ہو گئی|ہو گیا)?", "(ڈیل|بات) (ہو گئی|ہوگئی)", "پکی بات (ہے)?", "(ڈن|پکا|فائنل|ڈیل|اوکے) (کریں|کرو|سمجھیں|سمجھو|ہو گیا|ہوگیا|ہو گئی|<kardein>)", "طے (ہو گیا|ہوگیا|ہوا|ہو گئی|سمجھیں)",
+    "(میں|میں بھی)? (اس سے|اس پر|آپ سے)? (متفق|راضی) ہوں", "(ہم|ہم سب) (اس سے|اس پر|آپ سے)? (متفق|راضی) ہیں", "(مجھے|ہمیں)? (اس سے)? اتفاق ہے",
+    "(مجھے|ہمیں)? کوئی (مسئلہ|پرابلم|ایشو|اعتراض|دقت) نہیں (ہے)?", "(یہ)? چلے گا", "بسم اللہ (کریں|کرتے ہیں|کیجیے)", "(ٹھیک ہے|ہاں|جی ہاں|اوکے|ڈن) <kardein>",
+    "{v} (میں|پر|ہی)? (بالکل)? <manzoor> (ہے|ہیں)?", "{v} (چلے گا|چلیں گے)", "{t} (بالکل)? (ٹھیک|منظور|ڈن|فائنل|پکی|پکا) ہے"],
+   "ur-Latn": ["<han>", "haan haan|ji haan bilkul|bilkul ji|haan bilkul", "(bilkul|ye|yeh|yehi|yahi|sab)? <theek> <hai> (ji)?", "bilkul <pakka> <hai>?", "(sahi|durust|munasib|pakka|pakki|done|final|ok|okay|tay|qubool|qabool|manzoor|manzur) <hai>",
+    "(mujhe|mujhay|hamein|humein|hamen|humen|meri taraf se|hamari taraf se) (ye|yeh|bilkul|ye bilkul|{v})? (manzoor|manzur|qubool|qabool|theek|thik|ok|okay|done|pakka) (hai|hain)?", "manzoor|manzur|qubool|qabool|done|pakka|pakki|deal|deal done|done deal|pakka done",
+    "(deal|sauda|baat) (pakki|pakka|done|final|tay) (hai|samjhein|ho gayi|ho gaya)?", "(deal|baat) ho gayi", "pakki baat <hai>?", "(done|pakka|final|deal|ok|okay) (karein|karen|karo|samjhein|samjho|ho gaya|ho gayi|<kardo>)", "tay (ho gaya|hua|ho gayi|samjhein)",
+    "(main|mein|main bhi)? (is se|is par|aap se)? <raazi> (hoon|hun|hu)", "(hum|ham|hum sab) (is se|is par|aap se)? <raazi> hain", "(mujhe|hamein|humein)? (is se)? ittefaq hai",
+    "(mujhe|hamein|humein)? koi (masla|problem|issue|aitraz|diqqat) (nahi|nahin|nai) (hai)?", "(ye|yeh)? chalega", "bismillah (karein|karen|karte hain)", "(<theek> <hai>|haan|ji haan|ok|okay|done) <kardo>",
+    "{v} (mein|main|par|pe|hi)? (bilkul)? <pakka> (hai|hain)?", "{v} (chalega|chalenge)", "{t} (bilkul)? (theek|thik|manzoor|done|final|pakki|pakka) <hai>"]
+  },
+  "opens": {
+   "en": ["(<yes>|exactly|absolutely)? correct"],
+   "ar": ["<naam>? (صح|صحيح|مضبوط|بالضبط)"],
+   "ur": ["(<haan>|جی)? (صحیح|درست)"],
+   "ur-Latn": ["(<han>|ji)? (sahi|durust)"]
+  },
+  "beside": {
+   "en": ["<its>? (<very>|all)? (good|great|perfect|excellent|wonderful|brilliant|lovely|awesome|fantastic|super|cool|nice|fair|reasonable|fine|okay|ok|alright|all right|settled)", "fair enough", "(good|great|perfect|fine) then",
+    "<it>? sounds <very>? (great|perfect|fair|fine|okay|ok|reasonable|right|excellent|lovely) <tome>?", "please", "please? go ahead", "go for it", "go ahead with (it|that|this)", "good to go", "you got it|you've got it",
+    "<its>? (exactly|just)? what (i|we|i've|we've|i have|we have|we both) (said|agreed|agreed on|discussed|talked about|had in mind)", "as (i|we)? (said|agreed|discussed)", "(from|on) (my|our) side",
+    "<its>? (a|the) (good|fair|great|right|best)? (price|deal|offer|number|amount)", "(good|fair|great) (price|deal|offer)", "the price is <very>? (good|great|fair|right|perfect|reasonable)", "i like (it|that)", "{me}",
+    "and? (many thanks|thanks|thanks a lot|thanks so much|thanks very much|thank you|thank you very much|thank you so much|much appreciated|cheers)", "<i> appreciate it",
+    "and? {v}", "(for|at|on) {v}", "(so|and)? (<its>|the price is) {v} (for {t})?", "and? {v} for {t}", "and? {t} (for|at|is|costs|will be)? {v}", "and? for? {t}"],
+   "ar": ["<zain> (جدا|كذا|كده|هيك)?", "كذا (زين|حلو|كويس|ممتاز|أوكي|ماشي)", "(أوكي|ماشي) (كذا|كده|هيك)", "خلاص|يلا|يالله|والله|معقول", "السعر (هذا)? (<zain>|تمام|معقول|أوكي|مضبوط)", "هذا (هو)? (السعر|المبلغ|الرقم|الاتفاق|المطلوب)", "هذا هو",
+    "(هذا|هو|هذا هو)? (اللي|الذي) (اتفقنا عليه|اتفقنا|قلناه|قلنا|قلنا عليه|تكلمنا عنه)", "(مثل ما|زي ما|كما) (اتفقنا|قلنا)", "مية (بالمية|مية|في المية)", "صح عليك", "على راسي|على عيني|من عيوني", "(من) (ناحيتي|ناحيتنا|جهتي|جهتنا|طرفي|طرفنا)",
+    "شكرا (لك|لكم|جزيلا|كثير|كثيرا)?", "(مشكور|مشكورين) (كثير)?", "تسلم|تسلم يدك|تسلمون|ما قصرت|الله يسلمك", "(الله)? (يعطيك|يعطيكم) العافية", "جزاك الله خير|الله يجزاك خير|بارك الله فيك|الله يبارك فيك|الله يوفقك",
+    "{v}", "على {v}", "(السعر|المبلغ|بسعر|بمبلغ) {v}", "{t} (بسعر|بمبلغ)? {v}", "{v} (مقابل|حق)? {t}", "{t}"],
+   "ur": ["جی|جی جی|ٹھیک|مناسب|زبردست|بہترین|شاندار|پرفیکٹ", "بہت (اچھا|خوب|بہتر|اعلی)", "(یہ|بہت)? (اچھا|اچھی بات) ہے", "قیمت (بالکل)? (ٹھیک|اچھی|مناسب|صحیح|درست) ہے", "(مجھے|ہمیں) (یہ)? پسند ہے", "چلیں|چلو|چلیے|چلیں جی",
+    "(یہی|یہ ہی)? (طے ہوا ہے|طے ہوا تھا)", "(یہی|یہ ہی|یہی بات) (طے ہے|طے تھا|بات ہوئی تھی|بات ہوئی ہے|ہوئی تھی|کہا تھا|کہی تھی)", "(جیسے|جیسا) (کہا|کہا تھا|طے ہوا|طے ہوا تھا|بات ہوئی تھی)",
+    "ہم (لیتے ہیں|لے لیتے ہیں)", "لے لیتے ہیں", "ہو گیا|ہوگیا|ہو گئی", "سو فیصد", "(بہت|بہت بہت|آپ کا|آپ کا بہت)? شکریہ (آپ کا)?", "(بڑی|بہت|آپ کی)? مہربانی (آپ کی)?", "جزاک اللہ (خیر)?", "تھینک یو|تھینکس",
+    "{v} (ہے|ہیں|میں|پر|ہی)?", "قیمت {v}", "{t} (کے|کا|کی|کے لیے|کے لئے|کی قیمت)? {v} (ہے|ہیں)?", "{v} (میں|پر)? {t} (کے|کا|کی|کے لیے|کے لئے)?", "{t} (کے لیے|کے لئے)?"],
+   "ur-Latn": ["ji|ji ji|theek|thik|munasib|zabardast|behtareen|shandar", "<bohat> (<acha>|khoob|behtar|aala)", "(ye|yeh|<bohat>)? (<acha>|achi baat) <hai>", "(qeemat|price) (bilkul)? (theek|thik|achi|munasib|sahi) <hai>", "(mujhe|hamein|humein) (ye|yeh)? pasand <hai>", "chalein|chalen|chalo|chaliye|chalein ji",
+    "(yehi|yahi)? (tay hua hai|tay hua tha)", "(yehi|yahi|yehi baat|yahi baat) (tay hai|tay tha|baat hui thi|baat hui hai|hui thi|kaha tha|kahi thi)", "(jaise|jaisa) (kaha|kaha tha|tay hua|tay hua tha|baat hui thi)",
+    "hum (lete hain|le lete hain)", "le lete hain", "ho gaya|ho gayi", "so feesad", "(<bohat>|<bohat> <bohat>|aap ka|aap ka <bohat>)? (shukriya|shukria) (aap ka)?", "(bari|<bohat>|aap ki)? (meherbani|mehrbani) (aap ki)?", "jazak allah (khair)?",
+    "{v} (hai|hain|mein|main|par|pe|hi)?", "(qeemat|price) {v}", "{t} (ke|ka|ki|ke liye|ki qeemat|ki price)? {v} (hai|hain)?", "{v} (mein|main|par|pe)? {t} (ke|ka|ki|ke liye)?", "{t} (ke liye)?"]
+  },
+  "first": {
+   "en": ["hmm|hm|mm|mhm|uh huh|uh|um|er|ah|oh|aha|well|so|right|now|and|look|listen|you know|okay so|ok so"],
+   "ar": ["همم|آه|أها|أوه|طيب|والله|شوف|بص|اسمع"],
+   "ur": ["ہمم|اچھا|اوہ|دیکھیں|سنیں|جی"],
+   "ur-Latn": ["<acha>|dekhein|dekhen|sunein|sunen|arey|arre"]
+  },
+  "then_stop": {
+   "en": ["sir|madam|ma'am|brother|bro|boss|dear|my dear|mate|man|friend|my friend|buddy|habibi", "(<lets>|you can|we can|<i> can|please)? (start|begin|get started|proceed)"],
+   "ar": ["يا (أخي|أخوي|حبيبي|صديقي|أستاذ|أستاذي|باشا|طويل العمر|{me})", "حبيبي|أستاذ|أستاذي|باشا|طال عمرك", "(يلا|خلينا|خلنا|نقدر)? (نبدأ|نبدا|نمشي|نكمل) (الشغل|العمل)?", "(ابدأ|ابدأوا|ابدوا) (الشغل|العمل)"],
+   "ur": ["بھائی|بھائی جان|بھائی صاحب|جناب|صاحب|سر|سر جی|یار|میرے بھائی|میرے دوست|دوست|استاد|میڈم", "(کام)? شروع (کریں|کرو|کیجیے|<kardein>)", "بسم اللہ"],
+   "ur-Latn": ["bhai|bhai jaan|bhai sahab|bhai sahib|janab|sahib|sahab|sir ji|yaar|yar|mere bhai|mere dost|dost|ustad|madam", "(kaam)? shuru (karein|karen|karo|kijiye|<kardo>)", "bismillah"]
+  },
+  "alone": {
+   "en": ["my brother"],
+   "ar": ["أخي|أخوي|صديقي"],
+   "ur": ["<kardein>", "کریں"],
+   "ur-Latn": ["<kardo>", "karein|karen|karo"]
+  },
+  "next": {
+   "en": ["(so|and|okay)? when (can|do|will|could|should) (i|we|you) (start|begin|get started|sign|pay)", "(so|and|now|please)? send (me|us)? (the|your|a) (contract|agreement|invoice|papers|paperwork|bank details|account number) (please|over|to me|to us)?", "where (do|can|should) <i> (sign|pay)", "how (do|can|should) <i> pay",
+    "<lets> sign (it|the contract|the agreement)?", "(i'll|we'll|i will|we will) (wait|be waiting) for (the|your) (contract|agreement|invoice)", "(<im>)? looking forward to it", "see you (soon|then|tomorrow)?", "bye|bye bye|goodbye|take care", "have a (good|nice|great) (day|evening|weekend)"],
+   "ar": ["متى (نبدأ|نبدا|تبدأ|تبدا|تبدأون|تبدون|نوقع)", "(أرسل|أرسلوا|أرسلي|ابعث) (لي|لنا)? (العقد|الفاتورة|الاتفاق|الأوراق|رقم الحساب)", "أحول لك", "(خلينا|خلنا|يلا)? نوقع (العقد)?", "وين (أوقع|نوقع|أحول)", "مع السلامة|في أمان الله|إلى اللقاء"],
+   "ur": ["(اور|تو|اچھا)? (کام)? کب (سے)? شروع (کریں|کریں گے|کرو گے|کر سکتے ہیں|ہوگا|کرتے ہیں)?", "(معاہدہ|کنٹریکٹ|ایگریمنٹ|بل|انوائس|اکاؤنٹ نمبر) (مجھے|ہمیں)? (بھیج دیں|بھیجیں|بھیج دو|بھیج دیجیے)", "خدا حافظ|اللہ حافظ"],
+   "ur-Latn": ["(aur|to|<acha>)? (kaam)? kab (se)? shuru (karein|karen|karenge|karoge|kar sakte hain|hoga|karte hain)?", "(contract|agreement|bill|invoice|account number) (mujhe|hamein|humein)? (bhej dein|bhejein|bhej do|bhej dijiye)", "khuda hafiz|allah hafiz"]
+  },
+  "undo": {
+   "en": ["take (it|that|this) back", "(change|changed) (my|our) mind", "deal is off", "no deal", "call it off", "cancel the deal", "forget (the|about the) deal", "on second (thought|thoughts)", "not agreed", "(don't|do not|didn't|did not|can't|cannot|can not) (agree|accept)"],
+   "ar": ["غيرت رأيي|غيرنا رأينا", "أتراجع|تراجعت|تراجعنا|نتراجع", "ما اتفقنا", "(مو|مب|مش|ماني|لست|غير|مانا) (موافق|موافقة|موافقين)", "(ما|لا) (أوافق|نوافق|أقبل|نقبل)", "(ألغي|نلغي|الغوا|ألغ) الاتفاق"],
+   "ur": ["واپس (لیتا|لیتی) ہوں|واپس لیتے ہیں", "ارادہ بدل", "(منظور|متفق|راضی|قبول) نہیں", "(ڈیل|سودا) (کینسل|ختم|نہیں)"],
+   "ur-Latn": ["wapas (leta|leti) (hoon|hun)|wapas lete hain", "irada badal", "(manzoor|manzur|<raazi>|qubool|qabool) (nahi|nahin|nai)", "(deal|sauda) (cancel|khatam|khatm|nahi|nahin)"]
+  },
+  "no": {
+   "en": ["(sorry|wait|actually|oh|hold on|well)? (no|nope) (no|sorry|wait|actually|thanks|thank you|not yet)?", "(no|sorry|wait)? not yet"],
+   "ar": ["(آسف|عفوا|لحظة|معليش|والله)? (لا|لأ) (لا|والله|آسف|عفوا|لحظة|شكرا|معليش)?", "(لا)? (مو|مب|مش) الحين"],
+   "ur": ["(معذرت|سوری|رکیں|ایک منٹ|جی|ارے)? نہیں (نہیں|جی|یار|بھائی|سوری)?", "(نہیں)? ابھی نہیں"],
+   "ur-Latn": ["(maazrat|sorry|ruko|ek minute|ji|arey)? (nahi|nahin|nai) (nahi|nahin|ji|yaar|bhai|sorry)?", "(nahi|nahin)? abhi (nahi|nahin)"]
+  }
+ }
+}
