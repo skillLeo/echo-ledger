@@ -557,6 +557,28 @@ class CallScreensTest {
     }
 
     @Test
+    fun `what is not checked is said in the place of nothing to fix`() {
+        val ready = live.copy(fileId = "p_sara", pack = CallState.Pack("ready", 7, 7))
+        val said = listOf(
+            ready to "L.okQuiet",
+            live to "strip.noFile",
+            live.copy(fileId = "p_sara") to "strip.fileNotRead",
+            ready.copy(pack = CallState.Pack("none")) to "strip.fileNotRead",
+            ready.copy(pack = CallState.Pack("reading", 3, 7)) to "strip.fileNotRead",
+            ready.copy(looks = "off") to "strip.notAll",
+            ready.copy(sentences = "off") to "L.okQuiet",
+            ready.copy(checks = "paused") to "strip.noChecks"
+        )
+        show(CallNow(ready))
+        for ((lang, case) in listOf("en", "ar", "ur").flatMap { lang -> said.map { lang to it } }) {
+            language = lang
+            now = CallNow(case.first)
+            compose.waitForIdle()
+            assertEquals("$lang ${case.first}", listOf(case.second), said.map { it.second }.distinct().filter { has(words(it)) })
+        }
+    }
+
+    @Test
     fun `a button with nothing behind it is not drawn`() {
         actions = actions(full = false)
         show(SavedCall.at("ur", SavedCall.TALK))

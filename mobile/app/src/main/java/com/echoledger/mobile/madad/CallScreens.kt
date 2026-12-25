@@ -360,10 +360,22 @@ private fun HelpHead(now: CallNow, around: CallAround) {
             Word(words.word("L.okQuiet"), EchoTokens.Phone.callNote, app.success)
         }
     }
+    now.state?.notChecked?.let { Word(words.word(it), EchoTokens.Phone.callNote, app.textSecondary) }
 }
 
 /**
- * Said only when the person's file is read, the captions come and every check runs, and nothing is open: no red word in the
+ * What is not checked now, while the call runs and the checks are on: that stands there, and never "nothing to fix".
+ */
+private val CallState.notChecked: String?
+    get() = when {
+        state != "live" || checks != "on" || level == "captions" -> null
+        pack?.state != "ready" -> if (fileId == null) "strip.noFile" else "strip.fileNotRead"
+        looks == "off" -> "strip.notAll"
+        else -> null
+    }
+
+/**
+ * Said only when the checks have the person's file, the captions come and every check runs, and nothing is open: no red word in the
  * newest line, no card this version cannot show. Silence alone is no promise.
  */
 private val CallNow.nothingToFix: Boolean
@@ -372,7 +384,7 @@ private val CallNow.nothingToFix: Boolean
         val runs = state.state == "live" && state.captions == "on" && state.checks == "on" && state.level != "captions"
         val newest = lines.lastOrNull { !it.gone }?.line
         val doubted = newest != null && (newest.facts.any { it.look.red } || newest.translation?.doubt.orEmpty().isNotEmpty())
-        return runs && state.pack?.state == "ready" && !unknownCard && !doubted
+        return runs && state.notChecked == null && !unknownCard && !doubted
     }
 
 private val LEVELS = listOf("captions" to "level.captionsOnly", "needed" to "level.whenNeeded", "every_line" to "level.everyLine")
