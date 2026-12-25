@@ -1,7 +1,11 @@
 //! How a refused start reaches the person (Phase 1B). The app usually sits in the menu bar or tray with its main window
 //! closed, and a closed window is destroyed (C9), so an `app:error` sent then is heard by nobody. What was refused must
 //! still say why: a shortcut or a menu click opens the window with the reason in it, and a meeting that cannot be recorded
-//! gets a system notification, because nobody pressed anything and a window must not jump in front of the call.
+//! gets a system notification, because nobody pressed anything and a window must not jump in front of the call. Record on
+//! the "Record?" prompt is a press in the middle of a call: the window comes, and a notification where it can't.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -67,6 +71,9 @@ pub fn asked_by_meeting(error: &AppError) -> Asked {
 /// Says `message` the way `asked` calls for. A notification goes through its category (Phase 1C): a meeting that is not
 /// being recorded is Call capture & readiness, which the quiet hours never hold back; the rest is Recording.
 pub fn say(app: &AppHandle, message: &str, asked: Asked) {
+    if asked != Asked::Start && said_already(SAID.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), message, Instant::now()) {
+        return;
+    }
     let focused = app.get_webview_window(MAIN).is_some_and(|window| window.is_focused().unwrap_or(false));
     match route(focused, asked) {
         Route::Toast => {
@@ -84,6 +91,66 @@ pub fn say(app: &AppHandle, message: &str, asked: Asked) {
             }
         }
     }
+}
+
+/// How long the main window may take to come to the front before a notification says it too ([`say_in_front`]).
+const IN_FRONT_WITHIN: Duration = Duration::from_secs(3);
+
+/// Auto mode tries a call by itself again after a refused Record, about 3 s and 8 s later (`detect`, the watchdog): the
+/// same reason from those tries is not said once more for this long.
+const SAID_FOR: Duration = Duration::from_secs(15);
+
+/// The reason [`say_in_front`] said last, and when.
+static SAID: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+/// Whether `message` is what [`say_in_front`] said just now (pure).
+fn said_already(said: Option<&(String, Instant)>, message: &str, now: Instant) -> bool {
+    said.is_some_and(|(text, at)| text == message && now.saturating_duration_since(*at) < SAID_FOR)
+}
+
+/// Says why a call the person asked to record is not recorded, so that they see it during the call: the main window comes
+/// to the front with the reason, as after a shortcut ([`Asked::Start`]), built when it was closed. Where it can't come (a
+/// call in full screen, a system that keeps the app in use in front, EchoLedger's windows kept off), a notification says
+/// the same.
+pub fn say_in_front(app: &AppHandle, message: &str) {
+    *SAID.lock().unwrap_or_else(|p| p.into_inner()) = Some((message.to_string(), Instant::now()));
+    say(app, message, Asked::Start);
+    let (app, message) = (app.clone(), message.to_string());
+    tauri::async_runtime::spawn(async move {
+        if comes_in_front(|| in_front(&app), IN_FRONT_WITHIN, Duration::from_millis(250)).await {
+            return;
+        }
+        let sent = crate::notifications::send(&app, crate::notifications::Category::CallCapture, "EchoLedger", &crate::words::tr(&message));
+        // Full storage: a click on it opens Free up space, as after a call auto mode could not record.
+        if sent && crate::storage::recording_blocked(crate::storage::current(&app).as_ref()) {
+            crate::storage::note_notified(&app);
+        }
+    });
+}
+
+/// Whether `in_front` says yes within `limit`, asked every `every`.
+async fn comes_in_front(in_front: impl Fn() -> bool, limit: Duration, every: Duration) -> bool {
+    let since = Instant::now();
+    loop {
+        if in_front() {
+            return true;
+        }
+        if since.elapsed() >= limit {
+            return false;
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+/// Whether the person has the main window before them: it has the focus, and on a Mac its Space is the one in view (a call
+/// in full screen is a Space of its own, and macOS may be set not to leave it for a window).
+fn in_front(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window(MAIN) else { return false };
+    #[cfg(target_os = "macos")]
+    if !crate::overlay::macos::on_space_in_view(&window) {
+        return false;
+    }
+    window.is_focused().unwrap_or(false)
 }
 
 /// `lifecycle::emit` keeps the event until the page of a window still being built listens.
@@ -141,6 +208,39 @@ mod tests {
         }
         assert_eq!(asked_by_menu("pause", false), Asked::Other);
         assert_eq!(asked_by_menu("auto", false), Asked::Other);
+    }
+
+    #[tokio::test]
+    async fn the_main_window_has_a_moment_to_come_to_the_front_before_a_notification_says_it_too() {
+        let (limit, every) = (Duration::from_secs(60), Duration::from_millis(2));
+        assert!(comes_in_front(|| true, limit, every).await, "in front already");
+        let asked = std::cell::Cell::new(0);
+        let third_time = || {
+            asked.set(asked.get() + 1);
+            asked.get() == 3
+        };
+        assert!(comes_in_front(third_time, limit, every).await, "built, then shown");
+        assert!(!comes_in_front(|| false, Duration::from_millis(20), every).await, "a call in full screen: never");
+        let code = include_str!("refusal.rs");
+        let front = &code[code.find("pub fn say_in_front(").unwrap()..];
+        let front = &front[..front.find("\n}\n").unwrap()];
+        let window = front.find("say(app, message, Asked::Start);").expect("the main window, as after a shortcut");
+        let notice = front.find("crate::notifications::Category::CallCapture, \"EchoLedger\", &crate::words::tr(&message)").expect("the same words");
+        assert!(window < notice, "{front}");
+    }
+
+    #[test]
+    fn the_tries_after_a_refused_record_do_not_say_the_same_reason_again() {
+        let at = Instant::now();
+        let said = Some(("The storage is full.".to_string(), at));
+        let later = |s: u64| at + Duration::from_secs(s);
+        assert!(said_already(said.as_ref(), "The storage is full.", later(4)), "auto mode's own try");
+        assert!(said_already(said.as_ref(), "The storage is full.", later(9)), "the watchdog's");
+        assert!(!said_already(said.as_ref(), "The microphone is off.", later(4)), "another reason is news");
+        assert!(!said_already(said.as_ref(), "The storage is full.", later(60)), "a later call's");
+        assert!(!said_already(None, "The storage is full.", at));
+        // Said in the window's language too when nobody is signed in: the prompt shows on such a computer.
+        assert!(crate::words::known().contains(&AppError::NotPaired.to_string()));
     }
 
     #[test]
