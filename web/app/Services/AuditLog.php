@@ -199,7 +199,8 @@ final class AuditLog
                 'device_id' => $deviceId,
                 'subject_type' => $subject === null ? null : Str::snake(class_basename($subject)),
                 'subject_id' => $subject === null ? null : Str::limit((string) $subject->getKey(), 40, ''),
-                'summary' => Str::limit($summary !== '' ? $summary : (self::EVENTS[$event] ?? $event), 255, '…'),
+                // 254 and the three dots, which are one letter: the column takes 255, and a longer line is refused and lost.
+                'summary' => Str::limit($summary !== '' ? $summary : (self::EVENTS[$event] ?? $event), 254, '…'),
                 'ip' => app()->runningInConsole() && ! app()->runningUnitTests() ? null : request()->ip(),
                 'user_agent' => Str::limit((string) request()->userAgent(), 255, ''),
                 'meta' => $meta === [] ? null : $meta,
