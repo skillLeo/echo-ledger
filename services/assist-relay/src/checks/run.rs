@@ -104,7 +104,6 @@ pub(crate) enum Say<'a> {
 
 /// For the agreement of this call: what the sides said for the topics of the open file, in the order it happened.
 #[allow(clippy::large_enum_variant, reason = "only a few of them exist at a time")]
-#[allow(dead_code, reason = "the agreement of the call reads them")]
 pub(crate) enum News {
     Said(Said),
     /// Nothing of the line with this id counts any more.
@@ -112,7 +111,6 @@ pub(crate) enum News {
 }
 
 /// What the open file knows of a topic before anybody speaks.
-#[allow(dead_code, reason = "the agreement of the call reads it")]
 pub(crate) struct Point {
     pub topic: record::Topic,
     /// What both sides said yes to.
@@ -416,19 +414,16 @@ impl CallChecks {
     // ---- the agreement of this call
 
     /// What the sides said since the last time, for whoever asks after every step of the call. After a change of the file there is nothing of the old one in it.
-    #[allow(dead_code, reason = "the agreement of the call asks for them")]
     pub fn news(&mut self) -> Vec<News> {
         mem::take(&mut self.news)
     }
 
     /// The points of the open file, once for each new pack of it.
-    #[allow(dead_code, reason = "the agreement of the call asks for them")]
     pub fn points(&mut self) -> Option<Vec<Point>> {
         self.points.take()
     }
 
     /// The deal of this call as it stands now, by both sides' yes in this relay and never by the app's word. From here on a number is compared with it. One of another file changes nothing.
-    #[allow(dead_code, reason = "the agreement of the call gives it")]
     pub fn deal(&mut self, agreed: &Agreed) {
         let out = self.checks.deal(agreed);
         self.take(out);

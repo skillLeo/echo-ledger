@@ -288,6 +288,8 @@ pub struct Calls {
     pub(super) ears: Arc<dyn Ears>,
     /// What the checks of all calls share.
     pub(super) checks: Arc<Kit>,
+    /// Where an agreement is saved.
+    pub(super) agreements: OnceLock<Arc<InternalApi>>,
     /// The bytes of sound all calls hold together.
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
@@ -349,6 +351,7 @@ impl Calls {
             keys_wanted: Notify::new(),
             ears,
             checks,
+            agreements: OnceLock::new(),
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
@@ -363,6 +366,11 @@ impl Calls {
     /// The server that gives the call packs.
     pub fn fetch_packs(&self, server: Arc<InternalApi>) {
         self.checks.packs_from(server);
+    }
+
+    /// The server that saves what both sides agreed. The first one counts.
+    pub fn save_agreements(&self, server: Arc<InternalApi>) {
+        let _ = self.agreements.set(server);
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.
