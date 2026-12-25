@@ -82,6 +82,12 @@ describe("every Rust build uses one pinned toolchain, never whatever stable is t
     expect(new Set(versions).size, "one version in all of them").toBe(1);
     expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
   });
+
+  it("the Linux run is as strict in the core's form as the Mac and Windows builds, which stop on it only after all their tests", () => {
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml", "desktop-tests.yml"]) {
+      expect(read(`workflows/${name}`), name).toMatch(/cargo clippy [^\n]*--all-targets[^\n]* -- -D warnings/);
+    }
+  });
 });
 
 describe("no checkout leaves the job token on disk (SN-05)", () => {
