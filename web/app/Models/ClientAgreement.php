@@ -102,7 +102,8 @@ class ClientAgreement extends Model
                     ?? throw new LogicException('An agreement shows who it is from, when the call was and every point, the same in each of its languages.');
                 $agreement->text_hash = hash('sha256', $agreement->text);
             }
-            if ($agreement->yes_hash === null && ($agreement->agreed_at !== null || $agreement->client_answer === 'yes')) {
+            // Only for the first yes: a fingerprint that is there and was emptied is refused below, not put back in silence.
+            if ($agreement->yes_hash === null && $agreement->getRawOriginal('yes_hash') === null && ($agreement->agreed_at !== null || $agreement->client_answer === 'yes')) {
                 $agreement->yes_hash = $agreement->text_hash;
             }
         });
@@ -145,7 +146,7 @@ class ClientAgreement extends Model
     public function fits(): bool
     {
         try {
-            $text = $this->text;
+            $text = $this->fromEncryptedString($this->getAttributes()['text']);
         } catch (DecryptException) {
             return false;
         }

@@ -97,11 +97,12 @@ it('never changes a version: another text, number or order of versions is refuse
     }
     // A text nobody said yes to yet stays what it is as well.
     $draft = factsAgreement($w, ['status' => 'draft', 'agreed_at' => null]);
-    expect(fn () => $draft->update(['text' => $other]))->toThrow(LogicException::class)
+    $fingerprint = $draft->text_hash;
+    expect(fn () => $draft->fresh()->update(['text' => $other]))->toThrow(LogicException::class)
         ->and(DB::table('client_agreements')->where('id', $v1->id)->get()->toArray())->toEqual($before)
         // What does happen to a version: it is read back, agreed, sent, answered, taken back.
         ->and($draft->fresh()->update(['status' => 'agreed', 'agreed_at' => now(), 'lines' => ['yes' => ['quote' => 'yes']]]))->toBeTrue()
-        ->and($draft->fresh()->yes_hash)->toBe($draft->text_hash)
+        ->and($draft->fresh()->yes_hash)->toBe($fingerprint)
         ->and($draft->fresh()->update(['status' => 'withdrawn', 'withdrawn_at' => now()]))->toBeTrue();
 });
 
