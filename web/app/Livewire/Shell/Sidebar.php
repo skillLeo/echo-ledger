@@ -17,6 +17,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Refusal;
+use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2RecordingRow;
 use App\Models\CaptureSession;
@@ -431,7 +432,7 @@ class Sidebar extends FilamentSidebar
         return Action::make('deleteProject')->label(__('Delete project'))->color('danger')->requiresConfirmation()
             ->visible(fn (): bool => ! ConsoleAccess::readOnly())
             ->modalHeading(fn (array $arguments): string => __('Delete “:name”?', ['name' => (string) $this->project($arguments)?->name]))
-            ->modalDescription(__('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.'))
+            ->modalDescription(fn (array $arguments): string => __('Its recordings are not deleted: they stay in All recordings, with no project. Its subfolders move up a level. Its files, brief, notes, memory, rules and share links are deleted.').SharingActions::sentStays($this->project($arguments)))
             ->modalSubmitActionLabel(__('Delete project'))
             ->action(function (array $arguments): void {
                 $project = $this->project($arguments);

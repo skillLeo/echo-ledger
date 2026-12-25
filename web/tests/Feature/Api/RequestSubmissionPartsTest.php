@@ -77,6 +77,23 @@ it('takes a document out of the project\'s Files to Trash, and puts it back', fu
     ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk();
 });
 
+it('takes a document out for good when its stored original is gone or cannot be read', function (string $harm) {
+    $submission = ownerSend($this);
+    $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $filed = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->client_file_id);
+    $disk = app(RecordingFiles::class)->disk();
+    $harm === 'gone' ? $disk->delete((string) $filed->path) : $disk->put((string) $filed->path, substr((string) $disk->get((string) $filed->path), 0, -4));
+
+    $out = ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk()->json('data');
+    expect(partOf($out, 'file'))->toMatchArray(['file_id' => null, 'client_id' => null])
+        ->and(partOf($out, 'file')['removed_at'])->not->toBeNull()
+        ->and($out['counts']['files'])->toBe(0)
+        ->and(ClientFile::query()->withoutGlobalScopes()->find($filed->id))->toBeNull()
+        ->and($disk->exists((string) $filed->path))->toBeFalse()
+        ->and($upload->fresh()->path)->toBeNull();
+    ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
+})->with(['gone', 'broken']);
+
 it('takes the message and a voice note out and puts them back', function () {
     $submission = ownerSend($this);
     $voice = RequestUpload::query()->where('request_submission_id', $submission->id)->where('part', 'voice_note')->sole();

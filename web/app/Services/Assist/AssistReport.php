@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
+use App\Models\Scopes\WorkspaceScope;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -540,6 +541,11 @@ final class AssistReport
         $day = $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->toDateString();
 
         return DB::transaction(function () use ($session, $project, $items, $day): int {
+            // Deleted while the model wrote (minutes): nothing of the call is kept. A delete waits for this lock, and then
+            // takes these lines with it (AssistRecords::eraseSession).
+            if (AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($session->id)->lockForUpdate()->value('id') === null) {
+                return 0;
+            }
             ClientMemoryItem::query()->withoutGlobalScopes()->where('assist_session_id', $session->id)->where('pinned', false)->delete();
             foreach ($items as $item) {
                 ClientMemoryItem::query()->withoutGlobalScopes()->create([

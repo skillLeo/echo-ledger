@@ -132,7 +132,11 @@ class ScreenStore
             $written[] = $thumbPath;
             $result = DB::transaction(function () use ($session, $sha, $id, $picture, $meta, $imagePath, $thumbPath, $plainPath, $storedBytes): array {
                 // One picture of a recording at a time: two sent together can neither pass the cap nor both be kept.
-                CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->value('id');
+                $now = CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->lockForUpdate()->first(['id', 'deleted_at', 'media_erased_at']);
+                // Discarded while its picture was made smaller and encrypted: nothing of it is kept any more.
+                if ($now === null || $now->trashed() || $now->media_erased_at !== null) {
+                    throw new ApiError(404, 'not_found', 'This recording is no longer available.');
+                }
                 $twin = $this->twin($session, $sha);
                 if ($twin instanceof Screen) {
                     return [$twin, false];
