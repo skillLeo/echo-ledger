@@ -10,19 +10,19 @@
 /* The pictures people write (👍 ✅ 🙏), from the computer's own picture font, by its name. A browser left to find one searches
    every font of the computer in the middle of a line, once for each size, and the window stands still for up to 30 ms.
    Only signs that are pictures by themselves: ♥ ✔ ☎ © and the digits stay letters. All weights: a picture has no bold. */
-@font-face { font-family: "Madad Pictures"; src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji"); font-weight: 100 900; unicode-range: U+200D, U+20E3, U+FE0F, U+231A-231B, U+23E9-23EC, U+23F0, U+23F3, U+25FD-25FE, U+2614-2615, U+2648-2653, U+267F, U+2693, U+26A1, U+26AA-26AB, U+26BD-26BE, U+26C4-26C5, U+26CE, U+26D4, U+26EA, U+26F2-26F3, U+26F5, U+26FA, U+26FD, U+2705, U+270A-270B, U+2728, U+274C, U+274E, U+2753-2755, U+2757, U+2795-2797, U+27B0, U+27BF, U+2B1B-2B1C, U+2B50, U+2B55, U+1F000-1FAFF, U+E0020-E007F; }
+@font-face { font-family: "Caption Pictures"; src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji"); font-weight: 100 900; unicode-range: U+200D, U+20E3, U+FE0F, U+231A-231B, U+23E9-23EC, U+23F0, U+23F3, U+25FD-25FE, U+2614-2615, U+2648-2653, U+267F, U+2693, U+26A1, U+26AA-26AB, U+26BD-26BE, U+26C4-26C5, U+26CE, U+26D4, U+26EA, U+26F2-26F3, U+26F5, U+26FA, U+26FD, U+2705, U+270A-270B, U+2728, U+274C, U+274E, U+2753-2755, U+2757, U+2795-2797, U+27B0, U+27BF, U+2B1B-2B1C, U+2B50, U+2B55, U+1F000-1FAFF, U+E0020-E007F; }
 /* The signs nobody sees: they turn the direction of a word (words.ts puts them around every value), and join or part letters.
    The other faces do not have them all, and looking for one costs as much as looking for a picture. This face has nothing else
    (scripts/madadSigns.mjs makes it). It stands behind the pictures: a sign that joins two of them must come from their face. */
-@font-face { font-family: "Madad Signs"; src: url("../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 100 900; font-display: block; unicode-range: U+AD, U+61C, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF; }
+@font-face { font-family: "Caption Signs"; src: url("../assets/fonts/madad-signs.ttf") format("truetype"); font-weight: 100 900; font-display: block; unicode-range: U+AD, U+61C, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF; }
 
 .mdw {
   /* Inter first: it has no Arabic letters, so Arabic and Urdu letters go to their own face while digits and Latin
      words inside them stay in Inter. */
   /* With the Arabic face too: a computer left to choose one for a name in an English window may take Nastaliq. */
-  --mdw-face-latin: Inter, "IBM Plex Sans Arabic", "Madad Pictures", "Madad Signs", system-ui, "Segoe UI", sans-serif;
-  --mdw-face-ar: Inter, "IBM Plex Sans Arabic", "Madad Pictures", "Madad Signs", system-ui, "Segoe UI", sans-serif;
-  --mdw-face-ur: Inter, "Noto Nastaliq Urdu", "Madad Pictures", "Madad Signs", serif;
+  --mdw-face-latin: Inter, "IBM Plex Sans Arabic", "Caption Pictures", "Caption Signs", system-ui, "Segoe UI", sans-serif;
+  --mdw-face-ar: Inter, "IBM Plex Sans Arabic", "Caption Pictures", "Caption Signs", system-ui, "Segoe UI", sans-serif;
+  --mdw-face-ur: Inter, "Noto Nastaliq Urdu", "Caption Pictures", "Caption Signs", serif;
   /* The size of the newest line: the user's pick (--mdw-size, 22 to 44) or the default of the row's language. */
   --mdw-big-default: var(--el-call-caption-big);
   font-family: var(--mdw-face-latin);

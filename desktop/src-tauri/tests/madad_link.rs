@@ -786,7 +786,6 @@ async fn a_record_that_begins_again_gets_a_way_of_its_own_and_a_forgotten_one_en
     assert_eq!(lock(&app.translated).last(), Some(&None));
 }
 
-/// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() {
     let relay = Relay::start().await;
@@ -808,6 +807,7 @@ async fn another_language_is_told_to_the_live_engine_only_while_the_call_runs() 
     assert_eq!(*lock(&app.translated), [Some("rec-1".to_string()), Some("rec-1".to_string()), None]);
 }
 
+/// A sign-out in the middle of a call, or somebody else signs in: the ticket was of the one who is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sign_in_that_is_over_ends_the_second_hearing_of_its_call_for_good() {
     let relay = Relay::start().await;
