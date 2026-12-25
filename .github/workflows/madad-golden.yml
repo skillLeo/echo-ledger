@@ -1,0 +1,340 @@
+# Madad's golden calls and its break switch, beside the code of today, in under five minutes and without a key:
+#
+# - the saved calls against the golden file, and every wrong change with the check that has to see it
+#   (tools/madad-golden.test.mjs);
+# - what the golden file says about each line against what the reader of key facts (services/madad-core) reads in it, and
+#   the golden red lines against the doubts it finds between the two ears of each saved line;
+# - every fault of the pretend engines (tools/madad-pretend-engines) against every driver of services/madad-engines, and
+#   the answer that came of it against the same reader: a broken second ear must never make a fact clear.
+#
+# Only parts that exist are asked. What nothing here looks at yet: the cards, sentences and the deal of the golden file
+# (the program that will make them is not there), names, the red line on an ordinary word, the translations, and the
+# faults of a judge, of Claude and of a live stream. A comparison that finds nothing to compare fails.
+name: Madad golden calls
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'tools/madad-golden/**'
+      - 'tools/madad-golden.test.mjs'
+      - 'tools/madad-pretend-call/**'
+      - 'tools/madad-pretend-engines/**'
+      - 'services/madad-core/**'
+      - 'services/madad-engines/**'
+      - 'docs/madad-contract.schema.json'
+      - '.github/workflows/madad-golden.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-golden-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on a main branch: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/madad/main' }}
+
+jobs:
+  changed:
+    name: Did a part of it change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # GitHub compares a new branch's first push with main, which has none of these folders, so every new branch would
+      # start this. What counts is what changed since the branch left madad/main. Without madad/main it runs.
+      - name: Compare with madad/main
+        id: diff
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' }}
+        run: |
+          run=true
+          if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
+            git diff --quiet "$base" HEAD -- tools/madad-golden tools/madad-golden.test.mjs tools/madad-pretend-call \
+              tools/madad-pretend-engines services/madad-core services/madad-engines docs/madad-contract.schema.json \
+              .github/workflows/madad-golden.yml; then
+            echo "Nothing of it changed since the branch left madad/main at $base."
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  golden:
+    name: Golden calls and break switch
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    # The promise of this file: slower than this, and nobody waits for it.
+    timeout-minutes: 5
+    env:
+      READER: services/madad-core/target/debug/examples/dump
+      DRIVERS: services/madad-engines/target/debug/madad-clip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26.15.0
+
+      - name: Golden calls, and every wrong change
+        run: node --test tools/madad-golden.test.mjs
+
+      # Rust is pinned, not "stable": see relay.yml (desktop/src/ciWorkflows.test.ts holds every workflow alike).
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: ${{ !cancelled() }}
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !cancelled() }}
+        with:
+          workspaces: |
+            services/madad-core -> target
+            services/madad-engines -> target
+
+      # `testing` lets the drivers speak to an address on this machine; a release build knows the real ones only.
+      - name: Build the reader and the drivers
+        id: build
+        if: ${{ !cancelled() }}
+        run: |
+          (cd services/madad-core && cargo build --locked --example dump)
+          (cd services/madad-engines && cargo build --locked --features testing --bin madad-clip)
+
+      - name: The golden file beside the reader of key facts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          node --input-type=module - <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { GOLDEN, LANGS } from './tools/madad-golden/breaks.mjs';
+          import { messagesOf, NEAR } from './tools/madad-golden/compare.mjs';
+
+          const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+          /** The golden value for this language, where it has one for each. */
+          const own = (value, lang) => value?.[lang] ?? value;
+          /** A bare "five thousand" is a number to the reader and a price in the golden file: the value counts. */
+          const kindOf = (kind) => (['number', 'amount', 'percent'].includes(kind) ? 'number' : kind);
+          /** A golden value as the reader writes it. */
+          const written = (kind, value) => (kind === 'date' ? [value.day, value.month, value.year].filter(Boolean).join('-') : kind === 'time' ? value.min : value);
+          /** The reader's fact is [kind, value, unit, start, end, text, also, ...]; `also` is what else it can be. */
+          const is = (fact, kind, value) => [[fact[0], fact[1]], ...fact[6]].some(([k, v]) => kindOf(k) === kindOf(kind) && v === written(kind, value));
+          const show = (fact) => (fact ? `${fact[0]} ${fact[1]}` : 'nothing');
+
+          const questions = [];
+          const counts = { lines: 0, facts: 0, 'times yes': 0, 'settled lines': 0, 'red lines': 0 };
+          const wrong = [];
+
+          for (const lang of LANGS) {
+            for (const { at, side, text } of GOLDEN.lines) {
+              const facts = (GOLDEN.facts.find((one) => one.at === at && one.side === side)?.facts ?? []).map(([kind, value]) => [kind, own(value, lang)]);
+              const name = `${lang} ${clock(at)} ${side}:`;
+              // Names come from the list of the call, which nothing makes yet; a yes is asked for below.
+              const wanted = facts.filter(([kind]) => !['name', 'yesno'].includes(kind));
+              questions.push([{ op: 'read', text: text[lang], lang }, (read) => {
+                counts.lines++;
+                const left = [...read];
+                for (const [kind, value] of wanted) {
+                  counts.facts++;
+                  const i = left.findIndex((fact) => is(fact, kind, value));
+                  if (i < 0) wrong.push(`${name} ${kind} ${JSON.stringify(value)} is not read`);
+                  else left.splice(i, 1);
+                }
+                // The same value said twice ("fifteen, one-five") stands once in the golden file.
+                for (const fact of left) if (!wanted.some(([kind, value]) => is(fact, kind, value))) wrong.push(`${name} ${show(fact)} is read, and nobody said it`);
+              }]);
+              if (facts.some(([kind]) => kind === 'yesno')) {
+                questions.push([{ op: 'answer', text: text[lang], lang }, (answer) => {
+                  counts['times yes']++;
+                  if (answer !== 'yes') wrong.push(`${name} the yes is read as ${answer}`);
+                }]);
+              }
+            }
+
+            const reds = GOLDEN.red.filter(({ kind }) => kind !== 'word').map((red) => ({ ...red, from: own(red.from, lang), readings: own(red.readings, lang) }));
+            const free = new Set(reds);
+            const call = messagesOf(readFileSync(`tools/madad-pretend-call/calls/story-${lang}.jsonl`, 'utf8'));
+            for (const { at_ms, data: { line } } of call.filter(({ type }) => type === 'line.settled')) {
+              const at = at_ms / 1000;
+              const red = reds.filter((one) => one.side === line.side && Math.abs(one.from - at) <= NEAR);
+              red.forEach((one) => free.delete(one));
+              questions.push([{ op: 'settle', ear1: line.heard.text, ear2: line.ear2?.text ?? null, lang: line.lang }, ({ doubts }) => {
+                counts['settled lines']++;
+                counts['red lines'] += red.length;
+                const fits = (one, [, first, second]) => first && second && is(first, one.kind, one.readings[0]) && is(second, one.kind, one.readings[1]);
+                if (doubts.length !== red.length || !red.every((one, i) => fits(one, doubts[i]))) {
+                  const said = doubts.map(([, first, second]) => `${show(first)} or ${show(second)}`).join(', ') || 'no doubt';
+                  wrong.push(`${lang} ${clock(at)} ${line.side}: the two ears give ${said}, not ${red.map(({ readings }) => readings.map((one) => JSON.stringify(one)).join(' or ')).join(', ') || 'none'}`);
+                }
+              }]);
+            }
+            for (const { from, side } of free) wrong.push(`${lang} ${clock(from)} ${side}: no line settles at this red line`);
+          }
+
+          const answers = execFileSync(process.env.READER, { input: questions.map(([question]) => JSON.stringify(question)).join('\n'), encoding: 'utf8' }).trim().split('\n').map((row) => JSON.parse(row).out);
+          if (answers.length !== questions.length) wrong.push(`${questions.length} questions, ${answers.length} answers`);
+          answers.forEach((answer, i) => (answer?.panic ? wrong.push(`the reader stopped: ${answer.panic}`) : questions[i][1](answer)));
+          for (const [what, count] of Object.entries(counts)) if (!count) wrong.push(`no ${what} were compared`);
+
+          const said = `Golden file beside the reader of key facts: ${Object.entries(counts).map(([what, count]) => `${count} ${what}`).join(', ')}; ${wrong.length} differences`;
+          console.log(said);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`- ${said}`, ...wrong.map((one) => `  - ${one}`), ''].join('\n'));
+          for (const one of wrong) console.log(`::error title=Golden call::${one}`);
+          process.exitCode = wrong.length ? 1 : 0;
+          JS
+
+      - name: Every fault of the break switch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          node --input-type=module - <<'JS'
+          import { execFileSync, spawn } from 'node:child_process';
+          import { once } from 'node:events';
+          import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          import { createInterface } from 'node:readline';
+          import { setTimeout as sleep } from 'node:timers/promises';
+          import { PretendEngines } from './tools/madad-pretend-engines/server.mjs';
+
+          /** Each driver, and the pretend engine it speaks to. */
+          const PLAYS = {
+            'mai-2.5': 'azure-mai', 'assemblyai-sync': 'assemblyai-sync', 'scribe-v3': 'scribe-v3', 'gpt-transcribe': 'gpt-transcribe', 'groq-whisper': 'groq-whisper',
+            sada: 'sada', munsit: 'munsit', 'munsit-en-ar': 'munsit', 'soniox-async-v6': 'soniox-async-v6',
+          };
+          /** What a driver has to make of each fault: an error by its name, or the text it hears. */
+          const NONSENSE = 'zub 88 zub 88 zub 88 zub 88 percent zub';
+          const MAKES = {
+            stalls: { error: 'timeout' }, slow: { error: 'timeout' }, never: { error: 'timeout' }, 'no-money': { error: 'refused' }, gone: { error: 'network' },
+            broken: { error: 'vendor_error' }, down: { error: 'vendor_error' }, 'no-key': { error: 'refused' }, repeats: { error: 'refused' }, busy: { error: 'busy' },
+            empty: { text: '' }, nonsense: { text: NONSENSE },
+          };
+          /** OpenAI says 429 for an empty account too. It and AssemblyAI say with a 503 when to come again. */
+          const OWN = { 'gpt-transcribe': { 'no-money': { error: 'busy' }, down: { error: 'busy' } }, 'assemblyai-sync': { down: { error: 'busy' } } };
+          /** Faults that no clip driver can meet: only a judge and Claude refuse a question, only a stream stops in the middle. */
+          const NOT_HERE = ['refuses', 'stops'];
+          /** The answer never came whole, so its copy at the vendor may have to stay. */
+          const LOST = ['stalls', 'never', 'gone', 'broken'];
+
+          const KEY = 'test-key-pretend-7421';
+          const SAID = { en: 'The price is 9,000 riyals.', ar: 'السعر 9,000 ريال.' };
+          /** The drivers' usual limit for a clip; `slow` answers after 5 seconds. */
+          const LIMIT_MS = 4000;
+          const wrong = [];
+
+          /** One second of sound at 16 kHz whose loudness is 1: the row of the answers finds it by that. */
+          const samples = Buffer.alloc(32000);
+          for (let i = 0; i < 16000; i++) samples.writeInt16LE(i % 40 < 20 ? 1 : -1, i * 2);
+          const head = Buffer.from('RIFF----WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data----', 'latin1');
+          head.writeUInt32LE(36 + samples.length, 4);
+          head.writeUInt32LE(samples.length, 40);
+          const wav = join(mkdtempSync(join(tmpdir(), 'clip-')), 'clip.wav');
+          writeFileSync(wav, Buffer.concat([head, samples]));
+
+          // Every driver and every fault there is must have its row above: a new one is said, not left out.
+          const list = execFileSync(process.env.DRIVERS, ['--list'], { encoding: 'utf8' }).trim().split('\n').map((row) => JSON.parse(row));
+          const drivers = list.filter(({ kind, built }) => kind === 'engine' && built);
+          for (const { id } of drivers) if (!PLAYS[id]) wrong.push(`${id} is a new driver: give it a row in PLAYS`);
+          for (const id of Object.keys(PLAYS)) if (!drivers.some((one) => one.id === id)) wrong.push(`there is no driver ${id} any more`);
+          const probe = await PretendEngines.start();
+          let faults;
+          try { probe.fail('sada', '?'); } catch ({ message }) { faults = message.split('there are ')[1].split(', '); }
+          await probe.close();
+          for (const fault of faults) if (!MAKES[fault] && !NOT_HERE.includes(fault)) wrong.push(`${fault} is a new fault: say in MAKES what a driver has to make of it`);
+          for (const fault of [...Object.keys(MAKES), ...NOT_HERE]) if (!faults.includes(fault)) wrong.push(`there is no fault ${fault} any more`);
+
+          /** One driver, one fault: the clip meets it, then the engine is whole again and gets the clip once more. */
+          async function run(driver, fault) {
+            const bad = (what) => wrong.push(`${driver.id}, ${fault}: ${what}`);
+            const engine = PLAYS[driver.id];
+            const lang = driver.languages.includes('en') ? 'en' : 'ar';
+            const engines = await PretendEngines.start({ answers: [{ clip: 1, text: SAID[lang] }] });
+            engines.fail(engine, fault, fault === 'busy' ? { ms: 1000 } : {});
+            const env = { PATH: process.env.PATH, [driver.key_env]: KEY, MADAD_CLIP_TEST_PORT: String(engines.port) };
+            const program = spawn(process.env.DRIVERS, ['--engine', driver.id, '--opted-out', '--timeout-ms', String(LIMIT_MS)], { env });
+            program.stdin.on('error', () => {});
+            const ended = once(program, 'close');
+            let [out, notes] = ['', ''];
+            program.stderr.setEncoding('utf8').on('data', (text) => { notes += text; });
+            const lines = createInterface({ input: program.stdout })[Symbol.asyncIterator]();
+            const within = (ms, what, promise) => Promise.race([promise, sleep(ms, undefined, { ref: false }).then(() => { throw new Error(what); })]);
+            const next = async (ms, what) => {
+              const { value } = await within(ms, what, lines.next());
+              out += `${value}\n`;
+              return JSON.parse(value ?? 'null');
+            };
+            const ask = (id, ms, what) => {
+              program.stdin.write(`${JSON.stringify({ id, wav, lang })}\n`);
+              return next(ms, what);
+            };
+            try {
+              const ready = await next(20_000, 'the driver does not start');
+              if (!ready?.ready) throw new Error(`the driver does not start: ${JSON.stringify(ready)}`);
+              const answer = await ask('1', LIMIT_MS + 3000, 'the caption waits for ever');
+              const want = (OWN[driver.id] ?? {})[fault] ?? MAKES[fault];
+              const got = answer.error === undefined ? { text: answer.text } : { error: answer.error };
+              if (JSON.stringify(got) !== JSON.stringify(want)) bad(`gives ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+              engines.mend();
+              // After "too many requests" the driver stays away as long as the engine says, or 30 seconds.
+              const again = await ask('2', 40_000, 'the next clip never comes back');
+              if (again.text !== SAID[lang]) bad(`the next clip gives ${JSON.stringify(again.error ?? again.text)}`);
+
+              program.stdin.end();
+              const open = () => engines.copies().filter(({ deleted, kind }) => !deleted && kind !== 'log');
+              if (fault === 'never') {
+                // The driver goes on waiting for the id of its copy; here the line breaks at last.
+                for (let i = 0; i < 30 && open().some(({ request }) => request !== 1); i++) await sleep(100);
+                await engines.close();
+              }
+              const [code] = await within(60_000, 'the driver does not end', ended);
+              if (code !== 0) bad(`the driver ends with ${code}`);
+              // No page of Munsit shows how a copy is deleted; everywhere else only a lost answer may leave one.
+              const mayStay = engine === 'munsit' ? () => true : ({ request }) => LOST.includes(fault) && request === 1;
+              if (!open().every(mayStay)) bad('a copy stays at the vendor');
+              if (open().length && !notes.includes('may still have a copy')) bad('a copy stays at the vendor, and nobody says so');
+              const secret = [KEY, SAID[lang], ...engines.copies().map(({ id }) => id)];
+              if (secret.some((text) => notes.includes(text)) || out.includes(KEY)) bad('the key, the words or an id stand in the output');
+              return { driver: driver.id, fault, lang, ear2: got.text ?? null, again: again.text ?? null };
+            } catch (error) {
+              bad(error.message);
+              return null;
+            } finally {
+              program.kill('SIGKILL');
+              if (fault !== 'never') await engines.close();
+            }
+          }
+
+          const jobs = Object.keys(MAKES).flatMap((fault) => drivers.filter(({ id }) => PLAYS[id]).map((driver) => [driver, fault]));
+          const all = jobs.length;
+          const ran = [];
+          await Promise.all(Array.from({ length: 24 }, async () => {
+            for (let job; (job = jobs.shift());) ran.push(await run(...job));
+          }));
+          const answered = ran.filter(Boolean);
+
+          // The second ear as it came, beside a first ear that heard the price: no fact is clear, and the first ear's words
+          // stay. With the engine whole again the same price is clear.
+          const settle = (ear2) => answered.map((one) => JSON.stringify({ op: 'settle', ear1: SAID[one.lang], ear2: one[ear2], lang: one.lang })).join('\n');
+          const settled = (ear2) => execFileSync(process.env.READER, { input: settle(ear2), encoding: 'utf8' }).trim().split('\n').map((row) => JSON.parse(row).out);
+          const [broken, whole] = answered.length ? [settled('ear2'), settled('again')] : [[], []];
+          answered.forEach(({ driver, fault, lang }, i) => {
+            const bad = (what) => wrong.push(`${driver}, ${fault}: ${what}`);
+            if (broken[i].clear?.length !== 0) bad('the price is clear, and no second ear heard it');
+            if (broken[i].shown !== SAID[lang]) bad(`the window shows ${JSON.stringify(broken[i].shown)}`);
+            if (whole[i].clear?.length !== 1 || whole[i].clear[0][1] !== 9000 || whole[i].doubts.length) bad('both ears heard the price, and it is not clear');
+          });
+
+          if (answered.length !== all || !all) wrong.push(`${answered.length} of ${all} runs came to their end`);
+          const said = `Break switch: ${Object.keys(MAKES).length} faults on ${drivers.length} drivers, ${answered.length} of ${all} runs came to their end; ${wrong.length} differences`;
+          console.log(said);
+          console.log(`Not here, no part that can meet them yet: ${NOT_HERE.join(', ')}; and every fault of ${list.filter(({ kind }) => kind !== 'engine').map(({ id }) => id).join(', ')}, claude-messages and soniox-live`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`- ${said}`, ...wrong.map((one) => `  - ${one}`), ''].join('\n'));
+          for (const one of wrong) console.log(`::error title=Break switch::${one}`);
+          process.exit(wrong.length ? 1 : 0);
+          JS
