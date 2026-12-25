@@ -17,7 +17,7 @@
     { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well." },
     { "side": "them", "ms": 2520, "text": "So the website is five thousand riyals, right?", "translated": "إذن الموقع بـ 5,000 ريال، صحيح؟" },
     { "side": "me", "ms": 1980, "text": "Yes, five thousand riyals for the website." },
-    { "side": "them", "ms": 1800, "text": "I can pay fifteen percent first.", "translated": "أستطيع دفع 15% أولًا.", "again": "I can pay fifty percent first." },
+    { "side": "them", "ms": 1800, "text": "I can pay fifteen percent first.", "translated": "أستطيع دفع 15% أولًا.", "again": "I can pay fifty percent first.", "red": { "closed_by": 7, "value": 50 } },
     { "side": "me", "ms": 1700, "text": "Sorry, was that fifteen or fifty?" },
     { "side": "them", "ms": 1300, "text": "I said fifty percent.", "translated": "قلت 50%." },
     { "side": "me", "ms": 2640, "text": "Perfect, I will send the contract on Sunday." },

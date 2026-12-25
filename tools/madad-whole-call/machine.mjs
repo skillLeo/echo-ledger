@@ -48,14 +48,18 @@ const json = async (url) => {
   }
 };
 
-/** Builds the two Rust programs, so that their building is not part of a call. */
-export function build() {
-  return Promise.all([
-    [RELAY, ['build', '--locked']],
-    [APP, ['test', '--locked', '--no-run', '--test', APP_TEST]],
-  ].map(([cwd, args]) => new Promise((built, failed) => {
-    spawn(CARGO, args, { cwd, stdio: 'inherit' }).once('error', failed).once('exit', (code) => (code === 0 ? built() : failed(new Error(`${cwd} does not build`))));
-  })));
+/** Builds the two Rust programs, so that their building is not part of a call. Both are tried: each says its own faults. */
+export async function build() {
+  const programs = [
+    ['the relay', RELAY, ['build', '--locked']],
+    ["the app's core", APP, ['test', '--locked', '--no-run', '--test', APP_TEST]],
+  ];
+  const broken = [];
+  for (const [name, cwd, args] of programs) {
+    const code = await new Promise((ended, failed) => spawn(CARGO, args, { cwd, stdio: 'inherit' }).once('error', failed).once('exit', ended));
+    if (code !== 0) broken.push(name);
+  }
+  if (broken.length) throw new Error(`${broken.join(' and ')} did not build`);
 }
 
 export class Machine {
