@@ -1,0 +1,831 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Madad contract 1.3.0",
+  "description": "One message of a call, as docs/MADAD_CONTRACT.md describes it. The first row of a test call is #/$defs/header, every other row #/$defs/row, and what a window sends is #/$defs/command. Fields that are not named here are allowed, because every reader ignores them. The rules that need more than one message (the order, the clock, the places in a text) are checked by tools/madad-pretend-call/.",
+  "$ref": "#/$defs/envelope",
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "call.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/call.state"}}}},
+    {"if": {"properties": {"type": {"const": "line.words"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/line.words"}}}},
+    {"if": {"properties": {"type": {"const": "line.final"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/line.final"}}}},
+    {"if": {"properties": {"type": {"const": "line.settled"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/line.settled"}}}},
+    {"if": {"properties": {"type": {"const": "line.translation"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/line.translation"}}}},
+    {"if": {"properties": {"type": {"const": "line.gone"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/line.gone"}}}},
+    {"if": {"properties": {"type": {"const": "fact.checking"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/fact.checking"}}}},
+    {"if": {"properties": {"type": {"const": "fact.clear"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/fact.clear"}}}},
+    {"if": {"properties": {"type": {"const": "fact.ask"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/aboutFact"}}}},
+    {"if": {"properties": {"type": {"const": "fact.unsure"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/aboutFact"}}}},
+    {"if": {"properties": {"type": {"const": "fact.not_checked"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/aboutFact"}}}},
+    {"if": {"properties": {"type": {"const": "check.card"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/check.card"}}}},
+    {"if": {"properties": {"type": {"const": "check.gone"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/check.gone"}}}},
+    {"if": {"properties": {"type": {"const": "say.text"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/say.text"}}}},
+    {"if": {"properties": {"type": {"const": "say.gone"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/say.gone"}}}},
+    {"if": {"properties": {"type": {"const": "agreed.changed"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/agreed.changed"}}}},
+    {"if": {"properties": {"type": {"const": "call.snapshot"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/call.snapshot"}}}}
+  ],
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": ["v", "seq", "type", "call", "at_ms", "data"],
+      "properties": {
+        "v": {"const": 1},
+        "seq": {"type": "integer", "minimum": 1},
+        "type": {"type": "string", "minLength": 1},
+        "call": {"$ref": "#/$defs/id"},
+        "at_ms": {"$ref": "#/$defs/ms"},
+        "data": {"type": "object"}
+      }
+    },
+    "header": {
+      "description": "The first row of a test call. It is not a message.",
+      "type": "object",
+      "required": ["madad_call", "name", "title", "duration_ms", "sides", "invented"],
+      "properties": {
+        "madad_call": {"$ref": "#/$defs/version"},
+        "name": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "duration_ms": {"$ref": "#/$defs/ms"},
+        "sides": {
+          "type": "object",
+          "required": ["me", "them"],
+          "properties": {"me": {"$ref": "#/$defs/side"}, "them": {"$ref": "#/$defs/side"}}
+        },
+        "invented": {"const": true}
+      }
+    },
+    "row": {
+      "description": "Every other row of a test call: a message, with the time the player waits before it. The player takes wait_ms out.",
+      "$ref": "#",
+      "properties": {"wait_ms": {"$ref": "#/$defs/ms"}}
+    },
+
+    "id": {"type": "string", "minLength": 1},
+    "lineId": {"type": "string", "pattern": "^(me|them|both)-[1-9][0-9]*$"},
+    "factId": {"type": "string", "pattern": "^(me|them|both)-[1-9][0-9]*/f[1-9][0-9]*$"},
+    "version": {"type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$"},
+    "ms": {"description": "Whole milliseconds; a place in the recording, or how long something took.", "type": "integer", "minimum": 0},
+    "count": {"type": "integer", "minimum": 0},
+    "place": {
+      "description": "[from, to) in UTF-16 code units. `to` is above `from`, and both stand at the edge of a word.",
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "lang": {"description": "A BCP 47 tag, for example ar, ur, en or ur-Latn.", "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$"},
+    "country": {"type": "string", "pattern": "^[A-Z]{2}$"},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "moment": {"description": "Date and time with offset.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"},
+    "names": {
+      "description": "The same name in the three languages of the app.",
+      "type": "object",
+      "required": ["en", "ar", "ur"],
+      "properties": {"en": {"type": "string", "minLength": 1}, "ar": {"type": "string", "minLength": 1}, "ur": {"type": "string", "minLength": 1}}
+    },
+    "topic": {"type": "object", "required": ["id", "names"], "properties": {"id": {"$ref": "#/$defs/id"}, "names": {"$ref": "#/$defs/names"}}},
+    "topics": {"type": "array", "items": {"$ref": "#/$defs/topic"}},
+    "words": {"type": "object", "required": ["lang", "text"], "properties": {"lang": {"$ref": "#/$defs/lang"}, "text": {"type": "string", "minLength": 1}}},
+    "side": {
+      "type": "object",
+      "required": ["lang"],
+      "properties": {
+        "lang": {"$ref": "#/$defs/lang"},
+        "name": {"type": "string"},
+        "tz": {"type": "string"},
+        "country": {"$ref": "#/$defs/country"},
+        "city": {"description": "An id of services/madad-days/data/cities.json, never a name.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+      }
+    },
+
+    "line": {
+      "type": "object",
+      "required": ["id", "side", "n", "rev", "state", "start_ms", "ears", "shown", "facts"],
+      "properties": {
+        "id": {"$ref": "#/$defs/lineId"},
+        "side": {"enum": ["me", "them", "both"]},
+        "n": {"type": "integer", "minimum": 1},
+        "rev": {"type": "integer", "minimum": 1},
+        "state": {"enum": ["moving", "held", "clear", "checking", "ask", "unsure", "not_checked"]},
+        "start_ms": {"$ref": "#/$defs/ms"},
+        "end_ms": {"$ref": "#/$defs/ms"},
+        "lang": {"$ref": "#/$defs/lang"},
+        "dialect": {"type": "string"},
+        "speaker": {"description": "A label, never a name.", "type": "string", "pattern": "^s[1-9][0-9]*$"},
+        "echo": {"type": "boolean"},
+        "sound": {"enum": ["normal", "quiet", "clipped", "gaps"]},
+        "ears": {"type": "integer", "minimum": 1},
+        "ear2": {
+          "type": "object",
+          "required": ["ms", "agrees"],
+          "properties": {"ms": {"$ref": "#/$defs/ms"}, "agrees": {"type": "boolean"}, "text": {"type": "string"}}
+        },
+        "heard": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {"text": {"type": "string"}, "conf": {"type": "number", "minimum": 0, "maximum": 1}}
+        },
+        "shown": {
+          "type": "object",
+          "required": ["text", "from"],
+          "properties": {
+            "text": {"type": "string"},
+            "from": {"enum": ["ear1", "ear2"]},
+            "names": {"type": "boolean"},
+            "corrected": {"type": "boolean"},
+            "stable": {"$ref": "#/$defs/count"}
+          }
+        },
+        "translation": {"$ref": "#/$defs/translation"},
+        "facts": {"type": "array"},
+        "meta": {"description": "For the Lab and measurements only. Readers ignore it.", "type": "object", "additionalProperties": true}
+      },
+      "if": {"properties": {"state": {"const": "moving"}}},
+      "then": {
+        "properties": {
+          "end_ms": false,
+          "echo": {"const": false},
+          "ears": {"const": 1},
+          "ear2": false,
+          "heard": false,
+          "shown": {"properties": {"from": {"const": "ear1"}, "names": {"const": false}, "corrected": {"const": false}}},
+          "translation": {"if": {"properties": {"state": {"const": "settled"}}}, "then": {"properties": {"text": {"const": ""}}}},
+          "facts": {"items": {"$ref": "#/$defs/movingFact"}}
+        }
+      },
+      "else": {
+        "required": ["end_ms", "heard"],
+        "properties": {"shown": {"properties": {"stable": false}}, "facts": {"items": {"$ref": "#/$defs/fact"}}}
+      }
+    },
+    "finishedLine": {"$ref": "#/$defs/line", "properties": {"state": {"if": {"const": "moving"}, "then": false}}},
+    "translation": {
+      "type": "object",
+      "required": ["lang", "text", "state"],
+      "properties": {
+        "lang": {"$ref": "#/$defs/lang"},
+        "text": {"type": "string"},
+        "state": {"enum": ["moving", "settled"]},
+        "stable": {"$ref": "#/$defs/count"},
+        "doubt": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["at"],
+            "properties": {"fact_id": {"$ref": "#/$defs/factId"}, "at": {"$ref": "#/$defs/place"}}
+          }
+        }
+      },
+      "if": {"properties": {"state": {"const": "settled"}}},
+      "then": {"properties": {"stable": false}}
+    },
+
+    "kind": {"enum": ["amount", "number", "percent", "duration", "time", "date", "weekday", "day", "month", "per", "prayer", "event", "code", "not", "name", "yesno", "word"]},
+    "movingFact": {
+      "description": "A fact of a line that is still spoken: only where it stands. Its value comes with line.final.",
+      "type": "object",
+      "required": ["id", "kind", "state", "in_shown"],
+      "properties": {
+        "id": {"$ref": "#/$defs/factId"},
+        "kind": {"$ref": "#/$defs/kind"},
+        "state": {"const": "held"},
+        "in_shown": {"$ref": "#/$defs/place"},
+        "in_translation": {"$ref": "#/$defs/place"},
+        "value": false,
+        "unit": false,
+        "per": false,
+        "range": false,
+        "soft": false,
+        "two_meanings": false,
+        "also": false,
+        "ref": false,
+        "in_heard": false,
+        "missing": false,
+        "sound": false,
+        "ears": false,
+        "readings": false,
+        "tries": false,
+        "question": false
+      }
+    },
+    "fact": {
+      "description": "`value` is missing only while no reading of it has one; such a fact is never clear.",
+      "type": "object",
+      "required": ["id", "kind", "in_heard", "in_shown", "sound", "state", "ears", "readings", "tries"],
+      "properties": {
+        "id": {"$ref": "#/$defs/factId"},
+        "kind": {"$ref": "#/$defs/kind"},
+        "value": {"$comment": "By its kind, like unit: valueByKind."},
+        "unit": true,
+        "per": {"$ref": "#/$defs/perWhat"},
+        "range": {
+          "type": "object",
+          "required": ["with", "end"],
+          "properties": {"with": {"$ref": "#/$defs/factId"}, "end": {"enum": ["low", "high"]}}
+        },
+        "soft": {"type": "boolean"},
+        "two_meanings": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+        "also": {
+          "description": "What the same words can mean too.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/valueByKind", "type": "object", "required": ["kind", "value"], "properties": {"kind": {"$ref": "#/$defs/kind"}}}
+        },
+        "ref": {"$ref": "#/$defs/id"},
+        "in_heard": {"$ref": "#/$defs/place"},
+        "in_shown": {"$ref": "#/$defs/place"},
+        "in_translation": {"$ref": "#/$defs/place"},
+        "missing": {"type": "array", "items": {"enum": ["heard", "shown", "translation"]}, "minItems": 1, "uniqueItems": true},
+        "sound": {
+          "description": "[start_ms, end_ms] in the recording.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/ms"},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "state": {"enum": ["held", "clear", "checking", "ask", "unsure", "not_checked"]},
+        "ears": {"type": "integer", "minimum": 1},
+        "readings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["text", "ears"],
+            "properties": {
+              "kind": {"$ref": "#/$defs/kind", "$comment": "Only when it is another one than the kind of the fact."},
+              "value": true,
+              "unit": true,
+              "text": {"type": "string", "minLength": 1},
+              "ears": {"type": "integer", "minimum": 1}
+            },
+            "if": {"required": ["kind"]},
+            "then": {"$ref": "#/$defs/valueByKind"}
+          }
+        },
+        "tries": {"type": "integer", "minimum": 0, "maximum": 3},
+        "question": {
+          "$ref": "#/$defs/words",
+          "properties": {"meaning": {"$ref": "#/$defs/words"}}
+        }
+      },
+      "allOf": [
+        {"$ref": "#/$defs/valueByKind"},
+        {"if": {"properties": {"kind": {"const": "amount"}}}, "else": {"properties": {"per": false}}},
+        {"if": {"properties": {"state": {"const": "clear"}}}, "then": {"required": ["value"]}},
+        {
+          "if": {"properties": {"state": {"const": "ask"}}},
+          "then": {"required": ["question"], "properties": {"readings": {"minItems": 2}}},
+          "else": {"properties": {"question": false}}
+        },
+        {
+          "$comment": "No other ear answered, so there is one reading.",
+          "if": {"properties": {"state": {"const": "not_checked"}}},
+          "then": {"properties": {"readings": {"maxItems": 1}}}
+        },
+        {
+          "$comment": "Two ears that differ are a doubt: such a fact is checking, never held. Only a word may wait for its quiet check.",
+          "if": {"properties": {"kind": {"const": "word"}}},
+          "then": {"properties": {"state": {"enum": ["held", "clear", "checking", "unsure", "not_checked"]}}},
+          "else": {
+            "properties": {"state": {"enum": ["held", "clear", "checking", "ask", "not_checked"]}},
+            "if": {"properties": {"state": {"const": "held"}}},
+            "then": {"properties": {"readings": {"maxItems": 1}}}
+          }
+        }
+      ]
+    },
+    "perWhat": {"enum": ["hour", "day", "week", "month", "year", "piece"]},
+    "valueByKind": {
+      "description": "The value and unit of each kind of fact, and of every reading of it that names no kind of its own. null: it was never said, or this ear did not hear it. A reading without a value was heard and cannot be read.",
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "amount"}}}, "then": {"$ref": "#/$defs/amount", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/amount"}}}}}},
+        {"if": {"properties": {"kind": {"const": "number"}}}, "then": {"$ref": "#/$defs/number", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/number"}}}}}},
+        {"if": {"properties": {"kind": {"const": "percent"}}}, "then": {"$ref": "#/$defs/percent", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/percent"}}}}}},
+        {"if": {"properties": {"kind": {"const": "duration"}}}, "then": {"$ref": "#/$defs/duration", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/duration"}}}}}},
+        {"if": {"properties": {"kind": {"const": "time"}}}, "then": {"$ref": "#/$defs/time", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/time"}}}}}},
+        {"if": {"properties": {"kind": {"const": "date"}}}, "then": {"$ref": "#/$defs/dayOfMonth", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/dayOfMonth"}}}}}},
+        {"if": {"properties": {"kind": {"const": "weekday"}}}, "then": {"$ref": "#/$defs/weekday", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/weekday"}}}}}},
+        {"if": {"properties": {"kind": {"const": "day"}}}, "then": {"$ref": "#/$defs/day", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/day"}}}}}},
+        {"if": {"properties": {"kind": {"const": "month"}}}, "then": {"$ref": "#/$defs/month", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/month"}}}}}},
+        {"if": {"properties": {"kind": {"const": "per"}}}, "then": {"$ref": "#/$defs/per", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/per"}}}}}},
+        {"if": {"properties": {"kind": {"const": "prayer"}}}, "then": {"$ref": "#/$defs/prayer", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/prayer"}}}}}},
+        {"if": {"properties": {"kind": {"const": "event"}}}, "then": {"$ref": "#/$defs/event", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/event"}}}}}},
+        {"if": {"properties": {"kind": {"const": "not"}}}, "then": {"$ref": "#/$defs/not", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/not"}}}}}},
+        {"if": {"properties": {"kind": {"const": "yesno"}}}, "then": {"$ref": "#/$defs/yesno", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/yesno"}}}}}},
+        {"if": {"properties": {"kind": {"enum": ["code", "name", "word"]}}}, "then": {"$ref": "#/$defs/written", "properties": {"readings": {"items": {"if": {"required": ["kind"]}, "else": {"$ref": "#/$defs/written"}}}}}}
+      ]
+    },
+    "amount": {"properties": {"value": {"type": ["number", "null"]}, "unit": {"type": "string", "pattern": "^([A-Z]{3}|riyal|dirham|dinar|dollar|rupee|pound)$"}}},
+    "number": {"properties": {"value": {"type": ["number", "null"]}, "unit": {"type": "string", "minLength": 1}}},
+    "percent": {"properties": {"value": {"type": ["number", "null"]}, "unit": false}},
+    "duration": {"properties": {"value": {"type": ["number", "null"]}, "unit": {"enum": ["minute", "hour", "day", "week", "month", "year", "installment"]}}},
+    "time": {
+      "properties": {
+        "value": {
+          "type": ["object", "null"],
+          "required": ["min"],
+          "properties": {"min": {"type": "integer", "minimum": 0, "maximum": 719}, "half": {"enum": ["am", "pm"]}}
+        },
+        "unit": false
+      }
+    },
+    "dayOfMonth": {
+      "properties": {
+        "value": {
+          "type": ["object", "null"],
+          "required": ["day"],
+          "properties": {"day": {"type": "integer", "minimum": 1, "maximum": 31}, "month": {"enum": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "ramadan"]}, "year": {"type": "integer"}}
+        },
+        "unit": false
+      }
+    },
+    "weekday": {"properties": {"value": {"enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", null]}, "unit": false}},
+    "day": {"properties": {"value": {"enum": ["today", "tomorrow", "yesterday", "day after tomorrow", "kal", "parson", "next week", "next month", null]}, "unit": false}},
+    "month": {"properties": {"value": {"type": ["integer", "null"], "minimum": 1, "maximum": 12}, "unit": false}},
+    "per": {"properties": {"value": {"enum": ["hour", "day", "week", "month", "year", "piece", null]}, "unit": false}},
+    "prayer": {"properties": {"value": {"enum": ["fajr", "dhuhr", "asr", "maghrib", "isha", null]}, "unit": {"enum": ["after", "before"]}}},
+    "event": {"properties": {"value": {"enum": ["ramadan", "eid", "national day", null]}, "unit": {"enum": ["after", "before"]}}},
+    "not": {"properties": {"value": {"enum": ["not", null]}, "unit": false}},
+    "yesno": {"properties": {"value": {"enum": ["yes", "no", "not yet", null]}, "unit": false}},
+    "written": {"properties": {"value": {"type": ["string", "null"]}, "unit": false}},
+
+    "line.words": {"type": "object", "required": ["line"], "properties": {"line": {"$ref": "#/$defs/line", "properties": {"state": {"const": "moving"}}}}},
+    "line.final": {
+      "type": "object",
+      "required": ["line"],
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/line",
+          "properties": {
+            "state": {"const": "held"},
+            "ears": {"const": 1},
+            "ear2": false,
+            "shown": {"properties": {"from": {"const": "ear1"}, "corrected": {"const": false}}},
+            "facts": {
+              "items": {"properties": {"state": {"const": "held"}, "ears": {"const": 1}, "readings": {"maxItems": 1}, "tries": {"const": 0}}}
+            }
+          }
+        }
+      }
+    },
+    "line.settled": {
+      "type": "object",
+      "required": ["line", "changed"],
+      "properties": {
+        "line": {
+          "$comment": "The silent mistake: a fact that two ears heard in two ways is never clear here. fact.checking comes first.",
+          "$ref": "#/$defs/finishedLine",
+          "properties": {"facts": {"items": {"if": {"properties": {"state": {"const": "clear"}}}, "then": {"properties": {"readings": {"maxItems": 1}}}}}}
+        },
+        "changed": {"type": "boolean"}
+      }
+    },
+    "line.translation": {"type": "object", "required": ["line"], "properties": {"line": {"$ref": "#/$defs/finishedLine", "required": ["translation"]}}},
+    "line.gone": {"type": "object", "required": ["line_id", "reason"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "reason": {"enum": ["echo", "empty"]}}},
+    "aboutFact": {"type": "object", "required": ["line", "fact_id"], "properties": {"line": {"$ref": "#/$defs/finishedLine"}, "fact_id": {"$ref": "#/$defs/factId"}}},
+    "fact.checking": {"$ref": "#/$defs/aboutFact", "required": ["by"], "properties": {"by": {"enum": ["ears", "user"]}}},
+    "fact.clear": {"$ref": "#/$defs/aboutFact", "required": ["changed", "by"], "properties": {"changed": {"type": "boolean"}, "by": {"enum": ["ear2", "listen_again", "answer", "tap"]}}},
+    "check.card": {"type": "object", "required": ["card"], "properties": {"card": {"$ref": "#/$defs/card"}}},
+    "check.gone": {"type": "object", "required": ["card_id", "reason"], "properties": {"card_id": {"$ref": "#/$defs/id"}, "reason": {"$ref": "#/$defs/goneReason"}}},
+    "say.gone": {"type": "object", "required": ["id", "reason"], "properties": {"id": {"$ref": "#/$defs/id"}, "reason": {"$ref": "#/$defs/goneReason"}}},
+    "goneReason": {"enum": ["replaced", "closed", "not_important", "wrong", "answered", "expired", "fact_changed", "line_gone", "file_changed", "call_ended"]},
+
+    "value": {
+      "description": "A value on a card or in the deal: as in a fact, or words such as \"Separate price\".",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {"kind": {"type": "string"}},
+      "if": {"properties": {"kind": {"const": "text"}}},
+      "then": {"required": ["names"], "properties": {"names": {"$ref": "#/$defs/names"}}},
+      "else": {
+        "$ref": "#/$defs/valueByKind",
+        "required": ["value"],
+        "properties": {"kind": {"$ref": "#/$defs/kind"}, "value": {"type": ["number", "string", "object"]}, "per": {"$ref": "#/$defs/perWhat"}}
+      }
+    },
+    "why": {
+      "description": "The line and the fact it came from. Without `fact_id` the whole line is the reason.",
+      "type": "object",
+      "required": ["line_id"],
+      "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "fact_id": {"$ref": "#/$defs/factId"}}
+    },
+    "card": {
+      "type": "object",
+      "required": ["id", "check", "level", "title_key"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "check": {"type": "integer", "minimum": 1, "maximum": 9},
+        "level": {"enum": ["amber", "red", "teal", "green"]},
+        "title_key": {"type": "string", "minLength": 1},
+        "topic": {"$ref": "#/$defs/topic"},
+        "vars": {"type": "object"},
+        "proof": {"type": "array", "items": {"$ref": "#/$defs/proof"}},
+        "private": {"type": "boolean"},
+        "file_id": {"$ref": "#/$defs/id"},
+        "why": {"$ref": "#/$defs/why"},
+        "since_ms": {"$ref": "#/$defs/ms"}
+      },
+      "allOf": [
+        {
+          "$comment": "A web page gets a private card without what is private in it. Every other card is whole.",
+          "if": {"required": ["private"], "properties": {"private": {"const": true}, "vars": false, "proof": false}},
+          "else": {
+            "required": ["why", "since_ms"],
+            "if": {"properties": {"check": {"enum": [1, 2, 3, 4, 5, 6, 9]}}},
+            "then": {"required": ["vars", "proof"], "properties": {"proof": {"minItems": 1}}}
+          }
+        },
+        {
+          "if": {"required": ["proof"], "properties": {"proof": {"contains": {"required": ["kind"], "properties": {"kind": {"const": "rule"}}}}}},
+          "then": {"required": ["private"], "properties": {"private": {"const": true}}}
+        },
+        {
+          "if": {"properties": {"check": {"const": 1}}},
+          "then": {
+            "properties": {
+              "level": {"const": "amber"},
+              "vars": {
+                "required": ["agreed", "now"],
+                "properties": {
+                  "agreed": {"$ref": "#/$defs/value"},
+                  "now": {"$ref": "#/$defs/value"},
+                  "difference": {"$ref": "#/$defs/value"},
+                  "agreed_for": {"$ref": "#/$defs/topics"},
+                  "now_for": {"$ref": "#/$defs/topics"}
+                }
+              }
+            },
+            "if": {"properties": {"vars": {"properties": {"agreed": {"properties": {"kind": {"const": "amount"}}}}}}},
+            "then": {"properties": {"title_key": {"const": "check.price_changed"}}},
+            "else": {"properties": {"title_key": {"const": "check.deal_changed"}}}
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 2}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.changed_in_call"},
+              "level": {"const": "amber"},
+              "vars": {"required": ["before", "now"], "properties": {"before": {"$ref": "#/$defs/value"}, "now": {"$ref": "#/$defs/value"}}}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 3}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.extra_work"},
+              "level": {"const": "amber"},
+              "vars": {"required": ["part"], "properties": {"part": {"$ref": "#/$defs/topic"}, "own_price": {"$ref": "#/$defs/value"}}}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 4}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.day_off"},
+              "level": {"const": "amber"},
+              "vars": {
+                "required": ["date", "country", "reason"],
+                "properties": {
+                  "date": {"$ref": "#/$defs/date"},
+                  "country": {"$ref": "#/$defs/country"},
+                  "reason": {"enum": ["weekend", "holiday"]},
+                  "holiday": {"$ref": "#/$defs/names"},
+                  "expected": {"const": true},
+                  "better": {"$ref": "#/$defs/date"},
+                  "days": {
+                    "type": "array",
+                    "minItems": 7,
+                    "maxItems": 7,
+                    "items": {"type": "object", "required": ["date", "off"], "properties": {"date": {"$ref": "#/$defs/date"}, "off": {"type": "boolean"}}}
+                  }
+                },
+                "if": {"properties": {"reason": {"const": "weekend"}}},
+                "then": {"properties": {"expected": false}}
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 5}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.promise"},
+              "level": {"const": "amber"},
+              "vars": {
+                "required": ["by", "what", "due"],
+                "properties": {
+                  "by": {"enum": ["me", "them"]},
+                  "what": {"$ref": "#/$defs/names"},
+                  "due": {"$ref": "#/$defs/date"},
+                  "new_due": {"$ref": "#/$defs/date"},
+                  "times": {"$ref": "#/$defs/count"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 6}}},
+          "then": {
+            "required": ["private"],
+            "properties": {
+              "title_key": {"const": "check.your_rule"},
+              "level": {"const": "amber"},
+              "private": {"const": true},
+              "vars": {
+                "required": ["op", "now"],
+                "properties": {"op": {"enum": ["at_least", "at_most", "never"]}, "limit": {"$ref": "#/$defs/value"}, "now": {"$ref": "#/$defs/value"}},
+                "if": {"properties": {"op": {"const": "never"}}},
+                "then": {"properties": {"limit": false}},
+                "else": {"required": ["limit"]}
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 7}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.not_sure"},
+              "level": {"const": "red"},
+              "why": {"required": ["fact_id"]}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 8}}},
+          "then": {
+            "required": ["vars"],
+            "properties": {
+              "title_key": {"const": "check.other_words"},
+              "level": {"const": "teal"},
+              "vars": {
+                "required": ["said"],
+                "properties": {
+                  "said": {"type": "string", "minLength": 1},
+                  "clock": {
+                    "type": "object",
+                    "required": ["me", "them"],
+                    "properties": {"me": {"$ref": "#/$defs/cityTime"}, "them": {"$ref": "#/$defs/cityTime"}}
+                  },
+                  "number": {"type": "number"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"check": {"const": 9}}},
+          "then": {
+            "properties": {
+              "title_key": {"const": "check.both_yes"},
+              "level": {"const": "green"},
+              "vars": {"required": ["item_ids"], "properties": {"item_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}}}}
+            }
+          }
+        }
+      ]
+    },
+    "cityTime": {
+      "description": "`time` is the time of day there, 24 hours: 14:20.",
+      "type": "object",
+      "required": ["city", "time"],
+      "properties": {"city": {"type": "string", "minLength": 1}, "date": {"$ref": "#/$defs/date"}, "time": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"}}
+    },
+    "proof": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["this_call", "call", "voice_note", "document", "rule", "calendar", "web", "user"]},
+        "quote": {"type": "string", "minLength": 1},
+        "quote_lang": {"$ref": "#/$defs/lang"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["this_call", "call", "voice_note"]}}},
+          "then": {
+            "required": ["start_ms", "end_ms", "said_by", "quote", "quote_lang"],
+            "properties": {"start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}, "said_by": {"enum": ["me", "them"]}}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "this_call"}}},
+          "then": {"required": ["line_id"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "fact_id": {"$ref": "#/$defs/factId"}}}
+        },
+        {
+          "if": {"properties": {"kind": {"enum": ["call", "voice_note"]}}},
+          "then": {
+            "required": ["recording_id", "at", "playable"],
+            "properties": {"recording_id": {"$ref": "#/$defs/id"}, "at": {"$ref": "#/$defs/moment"}, "playable": {"type": "boolean"}}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "document"}}},
+          "then": {
+            "required": ["file_id", "name", "quote", "quote_lang"],
+            "properties": {"file_id": {"$ref": "#/$defs/id"}, "name": {"type": "string"}, "page": {"type": "integer", "minimum": 1}, "at": {"$ref": "#/$defs/moment"}}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "rule"}}},
+          "then": {"required": ["rule_id", "text"], "properties": {"rule_id": {"$ref": "#/$defs/id"}, "text": {"type": "string", "minLength": 1}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "calendar"}}},
+          "then": {
+            "required": ["country", "date", "source"],
+            "properties": {"country": {"$ref": "#/$defs/country"}, "date": {"$ref": "#/$defs/date"}, "names": {"$ref": "#/$defs/names"}, "source": {"type": "string", "minLength": 1}}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "web"}}},
+          "then": {
+            "required": ["url", "title", "quote", "checked_at"],
+            "properties": {"url": {"type": "string", "minLength": 1}, "title": {"type": "string"}, "place": {"type": "string"}, "checked_at": {"$ref": "#/$defs/moment"}}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "user"}}},
+          "then": {
+            "required": ["text", "at"],
+            "properties": {"text": {"type": "string", "minLength": 1}, "at": {"$ref": "#/$defs/moment"}, "said_by": {"enum": ["me", "them"]}, "quote": false}
+          }
+        }
+      ]
+    },
+
+    "say.text": {
+      "type": "object",
+      "required": ["id", "purpose", "why"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "purpose": {"enum": ["reply", "read_back", "answer", "missed"]},
+        "lang": {"$ref": "#/$defs/lang"},
+        "text": {"type": "string", "minLength": 1},
+        "meaning": {"$ref": "#/$defs/words"},
+        "card_id": {"$ref": "#/$defs/id"},
+        "file_id": {"$ref": "#/$defs/id"},
+        "why": {"$ref": "#/$defs/why"},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/proof", "properties": {"kind": {"enum": ["web", "document", "call"]}}}},
+        "note": {"$ref": "#/$defs/words"},
+        "points": {
+          "description": "What was said in the last 60 seconds, the oldest first.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {"type": "object", "required": ["line_id", "text"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "text": {"type": "string", "minLength": 1}}}
+        }
+      },
+      "if": {"properties": {"purpose": {"const": "missed"}}},
+      "then": {"required": ["lang", "points"], "properties": {"text": false, "note": false}},
+      "else": {"properties": {"points": false}, "if": {"required": ["text"]}, "then": {"required": ["lang"]}, "else": {"required": ["note"]}}
+    },
+    "agreed.changed": {
+      "type": "object",
+      "required": ["state", "items"],
+      "properties": {
+        "state": {"enum": ["none", "draft", "reading_back", "waiting_them", "waiting_me", "agreed"]},
+        "agreed_at": {"$ref": "#/$defs/moment"},
+        "file_id": {"$ref": "#/$defs/id"},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "version", "topic"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "version": {"$ref": "#/$defs/count"},
+              "topic": {"$ref": "#/$defs/topic"},
+              "deal": {"$ref": "#/$defs/provenValue"},
+              "offer": {
+                "$ref": "#/$defs/provenValue",
+                "required": ["by", "state"],
+                "properties": {"by": {"enum": ["me", "them"]}, "state": {"enum": ["proposed", "read_back", "yes_me", "yes_them"]}}
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"state": {"const": "agreed"}}},
+          "then": {"required": ["agreed_at"], "properties": {"items": {"items": {"properties": {"offer": false}}}}}
+        },
+        {
+          "$comment": "Nothing is read back and nobody has said yes, also after a read back was stopped.",
+          "if": {"properties": {"state": {"enum": ["none", "draft"]}}},
+          "then": {"properties": {"items": {"items": {"properties": {"offer": {"properties": {"state": {"const": "proposed"}}}}}}}}
+        }
+      ]
+    },
+    "provenValue": {
+      "type": "object",
+      "required": ["value", "proof"],
+      "properties": {"value": {"$ref": "#/$defs/value"}, "proof": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/proof"}}}
+    },
+    "call.state": {
+      "type": "object",
+      "required": ["contract", "state", "captions", "checks", "wall", "level", "sides"],
+      "properties": {
+        "contract": {"$ref": "#/$defs/version"},
+        "state": {"enum": ["before", "live", "paused", "after", "ended"]},
+        "captions": {"enum": ["on", "reconnecting", "off"]},
+        "checks": {"enum": ["on", "paused", "off"]},
+        "wall": {"$ref": "#/$defs/moment"},
+        "level": {"$ref": "#/$defs/level"},
+        "sides": {
+          "type": "object",
+          "required": ["me", "them"],
+          "properties": {"me": {"$ref": "#/$defs/side"}, "them": {"$ref": "#/$defs/side"}}
+        },
+        "file_id": {"$ref": "#/$defs/id"},
+        "recording_id": {"$ref": "#/$defs/id"},
+        "pack": {
+          "type": "object",
+          "required": ["state"],
+          "properties": {"state": {"enum": ["none", "reading", "ready"]}, "read": {"$ref": "#/$defs/count"}, "of": {"$ref": "#/$defs/count"}}
+        },
+        "app": {"type": "string"},
+        "device": {"type": "string"},
+        "message_key": {"$ref": "#/$defs/id"},
+        "vars": {"type": "object", "additionalProperties": true}
+      }
+    },
+    "level": {"enum": ["captions", "needed", "every_line"]},
+    "call.snapshot": {
+      "type": "object",
+      "required": ["part", "last", "lines"],
+      "properties": {
+        "part": {"type": "integer", "minimum": 1},
+        "last": {"type": "boolean"},
+        "older": {"$ref": "#/$defs/count"},
+        "call": {"$ref": "#/$defs/call.state"},
+        "agreed": {"$ref": "#/$defs/agreed.changed"},
+        "card": {"$ref": "#/$defs/card"},
+        "say": {"$ref": "#/$defs/say.text"},
+        "lines": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"part": {"const": 1}}}, "then": {"required": ["call", "agreed"]}},
+        {"if": {"properties": {"last": {"const": true}}}, "then": {"required": ["older"]}}
+      ]
+    },
+
+    "command": {
+      "description": "What a window sends to the recording app.",
+      "type": "object",
+      "required": ["v", "command", "command_id", "call", "data"],
+      "properties": {
+        "v": {"const": 1},
+        "command": {
+          "enum": [
+            "fact.pick", "line.listen_again", "card.not_important", "card.wrong", "card.close", "card.day", "say.another", "say.close", "say.ask", "say.missed", "level.set", "file.pick",
+            "agreed.read_back", "agreed.i_said_it", "agreed.they_said_yes", "agreed.stop", "agreed.send_card", "agreed.remove"
+          ]
+        },
+        "command_id": {"$ref": "#/$defs/id"},
+        "call": {"$ref": "#/$defs/id"},
+        "data": {"type": "object"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"command": {"const": "fact.pick"}}},
+          "then": {"properties": {"data": {"required": ["line_id", "fact_id", "reading"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "fact_id": {"$ref": "#/$defs/factId"}, "reading": {"$ref": "#/$defs/count"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "line.listen_again"}}},
+          "then": {"properties": {"data": {"required": ["line_id"], "properties": {"line_id": {"$ref": "#/$defs/lineId"}, "at": {"$ref": "#/$defs/place"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"enum": ["card.not_important", "card.wrong", "card.close"]}}},
+          "then": {"properties": {"data": {"required": ["card_id"], "properties": {"card_id": {"$ref": "#/$defs/id"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "card.day"}}},
+          "then": {"properties": {"data": {"required": ["card_id", "date"], "properties": {"card_id": {"$ref": "#/$defs/id"}, "date": {"$ref": "#/$defs/date"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"enum": ["say.another", "say.close"]}}},
+          "then": {"properties": {"data": {"required": ["id"], "properties": {"id": {"$ref": "#/$defs/id"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "say.ask"}}},
+          "then": {"properties": {"data": {"required": ["text"], "properties": {"text": {"type": "string", "minLength": 1}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "level.set"}}},
+          "then": {"properties": {"data": {"required": ["level"], "properties": {"level": {"$ref": "#/$defs/level"}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "file.pick"}}},
+          "then": {"properties": {"data": {"required": ["file_id"], "properties": {"file_id": {"type": ["string", "null"], "minLength": 1}}}}}
+        },
+        {
+          "if": {"properties": {"command": {"const": "agreed.remove"}}},
+          "then": {"properties": {"data": {"required": ["item_id"], "properties": {"item_id": {"$ref": "#/$defs/id"}}}}}
+        }
+      ]
+    }
+  }
+}

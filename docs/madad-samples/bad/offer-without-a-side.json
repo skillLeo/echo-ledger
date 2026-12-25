@@ -1,0 +1,56 @@
+{
+  "wrong": "data.items[0].offer: by",
+  "v": 1,
+  "seq": 1409,
+  "type": "agreed.changed",
+  "call": "c_7f3k",
+  "at_ms": 312400,
+  "data": {
+    "state": "draft",
+    "file_id": "p_james",
+    "items": [
+      {
+        "id": "ag-1",
+        "version": 1,
+        "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+        "deal": {
+          "value": {"kind": "amount", "value": 5000, "unit": "SAR"},
+          "proof": [
+            {
+              "kind": "call",
+              "recording_id": "r_1dec",
+              "start_ms": 872000,
+              "end_ms": 875400,
+              "said_by": "them",
+              "quote": "Five thousand for the website is fine.",
+              "quote_lang": "en",
+              "at": "2026-12-01T15:12:00+03:00",
+              "playable": true
+            }
+          ]
+        },
+        "offer": {
+          "value": {"kind": "amount", "value": 4000, "unit": "SAR"},
+          "state": "proposed",
+          "proof": [
+            {
+              "kind": "this_call",
+              "line_id": "them-188",
+              "fact_id": "them-188/f1",
+              "start_ms": 308100,
+              "end_ms": 311900,
+              "said_by": "them",
+              "quote": "So it's four thousand for everything.",
+              "quote_lang": "en"
+            }
+          ]
+        }
+      },
+      {
+        "id": "ag-2",
+        "version": 0,
+        "topic": {"id": "t-app", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}}
+      }
+    ]
+  }
+}
