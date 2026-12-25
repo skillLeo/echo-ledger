@@ -7,6 +7,8 @@ namespace App\Services\Madad\Reading;
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\SaidDay;
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -32,16 +34,18 @@ final class Saver
      * @param  (Closure(): bool)|null  $same  the words are still those that were read; asked when nobody can change them any more
      * @param  bool  $first  the first part of the source, or all of it: what an earlier reading found and nobody answered goes
      * @param  bool  $last  no other part follows
+     * @param  (Closure(): mixed)|null  $then  done in the same transaction when all is saved: the job for the next part
+     * @param  string|null  $reason  a fixed word kept with the source
      * @return int|null how many facts are new; null when nothing was saved
      */
-    public function save(ProjectFacts $door, array $taken, Claims $claims, Passed $passed, Closure $source, ?Closure $same = null, bool $first = true, bool $last = true): ?int
+    public function save(ProjectFacts $door, array $taken, Claims $claims, Passed $passed, Closure $source, ?Closure $same = null, bool $first = true, bool $last = true, ?Closure $then = null, ?string $reason = null): ?int
     {
         $rows = array_map(static fn (Found $found): array => [$found, [...$found->columns(), ...$source($found)]], $passed->facts);
         usort($rows, static fn (array $a, array $b): int => $a[1]['happened_at'] <=> $b[1]['happened_at']);
 
         try {
-            return DB::transaction(function () use ($door, $taken, $claims, $passed, $same, $first, $last, $rows): ?int {
-                if (! $door->wasRead($taken, $last ? 'read' : 'reading', ['kept' => count($rows), 'dropped' => $passed->dropped], $first)) {
+            return DB::transaction(function () use ($door, $taken, $claims, $passed, $same, $first, $last, $then, $reason, $rows): ?int {
+                if (! $door->wasRead($taken, $last ? 'read' : 'reading', ['reason' => $reason, 'kept' => count($rows), 'dropped' => $passed->dropped], $first)) {
                     return null;
                 }
                 if ($same !== null && ! $same()) {
@@ -55,12 +59,35 @@ final class Saver
                     $topic = $named === null ? null : $this->topic($door, $topics, $named, $found->kind);
                     $new += $door->addFact([...$columns, 'topic_id' => $topic]) === null ? 0 : 1;
                 }
+                if ($then !== null) {
+                    $then();
+                }
 
                 return $new;
             }, self::ATTEMPTS);
         } catch (NotRead) {
             return null;
         }
+    }
+
+    /**
+     * The value of a fact, a promise with the last day that keeps it (`due`): "next week" on a Tuesday is a real day from now
+     * on. The day comes from code and from when it was said, never from a model. Without one a promise is never late.
+     *
+     * @param  CarbonInterface  $on  when it was said, where the speaker is
+     * @param  string|null  $country  the speaker's: a week does not end on the same day everywhere
+     * @return array<string, mixed>|null
+     */
+    public static function value(Found $found, CarbonInterface $on, ?string $country): ?array
+    {
+        $value = $found->value?->toArray();
+        if ($found->kind !== 'promise') {
+            return $value;
+        }
+        $line = $found->quote->line;
+        $due = SaidDay::when($found->quote->text(), $line->language ?? $line->lang(), $on, $country)->lastMoment()?->toDateString();
+
+        return $due === null ? $value : [...($value ?? []), 'due' => $due];
     }
 
     /**

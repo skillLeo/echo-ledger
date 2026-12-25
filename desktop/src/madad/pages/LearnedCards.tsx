@@ -40,7 +40,7 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
         </form>
       )}
       <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
-      {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : "after.notSaved")}</span>}
+      {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : learned.failed.why === "included" ? "after.needsIncluded" : "after.notSaved")}</span>}
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (
           <>

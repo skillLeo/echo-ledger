@@ -17,6 +17,7 @@ use serde_json::value::RawValue;
 use tokio::time::Instant;
 
 use super::again::{self, Known, Open, Wrote};
+use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
 const KEPT_FOR: Duration = Duration::from_secs(90);
@@ -63,13 +64,10 @@ pub(super) enum Heard {
     Names(Names),
     /// Hear this line again.
     SecondEar(SecondEar),
-    /// Our user wants a fact heard again.
-    ListenAgain(Box<Open>),
+    /// Our user wants a fact heard again. With it the line, when the app hands over its sound: it is older than what is kept.
+    ListenAgain(Box<Open>, Option<Box<OldLine>>),
     /// A doubt was closed in the app: nobody listens to this fact any more.
-    StopListening {
-        fact_id: String,
-        round: u32,
-    },
+    StopListening { fact_id: String, round: u32 },
     /// A job for a part this relay does not have yet, or one to listen again that it cannot read.
     NotHere(NotHere),
     /// A newer ticket for this call.
@@ -89,7 +87,7 @@ impl std::fmt::Debug for Heard {
             Heard::Names(names) => return std::fmt::Debug::fmt(names, f),
             Heard::SecondEar(_) => "SecondEar",
             Heard::NotHere(_) => "NotHere",
-            Heard::ListenAgain(_) => "ListenAgain",
+            Heard::ListenAgain(..) => "ListenAgain",
             Heard::StopListening { .. } => "StopListening",
             Heard::Ticket(_) => "Ticket",
             Heard::Other => "Other",
@@ -301,6 +299,24 @@ struct SecondEarData {
 }
 
 #[derive(Deserialize)]
+struct WithSound {
+    piece: Option<Announced>,
+}
+
+/// What a job to listen again says of the line itself, when its sound comes with it.
+#[derive(Deserialize)]
+struct OldLineData {
+    line_id: String,
+    side: String,
+    start_ms: u64,
+    end_ms: u64,
+    lang: Option<String>,
+    ear1: Option<String>,
+    heard: String,
+    piece: Announced,
+}
+
+#[derive(Deserialize)]
 struct TicketData {
     token: String,
 }
@@ -425,7 +441,14 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
                 if ids.into_iter().any(|id| id.len() > MAX_ID_BYTES) {
                     return Err(Unread::Broken);
                 }
-                return Ok(Heard::ListenAgain(Box::new(sent.data.into())));
+                let old = match parse::<With<WithSound>>(message)?.data.piece {
+                    None => None,
+                    Some(_) => match old_line(message)? {
+                        None => return Ok(Heard::Other),
+                        old => old,
+                    },
+                };
+                return Ok(Heard::ListenAgain(Box::new(sent.data.into()), old));
             }
         }
         "stop_listening" => {
@@ -442,6 +465,23 @@ fn job(message: &[u8], job: &str) -> Result<Heard, Unread> {
         return Err(Unread::Broken);
     }
     Ok(Heard::NotHere(NotHere { job, ..asked }))
+}
+
+/// The line of a job whose sound comes with it. `None`: as for [`line`].
+fn old_line(message: &[u8]) -> Result<Option<Box<OldLine>>, Unread> {
+    if message.len() > MAX_JOB {
+        return Err(Unread::BadJob);
+    }
+    let sent = parse::<With<OldLineData>>(message)?.data;
+    let place = (sent.start_ms, sent.end_ms);
+    let line = line(sent.line_id, &sent.side, place, sent.lang, sent.heard)?;
+    Ok(line.map(|line| {
+        Box::new(OldLine {
+            line,
+            ear1: sent.ear1.filter(|name| is_name(name)),
+            sound: sent.piece,
+        })
+    }))
 }
 
 /// `None`: one microphone that hears everybody, captions only.
@@ -763,6 +803,9 @@ pub(super) enum Reply<'a> {
         resumed: bool,
         rights: Vec<&'static str>,
         sound: bool,
+        /// The app may hand over an older line for a job to listen again.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        piece: bool,
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
@@ -973,7 +1016,7 @@ mod tests {
         let fact = doubted("them-4/f1", "ears")["data"]["line"]["facts"][0].clone();
         let asked = json!({"line_id": "them-4", "side": "them", "sound": [1000, 2500], "lang": "en", "shown": "I can pay fifteen percent first.",
             "fact_id": "them-4/f1", "fact": fact, "round": 2});
-        let Ok(Heard::ListenAgain(open)) = job(json!("listen_again"), asked.clone()) else {
+        let Ok(Heard::ListenAgain(open, None)) = job(json!("listen_again"), asked.clone()) else {
             panic!("a job")
         };
         assert_eq!(

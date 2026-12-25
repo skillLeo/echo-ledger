@@ -1,6 +1,6 @@
 # madad-record · one call, one record
 
-The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.3.0, as rules alone: no network, no clock, no thread, no
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.5.0, as rules alone: no network, no clock, no thread, no
 logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
 
 ```
@@ -17,6 +17,7 @@ user, app ────┘
 | `output` | What comes out: `Out::Send(message)` and `Out::Do(job)`, a job is `{"do": "...", "data": {...}}` |
 | `keeper` | The rules |
 | `facts` | From words to facts, the same for the app and the relay |
+| `way` | What the app says to the relay beside the sound, and which of its answers reach the record. No connection: the app has that |
 
 ## Starting it
 
@@ -73,7 +74,8 @@ Later the words stay, and until 6 s after the end only another value still opens
 ```
 
 News about one fact (`made_from` is `shown.text`; only the words of this fact must still be the same, so two doubts in one line never
-wait for each other). `words` are the words that stand there from now on. For `ask` it stays out: the keeper writes "A or B?":
+wait for each other). `words` are the words that stand there from now on; empty when nobody said it, and then a word of the line that
+stands in the same place stays. For `ask` it stays out: the keeper writes "A or B?":
 
 ```json
 {"in": "fact", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.", "round": 1, "by": "listen_again", "words": "fifty percent",
@@ -81,8 +83,8 @@ wait for each other). `words` are the words that stand there from now on. For `a
    "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
 ```
 
-A translation is only its text. The keeper compares every fact with it, finds the places, asks once more when something is missing, and
-marks what still does not fit:
+A translation is only its text. The keeper compares every fact and every "not" with it, finds the places, asks once more when something
+is missing, and marks what still does not fit. Ear 1's own translation goes through the same checks: when it fits, nobody is asked:
 
 ```json
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
@@ -162,6 +164,14 @@ Or it is over here:
 {"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": []}}
 ```
 
+When a first translation is there and does not look right, `again` stands in the job: it is the last try, so another engine is worth more
+than the same one. `keep` are the words that the first one left out or changed. It is empty when every fact is there and only the whole does
+not look right:
+
+```json
+{"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": ["fifty percent"], "again": true}}
+```
+
 After a break the keeper gives the jobs for every line that is still open again. A job that will have no result needs an answer too
 (`not_heard_again`, `not_translated`), except `stop_listening` and the commands.
 
@@ -169,7 +179,8 @@ After a break the keeper gives the jobs for every line that is still open again.
 
 - Numbers, order, the calm rules on moving lines, at most 10 `line.words` a second for each side.
 - Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
-- "15% or 50%?" in the words and in the translation, and the red card for it (check 7).
+- "15% or 50%?" in the words and in the translation, and the red card for it (check 7). What was said has room for 1,600 units in a line,
+  the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.
 - An open question closes when the side that said it says exactly one of the readings again and both ears hear it, or with a tap
   (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
 - Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.
@@ -184,6 +195,9 @@ After a break the keeper gives the jobs for every line that is still open again.
 - Nothing is `agreed` without at least one point that both said yes to.
 - Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
   taken back. Everything of another `file_id` is dropped.
+- While a "not" or a yes of a line is open, nothing stands on that line, and what stood on it goes. A line has at most 50 facts, and at most 20 of
+  them wait for an ear, the ones that may be a "not" or a yes first. One that comes after the 6 s, or that has no place in the line, is not in the
+  record, but it counts: nothing stands on its line any more, and the line answers no question.
 - The deal only goes forward: one in which a point has a lower `version` than in the last `agreed.changed` is dropped, because whoever made it does
   not know the last yes. So a relay that comes back as `new` has to be given the last `agreed.changed` first.
 - Such a relay knows only the names of what was agreed before it. It lists them in `keeps`, beside `item`: each of these points stays as it stands

@@ -40,7 +40,7 @@ class ClientContact extends Model
         // A contact rule (v1.5) files through its contact: once no contact of the project has its number or email,
         // the rule goes too.
         static::updated(function (ClientContact $contact): void {
-            if ($contact->wasChanged(['phone_digits', 'email', 'client_id'])) {
+            if ($contact->wasChanged(['phone', 'phone_digits', 'email', 'client_id'])) {
                 foreach (array_unique([(string) $contact->getOriginal('client_id'), $contact->client_id]) as $project) {
                     FilingRules::forgetUncarried($project);
                 }
