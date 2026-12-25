@@ -62,7 +62,7 @@ final class FactAnswerController extends Controller
         }
 
         // One that nobody said yes to cannot be a deal itself: the person's own entry stands for it then.
-        return self::stands($request, $door, $door->choose($topic, $picked['id']) ? ($door->fact($picked['id'])['replaced_by'] ?? $picked['id']) : null);
+        return self::stands($request, $door, $door->choose($topic, $picked['id']));
     }
 
     /** @return string|null the id of what the person typed; null when it is too late */
