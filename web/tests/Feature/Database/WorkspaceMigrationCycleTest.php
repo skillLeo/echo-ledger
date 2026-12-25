@@ -2528,7 +2528,8 @@ it('adds the table of calls with a ticket, and takes only that away again', func
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
-    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    // Of this database only: MariaDB lists the tables of every one it may see.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
     $everything = $tables();
     // First what came after it.
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS) - 1]);
@@ -2548,7 +2549,8 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
-    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    // Of this database only: MariaDB lists the tables of every one it may see.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
     $everything = $tables();
     // First what came after it, if anything did.
     $later = cycleStepsFrom(CYCLE_MADAD_NUMBERS) - 1;
@@ -2562,4 +2564,32 @@ it('adds the two tables of weekly numbers, and takes only those away again', fun
     expect(array_values(array_diff($all, $tables())))->toEqualCanonicalizing(['madad_numbers', 'madad_screen_numbers']);
     cycleArtisan('migrate');
     expect($tables())->toEqualCanonicalizing($everything);
+});
+
+/** The row of a call outlives its recording (Madad). */
+const CYCLE_MADAD_CALLS_STAY = '2027_03_08_000001_calls_outlive_their_recording';
+
+it('lets the row of a call outlive its recording, and ties it to the recording again on the way back', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $keys = fn (): array => collect($db->getSchemaBuilder()->getForeignKeys('madad_calls'))->mapWithKeys(fn (array $key): array => [$key['columns'][0] => strtolower($key['on_delete'])])->sortKeys()->all();
+    $stays = ['client_id' => 'set null', 'user_id' => 'cascade', 'workspace_id' => 'cascade'];
+    $columns = $db->getSchemaBuilder()->getColumnListing('madad_calls');
+    expect($keys())->toBe($stays);
+
+    // One call with its recording, and one whose recording is gone.
+    ['user' => $user, 'session' => $owned] = seedPhase2Library($db);
+    $workspace = $db->table('capture_sessions')->where('id', $owned)->value('workspace_id');
+    foreach ([$owned => 40, (string) Str::ulid() => 50] as $call => $cents) {
+        $db->table('madad_calls')->insert(['capture_session_id' => $call, 'workspace_id' => $workspace, 'user_id' => $user, 'held_cents' => $cents, 'created_at' => now(), 'updated_at' => now()]);
+    }
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS_STAY)]);
+    expect($keys())->toBe(['capture_session_id' => 'cascade', ...$stays])
+        ->and($db->table('madad_calls')->get(['capture_session_id', 'held_cents'])->map(fn (object $row): array => (array) $row)->all())->toBe([['capture_session_id' => $owned, 'held_cents' => 40]]);
+
+    cycleArtisan('migrate');
+    expect($keys())->toBe($stays)->and($db->getSchemaBuilder()->getColumnListing('madad_calls'))->toBe($columns)
+        ->and($db->table('madad_calls')->sole()->held_cents)->toBe(40);
+    $db->table('capture_sessions')->where('id', $owned)->delete();
+    expect($db->table('madad_calls')->count())->toBe(1);
 });
