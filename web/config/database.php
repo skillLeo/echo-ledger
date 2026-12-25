@@ -8,7 +8,8 @@ use Pdo\Mysql;
  * by default: a transaction that has read anything gets error 1020 "Record has changed since last read" when it then
  * locks, changes or deletes a row, or adds one, that somebody else saved in the meantime. This switches it off for our
  * own connections, on every connect and reconnect. Only a MariaDB of 11.6.2 or newer reads the part in the comment; every
- * other server only sets a variable nobody uses. What a transaction writes back it must therefore read under the lock.
+ * other server only sets a variable nobody uses. What a transaction writes back it must therefore read under the lock:
+ * docs/runbooks/DATABASE_LOCKS.md has the rules and the order of the locks.
  */
 $locksReadTheNewestRow = 'SET @echoledger = 1 /*M!110602 , SESSION innodb_snapshot_isolation = OFF */';
 
