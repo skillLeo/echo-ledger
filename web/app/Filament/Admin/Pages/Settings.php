@@ -151,13 +151,14 @@ class Settings extends Page
             'trash_keep_hours' => (int) ($all['trash.keep_hours'] ?? SettingsRepository::TRASH_HOURS_DEFAULT),
             'retention_dry_run' => ($all['retention.dry_run'] ?? true) !== false,
             'retention_preset' => in_array((int) $all['retention_days'], RetentionPolicy::PRESETS, true) ? (string) $all['retention_days'] : 'custom',
-            'provider_live_captions' => $all['provider.live_captions'],
-            'provider_dictation' => $all['provider.dictation'],
+            'provider_live_captions' => SettingsRepository::engine(SttUseCase::LiveCaptions, $all['provider.live_captions'])->value,
+            'provider_dictation' => SettingsRepository::engine(SttUseCase::Dictation, $all['provider.dictation'])->value,
             'provider_final_transcript' => $all['provider.final_transcript'],
             'provider_voice_note' => $all['provider.voice_note'],
             ...self::routingFormState($all['routing.final'] ?? null),
             'urdu_wait_hours' => EngineWait::clampHours($all['routing.urdu_wait_hours'] ?? null),
             'in_person_speakers' => ($all['routing.in_person_speakers'] ?? true) !== false,
+            'arabic_premium' => in_array('ar', self::openPremiumLanguages($all), true),
             'captions_channels' => $all['captions.channels'],
             'default_language' => LanguageChoice::normalize($all['default_language']) ?? '',
             'languages_auto_more' => array_values(array_intersect(array_keys(LanguageChoice::MORE), (array) ($all['languages.auto_more'] ?? []))),
@@ -307,7 +308,6 @@ class Settings extends Page
     {
         $streaming = [
             SttProviderKey::AssemblyAi->value => SttProviderKey::AssemblyAi->getLabel(),
-            SttProviderKey::ElevenLabs->value => SttProviderKey::ElevenLabs->getLabel(),
             SttProviderKey::AzureMai->value => SttProviderKey::AzureMai->getLabel(),
         ];
         $final = SttProviderKey::class;
@@ -396,6 +396,8 @@ class Settings extends Page
                                 ->helperText('When the first engine of the Urdu or Auto list is busy (rate limited) or down, the recording waits for it and it is tried again (after 2, 4, 8, 16, then every 30 minutes) instead of going to a weaker engine. After this long the next engine writes it, marked "Backup engine". 0 hands it on at once, like the other languages. Default 6.'),
                             Toggle::make('in_person_speakers')->label('Record now (in person): prefer an engine that tells speakers apart')->default(true)->columnSpanFull()
                                 ->helperText('On by default. A recording of several people in one room goes to the first engine on its language\'s list that tells speakers apart (AssemblyAI, ElevenLabs or Soniox), so its transcript says Speaker 1, Speaker 2, …; Whisper on Groq only when none of them has a key. Off: the list\'s order as for any recording, which costs less but writes one Speaker.'),
+                            Toggle::make('arabic_premium')->label('Arabic recordings: ElevenLabs on every paid plan and the free trial')->columnSpanFull()
+                                ->helperText('Off by default. On: after a call, Arabic goes to ElevenLabs, which hears it better than Whisper, also on plans without premium engines. ElevenLabs must be first on the Arabic list above, with its key on API Credentials. It costs more, at our list prices about US$0.27 instead of US$0.11 for an hour of one side, and uses more of a person\'s minutes, because it counts silences too. The Free plan stays on Whisper.'),
                             Toggle::make('double_check')->label('Double-check unsure lines with a second engine')->columnSpanFull()
                                 ->helperText('Whisper on Groq (or ElevenLabs Scribe when Whisper wrote the transcript) listens again to up to 12 lines the first engine was not sure of. When they disagree, both are shown; the transcript is never changed. Each line is billed (Groq: at least 10 seconds).'),
                             Toggle::make('double_check_clients')->label('Always double-check recordings filed under a project')->columnSpan(2)
@@ -866,6 +868,20 @@ class Settings extends Page
         Notification::make()->title('Settings imported')->success()->send();
     }
 
+    /**
+     * The languages whose recordings use ElevenLabs on every paid plan (`routing.open_premium_for`), as
+     * Entitlements::opensPremiumFor reads them.
+     *
+     * @param  array<string, mixed>  $all
+     * @return list<string>
+     */
+    private static function openPremiumLanguages(array $all): array
+    {
+        $open = $all['routing.open_premium_for'] ?? null;
+
+        return is_array($open) ? array_values(array_unique(array_filter(array_map(fn (mixed $code): ?string => LanguageChoice::normalize($code), $open)))) : [];
+    }
+
     /** The languages that have an engine list, and their form field prefix. */
     private const ROUTED = ['en' => 'en', 'ur' => 'ur', 'ar' => 'ar', LanguageRouter::OTHER => 'other', LanguageRouter::AUTO => 'auto'];
 
@@ -1099,8 +1115,9 @@ class Settings extends Page
     /**
      * The spend limits as [$state] would save them: the server's monthly limits and when AI stops, the live sessions
      * one person may have open and whether one that never reports counts, the prices the US$ limit counts with, the
-     * monthly AI budgets and the plan's limits. A change needs a "Confirm it's you" from the last 10 minutes: with
-     * someone else's staff session, emptying a limit or setting a price to 0 would open spending without a limit.
+     * monthly AI budgets, the dearer engine for Arabic and the plan's limits. A change needs a "Confirm it's you" from the
+     * last 10 minutes: with someone else's staff session, emptying a limit or setting a price to 0 would open spending
+     * without a limit.
      *
      * @param  array<string, mixed>  $state
      * @return array<string, int|float|bool|null>
@@ -1128,6 +1145,7 @@ class Settings extends Page
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
             'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
+            'arabic_premium' => (bool) ($state['arabic_premium'] ?? false),
             'live_translate_monthly_usd' => filled($state['live_translate_monthly_usd'] ?? null) ? max(0.0, round((float) $state['live_translate_monthly_usd'], 2)) : null,
             'plan_monthly_minutes' => $int('plan_monthly_minutes'),
             'plan_storage_gb' => $int('plan_storage_gb'),
@@ -1275,6 +1293,8 @@ class Settings extends Page
             'routing.final' => self::routingFromState($state),
             'routing.urdu_wait_hours' => EngineWait::clampHours($state['urdu_wait_hours'] ?? null),
             'routing.in_person_speakers' => (bool) ($state['in_person_speakers'] ?? true),
+            // Only Arabic has a switch: any other language stored there stays.
+            'routing.open_premium_for' => [...($spend['arabic_premium'] ? ['ar'] : []), ...array_values(array_diff(self::openPremiumLanguages($before), ['ar']))],
             'assist.connection' => isset(AssistTransport::CHOICES[$state['assist_connection'] ?? '']) ? $state['assist_connection'] : AssistTransport::DEFAULT,
             'assist.hedge_after_ms' => filled($state['hedge_after_ms'] ?? null) ? max(0, min(HedgeTiming::OVERRIDE_MAX_MS, (int) $state['hedge_after_ms'])) : null,
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null

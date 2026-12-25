@@ -48,6 +48,36 @@ it('keeps an Urdu row title or Library line at the list\'s left edge on an Engli
     expect(rtlConsoleCss())->toContain("html:not([dir='rtl']) .v2-row-title[dir='auto'], html:not([dir='rtl']) .v2-lib-line .v2-row-meta[dir='auto'] { text-align: left; }");
 });
 
+it('cuts a one-line name or label sideways only in Urdu, so its tallest letters keep their tops (BW-94)', function () {
+    // "…" needs the overflow hidden, and hidden both ways it also cut the letters above the line: the rail's "سرگرمی"
+    // (Activity) read "سرلرمی". Every class that ends in "…" is in the one rule that clips sideways, a new one too.
+    $css = rtlConsoleCss();
+    expect(preg_match('~(html\[lang=\'ur\'\] :is\(\.v2-rail-label[^{]*)\{([^}]*)\}~', $css, $rule))->toBe(1)
+        ->and(trim($rule[2]))->toBe('overflow-x: clip; overflow-y: visible; min-inline-size: 0;');
+
+    $missing = [];
+    foreach (['css/v2/console.css', 'css/filament/admin/theme.css'] as $file) {
+        $plain = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path($file)));
+        preg_match_all('~([^{}]+)\{[^{}]*text-overflow:\s*ellipsis[^{}]*\}~', $plain, $rules);
+        expect($rules[1])->not->toBeEmpty();
+        foreach ($rules[1] as $selectors) {
+            foreach (explode(',', $selectors) as $selector) {
+                $selector = trim((string) preg_replace('/\s+/', ' ', $selector));
+                if (preg_match('~'.preg_quote($selector, '~').'(?![\w-])~', $rule[1]) !== 1) {
+                    $missing[] = "$file: $selector";
+                }
+            }
+        }
+    }
+
+    expect($missing)->toBe([]);
+});
+
+it('leaves room for the tall letters between a rail place\'s icon and its Urdu name (BW-94)', function () {
+    expect(rtlConsoleCss())->toContain("html[lang='ur'] .v2-rail-item { gap: var(--el-space-4); padding-block-start: var(--el-space-4); }")
+        ->toContain("html[lang='ur'] .v2-rail-label { padding-block-start: var(--el-space-4); }");
+});
+
 it('gives a sidebar label its own direction in Urdu, the name as the span\'s text', function () {
     Carbon::setTestNow(Carbon::parse('2026-12-25 10:00:00', 'UTC'));
     Fx::fakeRecordingsDisk();

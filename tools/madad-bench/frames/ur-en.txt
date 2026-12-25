@@ -1,0 +1,34 @@
+# Urdu with English words in it. {en:amount} is said in English, {amount} in Urdu.
+ہمارا budget {amount} ہے۔ | हमारा budget {amount} है। | Our budget is {amount}.
+website کی price {en:amount} ہوگی۔ | website की price {en:amount} होगी। | The price of the website will be {amount}.
+first payment {en:percent} ہونی چاہیے۔ | first payment {en:percent} होनी चाहिए। | The first payment should be {percent}.
+delivery {en:weekday} تک ہو جائے گی۔ | delivery {en:weekday} तक हो जाएगी। | The delivery will be done by {weekday}.
+ہم {en:amount} سے نیچے [نہیں|not] جا سکتے۔ | हम {en:amount} से नीचे [नहीं|not] जा सकते। | We [can't/can|not] go below {amount}.
+design میں {en:duration} لگیں گے۔ | design में {en:duration} लगेंगे। | The design will take {duration}.
+invoice {amount} کی بنا دیں۔ | invoice {amount} की बना दें। | Please make the invoice for {amount}.
+contract {en:duration} کا ہے۔ | contract {en:duration} का है। | The contract is for {duration}.
+project کی deadline {en:date} ہے۔ | project की deadline {en:date} है। | The deadline of the project is {date}.
+please مجھے {amount} transfer کر دیں۔ | please मुझे {amount} transfer कर दें। | Please transfer {amount} to me.
+client {en:percent} advance [نہیں|not] دے گا۔ | client {en:percent} advance [नहीं|not] देगा। | The client will [not|not] pay {percent} in advance.
+meeting {weekday} کو {time} رکھ لیں۔ | meeting {weekday} को {time} रख लें। | Let us have the meeting on {weekday} at {time}.
+total {en:amount} بنتا ہے۔ | total {en:amount} बनता है। | The total comes to {amount}.
+maintenance {amount} [per month|per:month] ہے۔ | maintenance {amount} [per month|per:month] है। | The maintenance is {amount} [per month|per:month].
+discount {percent} سے زیادہ [نہیں|not] ہوگا۔ | discount {percent} से ज़्यादा [नहीं|not] होगा। | The discount will [not|not] be more than {percent}.
+testing {en:date} کو start ہوگی۔ | testing {en:date} को start होगी। | The testing will start on {date}.
+app کا cost {en:amount} ہے اور website کا {amount}۔ | app का cost {en:amount} है और website का {amount}। | The app costs {amount} and the website {amount}.
+warranty {duration} کی ملے گی۔ | warranty {duration} की मिलेगी। | The warranty will be {duration}.
+team میں {en:number} developers ہیں۔ | team में {en:number} developers हैं। | There are {number} developers in the team.
+order number {en:code} ہے۔ | order number {en:code} है। | The order number is {code}.
+آپ کا share {en:percent} ہوگا۔ | आपका share {en:percent} होगा। | Your share will be {percent}.
+server کا rent {en:amount} ہے۔ | server का rent {en:amount} है। | The rent of the server is {amount}.
+price میں tax شامل [نہیں|not] ہے۔ | price में tax शामिल [नहीं|not] है। | The price does [not|not] include tax.
+launch {date} کو کر لیتے ہیں۔ | launch {date} को कर लेते हैं। | Let us launch on {date}.
+# ordinary
+design بہت اچھا ہے۔ | design बहुत अच्छा है। | The design is very good.
+screen share کر دیں please۔ | screen share कर दें please। | Please share the screen.
+team کو colours پسند آئے۔ | team को colours पसंद आए। | The team liked the colours.
+میں file email کر دوں گا۔ | मैं file email कर दूँगा। | I will email the file.
+website کا menu آسان ہے۔ | website का menu आसान है। | The menu of the website is easy.
+client بہت خوش ہے۔ | client बहुत ख़ुश है। | The client is very happy.
+logo کے بارے میں بات کر لیتے ہیں۔ | logo के बारे में बात कर लेते हैं। | Let us talk about the logo.
+photos upload کر دیں۔ | photos upload कर दें। | Please upload the photos.

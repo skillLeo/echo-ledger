@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Services\Madad\KeyFacts;
+
+/**
+ * One thing that must never be wrong: amount, percent, number, duration, time, date, code, per, month, weekday, day,
+ * prayer, event or not. [start] and [end] are characters of the line; [text] is the words as heard.
+ */
+final class Fact
+{
+    /**
+     * @param  list<array{0: string, 1: int|float}>  $also  other right readings: "nine fifty" = 950 or 9:50
+     * @param  list<string>  $twoMeanings  Urdu "kal" = yesterday or tomorrow
+     */
+    public function __construct(
+        public string $kind,
+        public int|float|string|null $value,
+        public ?string $unit = null,
+        public string $text = '',
+        public int $start = -1,
+        public int $end = -1,
+        public array $also = [],
+        public array $twoMeanings = [],
+        /** "a week": never a reason for a red line when the other side leaves it out. */
+        public bool $soft = false,
+        /** The scale of the last part (1000 in "fifteen thousand"), for ranges; null counts as 1. */
+        public int|float|null $size = null,
+        /** "two" in "two or three days": kept only as the start of a range. */
+        public bool $maybe = false,
+    ) {}
+
+    /**
+     * [kind, value, unit], the shape of the shared table.
+     *
+     * @return array{0: string, 1: mixed, 2: mixed}
+     */
+    public function row(): array
+    {
+        return [$this->kind, $this->value, $this->unit];
+    }
+}

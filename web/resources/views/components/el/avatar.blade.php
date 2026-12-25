@@ -10,10 +10,11 @@
     large (40 px, the menu's head), xl (56 px, the profile card), profile (96 px, Settings › Profile, UX-18).
     drawn: the initials drawn by CSS (data-initials) rather than written, inside a link whose text must stay the
     person's name and email (the profile card, as BE-06 drew it).
+    look: what PersonAvatar::of() answered, worked out already (a project's member avatars, which are given no email).
 --}}
-@props(['person' => null, 'name' => null, 'email' => null, 'size' => null, 'drawn' => false])
+@props(['person' => null, 'name' => null, 'email' => null, 'size' => null, 'drawn' => false, 'look' => null])
 @php
-    $look = \App\Filament\Support\PersonAvatar::of($person, $name, $email);
+    $look ??= \App\Filament\Support\PersonAvatar::of($person, $name, $email);
     $class = 'v2-avatar'.match ($size) {
         'rail' => ' is-rail',
         'list' => ' is-list',

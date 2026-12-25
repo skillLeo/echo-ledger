@@ -55,6 +55,8 @@ import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.LightColors
 import com.echoledger.mobile.ui.toScheme
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Home-screen widget in three sizes (C4): 2 x 1 (record button and status), 2 x 2 (status, review count, last
@@ -371,6 +373,9 @@ object WidgetStateStore {
     private const val PREFS = "echoledger_widget"
     private const val KEY = "state"
 
+    /** One refresh reads and keeps at a time: an older one still at work never writes over what a newer one kept. */
+    private val turn = Mutex()
+
     fun load(context: Context): WidgetState = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
         ?.let { runCatching { ApiJson.decodeFromString(WidgetState.serializer(), it) }.getOrNull() } ?: WidgetState()
 
@@ -382,6 +387,11 @@ object WidgetStateStore {
     }
 
     suspend fun refresh(context: Context) {
+        turn.withLock { keepNow(context) }
+        runCatching { RecordWidget().updateAll(context) }
+    }
+
+    private suspend fun keepNow(context: Context) {
         val graph = (context.applicationContext as EchoLedgerApp).graph
         val settings = graph.settings.current()
         // With App lock on, no titles or transcript text are stored for (or shown on) the home screen; with Hide titles
@@ -406,7 +416,6 @@ object WidgetStateStore {
                 textSize = settings.textSize
             )
         )
-        runCatching { RecordWidget().updateAll(context) }
     }
 
     /** The latest six, newest first: the title (or the app with [hideTitles]), and the progress, a problem or the time. */
