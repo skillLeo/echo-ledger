@@ -1154,6 +1154,175 @@ fn live_assist_hears_when_the_server_refuses_the_streams_token() {
 
 const KEY_REFUSED: &str = "provider closed the session (1008): Unauthorized Connection: Invalid API key";
 
+/// `403 feature_not_in_plan` for the captions' token (API 2.0.0-ch), as the client reads it: the plan has no live
+/// captions outside the person's own Call Assistant session, and Pro has them.
+fn not_in_plan() -> desktop_lib::error::AppError {
+    desktop_lib::net::api::stt_token_refusal(&serde_json::json!({"code": "feature_not_in_plan", "feature": "live_captions", "lowest_plan": "pro"}))
+}
+
+/// The plan the caption window offers beside the refusal (See plans), by its key.
+fn offered(stream: &SharedStream) -> Option<String> {
+    stream.plan_offer().map(|offer| offer.plan)
+}
+
+#[test]
+fn captions_refused_for_the_plan_while_call_assistant_starts_wait_and_are_asked_again_once_its_session_started() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    // The start turns the recording's captions on before its session exists, so their token is refused.
+    stream.assist_starting();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Starting, "never \"not available\" while the start is on its way");
+    assert_eq!(offered(&stream), None, "and no See plans while the second ask may still come");
+    assert_eq!(app.opens(), 1);
+    // Its session started: asked again once, and the card's own want opens nothing more.
+    stream.assist_started(&app);
+    stream.want(&app, Feature::Assist);
+    assert_eq!(app.opens(), 2);
+    assert_eq!(offered(&stream), None);
+    stream.started(&app, app.last_open());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Live);
+    assert_eq!(offered(&stream), None);
+    assert!(app.assist.lock().unwrap().iter().all(|code| *code != "captions_unavailable"));
+}
+
+#[test]
+fn a_second_refusal_for_the_plan_is_final_and_never_loops() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.assist_starting();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    stream.assist_started(&app);
+    stream.want(&app, Feature::Assist);
+    assert_eq!(offered(&stream), None);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(offered(&stream).as_deref(), Some("pro"), "the final refusal offers the plan that has captions");
+    // The card is told once that it can't hear the call, and nothing asks again however long the recording runs.
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"]);
+    stream.tick(&app, Instant::now() + secs(600), false);
+    assert_eq!(app.opens(), 2, "asked twice in all");
+}
+
+#[test]
+fn a_run_asked_before_the_session_started_and_refused_after_it_is_asked_again_once() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.assist_starting();
+    stream.want(&app, Feature::Captions);
+    let first = app.last_open();
+    thread::sleep(Duration::from_millis(2));
+    // The session started while the first token was on its way: its refusal comes after.
+    stream.assist_started(&app);
+    stream.want(&app, Feature::Assist);
+    assert_eq!(app.opens(), 1, "the run on its way is not asked twice");
+    stream.open_failed(&app, first, not_in_plan());
+    assert_eq!(app.opens(), 2);
+    assert_ne!(stream.shown(Feature::Captions), Shown::Unavailable);
+    // Asked after the session started: final.
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    stream.tick(&app, Instant::now() + secs(600), false);
+    assert_eq!(app.opens(), 2);
+}
+
+#[test]
+fn a_refusal_for_the_plan_stands_once_call_assistant_s_start_fails() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.assist_starting();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Starting);
+    assert_eq!(offered(&stream), None);
+    stream.assist_failed(&app);
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(offered(&stream).as_deref(), Some("pro"), "the held refusal stands, with its plan");
+    stream.tick(&app, Instant::now() + secs(600), false);
+    assert_eq!(app.opens(), 1, "nothing asks again");
+    // A failure with nothing held back changes nothing.
+    stream.assist_failed(&app);
+    assert_eq!(app.opens(), 1);
+}
+
+#[test]
+fn captions_refused_for_the_plan_before_call_assistant_are_asked_again_once_when_its_session_starts() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    // No start on its way: final at once.
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    // Call Assistant starts later, captions still on: asked again once.
+    stream.assist_starting();
+    stream.assist_started(&app);
+    stream.want(&app, Feature::Assist);
+    assert_eq!(app.opens(), 2);
+    stream.open_failed(&app, app.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(app.opens(), 2);
+}
+
+#[test]
+fn other_refusals_and_other_recordings_never_wait_for_call_assistant() {
+    use desktop_lib::error::AppError;
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.assist_starting();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), AppError::Server { status: 403, message: "budget".into(), code: Some("budget_exceeded".into()), retry_after_secs: None });
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable, "only the plan's refusal waits");
+    assert_eq!(offered(&stream), None, "and only it offers a plan");
+    // The recording's end forgets the start: the next recording's refusal is final at once.
+    stream.end(&app);
+    let next = Recorder::recording("rec-2");
+    stream.want(&next, Feature::Captions);
+    stream.open_failed(&next, next.last_open(), not_in_plan());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(offered(&stream).as_deref(), Some("pro"));
+    // Its end forgets the offer with the refusal.
+    stream.end(&next);
+    assert_eq!(offered(&stream), None);
+}
+
+#[test]
+fn a_token_refused_for_the_plan_names_the_plan_that_has_it_and_nothing_else_offers_one() {
+    use desktop_lib::error::AppError;
+    use desktop_lib::net::api::stt_token_refusal;
+    use desktop_lib::stt::captions::PlanOffer;
+    use desktop_lib::stt::shared::{OpenFailure, open_failure};
+    use serde_json::json;
+    let refused = stt_token_refusal(&json!({"code": "feature_not_in_plan", "feature": "live_captions", "lowest_plan": "pro", "message": "x"}));
+    assert_eq!(refused.code(), Some("feature_not_in_plan"));
+    let said = "Live captions are in the Pro plan. Open Settings → Account → Plan & usage to ask for it.";
+    assert_eq!(refused.to_string(), said);
+    assert_eq!(open_failure(&refused), OpenFailure::Note(Some(said.into())));
+    assert_eq!(PlanOffer::of(&refused), Some(PlanOffer { plan: "pro".into(), name: "Pro".into() }));
+    let dictation = stt_token_refusal(&json!({"code": "feature_not_in_plan", "feature": "dictation", "lowest_plan": "business"}));
+    assert!(dictation.to_string().starts_with("Dictation is in the Business plan."));
+    assert_eq!(PlanOffer::of(&dictation).map(|o| o.plan).as_deref(), Some("business"));
+    // No plan has it, or the key can't be a plan's: the sentence names none and nothing is offered.
+    for body in [json!({"code": "feature_not_in_plan", "feature": "live_captions"}), json!({"code": "feature_not_in_plan", "lowest_plan": "pro plan!"})] {
+        let refused = stt_token_refusal(&body);
+        assert!(refused.to_string().contains("not in your workspace's plan"), "{refused}");
+        assert_eq!(PlanOffer::of(&refused), None);
+    }
+    // Any other 403 stays the server's error, with no offer.
+    let other = stt_token_refusal(&json!({"code": "forbidden", "message": "Not allowed."}));
+    assert!(matches!(other, AppError::Server { status: 403, .. }));
+    assert_eq!(other.code(), Some("forbidden"));
+    assert_eq!(PlanOffer::of(&other), None);
+    assert_eq!(PlanOffer::of(&AppError::coded("feature_not_in_plan", json!({"text": "x"}))), None);
+    // The caption window gets the offer only beside the line that says captions are not available; a dictation the
+    // plan refused opens the upgrade sheet at once (the person just asked for it).
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("plan: if shown == Shown::Unavailable { state.stream.plan_offer() } else { None },"));
+    let dictation = include_str!("../src/dictation/mod.rs");
+    assert!(dictation.contains("if let Some(offer) = crate::stt::captions::PlanOffer::of(&e) {\n                crate::actions::see_plans(app, Some(offer.plan));"));
+}
+
 #[test]
 fn the_next_recordings_live_assist_is_told_again_when_the_last_recording_ended_on_the_warning() {
     let app = Recorder::recording("rec-1");

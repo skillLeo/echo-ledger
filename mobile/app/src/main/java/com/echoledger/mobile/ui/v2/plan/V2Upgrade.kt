@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.PayTo
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
@@ -89,7 +90,9 @@ import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.Script
 import com.echoledger.mobile.ui.v2.theme.screenLocale
+import com.echoledger.mobile.ui.v2.theme.scriptOf
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -621,7 +624,11 @@ private fun PromoField(vm: MainViewModel, plan: String?, onApplied: (PromoCheckD
     }
 }
 
-/** One copyable detail: its name, its value (left to right), and Copy, which says so. */
+/**
+ * One copyable detail: its name, its value (left to right), and Copy, which says so. A value with no Urdu or Arabic
+ * letters (a JazzCash or account number, an IBAN, the amount) is isolated left to right: "0300 1234567" alone has no
+ * letter to set its direction, so on the Urdu screens its groups would swap ("1234567 0300").
+ */
 @Composable
 private fun CopyRow(label: String, shown: String, copied: String = shown) {
     val context = LocalContext.current
@@ -630,7 +637,7 @@ private fun CopyRow(label: String, shown: String, copied: String = shown) {
     val done = stringResource(R.string.v2_up_copied, label)
     EchoSettingRow(
         label,
-        subtitle = shown,
+        subtitle = if (scriptOf(shown) == Script.Latin) AccountFormat.ltr(shown) else shown,
         content = true,
         trailing = {
             EchoIconButton(EchoIcons.Copy, stringResource(R.string.v2_up_copy, label), {

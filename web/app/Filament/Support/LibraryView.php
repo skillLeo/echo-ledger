@@ -69,33 +69,42 @@ final class LibraryView
 
     public const DEFAULT_SORT = 'newest';
 
+    /** The day [$r] was recorded, in the console's time zone ("2026-11-15"): the Library's date groups. */
+    public static function dayKey(CaptureSession $r): string
+    {
+        return $r->started_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('Y-m-d');
+    }
+
+    /**
+     * The heading of [$r]'s day in the Library's date groups (and a project's Recordings tab): Today, Yesterday, else the
+     * day in the console's language, since W-213 in the classic Library too ("اتوار، 15 نومبر"; English stays exactly as
+     * before: "Sunday, Nov 15").
+     */
+    public static function dayTitle(CaptureSession $r): string
+    {
+        $zone = app(SettingsRepository::class)->consoleTimezone();
+        $at = $r->started_at->copy()->setTimezone($zone);
+        $now = Carbon::now($zone);
+
+        return match (true) {
+            $at->isSameDay($now) => __('Today'),
+            $at->isSameDay($now->copy()->subDay()) => __('Yesterday'),
+            ConsoleV2::library() => $at->locale(app()->getLocale())->translatedFormat($at->year === $now->year ? 'l, j F' : 'l, j F Y'),
+            default => ConsoleDates::dayHeading($at, $now),
+        };
+    }
+
     /** @return list<Group> */
     public static function groups(): array
     {
         $zone = fn (): string => app(SettingsRepository::class)->consoleTimezone();
-        $day = fn (CaptureSession $r): string => $r->started_at->copy()->setTimezone($zone())->format('Y-m-d');
         // Since v2.0 (ui_v2.library) pinned recordings head the date groups in a section of their own, "Pinned · 4",
         // as in the apps (parity plan 3); the days below hold the rest.
         $v2Pinned = fn (): bool => ConsoleV2::library();
-        $dateKey = fn (CaptureSession $r): string => $v2Pinned() && $r->pinned ? self::PINNED : $day($r);
+        $dateKey = fn (CaptureSession $r): string => $v2Pinned() && $r->pinned ? self::PINNED : self::dayKey($r);
 
         return [
-            self::group('date', $dateKey, function (CaptureSession $r) use ($zone, $v2Pinned): string {
-                if ($v2Pinned() && $r->pinned) {
-                    return __('Pinned');
-                }
-                $at = $r->started_at->copy()->setTimezone($zone());
-                $now = Carbon::now($zone());
-
-                // Since v2.0 the day in the console's language, since W-213 in the classic Library too ("اتوار، 15 نومبر";
-                // English stays exactly as before: "Sunday, Nov 15").
-                return match (true) {
-                    $at->isSameDay($now) => __('Today'),
-                    $at->isSameDay($now->copy()->subDay()) => __('Yesterday'),
-                    ConsoleV2::library() => $at->locale(app()->getLocale())->translatedFormat($at->year === $now->year ? 'l, j F' : 'l, j F Y'),
-                    default => ConsoleDates::dayHeading($at, $now),
-                };
-            }, function (Builder $q, string $key) use ($zone, $v2Pinned): Builder {
+            self::group('date', $dateKey, fn (CaptureSession $r): string => $v2Pinned() && $r->pinned ? __('Pinned') : self::dayTitle($r), function (Builder $q, string $key) use ($zone, $v2Pinned): Builder {
                 if ($v2Pinned() && $key === self::PINNED) {
                     return $q->where($q->qualifyColumn('pinned'), true);
                 }

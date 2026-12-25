@@ -273,8 +273,9 @@ it('words Pay for Pro in Urdu, with the amount, the account and the reference ke
         "Put {$reference} in the transfer's note.", 'Pay from any bank app', 'It should say EXAMPLE PRIVATE LIMITED.',
         '>Add payment receipt</a>', ">I'll pay later</a>", ".title('Copied')",
     ]);
-    // The values themselves are as they are, Latin digits and all, beside their Urdu labels.
-    expect($ur)->toContain('>Rs 2,999</span>')->toContain('>PK36 SCBL 0000 0011 2345 6702</span>')->toContain('>0123456789</span>')
+    // The values themselves are as they are, Latin digits and all, beside their Urdu labels; a number reads left to
+    // right on its own, so its digit groups keep their order (BW-77).
+    expect($ur)->toContain('>Rs 2,999</span>')->toContain('><bdi dir="ltr">PK36 SCBL 0000 0011 2345 6702</bdi></span>')->toContain('><bdi dir="ltr">0123456789</bdi></span>')
         ->toMatch('~<title>\s*'.upgradeUrduIsolated('Pro').' کی ادائیگی کریں~u')
         ->and($en)->toMatch('~<title>\s*Pay for Pro~u');
 });

@@ -96,7 +96,8 @@ internal fun RowPopupMenu(
     onOpen: () -> Unit,
     onAction: (SelectionAction) -> Unit,
     onSheet: (RowPage) -> Unit,
-    onSelect: () -> Unit,
+    /** Select: choosing starts with this row; null: the list has no choosing (Select is not offered). */
+    onSelect: (() -> Unit)?,
     onTrash: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -113,7 +114,7 @@ internal fun RowPopupMenu(
                 onOpen = { then(onOpen) },
                 onAction = { a -> then { onAction(a) } },
                 onSub = { sub = it },
-                onSelect = { then(onSelect) },
+                onSelect = onSelect?.let { select -> { then(select) } },
                 onSheet = { page -> then { onSheet(page) } },
                 onTrash = { then(onTrash) }
             )
@@ -220,7 +221,7 @@ internal fun RowMenuItems(
     onOpen: () -> Unit,
     onAction: (SelectionAction) -> Unit,
     onSub: (RowSub) -> Unit,
-    onSelect: () -> Unit,
+    onSelect: (() -> Unit)?,
     /** Rename… and Share ›: the ⋮'s own sheets, at that step. */
     onSheet: (RowPage) -> Unit,
     onTrash: () -> Unit
@@ -246,7 +247,7 @@ internal fun RowMenuItems(
     MenuRow(PhoneAction.Labels, { onSub(RowSub.Labels) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.MoveToProject, { onSub(RowSub.Move) }, trailing = EchoIcons.Next)
     EchoDivider()
-    MenuRow(PhoneAction.Select, onSelect)
+    onSelect?.let { MenuRow(PhoneAction.Select, it) }
     MenuRow(PhoneAction.Rename, { onSheet(RowPage.Rename) })
     MenuRow(PhoneAction.Share, { onSheet(RowPage.Share) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.Export, { onSub(RowSub.Export) }, trailing = EchoIcons.Next)

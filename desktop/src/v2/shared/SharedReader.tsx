@@ -12,7 +12,7 @@ import { api, errorMessage, type SharedItem, type TranscriptDetail, type Transcr
 import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, recordingSourceLabel, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { failureLine, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, transcriptStatusLine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
-import { needsKeyText } from "../../views/main/Upgrade";
+import { needsKeyText } from "../../views/main/PlanBadge";
 import { playerHint, activeIndex, findMatches, KEY_SECONDS, markParts, playerKey, playerLength, skipTarget, speakerName } from "../../lib/player";
 import { transcribingLine } from "../../lib/progress";
 import { noAudioHint } from "../../lib/pending";
