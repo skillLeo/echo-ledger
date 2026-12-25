@@ -67,6 +67,8 @@ beforeEach(function () {
     $this->me = User::factory()->create();
 });
 
+afterEach(fn () => Fx::cleanupDisks());
+
 it('gives a file its name, its kind and the reason, and nothing else', function () {
     $file = whoFile($this->me, 'Harbor Foods', ['name' => 'Ali Hassan', 'phone' => '+966 50 123 4567', 'email' => 'ali@harbor.test'], file: ['kind' => 'client', 'notes' => 'MARKNOTE']);
 
@@ -194,6 +196,10 @@ it('says nothing of any file before the person picked one: a copied, a similar a
 });
 
 it('keeps the name and the number of a call nowhere', function () {
+    // Disks of its own: other tests that run beside it keep their files in the same folders.
+    foreach (['recordings', 'local', 'public', 'downloads'] as $disk) {
+        Fx::fakeDisk($disk);
+    }
     $search = MarkerSearch::listen();
     whoFile($this->me, 'Harbor Foods', ['name' => 'Ali Hassan']);
     $seen = ['name' => 'MARKSEENNAME', 'number' => '+44 7700 900123', 'title' => 'MARKSEENTITLE', 'app' => 'zoom'];
