@@ -19,6 +19,8 @@ const READY = 10;
 const STEP = 25;
 /** So long after the wheel, a finger or a key the box may still begin to move because of it. */
 const HAND_MS = 1000;
+/** In a view that does not scroll nothing stands nearer to the top than this. */
+const EDGE = 12;
 
 /** Where the reader is. Neither: at the end, and the page goes on with the talk. */
 export interface Look {
@@ -26,6 +28,15 @@ export interface Look {
   start?: string;
   /** The newest line when the reader scrolled up. It stays the big one until they are back. */
   big?: string;
+}
+
+/** A view that does not scroll: its one line has to be seen whole. */
+export interface Fitting {
+  /** The line is too high by so many px: draws it shorter, at once. Says how far the words of its rows have gone up inside
+   *  them; none means that every row is drawn anew. Nothing: it cannot get shorter. */
+  shorten(line: HTMLElement, over: number): ReadonlyMap<HTMLElement, number> | undefined;
+  /** There is another place for it: the line gets its full size again, at once. Says whether it did not have it. */
+  whole(): boolean;
 }
 
 /** Where something stands when nothing moves: px from the top of the box. */
@@ -44,9 +55,13 @@ interface Way {
   parts: Map<HTMLElement, number>;
 }
 
-const isRow = (part: HTMLElement) => part.matches(".mdw-top, .mdw-small, .mdw-big");
+const PARTS = ".mdw-line > :not(.mdw-top), .mdw-top > *";
+const isRow = (part: HTMLElement) => !part.matches(".mdw-note");
 /** What the row that went up least did. The note is no row: its place under the line is always free. */
-const least = ({ top, parts }: Way) => Math.min(top, ...Array.from(parts).flatMap(([part, px]) => (isRow(part) ? px : [])));
+function least({ top, parts }: Way): number {
+  const rows = Array.from(parts).flatMap(([part, px]) => (isRow(part) ? px : []));
+  return rows.length ? Math.min(...rows) : top;
+}
 
 /** Keys that move the box up. In a field they do something else. */
 const isKeyUp = ({ key, shiftKey, target }: KeyboardEvent) =>
@@ -54,7 +69,7 @@ const isKeyUp = ({ key, shiftKey, target }: KeyboardEvent) =>
 
 export type StayPut = ReturnType<typeof stayPut>;
 
-export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeights">, look: (at: Look) => void) {
+export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeights">, look: (at: Look) => void, fitting?: Fitting) {
   let box: HTMLElement | undefined;
   let page: HTMLElement | undefined;
   /** What stands in the page. */
@@ -73,8 +88,12 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   let waiting = false;
   /** The letters or the width changed: every height is another one, and nothing is moved softly. */
   let otherSizes = false;
-  /** The window has another height, and everything goes along with its edge. */
+  /** The window has another height, and everything goes along with its edge. Or the newest line is drawn anew. */
   let sudden = false;
+  /** There is another place for the line that has to fit. */
+  let anew = false;
+  /** The line that the view opens at. */
+  let opensAt: string | undefined;
   /** The lines that are seen, the lowest first. */
   let places: Place[] = [];
   let gap = 0;
@@ -142,7 +161,11 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     const zero = box!.getBoundingClientRect().top;
     const { top, end } = spotOf(el, zero + left(el, page!));
     const parts = new Map<HTMLElement, Spot>();
-    el.querySelectorAll<HTMLElement>(".mdw-line > *").forEach((part) => parts.set(part, spotOf(part, zero + left(part, el, page!))));
+    el.querySelectorAll<HTMLElement>(PARTS).forEach((part) => {
+      const spot = spotOf(part, zero + left(part, el, page!));
+      // One that is not drawn stands nowhere.
+      if (spot.end > spot.top) parts.set(part, spot);
+    });
     return { id, top: top + (holes.get(el) ?? 0), end, parts };
   }
   function wayOf({ id, top, parts }: Place): Way {
@@ -166,9 +189,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     rooms.set(el, height);
     dress(el);
   }
-  function free(line: HTMLElement) {
-    for (const el of [line, ...Array.from(rowsOf(line))]) if (rooms.delete(el)) dress(el);
-  }
+  const release = (el: HTMLElement) => void (rooms.delete(el) && dress(el));
+  const free = (line: HTMLElement) => [line, ...Array.from(rowsOf(line))].forEach(release);
   function dig(el: HTMLElement, px: number) {
     holes.set(el, (holes.get(el) ?? 0) + px);
     dress(el);
@@ -245,8 +267,37 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     if (moving.size && !frame) frame = requestAnimationFrame(step);
   }
 
-  /** The newest words stand at the bottom, and the rest goes up with them. */
-  function goOn() {
+  /** How much room there is above the highest part of a line. Less than nothing: it is too high. */
+  function above(id: string): number {
+    const { top, parts } = placeOf(id);
+    return Math.min(top, ...Array.from(parts.values(), (part) => part.top)) - EDGE;
+  }
+
+  /** The newest line has no room and was drawn shorter: everything goes to its place when that is done. */
+  function isDrawnShorter(id: string): boolean {
+    const { el } = lines.get(id)!;
+    const over = -above(id);
+    if (over < STILL) return false;
+    const up = fitting!.shorten(el, over);
+    if (!up?.size) {
+      // Every row is drawn anew, or it is as short as it gets: what they only keep goes.
+      free(el);
+      sudden ||= up !== undefined;
+      return up !== undefined;
+    }
+    const parts = places.find((place) => place.id === id)?.parts;
+    release(el);
+    up.forEach((px, row) => {
+      release(row);
+      const stood = parts?.get(row);
+      // What is its first word now stood so far below the first one.
+      if (stood) parts!.set(row, { ...stood, top: stood.top + px });
+    });
+    return true;
+  }
+
+  /** The newest words stand at the bottom, and the rest goes up with them. Says when there is more to draw first. */
+  function goOn(): boolean {
     const before = otherSizes || sudden ? [] : places.filter(({ id }) => lines.has(id));
     let ways: Way[] = [];
     const measure = () => {
@@ -255,8 +306,15 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     };
     fill();
     measure();
-    const newest = lines.get(list.ids()[list.ids().length - 1])?.el;
-    if (newest && before.length && least(ways[0]) <= -STILL) {
+    const last = list.ids()[list.ids().length - 1];
+    const newest = lines.get(last)?.el;
+    // A window that is hidden has no height, and then nothing fits.
+    if (fitting && newest && box!.clientHeight) {
+      if (isDrawnShorter(last)) return false;
+      measure();
+    }
+    // Twice at most: under a line that stands where it began, the first px only fill the free room.
+    for (let i = 0; i < 2 && newest && before.length && least(ways[0]) <= -STILL; i++) {
       keep(newest, heightOf(newest) - least(ways[0]));
       measure();
     }
@@ -269,6 +327,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     }
     move(before, ways);
     places = seen();
+    return true;
   }
 
   /** The first row that is seen stays where it is, whatever comes above it or below. */
@@ -297,6 +356,11 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function settle() {
     waiting = false;
     if (!box || !page) return;
+    if (anew) {
+      anew = false;
+      // Then it is drawn again, and this runs once more.
+      if (fitting?.whole()) return;
+    }
     const way = otherSizes || sudden ? 0 : ahead;
     ahead = 0;
     if (otherSizes) {
@@ -326,10 +390,20 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       went(way);
     } else if (at) stay();
     else {
-      goOn();
+      if (!goOn()) return;
       scrollTop = box.scrollTop;
     }
     otherSizes = sudden = false;
+    // The older lines fade out at the top: it begins below that.
+    const opens = opensAt !== undefined && lines.has(opensAt) ? placeOf(opensAt).top - (parseFloat(getComputedStyle(box).paddingTop) || 0) : 0;
+    opensAt = undefined;
+    if (opens < 0) {
+      // It is higher than the box: they read it from its beginning.
+      box.scrollTop += opens;
+      const up = box.scrollTop - scrollTop;
+      scrollTop = box.scrollTop;
+      went(up);
+    }
     // A long call was opened, and its first page was drawn before any height was known: the lines above it get their room.
     if (!at && shown.start && !shown.above && rows.some(([, height]) => height > 0)) look({});
   }
@@ -342,7 +416,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   }
 
   function resized() {
-    otherSizes = true;
+    otherSizes = anew = true;
     later();
   }
 
@@ -380,8 +454,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     const way = box.scrollTop - scrollTop;
     scrollTop = box.scrollTop;
     ahead = 0;
-    if (at || hasLeft(way)) went(way);
-    // Nobody has: back to the newest words.
+    if (!fitting && (at || hasLeft(way))) went(way);
+    // Nobody has, or the view does not scroll: back to the newest words.
     else if (toGo() > 1) later();
   }
 
@@ -394,6 +468,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
         if (theBox.clientWidth !== width) resized();
         // When only the box has another height, what stands under it got lower or higher: that brings no row down.
         sudden = window.innerHeight !== windowHeight;
+        anew ||= sudden;
         [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
         // Now, not later: the browser paints right after this.
         settle();
@@ -452,5 +527,10 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     scrolled,
     resized,
     toNow,
+    /** The view was opened to read this line. */
+    opens(id: string) {
+      opensAt = id;
+      later();
+    },
   };
 }
