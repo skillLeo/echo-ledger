@@ -1138,3 +1138,129 @@ fn log(done: &Done) {
         listens = %serde_json::to_string(&counts.listens).unwrap_or_default(),
     );
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::super::limits::Meter;
+    use super::*;
+
+    fn config() -> AgainConfig {
+        AgainConfig {
+            enabled: true,
+            judges: vec!["gemini-3.8-flash".to_owned()],
+            ..AgainConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_mistake_in_the_file_is_said_before_the_relay_starts() {
+        assert_eq!(config().check(), Ok(()));
+        let with = |change: &dyn Fn(&mut AgainConfig)| {
+            let mut config = config();
+            change(&mut config);
+            config.check()
+        };
+        let wrong: [&dyn Fn(&mut AgainConfig); 7] = [
+            &|config| config.judges = vec!["gemini".to_owned()],
+            &|config| config.judges = vec!["mai-2.5".to_owned()],
+            &|config| config.loops_per_call = 0,
+            &|config| config.loops_at_once = 0,
+            &|config| config.usd_per_call = 0.0,
+            &|config| config.usd_per_person = -1.0,
+            &|config| config.usd_per_day = f64::NAN,
+        ];
+        for (n, wrong) in wrong.into_iter().enumerate() {
+            assert!(with(wrong).is_err(), "{n}");
+        }
+        assert!(toml::from_str::<AgainConfig>("usd_per_cal = 0.3").is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_day_has_new_money_and_a_call_keeps_its_own() {
+        let config = config();
+        let purse = Purse::new(&config);
+        let first = purse.for_call("a", &config);
+        first.stop();
+        // A limit that is stopped stops nobody else's.
+        let same_day = purse.for_call("a", &config);
+        assert_eq!(purse.0.lock().unwrap().people.len(), 1);
+        purse.for_call("b", &config);
+        assert_eq!(purse.0.lock().unwrap().people.len(), 2);
+        tokio::time::advance(DAY).await;
+        purse.for_call("a", &config);
+        assert_eq!(
+            purse.0.lock().unwrap().people.len(),
+            1,
+            "nobody is remembered for longer than a day"
+        );
+        assert_eq!(same_day.micro_usd(), 0);
+    }
+
+    #[test]
+    fn places_are_counted_in_letters_whatever_they_are_made_of() {
+        // Each of these is one letter for the rules and two units for the record.
+        let text = "👍👍 سبعة آلاف";
+        assert_eq!(in_chars(text, [0, 4]), (0, 2));
+        assert_eq!(in_chars(text, [5, 9]), (3, 7));
+        assert_eq!(in_chars(text, [5, 900]), (3, text.chars().count()));
+    }
+
+    #[test]
+    fn the_nearest_of_the_same_words_is_meant() {
+        let text = "Noor said that Noor pays, not Nora.";
+        let at = |near| words_in(text, "noor", "en", near);
+        assert_eq!(at(Near::Place((0, 4))), Some((0, 4)));
+        assert_eq!(at(Near::Place((15, 19))), Some((15, 19)));
+        assert_eq!(at(Near::Share(0.5)), Some((15, 19)));
+        assert_eq!(words_in(text, "Omar", "en", Near::Share(0.0)), None);
+        assert_eq!(words_in(text, "", "en", Near::Share(0.0)), None);
+    }
+
+    #[test]
+    fn every_listen_gets_its_part_of_one_clip() {
+        let samples: Vec<i16> = (0..16_000_i32).map(|n| (n / 16) as i16).collect();
+        let cut = Cut {
+            clip: madad_engines::Clip::new(samples),
+            short: OnceLock::new(),
+            from_ms: 5_000,
+            held: Hold::none(&Meter::for_all(1_000_000)),
+        };
+        let first = |from, to| {
+            cut.part(from, to)
+                .map(|clip| (clip.samples()[0], clip.ms()))
+        };
+        assert_eq!(first(5_000, 6_000), Some((0, 1_000)));
+        assert_eq!(first(5_200, 5_700), Some((200, 500)));
+        assert_eq!(first(5_200, 5_700), Some((200, 500)), "the same again");
+        assert_eq!(first(5_300, 5_700), Some((300, 400)), "and another one");
+        assert_eq!(
+            first(4_000, 5_100),
+            Some((0, 100)),
+            "less where there is less"
+        );
+        assert_eq!(first(6_000, 7_000), None);
+        assert_eq!(first(5_700, 5_200), None);
+        assert_eq!(first(-1, i64::MIN), None);
+        assert!(!format!("{cut:?}").contains("200"));
+    }
+
+    #[test]
+    fn what_a_line_is_remembered_with_never_grows() {
+        let mut known = Known::default();
+        for n in 0..5 {
+            known.wrote(Wrote {
+                family: format!("f{n}"),
+                text: "seven thousand".to_owned(),
+            });
+        }
+        let families: Vec<&str> = known
+            .ear2
+            .iter()
+            .map(|wrote| wrote.family.as_str())
+            .collect();
+        assert_eq!(families, ["f3", "f4"]);
+        assert_eq!(known.bytes(), 28);
+        assert!(!format!("{known:?}").contains("seven"));
+    }
+}

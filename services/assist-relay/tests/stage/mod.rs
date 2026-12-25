@@ -344,6 +344,26 @@ pub struct App {
     pub line_ended: Instant,
 }
 
+/// The ticket number `n` of a call.
+pub fn ticket(rights: &[&str], call: &str, user: &str, n: u64) -> String {
+    let now = unix_now();
+    let claims = CallClaims {
+        iss: "echoledger".into(),
+        aud: CALL_AUDIENCE.into(),
+        sub: user.into(),
+        ws: "ws-1".into(),
+        sid: call.into(),
+        dev: "device-1".into(),
+        n,
+        rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
+        iat: now,
+        exp: now + 600,
+        jti: "t-1".into(),
+        role: None,
+    };
+    signer().sign(&claims)
+}
+
 impl App {
     pub async fn new(relay: &Relay, rights: &[&str]) -> App {
         App::in_call(relay, rights, CALL).await
@@ -354,22 +374,7 @@ impl App {
     }
 
     pub async fn of(relay: &Relay, rights: &[&str], call: &'static str, user: &str) -> App {
-        let now = unix_now();
-        let claims = CallClaims {
-            iss: "echoledger".into(),
-            aud: CALL_AUDIENCE.into(),
-            sub: user.into(),
-            ws: "ws-1".into(),
-            sid: call.into(),
-            dev: "device-1".into(),
-            n: 1,
-            rights: Some(rights.iter().map(|right| (*right).to_owned()).collect()),
-            iat: now,
-            exp: now + 600,
-            jti: "t-1".into(),
-            role: None,
-        };
-        let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
+        let claims = relay.calls.admit(&ticket(rights, call, user, 1)).unwrap();
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
@@ -506,7 +511,7 @@ impl App {
             match timeout_at(wake, self.socket.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => {
                     let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if message["type"] != "ready" {
+                    if message["type"] != "ready" && message["type"] != "ticket" {
                         self.on_result(&message).await;
                     }
                 }

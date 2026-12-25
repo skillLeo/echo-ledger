@@ -798,6 +798,12 @@ mod tests {
             };
             assert_eq!(open.len(), 1, "{state}");
         }
+        let mut long = doubted(&"x".repeat(41), "ears");
+        long["data"]["line"]["facts"][0]["id"] = json!("x".repeat(41));
+        for kind in ["fact.checking", "line.settled"] {
+            long["type"] = json!(kind);
+            assert!(matches!(read_one(&long), Ok(Heard::Line(_))), "{kind}");
+        }
         for state in ["clear", "ask", "unsure", "picked", "kept"] {
             assert!(
                 matches!(settled(state, 2), Ok(Heard::Line(_))),

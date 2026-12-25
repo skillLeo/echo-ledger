@@ -1057,6 +1057,18 @@ mod tests {
     }
 
     #[test]
+    fn only_a_relay_with_test_tickets_of_its_own_may_hear_test_sound() {
+        let test = DEFAULT_CONFIG.replacen("sound = \"customers\"", "sound = \"test\"", 1);
+        assert_ne!(test, DEFAULT_CONFIG);
+        assert!(matches!(RelayConfig::parse(&test), Err(ConfigError::Invalid(_))), "its tickets would come from the server");
+        let key = "keys = [{ kid = \"test\", alg = \"EdDSA\", public = \"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\" }]";
+        let own = test.replacen("[calls]\n", &format!("[calls]\n{key}\n"), 1);
+        assert_ne!(own, test);
+        assert!(RelayConfig::parse(&own).is_ok());
+        assert_eq!(RelayConfig::parse(DEFAULT_CONFIG).unwrap().ears.sound, madad_engines::Sound::Customers);
+    }
+
+    #[test]
     fn a_mode_naming_an_unknown_or_disabled_model_is_refused() {
         let unknown = DEFAULT_CONFIG.replacen("primary = \"claude-opus-5-5\"", "primary = \"claude-nothing\"", 1);
         assert!(matches!(RelayConfig::parse(&unknown), Err(ConfigError::Invalid(_))));

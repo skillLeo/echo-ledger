@@ -384,6 +384,41 @@ async fn without_the_right_or_a_listener_the_question_is_there_at_once() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_right_that_goes_and_a_line_that_is_taken_back_end_the_listens() {
+    for what in ["right", "line", "nothing"] {
+        let relay = relay();
+        relay
+            .stage
+            .does_first("mai-2.5", &[says(600, EIGHT), says(2_000, EIGHT)]);
+        relay
+            .stage
+            .does("gpt-transcribe", fails(2_500, EngineError::Network));
+        relay.stage.judge_says(100, Says::Reading("4000"));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(FOUR, "en", "").await;
+        app.pass(1_500).await;
+        assert_eq!(names(&app).last().unwrap(), "checking");
+        let line = app.now_shown()["id"].clone();
+        let message = match what {
+            "right" => {
+                json!({"type": "ticket", "call": CALL, "at_ms": 1, "data": {"token": stage::ticket(EAR2, CALL, "user-1", 2)}})
+            }
+            _ => {
+                json!({"type": "line.gone", "call": CALL, "at_ms": 1, "data": {"line_id": line, "reason": "echo"}})
+            }
+        };
+        if what != "nothing" {
+            app.send(&message).await;
+        }
+        app.pass(6_000).await;
+        let is_over = what != "nothing";
+        assert_eq!(relay.stage.judged().is_empty(), is_over, "{what}");
+        let last = names(&app).last().unwrap().clone();
+        assert_eq!(last, if is_over { "ask" } else { "clear" }, "{what}");
+    }
+}
+
 // ---- What leaves the relay ----
 
 /// Words that stand for what must never reach a company: who it is, what the file says, and what was said before.
@@ -604,7 +639,8 @@ async fn a_line_full_of_open_facts_starts_no_more_than_a_few_listens_and_one_cli
     line["facts"] = json!(many);
     let settled = json!({"v": 1, "seq": 900, "type": "line.settled", "call": "c-1", "at_ms": app.at_ms(), "data": {"line": line}});
     app.send(&settled).await;
-    app.quiet(7_000).await;
+    let messages = app.quiet(7_000).await;
+    assert!((1..=8 * 5).contains(&messages), "{messages}");
     let listens = relay.stage.asked().len() - before;
     assert!((1..=4 * 2).contains(&listens), "{listens}");
 }
