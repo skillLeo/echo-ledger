@@ -37,7 +37,7 @@ final class CheckMarks
 
     private const SHUT = "\u{E001}";
 
-    /** The mark's words, in English: files are in English around the lines; a page translates them. */
+    /** The mark's words, in English like the files and the shared page around the lines; the console translates them. */
     public static function label(string $kind): string
     {
         return self::LABELS[$kind] ?? self::AMOUNT;
@@ -181,7 +181,7 @@ final class CheckMarks
             $html .= $doubt ? '<span class="el-doubt">'.e($text).'</span>' : e($text);
         }
         $lang = $language !== null ? ' lang="'.e($language).'"' : '';
-        $notes = array_map(fn (array $n): string => e(__($n['label'])).($n['heard'] !== null ? ': <bdi dir="auto"'.$lang.'>'.e($n['heard']).'</bdi>' : ''), self::notes($checks));
+        $notes = array_map(fn (array $n): string => e($n['label']).($n['heard'] !== null ? ': <bdi dir="auto"'.$lang.'>'.e($n['heard']).'</bdi>' : ''), self::notes($checks));
 
         return $html.' <bdi class="el-check-mark">['.implode('; ', $notes).']</bdi>';
     }

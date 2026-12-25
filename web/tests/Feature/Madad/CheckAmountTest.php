@@ -18,6 +18,7 @@ use App\Services\Views\CheckMarks;
 use App\Services\Views\TranscriptViews;
 use App\Support\UnsureMarkers;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -164,6 +165,13 @@ describe('every export', function () {
             ->and(strip_tags(str_replace('</w:p>', "\n", $document)))->toContain('The budget is 50,000 riyals [Check amount: خمستعش ألف ريال]')
             ->and($document)->toContain('<w:rtl/></w:rPr><w:t xml:space="preserve">خمستعش ألف ريال</w:t>');
     });
+
+    it('keeps the mark in the file\'s own language, English, for a person who reads the console in Urdu', function (string $format) {
+        app('translator')->addLines(['*.Check amount' => 'urdu words'], 'ur');
+        App::setLocale('ur');
+        expect(__('Check amount'))->toBe('urdu words')
+            ->and(exported(arabicCall($this, ['T02']), $format))->toContain('[Check amount: ')->not->toContain('urdu words');
+    })->with(['txt', 'html', 'srt']);
 
     it('has it in JSON as data beside an unchanged text', function () {
         $segments = json_decode(exported(arabicCall($this, ['T02']), 'json'), true)['transcript']['segments'];
