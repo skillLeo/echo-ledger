@@ -100,6 +100,25 @@ describe('with the bench', { skip: process.env.MADAD_STARTER ? false : 'MADAD_ST
     assert.deepEqual([right.words.them.wrong, wrong.words.them.wrong, right.words.me.wrong], [0, 1, 0]);
     assert.deepEqual(wrong.facts.wrong, [{ kind: 'percent', verdict: 'wrong', line: 3 }]);
   });
+  test('a name counts like a number: another one, one that is gone, and one that nobody said', async () => {
+    const call = { ...CALL, lines: CALL.lines.map((line) => (line.n === 2 ? { ...line, text: 'Thank you very much, Tariq.', facts: [['name', 'tariq', 'listed', 'Tariq']] } : line)) };
+    const names = async (text, facts = []) => (await measure({ call, bytes: messagesOf(but(2, { text, facts })), count: byTheBench })).kinds.names;
+    const red = [{ value: 'x', state: 'ask', in_shown: [21, 28] }];
+    assert.deepEqual(await names('Thank you very much, Tarik.'), { said: 1, right: 1, marked: 0, wrong: 0, gone: 0 });
+    assert.deepEqual(await names('Thank you very much, Patrick.'), { said: 1, right: 0, marked: 0, wrong: 1, gone: 0 });
+    assert.deepEqual(await names('Thank you very much, Patrick.', red), { said: 1, right: 0, marked: 1, wrong: 0, gone: 0 });
+    assert.deepEqual(await names('Thank you very much.'), { said: 1, right: 0, marked: 0, wrong: 0, gone: 1 });
+    assert.deepEqual(await names('Thank you Bilal, very much, Tariq.'), { said: 1, right: 1, marked: 0, wrong: 1, gone: 0 });
+  });
+  test('a line that is heard wrong on purpose is right once the true value stands there', async () => {
+    const call = { ...CALL, lines: CALL.lines.map((line) => (line.n === 3 ? { ...line, again: 'I pay fifty percent today.', red: { value: 50 }, facts: null } : line)) };
+    const { kinds, facts } = await measure({ call, bytes: messagesOf(but(3, { text: 'I pay 50% today.', facts: [{ value: 50, state: 'clear', in_shown: [6, 9] }] })), count: byTheBench });
+    assert.deepEqual([kinds['prices and numbers'], facts.wrong], [{ said: 1, right: 1, marked: 0, wrong: 0, gone: 0 }, []]);
+  });
+  test('each fact is in one kind, and together they are all of them', async () => {
+    const { kinds, facts } = await of(HEARD, byTheBench);
+    assert.deepEqual([kinds['prices and numbers'].right, Object.values(kinds).reduce((sum, { said }) => sum + said, 0)], [1, facts.said]);
+  });
   test('the words of a lost line are all wrong', async () => {
     const { words, facts } = await of(HEARD.filter((_, i) => i !== 2), byTheBench);
     assert.deepEqual([words.them.wrong > 3, facts.gone.length], [true, 1]);
@@ -113,6 +132,8 @@ describe('the calls with voices', () => {
       assert.ok(title && project && names.length >= 2 && lines.length >= 30);
       assert.ok(['me', 'them'].every((side) => sides[side].voice.voice && lines.some((line) => line.side === side)));
       assert.ok(lines.flatMap(({ facts }) => facts).length >= 20);
+      // Each side says a person and the company.
+      for (const side of ['me', 'them']) assert.ok(new Set(lines.filter((line) => line.side === side).flatMap(({ facts }) => facts).filter(([kind]) => kind === 'name').map(([, id]) => id)).size >= 2);
       // One of the voices knows no digits, and a digit would be a hint for whoever reads the script.
       assert.deepEqual(lines.filter(({ text }) => /\d/.test(text)), []);
       for (const { text, facts } of lines) for (const [, , , words] of facts) assert.ok(!words || text.includes(words), text);

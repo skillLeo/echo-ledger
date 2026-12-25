@@ -25,6 +25,8 @@ function factOf(text) {
   const [fact, words = null] = text.split(' = ');
   const [kind, value, unit = null] = fact.split(' ');
   if (kind === 'not') return ['not', 'not', null, words];
+  // As names.tsv of the bench calls it. Every name of these calls is told to the ears before the call.
+  if (kind === 'name') return ['name', value, 'listed', words];
   if (kind === 'date') return [kind, value, null, words];
   if (kind === 'time') return [kind, value.split(':').reduce((hours, minutes) => Number(hours) * 60 + Number(minutes)), null, words];
   const number = Number(value);
