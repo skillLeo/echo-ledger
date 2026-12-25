@@ -63,13 +63,16 @@ internal interface EarCaptions {
     fun shown(what: SttCapacity.Shown?)
 }
 
+/** What the [streams] of a ticket have used until now: the longest of them took [streamedMs]. */
+internal class EarUse(val streams: Int, val streamedMs: Long)
+
 /** What the streams cost. Each ticket has one report, and until that comes the server keeps the places of its streams. */
 internal interface EarUsage {
     /**
-     * The [streams] streams of [token] open now. [streamedMs]: how long until now. What it gives is called once, when all
-     * of them have ended.
+     * The streams of [token] open now. [use]: what they have used so far. What it gives is called once, when all of them
+     * have ended.
      */
-    fun opened(token: SttTokenResponse, streams: Int, streamedMs: () -> Long): () -> Unit
+    fun opened(token: SttTokenResponse, use: () -> EarUse): () -> Unit
 
     /** Nobody opened a stream with [token]. */
     fun unused(token: SttTokenResponse)
@@ -77,24 +80,24 @@ internal interface EarUsage {
 
 /** The reports of today's captions ([LiveUsage]): they outlive a crash, and count under the ticket's own grant. */
 internal class ReportedUsage(private val live: LiveUsage, private val session: () -> String?) : EarUsage {
-    override fun opened(token: SttTokenResponse, streams: Int, streamedMs: () -> Long): () -> Unit {
-        val run = live.start { id -> report(id, token, streams, streamedMs()) }
+    override fun opened(token: SttTokenResponse, use: () -> EarUse): () -> Unit {
+        val run = live.start { id -> report(id, token, use()) }
         return { run.end() }
     }
 
     override fun unused(token: SttTokenResponse) {
         // Without a grant and without a stream the server has nothing to close.
         if (token.grantId == null && !EarTickets.usable(token)) return
-        live.report(report(java.util.UUID.randomUUID().toString(), token, token.grants.size, 0))
+        live.report(report(java.util.UUID.randomUUID().toString(), token, EarUse(token.grants.size, 0)))
     }
 
-    private fun report(id: String, token: SttTokenResponse, streams: Int, streamedMs: Long) = UsageReport(
+    private fun report(id: String, token: SttTokenResponse, use: EarUse) = UsageReport(
         reportId = id,
         useCase = "live_captions",
         provider = token.provider ?: "assemblyai",
         sessionId = session(),
-        streamedMs = streamedMs.coerceIn(0, DAY_MS),
-        channels = streams.coerceIn(1, 2),
+        streamedMs = use.streamedMs.coerceIn(0, DAY_MS),
+        channels = use.streams.coerceIn(1, 2),
         endedAt = Instant.now().toString(),
         grantId = token.grantId,
         account = token.account
