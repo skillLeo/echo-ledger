@@ -219,6 +219,7 @@ fn joined(heard: &Heard, before: usize, after: usize) -> String {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::collections::HashMap;
+    use std::sync::Arc;
 
     use madad_engines::engine::Pending;
     use madad_engines::{Ask, Clip, ClipEngine, EngineError, Info, Word};
