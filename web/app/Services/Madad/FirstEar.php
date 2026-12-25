@@ -35,6 +35,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -43,6 +44,8 @@ use Throwable;
  * (SttTokenController): a guard that comes there must come here too. It has limits of its own, because Soniox takes only
  * so many streams at the same time. When it says no, the app asks today's address and shows captions without a
  * translation.
+ *
+ * @phpstan-type Place array{user: int, call: string, side: string, until: int, grant: string|null}
  */
 final class FirstEar
 {
@@ -70,7 +73,7 @@ final class FirstEar
     /** The same when the plan has not this engine: that does not change in the middle of a call. */
     private const PLAN_WAIT_SECONDS = 3600;
 
-    /** The streams that are open now, by call and side. */
+    /** The streams that may be open now: a place for each, also for one that a newer stream has taken over from. */
     private const OPEN = 'madad-ear1:open';
 
     public function __construct(
@@ -107,7 +110,7 @@ final class FirstEar
         }
 
         $longest = $this->longest($device, count($sides), (bool) ($asked['reports_all'] ?? false));
-        $before = $this->takeRoom($device, $call->id, $sides, $longest);
+        $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
         try {
             $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
                 useCase: SttUseCase::LiveCaptions,
@@ -124,12 +127,12 @@ final class FirstEar
             $kept = $this->grants->note($device, SttGrants::KIND_CAPTIONS, SttUseCase::LiveCaptions->value, $grant->provider, count($sides),
                 $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds'], (bool) ($asked['reports_all'] ?? false));
         } catch (Throwable $e) {
-            $this->change(static fn (array $open): array => [...array_diff_key($open, self::places($call->id, $sides)), ...$before]);
+            $this->change(static fn (array $open): array => array_diff_key($open, $places));
 
             throw $this->notStarted($e, count($sides));
         }
         $this->change(static fn (array $open): array => array_replace($open, array_map(
-            static fn (array $place): array => [...$place, 'grant' => $kept->id], array_intersect_key($open, self::places($call->id, $sides)))));
+            static fn (array $place): array => [...$place, 'grant' => $kept->id], array_intersect_key($open, $places))));
 
         return [
             ...$grant->toArray(),
@@ -182,7 +185,11 @@ final class FirstEar
         }));
     }
 
-    /** What the person may do and what they have left, as for today's captions: how many seconds each stream may last. */
+    /**
+     * What the person may do and what they have left, as for today's captions: how many seconds each stream may last. Never
+     * longer than a short grant, also while the server gives long ones: only the engine itself ends a stream for certain,
+     * so a place that was given back too early is wrong for that long at most. The apps move to the next stream by then.
+     */
     private function longest(Device $device, int $streams, bool $reportsAll): int
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
@@ -204,7 +211,7 @@ final class FirstEar
         }
         $this->grants->assertRoom($device, SttGrants::KIND_CAPTIONS);
 
-        return $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, $streams);
+        return min(SttGrants::MAX_SESSION_SECONDS, $this->grants->sessionSeconds($device, SttGrants::KIND_CAPTIONS, SttProviderKey::Soniox, $streams));
     }
 
     /** The project of the call, when it is the person's own in this workspace. */
@@ -218,11 +225,10 @@ final class FirstEar
     }
 
     /**
-     * Counts this start and takes a place for each of its [$sides], or says when to ask again. A side that asks again in
-     * its own call (a new stream takes over from the old one) keeps the place it has.
+     * Counts this start and takes a place for each of its [$sides], or says when to ask again.
      *
      * @param  list<string>  $sides
-     * @return array<string, array{call: string, until: int, grant: string|null}> the places these sides had before
+     * @return list<string> the places it took
      */
     private function takeRoom(Device $device, string $callId, array $sides, int $seconds): array
     {
@@ -232,9 +238,10 @@ final class FirstEar
             'workspace' => "madad-ear1:workspace:{$device->workspace_id}",
             'site' => 'madad-ear1:site',
         ];
-        $before = [];
+        $userId = (int) $device->user_id;
+        $places = [];
         $wait = null;
-        $done = $this->change(function (array $open) use ($callId, $sides, $seconds, $starts, &$before, &$wait): array {
+        $done = $this->change(function (array $open) use ($userId, $callId, $sides, $seconds, $starts, &$places, &$wait): array {
             foreach ($starts as $scope => $key) {
                 if (RateLimiter::tooManyAttempts($key, (int) config("madad.MA-06a.starts_per_minute.{$scope}"))) {
                     $wait = max(1, RateLimiter::availableIn($key));
@@ -244,34 +251,62 @@ final class FirstEar
                 }
             }
             $open = $this->stillOpen($open);
-            $mine = self::places($callId, $sides);
-            $others = count(array_diff_key($open, $mine));
-            if ($others + count($sides) > (int) config('madad.MA-06a.open_streams')) {
+            $full = self::full($open, $userId, $callId, $sides);
+            if ($full !== null) {
                 $wait = self::TRY_AGAIN_SECONDS;
-                Log::notice('Translated streams held back: as many are open as the engine takes', ['open' => $others, 'streams' => count($sides)]);
+                Log::notice("Translated streams held back: {$full}", ['open' => count($open), 'streams' => count($sides)]);
 
                 return $open;
             }
             foreach ($starts as $key) {
                 RateLimiter::hit($key);
             }
-            $before = array_intersect_key($open, $mine);
+            foreach ($sides as $side) {
+                $places[] = $place = (string) Str::ulid();
+                $open[$place] = ['user' => $userId, 'call' => $callId, 'side' => $side, 'until' => now()->getTimestamp() + SonioxFallback::KEY_SECONDS + $seconds, 'grant' => null];
+            }
 
-            return [...$open, ...array_fill_keys(array_keys($mine), ['call' => $callId, 'until' => now()->getTimestamp() + SonioxFallback::KEY_SECONDS + $seconds, 'grant' => null])];
+            return $open;
         });
         if (! $done || $wait !== null) {
             throw self::unavailable($wait ?? StreamingStarts::LOCK_BUSY_RETRY);
         }
 
-        return $before;
+        return $places;
+    }
+
+    /**
+     * Why none of [$sides] gets another stream now, or null. A person has one translated call at a time. In that call a
+     * side may have a second stream beside its first, however full it is: the new one takes over while the old one still
+     * runs, and a call that is on is never cut off for want of room. The old one keeps its place until it has ended.
+     *
+     * @param  array<string, Place>  $open
+     * @param  list<string>  $sides
+     */
+    private static function full(array $open, int $userId, string $callId, array $sides): ?string
+    {
+        $others = array_filter($open, static fn (array $place): bool => $place['user'] === $userId && $place['call'] !== $callId);
+        if (count(array_unique(array_column($others, 'call'))) >= (int) config('madad.MA-06a.calls_per_person')) {
+            return 'the person has another translated call';
+        }
+        $streams = array_count_values(array_column(array_filter($open, static fn (array $place): bool => $place['call'] === $callId), 'side'));
+        $new = 0;
+        foreach ($sides as $side) {
+            if (($streams[$side] ?? 0) > 1) {
+                return 'the stream before the last one of this side is still open';
+            }
+            $new += isset($streams[$side]) ? 0 : 1;
+        }
+
+        return $new > 0 && count($open) + $new > (int) config('madad.MA-06a.open_streams') ? 'as many are open as there is room for' : null;
     }
 
     /**
      * Those of [$open] whose stream may still run: its call is being recorded, its time is not over, and the app has not
      * reported what it used, which it does when the stream has ended.
      *
-     * @param  array<string, array{call: string, until: int, grant: string|null}>  $open
-     * @return array<string, array{call: string, until: int, grant: string|null}>
+     * @param  array<string, Place>  $open
+     * @return array<string, Place>
      */
     private function stillOpen(array $open): array
     {
@@ -287,7 +322,7 @@ final class FirstEar
      * Changes the list of open streams, one change at a time. False when it could not get its turn: then nothing changed,
      * and a place that was not given back is free once its call or its time is over.
      *
-     * @param  Closure(array<string, array{call: string, until: int, grant: string|null}>): array<string, array{call: string, until: int, grant: string|null}>  $change
+     * @param  Closure(array<string, Place>): array<string, Place>  $change
      */
     private function change(Closure $change): bool
     {
@@ -300,15 +335,6 @@ final class FirstEar
         } catch (LockTimeoutException) {
             return false;
         }
-    }
-
-    /**
-     * @param  list<string>  $sides
-     * @return array<string, int> the names of these sides' places in the list
-     */
-    private static function places(string $callId, array $sides): array
-    {
-        return array_flip(array_map(static fn (string $side): string => "{$callId}:{$side}", $sides));
     }
 
     /** What the app hears when no stream came: the engine's own no is a wait, anything else is a fault of ours. */

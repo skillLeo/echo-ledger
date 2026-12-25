@@ -227,8 +227,10 @@ The live streams of a translated call: one engine hears each side and translates
 
 `200` is the answer of `POST /api/stt/token` (`provider`, `mode`, `expires_at`, `keyterms`, `grants`, `grant_id`) with
 `"translate": "on"`. Every grant has the protocol `soniox_rt_header`: open `ws_url` with `api_key` in the `Authorization`
-header, and send `init_messages` as they are. The key is in none of them. Report each `grant_id` with `POST /api/usage` when
-its streams have ended, also with 0 ms: that makes room for the next call.
+header, and send `init_messages` as they are. The key is in none of them. A stream lasts at most 15 minutes
+(`max_session_seconds`, less when the person has less left): ask here again before that and let the new stream take over
+while the old one still runs. Report each `grant_id` with `POST /api/usage` as soon as its streams have ended, also with
+0 ms: until then they keep their places.
 
 When captions are switched off for this server, `provider` is `null`, `mode` is `off` and `translate` is `off`.
 
@@ -247,20 +249,22 @@ When captions are switched off for this server, `provider` is `null`, `mode` is 
 | `403 limit_reached` | The person's minutes are used up (`limit`: `monthly_minutes`) |
 | `403 feature_not_in_plan` | The plan has no engine for live captions (`feature`: `live_captions`) |
 | `429 live_sessions_open` | Too many live sessions of this person have no usage report yet |
-| `503 translation_unavailable` | Too many starts this minute, no room for another stream, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
+| `503 translation_unavailable` | Too many starts this minute, no room for another stream, another translated call of this person, a third stream for one side, or the engine gave no key. Also when the plan does not have this engine: then the wait is an hour |
 
 After `503` ask `POST /api/stt/token` at once and show captions without a translation. `Retry-After` (also
 `retry_after_ms`) says when to ask here again. A call never waits for its translation.
 
 One device starts at most 4 calls a minute, one person 6, one workspace 20 and everybody together 40. At most 6 streams are
 open at the same time, which is 3 calls (`config/madad.php`): the engine gives us 10, and Live Translate and the captions of
-a busy minute need theirs from the same 10. A call that asks again for a new stream keeps its place.
+a busy minute need theirs from the same 10. A person has one translated call at a time. In that call each side may have one
+new stream beside its old one, also when all places are taken. The old one counts until it is reported or its time is over,
+and until then a third one gets the `503`.
 
 Admin counts what was given and refused here with the live captions (Settings, Monthly limit).
 
-Before Madad opens: short grants on (`streaming.short_grants`: a stream nobody reports then ends after 15 minutes), the price
-of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and more streams at the same time
-asked from the engine.
+Before Madad opens: the price of a translated side in the price table (0.18 dollars an hour, today it counts as 0.12), and
+more streams at the same time asked from the engine. Short grants (`streaming.short_grants`) are not needed for this address:
+its streams end after 15 minutes either way.
 
 ## MC-13
 

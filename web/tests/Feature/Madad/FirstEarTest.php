@@ -121,8 +121,9 @@ function ear1First(array $hints, bool $strict, string $into): array
 
 describe('what the engine is told', function (): void {
     it('hears a side in its language and translates it', function (array $side, array $first): void {
+        $call = ear1Call($this->device);
         foreach (['me', 'client'] as $name) {
-            $answer = ear1Ask($this->device, ear1Call($this->device), ['sides' => [$name => $side]])->assertOk();
+            $answer = ear1Ask($this->device, $call, ['sides' => [$name => $side]])->assertOk();
 
             expect($answer->json('grants'))->toHaveCount(1)
                 ->and($answer->json('grants.0.channel'))->toBe($name)
@@ -162,8 +163,8 @@ describe('what the engine is told', function (): void {
         }
     });
 
-    it('ends each stream at what the person has left, and keeps the grant its report comes under', function (): void {
-        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
+    it('ends each stream after 15 minutes, also while the server gives long grants, and keeps the grant its report comes under', function (bool $short): void {
+        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, $short);
         $answer = ear1Ask($this->device, ear1Call($this->device), ['sample_rate' => 48000])->assertOk();
 
         Http::assertSentCount(2);
@@ -173,6 +174,16 @@ describe('what the engine is told', function (): void {
             ->and([$kept->kind, $kept->use_case, $kept->provider, $kept->channels, $kept->length_seconds, $kept->reports_all])->toBe(['captions', 'live_captions', 'soniox', 2, 900, true])
             ->and($answer->json('grants.0.max_session_seconds'))->toBe(900)
             ->and($answer->json('grants.0.init_messages.0.sample_rate'))->toBe(48000);
+    })->with(['short grants' => [true], 'long grants' => [false]]);
+
+    it('ends each stream sooner when the person has less left', function (): void {
+        ear1Used($this->device, 598);
+        $answer = ear1Ask($this->device, ear1Call($this->device))->assertOk();
+
+        // Two minutes for two streams are one each, and the five minutes every grant has on top.
+        expect(array_column($answer->json('grants'), 'max_session_seconds'))->toBe([360, 360])
+            ->and(SttGrant::query()->sole()->length_seconds)->toBe(360);
+        Http::assertSent(fn (ClientRequest $sent): bool => $sent['max_session_duration_seconds'] === 360);
     });
 
     it('hears the names of the call better and never translates them, and says none of them in a log', function (): void {
@@ -367,8 +378,10 @@ describe('how many at the same time', function (): void {
         // Its captions go on without a translation, at once.
         ear1AskToday($this->device, $sixth)->assertOk()->assertJsonPath('provider', 'assemblyai');
 
-        // A call that is on already gets its next stream, however full it is.
+        // A call that is on already gets its next streams, however full it is. The old ones keep their places until they
+        // have ended.
         ear1Ask($calls[1][0], $calls[1][1])->assertOk();
+        ear1Report($calls[1][0], $calls[1][2]);
         ear1Ask($this->device, $sixth)->assertStatus(503);
 
         $ends(...$calls[2]);
@@ -381,8 +394,56 @@ describe('how many at the same time', function (): void {
         'the recording was deleted' => [fn (Device $d, CaptureSession $c, TestResponse $a) => $c->forceDelete()],
     ]);
 
+    it('lets a person have one translated call at a time, and everybody else theirs', function (Closure $ends): void {
+        $first = ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();
+        $sent = Http::recorded()->count();
+        // On the same device, on another one and in another workspace.
+        $laptop = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
+        $elsewhere = Fx::device($this->device->user, ['workspace_id' => app(Workspaces::class)->createFor($this->device->user, 'Second office')->id]);
+        callChecksFor($elsewhere, [], 'pro');
+        foreach ([$this->device, $laptop, $elsewhere->refresh()] as $device) {
+            ear1Ask($device, ear1Call($device))->assertStatus(503)->assertJsonPath('code', 'translation_unavailable')->assertHeader('Retry-After', '30');
+        }
+        expect(Http::recorded()->count())->toBe($sent, 'the engine is not even asked');
+        $other = ear1Person();
+        ear1Ask($other, ear1Call($other))->assertOk();
+
+        $ends($this->device, $call, $first);
+        ear1Ask($laptop, ear1Call($laptop))->assertOk();
+    })->with([
+        'the recording is over' => [fn (Device $d, CaptureSession $c, TestResponse $a) => $c->forceFill(['status' => SessionStatus::Completed])->save()],
+        'the app reported its streams' => [fn (Device $d, CaptureSession $c, TestResponse $a) => ear1Report($d, $a)],
+    ]);
+
+    it('counts a stream that was taken over from until it has ended', function (): void {
+        config(['madad.MA-06a.open_streams' => 4]);
+        $old = ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();
+        ear1Ask($this->device, $call)->assertOk();
+        $other = ear1Person();
+        ear1Ask($other, $its = ear1Call($other))->assertStatus(503);
+
+        ear1Report($this->device, $old);
+        ear1Ask($other, $its)->assertOk();
+    });
+
+    it('gives a side one stream beside the one it has, and the next when the old one has ended', function (): void {
+        config(['madad.MA-06a.starts_per_minute' => array_fill_keys(['device', 'user', 'workspace', 'site'], 50)]);
+        $call = ear1Call($this->device);
+        $client = ['sides' => ['client' => ['into' => 'ur']]];
+        $old = ear1Ask($this->device, $call, $client)->assertOk();
+        ear1Ask($this->device, $call, $client)->assertOk();
+        $sent = Http::recorded()->count();
+        ear1Ask($this->device, $call, $client)->assertStatus(503)->assertJsonPath('code', 'translation_unavailable')->assertHeader('Retry-After', '30');
+        ear1Ask($this->device, $call)->assertStatus(503); // both sides, and one of them has two
+        expect(Http::recorded()->count())->toBe($sent);
+        ear1Ask($this->device, $call, ['sides' => ['me' => ['into' => 'ur']]])->assertOk(); // its other side has none yet
+
+        ear1Report($this->device, $old);
+        ear1Ask($this->device, $call, $client)->assertOk();
+        ear1Ask($this->device, $call, $client)->assertStatus(503);
+    });
+
     it('frees a place when the time of its stream is over, though nobody said so', function (): void {
-        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
         config(['madad.MA-06a.open_streams' => 2]);
         ear1Ask($this->device, ear1Call($this->device))->assertOk();
         $other = ear1Person();
@@ -399,8 +460,9 @@ describe('how many at the same time', function (): void {
         ear1Ask($second, ear1Call($second))->assertStatus(503);
         ear1Ask($second, $its = ear1Call($second), ['sides' => ['client' => ['into' => 'ur']]])->assertOk();
         ear1Ask($second, $its, ['sides' => ['me' => ['into' => 'ur']]])->assertStatus(503);
-        // One side alone moves to a new stream: its other side keeps its place too.
+        // The sides of a call that is on move to new streams, one after the other, though all places are taken.
         ear1Ask($this->device, $call, ['sides' => ['client' => ['into' => 'ur']]])->assertOk();
+        ear1Ask($this->device, $call, ['sides' => ['me' => ['into' => 'ur']]])->assertOk();
         ear1Ask($second, $its, ['sides' => ['me' => ['into' => 'ur']]])->assertStatus(503);
     });
 
@@ -464,7 +526,7 @@ describe('how many at the same time', function (): void {
     });
 
     it('starts only so many in a minute, for each device, person, workspace and for all', function (string $scope): void {
-        config(['madad.MA-06a.open_streams' => 100, 'madad.MA-06a.starts_per_minute' => [...['device' => 50, 'user' => 50, 'workspace' => 50, 'site' => 50], $scope => 2]]);
+        config(['madad.MA-06a.open_streams' => 100, 'madad.MA-06a.calls_per_person' => 100, 'madad.MA-06a.starts_per_minute' => [...['device' => 50, 'user' => 50, 'workspace' => 50, 'site' => 50], $scope => 2]]);
         $sameUser = Fx::device($this->device->user, ['workspace_id' => $this->device->workspace_id]);
         $mate = Fx::user();
         $team = Workspace::query()->findOrFail($this->device->workspace_id);
