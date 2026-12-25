@@ -2,8 +2,10 @@ package com.echoledger.mobile.madad.people
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -11,7 +13,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
@@ -30,6 +34,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** People & projects under the finger: open, read a proof, hear it, answer, and what a viewer and a phone without a line see. */
 class PeoplePlaceTest : ScreenTest() {
@@ -44,14 +50,14 @@ class PeoplePlaceTest : ScreenTest() {
     @After
     fun away() = AppClock.reset()
 
-    private fun open(viewer: Boolean = false, here: Set<String> = setOf("r1", "r2")) = show {
+    private fun open(viewer: Boolean = false, here: Set<String> = setOf("r1", "r2"), language: String = "en") = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             CompositionLocalProvider(
                 LocalEchoToasts provides toasts,
                 LocalAccountEntry provides AccountEntry("AK") {},
                 LocalPeopleNames provides true
             ) {
-                PeopleTheme("en") {
+                PeopleTheme(language) {
                     PeoplePages(
                         PeopleSample.NAMES,
                         PeopleAround(
@@ -150,6 +156,32 @@ class PeoplePlaceTest : ScreenTest() {
         for (text in listOf("Late", "Promised 2 times", "3 of 4 read")) assertTrue(text, sees(text))
         assertTrue("without a proof it is not said", !sees("990"))
         assertTrue("private rules are not told of", !sees("rule"))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun `a person's page opens at its top, also after it had to wait for the answer`() {
+        people.held["james"] = CompletableDeferred()
+        open()
+        tap(card("james"))
+        wait("Calls, files and more")
+        people.held.getValue("james").complete(Unit)
+        wait("Waits for your yes")
+        compose.waitForIdle()
+        compose.onNode(says("3 calls") and says("1 document")).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a name of two parts keeps its order where the page is read from the right`() {
+        open(language = "ar")
+        pumpUntil("the card") { sees("James · Harbor Foods") }
+        val laid = mutableListOf<TextLayoutResult>()
+        compose.onAllNodes(says("James · Harbor Foods", whole = true), useUnmergedTree = true)[0]
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+        val name = laid.single()
+        val at = { part: String -> name.getBoundingBox(name.layoutInput.text.text.indexOf(part)).left }
+        assertTrue("James at ${at("James")}, Harbor at ${at("Harbor")}", at("James") < at("Harbor"))
     }
 
     @Test

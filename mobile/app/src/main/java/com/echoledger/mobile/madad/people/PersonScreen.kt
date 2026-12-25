@@ -119,7 +119,8 @@ internal fun PersonScreen(id: String, look: ClientDto?, around: PeopleAround, on
 
                 load is Load.Broken -> item("broken") { NoAnswer(load.why, again) }
 
-                else -> item("waits") { EchoSkeletonList(rows = 5, avatar = false) }
+                // Never the key of a part: the list stays with the key it stood at, and would open the page below its head.
+                else -> item("skeleton") { EchoSkeletonList(rows = 5, avatar = false) }
             }
             if ((load as? Load.Broken)?.why != Trouble.Gone) {
                 item("more") { WayRow(words.of(R.string.md_pe_more), EchoIcons.Folder) { around.onProject(id) } }

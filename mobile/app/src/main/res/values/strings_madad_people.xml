@@ -114,6 +114,10 @@
         <item quantity="one">%1$s voice note</item>
         <item quantity="other">%1$s voice notes</item>
     </plurals>
+    <plurals name="md_pe_pages">
+        <item quantity="one">%1$s page</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
     <plurals name="md_pe_documents">
         <item quantity="one">%1$s document</item>
         <item quantity="other">%1$s documents</item>

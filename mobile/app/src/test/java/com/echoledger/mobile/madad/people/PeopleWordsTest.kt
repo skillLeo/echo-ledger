@@ -78,6 +78,22 @@ class PeopleWordsTest {
     }
 
     @Test
+    fun `counted things have the form their number asks for, and one we have no word for stays as it came`() {
+        fun said(n: String, unit: String, lang: String): String? {
+            val value = """{"kind": "count", "value": $n, "unit": "$unit"}"""
+            val known = """[{"state": "said", "id": "x", "proof": [], "value": $value}]"""
+            val person = PeopleSample.person("""{"project": {"id": "a", "name": "A"}, "topics": $known}""")
+            return words(lang).value(person.topics.single())
+        }
+
+        fun pages(lang: String, vararg n: String) = n.map { said(it, "page", lang) }
+        assertEquals(listOf("1 page", "2 pages", "2.5 pages", "1,200 pages"), pages("en", "1", "2", "2.5", "1200"))
+        assertEquals(listOf("صفحة واحدة", "صفحتان", "3 صفحات", "11 صفحة"), pages("ar", "1", "2", "3", "11"))
+        assertEquals(listOf("1 صفحہ", "8 صفحے"), pages("ur", "1", "8"))
+        assertEquals("3 floor", said("3", "floor", "en"))
+    }
+
+    @Test
     fun `a day is said as people say it`() {
         val now = OffsetDateTime.parse("2026-12-15T12:00:00+03:00")
         val en = words("en")

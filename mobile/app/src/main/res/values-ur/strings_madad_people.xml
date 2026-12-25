@@ -114,6 +114,10 @@
         <item quantity="one">%1$s وائس نوٹ</item>
         <item quantity="other">%1$s وائس نوٹس</item>
     </plurals>
+    <plurals name="md_pe_pages">
+        <item quantity="one">%1$s صفحہ</item>
+        <item quantity="other">%1$s صفحے</item>
+    </plurals>
     <plurals name="md_pe_documents">
         <item quantity="one">%1$s دستاویز</item>
         <item quantity="other">%1$s دستاویزات</item>

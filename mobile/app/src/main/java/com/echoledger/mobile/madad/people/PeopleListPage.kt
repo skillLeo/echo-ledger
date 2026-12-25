@@ -268,7 +268,8 @@ internal fun PersonHead(name: String, look: ClientDto?, id: String, under: @Comp
 ) {
     ProjectTile(look ?: ClientDto(id = id, name = name), size = PROJECT_TILE_CARD)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
-        Line(name, EchoV2.type.bodyStrong, maxLines = 2)
+        // "James · Harbor Foods" is one name, also in a row that is read from the right.
+        Line(own(name), EchoV2.type.bodyStrong, maxLines = 2)
         under()
     }
 }

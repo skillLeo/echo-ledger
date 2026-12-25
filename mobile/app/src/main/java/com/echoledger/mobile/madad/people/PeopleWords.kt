@@ -26,6 +26,8 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Everything People & projects says, in English, Urdu or Arabic. The lines come from strings_madad_people.xml and
@@ -39,10 +41,11 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     fun of(@StringRes line: Int, vararg fill: String): String =
         if (arabic) PeopleArabic.LINES.getValue(line).format(*fill) else res.getString(line, *fill)
 
-    fun count(@PluralsRes line: Int, n: Int): String {
-        if (!arabic) return res.getQuantityString(line, n, "$n")
+    /** [written]: how the number itself is written, "1,200". */
+    fun count(@PluralsRes line: Int, n: Int, written: String = "$n"): String {
+        if (!arabic) return res.getQuantityString(line, n, written)
         val forms = PeopleArabic.NUMBERS.getValue(line)
-        return (forms[form(n)] ?: forms.getValue("other")).format("$n")
+        return (forms[form(n)] ?: forms.getValue("other")).format(written)
     }
 
     fun topic(fact: Fact): String? = fact.topic?.names?.of(language)
@@ -55,13 +58,20 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     }
 
     private fun value(said: com.echoledger.mobile.madad.CallValue?, tax: String?): String? {
-        // The server's page calls a number of things a count; the shared table knows it as a number.
-        val text = said?.let { if (it.kind == "count") it.copy(kind = "number") else it }?.let { values.of(it, language) } ?: return null
+        val text = said?.let { if (it.kind == "count") counted(it) else values.of(it, language) } ?: return null
         return when (tax) {
             "plus" -> of(R.string.md_pe_tax_plus, text)
             "included" -> of(R.string.md_pe_tax_included, text)
             else -> text
         }
+    }
+
+    /** The server's page calls a number of things a count; the shared table knows it as a number, and none of its things. */
+    private fun counted(said: com.echoledger.mobile.madad.CallValue): String? {
+        val things = COUNTED[said.unit] ?: return values.of(said.copy(kind = "number"), language)
+        val number = values.of(said.copy(kind = "number", unit = null), language) ?: return null
+        // Half a page has no form of its own: it is written as more than one.
+        return count(things, (said.value as? JsonPrimitive)?.intOrNull ?: SEVERAL, number)
     }
 
     /** The line under a proof: "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32". */
@@ -103,6 +113,14 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
         n % 100 in 3..10 -> "few"
         n % 100 in 11..99 -> "many"
         else -> "other"
+    }
+
+    private companion object {
+        /** The things the server counts, by its own names for them. Another one stays as it came: "3 floor". */
+        val COUNTED = mapOf("page" to R.plurals.md_pe_pages)
+
+        /** A number whose form is "other" in all three languages. */
+        const val SEVERAL = 100
     }
 }
 

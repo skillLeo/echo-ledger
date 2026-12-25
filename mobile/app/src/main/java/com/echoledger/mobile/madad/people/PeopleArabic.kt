@@ -122,6 +122,13 @@ internal object PeopleArabic {
             "few" to "%1\$s رسائل صوتية",
             "other" to "%1\$s رسالة صوتية"
         ),
+        R.plurals.md_pe_pages to mapOf(
+            "zero" to "لا صفحات",
+            "one" to "صفحة واحدة",
+            "two" to "صفحتان",
+            "few" to "%1\$s صفحات",
+            "other" to "%1\$s صفحة"
+        ),
         R.plurals.md_pe_documents to mapOf(
             "zero" to "لا مستندات",
             "one" to "مستند واحد",
