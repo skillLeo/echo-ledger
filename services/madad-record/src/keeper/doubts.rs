@@ -1,0 +1,1233 @@
+//! The facts of a line after `line.final`: what ear 2 heard, in time or late, listening again, open questions, and their
+//! answers (contract, section 5).
+
+use super::line::{as_it_stands, is_changed, is_used, may_be_clear, mend, note_missing, partners, put_words, reading_of, standing, with_partners, with_reading};
+use super::places::{at, fits, overlap, tidy, units, word_places};
+use super::row::MOST_UNITS;
+use super::speaking::{name_facts, named};
+use super::translate::Translator;
+use super::{About, Entry, Keeper, Phase, Work, limit};
+use crate::facts::{self, HeardLine};
+use crate::input::{By, FactNews, GoneReason, NotHeardAgain, Relay, Settled};
+use crate::output::{Job, ListenAgain};
+use crate::record::{Checks, Ear, Ear2, Fact, Line, Place, Question, Reading, Shown, State};
+
+/// An answer is one of the next lines of the same side, and it comes within a minute.
+const ANSWER_LINES: u32 = 3;
+const ANSWER_MS: u64 = 60_000;
+
+/// A doubt that is open.
+pub struct Open {
+    id: String,
+    pub until: u64,
+    /// What the fact was before, and how many readings it had: when our user asked for it and nobody heard anything else, it
+    /// is that again. `held` as soon as somebody did.
+    before: State,
+    readings: usize,
+}
+
+/// An open question, with the words that stood in its place.
+#[derive(Clone)]
+pub struct Asked {
+    pub id: String,
+    pub words: String,
+    until: u64,
+}
+
+/// A fact that is clear by itself. Its record says so when the other end of its range, or its "every month", is clear too.
+#[derive(Clone)]
+pub struct Waiting {
+    id: String,
+    /// What is not in the record yet.
+    change: Option<Change>,
+}
+
+/// News about one fact, ready for the record.
+#[derive(Clone)]
+pub struct Change {
+    /// The fact as it will be. `state` is what it is by itself.
+    fact: Fact,
+    /// Other words at its place. Empty: nobody said it.
+    words: Option<String>,
+    by: By,
+    /// Ear 2 heard the whole line, but late.
+    heard_by: Option<(u32, Option<Ear2>)>,
+}
+
+impl Change {
+    fn new(fact: Fact, state: State, by: By) -> Self {
+        Change { fact: Fact { state, ..fact }, words: None, by, heard_by: None }
+    }
+}
+
+/// A line with what belongs to it and is not in its record.
+#[derive(Clone)]
+struct Shape {
+    line: Line,
+    asked: Vec<Asked>,
+    waiting: Vec<Waiting>,
+}
+
+impl Entry {
+    fn shape(&self) -> Shape {
+        Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone() }
+    }
+
+    /// Whether news about this fact waits for the translation of its words.
+    fn is_pending(&self, id: &str) -> bool {
+        let pending = self.work.as_ref().and_then(|work| work.translating.pending.as_ref());
+        pending.is_some_and(|pending| pending.changes.iter().any(|change| change.fact.id == id))
+    }
+
+    /// The open things of the line, also of one in which everything was closed.
+    pub(super) fn work_from(&mut self, ended_at: u64) -> &mut Work {
+        self.work.get_or_insert_with(|| Box::new(Work { ended_at, held_from: ended_at, ear2: false, words: Vec::new(), agreed: Vec::new(), doubts: Vec::new(), translating: Default::default() }))
+    }
+}
+
+impl Shape {
+    /// The line with this change in it. `None`: it cannot be done, for example because nothing would be left of the text.
+    /// `Err`: the fact is clear by itself now, but has to wait for another one.
+    fn with(&self, change: &Change, lang: &str, until: u64) -> Option<Result<Shape, Shape>> {
+        let Shape { mut line, mut asked, waiting } = self.clone();
+        let is_waiting = |fact: &Fact| waiting.iter().any(|one| one.id == fact.id);
+        let mut own: Vec<State> = line.facts.iter().map(|fact| if is_waiting(fact) { State::Clear } else { fact.state }).collect();
+        let mut all = vec![change];
+        if change.fact.state == State::Clear {
+            let with = partners(&change.fact, &line.facts);
+            all.extend(waiting.iter().filter(|one| with.contains(&one.id)).filter_map(|one| one.change.as_ref()));
+        }
+        for one in &all {
+            let id = &one.fact.id;
+            let k = line.facts.iter().position(|fact| fact.id == *id)?;
+            if let Some(q) = asked.iter().position(|question| question.id == *id) {
+                let question = asked.remove(q);
+                put_words(&mut line, id, &question.words)?;
+            }
+            let stood = at(&line.shown.text, line.facts[k].in_shown)?.to_string();
+            let words = if one.fact.state == State::Ask { facts::either(&one.fact.kind, &one.fact.readings, lang) } else { one.words.clone() };
+            if let Some(words) = words.filter(|words| *words != stood) {
+                put_words(&mut line, id, &words)?;
+                if one.fact.state == State::Ask {
+                    asked.push(Asked { id: id.clone(), words: stood, until });
+                }
+            }
+            let old = &line.facts[k];
+            line.facts[k] = Fact { in_shown: old.in_shown, in_translation: old.in_translation, state: old.state, ..one.fact.clone() };
+            own[k] = one.fact.state;
+            line.shown.corrected |= one.fact.state == State::Clear && is_changed(&one.fact);
+            if let Some((ears, ear2)) = &one.heard_by {
+                line.ears = line.ears.max(*ears);
+                line.ear2 = ear2.clone().or(line.ear2);
+            }
+        }
+        let names = with_partners(&mut line.facts, &own);
+        let waits = names.contains(&change.fact.id) && change.fact.state == State::Clear;
+        let kept = |id: &String| if *id == change.fact.id { Some(change.clone()) } else { waiting.iter().find(|one| one.id == *id).and_then(|one| one.change.clone()) };
+        let is_in_record = |id: &String| !waits && all.iter().any(|one| one.fact.id == *id);
+        let waiting = names.iter().map(|id| Waiting { id: id.clone(), change: if is_in_record(id) { None } else { kept(id) } }).collect();
+        if waits {
+            return Some(Err(Shape { waiting, ..self.clone() }));
+        }
+        Some(Ok(Shape { line, asked, waiting }))
+    }
+
+    /// The words a translation is made from: those of the line without its open questions.
+    fn plain_text(&self) -> String {
+        Entry::plain_line(&self.line, &self.asked).shown.text
+    }
+}
+
+impl Keeper {
+    // ---- at the end of a line
+
+    /// No second ear is needed, or it did not answer in time: what one ear is enough for is clear.
+    pub(super) fn settle_alone(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let (Some(work), Some(heard)) = (&entry.work, &entry.line.heard) else { return };
+        let line = entry.line.clone();
+        let lang = self.lang_of(&line);
+        let of_line = HeardLine { text: &heard.text, lang: &lang, start_ms: line.start_ms, end_ms: line.end_ms.unwrap_or(line.start_ms), words: &work.words };
+        let alone = facts::alone(&of_line, line.facts.clone());
+        let may_still_come = work.ear2 && self.relay == Relay::On;
+        let own: Vec<State> = line
+            .facts
+            .iter()
+            .map(|fact| match alone.iter().any(|one| one.id == fact.id && one.state == State::Clear) && may_be_clear(fact) {
+                true => State::Clear,
+                false if may_still_come => State::Held,
+                false => State::NotChecked,
+            })
+            .collect();
+        self.settle(i, line, &own);
+    }
+
+    fn settle(&mut self, i: usize, mut line: Line, own: &[State]) {
+        let changed = line.shown.text != self.lines[i].line.shown.text;
+        for fact in &mut line.facts {
+            fact.state = State::Held;
+        }
+        let waiting = with_partners(&mut line.facts, own);
+        note_missing(&mut line);
+        self.translate_settled(i, &mut line, changed);
+        let until = self.now.steady_ms + limit::CHECKING;
+        let entry = &mut self.lines[i];
+        entry.phase = Phase::Settled;
+        entry.waiting = waiting.into_iter().map(|id| Waiting { id, change: None }).collect();
+        let doubts: Vec<String> = line.facts.iter().filter(|fact| fact.state == State::Checking).map(|fact| fact.id.clone()).collect();
+        if let Some(work) = &mut entry.work {
+            work.words = Vec::new();
+            work.doubts = doubts.iter().map(|id| Open { id: id.clone(), until, before: State::Held, readings: 0 }).collect();
+        }
+        self.send_line(i, "line.settled", line, About { changed: Some(changed), ..About::default() });
+        // The relay listens again at once: this is its first try.
+        for id in doubts {
+            if let Some(fact) = self.lines[i].fact(&id).cloned() {
+                self.put(i, &Change::new(Fact { tries: Some(1), ..fact }, State::Checking, By::Ears), None);
+            }
+        }
+        self.ask_after_settled(i, changed);
+        self.answered(i);
+    }
+
+    /// Ear 2 has answered for a finished line.
+    pub(super) fn ear2(&mut self, settled: Settled) {
+        let Some(&i) = self.by_id.get(&settled.line_id) else {
+            self.counts.late += 1;
+            return;
+        };
+        let entry = &self.lines[i];
+        if matches!(entry.phase, Phase::Speaking | Phase::Gone) {
+            self.counts.late += 1;
+            return;
+        }
+        if entry.line.heard.as_ref().is_none_or(|heard| heard.text != settled.made_from) {
+            self.counts.old_text += 1;
+            return;
+        }
+        if entry.phase == Phase::Final {
+            if let Some((line, own)) = self.heard_twice(i, &settled) {
+                self.settle(i, line, &own);
+            } else {
+                self.counts.unreadable += 1;
+                self.settle_alone(i);
+                self.late_ear2(i, settled);
+            }
+        } else {
+            self.late_ear2(i, settled);
+        }
+        if let Some(work) = &mut self.lines[i].work {
+            work.ear2 = false;
+        }
+    }
+
+    /// The line as both ears heard it, and what each fact is by itself. `None`: the answer does not fit this line.
+    fn heard_twice(&self, i: usize, settled: &Settled) -> Option<(Line, Vec<State>)> {
+        let entry = &self.lines[i];
+        let mut line = entry.line.clone();
+        let text = &settled.shown.text;
+        let is_ear2s = settled.shown.from == Ear::Ear2;
+        if text.is_empty() || tidy(text) != *text || units(text) > MOST_UNITS || (!is_ear2s && !settled.shown.names && *text != line.heard.as_ref()?.text) {
+            return None;
+        }
+        let mut found = Vec::with_capacity(settled.facts.len());
+        for fact in named(settled.facts.clone()) {
+            let old = entry.fact(&fact.id);
+            if old.is_none() && !fact.id.starts_with('#') {
+                return None;
+            }
+            // A new fact that cannot be used is left out. One the readers know already has to stay.
+            match mend(fact, old, &line, text) {
+                Some(fact) => found.push(fact),
+                None if old.is_some() => return None,
+                None => {}
+            }
+        }
+        found.sort_by_key(|fact| fact.in_shown);
+        let is_apart = found.windows(2).all(|two| two[0].in_shown[1] <= two[1].in_shown[0]);
+        let is_whole = entry.line.facts.iter().all(|old| found.iter().any(|fact| fact.id == old.id));
+        if !is_apart || !is_whole || (is_ear2s && found.iter().any(|fact| fact.state == State::Checking)) {
+            return None;
+        }
+        let mut next = entry.highest;
+        let ids: Vec<String> = found
+            .iter()
+            .map(|fact| {
+                if fact.id.starts_with('#') {
+                    next += 1;
+                    format!("{}/f{next}", line.id)
+                } else {
+                    fact.id.clone()
+                }
+            })
+            .collect();
+        name_facts(&mut found, &ids);
+        let own: Vec<State> = found
+            .iter()
+            .map(|fact| match fact.state {
+                State::Clear if fact.readings.len() == 1 => State::Clear,
+                State::Checking if fact.readings.len() > 1 => State::Checking,
+                _ => State::Held,
+            })
+            .collect();
+        line.shown = Shown { stable: None, corrected: false, ..settled.shown.clone() };
+        for (fact, own) in found.iter_mut().zip(&own) {
+            fact.tries = Some(0);
+            if *own != State::Clear {
+                *fact = as_it_stands(fact.clone(), standing(&line, fact));
+            }
+        }
+        line.ears = settled.ears.max(if settled.ear2.is_some() { 2 } else { 1 });
+        line.ear2.clone_from(&settled.ear2);
+        line.facts = found;
+        Some((line, own))
+    }
+
+    /// The line is settled already: its words stay, but another value still opens a doubt, until 6 s after its end.
+    fn late_ear2(&mut self, i: usize, settled: Settled) {
+        let ended_at = self.passed(self.lines[i].line.end_ms.unwrap_or(self.at_ms));
+        if self.now.steady_ms > ended_at + limit::HELD {
+            self.counts.late += 1;
+            return;
+        }
+        let heard_by = Some((settled.ears.max(2), settled.ear2));
+        for fact in named(settled.facts) {
+            let entry = &self.lines[i];
+            let wanted = fact.state;
+            let line = &entry.line;
+            if let Some(old) = entry.fact(&fact.id).cloned() {
+                let Some(fact) = mend(Fact { in_shown: old.in_shown, ..fact }, Some(&old), line, &line.shown.text) else {
+                    self.counts.unreadable += 1;
+                    continue;
+                };
+                let is_new = fact.readings.len() > old.readings.len();
+                match (old.state, wanted) {
+                    (State::Held, State::Clear) if fact.state == State::Clear && !is_new => {
+                        self.change(i, Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Clear, By::Ear2) });
+                    }
+                    (State::Held | State::Clear, State::Checking) if is_new => {
+                        self.doubt(i, &old, Change { heard_by: heard_by.clone(), ..Change::new(fact, State::Checking, By::Ears) });
+                    }
+                    // Both ears agree, but the word waits for its quiet check. When that does not come, two ears are enough.
+                    (State::Held, State::Held) if !is_new => {
+                        if let Some(work) = &mut self.lines[i].work {
+                            work.agreed.push(fact);
+                        }
+                    }
+                    _ => {}
+                }
+            } else if fact.id.starts_with('#') && wanted == State::Checking {
+                self.new_doubt(i, fact, heard_by.clone());
+            }
+        }
+    }
+
+    /// Nobody could hear this line, or one fact of it, again. So nobody waits for it, and nothing gets a red line because of it.
+    pub(super) fn not_heard_again(&mut self, said: &NotHeardAgain) {
+        let Some(&i) = self.by_id.get(&said.line_id) else {
+            self.counts.late += 1;
+            return;
+        };
+        let entry = &mut self.lines[i];
+        if let Some(id) = &said.fact_id {
+            let is_open = entry.phase == Phase::Settled && entry.fact(id).is_some_and(|fact| fact.state == State::Checking);
+            if !is_open || said.round.is_some_and(|round| round < entry.round(id)) {
+                self.counts.late += 1;
+                return;
+            }
+            self.counts.not_heard_again += 1;
+            self.end_try(i, id, false);
+            return;
+        }
+        let Some(work) = entry.work.as_mut().filter(|work| work.ear2) else {
+            self.counts.late += 1;
+            return;
+        };
+        work.ear2 = false;
+        self.counts.not_heard_again += 1;
+        if self.lines[i].phase == Phase::Final {
+            self.settle_alone(i);
+        } else {
+            self.end_all_held(i);
+        }
+    }
+
+    // ---- doubts
+
+    /// News from the relay about one fact.
+    pub(super) fn news(&mut self, news: FactNews) {
+        let Some(&i) = self.by_id.get(&news.line_id).filter(|i| self.lines[**i].phase == Phase::Settled) else {
+            self.counts.late += 1;
+            return;
+        };
+        let entry = &self.lines[i];
+        let line = &entry.line;
+        if news.fact.id.is_empty() {
+            let Some(fact) = self.in_present_text(i, &news.made_from, news.fact) else {
+                self.counts.old_text += 1;
+                return;
+            };
+            self.new_doubt(i, Fact { id: "#0".to_string(), ..fact }, None);
+            return;
+        }
+        let Some(old) = entry.fact(&news.fact.id).cloned() else {
+            self.counts.unreadable += 1;
+            return;
+        };
+        if news.round < entry.round(&old.id) {
+            self.counts.late += 1;
+            return;
+        }
+        if at(&news.made_from, news.fact.in_shown) != at(&line.shown.text, old.in_shown) {
+            self.counts.old_text += 1;
+            return;
+        }
+        let wanted = news.fact.state;
+        let Some(mut fact) = mend(Fact { in_shown: old.in_shown, ..news.fact }, Some(&old), line, &line.shown.text) else {
+            self.counts.unreadable += 1;
+            return;
+        };
+        match (old.state, wanted) {
+            (State::Held | State::Clear | State::Checking, State::Checking) => {
+                let by = if news.by == By::User { By::User } else { By::Ears };
+                self.doubt(i, &old, Change::new(fact, State::Checking, by));
+            }
+            (State::Checking, State::Clear) if entry.picked.contains(&old.id) && reading_of(&fact) != self.standing(i, &old.id) => {
+                // Somebody has chosen already, so another value is a question again and never changes it silently.
+                self.record_readings(i, &old, fact);
+                self.give_up(i, &old.id);
+            }
+            (State::Held | State::Checking, State::Clear) if fact.state == State::Clear => {
+                fact.tries = old.tries;
+                // Only our user and the one who said it can close a question, so nobody else can say that they did.
+                let by = if news.by == By::ListenAgain || old.state == State::Checking { By::ListenAgain } else { By::Ear2 };
+                let words = self.words_for(i, &fact, news.words);
+                self.change(i, Change { words, ..Change::new(fact, State::Clear, by) });
+            }
+            (State::Checking, State::Ask | State::Unsure) | (State::Held, State::Unsure) => {
+                self.record_readings(i, &old, fact);
+                self.give_up(i, &old.id);
+            }
+            (State::Held, State::NotChecked) => self.end_held(i, &old.id),
+            _ => self.counts.late += 1,
+        }
+    }
+
+    /// The words that belong to a value. `None`: they stand there already.
+    fn words_for(&self, i: usize, fact: &Fact, given: Option<String>) -> Option<String> {
+        let k = reading_of(fact)?;
+        if given.is_none() && self.standing(i, &fact.id) == Some(k) {
+            return None;
+        }
+        given.or_else(|| fact.readings.get(k).map(|reading| reading.text.clone()))
+    }
+
+    /// Which reading of a fact stands in the text of the line now (without its question).
+    fn standing(&self, i: usize, fact_id: &str) -> Option<usize> {
+        let entry = &self.lines[i];
+        let plain = Entry::plain_line(&entry.line, &entry.asked);
+        plain.facts.iter().find(|fact| fact.id == fact_id).and_then(|fact| standing(&plain, fact))
+    }
+
+    /// A fact is in doubt, or its next try starts.
+    fn doubt(&mut self, i: usize, old: &Fact, mut change: Change) {
+        let line = &self.lines[i].line;
+        let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
+        let is_open = matches!(old.state, State::Held | State::Checking);
+        if change.by == By::Ears && is_late && !is_open {
+            self.counts.late += 1;
+            return;
+        }
+        change.fact = self.in_doubt(i, change.fact);
+        let (tried, now) = (old.tries.unwrap_or(0), change.fact.tries.unwrap_or(0));
+        change.fact.tries = Some(match old.state {
+            State::Checking => now.clamp(tried, tried + 1),
+            _ if change.by == By::User => 1,
+            _ => tried + 1,
+        });
+        change.fact.tries = change.fact.tries.map(|tries| tries.min(3));
+        let is_same = Fact { state: State::Checking, ..change.fact.clone() } == *old;
+        if old.state == State::Checking && is_same {
+            return;
+        }
+        self.forget_pending(i, &old.id);
+        self.put(i, &change, None);
+    }
+
+    /// News about a fact in doubt as its record may hold them, with the value that stands in the text. The doubt remembers
+    /// when somebody heard another one.
+    fn in_doubt(&mut self, i: usize, fact: Fact) -> Fact {
+        let stands = self.standing(i, &fact.id);
+        if reading_of(&fact) != stands
+            && let Some(doubt) = self.lines[i].work.as_mut().and_then(|work| work.doubts.iter_mut().find(|doubt| doubt.id == fact.id))
+        {
+            doubt.before = State::Held;
+        }
+        as_it_stands(fact, stands)
+    }
+
+    /// Something only a later ear heard, for example a "not". It comes into the record as a doubt.
+    fn new_doubt(&mut self, i: usize, fact: Fact, heard_by: Option<(u32, Option<Ear2>)>) {
+        let entry = &self.lines[i];
+        let line = &entry.line;
+        let is_late = self.now.steady_ms > self.passed(line.end_ms.unwrap_or(self.at_ms)) + limit::HELD;
+        if is_late {
+            self.counts.late += 1;
+            return;
+        }
+        let wanted = fact.state;
+        let place = fact.in_heard.and_then(|place| in_shown(line, place));
+        let Some(mut fact) = place.and_then(|in_shown| mend(Fact { in_shown, ..fact }, None, line, &line.shown.text)) else {
+            self.counts.unreadable += 1;
+            return;
+        };
+        if line.facts.iter().any(|other| overlap(other.in_shown, fact.in_shown)) || (fact.readings.len() < 2 && fact.kind != "word") {
+            self.counts.unreadable += 1;
+            return;
+        }
+        let stands = standing(line, &Fact { state: State::Checking, ..fact.clone() });
+        fact = as_it_stands(fact, stands);
+        fact.range = None;
+        fact.id = format!("{}/f{}", line.id, entry.highest + 1);
+        fact.tries = Some(fact.tries.unwrap_or(0).max(1));
+        let id = fact.id.clone();
+        self.put_new(i, Change { heard_by, ..Change::new(fact, State::Checking, By::Ears) });
+        if wanted == State::Unsure {
+            self.give_up(i, &id);
+        }
+    }
+
+    /// The relay names a place in the text it worked with. Another fact may have changed since, the words of this one not.
+    fn in_present_text(&self, i: usize, made_from: &str, fact: Fact) -> Option<Fact> {
+        let line = &self.lines[i].line;
+        let place = in_shown(line, fact.in_heard?)?;
+        (at(made_from, fact.in_shown)? == at(&line.shown.text, place)?).then_some(Fact { in_shown: place, ..fact })
+    }
+
+    /// Readings that came with the end of a doubt.
+    fn record_readings(&mut self, i: usize, old: &Fact, fact: Fact) {
+        let fact = self.in_doubt(i, fact);
+        if fact.readings != old.readings {
+            self.put(i, &Change::new(Fact { tries: old.tries, ..fact }, State::Checking, By::Ears), None);
+        }
+    }
+
+    /// A fact is clear. When its words change, their translation comes with them, or at most a little later.
+    fn change(&mut self, i: usize, change: Change) {
+        self.forget_pending(i, &change.fact.id);
+        let lang = self.lang_of(&self.lines[i].line);
+        let shape = self.with_pending(i, &lang);
+        let id = change.fact.id.clone();
+        let next = match shape.with(&change, &lang, 0) {
+            Some(Ok(next)) => next,
+            Some(Err(waits)) => {
+                self.lines[i].waiting = waits.waiting;
+                return;
+            }
+            None => {
+                self.cannot(i, &change);
+                return;
+            }
+        };
+        let words = next.plain_text();
+        let is_new = words != shape.plain_text();
+        if !is_new || !self.is_translated(i) {
+            self.put(i, &change, None);
+            self.ask_after_change(i);
+            return;
+        }
+        let is_first = self.lines[i].work.as_ref().is_none_or(|work| work.translating.pending.is_none());
+        let swapped = if is_first { self.swap(i, &next.line, &next.asked, &id) } else { None };
+        if swapped.is_some() || change.by == By::Tap {
+            self.put(i, &change, swapped.map(|text| (text, Translator::Ear1)));
+            self.ask_after_change(i);
+            return;
+        }
+        let now = self.now.steady_ms;
+        let ended_at = self.passed(self.lines[i].line.end_ms.unwrap_or(self.at_ms));
+        let work = self.lines[i].work_from(ended_at);
+        let doubt = work.doubts.iter().find(|doubt| doubt.id == id).map(|doubt| doubt.until);
+        let until = doubt.unwrap_or(u64::MAX).min(now + limit::TOGETHER);
+        work.translating.wait_for(change, words.clone(), until);
+        self.track(i);
+        self.ask_for_words(i, words);
+    }
+
+    /// The line as it will be when everything that waits for its translation is in it.
+    fn with_pending(&self, i: usize, lang: &str) -> Shape {
+        let entry = &self.lines[i];
+        let pending = entry.work.as_ref().and_then(|work| work.translating.pending.as_ref());
+        pending.into_iter().flat_map(|pending| &pending.changes).fold(entry.shape(), |shape, change| match shape.with(change, lang, 0) {
+            Some(Ok(next)) => next,
+            _ => shape,
+        })
+    }
+
+    /// Something newer is known about a fact that waited for its translation.
+    fn forget_pending(&mut self, i: usize, fact_id: &str) {
+        let Some(work) = &mut self.lines[i].work else { return };
+        let Some(pending) = &mut work.translating.pending else { return };
+        let count = pending.changes.len();
+        pending.changes.retain(|change| change.fact.id != fact_id);
+        if pending.changes.is_empty() {
+            work.translating.pending = None;
+        } else if pending.changes.len() < count {
+            // The others still wait, now for a translation without it.
+            let lang = self.lang_of(&self.lines[i].line);
+            let words = self.with_pending(i, &lang).plain_text();
+            if let Some(pending) = self.lines[i].work.as_mut().and_then(|work| work.translating.pending.as_mut()) {
+                pending.made_from.clone_from(&words);
+            }
+            self.ask_for_words(i, words);
+        }
+    }
+
+    /// The translation of the changed words is there, or it has taken too long.
+    pub(super) fn release(&mut self, i: usize, mut text: Option<(String, Translator)>) {
+        let Some(changes) = self.lines[i].work.as_mut().and_then(|work| work.translating.pending.take()).map(|pending| pending.changes) else { return };
+        let last = changes.len();
+        for (k, change) in changes.iter().enumerate() {
+            let text = if k + 1 == last { text.take() } else { None };
+            self.put(i, change, text);
+        }
+        self.ask_after_change(i);
+    }
+
+    /// The words of a fact cannot be put into the line.
+    fn cannot(&mut self, i: usize, change: &Change) {
+        let is_nothing_left = change.words.as_deref().is_some_and(|words| words.trim().is_empty());
+        let has_one_place = self.lines[i].fact(&change.fact.id).is_some_and(|fact| fact.in_shown == [0, units(&self.lines[i].line.shown.text)]);
+        if is_nothing_left && has_one_place {
+            // Nobody said the only word of this line.
+            self.remove(i, GoneReason::Empty);
+        } else {
+            self.give_up(i, &change.fact.id);
+        }
+    }
+
+    fn put_new(&mut self, i: usize, change: Change) {
+        // The fact comes into the line and into its first message at once.
+        let entry = &self.lines[i];
+        let mut shape = entry.shape();
+        let k = shape.line.facts.iter().take_while(|fact| fact.in_shown < change.fact.in_shown).count();
+        shape.line.facts.insert(k, Fact { state: State::Held, ..change.fact.clone() });
+        self.put_into(i, &shape, &change, None);
+    }
+
+    /// Puts news about one fact into its line and sends it, with everything that changes along with it.
+    fn put(&mut self, i: usize, change: &Change, text: Option<(String, Translator)>) {
+        let shape = self.lines[i].shape();
+        self.put_into(i, &shape, change, text);
+    }
+
+    fn put_into(&mut self, i: usize, shape: &Shape, change: &Change, text: Option<(String, Translator)>) {
+        let now = self.now.steady_ms;
+        let lang = self.lang_of(&self.lines[i].line);
+        let Shape { mut line, asked, waiting } = match shape.with(change, &lang, now + ANSWER_MS) {
+            Some(Ok(next)) => next,
+            Some(Err(waits)) => {
+                self.lines[i].waiting = waits.waiting;
+                return;
+            }
+            None => {
+                self.cannot(i, change);
+                return;
+            }
+        };
+        let id = change.fact.id.clone();
+        let Some(k) = line.facts.iter().position(|fact| fact.id == id) else { return };
+        if change.fact.state == State::Ask {
+            line.facts[k].question = Some(self.question(&line, &change.fact, &lang));
+        }
+        note_missing(&mut line);
+        let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
+        self.lines[i].work_from(ended_at);
+        self.track(i);
+        if Entry::plain_line(&line, &asked).shown.text != shape.plain_text() {
+            self.translate_changed(i, &mut line, &asked, text);
+        } else {
+            self.translate_same(i, &mut line, &asked);
+        }
+
+        let (kind, about) = match change.fact.state {
+            State::Checking => ("fact.checking", About { by: Some(change.by), ..About::default() }),
+            State::Clear => ("fact.clear", About { by: Some(change.by), changed: Some(is_changed(&change.fact)), ..About::default() }),
+            State::Ask => ("fact.ask", About::default()),
+            State::Unsure => ("fact.unsure", About::default()),
+            _ => ("fact.not_checked", About::default()),
+        };
+        self.watch(i, &line);
+        let entry = &mut self.lines[i];
+        (entry.asked, entry.waiting) = (asked, waiting);
+        self.send_line(i, kind, line, About { fact_id: Some(id.clone()), ..about });
+        match change.fact.state {
+            State::Ask => self.question_card(i, &id),
+            State::Clear => self.answered(i),
+            _ => {}
+        }
+    }
+
+    /// Starts and ends the time limits of the facts for the line as it will be.
+    fn watch(&mut self, i: usize, line: &Line) {
+        let now = self.now.steady_ms;
+        let entry = &mut self.lines[i];
+        let before: Vec<(String, State, usize)> = entry.line.facts.iter().map(|fact| (fact.id.clone(), fact.state, fact.readings.len())).collect();
+        let was = |id: &str| before.iter().find(|(old, ..)| old == id);
+        let Some(work) = &mut entry.work else { return };
+        work.doubts.retain(|doubt| line.facts.iter().any(|fact| fact.id == doubt.id && fact.state == State::Checking));
+        for fact in &line.facts {
+            let old = was(&fact.id).map(|(_, state, _)| *state);
+            if fact.state == State::Checking && !work.doubts.iter().any(|doubt| doubt.id == fact.id) {
+                let readings = was(&fact.id).map_or(0, |(.., readings)| *readings);
+                work.doubts.push(Open { id: fact.id.clone(), until: now + limit::CHECKING, before: old.unwrap_or(State::Held), readings });
+            }
+            if fact.state == State::Held && old != Some(State::Held) {
+                work.held_from = now;
+            }
+        }
+    }
+
+    fn question(&self, line: &Line, fact: &Fact, lang: &str) -> Question {
+        let mine = &self.state.sides.me.lang;
+        facts::question(&fact.kind, &fact.readings, lang, mine).unwrap_or_else(|| {
+            let words = facts::either(&fact.kind, &fact.readings, lang).unwrap_or_else(|| at(&line.shown.text, fact.in_shown).unwrap_or("?").to_string());
+            Question { lang: lang.to_string(), text: words, meaning: None }
+        })
+    }
+
+    /// Ends what is over its time.
+    pub(super) fn end_doubts(&mut self, i: usize) {
+        let now = self.now.steady_ms;
+        if self.lines[i].phase != Phase::Settled {
+            return;
+        }
+        let Some(work) = self.lines[i].work.as_ref() else { return };
+        let over: Vec<String> = work.doubts.iter().filter(|doubt| doubt.until <= now).map(|doubt| doubt.id.clone()).collect();
+        let held_too_long = work.held_from + limit::HELD <= now;
+        for id in over {
+            self.end_doubt(i, &id);
+        }
+        if held_too_long {
+            self.end_all_held(i);
+        }
+    }
+
+    fn end_all_held(&mut self, i: usize) {
+        let held: Vec<String> = self.lines[i].line.facts.iter().filter(|fact| fact.state == State::Held).map(|fact| fact.id.clone()).collect();
+        for id in held {
+            self.end_held(i, &id);
+        }
+    }
+
+    fn end_doubt(&mut self, i: usize, id: &str) {
+        let entry = &self.lines[i];
+        let is_open = |entry: &Entry, id: &str| entry.fact(id).is_some_and(|fact| matches!(fact.state, State::Checking | State::Held));
+        if entry.fact(id).is_none_or(|fact| fact.state != State::Checking) {
+            return;
+        }
+        if entry.is_pending(id) {
+            self.release(i, None);
+        } else if entry.waiting.iter().any(|one| one.id == *id) {
+            // It is clear and waits for another one, so that one has to end.
+            let with = entry.fact(id).map(|fact| partners(fact, &entry.line.facts)).unwrap_or_default();
+            for other in with {
+                if is_open(&self.lines[i], &other) && !self.lines[i].waiting.iter().any(|one| one.id == other) {
+                    self.give_up(i, &other);
+                }
+            }
+        }
+        if self.lines[i].fact(id).is_some_and(|fact| fact.state == State::Checking) {
+            self.give_up(i, id);
+        }
+    }
+
+    /// Nobody found out more about a fact in doubt.
+    fn give_up(&mut self, i: usize, id: &str) {
+        self.end_try(i, id, true);
+    }
+
+    /// The same, or nobody listened at all: `was_heard`.
+    fn end_try(&mut self, i: usize, id: &str, was_heard: bool) {
+        let entry = &mut self.lines[i];
+        let Some(fact) = entry.fact(id).cloned() else { return };
+        if fact.state == State::Held {
+            if fact.kind == "word" && fact.readings.len() > 1 {
+                self.put(i, &Change::new(fact, State::Unsure, By::Ears), None);
+            } else {
+                self.end_held(i, id);
+            }
+            return;
+        }
+        let round = entry.round(id);
+        entry.next_round(id);
+        entry.waiting.retain(|one| one.id != *id);
+        let before = entry.work.as_ref().and_then(|work| work.doubts.iter().find(|doubt| doubt.id == *id)).map(|doubt| (doubt.before, doubt.readings));
+        if self.relay == Relay::On && was_heard {
+            let line_id = self.lines[i].line.id.clone();
+            self.hand_out(Job::StopListening { line_id, fact_id: id.to_string(), round });
+        }
+        let is_as_before = before.is_some_and(|(state, readings)| state == State::Clear && readings == fact.readings.len());
+        let was_unsure = before.is_some_and(|(state, _)| state == State::Unsure);
+        let state = match fact.kind.as_str() {
+            _ if is_as_before && may_be_clear(&fact) => State::Clear,
+            // A word that only our user doubted gets no red line for good because its sound is gone.
+            "word" if !was_heard && !was_unsure && fact.readings.len() == 1 => State::NotChecked,
+            "word" => State::Unsure,
+            _ if fact.readings.len() > 1 => State::Ask,
+            // Our user asked, and nobody heard more than the first time.
+            _ => State::NotChecked,
+        };
+        self.put(i, &Change::new(fact, state, By::ListenAgain), None);
+    }
+
+    /// No second ear said anything about a fact in time.
+    fn end_held(&mut self, i: usize, id: &str) {
+        if self.lines[i].is_pending(id) {
+            // An ear has said it, and only the translation of its words is not there yet.
+            self.release(i, None);
+        }
+        let entry = &self.lines[i];
+        let Some(fact) = entry.fact(id).filter(|fact| fact.state == State::Held).cloned() else { return };
+        let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.id == *id)).cloned();
+        let best = Fact { in_shown: fact.in_shown, ..agreed.unwrap_or_else(|| fact.clone()) };
+        let is_clear = best.ears.unwrap_or(1) >= 2 && may_be_clear(&best) && best.readings.len() == 1;
+        if is_clear || entry.waiting.iter().any(|one| one.id == *id) {
+            let change = Change::new(best, State::Clear, By::Ear2);
+            self.put(i, &change, None);
+            if self.lines[i].fact(id).is_none_or(|fact| fact.state != State::Held) {
+                return;
+            }
+        }
+        // By itself it may be clear, but it cannot wait any longer for the other one.
+        let waiting = std::mem::take(&mut self.lines[i].waiting);
+        self.put(i, &Change::new(fact, State::NotChecked, By::Ears), None);
+        let entry = &mut self.lines[i];
+        for one in waiting {
+            if !entry.waiting.iter().any(|other| other.id == one.id) && entry.fact(&one.id).is_some_and(|fact| fact.state != State::Clear) {
+                entry.waiting.push(one);
+            }
+        }
+    }
+
+    /// Nobody listens to this line any more.
+    pub(super) fn stop_doubts(&mut self, i: usize) {
+        let entry = &self.lines[i];
+        let open: Vec<String> = entry.work.iter().flat_map(|work| &work.doubts).map(|doubt| doubt.id.clone()).collect();
+        for fact_id in open {
+            let round = self.lines[i].round(&fact_id);
+            let line_id = self.lines[i].line.id.clone();
+            self.hand_out(Job::StopListening { line_id, fact_id, round });
+        }
+    }
+
+    /// Ends everything that is open in every line. `for_good`: the call is over, also for the translations.
+    pub(super) fn end_open(&mut self, for_good: bool) {
+        for i in self.open.clone() {
+            if self.lines[i].phase == Phase::Final && for_good {
+                self.settle_alone(i);
+            }
+            if self.lines[i].phase != Phase::Settled {
+                continue;
+            }
+            self.release(i, None);
+            let open: Vec<String> = self.lines[i].work.iter().flat_map(|work| &work.doubts).map(|doubt| doubt.id.clone()).collect();
+            for id in open {
+                self.end_doubt(i, &id);
+            }
+            self.end_all_held(i);
+            if for_good {
+                self.settle_translation(i, true);
+            }
+        }
+    }
+
+    // ---- questions
+
+    /// A line of this side is settled, or something in it is clear: does it answer an open question?
+    fn answered(&mut self, i: usize) {
+        let now = self.now.steady_ms;
+        let answer = &self.lines[i].line;
+        if answer.echo || !is_used(answer) || answer.ears < 2 {
+            return;
+        }
+        let (side, n) = (answer.side, answer.n);
+        let first = self.lines[..i].iter().rposition(|entry| entry.line.side == side && entry.line.n + ANSWER_LINES < n).map_or(0, |i| i + 1);
+        let open: Vec<(usize, String)> = (first..i)
+            .filter(|k| self.lines[*k].line.side == side)
+            .flat_map(|k| self.lines[k].asked.iter().filter(|question| question.until > now).map(move |question| (k, question.id.clone())))
+            .collect();
+        for (k, id) in open {
+            let answer = &self.lines[i].line;
+            let Some(fact) = self.lines[k].fact(&id).filter(|fact| fact.state == State::Ask) else { continue };
+            let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && fact.ears.unwrap_or(1) >= 2).cloned().collect();
+            let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear) else { continue };
+            let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
+            if fact.readings.get(reading).is_some_and(says) {
+                self.pick(k, &id, reading, By::Answer);
+            }
+        }
+    }
+
+    /// One of the readings is the right one: our user tapped it, or the one who said it said it again.
+    pub(super) fn pick(&mut self, i: usize, id: &str, k: usize, by: By) {
+        let entry = &self.lines[i];
+        let Some(fact) = entry.fact(id).filter(|fact| matches!(fact.state, State::Ask | State::Checking | State::Held)) else {
+            self.counts.late += 1;
+            return;
+        };
+        let was_checked = fact.state == State::Checking;
+        let Some(picked) = with_reading(fact, k) else {
+            self.counts.unreadable += 1;
+            return;
+        };
+        // Its own words come back when nothing changed: "fifteen percent", not "15%".
+        let words = if self.standing(i, id) == Some(k) { None } else { fact.readings.get(k).map(|reading| reading.text.clone()) };
+        if was_checked {
+            let line_id = entry.line.id.clone();
+            let round = entry.round(id);
+            self.lines[i].next_round(id);
+            self.hand_out(Job::StopListening { line_id, fact_id: id.to_string(), round });
+        }
+        if !self.lines[i].picked.iter().any(|one| one == id) {
+            self.lines[i].picked.push(id.to_string());
+        }
+        self.change(i, Change { words, ..Change::new(Fact { question: None, ..picked }, State::Clear, by) });
+    }
+
+    /// Our user wants a word, a fact or a whole line heard again.
+    pub(super) fn listen_again(&mut self, line_id: &str, place: Option<Place>) {
+        let i = self.by_id.get(line_id).copied().filter(|i| self.lines[*i].phase == Phase::Settled);
+        let Some(i) = i.filter(|_| self.relay == Relay::On && self.state.checks == Checks::On) else {
+            self.counts.late += 1;
+            return;
+        };
+        let entry = &self.lines[i];
+        let facts = &entry.line.facts;
+        let can_be_asked = |fact: &&Fact| matches!(fact.state, State::Clear | State::NotChecked | State::Unsure);
+        let chosen: Vec<Fact> = match place {
+            Some(place) => facts.iter().filter(|fact| overlap(fact.in_shown, place)).cloned().collect(),
+            None => facts.iter().filter(|fact| matches!(fact.state, State::NotChecked | State::Unsure)).cloned().collect(),
+        };
+        if chosen.is_empty() {
+            let word = place.or_else(|| self.least_sure_word(i));
+            match word.and_then(|place| self.word_at(i, place)) {
+                Some(fact) => {
+                    self.put_new(i, Change::new(fact.clone(), State::Checking, By::User));
+                    self.lines[i].next_round(&fact.id);
+                    self.hear_again(i, &fact.id);
+                }
+                None => self.counts.unreadable += 1,
+            }
+            return;
+        }
+        for fact in chosen.iter().filter(can_be_asked) {
+            self.lines[i].next_round(&fact.id);
+            self.doubt(i, fact, Change::new(fact.clone(), State::Checking, By::User));
+            self.hear_again(i, &fact.id);
+        }
+    }
+
+    fn hear_again(&mut self, i: usize, id: &str) {
+        let entry = &self.lines[i];
+        let Some(fact) = entry.fact(id).filter(|fact| fact.state == State::Checking).cloned() else { return };
+        let line = &entry.line;
+        let whole = [line.start_ms, line.end_ms.unwrap_or(line.start_ms + 1)];
+        let job = ListenAgain {
+            line_id: line.id.clone(),
+            fact_id: fact.id.clone(),
+            round: entry.round(id),
+            side: line.side,
+            lang: line.lang.clone(),
+            sound: fact.sound.unwrap_or(whole),
+            shown: line.shown.text.clone(),
+            fact,
+        };
+        self.hand_out(Job::ListenAgain(job));
+    }
+
+    /// The word ear 1 was least sure of, outside of every fact.
+    fn least_sure_word(&self, i: usize) -> Option<Place> {
+        let entry = &self.lines[i];
+        let heard = &entry.line.heard.as_ref()?.text;
+        let places = word_places(heard);
+        let is_free = |place: &Place| in_shown(&entry.line, *place).is_some_and(|place| !entry.line.facts.iter().any(|fact| overlap(fact.in_shown, place)));
+        let words = places.iter().zip(&entry.sounds).filter(|(place, _)| is_free(place));
+        let (place, _) = words.min_by(|(_, a), (_, b)| a.2.total_cmp(&b.2))?;
+        in_shown(&entry.line, *place)
+    }
+
+    /// A new fact for an ordinary word.
+    fn word_at(&self, i: usize, place: Place) -> Option<Fact> {
+        let entry = &self.lines[i];
+        let line = &entry.line;
+        let shown = &line.shown.text;
+        let words: Vec<Place> = word_places(shown).into_iter().filter(|word| overlap(*word, place)).collect();
+        let in_shown_now = without_signs(shown, [words.first()?[0], words.last()?[1]])?;
+        let heard = &line.heard.as_ref()?.text;
+        let in_heard = in_heard(line, in_shown_now)?;
+        let spoken = |text: &str, place: Place| at(text, place).map(str::to_string);
+        let (now, before) = (spoken(shown, in_shown_now)?, spoken(heard, in_heard)?);
+        let reading = |text: &str, ears: u32| Reading { kind: None, value: Some(text.into()), unit: None, text: text.to_string(), ears };
+        let mut readings = vec![reading(&before, 1)];
+        if now != before {
+            readings.push(reading(&now, 1));
+        }
+        let of_word = |unit: usize| word_places(heard).iter().position(|word| word[0] <= unit && unit <= word[1]);
+        let sound = of_word(in_heard[0]).zip(of_word(in_heard[1])).and_then(|(first, last)| Some([u64::from(entry.sounds.get(first)?.0), u64::from(entry.sounds.get(last)?.1)]));
+        let fact = Fact {
+            id: format!("{}/f{}", line.id, entry.highest + 1),
+            kind: "word".to_string(),
+            value: Some(now.as_str().into()),
+            unit: None,
+            per: None,
+            range: None,
+            soft: false,
+            two_meanings: Vec::new(),
+            also: Vec::new(),
+            name_id: None,
+            state: State::Checking,
+            ears: Some(1),
+            tries: Some(1),
+            in_heard: Some(in_heard),
+            in_shown: in_shown_now,
+            in_translation: None,
+            missing: Vec::new(),
+            sound,
+            readings,
+            question: None,
+        };
+        let fact = Fact { state: State::Checking, ..mend(fact, None, line, shown)? };
+        (!line.facts.iter().any(|other| overlap(other.in_shown, fact.in_shown))).then_some(fact)
+    }
+
+    /// Looks at this line again when its next limit comes.
+    pub(super) fn track(&mut self, i: usize) {
+        if !self.open.contains(&i) {
+            self.open.push(i);
+        }
+    }
+}
+
+/// The same words in the shown text. The texts differ only where a name is written in another way or a fact has other
+/// words now, so a place is counted from the last fact before it.
+fn in_shown(line: &Line, place: Place) -> Option<Place> {
+    let heard = &line.heard.as_ref()?.text;
+    let before = line.facts.iter().filter_map(|fact| Some((fact.in_heard?, fact.in_shown))).filter(|(heard, _)| heard[1] <= place[0]).max_by_key(|(heard, _)| heard[1]);
+    let (from_heard, from_shown) = before.map_or((0, 0), |(heard, shown)| (heard[1], shown[1]));
+    let now = [place[0] - from_heard + from_shown, place[1] - from_heard + from_shown];
+    let is_same = at(heard, place).is_some() && at(heard, place) == at(&line.shown.text, now);
+    if is_same {
+        return Some(now);
+    }
+    // Words of ear 2 may stand there: then the nearest ones that are the same.
+    nearest(&line.shown.text, at(heard, place)?, now[0])
+}
+
+/// The same words in ear 1's text, or the word at the same place in it.
+fn in_heard(line: &Line, place: Place) -> Option<Place> {
+    let heard = &line.heard.as_ref()?.text;
+    let before = line.facts.iter().filter_map(|fact| Some((fact.in_heard?, fact.in_shown))).filter(|(_, shown)| shown[1] <= place[0]).max_by_key(|(_, shown)| shown[1]);
+    let (from_heard, from_shown) = before.map_or((0, 0), |(heard, shown)| (heard[1], shown[1]));
+    let then = [place[0] - from_shown + from_heard, place[1] - from_shown + from_heard];
+    let words = at(&line.shown.text, place)?;
+    if at(heard, then) == Some(words) {
+        return Some(then);
+    }
+    nearest(heard, words, then[0]).or_else(|| word_places(heard).into_iter().min_by_key(|word| word[0].abs_diff(then[0])).and_then(|word| without_signs(heard, word)))
+}
+
+fn nearest(text: &str, words: &str, to: usize) -> Option<Place> {
+    let length = units(words);
+    let starts = text.match_indices(words).map(|(byte, _)| units(&text[..byte]));
+    starts.map(|from| [from, from + length]).filter(|place| fits(text, *place)).min_by_key(|place| place[0].abs_diff(to))
+}
+
+/// The place without the full stop, comma or question mark around its words.
+fn without_signs(text: &str, place: Place) -> Option<Place> {
+    let words = at(text, place)?;
+    let is_sign = |c: char| !c.is_alphanumeric() && !madad_core::text::is_mark(c) && !matches!(c, '%' | '٪' | '$' | '£' | '€');
+    let inner = words.trim_matches(is_sign);
+    if inner.is_empty() {
+        return None;
+    }
+    let from = place[0] + units(&words[..words.len() - words.trim_start_matches(is_sign).len()]);
+    let place = [from, from + units(inner)];
+    fits(text, place).then_some(place)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::keeper::testing::Call;
+    use crate::output::Job;
+
+    const TEXT: &str = "I can pay fifteen percent first.";
+
+    /// 15 or 50 percent, with the number of ears for each.
+    fn percent(value: u64, state: &str, ears: [u64; 2]) -> Value {
+        json!({"id": "them-1/f1", "kind": "percent", "value": value, "state": state, "ears": ears[usize::from(value == 50)], "tries": 1,
+            "in_heard": [10, 25], "in_shown": [10, 25], "sound": [1_300, 1_600], "readings": [{"value": 15, "text": "fifteen percent", "ears": ears[0]},
+            {"value": 50, "text": "fifty percent", "ears": ears[1]}]})
+    }
+
+    fn news(call: &mut Call, at: u64, round: u64, fact: Value) {
+        call.put(at, "fact", json!({"line_id": "them-1", "made_from": TEXT, "round": round, "by": "listen_again", "fact": fact}));
+    }
+
+    fn command(call: &mut Call, at: u64, command: &str, data: Value) {
+        call.put(at, "command", json!({"command": command, "command_id": format!("k-{at}"), "call": "c_1", "data": data}));
+    }
+
+    /// The two ears heard 15 and 50. `by_tap`: our user taps 15, otherwise a third ear says it. Then he asks to hear it again.
+    fn asked_again(by_tap: bool) -> Call {
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(15, "checking", [1, 1])]));
+        if by_tap {
+            command(&mut call, 4_000, "fact.pick", json!({"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}));
+        } else {
+            news(&mut call, 4_000, 1, percent(15, "clear", [2, 1]));
+        }
+        assert_eq!(call.newest("fact.clear")["line"]["facts"][0]["value"], 15);
+        command(&mut call, 5_000, "line.listen_again", json!({"line_id": "them-1", "at": [10, 25]}));
+        assert_eq!(call.newest("fact.checking")["by"], "user");
+        call
+    }
+
+    fn round(call: &Call) -> u64 {
+        let rounds = call.jobs.iter().filter_map(|job| if let Job::ListenAgain(job) = job { Some(u64::from(job.round)) } else { None });
+        rounds.last().expect("a job to listen again")
+    }
+
+    /// The words, the value and the state of the fact now.
+    fn now(call: &Call) -> (String, u64, String) {
+        let line = &call.sent.last().expect("a message")["data"]["line"];
+        let fact = &line["facts"][0];
+        (line["shown"]["text"].as_str().unwrap().into(), fact["value"].as_u64().unwrap(), fact["state"].as_str().unwrap().into())
+    }
+
+    #[test]
+    fn a_quiet_check_that_waits_for_its_translation_is_clear_when_the_time_is_over_or_nobody_translates() {
+        for (nobody, clear) in [(None, 7_950), (Some(7_400), 7_400)] {
+            let mut call = Call::new();
+            let mut held = percent(15, "held", [1, 1]);
+            (held["tries"], held["readings"]) = (json!(0), json!([{"value": 15, "text": "fifteen percent", "ears": 1}]));
+            call.line(1_000, TEXT, json!([held]));
+            call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": "أستطيع الدفع أولًا."}));
+            call.until(5_000);
+            assert_eq!(call.newest("line.translation")["line"]["translation"]["text"], "أستطيع الدفع أولًا.");
+            // The line ended at 2,000, and nobody translates the new words.
+            call.put(7_300, "fact", json!({"line_id": "them-1", "made_from": TEXT, "round": 1, "by": "listen_again", "words": "fifty percent", "fact": percent(50, "clear", [1, 3])}));
+            if let Some(at) = nobody {
+                call.put(at, "not_translated", json!({"line_id": "them-1"}));
+            }
+            call.until(20_000);
+            let news: Vec<(&str, u64)> =
+                call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
+            assert_eq!(news, [("fact.clear", clear)]);
+        }
+    }
+
+    #[test]
+    fn a_line_that_nobody_can_hear_again_waits_for_nothing_and_is_never_red_or_clear() {
+        // In time, and later, while its percentage is still grey.
+        for (at, kind) in [(2_200, "line.settled"), (4_000, "fact.not_checked")] {
+            let mut call = Call::new();
+            call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": TEXT, "lang": "en"}));
+            assert!(call.jobs.iter().any(|job| matches!(job, Job::SecondEar(_))));
+            call.put(at, "not_heard_again", json!({"line_id": "them-1", "why": "no_ear"}));
+            let said = call.sent.iter().rev().find(|message| message["type"] == kind).expect("the end of the waiting");
+            assert_eq!((&said["at_ms"], &said["data"]["line"]["facts"][0]["state"]), (&json!(at), &json!("not_checked")));
+            // Whatever comes now is too late, also when both ears heard the same.
+            let mut fact = percent(15, "clear", [2, 1]);
+            fact["readings"] = json!([{"value": 15, "text": "fifteen percent", "ears": 2}]);
+            call.put(at + 100, "settled", json!({"line_id": "them-1", "made_from": TEXT, "shown": {"text": TEXT, "from": "ear1"}, "ears": 2, "facts": [fact]}));
+            call.put(at + 200, "not_heard_again", json!({"line_id": "them-1", "why": "a new word"}));
+            call.until(20_000);
+            assert_eq!(now(&call).2, "not_checked");
+            assert!(!call.kinds(0).iter().any(|kind| matches!(*kind, "fact.checking" | "fact.ask" | "fact.unsure" | "fact.clear")));
+            assert_eq!((call.keeper.counts().not_heard_again, call.keeper.counts().late), (1, 1));
+        }
+    }
+
+    #[test]
+    fn a_fact_that_nobody_can_hear_again_is_again_what_it_was() {
+        let not_again = |call: &mut Call, at: u64, round: Option<u64>| {
+            call.put(at, "not_heard_again", json!({"line_id": "them-1", "fact_id": "them-1/f1", "round": round, "why": "too_old"}));
+            call.sent.last().expect("a message")["data"]["line"]["facts"][0]["state"].clone()
+        };
+        let mut call = asked_again(true);
+        let asked = round(&call);
+        let jobs = call.jobs.len();
+        // An older round says nothing about this one.
+        assert_eq!(not_again(&mut call, 5_100, Some(asked - 1)), "checking");
+        assert_eq!(not_again(&mut call, 5_200, Some(asked)), "clear");
+        assert_eq!((now(&call).1, call.jobs.len()), (15, jobs));
+
+        // A word that only our user doubted is not red for good. One that was red before still is.
+        let mut call = Call::new();
+        call.line(1_000, "Let us begin now.", json!([]));
+        let mut again = |call: &mut Call, at: u64| command(call, at, "line.listen_again", json!({"line_id": "them-1", "at": [7, 12]}));
+        again(&mut call, 3_000);
+        assert_eq!(call.newest("fact.checking")["line"]["facts"][0]["kind"], "word");
+        assert_eq!(not_again(&mut call, 3_100, None), "not_checked");
+        again(&mut call, 4_000);
+        call.until(12_000);
+        assert_eq!(call.newest("fact.unsure")["fact_id"], "them-1/f1");
+        again(&mut call, 13_000);
+        assert_eq!(not_again(&mut call, 13_100, None), "unsure");
+    }
+
+    #[test]
+    fn while_a_fact_is_in_doubt_its_value_is_the_one_that_stands_in_the_text() {
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(50, "checking", [1, 2])]));
+        news(&mut call, 3_000, 1, percent(50, "checking", [1, 3]));
+        assert_eq!(now(&call), (TEXT.into(), 15, "checking".into()));
+        for message in &call.sent {
+            for fact in message["data"]["line"]["facts"].as_array().into_iter().flatten().filter(|fact| fact["state"] == "checking") {
+                assert_eq!((&fact["value"], &fact["ears"]), (&json!(15), &json!(1)), "seq {}", message["seq"]);
+            }
+        }
+        news(&mut call, 3_500, 1, percent(50, "clear", [1, 3]));
+        call.until(5_100);
+        assert_eq!(now(&call), ("I can pay fifty percent first.".into(), 50, "clear".into()));
+    }
+
+    #[test]
+    fn what_our_user_tapped_never_changes_silently() {
+        for state in ["ask", "clear"] {
+            let mut call = asked_again(true);
+            let round = round(&call);
+            news(&mut call, 7_000, round, percent(50, state, [1, 3]));
+            call.until(20_000);
+            assert_eq!(call.newest("fact.ask")["line"]["shown"]["text"], "I can pay 15% or 50%? first.", "{state}");
+            let clear = call.kinds(0).iter().filter(|kind| **kind == "fact.clear").count();
+            assert_eq!((clear, call.newest("fact.clear")["line"]["facts"][0]["value"].as_u64()), (1, Some(15)), "{state}");
+        }
+    }
+
+    #[test]
+    fn what_the_ears_said_before_may_change_and_stays_when_nobody_hears_more() {
+        let mut call = asked_again(false);
+        let round = round(&call);
+        news(&mut call, 7_000, round, percent(50, "clear", [2, 3]));
+        call.until(8_600);
+        assert_eq!(now(&call), ("I can pay fifty percent first.".into(), 50, "clear".into()));
+        for by_tap in [true, false] {
+            let mut call = asked_again(by_tap);
+            call.until(20_000);
+            assert_eq!(now(&call), (TEXT.into(), 15, "clear".into()));
+        }
+    }
+
+    #[test]
+    fn every_round_our_user_asks_for_has_a_higher_number() {
+        assert_eq!(round(&asked_again(false)), 2);
+        // A word that was no fact before.
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([]));
+        command(&mut call, 4_000, "line.listen_again", json!({"line_id": "them-1", "at": [2, 5]}));
+        assert_eq!(round(&call), 2);
+    }
+}

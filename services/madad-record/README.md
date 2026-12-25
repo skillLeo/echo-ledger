@@ -1,0 +1,181 @@
+# madad-record · one call, one record
+
+The "recording app" part of [the contract](../../docs/MADAD_CONTRACT.md) 1.3.0, as rules alone: no network, no clock, no thread, no
+logging. The computer app uses this crate; the phone has the same rules in Kotlin and passes the same test files.
+
+```
+ear 1 (app) ──┐                         ┌──► messages with numbers ──► windows, web page, relay
+ears (relay) ─┼─►  Keeper::take(now, …) ┤
+checks (relay)┤    Keeper::tick(now)    └──► jobs: hear again, translate, listen again, a command for the relay
+user, app ────┘
+```
+
+| Module | What it is |
+|---|---|
+| `record` | The shapes of the contract: line, fact, card, proof, sentence, deal, call state. Stands alone: use it for everything that reads or makes them. A word of a later version reads as `Unknown` and is never written |
+| `input` | What goes in: `{"in": "...", "data": {...}}` |
+| `output` | What comes out: `Out::Send(message)` and `Out::Do(job)`, a job is `{"do": "...", "data": {...}}` |
+| `keeper` | The rules |
+| `facts` | From words to facts, the same for the app and the relay |
+
+## Starting it
+
+- `Keeper::new` always begins a new call. An app that was closed and opened again gives it a new `call` id, so no line id and no `seq`
+  is used twice.
+- `Now` has two clocks: a steady one that also goes on while the computer sleeps, and the place in the recording.
+- After every `take` and `tick`, `next_ms` says when `tick` is due. Nothing here waits, and nothing here may make the recording wait.
+
+## What ear 1 sends
+
+`ear_line` is its own number of the line: the same in everything it says about this line, and a higher one for each new line of the
+side. One line of a side is open at a time. `words` are all words of the line so far, at most a few times a second:
+
+```json
+{"in": "words", "data": {"side": "them", "ear_line": 2, "start_ms": 20400, "fixed": ["I", "can", "pay"], "moving": ["fifteen"], "lang": "en",
+ "translation": {"fixed": ["أستطيع"], "moving": ["الدفع"]}}}
+```
+
+What an engine does not say stays out: a word without its times gets its share of the time around it, a word without `conf` is neither
+sure nor unsure:
+
+```json
+{"in": "end", "data": {"side": "them", "ear_line": 2, "start_ms": 20400, "end_ms": 21700, "text": "I can pay fifteen percent first.",
+ "words": [{"text": "I", "start_ms": 20400, "end_ms": 20520, "conf": 0.99}, {"text": "can"}, {"text": "pay"}, {"text": "fifteen", "conf": 0.71},
+  {"text": "percent", "conf": 0.98}, {"text": "first.", "conf": 0.97}], "lang": "en", "echo": false}}
+```
+
+Its own translation comes with the `end` (`translation`) or after it. Ear 1 may also take a line back, also after its end:
+
+```json
+{"in": "own_translation", "data": {"side": "them", "ear_line": 2, "text": "أستطيع دفع 15% أولًا."}}
+```
+
+```json
+{"in": "gone", "data": {"side": "them", "ear_line": 3, "reason": "echo"}}
+```
+
+When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
+next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line.
+
+## What the relay sends
+
+No `seq`, no `at_ms`, no `rev`, and no `id` for a new fact. Each result says which exact text it was made from; if that text has
+changed since, it is dropped.
+
+Ear 2 has answered (`made_from` is `heard.text`). In time, 1.5 s after the end of the line, its words and facts are taken as they are.
+Later the words stay, and until 6 s after the end only another value still opens a doubt:
+
+```json
+{"in": "settled", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.",
+ "shown": {"text": "I can pay fifteen percent first.", "from": "ear1"}, "ears": 2, "ear2": {"ms": 900, "agrees": false},
+ "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15, "state": "checking", "ears": 1, "tries": 0, "in_heard": [10, 25], "in_shown": [10, 25],
+   "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 1}]}]}}
+```
+
+News about one fact (`made_from` is `shown.text`; only the words of this fact must still be the same, so two doubts in one line never
+wait for each other). `words` are the words that stand there from now on. For `ask` it stays out: the keeper writes "A or B?":
+
+```json
+{"in": "fact", "data": {"line_id": "them-2", "made_from": "I can pay fifteen percent first.", "round": 1, "by": "listen_again", "words": "fifty percent",
+ "fact": {"id": "them-2/f1", "kind": "percent", "value": 50, "state": "clear", "ears": 3, "tries": 3, "in_heard": [10, 25], "in_shown": [10, 25],
+   "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
+```
+
+A translation is only its text. The keeper compares every fact with it, finds the places, asks once more when something is missing, and
+marks what still does not fit:
+
+```json
+{"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا."}}
+```
+
+Nobody could hear the line again, so nothing waits for it: what one ear is enough for is clear, as when ear 2 is late, and the rest is
+`not_checked`: grey, never red, and never clear by itself. `why` is `too_old`, `gap`, `not_yet`, `empty`, `too_long`, `busy`, `no_ear` or
+`not_here`, for the log only; another word counts like these:
+
+```json
+{"in": "not_heard_again", "data": {"line_id": "them-2", "why": "no_ear"}}
+```
+
+The same for one fact that our user wanted heard again, with the `round` of its job. It is again what it was before:
+
+```json
+{"in": "not_heard_again", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "why": "too_old"}}
+```
+
+And nobody translates it, so ear 1's own translation has to do, and a corrected word does not wait:
+
+```json
+{"in": "not_translated", "data": {"line_id": "them-2"}}
+```
+
+A card, a sentence and the deal name every line of this call they stand on, with the exact `shown.text`:
+
+```json
+{"in": "card", "data": {"made_from": [{"line_id": "them-9", "text": "So it's four thousand for everything."}],
+ "item": {"id": "card-1", "check": 1, "level": "amber", "title_key": "check.price_changed", "file_id": "p_james",
+  "vars": {"agreed": {"kind": "amount", "value": 5000, "unit": "SAR"}, "now": {"kind": "amount", "value": 4000, "unit": "SAR"}},
+  "proof": [{"kind": "call", "recording_id": "r_1dec", "start_ms": 872000, "end_ms": 875400, "said_by": "them",
+    "quote": "Five thousand for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}],
+  "why": {"line_id": "them-9", "fact_id": "them-9/f1"}}}}
+```
+
+```json
+{"in": "card_gone", "data": {"id": "card-1", "reason": "answered"}}
+```
+
+```json
+{"in": "say", "data": {"made_from": [{"line_id": "them-9", "text": "So it's four thousand for everything."}],
+ "item": {"id": "say-1", "purpose": "reply", "lang": "en", "text": "We agreed 5,000 riyals for the website on 1 December.", "card_id": "card-1", "file_id": "p_james",
+  "why": {"line_id": "them-9", "fact_id": "them-9/f1"}}}}
+```
+
+## What the relay gets
+
+Every message of the stream, and these jobs. Ear 2 for a finished line; lines of our own user only when a fact, a name or an unsure word
+is in them:
+
+```json
+{"do": "second_ear", "data": {"line_id": "them-2", "side": "them", "start_ms": 20400, "end_ms": 23800, "lang": "en",
+ "heard": "I can pay fifteen percent first.",
+ "words": [{"text": "I", "start_ms": 20400, "end_ms": 20520, "conf": 0.99}, {"text": "fifteen", "start_ms": 21300, "end_ms": 21700, "conf": 0.71}],
+ "facts": [{"id": "them-2/f1", "kind": "percent", "value": 15, "state": "held", "ears": 1, "tries": 0, "in_heard": [10, 25], "in_shown": [10, 25], "sound": [21300, 22100]}]}}
+```
+
+Our user wants something heard again (`round` 2 and more; news of an older round is dropped). There is one job for each fact in the
+chosen place, or, when the whole line was chosen, for each fact of it that is not clear. For words without a fact it is a new fact of the
+kind `word`: the chosen words, or the least sure word of the line:
+
+```json
+{"do": "listen_again", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 2, "side": "them", "lang": "en", "sound": [21300, 22100],
+ "shown": "I can pay fifty percent first.",
+ "fact": {"id": "them-2/f1", "kind": "percent", "value": 50, "state": "checking", "ears": 3, "tries": 1, "in_heard": [10, 25], "in_shown": [10, 23],
+  "sound": [21300, 22100], "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 3}]}}}
+```
+
+Or it is over here:
+
+```json
+{"do": "stop_listening", "data": {"line_id": "them-2", "fact_id": "them-2/f1", "round": 1}}
+```
+
+```json
+{"do": "translate", "data": {"line_id": "them-2", "text": "I can pay fifty percent first.", "from": "en", "to": "ar", "keep": []}}
+```
+
+After a break the keeper gives the jobs for every line that is still open again. A job that will have no result needs an answer too
+(`not_heard_again`, `not_translated`), except `stop_listening` and the commands.
+
+## What the keeper does by itself
+
+- Numbers, order, the calm rules on moving lines, at most 10 `line.words` a second for each side.
+- Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
+- "15% or 50%?" in the words and in the translation, and the red card for it (check 7).
+- An open question closes when the side that said it says exactly one of the readings again and both ears hear it, or with a tap
+  (`fact.pick`). Nothing else closes it. The readings a window offers are those with a value, and "never said" (`null`).
+- Which card is shown, and when: 7, 1, 2, 3, 4, 6, 5, 9, 8; one at a time; at most one new one in 20 s except 7 and 1; one that waited 20 s is dropped.
+  `card.not_important`, `card.wrong` and `card.close` close it at once and go on to the relay.
+- What stands in one of our user's own rules never leaves: a sentence or a value of the deal that tells it is dropped, and so is a value with
+  a rule among its proofs, or with no proof. A number is no secret when it was said in this call or stands in the quote that proves it.
+- Before a fact in `why` or in a proof changes, or its line goes, the card and the sentence go first, and offers and yeses that stood on it are
+  taken back. Everything of another `file_id` is dropped.
+- A late reader gets the last 2 minutes as they were, or a snapshot in parts of at most 64 KiB.

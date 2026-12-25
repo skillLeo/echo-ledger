@@ -1,0 +1,521 @@
+//! The sound of a call on its way to the relay: one task, one connection for both sides, opened as the Call
+//! Assistant's is (`assist::client`: the ticket with the connection, the relay's pinned key).
+//!
+//! - It fetches its tickets itself: the first one, a new one before the old one ends, and one whenever the relay wants
+//!   another. When the server says no, it is over.
+//! - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first.
+//! - The same connection carries text both ways ([`Talk`]). Sound and text take turns, so neither waits for more than one
+//!   message of the other.
+//! - While the relay is away or too slow, the last 5 seconds of each side wait and the oldest go. The person is told once
+//!   ([`SoundEvent::Paused`]), and once more when the checks caught up ([`SoundEvent::Back`]). It comes back by itself for
+//!   as long as the call runs.
+//! - A connection can die without a word (another network, sleep): a ping every 5 seconds, and 12 seconds without any
+//!   sign of the relay end it.
+//!
+//! The recorder only ever puts a piece into a queue of fixed length, without waiting. Everything that can take time is
+//! here. No sound, no word and no address is ever logged.
+
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::Utc;
+use futures_util::future::BoxFuture;
+use futures_util::stream::SplitSink;
+use futures_util::{SinkExt, StreamExt};
+use madad_sound::{Format, Side};
+use serde::Deserialize;
+use tokio::sync::{Notify, mpsc, watch};
+use tokio::time::{Instant, sleep, sleep_until};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+
+use super::line::{Line, Ready};
+use crate::assist::client::{self, AfterClose, ConnectError, EndReason, Ended, RelayGrant, Socket, after_close};
+use crate::audio::recorder::{CheckSink, Piece};
+
+/// Pieces the recorder can hand over before this task takes them: about 2.5 seconds of both sides.
+const QUEUE: usize = 512;
+/// A side that has said nothing for this long: what waits for the rest of its message goes without it.
+const QUIET: Duration = Duration::from_millis(200);
+/// Caught up: less than this waits, and the checks are said to be back.
+const CAUGHT_UP_MS: u64 = 1_000;
+/// The relay's own close code for a call: it is over there (it ended, calls were switched off, or it made room for
+/// another one), and a new connection is not wanted.
+const CALL_OVER: u16 = 4410;
+/// How long the last sound and the goodbye may take once the call is over.
+const GOODBYE: Duration = Duration::from_secs(1);
+/// How often a call that the server doesn't know yet is looked at again. That asks nobody but this app.
+const NOT_YET: Duration = Duration::from_secs(1);
+
+/// Why there is no ticket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTicket {
+    /// The server doesn't know the call yet, so it was not asked.
+    NotYet,
+    /// Not now: asked for again after a pause, for as long as the call runs.
+    Later,
+    /// The server says no: this call has no checks.
+    Never,
+}
+
+/// Fetches a ticket for this call.
+pub type Tickets = Arc<dyn Fn() -> BoxFuture<'static, Result<RelayGrant, NoTicket>> + Send + Sync>;
+
+/// What may happen to the sound now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+    Goes,
+    /// Not yet: the relay has not heard on this connection that the call is being recorded.
+    Waits,
+    /// Nobody may have it: what waits is thrown away, and what comes too.
+    Unwanted,
+}
+
+/// The text that goes next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    Nothing,
+    Text,
+    /// It says that the recording stands still or is over: the sound from before that goes first.
+    AfterSound,
+}
+
+/// The text beside the sound, both ways. Everything here is called in the sender's task and must not wait.
+pub trait Talk: Send + Sync {
+    fn sound(&self) -> Sound;
+    fn next(&self) -> Next;
+    /// Takes the text that [`Self::next`] spoke of.
+    fn take(&self) -> Option<String>;
+    /// Told whenever one of the three above can have another answer.
+    fn news(&self) -> &Notify;
+    /// The relay's `ready`: a connection is open. What has to go first is there when this returns.
+    fn ready(&self, message: &str);
+    /// Everything else that the relay says.
+    fn heard(&self, message: &str);
+    /// A newer ticket is there, and the relay is still connected with the old one.
+    fn ticket(&self, token: &str);
+    /// The connection is over. What still waits here was for that one.
+    fn lost(&self);
+}
+
+/// The pauses and limits of one call's connection.
+#[derive(Clone, Debug)]
+pub struct Policy {
+    /// The pause before each new try (the last one repeats, for as long as the call runs), how long a connection may
+    /// take to open, and how early a new ticket is fetched.
+    pub connection: client::Policy,
+    pub format: Format,
+    pub ping_every: Duration,
+    /// Without any sign of the relay for this long the connection is dead.
+    pub lost_after: Duration,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        let backoff = [250, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000].into_iter().map(Duration::from_millis).collect();
+        Self {
+            connection: client::Policy { backoff, ..client::Policy::default() },
+            format: Format::Opus,
+            ping_every: Duration::from_secs(5),
+            lost_after: Duration::from_secs(12),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SoundEvent {
+    /// The relay is away or too slow, and sound had to be thrown away ([`super::PAUSED`]).
+    Paused,
+    /// The checks caught up.
+    Back,
+    /// It is over: the app stopped it, or the relay will not take this call any more. Always the last one.
+    Ended(EndReason),
+}
+
+/// Milliseconds of sound, by `Channel::index`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub sent: [u64; 2],
+    /// Thrown away because the relay was away or too slow.
+    pub thrown: [u64; 2],
+    /// Never handed over: the queue was full, or the side was muted.
+    pub missed: [u64; 2],
+}
+
+type OnEvent = Arc<dyn Fn(SoundEvent) + Send + Sync>;
+
+/// The app's side of it. Dropping it ends the task.
+pub struct Sender {
+    pieces: CheckSink,
+    stop: watch::Sender<bool>,
+    counts: Arc<Mutex<Counts>>,
+}
+
+impl Sender {
+    /// Where the recorder puts a side's pieces.
+    pub fn sink(&self) -> CheckSink {
+        self.pieces.clone()
+    }
+
+    pub fn counts(&self) -> Counts {
+        *self.counts.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Sends what is still here and closes the connection (1000: the call is over).
+    pub fn stop(&self) {
+        let _ = self.stop.send(true);
+    }
+}
+
+/// Starts it, within the async runtime.
+pub fn spawn(tickets: Tickets, talk: Arc<dyn Talk>, policy: Policy, on_event: OnEvent) -> Sender {
+    let (pieces, waiting) = mpsc::channel(QUEUE);
+    let (stop, stopped) = watch::channel(false);
+    let counts = Arc::new(Mutex::new(Counts::default()));
+    let lines = [Line::new(Side::Me, policy.format), Line::new(Side::Them, policy.format)];
+    let last = [Instant::now(); 2];
+    let task = Task { grant: None, tickets, talk, policy, pieces: waiting, stop: stopped, on_event, counts: counts.clone(), lines, last, paused: false, ready: false, text_went: false };
+    tokio::spawn(task.run());
+    Sender { pieces, stop, counts }
+}
+
+struct Task {
+    /// The newest ticket.
+    grant: Option<RelayGrant>,
+    tickets: Tickets,
+    talk: Arc<dyn Talk>,
+    policy: Policy,
+    pieces: mpsc::Receiver<Piece>,
+    stop: watch::Receiver<bool>,
+    on_event: OnEvent,
+    counts: Arc<Mutex<Counts>>,
+    lines: [Line; 2],
+    /// When each side's last piece came.
+    last: [Instant; 2],
+    /// The person was told that the checks are paused.
+    paused: bool,
+    /// The relay said `ready` on this connection.
+    ready: bool,
+    /// The last message was a text: sound goes next.
+    text_went: bool,
+}
+
+/// How a connection ended.
+enum Served {
+    /// By the app.
+    Stopped,
+    Lost { code: Option<u16> },
+    /// The server gives this call no other ticket.
+    Refused,
+}
+
+/// All that is read of the relay's messages here: what kind it is.
+#[derive(Deserialize)]
+struct Kind {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+impl Task {
+    async fn run(mut self) {
+        let reason = self.carry().await;
+        let by_app = self.stop.has_changed().is_err() || *self.stop.borrow();
+        if !by_app && !self.paused {
+            (self.on_event)(SoundEvent::Paused);
+        }
+        (self.on_event)(SoundEvent::Ended(reason));
+    }
+
+    async fn carry(&mut self) -> EndReason {
+        // Tries in a row without a `ready`, and tickets refused in a row.
+        let (mut attempt, mut refused) = (0, 0);
+        loop {
+            let (mut needs_ticket, mut fresh) = (self.grant.is_none(), false);
+            if let Some(grant) = self.grant.clone() {
+                let limit = self.policy.connection.connect_limit(attempt);
+                let Some(opened) = self.meanwhile(client::connect_within(&grant, limit)).await else { return EndReason::Closed };
+                match opened {
+                    Ok(socket) => {
+                        self.ready = false;
+                        let served = self.serve(socket).await;
+                        self.talk.lost();
+                        if self.ready {
+                            (attempt, refused) = (0, 0);
+                        }
+                        match served {
+                            Served::Stopped => return EndReason::Closed,
+                            Served::Refused => return no_checks(),
+                            Served::Lost { code: Some(CALL_OVER) } => return EndReason::GaveUp("The relay has ended this call.".into()),
+                            Served::Lost { code } => match after_close(code) {
+                                AfterClose::End(Ended::Closed) => return EndReason::Closed,
+                                AfterClose::End(Ended::Replaced) => return EndReason::Replaced,
+                                AfterClose::End(Ended::WrongSession) => return EndReason::WrongSession,
+                                AfterClose::RefreshThenReconnect => needs_ticket = true,
+                                AfterClose::Reconnect => {}
+                            },
+                        }
+                    }
+                    Err(ConnectError::WrongSession) => return EndReason::WrongSession,
+                    Err(ConnectError::Insecure) => return EndReason::Insecure,
+                    Err(ConnectError::BadUrl(why)) => return EndReason::GaveUp(why),
+                    Err(ConnectError::TokenRefused) => needs_ticket = true,
+                    Err(ConnectError::Other(_)) => {}
+                }
+                // Fetched early, while the old one still worked: nothing to wait for.
+                fresh = needs_ticket && self.grant.as_ref().is_some_and(|newest| newest.token != grant.token);
+            }
+            if needs_ticket && !fresh {
+                let (is_first, asked) = (self.grant.is_none(), (self.tickets)());
+                match self.meanwhile(asked).await {
+                    None => return EndReason::Closed,
+                    Some(Ok(next)) => {
+                        (self.grant, fresh) = (Some(next), true);
+                        if is_first {
+                            continue;
+                        }
+                    }
+                    Some(Err(NoTicket::Never)) => return no_checks(),
+                    Some(Err(NoTicket::NotYet)) => {
+                        if self.meanwhile(sleep(NOT_YET)).await.is_none() {
+                            return EndReason::Closed;
+                        }
+                        continue;
+                    }
+                    // Asked for again after the pause, as long as the call runs.
+                    Some(Err(NoTicket::Later)) => {}
+                }
+            }
+            if fresh {
+                refused += 1;
+                if refused == 1 {
+                    continue;
+                }
+            }
+            attempt += 1;
+            if self.meanwhile(sleep(self.policy.connection.pause(attempt))).await.is_none() {
+                return EndReason::Closed;
+            }
+        }
+    }
+
+    /// Does `work` while the sound goes on coming in; `None` once the app stopped it.
+    async fn meanwhile<T>(&mut self, work: impl Future<Output = T>) -> Option<T> {
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                _ = self.stop.changed() => return None,
+                done = &mut work => return Some(done),
+                piece = self.pieces.recv() => self.take_in(piece?),
+            }
+        }
+    }
+
+    /// What may happen to the sound now. What nobody may have is gone when this returns.
+    fn sound(&mut self) -> Sound {
+        let sound = self.talk.sound();
+        if sound == Sound::Unwanted {
+            self.lines.iter_mut().for_each(Line::forget);
+        }
+        sound
+    }
+
+    fn take_in(&mut self, piece: Piece) {
+        let side = piece.channel.index();
+        if self.sound() == Sound::Unwanted {
+            return;
+        }
+        self.last[side] = Instant::now();
+        self.lines[side].push(&piece);
+        let thrown = self.lines[side].trim();
+        {
+            let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+            counts.thrown[side] += thrown;
+            counts.missed[side] = self.lines[side].missed_ms();
+        }
+        if thrown > 0 && !self.paused {
+            self.paused = true;
+            (self.on_event)(SoundEvent::Paused);
+        }
+    }
+
+    /// Whether a side has been quiet for long enough that its next message goes as it is.
+    fn quiet(&self, side: usize) -> bool {
+        self.last[side].elapsed() >= QUIET
+    }
+
+    /// The side whose message goes next: the oldest sound first.
+    fn due(&self, all: bool) -> Option<usize> {
+        let ready = [0, 1].into_iter().filter(|&side| self.lines[side].has_message(all || self.quiet(side)));
+        ready.min_by_key(|&side| self.lines[side].oldest_ms())
+    }
+
+    /// When a side that waits for the rest of its message has been quiet for long enough.
+    fn quiet_at(&self) -> Option<Instant> {
+        [0, 1].into_iter().filter(|&side| self.lines[side].oldest_ms().is_some()).map(|side| self.last[side] + QUIET).min()
+    }
+
+    /// What goes next, if anything can: `Some(None)` a text, `Some(Some(side))` the sound of a side. `all`: nothing more
+    /// comes, so a message need not be full.
+    fn turn(&mut self, all: bool) -> Option<Option<usize>> {
+        if !self.ready {
+            return None;
+        }
+        let (sound, text) = (self.sound(), self.talk.next());
+        let due = if sound == Sound::Goes { self.due(all || text == Next::AfterSound) } else { None };
+        match (text, due) {
+            (Next::Nothing, None) => None,
+            (Next::Text, Some(_)) if !self.text_went => Some(None),
+            (_, None) => Some(None),
+            (_, due) => Some(due),
+        }
+    }
+
+    /// The message of the turn, which [`Self::turn`] gave.
+    fn message(&mut self, turn: Option<usize>, all: bool) -> Option<Message> {
+        self.text_went = turn.is_none();
+        match turn {
+            Some(side) => self.of_side(side, all || self.talk.next() == Next::AfterSound),
+            None => self.talk.take().map(|text| Message::Text(text.into())),
+        }
+    }
+
+    /// The next message of `side`.
+    fn of_side(&mut self, side: usize, all: bool) -> Option<Message> {
+        let flush = all || self.quiet(side);
+        let Ready { bytes, start_ms, end_ms } = self.lines[side].take(flush)?;
+        self.counts.lock().unwrap_or_else(|p| p.into_inner()).sent[side] += end_ms - start_ms;
+        if self.paused && self.lines.iter().all(|line| line.waiting_ms() < CAUGHT_UP_MS) {
+            self.paused = false;
+            (self.on_event)(SoundEvent::Back);
+        }
+        Some(Message::Binary(bytes.as_ref().to_vec().into()))
+    }
+
+    /// One connection. Its writing has a task of its own: a relay that reads slowly holds up that one, while this one
+    /// goes on taking in sound and throws away what gets too old.
+    async fn serve(&mut self, socket: Socket) -> Served {
+        let (sink, mut stream) = socket.split();
+        let (out, messages) = mpsc::channel(1);
+        let writer = tokio::spawn(write(sink, messages));
+        let served = self.exchange(&mut stream, &out).await;
+        // Over for good: a relay that only loses the connection would keep the sound for an app that may come back.
+        if !matches!(served, Served::Lost { .. }) {
+            let _ = tokio::time::timeout(GOODBYE, async {
+                if matches!(served, Served::Stopped) {
+                    self.last_words(&out).await;
+                }
+                let _ = out.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }))).await;
+                drop(out);
+                // Until the relay has the goodbye too, or its answer comes.
+                while let Some(Ok(_)) = stream.next().await {}
+            })
+            .await;
+        }
+        writer.abort();
+        served
+    }
+
+    async fn exchange(&mut self, stream: &mut (impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin), out: &mpsc::Sender<Message>) -> Served {
+        const LOST: Served = Served::Lost { code: None };
+        let opened = Instant::now();
+        let mut seen = opened;
+        let mut ping = tokio::time::interval_at(opened + self.policy.ping_every, self.policy.ping_every);
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut ticket_at = opened + self.ticket_in();
+        let mut ticket = None;
+        let talk = self.talk.clone();
+        loop {
+            let turn = self.turn(false);
+            let quiet_at = if self.ready && turn.is_none() && self.sound() == Sound::Goes { self.quiet_at() } else { None };
+            // A relay that never says `ready` is no better than one that never answers.
+            let dead_at = if self.ready { seen + self.policy.lost_after } else { opened + self.policy.connection.connect_within };
+            tokio::select! {
+                biased;
+                _ = self.stop.changed() => return Served::Stopped,
+                frame = stream.next() => {
+                    seen = Instant::now();
+                    match frame {
+                        Some(Ok(Message::Text(text))) => {
+                            if self.ready {
+                                talk.heard(&text);
+                            } else if serde_json::from_str::<Kind>(&text).is_ok_and(|message| message.kind == "ready") {
+                                (self.ready, self.text_went) = (true, false);
+                                talk.ready(&text);
+                            }
+                        }
+                        Some(Ok(Message::Close(frame))) => return Served::Lost { code: frame.map(|f| f.code.into()) },
+                        Some(Ok(_)) => {}
+                        Some(Err(_)) | None => return LOST,
+                    }
+                }
+                () = sleep_until(dead_at) => return LOST,
+                _ = ping.tick() => {
+                    // Not while a message still waits to be written: that relay is slow or gone, and `dead_at` decides.
+                    let _ = out.try_send(Message::Ping(Vec::new().into()));
+                }
+                piece = self.pieces.recv() => match piece {
+                    Some(piece) => self.take_in(piece),
+                    None => return Served::Stopped,
+                },
+                () = sleep_until(ticket_at), if ticket.is_none() => ticket = Some((self.tickets)()),
+                fetched = async { ticket.as_mut().expect("asked for above").await }, if ticket.is_some() => {
+                    ticket = None;
+                    ticket_at = match fetched {
+                        Ok(next) => {
+                            talk.ticket(&next.token);
+                            self.grant = Some(next);
+                            Instant::now() + self.ticket_in()
+                        }
+                        Err(NoTicket::Never) => return Served::Refused,
+                        Err(NoTicket::NotYet | NoTicket::Later) => Instant::now() + self.policy.connection.refresh_retry,
+                    };
+                }
+                slot = out.reserve(), if turn.is_some() => {
+                    let Ok(slot) = slot else { return LOST };
+                    if let Some(message) = turn.and_then(|turn| self.message(turn, false)) {
+                        slot.send(message);
+                    }
+                }
+                () = talk.news().notified() => {}
+                () = async { sleep_until(quiet_at.expect("set")).await }, if quiet_at.is_some() => {}
+            }
+        }
+    }
+
+    /// How long until a new ticket is fetched; never at once again, however short the server makes them.
+    fn ticket_in(&self) -> Duration {
+        let policy = &self.policy.connection;
+        let left = self.grant.as_ref().map_or(Duration::ZERO, |grant| policy.refresh_in(grant.expires_at, Utc::now()));
+        left.max(policy.refresh_retry)
+    }
+
+    /// The call is over: everything that was handed over still goes, sound and text.
+    async fn last_words(&mut self, out: &mpsc::Sender<Message>) {
+        self.pieces.close();
+        while let Ok(piece) = self.pieces.try_recv() {
+            self.take_in(piece);
+        }
+        while let Some(turn) = self.turn(true) {
+            if let Some(message) = self.message(turn, true)
+                && out.send(message).await.is_err()
+            {
+                return;
+            }
+        }
+    }
+}
+
+fn no_checks() -> EndReason {
+    EndReason::GaveUp("The server gives this call no checks.".into())
+}
+
+async fn write(mut sink: SplitSink<Socket, Message>, mut messages: mpsc::Receiver<Message>) {
+    while let Some(message) = messages.recv().await {
+        if sink.send(message).await.is_err() {
+            return;
+        }
+    }
+}
