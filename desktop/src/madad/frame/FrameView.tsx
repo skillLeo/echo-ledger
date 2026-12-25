@@ -208,7 +208,7 @@ export function FrameView(props: FrameViewProps) {
           )}
         </div>
         {beside && <aside className="mdf-panel" aria-label={w("adjust.sidePanel")}>{body}</aside>}
-        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} className="mdf-panel mdf-panel--over">{body}</PopUp>}
+        {!beside && overOpen && <PopUp id={panelId} label={w("adjust.sidePanel")} from={panelButton} onClose={() => (proof ? proof.onClose() : setPanelOpen(false))} onLeave={() => { proof?.onClose(); setPanelOpen(false); }} className="mdf-panel mdf-panel--over">{body}</PopUp>}
         {!beside && !overOpen && proof && <PopUp id={panelId} label={proof.label} from={proofFrom} onClose={proof.onClose} className="mdf-panel mdf-panel--over">{body}</PopUp>}
       </div>
       {props.foot === undefined ? <BottomBar {...shared} stacked={stacked} side={size.side !== null} /> : <footer className="mdf-bottom">{props.foot}</footer>}
