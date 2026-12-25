@@ -2,7 +2,7 @@
 //   madadFrame.html?board=window|small|signs|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 //     window: &moment=before|live|paused|after&privacy=<kind>&layout=split|column|focus&full=1 (strip and panel filled)
 //             &letters=22…44 &core=1 (the core's three choices work) &panel=0 (put away)
-//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08
+//             &page=ready|reading|nobody|no-sound|where|where-none|which|confirm (before) or agreed|reading|said|nothing|kept-nothing (after): the pages of MC-08; &asks=1: a question comes before the call
 //             &story=<ms>: a saved pretend call at that moment, lines and strip; the picture script gives the call (--story)
 //             &level=<level> &say=0 &check=0 (the strip's choices) &actions=0 (its buttons cannot work yet)
 //             &missed=1 (the button "What did I miss?")
@@ -136,7 +136,7 @@ function WindowBoard() {
       picker={(close) => <FilePicker lang={lang} assistant="Madad" people={sample.people(lang)} picked={person} onPick={(id) => { setPerson(id); close(); }} onAdd={() => {}} />}
       stripHead={pages && moment === "after" ? <AfterStripHead lang={lang} assistant="Madad" data={data} /> : moment === "after" ? undefined : <StripChoices lang={lang} level={level} onLevel={setLevel} choices={choices} onChange={change} />}
       stripOpen={!call || stripOpen(call, choices)}
-      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={pick("privacy", KINDS)} actions={ACTIONS} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
+      strip={call ? (as) => <CallStrip lang={lang} as={as} call={call} fact={story.fact} lineStart={(id) => story.store.line(id)?.record.start_ms} choices={choices} privacy={pick("privacy", KINDS)} actions={ACTIONS} missed={params.get("missed") === "1"} /> : pages ? (as) => (moment === "before" ? <BeforeStrip lang={lang} as={as} onPractice={() => {}} asks={params.get("asks") === "1"} /> : <AfterStrip lang={lang} assistant="Madad" as={as} data={data} onAnswer={answer} />) : full ? (as) => <><div className="plain-card" data-as={as} /><div className="plain-card" data-as={as} /></> : undefined}
       panel={() => full ? <>{Array.from({ length: 14 }, (_, n) => <div key={n} className="plain-row" />)}</> : null} panelShown={choices.panel}
       adjust={(as) => (
         <AdjustPanel {...as} lang={lang} captionLang={story?.state.sides.me.lang ?? lang} choices={choices} onChange={change} onSideView={works ? () => {} : null}

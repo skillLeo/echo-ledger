@@ -88,6 +88,7 @@ const SHOTS = storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-10
   ["page-before-1024", "moment=before&page=ready", 1024, 700],
   ["page-before-1024-at-200", "moment=before&page=ready", 1024, 700, 2],
   ["page-before-side", "moment=before&page=ready", 418, 860],
+  ...[["", 1440, 900], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2]].map(([size, ...rest]) => [`page-before-asks${size}`, "moment=before&page=ready&asks=1", ...rest]),
   ["page-after", "moment=after&page=agreed", 1440, 900],
   ["page-after-said", "moment=after&page=said", 1440, 900],
   ["page-after-reading", "moment=after&page=reading", 1440, 900],
