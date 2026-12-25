@@ -122,7 +122,7 @@ function measure() {
     const b = bar.getBoundingClientRect();
     if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) problems.push(`${bar.className} leaves the window`);
     // What a pop-up scrolls out of sight is not lost: only its width counts there.
-    const scrolls = bar.scrollHeight > bar.clientHeight + 1;
+    const scrolls = [bar, ...bar.querySelectorAll(".mdf-panel-body")].some((one) => one.scrollHeight > one.clientHeight + 1);
     const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-size > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
     const boxes = buttons.map((el) => [el.textContent.trim() || el.getAttribute("aria-label"), el.getBoundingClientRect()]);
     for (const [name, r] of boxes) if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || (!scrolls && (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))) problems.push(`"${name}" leaves its bar`);
@@ -233,7 +233,8 @@ const stopped = () => {
 
 async function walk(page) {
   const names = await page.evaluate(stops);
-  await page.evaluate(() => document.activeElement?.blur());
+  // An open pop-up closes when the key leaves it, so the walk begins at its start.
+  await page.evaluate(() => { const [open] = [...document.querySelectorAll(".mdf-popup")].slice(-1); if (open) open.focus(); else document.activeElement?.blur(); });
   const reached = new Set();
   const wrong = [];
   // An open pop-up starts the walk at itself: behind the last button it leaves the page once and goes on from the top.
