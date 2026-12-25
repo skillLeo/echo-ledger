@@ -14,6 +14,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Help\SupportMessages;
 use App\Services\InterfaceFlags;
 use App\Services\Lists\LabelLists;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\RateLimiter;
@@ -195,25 +196,17 @@ function readerOf(string $language): User
     return $person;
 }
 
-/** What the last notice says, without the marks that keep Latin words in their own direction (RtlIsolates). */
-function lastNotice(): string
-{
-    $notices = session()->get('filament.notifications') ?? [];
-
-    return str_replace(["\u{2068}", "\u{2069}"], '', (string) (end($notices)['title'] ?? ''));
-}
-
 it('says on the page why a label, a message to support or a device is refused, in the page\'s language', function (string $language, string $label, string $support, string $device) {
     $person = readerOf($language);
     app(LabelLists::class)->create((int) $person->current_workspace_id, $person->id, 'Site visits', null);
-    Livewire::test(Sidebar::class)->callAction('newLabel', ['name' => 'Site visits']);
-    expect(lastNotice())->toBe($label);
+    Livewire::test(Sidebar::class)->callAction('newLabel', ['name' => 'Site visits'])->assertNotified($label);
 
+    $this->freezeTime();
+    app(SettingsRepository::class)->set('support.email', 'support@example.test');
     foreach (range(1, SupportMessages::PER_HOUR) as $_) {
         RateLimiter::hit('support:u'.$person->id, 3600);
     }
-    Livewire::test(Help::class)->callAction('contactSupport', ['subject' => 'Hello', 'message' => 'A question.']);
-    expect(lastNotice())->toMatch($support);
+    Livewire::test(Help::class)->callAction('contactSupport', ['subject' => 'Hello', 'message' => 'A question.'])->assertNotified($support);
 
     Plan::personal()->update(['max_devices' => 1]);
     Fx::device($person);
@@ -221,9 +214,10 @@ it('says on the page why a label, a message to support or a device is refused, i
     $error = Livewire::test(ListDevices::class)->mountAction('pair')->get('mountedActions.0.data.pairing.error');
     expect($error)->toBe($device);
 })->with([
-    'Urdu' => ['ur', 'آپ کے پاس Site visits نام کی فہرست پہلے سے ہے۔', '/^ابھی بہت زیادہ پیغامات ہو گئے۔ \d+ منٹ بعد دوبارہ کوشش کریں، یا \S+@\S+ پر لکھیں۔$/u',
+    'Urdu' => ['ur', "آپ کے پاس \u{2068}Site visits\u{2069} نام کی فہرست پہلے سے ہے۔",
+        "ابھی بہت زیادہ پیغامات ہو گئے۔ \u{2068}60\u{2069} منٹ بعد دوبارہ کوشش کریں، یا \u{2068}support@example.test\u{2069} پر لکھیں۔",
         'آپ کے پلان میں 1 ڈیوائس سائن اِن ہو سکتی ہے۔ دوسری کو سائن آؤٹ کریں (اکاؤنٹ ← ڈیوائسز)، یا اپ گریڈ کریں۔'],
-    'English' => ['en', 'You already have a list called Site visits.', '/^Too many messages for now\. Try again in \d+ minutes, or write to \S+@\S+\.$/',
+    'English' => ['en', 'You already have a list called Site visits.', 'Too many messages for now. Try again in 60 minutes, or write to support@example.test.',
         'Your plan signs in 1 device. Sign out the other one (Account → Devices), or upgrade.'],
 ]);
 
