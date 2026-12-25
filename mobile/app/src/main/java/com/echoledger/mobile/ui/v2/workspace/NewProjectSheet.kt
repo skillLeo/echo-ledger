@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.ProjectLookEdit
@@ -65,7 +64,7 @@ internal fun NewProjectSheetV2(onDismiss: () -> Unit, onCreate: (NewProject) -> 
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
-                ProjectTile(preview, size = 56.dp)
+                ProjectTile(preview, size = PROJECT_TILE_PREVIEW)
                 Text(shown, style = EchoV2.type.content(shown, EchoV2.type.bodyStrong), color = c.textPrimary)
             }
             EchoTextField(

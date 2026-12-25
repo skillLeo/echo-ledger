@@ -105,6 +105,8 @@
     <string name="v2_rec_version_previous_in">Previous (%1$s)</string>
     <string name="v2_rec_live">Live captions (final pending)</string>
     <string name="v2_rec_skip_silence">Skip silence</string>
+    <!-- Follow: the transcript keeps the line being played in view. -->
+    <string name="v2_rec_follow">Follow</string>
     <string name="v2_rec_bookmark_at">Bookmark at %1$s</string>
     <string name="v2_rec_detail_device">Device</string>
     <string name="v2_rec_detail_created">Recorded</string>
@@ -208,6 +210,8 @@
     <string name="v2_rec_call_notes">Call notes</string>
     <string name="v2_rec_write_notes">Write call notes</string>
     <string name="v2_rec_write_notes_roman">In Roman Urdu</string>
+    <string name="v2_rec_notes_again_roman">Write again in Roman Urdu</string>
+    <string name="v2_rec_notes_again_english">Write again in English</string>
     <string name="v2_rec_notes_need_project">Call notes are written for recordings in a project. Move this one to a project first.</string>
     <string name="v2_rec_notes_need_transcript">Call notes are written once the transcript is ready.</string>
     <string name="v2_rec_notes_locked">Call notes are on a higher plan.</string>

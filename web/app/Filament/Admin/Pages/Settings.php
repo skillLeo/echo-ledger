@@ -152,8 +152,8 @@ class Settings extends Page
             'trash_keep_hours' => (int) ($all['trash.keep_hours'] ?? SettingsRepository::TRASH_HOURS_DEFAULT),
             'retention_dry_run' => ($all['retention.dry_run'] ?? true) !== false,
             'retention_preset' => in_array((int) $all['retention_days'], RetentionPolicy::PRESETS, true) ? (string) $all['retention_days'] : 'custom',
-            'provider_live_captions' => $all['provider.live_captions'],
-            'provider_dictation' => $all['provider.dictation'],
+            'provider_live_captions' => SettingsRepository::engine(SttUseCase::LiveCaptions, $all['provider.live_captions'])->value,
+            'provider_dictation' => SettingsRepository::engine(SttUseCase::Dictation, $all['provider.dictation'])->value,
             'provider_final_transcript' => $all['provider.final_transcript'],
             'provider_voice_note' => $all['provider.voice_note'],
             ...self::routingFormState($all['routing.final'] ?? null),
@@ -308,7 +308,6 @@ class Settings extends Page
     {
         $streaming = [
             SttProviderKey::AssemblyAi->value => SttProviderKey::AssemblyAi->getLabel(),
-            SttProviderKey::ElevenLabs->value => SttProviderKey::ElevenLabs->getLabel(),
             SttProviderKey::AzureMai->value => SttProviderKey::AzureMai->getLabel(),
         ];
         $final = SttProviderKey::class;

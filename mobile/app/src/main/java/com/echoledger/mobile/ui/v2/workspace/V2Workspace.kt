@@ -46,6 +46,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.LibraryFilters
+import com.echoledger.mobile.core.LibraryQuery
+import com.echoledger.mobile.core.LibrarySort
 import com.echoledger.mobile.data.CallNotesDto
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.FilingRuleDto
@@ -64,12 +67,14 @@ import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
+import com.echoledger.mobile.ui.v2.components.EchoChip
 import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoErrorState
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
+import com.echoledger.mobile.ui.v2.components.EchoSearchField
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
@@ -157,7 +162,9 @@ fun V2WorkspaceScreen(
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
     modifier: Modifier = Modifier,
     /** Request files into this project (UX-09: a button in its header); none when not given. */
-    onRequest: ((projectId: String) -> Unit)? = null
+    onRequest: ((projectId: String) -> Unit)? = null,
+    /** This project's submissions through request links (flag request_messages): a header button once there is one. */
+    onSubmissions: ((projectId: String) -> Unit)? = null
 ) {
     val live by vm.clients.collectAsState()
     val archivedProjects by vm.archivedClients.collectAsState()
@@ -196,6 +203,11 @@ fun V2WorkspaceScreen(
             reload++
         }
     }
+
+    // Whether anything came through a request link into this project (2.0.0-cc), read quietly as the page opens.
+    val messagesOn = onSubmissions != null && settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true
+    var submissions by remember(projectId) { mutableStateOf<com.echoledger.mobile.data.SubmissionsPage?>(null) }
+    LaunchedEffect(projectId, messagesOn) { submissions = if (messagesOn) vm.projectSubmissions(projectId) else null }
 
     val aiNotesInPlan = settings.plan.aiNotes
     val tabs = WorkspaceTab.shown(aiNotesInPlan)
@@ -286,6 +298,20 @@ fun V2WorkspaceScreen(
                             { request(project.id) },
                             kind = EchoButtonKind.Secondary,
                             icon = EchoIcons.RequestFiles
+                        )
+                    }
+                    val got = submissions?.data.orEmpty()
+                    if (onSubmissions != null && got.isNotEmpty()) {
+                        EchoButton(
+                            // Counted while one page holds them all (30); more than that says Submissions.
+                            if (submissions?.nextCursor == null) {
+                                androidx.compose.ui.res.pluralStringResource(R.plurals.v2_req_submissions, got.size, got.size)
+                            } else {
+                                stringResource(R.string.v2_sub_list_title)
+                            },
+                            { onSubmissions(project.id) },
+                            kind = EchoButtonKind.Secondary,
+                            icon = EchoIcons.Inbox
                         )
                     }
                     EchoButton(stringResource(R.string.v2_ws_copy_ai), {
@@ -429,6 +455,7 @@ private fun Crumbs(path: List<ClientDto>, onOpenProject: (String?) -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RecordingsTab(
     vm: MainViewModel,
@@ -473,7 +500,38 @@ private fun RecordingsTab(
                 icon = EchoIcons.Library
             )
         }
-        recordings.forEach { item ->
+        // Search and sort inside the project (as the desktop's): the Library's own search (titles, previews, apps, tags)
+        // and orders, pinned recordings first.
+        var query by rememberSaveable(project.id) { mutableStateOf("") }
+        var sort by rememberSaveable(project.id) { mutableStateOf(LibrarySort.NEWEST) }
+        val shown = remember(recordings, query, sort) {
+            LibraryQuery.apply(recordings, LibraryFilters(), query, sort)
+        }
+        if (recordings.isNotEmpty()) {
+            EchoSearchField(
+                query,
+                { query = it },
+                stringResource(R.string.v2_ws_search, project.name),
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+            )
+            // Wrapping, so every order stays on the screen at large text (never one scrolled out of reach).
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            ) {
+                PROJECT_SORTS.forEach { (order, words) ->
+                    EchoChip(stringResource(words), selected = sort == order, onClick = { sort = order })
+                }
+            }
+            if (shown.isEmpty()) {
+                EchoEmptyState(
+                    stringResource(R.string.v2_ws_search_none),
+                    stringResource(R.string.v2_ws_search_none_body),
+                    icon = EchoIcons.Search
+                )
+            }
+        }
+        shown.forEach { item ->
             val row = remember(item, text, locale) { LibraryModel.row(item, now, text, locale) }
             EchoListRow(
                 title = row.title,
@@ -502,6 +560,14 @@ private fun RecordingsTab(
     }
     RecordingRowMenu(vm, menuAt, onClose = { menuAt = null }, onOpen = onOpenRecording)
 }
+
+/** The project's orders, the desktop's four, in the Library's words. */
+private val PROJECT_SORTS = listOf(
+    LibrarySort.NEWEST to R.string.v2_lib_s_newest,
+    LibrarySort.OLDEST to R.string.v2_lib_s_oldest,
+    LibrarySort.TITLE to R.string.v2_lib_s_name,
+    LibrarySort.LONGEST to R.string.v2_lib_s_longest
+)
 
 /** The filing rules, ready to add to: each with Remove, then the kind, the value and Add rule. */
 @Composable

@@ -512,6 +512,11 @@ final class AssemblyAiDriver implements SttProvider
         );
     }
 
+    public function keepsCopy(): bool
+    {
+        return true;
+    }
+
     public function deleteRemote(Transcript $transcript): void
     {
         if ($transcript->provider_job_id === null) {
