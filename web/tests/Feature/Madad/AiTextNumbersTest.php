@@ -361,11 +361,12 @@ describe('after a Live Assist call', function (): void {
         expect($report['follow_up_email'])->toBeNull()->and($report['email_left_out'])->toBe(['You pay 90% first.'])
             ->and(AssistRecords::markdown($report, 'UTC'))->toContain('Left out of the email, because nobody said this in the call: “You pay 90% first.”');
 
-        // The page says so, and a report made again without the model still does.
+        // The page says so, and a report made again after its last run of the model still does.
         $session->forceFill(['report' => $report, 'report_status' => 'ready'])->save();
         Filament::setCurrentPanel('app');
         $this->actingAs($this->device->user->fresh(), 'web');
         Livewire::test(AssistReportPage::class, ['session' => $session->id])->assertSee('Left out, because nobody said this in the call:')->assertSee('“You pay 90% first.”');
+        config(['assist.report.max_runs' => 1]);
         fakeAssistReportAi(fails: new AssistReportFailed('unavailable'));
         expect(app(AssistReport::class)->make($session->fresh(), $report)['email_left_out'])->toBe(['You pay 90% first.']);
     });

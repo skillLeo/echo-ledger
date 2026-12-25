@@ -63,7 +63,7 @@ function wordsReport(Device $device, ?array $ai = null): AssistSession
         'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'balanced', 'language_help' => 'off', 'status' => 'draft']);
     $session = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id,
         'assist_prep_id' => $prep->id, 'mode' => 'balanced', 'practice' => false, 'platform' => 'desktop', 'status' => 'active', 'started_at' => now()->subMinutes(25)]);
-    foreach ([['o-1', 'other', 0, 2000, 'When can you start?', true], ['m-1', 'me', 2500, 9000, 'In one month.', false],
+    foreach ([['o-1', 'other', 0, 2000, 'When can you start?', true], ['m-1', 'me', 2500, 9000, 'In one month. I send the portfolio by Friday and call Ali on Monday.', false],
         ['o-2', 'other', 10000, 12000, 'What salary do you expect?', true], ['m-2', 'me', 12500, 16000, 'Um, something fair.', false]] as [$ref, $channel, $start, $end, $text, $question]) {
         AssistTurn::query()->create(['assist_session_id' => $session->id, 'client_ref' => $ref, 'channel' => $channel, 'start_ms' => $start, 'end_ms' => $end, 'text' => $text, 'is_question' => $question]);
     }
