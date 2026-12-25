@@ -517,6 +517,18 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     }
   });
 
+  it("a refused download does not end a run: the web's Composer packages come from one script with three tries", () => {
+    const script = read("scripts/composer-install.sh");
+    for (const line of ["for try in 1 2 3; do", "timeout 240 composer install "]) expect(script).toContain(line);
+    for (const name of workflows) {
+      const text = read(`workflows/${name}`);
+      expect(text, name).not.toMatch(/\n[^#\n]*\bcomposer install\b/);
+      for (const step of steps(text).filter((s) => s.text.includes("composer-install.sh"))) {
+        expect(step.text, `${name}: ${step.name}`).toMatch(/\n {8}timeout-minutes: 15\n/);
+      }
+    }
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });

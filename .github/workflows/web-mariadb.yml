@@ -92,7 +92,8 @@ jobs:
           node-version: lts/*
 
       - name: Composer packages
-        run: composer install --no-interaction --no-progress --prefer-dist
+        timeout-minutes: 15
+        run: bash ../.github/scripts/composer-install.sh
 
       - name: Environment
         run: cp .env.example .env && php artisan key:generate
