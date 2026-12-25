@@ -1794,6 +1794,144 @@
       "ar": "تصحيح، {name}:",
       "ur": "تصحیح، {name}:",
       "note": "The same for a sentence of the other side: {name} said it"
+    },
+    "side.whereMe": {
+      "en": "Where you said it",
+      "ar": "هنا قلتها",
+      "ur": "یہاں آپ نے کہا تھا",
+      "note": "New text, not in the design: an opened proof of your own words, beside L.pfTitle"
+    },
+    "side.whereAny": {
+      "en": "Where it was said",
+      "ar": "هنا قيلت",
+      "ur": "یہاں کہا گیا تھا",
+      "note": "New text, not in the design: an opened proof when nobody knows who spoke, or both did"
+    },
+    "side.written": {
+      "en": "Where it is written",
+      "ar": "هنا كُتبت",
+      "ur": "یہاں لکھا ہے",
+      "note": "New text, not in the design: an opened document"
+    },
+    "side.calendar": {
+      "en": "From the calendar",
+      "ar": "من التقويم",
+      "ur": "کیلنڈر سے",
+      "note": "New text, not in the design"
+    },
+    "side.web": {
+      "en": "From a website",
+      "ar": "من موقع إلكتروني",
+      "ur": "ویب سائٹ سے",
+      "note": "New text, not in the design"
+    },
+    "side.yourWord": {
+      "en": "Your own word",
+      "ar": "كلامك أنت",
+      "ur": "آپ کی اپنی بات",
+      "note": "New text, not in the design: a yes given by hand, or a note you wrote"
+    },
+    "side.day": {
+      "en": "Day",
+      "ar": "اليوم",
+      "ur": "دن",
+      "note": "New text, not in the design"
+    },
+    "side.holiday": {
+      "en": "Holiday",
+      "ar": "العطلة",
+      "ur": "چھٹی",
+      "note": "New text, not in the design"
+    },
+    "side.country": {
+      "en": "Country",
+      "ar": "البلد",
+      "ur": "ملک",
+      "note": "New text, not in the design"
+    },
+    "side.source": {
+      "en": "Source",
+      "ar": "المصدر",
+      "ur": "ماخذ",
+      "note": "New text, not in the design"
+    },
+    "side.checkedToday": {
+      "en": "checked today at {time}",
+      "ar": "تم التحقق اليوم في {time}",
+      "ur": "آج {time} پر دیکھا گیا",
+      "note": "New text, not in the design: when a website was looked at, on the same day; beside proof.checked"
+    },
+    "side.noteAny": {
+      "en": "Plays only in your headphones. The other side cannot hear it.",
+      "ar": "يُسمع في سماعتك فقط. الطرف الآخر لا يسمعه.",
+      "ur": "آواز صرف آپ کے ہیڈفون میں آتی ہے۔ دوسری طرف والے نہیں سن سکتے۔",
+      "note": "L.pfNote when the name is not known"
+    },
+    "side.noHeadphones": {
+      "en": "Put on headphones to hear this. Without them the other side could hear it too.",
+      "ar": "ضع سماعتك لتستمع. بدونها قد يسمعه الطرف الآخر أيضًا.",
+      "ur": "سننے کے لیے ہیڈفون لگائیں۔ ان کے بغیر دوسری طرف والے بھی سن سکتے ہیں۔",
+      "note": "New text, not in the design: why an old call does not play now"
+    },
+    "side.textOnly": {
+      "en": "This computer cannot play it during a call without recording it again. You can read it here.",
+      "ar": "لا يستطيع هذا الجهاز تشغيله أثناء المكالمة دون أن يُسجَّل مرة أخرى. يمكنك قراءته هنا.",
+      "ur": "یہ کمپیوٹر کال کے دوران اسے چلائے تو وہ دوبارہ ریکارڈ ہو جائے گا۔ آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design: Windows 10, where the recording hears every sound"
+    },
+    "side.noSound": {
+      "en": "There is no sound for this. You can read it here.",
+      "ar": "لا يوجد صوت لهذا. يمكنك قراءته هنا.",
+      "ur": "اس کی آواز موجود نہیں۔ آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design"
+    },
+    "side.stopSound": {
+      "en": "Stop the sound",
+      "ar": "أوقف الصوت",
+      "ur": "آواز روکیں",
+      "note": "New text, not in the design: never only Stop, which ends the recording"
+    },
+    "side.closeProof": {
+      "en": "Close the proof",
+      "ar": "إغلاق الدليل",
+      "ur": "ثبوت بند کریں",
+      "note": "New text, not in the design"
+    },
+    "side.questions": {
+      "en": "Your questions in this call",
+      "ar": "أسئلتك في هذه المكالمة",
+      "ur": "اس کال میں آپ کے سوال",
+      "note": "New text, not in the design: the name of the list, only heard"
+    },
+    "side.youAsked": {
+      "en": "You asked",
+      "ar": "سألتَ",
+      "ur": "آپ نے پوچھا",
+      "note": "New text, not in the design: only heard, before a question of yours"
+    },
+    "side.looking": {
+      "en": "Looking it up",
+      "ar": "أبحث عن الإجابة",
+      "ur": "جواب ڈھونڈا جا رہا ہے",
+      "note": "New text, not in the design: a question on its way"
+    },
+    "side.unsure": {
+      "en": "I am not sure. Say you will confirm it in writing.",
+      "ar": "لست متأكدًا. قل إنك ستؤكد ذلك كتابيًا.",
+      "ur": "مجھے یقین نہیں۔ کہہ دیں کہ آپ لکھ کر تصدیق کر دیں گے۔",
+      "note": "New text, not in the design: a full answer, never an error"
+    },
+    "side.onlyYou": {
+      "en": "Only for you",
+      "ar": "لك وحدك",
+      "ur": "صرف آپ کے لیے",
+      "note": "New text, not in the design: a hint, apart from what to say"
+    },
+    "side.privateOnly": {
+      "en": "Shown only in a private window",
+      "ar": "يظهر فقط في نافذة خاصة",
+      "ur": "صرف نجی ونڈو میں نظر آتا ہے",
+      "note": "New text, not in the design: in place of a question whose answer leans on a rule, where others may see the window"
     }
   }
 }

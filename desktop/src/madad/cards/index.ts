@@ -2,5 +2,6 @@
 export { CheckCardView, type CheckCardViewProps } from "./CheckCardView";
 export { SayCard, type SayCardProps } from "./SayCard";
 export { isHidden, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from "./cardText";
+export { answersOf } from "./readings";
 export { type Digits } from "./Said";
 export { dayText, timeText, valueText } from "./valueText";

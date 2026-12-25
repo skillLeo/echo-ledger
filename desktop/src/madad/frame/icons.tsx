@@ -56,3 +56,14 @@ export function AssistantMark() {
     </span>
   );
 }
+
+/** How loud a piece of sound is from its start to its end, as wide as its place; without levels one flat line. What was played is marked. */
+export function SoundWave({ levels = [], played = 0, className }: { /** Each from 0 to 1. */ levels?: readonly number[]; /** From 0 to 1. */ played?: number; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      {levels.length
+        ? levels.map((level, n) => { const x = ((n + 0.5) / levels.length) * 24; const half = Math.max(1, level * 11); return <line key={n} data-played={x <= played * 24 || undefined} x1={x} x2={x} y1={12 - half} y2={12 + half} />; })
+        : <><line x1="0.25" x2="23.75" y1="12" y2="12" />{played > 0 && <line data-played x1="0.25" x2={0.25 + played * 23.5} y1="12" y2="12" />}</>}
+    </svg>
+  );
+}

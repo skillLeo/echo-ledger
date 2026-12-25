@@ -5,6 +5,6 @@ import "../pages/pages.css";
 import "./strip.css";
 
 export { CallStrip, stripOpen, ASK_LETTERS, type CallStripProps } from "./CallStrip";
-export { NO_ACTIONS, type StripActions } from "./actions";
-export { DealTiles } from "./DealTiles";
-export { cardFor, placesFor } from "./shown";
+export { NO_ACTIONS, ProofButton, type StripActions } from "./actions";
+export { DealTiles, tileOf, type Tile } from "./DealTiles";
+export { cardFor, placesFor, sayFor } from "./shown";

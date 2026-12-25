@@ -1,13 +1,13 @@
 // What of a call stands in the strip: which places there are, how much of a private card this window may show, and what the user can answer.
 import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
-import { valueText } from "../cards";
 import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
-import type { CallState, CardValue, CheckCard, Fact, HiddenCard, Say } from "../store/events";
+import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import type { WindowLang } from "../words";
 
+export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
 export type Digits = CallChoices["digits"];
 
@@ -43,18 +43,6 @@ export function placesFor({ state, card, say, agreed }: CallView, choices: Pick<
   if (state?.level === "captions") return { check: false, say: false };
   const over = isOver(state);
   return { check: choices.check && (!over || !!card || !!agreed?.items.length), say: choices.say && (!over || !!say) };
-}
-
-/** The readings of an open question that can be the right one, each with its place in the fact. An ear that heard nothing is no answer. */
-export function answersOf(fact: Fact | undefined, lang: WindowLang): { reading: number; text: string }[] {
-  const answers: { reading: number; text: string }[] = [];
-  if (!fact) return answers;
-  for (const [reading, { kind = fact.kind, value, unit, text: said }] of fact.readings.entries()) {
-    if (value === null) continue;
-    const text = (value === undefined ? undefined : valueText({ kind, value, unit } as CardValue, lang)) ?? said;
-    if (text && !answers.some((answer) => answer.text === text)) answers.push({ reading, text });
-  }
-  return answers;
 }
 
 /** ٠-٩ or ۰-۹ where the user wants them. */
