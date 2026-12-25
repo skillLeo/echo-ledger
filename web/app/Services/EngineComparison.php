@@ -10,12 +10,14 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Http\Resources\TranscriptResource;
-use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
+use App\Models\EngineRun;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accuracy\AccuracyLab;
 use App\Services\Accuracy\EnginePick;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\Usage\UsageLedger;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\LanguageChoice;
@@ -28,10 +30,11 @@ use RuntimeException;
 /**
  * Compare engines (console, since v1.1.2): the same recording runs through up to three engines for one language, each
  * kept as a `trial` transcript (never the recording's transcript, never searched or shared). The result lists each
- * run with its text and cost; the winner becomes the first engine for that language, and can also become the
+ * run with its text, cost and score; the winner becomes the first engine for that language, and can also become the
  * recording's transcript (the old one is kept as the second version). A pick may name the exact model of an engine
  * (EnginePick, kept in the run's `meta.model_choice`), and makes its engine the first one only when that is the model new
- * recordings run. Microsoft may be compared on Arabic and Urdu, where it never routes a recording (COMPARE_ONLY).
+ * recordings run. Several versions of one engine run one after the other and stand side by side (EngineRuns). Microsoft
+ * may be compared on Arabic and Urdu, where it never routes a recording (COMPARE_ONLY).
  */
 final class EngineComparison
 {
@@ -51,11 +54,12 @@ final class EngineComparison
         private readonly SettingsRepository $settings,
         private readonly SttManager $stt,
         private readonly UsageLedger $ledger,
+        private readonly EngineRuns $runs,
     ) {}
 
     /**
-     * Starts one run per engine; an earlier run of the same engine, of any model, is replaced. Two models of one engine
-     * are refused: a recording keeps one run per engine.
+     * Starts one run for each pick. A pick replaces the earlier run of the same engine and version only; where another
+     * version of its engine is still running, it waits until that one has ended.
      *
      * @param  list<SttProviderKey|EnginePick|null>  $engines
      * @return list<Transcript>
@@ -73,40 +77,45 @@ final class EngineComparison
             if (! $pick instanceof EnginePick || ! in_array($pick->engine, $allowed, true)) {
                 continue;
             }
-            $other = $picks[$pick->engine->value] ?? $pick;
-            if ($other->key() !== $pick->key()) {
-                throw new RuntimeException('Pick one model of '.$pick->engine->getLabel().': a recording keeps one run per engine.');
-            }
             if (! $this->hears($pick, $session)) {
                 throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
             }
-            $picks[$pick->engine->value] = $pick;
+            $picks[$pick->key()] = $pick;
         }
-        $engines = array_values($picks);
-        if ($engines === []) {
+        if ($picks === []) {
             throw new RuntimeException('None of these engines can transcribe '.LanguageChoice::label($language).' here. Add their keys on API Credentials.');
         }
-        $engines = array_slice($engines, 0, self::MAX_ENGINES);
-
-        $runs = [];
-        foreach ($engines as $pick) {
-            $previous = $session->trials()->where('provider', $pick->engine->value)->first();
-            if ($previous instanceof Transcript) {
-                $this->discard($previous);
+        $picks = array_slice(array_values($picks), 0, self::MAX_ENGINES);
+        $ids = DB::transaction(function () use ($session, $picks, $language): array {
+            // The runs before the recording: a result being stored locks them in this order too (TranscriptStore), so neither
+            // waits for the other for ever.
+            $session->trials()->whereIn('provider', array_map(fn (EnginePick $p): string => $p->engine->value, $picks))->orderBy('id')->lockForUpdate()->get(['id']);
+            $this->runs->lock($session->id) ?? throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
+            $ids = [];
+            foreach ($picks as $pick) {
+                $previous = $session->trials()->where('provider', $pick->engine->value)->first();
+                if ($previous instanceof Transcript && EngineRuns::version($previous) === (string) $pick->model) {
+                    $this->discard($previous);
+                }
+                $ids[] = $this->runs->wait($session, $pick, $language)->id;
             }
-            $run = $session->allTranscripts()->create([
-                'kind' => TranscriptKind::Trial,
-                'provider' => $pick->engine->value,
-                'status' => TranscriptStatus::Pending,
-                'language' => $language,
-                // The model it runs, when one was picked; none runs the model set on Settings.
-                'meta' => array_filter(['comparison' => true, 'model_choice' => $pick->model]),
-            ]);
-            TranscribeFinalJob::dispatch($run->id);
-            $runs[] = $run;
-        }
 
-        return $runs;
+            return $ids;
+        }, 3);
+        $this->runs->next($session->id);
+
+        return array_values(array_filter(array_map(fn (string $id): ?Transcript => $this->runs->find($session, $id), $ids)));
+    }
+
+    /** The run [$id] of [$session], also one that stands beside a newer version; null when it has none such. */
+    public function find(CaptureSession $session, string $id): ?Transcript
+    {
+        return $this->runs->find($session, $id);
+    }
+
+    public function hasRuns(CaptureSession $session): bool
+    {
+        return $this->runs->any($session);
     }
 
     /**
@@ -169,18 +178,20 @@ final class EngineComparison
 
     /**
      * The runs of a recording, side by side. `not_default` says why a run's engine cannot become the first one for its
-     * language; null when it can.
+     * language; null when it can. `waits`: another version of its engine runs first. `score` is the one against the
+     * recording's reference, null without one; `scoring` says that it is on its way.
      *
-     * @return list<array{id: string, provider: string, label: string, model: string|null, status: string, error: string|null, detail: string|null, language: string, language_code: string|null, cost_usd: float|null, minutes: float|null, script_warning: string|null, not_default: string|null, text: string}>
+     * @return list<array{id: string, provider: string, label: string, model: string|null, status: string, waits: bool, error: string|null, detail: string|null, language: string, language_code: string|null, cost_usd: float|null, minutes: float|null, score: array{wer: float|null, cer: float|null, roman_wer: float|null, roman_cer: float|null, roman_pending: bool, seconds_per_audio_minute: float|null}|null, scoring: bool, script_warning: string|null, not_default: string|null, text: string}>
      */
     public function results(CaptureSession $session): array
     {
-        $runs = $session->trials()->orderBy('created_at')->get();
+        $runs = $this->runs->of($session);
         $costs = UsageLedgerEntry::query()->whereIn('transcript_id', $runs->pluck('id'))
             ->selectRaw('transcript_id, SUM(cost_usd) as cost, SUM(billed_ms) as billed')->groupBy('transcript_id')->get()->keyBy('transcript_id');
 
-        return $runs->map(function (Transcript $run) use ($costs): array {
+        return $runs->map(function (Transcript $run) use ($costs, $session): array {
             $row = $costs->get($run->id);
+            $score = $run->status === TranscriptStatus::Completed ? AccuracyLab::scoreOf($session, $run) : null;
             $warning = $run->meta['script_warning'] ?? null;
 
             return [
@@ -190,6 +201,7 @@ final class EngineComparison
                 // The model picked for the run, else the one the engine said it ran.
                 'model' => ($run->providerKey() !== null ? EnginePick::of($run->providerKey(), EnginePick::choiceOf($run))->modelLabel() : null) ?? TranscriptResource::model($run),
                 'status' => $run->status->value,
+                'waits' => $run instanceof EngineRun && $run->waits(),
                 // Why it failed in plain words; the engine's own words only as `detail`, for the operator (D-131).
                 'error' => $run->failureText(),
                 'detail' => $run->status === TranscriptStatus::Failed ? $run->error : null,
@@ -198,6 +210,8 @@ final class EngineComparison
                 'language_code' => LanguageChoice::normalize($run->language),
                 'cost_usd' => $row !== null ? round((float) $row->getAttribute('cost'), 4) : null,
                 'minutes' => $row !== null ? round(((int) $row->getAttribute('billed')) / 60000, 1) : null,
+                'score' => $score,
+                'scoring' => $score === null && $run->status === TranscriptStatus::Completed && $session->hasReference(),
                 'script_warning' => is_string($warning) ? ScriptCheck::label($warning) : null,
                 'not_default' => $this->whyNotDefault($run),
                 'text' => (string) $run->text,
@@ -246,10 +260,15 @@ final class EngineComparison
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => TranscriptKind::Alternate->value, 'updated_at' => now()]);
             }
-            DB::table('transcripts')->where('id', $run->id)->update(['kind' => TranscriptKind::Final->value, 'updated_at' => now()]);
+            if ($run instanceof EngineRun) {
+                $this->runs->toFinal($run);
+            } else {
+                DB::table('transcripts')->where('id', $run->id)->update(['kind' => TranscriptKind::Final->value, 'updated_at' => now()]);
+            }
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $run->provider, 'language' => $run->language ?? $session->language]);
             $session->touch();
         });
+        $this->runs->next($session->id); // its place is free: a version of its engine may wait for it
     }
 
     private function assertRun(Transcript $run): void

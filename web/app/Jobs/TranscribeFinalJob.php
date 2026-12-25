@@ -13,6 +13,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Exceptions\RecordingUndecryptable;
 use App\Models\Transcript;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\ActivityFeed;
 use App\Services\ChunkedUploadService;
 use App\Services\EngineWait;
@@ -76,6 +77,12 @@ final class TranscribeFinalJob implements ShouldQueue
     }
 
     public function handle(SttManager $stt, ChunkedUploadService $uploads, TranscriptStore $store): void
+    {
+        $this->transcribe($stt, $uploads, $store);
+        app(EngineRuns::class)->afterRun($this->transcriptId);
+    }
+
+    private function transcribe(SttManager $stt, ChunkedUploadService $uploads, TranscriptStore $store): void
     {
         $transcript = Transcript::query()->find($this->transcriptId);
         if ($transcript === null || $transcript->provider_job_id !== null || $transcript->status !== TranscriptStatus::Pending) {
@@ -370,5 +377,6 @@ final class TranscribeFinalJob implements ShouldQueue
             // Since 2.1 (RTX-01): an Improve of this run says it failed instead of waiting for ever (no engine follows).
             app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
         }
+        app(EngineRuns::class)->afterRun($this->transcriptId);
     }
 }

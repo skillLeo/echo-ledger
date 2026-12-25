@@ -8,6 +8,7 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Models\CaptureSession;
+use App\Models\EngineRun;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
@@ -660,7 +661,7 @@ final class TranscriptViews
      */
     private function rememberProgress(Transcript $transcript, int $done, int $total, ?string $run = null): void
     {
-        $fresh = Transcript::query()->find($transcript->id);
+        $fresh = EngineRun::transcript($transcript->id);
         $views = $fresh?->meta['views'] ?? null;
         if ($fresh === null || ! is_array($views) || ($views['status'] ?? null) !== 'making' || ($run !== null && ($views['run'] ?? null) !== $run)) {
             return;
@@ -998,7 +999,7 @@ final class TranscriptViews
         if ($run === null) {
             return true;
         }
-        $views = Transcript::query()->whereKey($transcript->id)->value('meta')['views'] ?? null;
+        $views = EngineRun::transcript($transcript->id)?->meta['views'] ?? null;
 
         return is_array($views) && ($views['run'] ?? null) === $run && ($views['status'] ?? null) === 'making';
     }
@@ -1223,13 +1224,14 @@ final class TranscriptViews
      */
     private function remember(Transcript $transcript, array $views): void
     {
-        $fresh = Transcript::query()->find($transcript->id);
+        $fresh = EngineRun::transcript($transcript->id);
         if ($fresh === null) {
             return;
         }
         $fill = ['meta' => [...($fresh->meta ?? []), 'views' => $views]];
-        // Ready views are searchable too: Roman Urdu and Urdu letters find the call (folded like the transcript).
-        if (($views['status'] ?? null) === 'ready') {
+        // Ready views are searchable too: Roman Urdu and Urdu letters find the call (folded like the transcript). A kept
+        // comparison run is never searched.
+        if (($views['status'] ?? null) === 'ready' && ! $fresh instanceof EngineRun) {
             $texts = [(string) $fresh->text];
             foreach (array_keys(self::VIEWS) as $view) {
                 $texts[] = implode("\n", array_filter((array) ($views[$view] ?? []), 'is_string'));
@@ -1237,7 +1239,9 @@ final class TranscriptViews
             $fill['search_text'] = UrduText::fold(implode("\n", array_filter($texts)));
         }
         $fresh->forceFill($fill)->save();
-        $transcript->setRawAttributes($fresh->getAttributes(), true);
+        if ($fresh::class === $transcript::class) { // not a comparison run that moved while its views were made
+            $transcript->setRawAttributes($fresh->getAttributes(), true);
+        }
     }
 
     /**

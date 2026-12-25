@@ -1,4 +1,5 @@
 @php
+    $pct = fn (?float $v): string => $v === null ? '—' : number_format($v * 100, 1).'%';
     $statusLabels = ['pending' => 'Waiting', 'submitted' => 'Sent', 'processing' => 'Working', 'completed' => 'Done', 'failed' => 'Failed'];
 @endphp
 <div class="el-engines">
@@ -37,6 +38,23 @@
                             Cost: not known yet
                         @endif
                     </div>
+                    @if ($run['waits'])
+                        <div class="el-muted">Starts when the other version of this engine has finished.</div>
+                    @endif
+                    @if ($run['score'] !== null)
+                        <div>
+                            @if ($run['score']['wer'] !== null)
+                                Word error rate {{ $pct($run['score']['wer']) }} · character error rate {{ $pct($run['score']['cer']) }}
+                            @endif
+                            @if ($run['score']['roman_wer'] !== null)
+                                <div>Roman Urdu: word error rate {{ $pct($run['score']['roman_wer']) }} · character error rate {{ $pct($run['score']['roman_cer']) }}</div>
+                            @elseif ($run['score']['roman_pending'])
+                                <div class="el-muted">Roman Urdu being made…</div>
+                            @endif
+                        </div>
+                    @elseif ($run['scoring'])
+                        <div class="el-muted">Scoring…</div>
+                    @endif
                     @if ($run['script_warning'])
                         <div class="el-warn">Wrong script detected: mostly {{ $run['script_warning'] }}</div>
                     @endif

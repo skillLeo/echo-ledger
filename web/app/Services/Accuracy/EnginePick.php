@@ -13,8 +13,8 @@ use App\Services\SettingsRepository;
  * One choice in "Compare engines": an engine, and optionally the exact model it runs (Scribe v2 or v3,
  * MAI-Transcribe 2 or 2.5), so the Accuracy Lab scores each model of an engine apart. Without a model the engine runs
  * the model set on Settings. Written `engine` or `engine:model`; only the models listed here are ever sent to an engine.
- * The run keeps its choice in `meta.model_choice`. A recording keeps one run per engine for now: a new run of the same
- * engine, of any model, replaces the earlier one.
+ * The run keeps its choice in `meta.model_choice`. A recording keeps one run of each version of an engine (EngineRuns): a
+ * new run replaces the earlier one of the same version.
  */
 final readonly class EnginePick
 {

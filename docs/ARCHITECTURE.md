@@ -71,6 +71,7 @@ soft-delete rows act as sync tombstones.
 | `session_labels` | Free labels on a recording. | Unique `(session, label)`. |
 | `recordings` | 1–3 artifacts per session: `primary`, plus optional `channel_1` and `channel_2`. Holds the upload state and the encrypted file path. | Unique `(capture_session_id, role)`. |
 | `transcripts` | At most one `live`, one `final` and one `alternate` (second engine) transcript per session: provider job ids, normalized segments, status, language, `error_code`, `edited_at`. | Unique `(capture_session_id, kind)`. FULLTEXT index on the text (MySQL / MariaDB). |
+| `engine_runs` | Compare engines: runs that stand beside another version of the same engine, and versions that wait for their turn. A finished run moves here from `transcripts` with its id, so its cost stays its own in `usage_ledger`. | Unique `(capture_session_id, provider, version)`; has a `workspace_id`; cascades with the recording. Text, segments, details and error are encrypted; never searched, shared, exported or synced. |
 | `transcript_revisions` | Every edit with its author: `original`, `edit`, `replace`, `restore`. | Cascades with the transcript. |
 | `share_links` | A link's SHA-256 token hash, password hash, expiry, revocation, audio flag, view count. | Unique `token_hash`; the token itself is never stored. |
 | `share_link_views` | Every opening: `viewed`, `wrong_password` or `audio`, with a keyed hash of the IP. | Cascades with the link. |
@@ -86,8 +87,8 @@ soft-delete rows act as sync tombstones.
 | `provider_deletions` | Retry queue for erasing provider-side copies; a row stays until the company confirms. | Unique `(provider, provider_job_id)`. |
 | `storage_deletions` | Retry queue for files a recordings bucket did not delete (`RECORDINGS_DRIVER=s3` only). | Unique `path`. |
 
-Only five root tables carry `workspace_id`: `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
-`usage_ledger`. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
+Of these, five root tables carry `workspace_id`: `devices`, `device_pairing_codes`, `clients`, `capture_sessions` and
+`usage_ledger`; `engine_runs` has it too, beside its recording. The rest are reached through one of them and cascade with it. Per-person data (`users`, `passkeys`,
 `audit_events`, `notifications`) and server-wide data (`settings`, `credentials`, `webhook_events`) have none.
 
 The status enums:

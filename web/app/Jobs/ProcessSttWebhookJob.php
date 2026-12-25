@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptStatus;
 use App\Models\WebhookEvent;
+use App\Services\Accuracy\EngineRuns;
 use App\Services\ProviderCopyEraser;
 use App\Services\TranscriptStore;
 use App\Stt\Exceptions\ProviderJobFailed;
@@ -53,6 +54,7 @@ final class ProcessSttWebhookJob implements ShouldQueue
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
             $this->deleteRemoteQuietly($event);
             $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
+            app(EngineRuns::class)->afterRun($transcript->id);
 
             return;
         }
@@ -73,6 +75,7 @@ final class ProcessSttWebhookJob implements ShouldQueue
         $this->deleteRemoteQuietly($event);
         // Drop the (encrypted) raw payload once normalized data is stored.
         $event->update(['status' => 'processed', 'processed_at' => now(), 'payload' => null]);
+        app(EngineRuns::class)->afterRun($transcript->id);
     }
 
     private function deleteRemoteQuietly(WebhookEvent $event): void

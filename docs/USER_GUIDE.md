@@ -994,7 +994,8 @@ names you use). For each one:
 
 1. Open the recording, choose **⋯ → Use as Accuracy Lab reference**, correct the text exactly as it was said (one
    line per turn, no speaker names) and save. A transcript of the same audio from TurboScribe, corrected, works too.
-2. Choose **⋯ → Compare engines** and pick up to three engines for that language.
+2. Choose **⋯ → Compare engines** and pick up to three engines for that language. You can pick two models of one engine:
+   they run one after the other, and you see both results side by side.
 3. When all 10 are done, open **Accuracy Lab**. Each engine shows its word error rate (WER) and
    character error rate (CER): the share of words or letters it got wrong, left out or added. Lower is better. You
    also see how long it took and what an hour of audio cost.
