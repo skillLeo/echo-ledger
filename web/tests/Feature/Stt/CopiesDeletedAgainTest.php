@@ -101,6 +101,25 @@ describe('every engine', function () {
     })->with(SttProviderKey::cases())->with([TranscriptStatus::Completed, TranscriptStatus::Failed]);
 });
 
+it('asks for every copy of a deleted recording, also after one company refused', function () {
+    $first = ($this->finished)(SttProviderKey::Soniox, job: 'job_1');
+    $first->replicate()->forceFill(['kind' => TranscriptKind::Alternate, 'provider' => SttProviderKey::AssemblyAi->value, 'provider_job_id' => 'job_2', 'provider_transcript_id' => 'tr_job_2'])->save();
+    $first->replicate()->forceFill(['kind' => TranscriptKind::Alternate, 'provider' => SttProviderKey::Soniox->value, 'provider_job_id' => 'job_3', 'provider_transcript_id' => 'tr_job_3'])->save();
+    // The first company does not answer, the others do.
+    $this->refuse = fn (HttpRequest $request) => Http::response([], str_contains($request->url(), 'job_1') ? 503 : 200);
+
+    // As the app deletes one for good (AccountEraser, WorkspaceEraser): into Trash, its media, then the row.
+    $session = $first->captureSession;
+    $session->delete();
+    $session->purgeMedia();
+    $session->forceDelete();
+
+    // The rows are gone, so nothing could find a forgotten copy later: each was asked for, and the one refused waits.
+    expect(implode(' ', $this->deletes))->toContain('job_1')->toContain('job_2')->toContain('job_3')
+        ->and(Transcript::query()->count())->toBe(0)
+        ->and(ProviderDeletion::query()->pluck('provider_job_id')->all())->toBe(['job_1']);
+});
+
 describe('a delete that keeps failing', function () {
     it('is still asked for the next day after three failures, and the admin sees it counted, without a word of the call', function () {
         $logged = '';
