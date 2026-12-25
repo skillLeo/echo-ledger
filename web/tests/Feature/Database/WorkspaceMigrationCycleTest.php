@@ -2462,13 +2462,13 @@ it('adds a project\'s icon, colour and description, empty for every project, and
         ->and($schema->hasColumn('clients', 'description'))->toBeFalse()->and($db->table('clients')->where('id', $project)->value('name'))->toBe('Acme Holdings');
 });
 
-/** People & projects: topics, facts with proof, the person's rules and agreements, and a file's kind; nothing after it yet. */
+/** People & projects: topics, facts with proof and what they were read from, the person's rules and agreements, and a file's kind; nothing after it yet. */
 const AFTER_CLIENT_FACTS = 0;
 
 it('adds the facts with proof of a project, empty for every project, and takes them away again keeping the project and its calls', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
-    $tables = ['client_topics', 'client_topic_covers', 'client_facts', 'client_rules', 'client_agreements'];
+    $tables = ['client_topics', 'client_topic_covers', 'client_facts', 'client_fact_sources', 'client_rules', 'client_agreements'];
     cycleArtisan('migrate:fresh');
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CLIENT_FACTS]);
     foreach ($tables as $table) {
@@ -2508,22 +2508,33 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     $agreement = ['capture_session_id' => $call, 'status' => 'agreed', 'points' => 'x', ...$inProject, ...$made];
     $db->table('client_agreements')->insert(['id' => $first, ...$agreement]);
     $db->table('client_agreements')->insert(['id' => $second, 'root_id' => $first, 'previous_id' => $first, 'version' => 2, ...$agreement]);
-    $fact = ['topic_id' => $price, 'kind' => 'price', 'status' => 'agreed', 'said_by' => 'them', 'quote' => 'x', 'made_by' => 'after_call', ...$inProject, ...$made];
-    $ofCall = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'segment_index' => 3, ...$fact];
+    $fact = ['topic_id' => $price, 'kind' => 'price', 'said_by' => 'them', 'quote' => 'x', 'made_by' => 'after_call', ...$inProject, ...$made];
+    $ofCall = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'segment_index' => 3, 'status' => 'agreed', 'answer' => 'x', ...$fact];
+    $ofFile = ['source_type' => 'document', 'client_file_id' => $file, 'line_ref' => 'P2:L14', 'page' => 2, 'status' => 'offered', ...$fact];
     $db->table('client_facts')->insert(['id' => $newer, 'fingerprint' => str_repeat('b', 64), ...$ofCall]);
     $db->table('client_facts')->insert(['id' => $said, 'fingerprint' => str_repeat('a', 64), 'replaced_at' => $now, 'replaced_by' => $newer, 'agreement_id' => $first, ...$ofCall]);
-    $db->table('client_facts')->insert(['id' => $written, 'fingerprint' => str_repeat('c', 64), 'source_type' => 'document', 'client_file_id' => $file, 'line_ref' => 'P2:L14', 'page' => 2, ...$fact]);
+    $db->table('client_facts')->insert(['id' => $written, 'fingerprint' => str_repeat('c', 64), ...$ofFile]);
+    $read = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $transcript, 'state' => 'read', 'kept' => 2, 'dropped' => '{"quote":1}', ...$inProject, ...$made];
+    $db->table('client_fact_sources')->insert(['id' => $source = (string) Str::ulid(), ...$read]);
     expect($db->table('client_facts')->where('id', $said)->value('proof_state'))->toBe('ok')
         ->and((bool) $db->table('client_rules')->value('private'))->toBeTrue()
         // The same words of the same source are one fact; a fact needs a project that is there.
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('a', 64), ...$ofCall]))->toThrow(QueryException::class)
         ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('d', 64), ...$ofCall, 'client_id' => (string) Str::ulid()]))->toThrow(QueryException::class)
-        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), 'root_id' => $first, 'version' => 2, ...$agreement]))->toThrow(QueryException::class);
+        ->and(fn () => $db->table('client_agreements')->insert(['id' => (string) Str::ulid(), 'root_id' => $first, 'version' => 2, ...$agreement]))->toThrow(QueryException::class)
+        // A call is read once, and a deal needs both sides: never a document's word alone, never a call without the yes.
+        ->and(fn () => $db->table('client_fact_sources')->insert(['id' => (string) Str::ulid(), ...$read]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('e', 64), ...$ofFile, 'status' => 'agreed', 'answer' => 'x']))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->insert(['id' => (string) Str::ulid(), 'fingerprint' => str_repeat('f', 64), ...$ofCall, 'answer' => null]))->toThrow(QueryException::class)
+        ->and(fn () => $db->table('client_facts')->where('id', $written)->update(['status' => 'agreed']))->toThrow(QueryException::class)
+        ->and($db->table('client_facts')->count())->toBe(3);
 
-    // A call's facts go with its words; its agreements and the person's rules stay.
+    // A call's facts go with its words; what was read, its agreements and the person's rules stay.
     $db->table('capture_sessions')->where('id', $call)->update(['client_id' => $folder]);
     $db->table('transcripts')->where('id', $transcript)->delete();
-    expect($db->table('client_facts')->pluck('id')->all())->toBe([$written]);
+    expect($db->table('client_facts')->pluck('id')->all())->toBe([$written])
+        ->and($db->table('client_fact_sources')->where('id', $source)->value('transcript_id'))->toBeNull()
+        ->and($db->table('client_fact_sources')->count())->toBe(1);
     $db->table('client_topics')->where('id', $price)->delete();
     expect($db->table('client_facts')->count())->toBe(0)
         ->and($db->table('client_topic_covers')->count())->toBe(0)

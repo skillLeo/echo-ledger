@@ -280,9 +280,9 @@ final class ProjectFacts
     /**
      * Every query of this class starts here: the three keys said in the query itself, so it holds with nobody signed in.
      *
-     * @template TModel of ClientTopic|ClientFact|ClientRule|ClientAgreement|ClientFactSource
+     * @template TModel of Model
      *
-     * @param  class-string<TModel>  $model
+     * @param  class-string<TModel>  $model  one of the five models of this class
      * @return Builder<TModel>
      */
     private function rows(string $model): Builder
@@ -293,7 +293,7 @@ final class ProjectFacts
     /**
      * One row of this project by its id; an id of another project is refused like one that does not exist.
      *
-     * @template TModel of ClientTopic|ClientFact|ClientRule|ClientAgreement|ClientFactSource
+     * @template TModel of Model
      *
      * @param  class-string<TModel>  $model
      * @return TModel
