@@ -314,7 +314,8 @@ final class SttTokenController extends Controller
         }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if ($practice === null && is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
-            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);
+            $first = $grant->grants[0] ?? [];
+            UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $first['init_messages'][0]['model'] ?? $first['ws_url'] ?? null, $useCase);
         }
 
         // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
