@@ -9,7 +9,6 @@ use super::cards::{is_rule, nothing_is_agreed, texts_of};
 use super::line::is_said;
 use super::{Keeper, Phase};
 use crate::facts;
-use crate::input::Reason;
 use crate::record::{Agreed, AgreedState, Card, Proof, Say, Side, State, Worth};
 
 /// Nobody says in which language our user wrote something.
@@ -205,9 +204,7 @@ impl Keeper {
         self.kept_bytes = 0;
         let mut deal = self.help.deal().clone();
         self.keep_for_both(&mut deal);
-        if let Some(id) = self.help.sentence().filter(|say| self.say_tells(say, &deal)).map(|say| say.id.clone()) {
-            self.close_say(&id, Reason::Expired);
-        }
+        self.take_back_what_tells(&deal);
         self.set_deal(deal);
         if let Some(card) = self.help.card().filter(|card| !card.private && self.card_tells(card)).cloned() {
             self.offer_card(Card { private: true, ..card });

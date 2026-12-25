@@ -55,11 +55,13 @@ pub struct Change {
     by: By,
     /// Ear 2 heard the whole line, but late.
     heard_by: Option<(u32, Option<Ear2>)>,
+    /// The command with which our user began a round.
+    command_id: Option<String>,
 }
 
 impl Change {
     fn new(fact: Fact, state: State, by: By) -> Self {
-        Change { fact: Fact { state, ..fact }, words: None, by, heard_by: None }
+        Change { fact: Fact { state, ..fact }, words: None, by, heard_by: None, command_id: None }
     }
 
     /// Whoever heard the fact late has heard its line.
@@ -745,7 +747,13 @@ impl Keeper {
         self.watch(i, &line);
         let entry = &mut self.lines[i];
         (entry.asked, entry.waiting) = (asked, waiting);
-        self.send_line(i, kind, line, About { fact_id: Some(id.clone()), ..about });
+        // Every message of the round that our user began names his command, the one that ends it too (section 7).
+        let before = entry.wanted.iter().position(|(fact, _)| *fact == id).map(|k| entry.wanted.remove(k).1);
+        let command_id = change.command_id.clone().or(before);
+        if let Some(command) = command_id.clone().filter(|_| change.fact.state == State::Checking) {
+            entry.wanted.push((id.clone(), command));
+        }
+        self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
         match change.fact.state {
             State::Ask => self.question_card(i, &id),
             State::Clear => self.answered(i),
@@ -1011,7 +1019,7 @@ impl Keeper {
     }
 
     /// Our user wants a word, a fact or a whole line heard again.
-    pub(super) fn listen_again(&mut self, line_id: &str, place: Option<Place>) {
+    pub(super) fn listen_again(&mut self, line_id: &str, place: Option<Place>, command_id: &str) {
         let i = self.by_id.get(line_id).copied().filter(|i| self.lines[*i].phase == Phase::Settled);
         let Some(i) = i.filter(|_| self.relay == Relay::On && self.state.checks == Checks::On) else {
             self.counts.late += 1;
@@ -1028,7 +1036,7 @@ impl Keeper {
             let word = place.or_else(|| self.least_sure_word(i)).filter(|_| has_room_for_a_fact(&self.lines[i].line));
             match word.and_then(|place| self.word_at(i, place)) {
                 Some(fact) => {
-                    self.put_new(i, Change::new(fact.clone(), State::Checking, By::User));
+                    self.put_new(i, Change { command_id: Some(command_id.to_string()), ..Change::new(fact.clone(), State::Checking, By::User) });
                     self.lines[i].next_round(&fact.id);
                     self.hear_again(i, &fact.id);
                 }
@@ -1039,7 +1047,7 @@ impl Keeper {
         let room = room_for_doubts(&self.lines[i].line);
         for fact in chosen.iter().filter(can_be_asked).take(room) {
             self.lines[i].next_round(&fact.id);
-            self.doubt(i, fact, Change::new(fact.clone(), State::Checking, By::User));
+            self.doubt(i, fact, Change { command_id: Some(command_id.to_string()), ..Change::new(fact.clone(), State::Checking, By::User) });
             self.hear_again(i, &fact.id);
         }
     }
@@ -1372,6 +1380,40 @@ mod tests {
         assert_eq!(call.newest("fact.unsure")["fact_id"], "them-1/f1");
         again(&mut call, 13_000);
         assert_eq!(not_again(&mut call, 13_100, None), "unsure");
+    }
+
+    /// A window that asked shows when its own question is answered (section 7). A round that the ears began names nobody.
+    #[test]
+    fn every_message_of_a_round_names_the_command_that_began_it() {
+        let named = |call: &Call| -> Vec<(String, Option<String>)> {
+            let facts = call.sent.iter().filter(|message| message["type"].as_str().is_some_and(|kind| kind.starts_with("fact.")));
+            facts.map(|message| (message["type"].as_str().unwrap_or_default().to_string(), message["data"]["command_id"].as_str().map(str::to_string))).collect()
+        };
+        let of = |kind: &str, command: Option<&str>| (kind.to_string(), command.map(str::to_string));
+
+        let mut call = asked_again(false);
+        let asked = round(&call);
+        news(&mut call, 5_500, asked, percent(15, "checking", [2, 2]));
+        news(&mut call, 6_000, asked, percent(15, "clear", [3, 2]));
+        command(&mut call, 7_000, "line.listen_again", json!({"line_id": "them-1", "at": [10, 25]}));
+        call.until(30_000);
+        let all = named(&call);
+        let first = Some("k-5000");
+        // What the ears doubted by themselves before our user asked names nobody.
+        assert_eq!(all[..5], [of("fact.checking", None), of("fact.clear", None), of("fact.checking", first), of("fact.checking", first), of("fact.clear", first)]);
+        assert_eq!(all.get(5), Some(&of("fact.checking", Some("k-7000"))));
+        assert!(all.len() > 6 && all[6..].iter().all(|(_, command)| command.as_deref() == Some("k-7000")), "{all:?}");
+
+        // A word that was no fact before, and what the ears doubt themselves in the same line.
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(15, "checking", [1, 1])]));
+        command(&mut call, 3_000, "line.listen_again", json!({"line_id": "them-1", "at": [2, 5]}));
+        call.until(30_000);
+        for message in call.sent.iter().filter(|message| message["type"].as_str().is_some_and(|kind| kind.starts_with("fact."))) {
+            let wanted = (message["data"]["fact_id"] == "them-1/f2").then_some("k-3000");
+            assert_eq!(message["data"]["command_id"].as_str(), wanted, "{message}");
+        }
+        assert_eq!(call.sent.iter().filter(|message| message["data"]["command_id"] == "k-3000").count(), 2, "its begin and its end");
     }
 
     #[test]

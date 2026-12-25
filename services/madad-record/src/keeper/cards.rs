@@ -35,6 +35,8 @@ pub struct Help {
     say: Option<Say>,
     /// Sentences whose card waits.
     says: Vec<Say>,
+    /// Answers that have left the strip. The side panel shows them until they are taken back (section 6.2).
+    answers: Vec<Say>,
     deal: Agreed,
     /// What our user did by hand with the last read back. The relay may not know it yet.
     by_hand: Option<ByHand>,
@@ -78,6 +80,7 @@ impl Default for Help {
             said: HashSet::new(),
             say: None,
             says: Vec::new(),
+            answers: Vec::new(),
             deal: Agreed { state: AgreedState::None, agreed_at: None, file_id: None, items: Vec::new() },
             by_hand: None,
             secrets: Vec::new(),
@@ -170,7 +173,18 @@ fn grounds_of(card: &Card) -> Vec<Ground<'_>> {
 
 /// An answer stands on what it quotes from this call too, not only on the line that asked for it.
 fn grounds_of_words(say: &Say) -> impl Iterator<Item = Ground<'_>> {
-    [Ground::from(&say.why)].into_iter().chain(say.sources.iter().filter_map(in_this_call))
+    let why = (!is_on_sources(say)).then(|| Ground::from(&say.why));
+    why.into_iter().chain(say.sources.iter().filter_map(in_this_call))
+}
+
+/// An answer to a question about no line. The line in its `why` only says when our user asked (section 6.2).
+fn is_on_sources(say: &Say) -> bool {
+    say.purpose == Purpose::Answer && !say.sources.is_empty() && say.why.fact_id.is_none()
+}
+
+/// With any other reason a sentence only leaves the strip, and the side panel keeps an answer (section 6.2).
+fn is_taken_back(reason: Reason) -> bool {
+    matches!(reason, Reason::FactChanged | Reason::LineGone | Reason::FileChanged | Reason::Wrong)
 }
 
 /// What happens to a line: its next record, or nothing when it goes.
@@ -281,6 +295,10 @@ impl Keeper {
         let is_open = line.facts.iter().any(|fact| fact.state != State::Clear && overlap(fact.in_shown, place));
         let is_inside = start_ms < end_ms && *start_ms >= line.start_ms && line.end_ms.is_some_and(|end| *end_ms <= end);
         *said_by == line.side && is_inside && line.lang.as_ref().is_none_or(|lang| lang == quote_lang) && !is_open
+    }
+
+    fn is_settled(&self, line_id: &str) -> bool {
+        self.by_id.get(line_id).is_some_and(|i| self.lines[*i].phase == Phase::Settled)
     }
 
     /// Whether a line still says exactly what a result was made from.
@@ -506,11 +524,13 @@ impl Keeper {
         let ground = Ground::from(&say.why);
         let has_words = (say.text.is_some() || say.note.is_some()) && say.points.is_empty();
         // A sentence may stand on a page, a document or a call, never on one of our user's own rules (section 6.2).
-        let is_right =
-            has_words && say.text.is_some() == say.lang.is_some() && self.used(ground, say.purpose == Purpose::Reply).is_some() && !say.sources.iter().any(is_rule);
+        let on_sources = is_on_sources(&say);
+        let is_there = if on_sources { self.is_settled(&say.why.line_id) } else { self.used(ground, say.purpose == Purpose::Reply).is_some() };
+        let is_right = has_words && say.text.is_some() == say.lang.is_some() && is_there && !say.sources.iter().any(is_rule);
         // Our user reads it aloud as it is, so one word of its lines that is another one now is enough to drop it.
-        let is_named = made_from.iter().any(|made| made.line_id == say.why.line_id);
-        let is_new = is_named && made_from.iter().all(|made| self.is_unchanged(made)) && !self.help.said.contains(&say.id);
+        let stands_on = |made: &&MadeFrom| !on_sources || grounds_of_words(&say).any(|ground| ground.line_id == made.line_id);
+        let is_named = on_sources || made_from.iter().any(|made| made.line_id == say.why.line_id);
+        let is_new = is_named && made_from.iter().filter(stands_on).all(|made| self.is_unchanged(made)) && !self.help.said.contains(&say.id);
         if !is_right || !is_new || !say.sources.iter().all(|proof| self.is_proof(proof)) || self.say_tells(&say, self.help.deal()) {
             self.counts.old_text += 1;
             return;
@@ -533,21 +553,45 @@ impl Keeper {
     fn show_say(&mut self, say: Say) {
         self.send("say.text", &say);
         self.help.said.insert(say.id.clone());
-        self.help.say = Some(say);
+        let before = self.help.say.replace(say);
+        self.help.answers.extend(before.filter(|say| say.purpose == Purpose::Answer));
     }
 
     pub(super) fn say_gone(&mut self, away: &Away) {
         self.help.says.retain(|say| say.id != away.id);
-        self.close_say(&away.id, away.reason);
+        if !self.close_say(&away.id, away.reason) && is_taken_back(away.reason) {
+            self.take_back_answers(away.reason, |say| say.id == away.id);
+        }
     }
 
     pub(super) fn close_say(&mut self, id: &str, reason: Reason) -> bool {
-        let is_there = self.help.sentence().is_some_and(|say| say.id == id);
-        if is_there {
-            self.help.say = None;
-            self.send("say.gone", &SayGone { id, reason });
+        let Some(say) = self.help.say.take_if(|say| say.id == id) else { return false };
+        if say.purpose == Purpose::Answer && !is_taken_back(reason) {
+            self.help.answers.push(say);
         }
-        is_there
+        self.send("say.gone", &SayGone { id, reason });
+        true
+    }
+
+    /// Takes earlier answers out of the side panel.
+    fn take_back_answers(&mut self, reason: Reason, is_wrong: impl Fn(&Say) -> bool) {
+        let (wrong, right): (Vec<Say>, Vec<Say>) = std::mem::take(&mut self.help.answers).into_iter().partition(is_wrong);
+        self.help.answers = right;
+        for say in wrong {
+            self.send("say.gone", &SayGone { id: &say.id, reason });
+        }
+    }
+
+    /// The sentence and every earlier answer that tells one of our user's rules goes, now that the rule is known.
+    pub(super) fn take_back_what_tells(&mut self, deal: &Agreed) {
+        if let Some(say) = self.help.sentence().filter(|say| self.say_tells(say, deal)) {
+            // The side panel would keep an answer that has only expired.
+            let reason = if say.purpose == Purpose::Answer { Reason::Wrong } else { Reason::Expired };
+            let id = say.id.clone();
+            self.close_say(&id, reason);
+        }
+        let told: Vec<String> = self.help.answers.iter().filter(|say| self.say_tells(say, deal)).map(|say| say.id.clone()).collect();
+        self.take_back_answers(Reason::Wrong, |say| told.contains(&say.id));
     }
 
     // ---- the deal
@@ -653,10 +697,14 @@ impl Keeper {
             let id = card.id.clone();
             self.close_card(&id, reason);
         }
+        // An answer is wrong when its price is another one now, also when it was our user who said so.
+        let of_answer = if reason == Reason::Answered { Reason::FactChanged } else { reason };
         if let Some(say) = self.help.sentence().filter(|say| grounds_of_words(say).any(|ground| step.takes(ground)) || step.takes_points(say)) {
+            let reason = if say.purpose == Purpose::Answer { of_answer } else { reason };
             let id = say.id.clone();
             self.close_say(&id, reason);
         }
+        self.take_back_answers(of_answer, |say| grounds_of_words(say).any(|ground| step.takes(ground)));
         if let Some(deal) = self.deal_without(step) {
             self.set_deal(deal);
         }
@@ -707,6 +755,7 @@ impl Keeper {
         if let Some(id) = self.help.sentence().filter(|say| is_old(&say.file_id)).map(|say| say.id.clone()) {
             self.close_say(&id, Reason::FileChanged);
         }
+        self.take_back_answers(Reason::FileChanged, |say| is_old(&say.file_id));
         if is_old(&self.help.deal.file_id) {
             self.set_deal(Help::default().deal);
         }
@@ -1193,6 +1242,107 @@ pub(super) mod tests {
                 assert!(kinds.iter().position(|kind| *kind == "say.gone") < kinds.iter().position(|kind| *kind == "fact.checking"), "it goes first: {kinds:?}");
             }
         }
+    }
+
+    /// An answer about the second price, asked for with the command `k-1`.
+    fn answer(call: &mut Call, at: u64, more: Value) {
+        let mut answer = json!({"purpose": "answer", "text": "It is 4,000 riyals now. You can go to 4,300.", "command_id": "k-1", "file_id": "p_1"});
+        answer.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+        say(call, at, "say-1", answer);
+        assert_eq!((came(call, "say.text", "say-1"), &call.newest("say.text")["command_id"]), (1, &json!("k-1")), "it says what it answers");
+    }
+
+    /// The side panel shows an answer also when it has left the strip (section 6.2). Whoever changes what it stands on takes it back
+    /// there, and before the change is told.
+    #[test]
+    fn an_earlier_answer_is_taken_back_when_it_is_not_right_any_more() {
+        type Act = fn(&mut Call, u64);
+        let leaves: [(&str, Act); 3] = [
+            ("our user closed it", |call, at| command(call, at, "say.close", json!({"id": "say-1"}))),
+            ("its time was over", |call, at| call.put(at, "say_gone", json!({"id": "say-1", "reason": "expired"}))),
+            ("another sentence came", |call, at| say(call, at, "say-2", json!({"text": "Is that for all of it?", "why": {"line_id": "them-1"}}))),
+        ];
+        fn rule(call: &mut Call, at: u64, text: &str) {
+            let rule = json!({"kind": "rule", "rule_id": "u-2", "text": text});
+            let card = json!({"id": "card-9", "check": 6, "level": "amber", "title_key": "check.your_rule", "proof": [rule], "why": {"line_id": "them-1", "fact_id": "them-1/f1"}});
+            call.put(at, "card", json!({"made_from": [], "item": card}));
+        }
+        let after: [(&str, Act, Option<&str>); 8] = [
+            ("its price is heard again", |call, at| command(call, at, "line.listen_again", json!({"line_id": "them-2", "at": [10, 22]})), Some("fact_changed")),
+            ("another price is heard again", |call, at| command(call, at, "line.listen_again", json!({"line_id": "them-1", "at": [6, 18]})), None),
+            ("its line goes", |call, at| call.put(at, "gone", json!({"side": "them", "ear_line": 3_000, "reason": "echo"})), Some("line_gone")),
+            ("another customer", |call, at| command(call, at, "file.pick", json!({"file_id": "p_2"})), Some("file_changed")),
+            ("it was wrong", |call, at| call.put(at, "say_gone", json!({"id": "say-1", "reason": "wrong"})), Some("wrong")),
+            ("it has left already", |call, at| call.put(at, "say_gone", json!({"id": "say-1", "reason": "expired"})), None),
+            ("it turns out to tell a rule", |call, at| rule(call, at, "Never above 4,300 riyals."), Some("wrong")),
+            ("a rule comes with a price that both heard", |call, at| rule(call, at, "Never above 4,000 riyals."), None),
+        ];
+        for (left, leave) in leaves {
+            for (what, change, reason) in &after {
+                let mut call = call();
+                answer(&mut call, 6_000, json!({}));
+                leave(&mut call, 7_000);
+                assert!(call.keeper.help.sentence().is_none_or(|say| say.id != "say-1"), "{left}");
+                let before = call.sent.len();
+                change(&mut call, 9_000);
+                let of_it = |message: &&Value| message["type"] == "say.gone" && message["data"]["id"] == "say-1";
+                let gone: Vec<&str> = call.sent[before..].iter().filter(of_it).filter_map(|message| message["data"]["reason"].as_str()).collect();
+                assert_eq!(gone, Vec::from_iter(*reason), "{left}, then {what}");
+                let of_line = call.kinds(before).iter().position(|kind| kind.starts_with("fact.") || *kind == "line.gone");
+                let of_answer = call.sent[before..].iter().position(|message| of_it(&message));
+                assert!(of_line.is_none() || of_answer.is_none() || of_answer < of_line, "{left}, then {what}: it goes first");
+                // It is taken back once.
+                let before = call.sent.len();
+                call.put(12_000, "say_gone", json!({"id": "say-1", "reason": "wrong"}));
+                assert_eq!(call.sent[before..].iter().filter(of_it).count(), usize::from(reason.is_none()), "{left}, then {what}, then it was wrong");
+            }
+        }
+    }
+
+    /// An answer in the strip that a change makes wrong says so, and not only that it leaves the strip.
+    #[test]
+    fn an_answer_whose_price_our_user_corrects_is_wrong_and_not_answered() {
+        for (purpose, reason) in [("answer", "fact_changed"), ("reply", "answered")] {
+            let mut call = Call::new();
+            let text = "It is 5,000 riyals.";
+            let other = json!({"value": 9_000, "unit": "SAR", "text": "9,000 riyals", "ears": 1});
+            call.line(1_000, text, json!([fact(1, 1, ["amount", "SAR"], json!(5_000), text, "5,000 riyals", Some(other))]));
+            // It names the line and not its price, which is still being checked.
+            say(&mut call, 2_500, "say-1", json!({"purpose": purpose, "text": "They want 5,000 riyals.", "why": {"line_id": "them-1"}}));
+            assert_eq!(came(&call, "say.text", "say-1"), 1, "{purpose}");
+            command(&mut call, 3_000, "fact.pick", json!({"line_id": "them-1", "fact_id": "them-1/f1", "reading": 1}));
+            assert_eq!(call.newest("fact.clear")["line"]["facts"][0]["value"], 9_000);
+            assert_eq!(call.newest("say.gone")["reason"], reason, "{purpose}");
+        }
+    }
+
+    /// A question about no line: its answer stands on its sources only. The newest line, in its `why`, says when it was asked.
+    #[test]
+    fn an_answer_with_sources_stays_when_the_newest_line_changes() {
+        let page = json!({"kind": "web", "title": "Tax", "url": "https://example.com/tax", "checked_at": "2026-12-22T11:00:05+03:00", "quote": "The tax is 15 percent."});
+        let again = |call: &mut Call, at: u64, n: u64, place: [u64; 2]| command(call, at, "line.listen_again", json!({"line_id": format!("them-{n}"), "at": place}));
+        // The line is heard again before the answer comes, or after it.
+        for is_before in [true, false] {
+            let mut call = call();
+            if is_before {
+                again(&mut call, 5_500, 2, [10, 22]);
+            }
+            answer(&mut call, 6_000, json!({"text": "The tax is 15 percent.", "why": {"line_id": "them-2"}, "sources": [page]}));
+            let before = call.sent.len();
+            if !is_before {
+                again(&mut call, 7_000, 2, [10, 22]);
+            }
+            call.until(20_000);
+            call.put(21_000, "gone", json!({"side": "them", "ear_line": 3_000, "reason": "echo"}));
+            assert!(call.kinds(before).contains(&"line.gone") && !call.kinds(before).contains(&"say.gone"), "{:?}", call.kinds(before));
+        }
+        // What it quotes from this call counts as before, and so does a line that is not there.
+        let mut call = call();
+        answer(&mut call, 6_000, json!({"why": {"line_id": "them-2"}, "sources": [page, quote(1, 1_000, "It is 5,000 riyals.")]}));
+        again(&mut call, 7_000, 1, [6, 18]);
+        assert_eq!(call.newest("say.gone")["reason"], "fact_changed");
+        say(&mut call, 8_000, "say-3", json!({"purpose": "answer", "text": "The tax is 15 percent.", "why": {"line_id": "them-9"}, "sources": [page]}));
+        assert_eq!(came(&call, "say.text", "say-3"), 0);
     }
 
     /// A fact that both ears heard in the same way, or with `other` as what one of them heard.

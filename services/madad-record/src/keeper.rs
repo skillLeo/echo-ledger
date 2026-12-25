@@ -115,6 +115,8 @@ struct Entry {
     sounds: Vec<(u32, u32, f32)>,
     /// How often our user asked for a fact again, and which rounds ended here. Results of an older round are dropped.
     rounds: Vec<(String, u32)>,
+    /// The facts that are heard again because our user wants it, each with the command he gave.
+    wanted: Vec<(String, String)>,
     /// Open questions, with the words that stood in their place.
     asked: Vec<doubts::Asked>,
     /// Facts whose value our user tapped, or the one who said it said again.
@@ -465,6 +467,8 @@ struct About {
     changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     by: Option<crate::input::By>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_id: Option<String>,
 }
 
 #[derive(Serialize)]

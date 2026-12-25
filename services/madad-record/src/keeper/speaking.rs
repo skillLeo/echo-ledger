@@ -278,6 +278,7 @@ impl Keeper {
             highest: 0,
             sounds: Vec::new(),
             rounds: Vec::new(),
+            wanted: Vec::new(),
             asked: Vec::new(),
             picked: Vec::new(),
             waiting: Vec::new(),
