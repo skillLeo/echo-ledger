@@ -170,6 +170,28 @@ it('asks first which number is right, and one tap answers it without a change to
     expect($list())->toContain('Which one is right?')->not->toContain('Undo')->and(besideOpen($this->call))->toHaveCount(1);
 })->with([['screen', 'The captions were right'], ['transcript', 'The transcript was right'], ['neither', 'Neither was right']]);
 
+it('leaves an answer where its question stood, so the next question does not move under the pointer', function (): void {
+    $this->actingAs($this->person, 'web');
+    $heard = fn (int $n, string $text): array => ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 5000 * $n, 'end_ms' => 5000 * $n + 3000, 'text' => $text, 'words' => []];
+    $call = besideCall($this->device, [$heard(1, 'The price is 50,000 riyals'), $heard(4, 'You pay 30% first')], [besideLine(1, 'them', 'The price is 15,000 riyals'), besideLine(4, 'them', 'You pay 20% first')]);
+    $page = besideChecked($call);
+    $places = function () use ($page): array {
+        preg_match_all('#data-place="([^"]+)".*?</li>#s', $page->html(), $found, PREG_SET_ORDER);
+
+        return array_map(fn (array $one): string => $one[1].(str_contains($one[0], 'takeBack(') ? ' answered' : ' asked'), $found);
+    };
+    [$first, $second] = array_column(besideOpen($call), 'id');
+    expect($places())->toBe(["{$first} asked", "{$second} asked"]);
+
+    $page->call('answer', $first, 'screen');
+    expect($places())->toBe(["{$first} answered", "{$second} asked"]);
+    $page->call('answer', $second, 'neither')->call('takeBack', $first);
+    expect($places())->toBe(["{$first} asked", "{$second} answered"])->and(array_column(besideOpen($call), 'id'))->toBe([$first]);
+
+    // Opened again, only what is still asked stands there.
+    expect(Livewire::test(OnTheScreen::class, ['recording' => $call->id])->html())->toContain('data-place="'.$first.'"')->not->toContain('data-place="'.$second.'"');
+});
+
 it('says that a place has nothing on one side, and shows none of the list when nothing differs', function (): void {
     $this->actingAs($this->person, 'web');
     $lines = [besideLine(1, 'them', 'Good morning to you'), besideLine(2, 'them', 'The price is 15,000 riyals'), besideLine(3, 'me', 'My team likes it')];

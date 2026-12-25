@@ -56,10 +56,19 @@ class OnTheScreen extends Page
     /**
      * What was answered while the page is open, so each answer can be taken back: ids and places, no word of the call.
      *
-     * @var array<string, array{at: int, side: string, right: string}>
+     * @var array<string, array{at_ms: int, side: string, kind: string, right: string}>
      */
     #[Locked]
     public array $answered = [];
+
+    /**
+     * The ids of the places in the order they came. An answer stands where its question stood, so the next question does not
+     * slide under the pointer that has just pressed.
+     *
+     * @var list<string>
+     */
+    #[Locked]
+    public array $places = [];
 
     public static function getRelativeRouteName(Panel $panel): string
     {
@@ -113,7 +122,7 @@ class OnTheScreen extends Page
         $recording = $this->own($this->recordingId);
         $asked = array_find(app(ComparedAfterCall::class)->of($recording)['points'], static fn (array $one): bool => $one['id'] === $point);
         if ($this->say($recording, $point, $right) && $asked !== null) {
-            $this->answered[$point] = ['at' => $asked['at_ms'], 'side' => $asked['side'], 'right' => $right];
+            $this->answered[$point] = ['at_ms' => $asked['at_ms'], 'side' => $asked['side'], 'kind' => $asked['kind'], 'right' => $right];
         }
     }
 
@@ -138,8 +147,8 @@ class OnTheScreen extends Page
 
             return false;
         }
-        // The buttons that were pressed are gone: the keyboard goes on at the list.
-        $this->js("document.getElementById('el-check')?.focus({ preventScroll: true })");
+        // The button that was pressed is gone: the keyboard goes on at the same place, with "Undo" or with the choices.
+        $this->js('document.querySelector('.json_encode('[data-place="'.$point.'"] button', JSON_THROW_ON_ERROR).')?.focus({ preventScroll: true })');
 
         return true;
     }
@@ -153,6 +162,10 @@ class OnTheScreen extends Page
         $rows = $ready ? ScreenBesideBest::rows(app(CallLines::class)->of($recording), $best->segments ?? []) : [];
         $different = array_values(array_filter($rows ?? [], static fn (array $row): bool => ! $row['same']));
         $chosen = $this->all ? $rows ?? [] : $different;
+        $check = app(ComparedAfterCall::class)->of($recording);
+        $asked = array_column($check['points'], null, 'id');
+        $places = array_values(array_filter($this->places, fn (string $id): bool => isset($asked[$id]) || isset($this->answered[$id])));
+        $this->places = [...$places, ...array_values(array_diff(array_column($check['points'], 'id'), $places))];
 
         return [
             'recording' => $recording,
@@ -166,7 +179,8 @@ class OnTheScreen extends Page
             'rows' => array_slice($chosen, 0, $this->most),
             'left' => max(0, count($chosen) - $this->most),
             'who' => $this->names($recording),
-            'check' => app(ComparedAfterCall::class)->of($recording),
+            'check' => $check,
+            'asked' => $asked,
             'kinds' => self::kinds(),
         ];
     }
