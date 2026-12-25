@@ -1256,6 +1256,8 @@ describe('numbers and days in words', () => {
       [[{ kind: 'time', value: { min: 315 } }, { kind: 'time', value: { min: 350 } }], '5:15 or five fifty?', 2],
     ]) assert.equal(countSaid(readings, words), count, words);
     for (const words of ['نصف مليون', 'half a million', 'ڈیڑھ لاکھ']) assert.equal(countSaid([thirteen], words), 1, `not sure about ${words}`);
+    for (const words of ['half past 4', 'الساعة 4 والنصف', 'الرابعة والنصف', 'ساڑھے چار بجے']) assert.equal(saysAnother({ kind: 'time', value: { min: 270 } }, words), false, words);
+    assert.equal(saysAnother({ kind: 'amount', value: 125, unit: 'riyal' }, 'المئة والخمسة والعشرين ريالًا'), false, 'every word with its "the"');
   });
 
   test('the day somebody said, worked out from the date of the call', () => {

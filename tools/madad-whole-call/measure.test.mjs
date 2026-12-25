@@ -91,6 +91,15 @@ test('how long a line was red, and where', async () => {
   assert.deepEqual([stays.red.n, stays.red.still, asked[2].marked], [0, 1, [[6, 9]]]);
 });
 
+test('a place that asks shows two spellings, and is counted as said once', async () => {
+  const readings = [{ value: 15, text: '15%' }, { value: 50, text: '50%' }];
+  await of(but(3, { text: 'I pay 15% or 50%? today.', facts: [{ value: 15, state: 'ask', in_shown: [6, 17], readings }] }));
+  assert.deepEqual([asked[2].heard, asked[2].marked], ['I pay 15% today.', [[6, 9]]]);
+  // One that is only looked at again stands there once, whatever else was heard; a place inside another one is that one.
+  await of(but(3, { text: 'I pay 15% today.', facts: [{ value: 15, state: 'checking', in_shown: [6, 9], readings }, { value: 15, state: 'ask', in_shown: [6, 8], readings }] }));
+  assert.deepEqual([asked[2].heard, asked[2].marked], ['I pay 15% today.', [[6, 9]]]);
+});
+
 test('a translation that never stands', async () => {
   const all = await of(but(1, { translated: false }));
   assert.deepEqual([all.untranslated, all.translated.n], [1, 2]);
@@ -119,6 +128,13 @@ describe('with the bench', { skip: process.env.MADAD_STARTER ? false : 'MADAD_ST
     const { kinds, facts } = await measure({ call, bytes: messagesOf(but(3, { text: 'I pay 50% today.', facts: [{ value: 50, state: 'clear', in_shown: [6, 9] }] })), count: byTheBench });
     assert.deepEqual([kinds['prices and numbers'], facts.wrong], [{ said: 1, right: 1, marked: 0, wrong: 0, gone: 0 }, []]);
   });
+  test('a number behind a place that asks is not lost', async () => {
+    const said = { n: 3, side: 'them', text: 'جی بالکل، پندرہ ہزار تین سو۔', facts: [['number', 15_300, null, null]], start_ms: 7000, end_ms: 10_000 };
+    const call = { sides: { ...CALL.sides, them: { speaks: 'ur', reads: 'en' } }, lines: [said] };
+    const shown = { side: 'them', at: [7000, 10_000], text: 'جی بالکل یا جی بلکل؟، 15,300۔', facts: [{ value: 'yes', state: 'ask', in_shown: [0, 20], readings: [{ text: 'جی بالکل' }, { text: 'جی بلکل' }] }, { value: 15_300, state: 'clear', in_shown: [22, 28] }] };
+    const { facts } = await measure({ call, bytes: messagesOf([shown]), count: byTheBench });
+    assert.deepEqual([facts.said, facts.right, facts.wrong, facts.gone], [1, 1, [], []]);
+  });
   test('each fact is in one kind, and together they are all of them', async () => {
     const { kinds, facts } = await of(HEARD, byTheBench);
     assert.deepEqual([kinds['prices and numbers'].right, Object.values(kinds).reduce((sum, { said }) => sum + said, 0)], [1, facts.said]);
@@ -143,6 +159,12 @@ describe('the calls with voices', () => {
       for (const { text, facts } of lines) for (const [, , , words] of facts) assert.ok(!words || text.includes(words), text);
     });
   }
+  test('a time says its half of the day, and a number that is said twice counts twice', () => {
+    const { lines } = scriptOf('en-ur');
+    const factsOf = (words) => lines.find(({ text }) => text.includes(words)).facts;
+    assert.deepEqual(factsOf('seven in the morning').slice(0, 2), [['time', 420, 'am', 'seven in the morning'], ['time', 360, 'pm', 'six in the evening']]);
+    assert.deepEqual(factsOf('One five'), [['number', 15, null, 'Fifteen'], ['number', 15, null, 'One five']]);
+  });
   test('the two sides are laid beside each other, also where they talk at the same time', () => {
     const script = { lines: [{ n: 1, side: 'them', before_ms: 1000, text: 'a' }, { n: 2, side: 'me', before_ms: -500, text: 'b' }] };
     const { call, tapes } = together(script, [Int16Array.from({ length: 16_000 }, () => 100), Int16Array.from({ length: 16_000 }, () => -200)]);
