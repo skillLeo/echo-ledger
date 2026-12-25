@@ -235,7 +235,7 @@ async fn a_whole_call() {
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     let sides = json!({"me": {"lang": plan.sides.me.reads}, "them": {"lang": plan.sides.them.speaks}});
-    let head = json!({"madad_call": "1.3.0", "name": plan.name, "title": plan.title, "duration_ms": duration_ms, "sides": sides, "invented": true});
+    let head = json!({"madad_call": madad_record::CONTRACT, "name": plan.name, "title": plan.title, "duration_ms": duration_ms, "sides": sides, "invented": true});
     let messages = std::fs::read_to_string(&plan.messages).unwrap();
     std::fs::write(&plan.messages, format!("{head}\n{messages}")).unwrap();
     let report = json!({
