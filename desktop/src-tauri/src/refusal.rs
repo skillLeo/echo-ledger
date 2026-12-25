@@ -67,6 +67,10 @@ pub fn asked_by_meeting(error: &AppError) -> Asked {
 /// Says `message` the way `asked` calls for. A notification goes through its category (Phase 1C): a meeting that is not
 /// being recorded is Call capture & readiness, which the quiet hours never hold back; the rest is Recording.
 pub fn say(app: &AppHandle, message: &str, asked: Asked) {
+    // A call that waits for its yes is not refused: the call window is there with its question, and no other window comes.
+    if crate::said_yes::gate::says_it(message) {
+        return;
+    }
     let focused = app.get_webview_window(MAIN).is_some_and(|window| window.is_focused().unwrap_or(false));
     match route(focused, asked) {
         Route::Toast => {

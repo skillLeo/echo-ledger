@@ -174,6 +174,24 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdf[data-stacked] .mdf-bottom { block-size: var(--el-call-window-top-bar); }
 .mdf[data-stacked] .mdf-bottom > * > .mdf-bar-button, .mdf[data-stacked] .mdf-more-place > .mdf-holder > .mdf-bar-button { flex-direction: row; gap: var(--el-space-8); block-size: var(--mdf-press); padding-inline: var(--el-space-16); font-size: var(--el-text-body-size); }
 
+/* No room for every word: the dot's colour tells how the call stands, a sign what a button does. A screen reader hears them all. */
+.mdf[data-bars] .mdf-top .mdf-state-word, .mdf[data-bars="signs"] .mdf-top .mdf-time, .mdf[data-bars="signs"] .mdf-bottom .mdf-bar-label:not(.mdf-more *),
+.mdf[data-bars="signs"][data-moment="after"] .mdf-strip-note, .mdf[data-bars="signs"] .mdf-top .mdf-file-part:not(:first-child) { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+.mdf[data-bars="signs"] .mdf-top .mdf-file > .mdf-icon { display: none; }
+.mdf[data-bars] .mdf-bottom .mdf-bar-button:not(.mdf-more *) { min-inline-size: var(--mdf-press); padding-inline: var(--el-space-8); }
+/* The two bars give the captions of the smallest window one more line. */
+.mdf[data-bars="signs"] { --el-call-window-top-bar: var(--el-space-48); }
+/* The pop-up is as wide as the window and scrolls where it is too high; why a button is off is said inside it. */
+.mdf[data-bars="signs"] :is(.mdf-bottom, .mdf-more-place) { position: static; }
+.mdf[data-bars="signs"] .mdf-more { inset-block-end: calc(var(--el-call-window-top-bar) + var(--el-space-8)); inset-inline: var(--el-space-8); grid-template-columns: repeat(2, minmax(0, 1fr)); max-block-size: calc(100% - var(--el-call-window-top-bar) * 2 - var(--el-space-16)); overflow: hidden auto; }
+.mdf[data-bars="signs"] .mdf-more .mdf-holder { position: static; }
+.mdf[data-bars="signs"] .mdf-more .mdf-bar-button { inline-size: 100%; min-inline-size: 0; block-size: auto; padding: var(--el-space-8) var(--el-space-4); }
+.mdf[data-bars="signs"] .mdf-more .mdf-bar-label { white-space: normal; text-align: center; }
+.mdf[data-bars="signs"] .mdf-more .mdf-tip { inset-block: auto var(--el-space-8); inset-inline: var(--el-space-8); translate: none; inline-size: auto; max-inline-size: none; }
+.mdf[data-bars="signs"] .mdf-top { gap: 0; padding-inline: var(--el-space-4); }
+.mdf[data-bars="signs"] .mdf-top .mdf-file { padding-inline: var(--el-space-4); }
+.mdf[data-bars="signs"] .mdf-top .mdf-state { padding-inline: var(--el-space-4) var(--el-space-8); }
+
 /* The side view: a narrow window next to the call, one column, the cards one under the other. The strip has a fixed share of the height, so
    a card that comes moves no caption here either. */
 .mdf-side-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }

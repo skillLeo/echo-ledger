@@ -13,6 +13,8 @@ type Rows = &'static [(&'static str, &'static str, &'static str, &'static str, &
 /// Good translations: nothing is marked, and every fact that stands there is found.
 const RIGHT: Rows = &[
     ("en", "ar", "We pay at least 5,000 riyals.", "ندفع على الأقل 5,000 ريال.", "amount=5,000 ريال", "", ""),
+    ("ar", "en", "المبلغ لا يزيد عن 5,000 ريال.", "The amount is at most 5,000 riyals.", "not=- | amount=5,000 riyals", "", ""),
+    ("ar", "en", "المبلغ لا يزيد عن 5,000 ريال.", "The amount is not more than 5,000 riyals.", "not=not | amount=5,000 riyals", "", ""),
     // the list has no Arabic letters for it, so nobody knows whether it is there
     ("en", "ar", "Send it to Blue Falcon.", "أرسله إلى الصقر الأزرق.", "name=-", "", ""),
     ("ar", "en", "نسلم قبل يوم الجمعة.", "We deliver before Friday.", "weekday=Friday", "", ""),
@@ -575,6 +577,10 @@ const WRONG: Rows = &[
     ("ur", "en", "پرسوں بات ہوئی تھی۔", "We will speak in two days.", "day=two days", "day two days", "پرسوں"),
     // the number is right, and the limit is turned round
     ("en", "ar", "We pay at least 5,000 riyals.", "ندفع على الأكثر 5,000 ريال.", "amount=5,000 ريال", "nobody على الأكثر", "at least"),
+    // the "not" of a limit is lost
+    ("ar", "en", "المبلغ لا يزيد عن 5,000 ريال.", "The amount is more than 5,000 riyals.", "not=- | amount=5,000 riyals", "nobody more than", "لا يزيد عن"),
+    ("en", "ar", "It is not more than 5,000 riyals.", "المبلغ أكثر من 5,000 ريال.", "not=- | amount=5,000 ريال", "nobody أكثر من", "not more than"),
+    ("en", "ur", "It is more than 5,000 riyals.", "یہ 5,000 ریال سے زیادہ نہیں ہے۔", "amount=5,000 ریال", "nobody سے زیادہ نہیں", "more than"),
     ("en", "ur", "We deliver before Friday.", "ہم جمعہ کے بعد دیں گے۔", "weekday=جمعہ", "nobody کے بعد", "before"),
     ("ar", "en", "نسلم قبل يوم الجمعة.", "We deliver after Friday.", "weekday=Friday", "nobody after", "قبل"),
 ];

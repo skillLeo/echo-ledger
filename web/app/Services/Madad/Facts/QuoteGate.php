@@ -55,7 +55,7 @@ final class QuoteGate
                 continue;
             }
             // "5,000 riyals, yes, 5,000 riyals": said again, not said about something else.
-            if ($at !== null && ! self::isAgain(mb_substr($line->text, $have[$at + $length - 1]->end, $have[$i]->start - $have[$at + $length - 1]->end, 'UTF-8'), $lang)) {
+            if ($at !== null && ! self::isAgain(mb_substr($line->text, $have[$at + $length - 1]->end, max(0, $have[$i]->start - $have[$at + $length - 1]->end), 'UTF-8'), $lang)) {
                 return Refusal::Twice;
             }
             $at = $i;

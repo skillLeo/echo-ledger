@@ -12,7 +12,7 @@ use desktop_lib::audio::recorder::{CheckSink, Piece};
 use desktop_lib::audio::types::Channel;
 use desktop_lib::hearing::line::Line;
 use desktop_lib::hearing::sender::{self, Next, NoTicket, Policy, Sound, Talk, Tickets};
-use desktop_lib::madad::call::{Calls, Here};
+use desktop_lib::madad::call::{Calls, Here, Person};
 use desktop_lib::madad::door::queue;
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
@@ -107,7 +107,7 @@ impl Here for App {
     fn session(&self, _: &str) -> Option<String> {
         Some("s-1".into())
     }
-    fn ticket(&self, _: String) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
+    fn ticket(&self, _: String, _: Person) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
         let grant = self.grant.clone();
         Box::pin(async move { Ok(grant) })
     }

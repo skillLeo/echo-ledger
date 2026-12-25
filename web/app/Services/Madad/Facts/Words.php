@@ -14,6 +14,9 @@ use RuntimeException;
  */
 final class Words
 {
+    /** The writings a line can be read in. */
+    public const READINGS = ['ar', 'ur', 'en', 'ur-Latn'];
+
     /** So many letters of a word must be left in a line that is read as Urdu. */
     private const STEM = 3;
 
@@ -23,6 +26,9 @@ final class Words
     /** The words of a long call stay: the same few thousand come again and again. */
     private const WORDS_KEPT = 5000;
 
+    /** The gates ask the same of one line again and again: so many answers stay. */
+    private const SPANS_KEPT = 20000;
+
     /** @var array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}}|null */
     private static ?array $table = null;
 
@@ -31,6 +37,11 @@ final class Words
 
     /** @var array<string, list<string>> */
     private static array $forms = [];
+
+    /** @var array<string, array<string, array<string, list<array{0: int, 1: int}>>>> where a list stands, by text, language and list */
+    private static array $spans = [];
+
+    private static int $kept = 0;
 
     public static function has(string $list, string $text, string $lang): bool
     {
@@ -42,7 +53,7 @@ final class Words
      */
     public static function hasInAnyReading(string $list, string $text): bool
     {
-        foreach (['ar', 'ur', 'en', 'ur-Latn'] as $lang) {
+        foreach (self::READINGS as $lang) {
             if (self::has($list, $text, $lang)) {
                 return true;
             }
@@ -64,16 +75,30 @@ final class Words
      */
     public static function spans(string $list, string $text, string $lang): array
     {
+        if (isset(self::$spans[$text][$lang][$list])) {
+            return self::$spans[$text][$lang][$list];
+        }
+        if (++self::$kept > self::SPANS_KEPT) {
+            [self::$spans, self::$kept] = [[], 1];
+        }
+
+        return self::$spans[$text][$lang][$list] = self::look($list, $text, $lang);
+    }
+
+    /** @return list<array{0: int, 1: int}> */
+    private static function look(string $list, string $text, string $lang): array
+    {
         [$all, $arabic] = self::phrases($list, $lang);
         $tokens = Text::tokens($text, $lang);
         $spans = [];
-        for ($i = 0; $i < count($tokens); $i++) {
+        for ($i = 0, $count = count($tokens); $i < $count; $i++) {
             $best = 0;
             foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
                 foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
                     $length = count($phrase);
-                    // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية".
-                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && ($tokens[$i + $j]->word === $phrase[$j] || ($n > 0 && $tokens[$i + $j]->word === 'ال'.$phrase[$j])); $j++);
+                    // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية". No phrase goes on behind a
+                    // comma: "say it before, you know that" is not "before you".
+                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && ($tokens[$i + $j]->word === $phrase[$j] || ($n > 0 && $tokens[$i + $j]->word === 'ال'.$phrase[$j])) && ! self::isParted($tokens[$i + $j]->gap); $j++);
                     if ($j === $length && $length > $best) {
                         $best = $length;
                     }
@@ -86,6 +111,12 @@ final class Words
         }
 
         return $spans;
+    }
+
+    /** Between two words of a phrase stands a mark that ends a part of the sentence. The one in "A.I." has no space behind it. */
+    private static function isParted(string $gap): bool
+    {
+        return $gap !== ' ' && $gap !== '.' && preg_match('/[,،;؛:.?!؟۔\n]/u', $gap) === 1;
     }
 
     /** A phrase of [$list] is the first thing that is said in [$text]. */
@@ -134,6 +165,13 @@ final class Words
     public static function isSame(string $word, string $other, string $lang): bool
     {
         return $word === $other || array_intersect(self::forms($word, $lang), self::forms($other, $lang)) !== [];
+    }
+
+    /** One of them is the other one with an ending: "phone" and "phones", "تلفون" and "التلفونات". */
+    public static function isAlike(string $word, string $other, string $lang): bool
+    {
+        return array_any(self::forms($word, $lang), static fn (string $one): bool => mb_strlen($one, 'UTF-8') >= self::SPOKEN
+            && array_any(self::forms($other, $lang), static fn (string $two): bool => mb_strlen($two, 'UTF-8') >= self::SPOKEN && (str_starts_with($one, $two) || str_starts_with($two, $one)))) || self::isSame($word, $other, $lang);
     }
 
     /**

@@ -38,8 +38,8 @@ async function letters(page, words, app) {
     await cdp.send("DOM.enable");
     await cdp.send("CSS.enable");
     const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
-    const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "[data-words]" });
-    const order = await page.$$eval("[data-words]", (els) => els.map((el) => Number(el.dataset.words)));
+    const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "[data-look-words]" });
+    const order = await page.$$eval("[data-look-words]", (els) => els.map((el) => Number(el.dataset.lookWords)));
     const used = await Promise.all(nodeIds.map((nodeId) => cdp.send("CSS.getPlatformFontsForNode", { nodeId }).then(({ fonts }) => fonts, () => [])));
     return used.flatMap((fonts, n) => {
       const { text, arabic, lang, voice, at, who } = words[order[n]];
