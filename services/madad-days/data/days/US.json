@@ -2,7 +2,7 @@
   "country": "US",
   "name": {"en": "United States", "ar": "الولايات المتحدة", "ur": "امریکہ"},
   "years": [2027, 2028],
-  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["us-law"]}],
+  "weekend": [{"days": ["sat", "sun"], "by_law": [], "sources": ["cldr-weekend", "us-law"]}],
   "moved": {"given_back": "listed", "says": "the days for a holiday on a weekend stand in the rows; states may have more holidays", "sources": ["us-fed", "us-private"]},
   "days": {
     "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},

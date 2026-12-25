@@ -2,7 +2,7 @@
   "country": "KW",
   "name": {"en": "Kuwait", "ar": "الكويت", "ur": "کویت"},
   "years": [2027, 2028],
-  "weekend": [{"from": "2007-09-01", "days": ["fri", "sat"], "by_law": [], "sources": ["kw-weekend", "kw-labour-2"]}],
+  "weekend": [{"from": "2007-09-01", "days": ["fri", "sat"], "by_law": [], "sources": ["cldr-weekend", "kw-weekend", "kw-labour-2"]}],
   "moved": {"given_back": "maybe", "says": "the Cabinet names the days of public offices for each holiday and often moves them beside a weekend", "sources": ["kw-2027"]},
   "days": {
     "new_year": {"en": "New Year's Day", "ar": "رأس السنة الميلادية", "ur": "نیا سال"},

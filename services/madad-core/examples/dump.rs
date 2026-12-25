@@ -190,6 +190,7 @@ fn main() -> io::Result<()> {
             Err(e) => json!({ "panic": format!("bad input line: {e}") }),
         };
         writeln!(out, "{}", json!({ "i": i, "out": got }))?;
+        out.flush()?; // one running process can answer line by line
     }
     out.flush()
 }
