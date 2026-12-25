@@ -94,7 +94,6 @@ class PretendRelay : Closeable {
 
     override fun close() {
         cable.close()
-        connections.forEach { it.socket?.cancel() }
         server.close()
     }
 

@@ -469,7 +469,7 @@ class CallRelayTest {
         connected(1)
         val before = threads("OkHttp")
         for (n in 1..1_000) {
-            relay.connections[n - 1].socket!!.cancel()
+            relay.cut()
             waitFor("connection ${n + 1}") { relay.connections.size > n && relay.connections[n].came.isNotEmpty() }
         }
         assertEquals("one for the whole call", 1, threads("call-relay"))
