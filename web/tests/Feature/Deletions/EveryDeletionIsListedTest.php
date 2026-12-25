@@ -252,6 +252,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Deletions/DeletedKinds.php: message_removed_at' => [$again, $again],
         'Services/Deletions/DeletedKinds.php: removed_at' => [$again, $again],
         'Services/Madad/AgreementLinks.php: withdrawn_at' => [$told],
+        'Services/Madad/ProjectFacts.php: withdrawn_at' => [$told],
         'Services/RetentionPolicy.php: audio_deleted_at' => ['moveGuarded() writes the line'],
         'Services/RetentionPolicy.php: deleted_at' => ['moveGuarded() tells the model\'s events itself'],
         'Services/ShareLinks.php: revoked_at' => [$told],
