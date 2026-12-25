@@ -183,8 +183,12 @@ impl Rooms {
         })
     }
 
-    /// Room for one question to a model.
+    /// Room for one question to a model. Without a word of the server on the room at its company there is none: nobody knows
+    /// what a question may take from our customers.
     pub(crate) fn one(self: &Arc<Self>, vendor: &'static str) -> Result<Pass, EngineError> {
+        if !self.all().contains_key(vendor) {
+            return Err(EngineError::RateLimited { retry_after: None });
+        }
         self.enter(vendor, 1)
     }
 

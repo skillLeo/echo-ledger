@@ -598,6 +598,19 @@ mod tests {
         assert!(!door.tells_no_money(), "it is not the money");
     }
 
+    #[test]
+    fn nothing_leaves_before_the_server_has_named_the_room_at_the_company() {
+        let rooms = Arc::new(Rooms::default());
+        let row = Row { models: vec![MODEL.to_owned()], timeout_ms: 1_200, most_asks: 9, most_cents: 9 };
+        let asks = Arc::new(Shared::new(Asks::from([(Kind::FirstLook.name().to_owned(), row)])));
+        let door = Door::new(asks, Arc::clone(&rooms), Money::of(50), Kinds::default());
+        let asked = || door.open(Kind::FirstLook, MODEL, "en", 1_000).map(Paid::unused);
+        assert_eq!(asked(), Err(WhyNot::Busy));
+        assert_eq!(door.kinds.used(Kind::FirstLook), (0, 0), "it did not leave, so it costs nothing");
+        rooms.told(COMPANY, Share::default());
+        assert_eq!(asked(), Ok(()));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_busy_company_is_left_alone_by_every_call_and_that_costs_nothing() {
         let World { asks, rooms, door, .. } = world(50, 9, 9);
