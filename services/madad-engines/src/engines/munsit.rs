@@ -11,15 +11,18 @@
 //! - `hotwords` is one text, its entries parted by commas or new lines. "Short lists of 5-30 genuinely rare terms work
 //!   best; very long lists dilute the effect." When they would leave the text empty, the vendor hears the clip again
 //!   without them.
-//! - Times are seconds. `return_confidence` is false when it is left out.
+//! - `return_confidence` is false when it is left out.
+//! - No page names the unit of `start` and `end`. It can only be seconds: the examples count from 0.24 to 0.31 in a clip
+//!   whose `duration`, "in seconds", is 53.66. Were it another one, the words would lie outside the clip and be left out
+//!   (src/answer.rs).
 //! - Each region has its own dashboard and its own keys: a key of one is refused in the others. `ae` keeps the data in
 //!   the UAE, `sa` in Saudi Arabia, `global` is in the EU.
 //! - The vendor keeps sound and text, with no end named. "Delete a transcription and its stored audio through the
 //!   history endpoints", says the page, and it names `GET /history/speech-to-text/:id`.
 //! - **Not confirmed: the delete call itself.** No page and no line of the API's description shows it. The driver sends
-//!   `DELETE` to the address of that `GET`. If this is not the call, the vendor may answer 404, and that looks the same
-//!   as a copy that is gone ([`crate::copies`]). So before a real call goes there: ask the vendor, or delete one
-//!   invented clip and see that the `GET` no longer finds it.
+//!   `DELETE` to the address of that `GET`. If this is not the call, the vendor may answer 404 for every clip. So only a
+//!   success counts as deleted; anything else is a copy that may be left ([`crate::copies`]). Before a real call goes
+//!   there: ask the vendor, or delete one invented clip and see that the `GET` no longer finds it.
 //! - An account can turn on "HIPAA Mode": no stored recordings, sound in memory only. Whether a transcription over the
 //!   API then leaves its text behind is not said.
 //! - Sound and text train no model without the customer's written yes (terms, 5.4 of the part for customers).
@@ -103,12 +106,6 @@ struct Envelope<T> {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Kept {
-    transcription_id: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct Transcript {
     transcription: String,
     timestamps: Option<Vec<HeardWord>>,
@@ -117,7 +114,7 @@ struct Transcript {
 #[derive(Deserialize)]
 struct HeardWord {
     word: String,
-    /// Seconds from the start of the clip.
+    /// Seconds from the start of the clip, as in the page's examples.
     start: Option<f64>,
     end: Option<f64>,
     confidence: Option<f64>,
@@ -137,6 +134,11 @@ impl From<Transcript> for Answer {
 }
 
 impl Driver for Munsit {
+    /// The address of the delete is a guess.
+    fn missing_is_gone(&self) -> bool {
+        false
+    }
+
     fn send(&self, mut call: Call) -> Pending<'_, Result<Answer, EngineError>> {
         Box::pin(async move {
             let mut form = Form::new()
@@ -151,9 +153,8 @@ impl Driver for Munsit {
                 form = form.text("hotwords", call.terms.0.join(","));
             }
             let reply = self.http.send(self.http.post("/api/v1/audio/transcribe").multipart(form)).await?;
-            // The id is read alone and first: whatever the rest of the answer is, the copy is deleted.
-            let kept: Envelope<Kept> = reply.json()?;
-            if let Some(id) = kept.data.transcription_id {
+            // The id first: whatever the rest of the answer is, the copy is deleted.
+            if let Some(id) = reply.id("transcriptionId") {
                 call.copies.delete_later(self.http.delete(&format!("/api/v1/history/speech-to-text/{}", path_id(&id)?)));
             }
             let answer: Envelope<Transcript> = reply.json()?;

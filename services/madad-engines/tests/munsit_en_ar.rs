@@ -42,13 +42,14 @@ fn deletes(vendor: &PretendVendor) -> Vec<String> {
     vendor.lines().into_iter().filter(|line| line.starts_with("DELETE")).collect()
 }
 
-async fn heard(data: &str) -> (Result<Heard, EngineError>, Vec<String>) {
+/// What is made of this answer, the deletes after it, and how many copies may be left at the vendor.
+async fn heard(data: &str) -> (Result<Heard, EngineError>, Vec<String>, u64) {
     let vendor = vendor().await;
     vendor.on(ROUTE, Reply::json(&format!(r#"{{"statusCode": 200, "data": {data}, "message": "Success"}}"#)));
     let engine = vendor.engine("munsit-en-ar");
     let heard = engine.hear(&clip(2_400), &Ask::new("ar-mixed", &[])).await;
-    assert!(engine.copies_gone(SOON).await);
-    (heard, deletes(&vendor))
+    assert_eq!(engine.copies_gone(SOON).await, engine.copies_left() == 0, "all gone, or one may be left");
+    (heard, deletes(&vendor), engine.copies_left())
 }
 
 #[tokio::test]
@@ -156,10 +157,10 @@ async fn words_times_confidence_and_cost_come_back() {
 
 #[tokio::test]
 async fn silence_and_what_is_left_out_stay_empty() {
-    let (silent, deleted) = heard(r#"{"transcriptionId": "3d1c8a52-0b6e-4f27-8a90-5e4b7c21d9f6", "transcription": "", "timestamps": []}"#).await;
+    let (silent, deleted, left) = heard(r#"{"transcriptionId": "3d1c8a52-0b6e-4f27-8a90-5e4b7c21d9f6", "transcription": "", "timestamps": []}"#).await;
     let silent = silent.unwrap();
     assert_eq!((silent.text.as_str(), silent.words.len(), silent.confidence), ("", 0, None));
-    assert_eq!(deleted, [DELETE]);
+    assert_eq!((deleted, left), (vec![DELETE.to_owned()], 0));
 
     // What this model answers when nobody asks for times.
     let no_words = heard(r#"{"transcription": "ال deal تمام", "timestamps": []}"#).await.0.unwrap();
@@ -190,12 +191,26 @@ async fn it_has_the_regions_the_price_and_the_key_of_munsit() {
 
 #[tokio::test]
 async fn the_copy_is_deleted_after_an_answer_and_after_an_unreadable_one() {
-    let (heard_well, deleted) = heard(r#"{"transcriptionId": "3d1c8a52-0b6e-4f27-8a90-5e4b7c21d9f6", "transcription": "تمام"}"#).await;
-    assert_eq!((heard_well.unwrap().text.as_str(), deleted), ("تمام", vec![DELETE.to_owned()]));
+    let (heard_well, deleted, left) = heard(r#"{"transcriptionId": "3d1c8a52-0b6e-4f27-8a90-5e4b7c21d9f6", "transcription": "تمام"}"#).await;
+    assert_eq!((heard_well.unwrap().text.as_str(), deleted, left), ("تمام", vec![DELETE.to_owned()], 0));
     let unreadable = heard(r#"{"transcriptionId": "3d1c8a52-0b6e-4f27-8a90-5e4b7c21d9f6", "transcription": 7}"#).await;
-    assert_eq!(unreadable, (Err(EngineError::BadAnswer), vec![DELETE.to_owned()]));
+    assert_eq!(unreadable, (Err(EngineError::BadAnswer), vec![DELETE.to_owned()], 0));
     let unsafe_id = heard(r#"{"transcriptionId": "../speech-to-text", "transcription": "تمام"}"#).await;
-    assert_eq!(unsafe_id, (Err(EngineError::BadAnswer), vec![]));
+    assert_eq!(unsafe_id, (Err(EngineError::BadAnswer), vec![], 1), "it may be left");
+}
+
+#[tokio::test]
+async fn a_copy_that_is_not_found_may_be_left() {
+    let vendor = vendor().await;
+    vendor.on(DELETE, Reply::status(410));
+    vendor.on(DELETE, Reply::status(404));
+    let engine = vendor.engine("munsit-en-ar");
+    for left in [1, 2, 2] {
+        engine.hear(&clip(500), &Ask::new("ar", &[])).await.unwrap();
+        assert!(!engine.copies_gone(SOON).await, "never all gone again");
+        assert_eq!(engine.copies_left(), left, "only a success counts as deleted");
+    }
+    assert_eq!(deletes(&vendor).len(), 3);
 }
 
 #[tokio::test]

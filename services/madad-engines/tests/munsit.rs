@@ -51,13 +51,14 @@ fn answer(data: &str) -> Reply {
     Reply::json(&format!(r#"{{"statusCode": 200, "data": {data}, "message": "Success"}}"#))
 }
 
-async fn heard(reply: Reply) -> (Result<Heard, EngineError>, Vec<String>) {
+/// What is made of this answer, the deletes after it, and how many copies may be left at the vendor.
+async fn heard(reply: Reply) -> (Result<Heard, EngineError>, Vec<String>, u64) {
     let vendor = vendor().await;
     vendor.on(ROUTE, reply);
     let engine = vendor.engine("munsit");
     let heard = engine.hear(&clip(1_200), &Ask::new("ar", &[])).await;
-    assert!(engine.copies_gone(SOON).await);
-    (heard, deletes(&vendor))
+    assert_eq!(engine.copies_gone(SOON).await, engine.copies_left() == 0, "all gone, or one may be left");
+    (heard, deletes(&vendor), engine.copies_left())
 }
 
 #[tokio::test]
@@ -144,10 +145,10 @@ async fn words_times_confidence_and_cost_come_back() {
 async fn silence_is_an_answer_too() {
     for words in [r#", "timestamps": []"#, r#", "timestamps": null"#, ""] {
         let silence = answer(&format!(r#"{{"transcriptionId": "805059bf-7c3f-4a1e-9d2b-1f0c6ae83b47", "transcription": ""{words}}}"#));
-        let (silent, deleted) = heard(silence).await;
+        let (silent, deleted, left) = heard(silence).await;
         let silent = silent.unwrap();
         assert_eq!((silent.text.as_str(), silent.words.len(), silent.confidence), ("", 0, None));
-        assert_eq!(deleted, [DELETE]);
+        assert_eq!((deleted, left), (vec![DELETE.to_owned()], 0));
     }
 }
 
@@ -203,24 +204,44 @@ async fn an_answer_that_cannot_be_read_is_deleted_too() {
         kept(r#", "transcription": null"#),
         kept(r#", "transcription": "تمام", "timestamps": [{"word": "تمام", "start": "0.1", "end": "0.4"}]"#),
     ] {
-        assert_eq!(heard(reply).await, (Err(EngineError::BadAnswer), vec![DELETE.to_owned()]));
+        assert_eq!(heard(reply).await, (Err(EngineError::BadAnswer), vec![DELETE.to_owned()], 0));
+    }
+    let half = r#"{"statusCode": 200, "data": {"transcriptionId": "805059bf-7c3f-4a1e-9d2b-1f0c6ae83b47", "transcription": "أبغى تس"#;
+    for body in [half, GOOD] {
+        assert_eq!(heard(Reply::json(body).cut()).await, (Err(EngineError::Network), vec![DELETE.to_owned()], 0), "{body}: it broke off");
     }
 }
 
 #[tokio::test]
-async fn without_a_safe_id_nothing_is_deleted() {
+async fn without_a_safe_id_nothing_is_deleted_and_a_copy_may_be_left() {
     let text = r#""transcription": "تمام", "timestamps": []"#;
-    for id in ["", r#""transcriptionId": null, "#] {
-        let (heard, deleted) = heard(answer(&format!("{{{id}{text}}}"))).await;
-        assert_eq!((heard.unwrap().text.as_str(), deleted.len()), ("تمام", 0), "the text still counts");
+    for id in ["", r#""transcriptionId": null, "#, r#""transcriptionId": "", "#] {
+        let (heard, deleted, left) = heard(answer(&format!("{{{id}{text}}}"))).await;
+        assert_eq!((heard.unwrap().text.as_str(), deleted.len(), left), ("تمام", 0, 1), "{id}: the text still counts");
     }
-    for id in ["../speech-to-text", "805059bf/7c3f", "805059bf?all=true", ""] {
+    for id in ["../speech-to-text", "805059bf/7c3f", "805059bf?all=true"] {
         let reply = answer(&format!(r#"{{"transcriptionId": "{id}", {text}}}"#));
-        assert_eq!(heard(reply).await, (Err(EngineError::BadAnswer), vec![]), "{id}: no id goes into a path unread");
+        assert_eq!(heard(reply).await, (Err(EngineError::BadAnswer), vec![], 1), "{id}: no id goes into a path unread");
     }
-    for status in [400, 402, 500] {
+    for (status, left) in [(400, 1), (500, 1), (402, 0)] {
         let refused = Reply::status(status).body(r#"{"errorCode": 1, "errorMessage": "secretword"}"#);
-        assert_eq!(heard(refused).await, (Err(EngineError::Refused(status)), vec![]));
+        assert_eq!(heard(refused).await, (Err(EngineError::Refused(status)), vec![], left), "without credits the sound is not looked at");
+    }
+}
+
+#[tokio::test]
+async fn only_a_success_counts_as_deleted() {
+    // 0: the answer to this try comes after nobody waits for it any more.
+    for replies in [vec![404], vec![410], vec![0, 404]] {
+        let vendor = vendor().await;
+        for status in &replies {
+            let reply = if *status == 0 { Reply::status(200).after(Duration::from_secs(8)) } else { Reply::status(*status) };
+            vendor.on(DELETE, reply);
+        }
+        let engine = vendor.engine("munsit");
+        engine.hear(&clip(500), &Ask::new("ar", &[])).await.unwrap();
+        assert!(!engine.copies_gone(SOON).await, "{replies:?}: the address is a guess, and a wrong one answers like this for every clip");
+        assert_eq!((deletes(&vendor).len(), engine.copies_left()), (replies.len(), 1), "{replies:?}");
     }
 }
 
