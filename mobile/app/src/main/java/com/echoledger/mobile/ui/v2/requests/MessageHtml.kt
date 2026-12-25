@@ -91,7 +91,7 @@ internal object MessageHtml {
                             ordered -> "$n."
                             else -> "•"
                         }
-                        MessageBlock.Item(marker, (lists.size - 1).coerceAtLeast(0), t, dir)
+                        MessageBlock.Item(marker, (lists.size - 1).coerceIn(0, MAX_INDENT), t, dir)
                     }
 
                     quotes > 0 -> MessageBlock.Quote(t, dir)
@@ -223,6 +223,9 @@ internal object MessageHtml {
 
     /** The most lines one block or table cell is drawn with. */
     const val MAX_LINES = 100
+
+    /** A list nested deeper than this is drawn at this depth, as the server's plain copy does: its words keep their room. */
+    const val MAX_INDENT = 4
 
     /** An inline element's look on top of the one around it; null for one that changes nothing. */
     private fun mark(tag: String, attrs: Map<String, String>, outer: Mark?, look: MessageLook): Mark? {
