@@ -677,6 +677,43 @@ async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
     assert!(events.lock().unwrap().is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_wanted_while_a_no_is_on_its_way_is_a_new_question() {
+    let relay = Relay::start(vec![Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |n| (n == 2).then_some(NoTicket::Never)));
+    server.may_go.add_permits(1);
+    let (sender, events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    sender.wants_another();
+    // The sender has seen it before the no comes.
+    tokio::time::sleep(A_MOMENT).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert_eq!(*server.asked.lock().unwrap(), 3, "once");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+/// The question that was on its way goes with the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_asked_for_when_the_connection_broke_is_asked_for_on_the_next_one() {
+    let relay = Relay::start(vec![Does::Dies(1), Does::Listens]).await;
+    let (talk, server) = (Arc::<Newer>::default(), slow(&relay, |_| None));
+    server.may_go.add_permits(1);
+    let (sender, _events) = sender_with(server.tickets.clone(), talk.clone(), quick());
+    let recording = Recording::start();
+    recording.listen(Channel::Mic, Some(&sender));
+    until("the connection", || relay.got.lock().unwrap().tickets.len() == 1).await;
+    sender.wants_another();
+    server.was_asked(2).await;
+    play(&recording, (0..100).map(|n| chunk(Channel::Mic, n * PACKET, PACKET, nanos(n * PACKET))).collect()).await;
+    until("the next connection", || relay.got.lock().unwrap().tickets.len() == 2).await;
+    server.may_go.add_permits(100);
+    until("the newest", || talk.all() == ["t3"]).await;
+}
+
 /// A relay that was away hears of it as soon as it is back, though the ticket it is opened with is still good.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_was_wanted_while_the_relay_was_away_comes_when_it_is_back() {
@@ -860,10 +897,12 @@ impl Talk for Words {
         *self.sound.lock().unwrap()
     }
     fn next(&self) -> Next {
-        match self.waiting.lock().unwrap().is_empty() {
-            true => Next::Nothing,
-            false if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
-            false => Next::Text,
+        match self.waiting.lock().unwrap().front().map(String::as_str) {
+            None => Next::Nothing,
+            Some(_) if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
+            // The first part of the whole call takes its turn as any other text.
+            Some("t7") => Next::FirstPart,
+            Some(_) => Next::Text,
         }
     }
     fn take(&self) -> Option<String> {
@@ -939,7 +978,11 @@ impl Talk for Pages {
         Sound::Goes
     }
     fn next(&self) -> Next {
-        if self.left() == 0 { Next::Nothing } else { Next::Part }
+        match self.0.lock().unwrap().last().map(String::as_str) {
+            None => Next::Nothing,
+            Some("part 0") => Next::FirstPart,
+            Some(_) => Next::Part,
+        }
     }
     fn take(&self) -> Option<String> {
         self.0.lock().unwrap().pop()

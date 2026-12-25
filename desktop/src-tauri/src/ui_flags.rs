@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 42] = [
+pub const KNOWN: [&str; 43] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -88,6 +88,8 @@ pub const KNOWN: [&str; 42] = [
     "md_check",
     "md_people",
     "md_agreed",
+    // Numbers are kept from the speech engines (MQ-12): the window says so under a name with a number in it.
+    "gt_numbers",
 ];
 
 /// The event the window hears when the cached flags change.

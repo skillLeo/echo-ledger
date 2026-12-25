@@ -1,5 +1,6 @@
 //! `--smoke-test --call-window --stands <seconds>`: the call window stays open with a call of made-up lines and says once
 //! a second how it stands, so a test from outside can make the screen smaller, end the page's process or take a picture.
+//! `--words <lines>`, with it: numbered words in place of the made-up lines, each measured up to the screen ([`super::words`]).
 //! `--slow <n>`: every limit of the call window's test is n times as long, for a computer that is kept busy on purpose.
 //! `--letters <percent>`: the window's page is that large, as Zoom in the app makes it. `--seen`: others would see the window
 //! in a screen share, as after a press on its own switch, so a picture of the made-up call can be taken.
@@ -20,11 +21,14 @@ use crate::overlay::call;
 
 pub const STANDS_ARG: &str = "--stands";
 pub const SLOW_ARG: &str = "--slow";
+pub const WORDS_ARG: &str = "--words";
 pub const LETTERS_ARG: &str = "--letters";
 pub const SEEN_ARG: &str = "--seen";
 /// Three hours and a little: the longest test of the list.
 pub const MOST_SECONDS: u64 = 12_000;
 pub const MOST_SLOW: u64 = 20;
+/// More lines than three hours of talk have.
+pub const MOST_LINES: u64 = 10_000;
 /// The largest letters that Zoom gives (`lib/zoom.ts`).
 pub const MOST_LETTERS: u64 = 200;
 
@@ -32,6 +36,8 @@ pub const MOST_LETTERS: u64 = 200;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Asked {
     pub stands: Option<Duration>,
+    /// So many lines stand there before the words that are measured.
+    pub words: Option<u64>,
     pub slow: u32,
     /// In percent.
     pub letters: Option<u32>,
@@ -46,12 +52,14 @@ pub fn asked(args: impl IntoIterator<Item = String>, test_app: bool) -> Result<A
         let number = args.get(at + 1).and_then(|number| number.parse().ok()).filter(|number| (1..=most).contains(number));
         number.map(Some).ok_or_else(|| format!("{name} wants a whole number from 1 to {most}"))
     };
-    Ok(Asked {
+    let asked = Asked {
         stands: number(STANDS_ARG, MOST_SECONDS)?.map(Duration::from_secs),
+        words: number(WORDS_ARG, MOST_LINES)?,
         slow: number(SLOW_ARG, MOST_SLOW)?.unwrap_or(1) as u32,
         letters: number(LETTERS_ARG, MOST_LETTERS)?.map(|percent| percent as u32),
         seen: test_app && args.iter().any(|arg| arg == SEEN_ARG),
-    })
+    };
+    if asked.words.is_some() && asked.stands.is_none() { Err(format!("{WORDS_ARG} wants {STANDS_ARG}")) } else { Ok(asked) }
 }
 
 /// The recording the made-up call belongs to. It is no recording of the app's.
@@ -77,9 +85,13 @@ const LINES: [(Side, &str, &str); 8] = [
 
 /// Line `n` (from 0) while it is spoken, and as it ends (pure).
 pub fn line(n: u64) -> (Input, Input) {
+    line_at(n, n * LINE_EVERY.as_millis() as u64)
+}
+
+/// The same line at another place of the recording (pure).
+pub fn line_at(n: u64, start_ms: u64) -> (Input, Input) {
     let (side, lang, text) = LINES[(n % LINES.len() as u64) as usize];
     let ear_line = n + 1;
-    let start_ms = n * LINE_EVERY.as_millis() as u64;
     let mut fixed: Vec<String> = text.split(' ').map(str::to_owned).collect();
     let moving = fixed.split_off(fixed.len() / 2);
     let lang = Some(lang.to_owned());
@@ -116,12 +128,22 @@ pub fn made_up_call_runs() -> bool {
     SINCE.get().is_some()
 }
 
+/// How long the made-up call runs.
+pub fn elapsed_ms() -> u64 {
+    SINCE.get().map_or(0, |since| since.elapsed().as_millis() as u64)
+}
+
+/// Something ear 1 heard in it.
+pub fn put(input: Input) {
+    crate::madad::made_up_words(Told { recording: RECORDING.into(), input });
+}
+
 /// The made-up call, as the app would record it. `None` in every other start of the app.
 pub fn made_up_recording() -> Option<Recorded> {
-    SINCE.get().map(|since| Recorded {
+    made_up_call_runs().then(|| Recorded {
         recording: RECORDING.into(),
         paused: false,
-        elapsed_ms: since.elapsed().as_millis() as u64,
+        elapsed_ms: elapsed_ms(),
         captions: Captions::On,
         app: None,
         reads: crate::words::language(),
@@ -153,11 +175,12 @@ pub fn page_of(answer: &str) -> Value {
     serde_json::from_str::<String>(answer).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
 }
 
-fn page_says(app: &tauri::AppHandle) -> Value {
+/// What the page answers to `asks`, a text that is JSON. Null when it does not.
+pub fn page_answers(app: &tauri::AppHandle, asks: &str) -> Value {
     use tauri::Manager;
     let Some(window) = app.get_webview_window(call::CALL) else { return Value::Null };
     let (tell, told) = channel();
-    if window.eval_with_callback(PAGE, move |answer| drop(tell.send(answer))).is_err() {
+    if window.eval_with_callback(asks, move |answer| drop(tell.send(answer))).is_err() {
         return Value::Null;
     }
     // A page whose process is gone never answers.
@@ -190,7 +213,6 @@ pub fn begin_made_up_call(app: &tauri::AppHandle) {
 pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(bool)) {
     let from = Instant::now();
     let (mut begun, mut ended, mut second) = (0, 0, 0);
-    let put = |input: Input| crate::madad::made_up_words(Told { recording: RECORDING.into(), input });
     while from.elapsed() < stands {
         let (begin, end) = due(from.elapsed());
         while begun < begin || ended < end {
@@ -207,7 +229,7 @@ pub fn keep_standing(app: &tauri::AppHandle, stands: Duration, tell: &dyn Fn(boo
             let mut now = call::how_it_stands(app);
             now["second"] = json!(second);
             now["said"] = json!(begun);
-            now["page"] = page_says(app);
+            now["page"] = page_answers(app, PAGE);
             super::say(&format!("stands {now}"));
             second = from.elapsed().as_secs() + 1;
         }
@@ -225,16 +247,21 @@ mod tests {
 
     #[test]
     fn the_words_are_read_in_the_test_app_and_do_nothing_in_the_one_people_get() {
-        let ordinary = Asked { stands: None, slow: 1, letters: None, seen: false };
+        let ordinary = Asked { stands: None, words: None, slow: 1, letters: None, seen: false };
+        let ninety = Asked { stands: Some(Duration::from_secs(90)), ..ordinary };
         assert_eq!(asked(args(""), true), Ok(ordinary));
-        assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), slow: 4, ..ordinary }));
+        assert_eq!(asked(args("--stands 90 --slow 4"), true), Ok(Asked { slow: 4, ..ninety }));
         assert_eq!(asked(args("--slow 4"), true), Ok(Asked { slow: 4, ..ordinary }));
-        assert_eq!(asked(args("--stands 90 --letters 200 --seen"), true), Ok(Asked { stands: Some(Duration::from_secs(90)), letters: Some(200), seen: true, slow: 1 }));
-        for more in ["--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large"] {
+        assert_eq!(asked(args("--stands 90 --letters 200 --seen"), true), Ok(Asked { letters: Some(200), seen: true, ..ninety }));
+        assert_eq!(asked(args("--stands 90 --words 3000"), true), Ok(Asked { words: Some(3000), ..ninety }));
+        for more in [
+            "--stands", "--stands 0", "--stands -5", "--stands soon", "--stands --slow 4", "--stands 12001", "--slow 21", "--letters", "--letters 201", "--letters large",
+            "--words 3000", "--stands 90 --words", "--stands 90 --words 10001",
+        ] {
             assert!(asked(args(more), true).is_err(), "{more}: a mistake is said, and no other test runs in its place");
             assert_eq!(asked(args(more), false), Ok(ordinary), "{more}");
         }
-        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen"), false), Ok(ordinary));
+        assert_eq!(asked(args("--stands 90 --slow 4 --letters 200 --seen --words 10"), false), Ok(ordinary));
     }
 
     #[test]

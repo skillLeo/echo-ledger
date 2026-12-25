@@ -6,10 +6,16 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::{Deserialize, Serialize};
+
 use crate::call_guard::IN_PERSON_SOURCE as NO_APP;
 
+pub mod gate;
+mod held;
+
 /// What is about to begin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// The call is recorded and translated.
     Recording,
@@ -18,7 +24,8 @@ pub enum Kind {
 }
 
 /// One question about everybody on the call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Question {
     RecordAndTranslate,
     Record,
@@ -216,9 +223,23 @@ impl Now {
         self.0.as_mut().map(|call| &mut call.step)
     }
 
+    /// Asked once more right before the recording begins, as a start takes a moment: whether `yes` still counts. Not when
+    /// somebody said no meanwhile, the person asked again or changed the kind, or the call is over or another one: each of
+    /// them begins a new round.
+    pub fn still(&self, yes: &Yes) -> bool {
+        self.0.as_ref().is_some_and(|call| call.step.round == yes.round)
+    }
+
     /// What the start after the yes needs: the app of the call, and whether the app found it by itself.
     pub fn call(&self) -> Option<(&str, bool)> {
         self.0.as_ref().map(|call| (call.app.as_deref().unwrap_or(NO_APP), call.found))
+    }
+
+    /// The app follows the call that is there, whoever started it: it tells its end, and its recording ends with it.
+    pub fn follow(&mut self) {
+        if let Some(call) = self.0.as_mut() {
+            call.found = true;
+        }
     }
 
     /// The call is over: its answers go with it.
@@ -226,11 +247,28 @@ impl Now {
         self.0 = None;
     }
 
-    /// The window was closed. Nothing tells the end of a call without an app, so its answers go now: they must not wait for
-    /// the next call.
-    pub fn window_closed(&mut self) {
-        if self.0.as_ref().is_some_and(|call| call.app.is_none()) {
+    /// The app tells that a call in `app` is over. True when it was this one.
+    pub fn ended(&mut self, app: &str) -> bool {
+        let this = self.0.as_ref().is_some_and(|call| call.app.as_deref().is_none_or(|there| there == app));
+        if this {
             self.over();
+        }
+        this
+    }
+
+    /// Whether anything will tell the end of this call: the app follows it, or will find it, as it has a name and the app
+    /// finds calls by itself now (`finds_calls`).
+    pub fn end_is_told(&self, finds_calls: bool) -> bool {
+        self.0.as_ref().is_some_and(|call| call.found || (finds_calls && call.app.is_some()))
+    }
+
+    /// The window was closed. A half-given answer never waits, and where nothing tells the end of the call all of it goes now:
+    /// it must not wait for the next call.
+    pub fn window_closed(&mut self, finds_calls: bool) {
+        if !self.end_is_told(finds_calls) {
+            self.over();
+        } else if let Some(step) = self.step() {
+            step.forget();
         }
     }
 }
@@ -253,6 +291,31 @@ mod tests {
     use super::*;
 
     const BOTH: &[Question] = &[Question::Record, Question::Translate];
+
+    #[test]
+    fn a_no_while_the_recording_is_being_started_still_counts() {
+        /// A call whose yes was just taken for its start.
+        fn under_way() -> (Now, Yes) {
+            let mut now = Now::default();
+            now.ask("zoom", Kind::Recording, true);
+            let step = now.step().unwrap();
+            step.kind().asks().iter().for_each(|q| assert!(step.everybody_said_yes(*q, 1)));
+            let yes = step.take_yes().unwrap();
+            (now, yes)
+        }
+        let after = |what: fn(&mut Now)| {
+            let (mut now, yes) = under_way();
+            what(&mut now);
+            now.still(&yes)
+        };
+        assert!(after(|_| ()), "nothing happened meanwhile");
+        assert!(after(|now| assert!(!now.ask("zoom", Kind::Recording, false))), "the app only tried again");
+        assert!(!after(|now| now.step().unwrap().someone_said_no()), "somebody said no");
+        assert!(!after(|now| now.step().unwrap().ask_again()), "it is being asked again");
+        assert!(!after(|now| assert!(now.ask("zoom", Kind::ReadOnly, true))), "another kind");
+        assert!(!after(|now| assert!(now.ask("teams", Kind::Recording, false))), "another call");
+        assert!(!after(Now::over), "the call is over");
+    }
 
     #[test]
     fn nothing_starts_before_the_yes_and_the_yes_says_what_was_pressed_and_when() {
@@ -450,10 +513,21 @@ mod tests {
     fn answers_of_a_call_without_an_app_go_with_the_window() {
         let mut now = Now::default();
         now.ask("other", Kind::Recording, true);
-        now.window_closed();
+        now.window_closed(true);
         assert!(now.step().is_none());
         now.ask("zoom", Kind::Recording, false);
-        now.window_closed();
+        now.window_closed(true);
         assert!(now.step().is_some(), "the end of a found call is told");
+        // Two questions: one yes alone never waits behind a closed window.
+        let mut step = Step::asking(Kind::Recording, BOTH);
+        step.everybody_said_yes(Question::Record, 1);
+        now.0.as_mut().unwrap().step = step;
+        now.window_closed(true);
+        assert_eq!(now.step().unwrap().answers(), [(Question::Record, None), (Question::Translate, None)]);
+        // With the app's own search for calls off, nothing tells the end of a call that was only pressed for.
+        let mut now = Now::default();
+        now.ask("zoom", Kind::Recording, true);
+        now.window_closed(false);
+        assert!(now.step().is_none());
     }
 }

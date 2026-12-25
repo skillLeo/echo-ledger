@@ -276,6 +276,12 @@ it('is off at every address when what is saved is missing, broken or cannot be r
         'nothing' => [$saves(null)], 'a yes alone' => [$saves(true)], 'a word' => [$saves('on')], 'a number' => [$saves(1)], 'a list' => [$saves([true])],
         'no switch in it' => [$saves(['by' => 1, 'at' => '2026-12-25T12:00:00+00:00'])], 'a switch that is a word' => [$saves(['on' => 'true'])],
         'a switch that is a number' => [$saves(['on' => 1])], 'a switch that is a list' => [$saves(['on' => [true]])],
-        'text that is no JSON' => [$raw(['value' => '{"on": true'])],
+        // MariaDB takes no such text into the column by itself: a copy that broke on its way can still hold it.
+        'text that is no JSON' => [function () use ($raw): void {
+            $isMaria = in_array(DB::connection()->getDriverName(), ['mariadb', 'mysql'], true);
+            $isMaria && DB::statement('set check_constraint_checks = 0');
+            $raw(['value' => '{"on": true'])();
+            $isMaria && DB::statement('set check_constraint_checks = 1');
+        }],
     ];
 });

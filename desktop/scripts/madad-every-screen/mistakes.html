@@ -80,6 +80,19 @@
       const onlySign = () => { $("back").lastChild.remove(); $("back").setAttribute("aria-label", T.back); };
       const field = (pale) => { $("quiet").insertAdjacentHTML("afterend", `<input class="mdx-in" lang="${lang}" aria-label="${T.again}" placeholder="${T.again}" style="font: inherit; background: #1d1d21; color: #f2f2f4; border: 1px solid #7a7a84; padding: 6px"><style>.mdx-in::placeholder { color: ${pale}; opacity: 1; } .mdx-in:focus-visible { outline: 2px solid #5fd3c4; }</style>`); };
 
+      // Three of the same button: the Tab key stops at the newest, the arrow keys go on from there.
+      const column = (step) => {
+        $("price").insertAdjacentHTML("afterend", `<div class="mdx-row">${[1, 2, 3].map((n) => `<button type="button" class="mdx-again" tabindex="${n === 3 ? 0 : -1}">${T.again} ${n}</button>`).join("")}</div>`);
+        const all = [...document.querySelectorAll(".mdx-again")];
+        all.forEach((one, n) => one.addEventListener("keydown", ({ key }) => {
+          const to = all[n + ({ ArrowUp: -step, ArrowDown: step }[key] ?? all.length)];
+          if (!to) return;
+          for (const other of all) other.tabIndex = other === to ? 0 : -1;
+          to.focus();
+        }));
+      };
+      const note = (line) => line.insertAdjacentHTML("beforeend", '<span class="mdw-note" lang="ur" dir="rtl" data-face="ur"><span class="mdw-note-words">صاف ہے</span></span>');
+
       const MISTAKES = {
         "play-turned": () => { $("play").firstElementChild.style.transform = "scaleX(-1)"; },
         "arrow-not-turned": () => { $("back").firstElementChild.classList.remove("turns"); },
@@ -103,6 +116,7 @@
         "urdu-in-arabic-face": () => { $("box").style.fontFamily = 'Inter, "IBM Plex Sans Arabic"'; },
         "line-in-menu-face": () => { $("line").dataset.face = "ar"; },
         "menu-in-line-face": () => { $("title").dataset.face = "ur"; },
+        "note-in-line-face": () => note($("newest")),
         "urdu-in-two-faces": () => { $("line").style.fontFamily = 'Inter, half, "Noto Nastaliq Urdu"'; },
         "system-letters": () => { $("title").style.fontFamily = "Courier"; },
         "too-high": () => { document.body.style.overflow = "auto"; const far = document.createElement("i"); far.style.cssText = "position:absolute;top:2400px;width:1px;height:1px;opacity:0"; document.body.append(far); },
@@ -121,6 +135,7 @@
         "contrast-empty-field": () => { field("#4a4a52"); },
         "newest-cut": () => { $("newest").style.marginBottom = "-24px"; },
         "tab-misses": () => { $("back").tabIndex = -1; },
+        "arrows-miss-one": () => column(2),
         "focus-not-seen": () => { $("back").style.outline = "none"; },
         "focus-in-the-colour-of-the-page": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: 2px solid #131316; }</style>"); },
         "focus-is-a-shadow-that-was-there": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back { box-shadow: 0 1px 2px #000; } #back:focus-visible { outline: none; }</style>"); },
@@ -158,6 +173,8 @@
         "a-name-of-three-words": () => { if (lang === "en") $("quote").innerHTML = "<bdi>عبدالرحمن بن عبدالعزيز</bdi> 50%"; },
         "a-ring-of-shadow": () => { document.head.insertAdjacentHTML("beforeend", "<style>#back:focus-visible { outline: none; box-shadow: 0 0 0 2px #5fd3c4; }</style>"); },
         "busy": () => { $("back").setAttribute("aria-busy", "true"); $("back").style.opacity = ".35"; },
+        "arrows-go-on": () => column(1),
+        "note-under-an-urdu-line": () => note($("line").parentElement),
         "said-or-own": () => { $("line").className = "mdx-line"; $("line").dataset.face = "ar"; },
       };
       // A change of strength is no movement, so it is on the clean page.

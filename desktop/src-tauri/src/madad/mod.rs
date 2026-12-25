@@ -148,6 +148,7 @@ pub fn sign_in_ends() {
     after::forget();
     filing::forget();
     share_card::forget();
+    crate::overlay::call::sign_in_ends();
     let calls = runs().as_ref().map(|runs| runs.calls.clone());
     if let Some(calls) = calls {
         calls.end_all();
@@ -172,6 +173,19 @@ pub async fn pass_on(mut heard: UnboundedReceiver<Told>, door: Door) {
 pub fn made_up_words(told: Told) {
     if let Some(runs) = &*runs() {
         runs.door.put(Order::Heard(told));
+    }
+}
+
+/// Follows the made-up call beside its window (`smoke::words`).
+pub fn made_up_reader(label: &str, reader: Box<dyn Reader>) {
+    if let Some(runs) = &*runs() {
+        let label = label.to_string();
+        runs.door.put(Order::Follow {
+            label,
+            from: None,
+            lines: Some(0),
+            reader,
+        });
     }
 }
 

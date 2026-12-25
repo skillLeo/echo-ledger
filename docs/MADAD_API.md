@@ -156,10 +156,14 @@ A ticket lets the app send the sound of one captioned call to the relay, and nam
 missing:
 
 ```json
-{"file_id": "01J…", "langs": {"me": "ur", "them": "ar-AE"}}
+{"file_id": "01J…", "file_v": 1, "langs": {"me": "ur", "them": "ar-AE"}}
 ```
 
 - `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
+- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` before the first. When another
+  choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that counts, and
+  the app shows that one. Left out, `file_id` counts in any case: so an app sends it once, when its person picks, and not again when
+  it only asks for the next ticket.
 - `langs`: the language of each side, when known.
 
 `200`, never kept by a cache:
@@ -200,7 +204,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`. What is not named is a no |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. What is not named is a no |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `quiet` | The numbers of the checks that are off for this person, [MM-07a](#mm-07a); missing when none is |
@@ -997,7 +1001,10 @@ the same body until it is answered. The next one goes only after the answer to t
 
 **Versions.** The text is frozen: from whom (the person's name), when the call was (their time zone), the points. A changed deal
 is a new version of the call's agreement, or, in a later call, of the file's newest agreement about one of these points. The
-earlier version stays as it was. A new yes writes nothing when every point is the same: its topic, its name in each language and
+earlier version stays as it was. When the points stand in two agreements of the file, each of them gets its next version, in one
+step or not at all, so no old value stands beside the new one; a point that none of them has goes into the one that would go on
+alone, and the answer names the one with the higher number. When this call leaves only one of them, what stood there before it
+counts again. A new yes writes nothing when every point is the same: its topic, its name in each language and
 its value with unit and `per`. When a version was taken back, the newest one before it that still stands counts again, and a
 new yes about one of its points goes on with it, one number above all versions there were. With none left it begins a new one.
 

@@ -491,6 +491,11 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
     expect(crates.size).toBeGreaterThan(1);
     const listed = paths(read("workflows/relay.yml")).map((path) => new RegExp(`^${path.replaceAll("**", "\0").replaceAll("*", "[^/]*").replaceAll("\0", ".*")}$`));
     for (const crate of crates) expect(listed.some((path) => path.test(`${crate}/src/lib.rs`)), crate).toBe(true);
+    // And every file outside of the crates that its code and its tests read.
+    const own = ["src", "tests"].flatMap((folder) => readdirSync(join(root, "services/assist-relay", folder), { recursive: true, encoding: "utf8" }).map((name) => join(root, "services/assist-relay", folder, name)));
+    const reads = own.filter((name) => name.endsWith(".rs")).flatMap((name) => [...readFileSync(name, "utf8").matchAll(/"(?:\.\.\/){2,}((?:deploy|docs|tools)\/[\w./-]+)"/g)].map((read) => read[1]));
+    expect(reads.length).toBeGreaterThan(1);
+    for (const file of new Set(reads)) expect(listed.some((path) => path.test(file)), file).toBe(true);
   });
 
   it.runIf(process.platform !== "win32")("the comparison reads the workflow's own paths and compares with where the branch left v1.1, not with its tip", () => {
@@ -744,7 +749,9 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   });
 
   it("the fast checks still run on every branch's push", () => {
-    for (const name of ["relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+    expect(on(read("workflows/repo-checks.yml"))).toContain("branches: ['**']");
+    // A cc/ branch holds one commit for the second test place (.circleci/config.yml), which runs the relay's tests itself.
+    expect(on(read("workflows/relay.yml"))).toContain("branches: ['**', '!cc/**']");
   });
 
   it("the web's whole suites run on v1.1, a main branch, a ci/ branch but not a ci/desk-, ci/maria- or ci/e2e- one, and by hand, not on a working branch's push", () => {
@@ -757,7 +764,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
   it("the phone's call screens: a run by hand takes names of test classes and nothing else", () => {
     const step = steps(read("workflows/madad-phone.yml")).find((one) => one.name.startsWith("Compile the app"))!;
     // The names reach the script through the environment, never as text put into it.
-    expect(step.text).toContain("CLASSES: ${{ inputs.classes }}");
+    expect(step.text).toMatch(/\n {10}CLASSES: \$\{\{ inputs\.classes( \|\| [^\n]*)? \}\}\n/);
     const script = step.text.slice(step.text.indexOf("        run: |\n") + "        run: |\n".length).split("\n\n")[0].replace(/^ {10}/gm, "");
     expect(script).not.toContain("${{");
     const dir = scratch("madad-phone-");

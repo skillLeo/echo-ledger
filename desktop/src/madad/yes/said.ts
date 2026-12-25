@@ -13,6 +13,10 @@ export interface YesStepState {
   answers: { question: YesQuestion; yes: boolean }[];
   /** Somebody said no: nothing starts until the person asks again. */
   refused: boolean;
+  /** It was heard for a while before the no, and what was kept of it is deleted. */
+  stopped?: boolean;
+  /** Why the start after the yes did not begin. The answer stays, one more press tries again. */
+  why?: string | null;
 }
 
 /** The sentence for the others, in their language. "Read only" has its own: it must not say that something is recorded. */

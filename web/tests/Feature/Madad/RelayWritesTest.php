@@ -14,6 +14,7 @@ use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Log\Events\MessageLogged;
@@ -883,6 +884,117 @@ it('never gives an agreement a time outside its call, whatever the clock of the 
     foreach (['2027-13-45T11:19:50+03:00', '2027-01-05 11:19', '2027-01-05T11:19:50', 'tomorrow'] as $time) {
         sendDeal(dealBody($this->call, [dealItem()], $time))->assertStatus(422);
     }
+});
+
+describe('one deal about points of two agreements', function (): void {
+    beforeEach(function (): void {
+        $logo = static fn (int $price): array => dealItem($price, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo', 'ar' => 'الشعار', 'ur' => 'لوگو']]]);
+        [$this->one, $this->two] = [dealCall($this->device, $this->file), dealCall($this->device, $this->file)];
+        $this->website = sendDeal(dealBody($this->one, [dealItem(5000), dealDeposit()], '2027-01-05T11:10:00+03:00'))->assertJsonPath('version', 1)->json('agreement');
+        $this->logo = sendDeal(dealBody($this->two, [$logo(900)], '2027-01-05T11:11:00+03:00'))->assertJsonPath('version', 1)->json('agreement');
+        $this->say = fn (int $website, ?int $price, string $time, array $more = []) => sendDeal(dealBody($this->call, [dealItem($website), ...$price === null ? [] : [$logo($price)]], "2027-01-05T11:{$time}+03:00", $more));
+        // By agreement what stands: the version that counts and its points.
+        $this->stands = function (): array {
+            $stands = [];
+            foreach (dealsOf($this->file) as $deal) {
+                if ($deal['withdrawn_at'] === null) {
+                    $stands[($deal['root_id'] ?? $deal['id']) === $this->website ? 'website' : 'logo'] = [$deal['version'], ...array_column($deal['shown']['en']['points'], 1, 0)];
+                }
+            }
+
+            return $stands;
+        };
+        expect($this->website)->not->toBe($this->logo)->and(($this->stands)())->toBe(['website' => [1, 'Website' => '5,000 SAR', 'First payment' => '50%'], 'logo' => [1, 'Logo' => '900 SAR']]);
+    });
+
+    it('gives each its next version, and the same message again writes nothing', function (): void {
+        $new = ($this->say)(4500, 700, '12:00')->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 2)->json('agreement');
+        $now = ['website' => [2, 'Website' => '4,500 SAR', 'First payment' => '50%'], 'logo' => [2, 'Logo' => '700 SAR']];
+        expect(($this->stands)())->toBe($now)->and(dealsSaved())->toBe(4)
+            ->and(DB::table('client_agreements')->where('version', 2)->orderBy('previous_id')->pluck('previous_id')->all())->toEqualCanonicalizing([$this->website, $this->logo])
+            ->and(collect(dealsOf($this->file))->where('version', 2)->pluck('lines.call')->unique()->all())->toBe([$this->call]);
+        ($this->say)(4500, 700, '12:00')->assertOk()->assertExactJson(['saved' => false, 'agreement' => $new, 'version' => 2]);
+        ($this->say)(4500, 700, '12:30')->assertOk()->assertJsonPath('saved', false);
+        expect(dealsSaved())->toBe(4);
+
+        // One of the two changes: the other one stays the version it is.
+        ($this->say)(4400, 700, '13:00')->assertOk()->assertJsonPath('saved', true)->assertJsonPath('version', 3);
+        expect(($this->stands)())->toBe([...$now, 'website' => [3, 'Website' => '4,400 SAR', 'First payment' => '50%']])->and(dealsSaved())->toBe(5);
+    });
+
+    it('changes both or none', function (): void {
+        $rows = fn (): array => DB::table('client_agreements')->orderBy('id')->get()->toArray();
+        $before = $rows();
+        $written = 0;
+        Event::listen('eloquent.created: '.ClientAgreement::class, function () use (&$written): void {
+            throw_if(++$written === 2, new RuntimeException('The second one breaks off.'));
+        });
+        Exceptions::fake();
+        ($this->say)(4500, 700, '12:00')->assertServerError();
+        expect($written)->toBe(2)->and($rows())->toEqual($before);
+        ($this->say)(4500, 700, '12:00')->assertOk()->assertJsonPath('saved', true);
+        expect(($this->stands)()['website'][0])->toBe(2)->and(($this->stands)()['logo'][0])->toBe(2);
+    });
+
+    it('takes out of each what this call does not agree any more', function (): void {
+        ($this->say)(4500, 700, '12:00')->assertJsonPath('saved', true);
+        // The logo is not agreed any more: what the call before said about it counts again. The website is as it was.
+        $answer = ($this->say)(4500, null, '13:00')->assertOk()->assertJsonPath('saved', false)->assertJsonPath('version', 2)->json('agreement');
+        expect(($this->stands)())->toBe(['website' => [2, 'Website' => '4,500 SAR', 'First payment' => '50%'], 'logo' => [1, 'Logo' => '900 SAR']])
+            ->and(collect(dealsOf($this->file))->firstWhere('id', $answer)['root_id'])->toBe($this->website);
+        // A relay that was started again keeps the other one by its name.
+        ($this->say)(4500, 650, '14:00')->assertJsonPath('version', 3);
+        ($this->say)(4300, null, '15:00', ['keeps' => [dealKept('logo', 'Logo')]])->assertOk()->assertJsonPath('saved', true);
+        expect(($this->stands)())->toBe(['website' => [3, 'Website' => '4,300 SAR', 'First payment' => '50%'], 'logo' => [3, 'Logo' => '650 SAR']]);
+        // Nothing of the call is left: both earlier ones count again.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:16:00+03:00'))->assertOk()->assertJsonPath('saved', false);
+        expect(($this->stands)())->toBe(['website' => [1, 'Website' => '5,000 SAR', 'First payment' => '50%'], 'logo' => [1, 'Logo' => '900 SAR']]);
+    });
+
+    it('leaves no old value beside the new one, and puts what is new into one of them', function (): void {
+        // Both say something about the logo by now, and nobody has said a word about hosting.
+        DB::table('client_agreements')->where('id', $this->logo)->update(['withdrawn_at' => now()]);
+        sendDeal(dealBody($this->two, [dealItem(4900), dealItem(800, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo', 'ar' => 'الشعار', 'ur' => 'لوگو']]])], '2027-01-05T11:12:00+03:00'))->assertJsonPath('version', 2);
+        DB::table('client_agreements')->where('id', $this->logo)->update(['withdrawn_at' => null]);
+        $hosting = dealItem(300, ['topic' => ['id' => 'hosting', 'names' => ['en' => 'Hosting', 'ar' => 'الاستضافة', 'ur' => 'ہوسٹنگ']]]);
+        $logo = dealItem(700, ['topic' => ['id' => 'logo', 'names' => ['en' => 'Logo', 'ar' => 'الشعار', 'ur' => 'لوگو']]]);
+        sendDeal(dealBody($this->call, [$logo, $hosting], '2027-01-05T11:13:00+03:00'))->assertOk()->assertJsonPath('saved', true);
+        $stands = ($this->stands)();
+        expect([$stands['website']['Logo'], $stands['logo']['Logo']])->toBe(['700 SAR', '700 SAR'])->and($stands['website']['Website'])->toBe('4,900 SAR')
+            ->and(array_filter($stands, static fn (array $points): bool => isset($points['Hosting'])))->toHaveCount(1);
+    });
+
+    it('starts again from the top when what it kept is taken back on the website in between', function (): void {
+        ($this->say)(4500, 700, '12:00')->assertJsonPath('saved', true);
+        [$turns, $outside] = [0, DB::transactionLevel()];
+        Event::listen(TransactionCommitted::class, function (TransactionCommitted $done) use (&$turns, $outside): void {
+            // The steps inside a turn say it too.
+            if ($done->connection->transactionLevel() === $outside && ++$turns === 1) {
+                DB::table('client_agreements')->where(['root_id' => $this->website, 'version' => 2])->update(['withdrawn_at' => now()]);
+            }
+        });
+        // The logo goes and the website stays, so it asks for the locks first; then the website is gone too.
+        sendDeal(dealBody($this->call, [], '2027-01-05T11:13:00+03:00', ['keeps' => [dealKept('website', 'Website')]]))
+            ->assertOk()->assertJsonPath('saved', false)->assertJsonPath('version', 2);
+        expect($turns)->toBe(3)
+            ->and(($this->stands)())->toBe(['website' => [1, 'Website' => '5,000 SAR', 'First payment' => '50%'], 'logo' => [1, 'Logo' => '900 SAR']]);
+    });
+
+    it('locks the recordings of the other calls before the file, also when a point goes', function (): void {
+        ($this->say)(4500, 700, '12:00')->assertJsonPath('saved', true);
+        $locks = []; // [table, the ids it asks for], in order
+        DB::listen(function (QueryExecuted $query) use (&$locks): void {
+            if (preg_match('/^select .*? from [`"](capture_sessions|madad_calls)[`"] .*(shared \*\/|update \*\/|lock in share mode|for share|for update)$/', $query->sql, $found) === 1) {
+                $locks[] = [$found[1], array_values(array_filter($query->bindings, static fn (mixed $value): bool => is_string($value) && strlen($value) === 26))];
+            }
+        });
+        dealAsks(fn () => ($this->say)(4500, null, '13:00')->assertOk());
+        // Twice from the top: the recordings, then the row of the call, then the file. Only the second time a point goes.
+        expect(array_column($locks, 0))->toBe(['capture_sessions', 'madad_calls', 'capture_sessions', 'madad_calls', 'capture_sessions']);
+        [[, $first], , [, $again], , [, $inside]] = $locks;
+        expect($first)->toBe([$this->call])->and($again)->toEqualCanonicalizing([$this->call, $this->one, $this->two])
+            ->and($inside)->not->toBe([])->and(array_diff($inside, $again))->toBe([]);
+    });
 });
 
 /** @return list<string> what [$do] asks the database, in order: "table lock" for a question, "write table" for a change */

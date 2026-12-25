@@ -1927,7 +1927,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     assert!(stt.contains("grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
-    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));"));
+    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let mut spec = self.spec(app, use_case, channels, targets, Some(recording.clone()), session_id, language, Some(hooks));"));
     assert!(shared_start.contains("let granted = spec.grants(fallback).await?;"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.

@@ -14,6 +14,11 @@ final class Answers
     /** So many small words may stand between "send" and "the contract". */
     private const BETWEEN = 3;
 
+    private const TEXTS_KEPT = 500;
+
+    /** @var array<string, list<array{0: string, 1: int, 2: int}>> the answers of the shared book in the last texts, and where they stand */
+    private static array $answers = [];
+
     /**
      * Where a yes stands: the shared answer book and our own lists. "No problem" and "ما في مشكلة" are one, whatever
      * words they hold.
@@ -58,17 +63,22 @@ final class Answers
     /** @return list<array{0: int, 1: int}> */
     private static function inBook(string $wanted, string $text, string $lang): array
     {
-        $tokens = Text::tokens($text, $lang);
-        $book = Book::for($lang);
-        $spans = [];
-        for ($i = 0; $i < count($tokens); $i += $length) {
-            [$answer, $length] = $book->at('answer', $tokens, $i) ?? [null, 1];
-            if ($answer === $wanted) {
-                $spans[] = [$tokens[$i]->start, $tokens[$i + $length - 1]->end];
+        $key = "{$lang} {$text}";
+        if (! isset(self::$answers[$key])) {
+            $tokens = Text::tokens($text, $lang);
+            $book = Book::for($lang);
+            $answers = [];
+            for ($i = 0, $count = count($tokens); $i < $count; $i += $length) {
+                [$answer, $length] = $book->at('answer', $tokens, $i) ?? [null, 1];
+                if ($answer !== null) {
+                    $answers[] = [$answer, $tokens[$i]->start, $tokens[$i + $length - 1]->end];
+                }
             }
+            self::$answers = count(self::$answers) < self::TEXTS_KEPT ? self::$answers : [];
+            self::$answers[$key] = $answers;
         }
 
-        return $spans;
+        return array_values(array_map(static fn (array $one): array => [$one[1], $one[2]], array_filter(self::$answers[$key], static fn (array $one): bool => $one[0] === $wanted)));
     }
 
     /** The next thing they say is about the papers or the start. */
@@ -90,9 +100,31 @@ final class Answers
         if ($isNamed && Nearby::nots($offer->quote) !== []) {
             return false;
         }
-        $free = $offer->value?->value === 'not_included' ? Words::spans('not_included', $text, $lang) : [];
+        // That the spare parts are not included changes nothing about the day or the two payments.
+        $isFree = $offer->value?->value === 'not_included' || ! in_array($offer->kind, ['price', 'scope', 'condition', ''], true);
+        $free = $isFree ? Words::spans('not_included', $text, $lang) : [];
+        $without = self::withouts($text, $lang, $offer);
 
-        return array_any(Sentences::parts($text), static fn (array $part): bool => Nearby::nots(new Span($line, $part[0], $part[1]), $free) !== []);
+        return array_any(Sentences::parts($text), static fn (array $part): bool => Nearby::nots(new Span($line, $part[0], $part[1]), $free) !== [] && ! in_array($part, $without, true));
+    }
+
+    /**
+     * "Nothing goes out without your word" says yes to "I must see it first": the parts of the sentence that hold a "not" and a
+     * "without", and a word of the condition or whose word it is.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function withouts(string $text, string $lang, Offer $offer): array
+    {
+        if ($offer->kind !== 'condition') {
+            return [];
+        }
+
+        return array_values(array_filter(Sentences::parts($text), static function (array $part) use ($text, $lang, $offer): bool {
+            $said = mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8');
+
+            return Words::has('without', $said, $lang) && ! Words::has('but', $said, $lang) && ($offer->touched($said, $lang) !== [] || Words::has('yours', $said, $lang));
+        }));
     }
 
     /**
@@ -107,8 +139,9 @@ final class Answers
         if (trim($text) === '') {
             return false;
         }
-        $line = new Line(ref: '', text: $text, language: $lang);
+        $line = $offer->read($text, $lang);
         $free = array_merge(self::yes($text, $lang), self::seals($text, $lang), ...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['then_next', 'with_yes']));
+        array_push($free, ...self::withouts($text, $lang, $offer));
         $starts = $isFirm ? array_map(static fn (array $part): int => Nearby::firstWord(new Span($line, $part[0], $part[1])), Sentences::parts($text)) : [];
         foreach ($lists as $list) {
             if (array_any(Nearby::free($list, $line), static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $free) && (! $isFirm || $list !== 'take_back' || in_array($span[0], $starts, true)))) {
@@ -116,7 +149,7 @@ final class Answers
             }
         }
         array_push($free, ...$offer->said($text, $lang));
-        $rivals = array_filter($line->facts(), static fn (Fact $fact): bool => ! Nearby::isInside($fact->start, $fact->end, $free) && $offer->isRival($line, $fact) && ! $offer->wasSaidWith($fact));
+        $rivals = array_filter($line->facts(), static fn (Fact $fact): bool => ! Nearby::isInside($fact->start, $fact->end, $free) && $offer->isRival($line, $fact) && ! $offer->wasSaidWith($line, $fact));
         if ($rivals === [] || ! $isFirm || $offer->isMoney()) {
             return $rivals !== [];
         }

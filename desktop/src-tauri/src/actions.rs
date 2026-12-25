@@ -353,6 +353,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
     let missing = checked_permissions(&state, RecordingMode::Call)?;
+    // With the call window on, no sound of a call is taken before the person said there that everybody on it agreed. A call
+    // that waits for that leaves a voice note recording.
+    crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
     // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
     // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
@@ -382,6 +385,15 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     // The same for "Read only": a call is never both.
     crate::read_only::app::end(app);
     bind_recording(&state, &info.client_ref);
+    if !crate::said_yes::gate::began(app, &info.client_ref) {
+        // Somebody said no while the capture started: it goes before anything hears or shows it. The note is kept all the same.
+        state.recording_switch.store(false, Ordering::SeqCst);
+        if let Some(note) = note {
+            keep_note_without_its_call(app, note);
+        }
+        stop_for_contact_rule(app, info.client_ref).await;
+        return Err(AppError::WaitsForYes);
+    }
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -470,6 +482,13 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
 /// Quit waits for it (`save_before_quit`) and a new recording leaves its turns ([`clear_captions`]).
 fn note_save_started(state: &crate::AppState, client_ref: &str) {
     state.note_saves.lock().unwrap_or_else(|p| p.into_inner()).push((client_ref.to_string(), None));
+}
+
+/// The call that took the note over is thrown away as it begins: the note is kept as beside any other call.
+fn keep_note_without_its_call(app: &AppHandle, note: NoteForCall) {
+    let note_ref = note.stopping.info().client_ref.clone();
+    let task = tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note));
+    keep_note_finishing(&app.state::<crate::AppState>(), note_ref, task);
 }
 
 /// The note's keeping runs as `task` (registered at its detach; one that was not is added).
@@ -842,6 +861,7 @@ fn recording_over(app: &AppHandle, pill: PillAfter) {
         crate::overlay::set_pill_visible(app, false);
     }
     *state.recording_started_at.lock().unwrap() = None;
+    crate::said_yes::gate::recording_over(app);
 }
 
 /// What went wrong with a finished recording's capture: in its folder (`capture-notes.txt`, beside its audio) and for
@@ -2361,11 +2381,12 @@ fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
     crate::call_rules::rules_apply(auto, state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref(), client_ref)
 }
 
-/// A contact's "Don't record" met during the call (decisions 25 and 29). Crash-safe, in this order: the folder is
+/// A contact's "Don't record" met during the call (decisions 25 and 29), or "Someone said no" pressed in the call window
+/// (`said_yes::gate`, which says so itself instead of the notice). Crash-safe, in this order: the folder is
 /// marked as leaving and its server session queued to be deleted and erased from the Trash; then Live Assist, Live
 /// Translate and captions end; the recording stops; its folder goes. Nothing is uploaded and nothing asks. One neutral
 /// notice says it was stopped and deleted: never "not recorded", as it was, for a moment.
-async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
+pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let state = app.state::<crate::AppState>();
     if state.capture.info().is_none_or(|i| i.client_ref != client_ref) {
         return;
@@ -2410,7 +2431,9 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
     }
     crate::screens::forget(app, client_ref);
     state.upload_notify.notify_one();
-    crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    if !crate::said_yes::gate::stopped(client_ref) {
+        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    }
 }
 
 /// The chip changes of a finished recording (cleared, so the next recording starts without marks).
@@ -4264,6 +4287,49 @@ mod pill_tests {
         let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
         assert!(unpair.contains("crate::call_rules::clear(&state.data_dir);\n    crate::start_log::forget(&state.data_dir);"));
         assert!(include_str!("assist/live.rs").contains("crate::start_log::by(crate::start_log::StartedBy::LiveAssist, crate::actions::start_call_recording_with(app, source, false, true))"), "never a start by itself");
+    }
+
+    #[test]
+    fn no_sound_of_a_call_is_taken_before_the_call_window_has_its_yes() {
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let place = |what: &str| start.find(what).unwrap_or_else(|| panic!("{what}"));
+        let gate = place("crate::said_yes::gate::before_start(app, source_app, auto, captions)?;");
+        // A call that could not start anyway never asks.
+        for refuses in ["state.is_paired()", "state.viewer_refusal()", "recording_blocked(", "state.updates.is_installing()", "checked_permissions("] {
+            assert!(place(refuses) < gate, "{refuses}");
+        }
+        // While it waits a voice note goes on, no microphone and no sound of the computer opens, and nothing listens.
+        for takes in ["stop_note_for_call(app).await", "state.capture.start(", "on_recording_started(app, &info);", "help_on_every_call(", "start_captions(app).await"] {
+            assert!(gate < place(takes), "{takes}");
+        }
+        // A no that came while the capture started: the recording goes before anything shows it, hears it or sends it.
+        let began = place("if !crate::said_yes::gate::began(app, &info.client_ref) {");
+        let gone = place("stop_for_contact_rule(app, info.client_ref).await;\n        return Err(AppError::WaitsForYes);");
+        assert!(place("bind_recording(&state, &info.client_ref);") < began, "deleted for the account it started in");
+        assert!(began < gone && gone < place("on_recording_started(app, &info);"));
+        assert!(start[began..gone].contains("keep_note_without_its_call(app, note);"), "the note before it is kept");
+        assert!(body(code(), "fn keep_note_without_its_call(").contains("spawn(finish_note_for_call(app.clone(), note))"));
+        // There is no other way to record a call.
+        let mut starts = Vec::new();
+        let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if entry.is_dir() {
+                    folders.push(entry);
+                } else if entry.extension().is_some_and(|end| end == "rs") {
+                    let text = std::fs::read_to_string(&entry).unwrap();
+                    let product = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+                    starts.extend(product.lines().filter(|line| line.contains("capture.start(")).map(|line| line.trim().to_string()));
+                }
+            }
+        }
+        starts.sort();
+        assert_eq!(starts.len(), 2, "a new start of a capture needs the gate, or its reason here: {starts:?}");
+        assert!(starts[0].contains("RecordingMode::Call, source_app, client_id"), "{starts:?}");
+        assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
+        // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
+        assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
+        assert!(body(code(), "fn drop_for_rule(").contains("if !crate::said_yes::gate::stopped(client_ref) {\n        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT"));
     }
 
     #[test]

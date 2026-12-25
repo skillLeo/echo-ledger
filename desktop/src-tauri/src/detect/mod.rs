@@ -663,7 +663,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
                 }
             }));
         }
-        Some(MicUseEvent::Stop(_)) => {
+        Some(MicUseEvent::Stop(source)) => {
+            crate::said_yes::gate::call_over(app, source.as_str());
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = crate::actions::stop_recording(&app, true).await {

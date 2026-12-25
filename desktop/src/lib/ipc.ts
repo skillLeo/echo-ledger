@@ -421,7 +421,7 @@ export interface CoreSentence {
   values: Record<string, string | string[]>;
 }
 export interface ReadyCheck {
-  id: "account" | "microphone" | "microphone_permission" | "other_side" | "detection" | "shortcuts" | "overlay_protection";
+  id: "account" | "microphone" | "headset" | "microphone_permission" | "other_side" | "detection" | "shortcuts" | "overlay_protection";
   label: string;
   ok: boolean;
   detail: string | null;
@@ -2618,6 +2618,24 @@ export interface ReadOnlyFacts {
 /** read_only/app.rs `Does`. */
 export type ReadOnlyDoes = "look" | "choose" | "yes" | "no" | "ask_again" | "pause" | "go_on" | "end" | "keep_reading" | "stop_and_record";
 
+/** "Everybody said yes" in the call window, as the core keeps it (said_yes/gate.rs): the step while a start waits for it, the
+ *  sign while the recording it began runs, or neither. */
+export interface CallYes {
+  step: {
+    kind: "recording" | "read_only";
+    answers: { question: "record_and_translate" | "record" | "translate"; yes: boolean }[];
+    refused: boolean;
+    /** A recording ran and was deleted because of the no. */
+    stopped: boolean;
+    /** Why the start after the yes did not begin, in the core's English words. */
+    why: string | null;
+  } | null;
+  /** `pressedAt`: Unix time in ms. */
+  given: { kind: "recording" | "read_only"; pressedAt: number } | null;
+}
+/** What was pressed there. The last yes starts the call, "no" stops and deletes what runs. */
+export type CallYesPress = { yes: "record_and_translate" | "record" | "translate" } | "no" | "again";
+
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   /** The call window, the small bar: draw, or draw nothing (the window lets clicks through then). */
@@ -2631,6 +2649,7 @@ export interface EventPayloads {
   "call:changed": null;
   /** Only to the call window: "Read only, keep nothing" stands otherwise now. */
   "read-only:changed": ReadOnlyFacts;
+  "call:yes": CallYes;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
   "floating:size": FloatingSizeNews;
@@ -3150,6 +3169,11 @@ export const api = {
   deletePersonRule: (id: string, rule: string) => invoke<unknown>("person_rule_delete", { id, rule }),
   /** What a call would show if they said this: a card, or that it stays quiet. */
   trySentence: (id: string, text: string) => invoke<unknown>("person_try", { id, text }),
+  oldCalls: (id: string) => invoke<unknown>("old_calls", { id }),
+  readOldCalls: (id: string, calls: number, usd: number) => invoke<unknown>("old_calls_read", { id, calls, usd }),
+  stopOldCalls: (id: string) => invoke<unknown>("old_calls_stop", { id }),
+  /** `voice` null: not sure. `usd`: what stood beside the question. */
+  myVoice: (id: string, recording: string, voice: string | null, usd: number) => invoke<unknown>("old_calls_voice", { id, recording, voice, usd }),
   answerFact: (fact: string, answer: "right" | "fix" | "not_important", text: string | null) => invoke<unknown>("fact_answer", { fact, answer, text }),
   answerTopic: (topic: string, fact: string | null) => invoke<unknown>("topic_answer", { topic, fact }),
   /** The native picker for PDF, Word, text and Markdown files; empty when cancelled. */
@@ -3570,6 +3594,8 @@ export const api = {
   readOnly: (does: ReadOnlyDoes, run?: number) => invoke<ReadOnlyFacts>("read_only", { does, run }),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
+  /** How "Everybody said yes" stands, after `press` when something was pressed. The call window alone may ask. */
+  callYes: (press: CallYesPress | null = null) => invoke<CallYes>("call_yes", { press }),
   /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording.
    *  `call`: the call it is for, null on the page before one. */
   callGoal: (call: string | null) => invoke<string>("call_goal", { call }),

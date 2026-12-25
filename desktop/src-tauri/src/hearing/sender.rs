@@ -7,7 +7,8 @@
 //! - Nothing goes out before the relay's `ready`. Then a message for each 100 ms of a side, the oldest sound first.
 //! - The same connection carries text both ways ([`Talk`]). Sound and text take turns, so neither waits for more than one
 //!   message of the other. Of the whole call for a web page one part is on its way at a time ([`Next::Part`]): the next one
-//!   goes when the relay has read it, so a slow line never fills with parts while sound waits behind them.
+//!   goes when the relay has read it, so a slow line never fills with parts while sound waits behind them. Only the first one
+//!   takes its turn as a text ([`Next::FirstPart`]): what is said after it must not come before it.
 //! - While the relay is away or too slow, the last 5 seconds of each side wait and the oldest go. The person is told once
 //!   ([`SoundEvent::Paused`]), and once more when the checks caught up ([`SoundEvent::Back`]). It comes back by itself for
 //!   as long as the call runs.
@@ -397,7 +398,7 @@ impl Task {
             (Next::Nothing, None) => None,
             // The one before it is not read yet, or the call is over and its pages with it.
             (Next::Part, None) if all || self.part.is_some() => None,
-            (Next::Text, Some(_)) if !self.text_went => Some(None),
+            (Next::Text | Next::FirstPart, Some(_)) if !self.text_went => Some(None),
             (_, None) => Some(None),
             (_, due) => Some(due),
         }
@@ -406,7 +407,7 @@ impl Task {
     /// The message of the turn, which [`Self::turn`] gave.
     fn message(&mut self, turn: Option<usize>, all: bool) -> Option<Message> {
         self.text_went = turn.is_none();
-        if turn.is_none() && self.talk.next() == Next::Part {
+        if turn.is_none() && matches!(self.talk.next(), Next::FirstPart | Next::Part) {
             self.part = Some(self.pings + 1);
         }
         match turn {
@@ -504,7 +505,11 @@ impl Task {
                     Some(piece) => self.take_in(piece),
                     None => return Served::Stopped,
                 },
-                Ok(()) = self.wanted.changed(), if self.ready => ticket_at = Instant::now(),
+                Ok(()) = self.wanted.changed(), if self.ready => {
+                    if self.is_outdated() {
+                        ticket_at = Instant::now();
+                    }
+                }
                 () = sleep_until(ticket_at), if ticket.is_none() => {
                     let wanted = *self.wanted.borrow();
                     ticket = Some(((self.tickets)(), wanted));
@@ -523,8 +528,9 @@ impl Task {
                             // One that was asked for too early is no loss: the relay takes the newest.
                             if self.is_outdated() { now } else { renew_at }
                         }
-                        // The ticket that is there is still good. Before its end it is asked for once more.
-                        Err(NoTicket::Never) if now < renew_at => renew_at,
+                        // The ticket that is there is still good. Before its end it is asked for once more, and at once when
+                        // something else again was wanted meanwhile.
+                        Err(NoTicket::Never) if now < renew_at => if wanted != *self.wanted.borrow() { now } else { renew_at },
                         Err(NoTicket::Never) => return Served::Refused,
                         Err(NoTicket::NotYet | NoTicket::Later) => now + self.policy.connection.refresh_retry,
                     };
