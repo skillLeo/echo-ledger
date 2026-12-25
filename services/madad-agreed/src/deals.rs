@@ -377,17 +377,14 @@ impl Deals {
     /// `agreed.they_said_yes`: our user heard their yes while no second ear could. It is never a heard yes.
     pub fn they_said_yes(&mut self, now: Now) -> Vec<Out> {
         let mut out = Vec::new();
-        let Some(round) = self
-            .open
-            .as_ref()
-            .filter(|_| self.state == State::WaitingThem && !self.ear2)
-        else {
+        let Some(round) = self.open.as_ref().filter(|_| !self.ear2) else {
             return out;
         };
-        let heard = self
-            .ours(round)
-            .map(|ours| self.tail_by_hand(round, &ours, now.ms));
-        if let Some(Heard::Yes { until_ms, .. }) = heard {
+        // `waiting_them` begins with our reading. Before it there is nothing to say yes to.
+        let Some(ours) = self.ours(round) else {
+            return out;
+        };
+        if let Heard::Yes { until_ms, .. } = self.tail_by_hand(round, &ours, now.ms) {
             let yes = Yes::ByHand {
                 ms: now.ms,
                 wall: now.wall.to_string(),

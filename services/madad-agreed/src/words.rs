@@ -31,6 +31,12 @@ pub enum List {
     AsksFirst,
     Hesitates,
     Maybe,
+    /// "About", "or so".
+    Roughly,
+    /// "At least 5,000".
+    LimitBefore,
+    /// "5,000 or more".
+    LimitAfter,
     Wished,
     But,
     Except,
@@ -48,7 +54,7 @@ pub enum List {
 }
 
 impl List {
-    pub const ALL: [List; 21] = [
+    pub const ALL: [List; 24] = [
         List::Yes,
         List::NeverYes,
         List::WithYes,
@@ -58,6 +64,9 @@ impl List {
         List::AsksFirst,
         List::Hesitates,
         List::Maybe,
+        List::Roughly,
+        List::LimitBefore,
+        List::LimitAfter,
         List::Wished,
         List::But,
         List::Except,
@@ -83,6 +92,9 @@ impl List {
             List::AsksFirst => &["asks_first"],
             List::Hesitates => &["hesitates"],
             List::Maybe => &["maybe"],
+            List::Roughly => &["roughly"],
+            List::LimitBefore => &["limit_before"],
+            List::LimitAfter => &["limit_after"],
             List::Wished => &["wished"],
             List::But => &["but"],
             List::Except => &["except"],
@@ -285,6 +297,31 @@ impl<'a> Said<'a> {
         self.hits(List::NeverYes)
             .iter()
             .any(|hit| !with_yes.iter().any(|with| is_more(hit, with)))
+    }
+
+    /// "About 5,000", "5,000 or so", and for a value that is no day also "at least 5,000" and "from 5,000". The `كذا` of
+    /// "كذا تمام؟" is none of them.
+    pub fn is_rough(&self, value: &Range<usize>, is_day: bool) -> bool {
+        let tags = self.hits(List::Tags);
+        let is_tag = |hit: &Range<usize>| {
+            let holds = |tag: &Range<usize>| tag.start <= hit.start && hit.end < tag.end;
+            tags.iter().any(holds)
+        };
+        let stands = |list: List, is_beside: &dyn Fn(&Range<usize>) -> bool| {
+            self.hits(list)
+                .iter()
+                .any(|hit| is_beside(hit) && !is_tag(hit))
+        };
+        let before = |hit: &Range<usize>| hit.end == value.start;
+        let after = |hit: &Range<usize>| {
+            hit.start == value.end
+                && !self.words[hit.start]
+                    .gap
+                    .contains(['.', '۔', '!', '?', '؟'])
+        };
+        stands(List::Roughly, &before)
+            || stands(List::Roughly, &after)
+            || (!is_day && (stands(List::LimitBefore, &before) || stands(List::LimitAfter, &after)))
     }
 
     /// Where this name stands as a whole: "the website", "للموقع".

@@ -158,7 +158,13 @@ fn another_file_takes_everything_away() {
         // What the checks still give out for the old file is dropped.
         let late = said("them-1", topic("t-website"), riyals(5_000));
         call.act(|deals, now| deals.said(now, old_pick, vec![late]));
-        call.act(|deals, now| deals.file(now, old_pick, vec![]));
+        let known = FilePoint {
+            topic: topic("t-website"),
+            version: 1,
+            deal: None,
+            offer: None,
+        };
+        call.act(|deals, now| deals.file(now, old_pick, vec![known]));
         call.them(YES);
         call.them("First payment is 50 percent.");
         assert!(call.offer("t-first-payment") == Some(50.0));
@@ -369,6 +375,135 @@ fn a_value_with_more_words_needs_all_of_them() {
             "{reading}"
         );
     }
+}
+
+#[test]
+fn a_price_per_month_is_read_with_its_month() {
+    let mut value = riyals(500);
+    value.per = Some("month".to_string());
+    for (reading, taken) in [
+        ("The care plan is 500 riyals.", false),
+        ("The care plan is 500 riyals per month.", true),
+    ] {
+        let mut call = Call::new("en");
+        call.them("The care plan is 500 riyals per month.");
+        let fact = &call.lines["them-1"].facts;
+        let fact_id = fact
+            .iter()
+            .find(|fact| fact.kind == "amount")
+            .map(|fact| fact.id.clone());
+        let News::Said(mut news) = said("them-1", topic("t-care"), value.clone()) else {
+            return;
+        };
+        news.fact_id = fact_id;
+        let pick = call.deals.pick();
+        call.act(|deals, now| deals.said(now, pick, vec![News::Said(news)]));
+        call.act(|deals, now| deals.read_back(now));
+        call.me(reading);
+        assert_eq!(
+            call.state_now() == AgreedState::WaitingThem,
+            taken,
+            "{reading}"
+        );
+    }
+}
+
+/// One fact of a line can be in doubt while the others are clear.
+#[test]
+fn a_not_or_a_yes_in_doubt_stops_the_value_beside_it() {
+    for (kind, value) in [("not", "not"), ("yesno", "yes")] {
+        let doubt = |id: &str, side, at| {
+            let mut line = line(id, side, at, PRICE, "en", WELL);
+            let mut fact = line.facts[0].clone();
+            (fact.id, fact.kind, fact.state) = (format!("{id}/x"), kind.into(), State::Unsure);
+            fact.value = Some(json!(value));
+            line.facts.push(fact);
+            line
+        };
+        let mut call = Call::new("en");
+        call.give(doubt("them-1", Side::Them, [2_000, 4_000]));
+        assert!(call.state_now() == AgreedState::None, "{kind}");
+        let at = [call.ms + 500, call.ms + 2_500];
+        call.give(line("them-2", Side::Them, at, PRICE, "en", WELL));
+        call.act(|deals, now| deals.read_back(now));
+        call.give(doubt("me-1", Side::Me, [call.ms + 500, call.ms + 2_500]));
+        assert!(call.state_now() == AgreedState::ReadingBack, "{kind}");
+    }
+}
+
+/// The checks speak a moment after the line. Until then nothing stands on words that nobody says any more.
+#[test]
+fn a_deal_goes_with_its_words_before_the_checks_speak() {
+    for (text, state) in [
+        ("The website is 9,000 riyals.", State::Clear),
+        (PRICE, State::Unsure),
+    ] {
+        let mut call = Call::new("en");
+        agree(&mut call);
+        let before = &call.lines["them-1"];
+        let at = [before.start_ms, before.end_ms.unwrap_or_default()];
+        let mut line = line("them-1", Side::Them, at, text, "en", WELL);
+        line.rev = 2;
+        for fact in &mut line.facts {
+            fact.state = state;
+        }
+        call.act(|deals, now| deals.line(now, &line));
+        assert!(
+            call.deal("t-website").is_none() && call.seen.green.is_none(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn only_an_agreement_has_a_date() {
+    let mut call = Call::new("en");
+    agree(&mut call);
+    let date = |call: &Call| call.seen.now().and_then(|deal| deal.agreed_at.clone());
+    assert!(date(&call).is_some());
+    call.ms += 10_000;
+    call.them("The website should be 4,000 riyals.");
+    assert!(call.state_now() == AgreedState::Draft && date(&call).is_none());
+}
+
+#[test]
+fn a_value_that_is_marked_as_rough_is_not_read() {
+    let mut call = Call::new("en");
+    call.them(PRICE);
+    call.act(|deals, now| deals.read_back(now));
+    let mut reading = line(
+        "me-1",
+        Side::Me,
+        [call.ms + 500, call.ms + 2_500],
+        PRICE,
+        "en",
+        WELL,
+    );
+    for fact in &mut reading.facts {
+        fact.soft = true;
+    }
+    call.give(reading);
+    assert!(call.state_now() == AgreedState::ReadingBack);
+}
+
+#[test]
+fn a_value_in_a_line_that_still_moves_is_none() {
+    let mut call = Call::new("en");
+    let mut moving = line("them-1", Side::Them, [2_000, 4_000], PRICE, "en", WELL);
+    moving.state = State::Moving;
+    let fact_id = moving
+        .facts
+        .iter()
+        .find(|fact| fact.kind == "amount")
+        .map(|f| f.id.clone());
+    call.give(moving);
+    let News::Said(mut news) = said("them-1", topic("t-website"), riyals(5_000)) else {
+        return;
+    };
+    news.fact_id = fact_id;
+    let pick = call.deals.pick();
+    call.act(|deals, now| deals.said(now, pick, vec![News::Said(news)]));
+    assert!(call.state_now() == AgreedState::None);
 }
 
 #[test]

@@ -72,7 +72,7 @@ pub fn is_open(line: &Line) -> bool {
     line.end_ms.is_none() || matches!(line.state, State::Moving | State::Held | State::Checking)
 }
 
-/// The line, or this fact of it, may be used: `line.settled` has come, and no "not" and no yes in it is in doubt.
+/// The line, or this fact of it (when it is clear, see `value::stands`), may be used: `line.settled` has come, and no "not" and no yes in it is in doubt.
 pub fn fact_in_use<'a>(line: &'a Line, fact_id: Option<&str>) -> Option<Option<&'a Fact>> {
     let turns = |fact: &&Fact| matches!(fact.kind.as_str(), "not" | "yesno");
     if line.state == State::Moving
@@ -86,11 +86,7 @@ pub fn fact_in_use<'a>(line: &'a Line, fact_id: Option<&str>) -> Option<Option<&
         return None;
     }
     match fact_id {
-        Some(id) => line
-            .facts
-            .iter()
-            .find(|fact| fact.id == id && fact.state == State::Clear)
-            .map(Some),
+        Some(id) => line.facts.iter().find(|fact| fact.id == id).map(Some),
         // Without a fact the words of the line are the reason: it must be settled as a whole, but for a name or a word.
         None => {
             let minor = |fact: &Fact| matches!(fact.kind.as_str(), "word" | "name");

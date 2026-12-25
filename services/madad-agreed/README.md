@@ -47,7 +47,7 @@ Nothing leads to `waiting_me` (contract 1.3.0).
   ("c-1") becomes the topic of the file with the same name.
 - What is agreed already is not read back again, until somebody says a value for it.
 - Their yes is no yes when it is cut off, asks (also without a question mark), names only some of the points, or when the
-  same person takes it back within 4 seconds. After "Hmm" or a yes that one ear heard, our user asks again.
+  same person takes it back within 4 seconds. A value with "about" or "or so" beside it is neither read nor repeated. After "Hmm" or a yes that one ear heard, our user asks again.
 - `they_said_yes` counts only while `checks` is `paused` or `off`, and only in `waiting_them`. The proof is of the kind
   `user`: `said_by(&proof)` tells whose yes it is, and a reader must show it as such.
 - `data/words.json` is a plain copy of `web/resources/madad/facts/words.json` (a test compares them). `data/live.json`

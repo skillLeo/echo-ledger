@@ -65,6 +65,8 @@
  {"lang": "en", "answer": "Okay, I will", "yes": false, "offer": "The website is 5,000 riyals.", "why": "cut off"},
  {"lang": "en", "answer": "Yes, that", "yes": false, "offer": "The website is 5,000 riyals.", "why": "cut off"},
  {"lang": "en", "answer": "Okay, right.", "yes": false, "offer": "The website is 5,000 riyals.", "why": "a yes to listening"},
+ {"lang": "en", "answer": "Okay, is that fair", "yes": false, "offer": "The website is 5,000 riyals.", "why": "asks, and the mark is missing: every word of it is friendly"},
+ {"lang": "en", "answer": "Sure, is it good for us", "yes": false, "offer": "The website is 5,000 riyals.", "why": "asks, and the mark is missing: every word of it is friendly"},
  {"lang": "ar", "answer": "تمام، على بركة الله.", "yes": true, "offer": "الموقع بخمسة آلاف ريال.", "why": "a plain yes"},
  {"lang": "ar", "answer": "أوكي، ماشي الحال.", "yes": true, "offer": "الموقع بخمسة آلاف ريال.", "why": "a plain yes"},
  {"lang": "ar", "answer": "إيه نعم، صحيح.", "yes": true, "offer": "الموقع بخمسة آلاف ريال.", "why": "a plain yes"},
@@ -118,6 +120,7 @@
  {"lang": "ar", "answer": "تمام، الحين", "yes": false, "offer": "الموقع بخمسة آلاف ريال.", "why": "cut off"},
  {"lang": "ar", "answer": "أوكي، طيب.", "yes": false, "offer": "الموقع بخمسة آلاف ريال.", "why": "a yes to listening"},
  {"lang": "ar", "answer": "نعم، هذا", "yes": false, "offer": "الموقع بخمسة آلاف ريال.", "why": "cut off"},
+ {"lang": "ar", "answer": "نعم، خمسة آلاف كذا.", "yes": false, "offer": "الموقع بخمسة آلاف ريال.", "why": "only roughly the same value"},
  {"lang": "ur", "answer": "جی بالکل ٹھیک ہے۔", "yes": true, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "a plain yes"},
  {"lang": "ur", "answer": "جی ہاں، منظور ہے۔", "yes": true, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "a plain yes"},
  {"lang": "ur", "answer": "ہاں ٹھیک ہے، ڈن۔", "yes": true, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "a plain yes"},
@@ -172,6 +175,7 @@
  {"lang": "ur", "answer": "ہاں، پانچ ہزار سے شروع کریں۔", "yes": false, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "only the start of a price"},
  {"lang": "ur", "answer": "ہاں، اچھا۔", "yes": false, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "a yes to listening"},
  {"lang": "ur", "answer": "جی ہاں، ہم لیتے", "yes": false, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "cut off"},
+ {"lang": "ur", "answer": "ہاں، کوئی پانچ ہزار۔", "yes": false, "offer": "ویب سائٹ پانچ ہزار ریال کی ہے۔", "why": "only roughly the same value"},
  {"lang": "ur-Latn", "answer": "Haan, theek hai, done.", "yes": true, "offer": "Website paanch hazaar riyal ki hai.", "why": "a plain yes"},
  {"lang": "ur-Latn", "answer": "Ji bilkul.", "yes": true, "offer": "Website paanch hazaar riyal ki hai.", "why": "a plain yes"},
  {"lang": "ur-Latn", "answer": "Ji haan, manzoor hai.", "yes": true, "offer": "Website paanch hazaar riyal ki hai.", "why": "a plain yes"},
@@ -226,5 +230,6 @@
  {"lang": "ur-Latn", "answer": "Haan, theek karein.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "wants a better price"},
  {"lang": "ur-Latn", "answer": "Haan, paanch hazaar se shuru karein.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "only the start of a price"},
  {"lang": "ur-Latn", "answer": "Ok, acha.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "a yes to listening"},
- {"lang": "ur-Latn", "answer": "Haan, hum lete", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "cut off"}
+ {"lang": "ur-Latn", "answer": "Haan, hum lete", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "cut off"},
+ {"lang": "ur-Latn", "answer": "Haan, koi paanch hazaar.", "yes": false, "offer": "Website paanch hazaar riyal ki hai.", "why": "only roughly the same value"}
 ]

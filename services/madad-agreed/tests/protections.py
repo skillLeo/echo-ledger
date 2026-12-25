@@ -51,14 +51,16 @@ ALL = [
     ("the reading ends with the points", A, "!(last.marked || said.asks(&last.words, &known))", "true"),
     ("each value of the reading has its own words", A, "!used[*k]", "true"),
     ("no other number in the reading", A, "(0..used.len()).any(is_other)", "false"),
-    ("no 'too much' and no 'if' in the reading", A, "said.speaks_against(&[List::Rejected, List::Condition])", "false"),
+    ("no 'too much', no 'if' and no 'maybe' in the reading", A, "said.speaks_against(&[List::Rejected, List::Condition, List::Maybe])", "false"),
     ("no 'not' in the reading", A, "line.facts.iter().any(is_not) || has_not()", "false"),
     ("a not in doubt is no reading", A, ".filter(turns) .any(|fact| fact.state != State::Clear)", ".filter(turns) .any(|fact| fact.state != State::Clear && !crate::out(N))"),
     ("the ears have settled the reading", A, "[[line.state == State::Clear || line.facts.iter().any(|fact| fact.state == State::Clear)]]; (is_settled", "true"),
     ("words are read with their topic", A, "said.places(word).iter().any(inside)", "true"),
     ("not included is not included", A, "!not.iter().any(|n| n.start < hit.end && hit.start < n.end)", "true"),
     ("'included for a year' is more than included", V, "Known::new(&said, &[*list, List::WithYes]).all(0..said.words.len())", "true"),
-    ("nothing rough is read back", V, "!fact.soft && fact.range.is_none() && fact.two_meanings.is_empty()", "true"),
+    ("'about 5,000' is no reading", A, "said.is_rough(&said.words_at(at.clone()), is_day(worth))", "false"),
+    ("'yes, some 5,000' is no yes", A, "of_fact.iter().any(|at| said.is_rough(at, is_day(worth)))", "false"),
+    ("nothing that the engine calls rough is read back", V, "!fact.soft && fact.range.is_none() && fact.two_meanings.is_empty()", "true"),
     ("a price per month is read with its month", V, "worth.per.as_ref().map_or(fact.per.is_none(), has_per)", "true"),
     ("our reading still says the values", D, "self.asked(&closed.round).reading(line).is_some()", "true"),
     # lines and facts
@@ -68,7 +70,6 @@ ALL = [
     ("one microphone for everybody is nobody's word", L, "line.side == Side::Both", "false"),
     ("a value in a line that still moves is none", L, "line.state == State::Moving", "false"),
     ("a value beside a not in doubt is none", L, ".any(|f| f.state != State::Clear)", ".any(|f| f.state != State::Clear && !crate::out(N))"),
-    ("a value must be clear", L, "fact.id == id && fact.state == State::Clear", "fact.id == id"),
     ("the fact still says the value", V, "[[fact.state != State::Clear]] { return false; }", "false"),
     ("the line still says the value", V, "of_fact(fact).is_some_and(|said| core_same(&said, &wanted))", "true"),
     ("the line is of the side that said it", D, "line.side == said.side", "true"),
@@ -81,8 +82,7 @@ ALL = [
     ("a question is no offer", D, "if [[said.asked]] { self.said.remove", "false"),
     ("without a file nothing is read back", D, "[[self.file_id.is_none()]] { return vec!", "false"),
     ("I said it counts only in a read back", D, "[[self.state == State::ReadingBack]]) {", "true"),
-    ("they said yes counts only after our reading", D, "[[self.state == State::WaitingThem]] && !self.ear2", "true"),
-    ("they said yes counts only without the second ear", D, "&& [[!self.ear2]]) else", "true"),
+    ("they said yes counts only without the second ear", D, "self.open.as_ref().filter(|_| [[!self.ear2]])", "true"),
     ("what our user took out stays out", D, ".max(point.removed_ms)", ".max(point.removed_ms.filter(|_| !crate::out(N)))"),
     # the deal
     ("a frozen value is still the last one", D, "!round.frozen.iter().all(|offered| self.is_current(offered))", "false"),
@@ -101,6 +101,9 @@ ALL = [
     ("the same deal is not sent twice", D, "item == self.sent", "false"),
     ("only an agreement has a date", D, ".filter(|_| self.state == State::Agreed); Agreed", ".filter(|_| self.state == State::Agreed || crate::out(N)); Agreed"),
 ]
+
+# Another check holds it too, so no test falls when only this one is out: every "not included" of the table has a "not".
+HELD_TWICE = {"not included is not included"}
 
 OUT = """
 /// The protection that is taken out in this run.
@@ -168,9 +171,9 @@ def main():
         print(f"{n:3} {name}: {failed or 'every test passes'}", flush=True)
         if n == 0 and failed:
             sys.exit("The tests fail with every protection in place, so this run would prove nothing.")
-        if n and not failed:
+        if n and not failed and name not in HELD_TWICE:
             stays.append(name)
-    print(f"{len(ALL)} protections, {len(ALL) - len(stays)} fall in a test")
+    print(f"{len(ALL)} protections, {len(stays)} without a test, {len(HELD_TWICE)} held twice")
     sys.exit(1 if stays else 0)
 
 

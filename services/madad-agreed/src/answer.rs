@@ -116,10 +116,14 @@ impl Asked<'_> {
         let mut named = 0;
         for (topic, worth) in &self.points {
             let of_topic = names(topic).into_iter().flat_map(|name| said.places(name));
-            let of_fact = facts
+            let of_fact: Vec<_> = facts
                 .iter()
                 .filter(|fact| is_said(worth, fact))
-                .map(|fact| said.words_at(chars(fact)));
+                .map(|fact| said.words_at(chars(fact)))
+                .collect();
+            if of_fact.iter().any(|at| said.is_rough(at, is_day(worth))) {
+                return false;
+            }
             let places: Vec<_> = of_topic
                 .chain(of_fact)
                 .chain(said_words(&said, worth))
@@ -184,12 +188,7 @@ impl Asked<'_> {
                 return true;
             }
         }
-        let has_day = self.values().any(|worth| {
-            matches!(
-                worth.kind.as_str(),
-                "date" | "time" | "weekday" | "day" | "month"
-            )
-        });
+        let has_day = self.values().any(is_day);
         let is_new = |fact: &Core| match fact.kind.as_str() {
             "amount" | "percent" | "number" | "duration" => true,
             "date" | "time" | "weekday" | "day" | "month" => has_day,
@@ -265,7 +264,11 @@ impl Asked<'_> {
             let k = (0..used.len())
                 .find(|k| !used[*k] && value::is_read(&line.facts[*k], worth, &line.facts))?;
             used[k] = true;
-            out.push((Some(line.facts[k].id.clone()), place(line, &line.facts[k])));
+            let at = place(line, &line.facts[k]);
+            if said.is_rough(&said.words_at(at.clone()), is_day(worth)) {
+                return None;
+            }
+            out.push((Some(line.facts[k].id.clone()), at));
         }
         let is_own = |words: Range<usize>| {
             own.iter()
@@ -288,7 +291,7 @@ impl Asked<'_> {
                 .flat_map(|lang| read(said.text, Some(lang)))
                 .any(|fact| fact.kind == "not" && !is_own(said.words_at(chars(&fact))))
         };
-        let is_against = said.speaks_against(&[List::Rejected, List::Condition])
+        let is_against = said.speaks_against(&[List::Rejected, List::Condition, List::Maybe])
             || line.facts.iter().any(is_not)
             || has_not()
             || (0..used.len()).any(is_other);
@@ -313,6 +316,13 @@ fn readings<'a>(said: &Said<'a>) -> Vec<&'a str> {
     let mut out = vec![said.lang];
     out.extend(others.iter().filter(|lang| **lang != said.lang));
     out
+}
+
+fn is_day(worth: &Worth) -> bool {
+    matches!(
+        worth.kind.as_str(),
+        "date" | "time" | "weekday" | "day" | "month"
+    )
 }
 
 /// "5,000", "per month", "Thursday" for the 14th.
