@@ -59,10 +59,8 @@ export function beforeLive({ state, agreed }: Pick<CallView, "state" | "agreed">
 }
 
 export function LiveBefore({ lang, assistant, oneColumn, first }: { lang: WindowLang; assistant: string; oneColumn?: boolean; first?: ReactNode }) {
-  const now = useCall();
-  // A call that has to be agreed to first (`first`) is a new one: what the call before it left here is not about it.
-  const state = first && now.state?.state === "after" ? null : now.state;
-  const call = useMemo(() => ({ ...now, state }), [now, state]);
+  const call = useCall();
+  const { state } = call;
   const [none, setNone] = useState(false);
   useEffect(() => {
     if (state) return;

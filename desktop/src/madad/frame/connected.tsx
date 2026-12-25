@@ -52,11 +52,8 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   // The sign says how the window is now; a card that is only for the user needs a window that stays so (privacyOfCards).
   const privacy = facts?.line ?? "not_checked";
   return (
-    <LiveCall>
-      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...heard }) => {
-        // A call that waits for its yes is a call before its start, whatever the one before it left in the window.
-        const live = yes.step ? { ...heard, moment: "before" as const } : heard;
-        return (
+    <LiveCall waits={yes.step !== null}>
+      {({ call, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => (
         <SideOf lang={lang} digits={choices.digits} assistant={ASSISTANT} call={call} whole={call.whole} them={live.them} live={live.moment === "live" || live.moment === "paused"} privacy={privacyOfCards(facts)}
           ask={send && actions.onAsk && ((text) => send("say.ask", { text }))}>{(side) => (
         <FrameView {...live} lang={lang} assistant={ASSISTANT} file={call.state?.file_id ? { name: live.them || word("before.they", lang) } : null} privacy={privacy} sideView={facts?.side ?? null} layout={choices.layout} onLayout={(layout) => change({ layout })}
@@ -76,8 +73,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
             : <CallLines lang={lang} them={live.them || word("before.they", lang)} stacked={stacked} choices={choices} onChange={change} />}
         </FrameView>
         )}</SideOf>
-        );
-      }}
+      )}
     </LiveCall>
   );
 }

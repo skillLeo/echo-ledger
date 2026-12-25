@@ -115,7 +115,12 @@ describe("in the frame of the call window", () => {
     await emitEvent("call:yes", ASKS);
     await hear([]);
     expect(screen.getByRole("heading", { name: "Nothing is recorded yet" })).not.toBeNull();
+    // Nowhere in the window: not in the bar, the page or the side panel.
     expect(document.querySelectorAll(".mdw-line")).toHaveLength(0);
-    expect(document.body.textContent).not.toContain("James");
+    expect(document.body.innerHTML).not.toContain("James");
+    // It comes back as it was when nothing waits any more.
+    await emitEvent("call:yes", NOTHING);
+    await hear([]);
+    expect(document.body.textContent).toContain("James");
   });
 });
