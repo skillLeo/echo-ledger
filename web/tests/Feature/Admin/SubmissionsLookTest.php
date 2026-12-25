@@ -74,9 +74,12 @@ it('stands the dots and numbers of a list before its own words, on an English an
     expect($rules)->toBe([]);
 });
 
-it('reads a message that begins in English from the left on an Urdu page', function () {
-    expect((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
-        ->toContain("html[dir='rtl'] .el-message[dir='auto']:dir(ltr) > :is(p, h2, h3),\nhtml[dir='rtl'] .el-message[dir='auto']:dir(ltr) > blockquote:not([dir='rtl']) > p { text-align: left; }");
+it('reads each English block of a message from the left on an Urdu page, and leaves the Urdu ones', function () {
+    // The editor marks every block. A box whose blocks are all marked counts as left to right, whatever they say, so the rule
+    // never asks the box.
+    expect((new RequestMessage)->clean('<p dir="auto">سلام</p>'))->toBe('<p dir="auto">سلام</p>')
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain("html[dir='rtl'] .el-message > :is(p, h2, h3):dir(ltr),\nhtml[dir='rtl'] .el-message > blockquote:not([dir='rtl']) > p:dir(ltr) { text-align: left; }")->not->toContain(".el-message[dir='auto']:dir(");
 });
 
 it('stands the words of an English table at the left of their cells on an Urdu page', function () {
