@@ -49,7 +49,8 @@ final readonly class CallPack
         $topics = $this->topics();
         $rules = array_values(array_filter(array_reverse($this->known->door->privateRules()), self::canWatch(...)));
         $promises = $this->promises();
-        $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')));
+        $names = PackNames::of($file, array_values(array_filter($topics, static fn (array $topic): bool => $topic['kind'] === 'person')),
+            $this->known->door->nameForms(), LikelyNames::promised($this->known));
 
         $pack = [
             'pack' => self::FORMAT,

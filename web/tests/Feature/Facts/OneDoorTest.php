@@ -33,6 +33,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Deletions/DeletedKinds.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The names an engine is told before it hears a call, and how they are written in the other alphabets.
+    'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     'app/Services/Madad/ProjectFacts.php',
     // "Your rules": the person's own list, and what they type into it.
     'app/Services/Madad/Rules.php',
