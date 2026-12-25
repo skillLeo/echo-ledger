@@ -165,7 +165,7 @@ mod tests {
         assert_eq!((talk.next(now(120).steady_ms), talk.take().as_deref()), (1, Some(LIVE)));
     }
 
-    /// Somebody follows the call on a web page: the relay asks for all of it, and its parts go behind the first one behind everything else.
+    /// Somebody follows the call on a web page: the relay asks for all of it. Its first part keeps its turn, the others go last.
     #[test]
     fn the_whole_call_goes_to_who_asks_for_it_and_holds_up_nothing() {
         let mut talk = talk();
