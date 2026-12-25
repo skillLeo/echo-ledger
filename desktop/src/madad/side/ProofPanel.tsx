@@ -27,7 +27,7 @@ export interface ProofSound {
   playing: number | null;
   cannot: Cannot | null;
   /** Only the person can say whether this device is a headset. Until they do, nothing plays. */
-  ask?: { device: string; onAnswer: (headset: boolean) => void } | null;
+  ask?: { device: string; /** The answer could not be saved. */ unkept?: boolean; onAnswer: (headset: boolean) => void } | null;
   /** How loud each part of it is, 0 to 1. Without them the bar is one line. */
   levels?: readonly number[];
 }
@@ -131,6 +131,7 @@ function PlayBar({ ms, lang, digits, quote, sound, reason, ask }: { ms: number; 
             <Act look="outlined" onPress={answer(true)}>{word("side.headset", lang)}</Act>
             <Act look="outlined" onPress={answer(false)}>{word("side.speakers", lang)}</Act>
           </div>
+          {ask.unkept && <p className="mdx-unkept" role="alert"><Said own text={word("after.notSaved", lang)} lang={lang} /></p>}
         </div>
       )}
     </div>

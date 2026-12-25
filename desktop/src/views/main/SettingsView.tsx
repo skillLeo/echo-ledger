@@ -65,7 +65,7 @@ export interface SettingsContext {
   phoneView?: boolean;
   /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
   compactFloating?: boolean;
-  /** The call window (the md_window flag): which devices are a headset. */
+  /** The call window (the md_window flag) of an app whose "Hear it" plays: which devices are a headset. */
   callWindow?: boolean;
   /** Labels v2 (the labels_v2 flag): Settings › Labels. */
   labelsV2?: boolean;

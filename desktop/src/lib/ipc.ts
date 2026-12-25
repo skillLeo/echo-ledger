@@ -2935,8 +2935,8 @@ export const api = {
   madadHearStop: () => invoke<void>("madad_hear_stop"),
   /** "Is this a headset?" is answered: kept for this device on this computer. What plays stops. */
   madadHeadset: (device: string, headset: boolean) => invoke<void>("madad_headset", { device, headset }),
-  /** Every device that was asked about, with its answer. */
-  madadHeadsets: () => invoke<HeadsetAnswer[]>("madad_headsets"),
+  /** Every device that was asked about, with its answer. Null: this app does not play yet, so nobody is asked. */
+  madadHeadsets: () => invoke<HeadsetAnswer[] | null>("madad_headsets"),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
