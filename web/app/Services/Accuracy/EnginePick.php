@@ -29,6 +29,9 @@ final readonly class EnginePick
         'azure_mai' => ['MAI-Transcribe-2' => 'MAI-Transcribe-2', 'MAI-Transcribe-2.5' => 'MAI-Transcribe-2.5'],
     ];
 
+    /** @var array<string, string> model => what stands beside its name where it is chosen */
+    private const NOTES = ['MAI-Transcribe-2.5' => 'preview: only with test recordings'];
+
     /** @var array<string, array{string, string}> engine => the setting of the model new recordings run, and its default */
     private const SETTINGS = [
         'elevenlabs' => ['elevenlabs.model_id', 'scribe_v2'],
@@ -104,7 +107,8 @@ final readonly class EnginePick
     {
         $options = [$engine->value => $engine->getLabel()];
         foreach (self::MODELS[$engine->value] ?? [] as $model => $label) {
-            $options[$engine->value.':'.$model] = $engine->getLabel().' · '.$label;
+            $note = isset(self::NOTES[$model]) ? ' ('.self::NOTES[$model].')' : '';
+            $options[$engine->value.':'.$model] = $engine->getLabel().' · '.$label.$note;
         }
 
         return $options;

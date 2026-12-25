@@ -181,6 +181,9 @@ it('knows each engine\'s models and refuses one it does not know', function () {
         ->and(EnginePick::parse('soniox:stt-async-v6'))->toBeNull()
         ->and(EnginePick::optionsFor(SttProviderKey::ElevenLabs))->toBe(['elevenlabs' => 'ElevenLabs Scribe', 'elevenlabs:scribe_v2' => 'ElevenLabs Scribe · Scribe v2', 'elevenlabs:scribe_v3' => 'ElevenLabs Scribe · Scribe v3'])
         ->and(EnginePick::optionsFor(SttProviderKey::Groq))->toBe(['groq' => 'Groq Whisper large-v3'])
+        // A preview says so where it is chosen, and not in a result.
+        ->and(EnginePick::optionsFor(SttProviderKey::AzureMai)['azure_mai:MAI-Transcribe-2.5'])->toBe('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5 (preview: only with test recordings)')
+        ->and(EnginePick::optionsFor(SttProviderKey::AzureMai)['azure_mai:MAI-Transcribe-2'])->toBe('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2')
         ->and(EnginePick::parse('azure_mai:MAI-Transcribe-2.5')?->label())->toBe('Azure Speech (MAI-Transcribe) · MAI-Transcribe-2.5')
         ->and(EnginePick::parse('groq'))->toEqual(new EnginePick(SttProviderKey::Groq, null))
         ->and(EnginePick::parse('elevenlabs:scribe_v9'))->toBeNull()
