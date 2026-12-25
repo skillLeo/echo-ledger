@@ -160,6 +160,9 @@ Needs ffmpeg, opus-tools (`opusenc`, `opusdec`), espeak-ng, Python 3.12 with num
 A run that was stopped goes on where it stopped. A voice nobody could understand is not used (eSpeak's Arabic drops the short vowels),
 and every voice also has its own row, because a mistake of the voice is not a mistake of the ear.
 
+`recordings.py` sets a vendor's old model beside its new one, for finished recordings: made-up recordings with two or three voices, the server's own
+requests, and a table with key facts, words, speakers and times. The commands stand in [match/KEYS-DAY.md](match/KEYS-DAY.md), section 7.
+
 `assemblyai_check.py` asks AssemblyAI one question with a real test key: does a request for a recording take `disfluencies: false`, and what becomes of
 "um" and "uh"? Six short requests, less than one US cent, every transcript deleted right away.
 

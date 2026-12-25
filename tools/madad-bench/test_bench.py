@@ -205,7 +205,7 @@ class Programs(unittest.TestCase):
             say = lambda x: (Path(d) / "ears.json").write_text(json.dumps(x))
             free = ears.known()
             self.assertEqual((free["soniox-live"]["live"], free["mai-2"]["live"], free["mai-2"]["mixed"]), (True, False, True))
-            self.assertEqual([n for n, s in free.items() if s.get(ears.MADE_UP)], ["mai-2.5", "sada", "munsit", "munsit-en-ar"])
+            self.assertEqual([n for n, s in free.items() if s.get(ears.MADE_UP)], ["soniox-live-v5", "mai-2.5", "sada", "munsit", "munsit-en-ar"])
             self.assertEqual([n for n, s in free.items() if "nominal_ms" in s], ["whisper-large-v3-mlx"])
             say({"whisper-large-v3-mlx": {"cmd": ["far-away"]}, "mai-2": {"more": ["--region", "eastus"], "company": "Microsoft"}, "sada": {"company": "EchoNova"}, "nobody": {"company": "x"}})
             got = ears.known()
@@ -222,8 +222,8 @@ class Programs(unittest.TestCase):
                     ears.known()
         with mock.patch.dict(os.environ):
             os.environ.pop("MADAD_CLIP", None)
-            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live"])                                    # the others need the drivers' command
-            self.assertEqual(ears.made_up_only(), {"mai-2.5", "sada", "munsit", "munsit-en-ar", "sada, live", "munsit, live"})
+            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live", "soniox-live-v5"])                  # the others need the drivers' command
+            self.assertEqual(ears.made_up_only(), {"soniox-live-v5", "mai-2.5", "sada", "munsit", "munsit-en-ar", "sada, live", "munsit, live"})
             with tempfile.TemporaryDirectory() as d, mock.patch.object(ears, "WORK", Path(d)):
                 for name in ("sada", "mai-2", "deepgram"):                                                      # and a name of the list stays taken without it
                     (Path(d) / "ears.json").write_text(json.dumps({name: {"cmd": ["x"], "nominal_ms": 500}}))

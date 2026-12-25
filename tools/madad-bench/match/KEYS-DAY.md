@@ -119,7 +119,8 @@ line. Then read the reason, and ask the person who answers for the captions. An 
 ## 6. A round, the whole way, with the real engines
 
 The match says how an engine writes. A round says what is left on the user's screen: ear 1 live, ear 2 after it, the shared rules, listening again.
-It needs `soniox-live` and `mai-2` in `ears.json`, both with `madad-clip` behind them, and the sentences and the sound of the round.
+Both engines stand in `engines.json`, so nothing has to be written into `ears.json`. `soniox-live` is `live_ear.py`; `mai-2` needs `MADAD_CLIP`. The
+round needs its sentences and its sound.
 
 **Before the day, without a key:** play it once with a program that answers as a vendor would, from answers that are known. The table must be the same
 as with the engines the answers came from; only the times may differ. Then once more with a vendor that drops lines, says "busy" and is late: the run
@@ -140,3 +141,26 @@ el-secret --env AZURE_SPEECH_KEY=azure-test-api-key -- \
   run, and the same command goes on.
 - **Other rules on the same round:** the same command with another `--rules`. It takes no key and no money, because every answer is kept.
 - The table is one for each kind of talk, and never one for all. It is about computer voices until people have spoken.
+
+## 7. An old model against a new one
+
+Before a new version of a vendor's model hears a customer, both are heard on the same sound. `→` in the table is from the old one to the new one.
+
+**Finished recordings.** Out of the open sentences of a round: two or three voices in one room, and every second recording without a word about its
+language. The commands of round 4 make 24 recordings, 46 minutes. Both models of Soniox cost US$0.16 for them, both of AssemblyAI US$0.36.
+
+```sh
+cd tools/madad-bench
+python3 recordings.py make $DIR/recordings --round 4                                   # no key
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+  python3 recordings.py ask $DIR/recordings soniox-old soniox-new --usd 0.50
+el-secret --env ASSEMBLYAI_API_KEY=assemblyai-test-api-key -- \
+  python3 recordings.py ask $DIR/recordings assemblyai-old assemblyai-new assemblyai-new-everywhere --usd 1
+python3 recordings.py count $DIR/recordings soniox-old soniox-new                      # no key
+python3 recordings.py count $DIR/recordings assemblyai-old assemblyai-new
+```
+
+**Live words:** `python3 match.py run $DIR --program $CLIP --engines soniox-live,soniox-live-v5 --usd 0.40`, with Soniox's key as in step 3.
+
+The new one may take the old one's place when, in every language alone, it has no more wrong key facts and no fewer right ones, and its speakers and times are
+as good. A difference that chance can make is written as one. When it is worse in one language, that language keeps the old model, or waits.

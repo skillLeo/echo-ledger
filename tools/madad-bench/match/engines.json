@@ -11,6 +11,9 @@
  "engines": [
   {"name": "soniox-live", "jobs": ["ear 1"], "cmd": ["{python}", "{here}/live_ear.py", "--usd-an-hour", "0.12"], "family": "soniox", "langs": ["ar", "ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
    "price": {"rate": {"sound": {"per_hour": 120000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
+  {"name": "soniox-live-v5", "jobs": ["ear 1"], "cmd": ["{python}", "{here}/live_ear.py", "--model", "stt-rt-v5", "--usd-an-hour", "0.12"], "family": "soniox", "langs": ["ar", "ur", "en"], "key_env": "SONIOX_API_KEY", "at once": 4, "silence_ms": 1100,
+   "tests only": "the old model, for comparison; its vendor closes it on 1 February 2027",
+   "price": {"rate": {"sound": {"per_hour": 120000, "min_billed_ms": 0}}, "page": "https://soniox.com/pricing", "read_on": "2026-12-25"}},
   {"name": "assemblyai-live", "jobs": ["ear 1"], "not measured": "live_ear.py speaks to Soniox only"},
   {"name": "mai-2", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2", "family": "microsoft"},
   {"name": "mai-2.5", "jobs": ["ear 2"], "driver": "mai-2.5", "model": "MAI-Transcribe-2.5", "tests only": "a preview"},
