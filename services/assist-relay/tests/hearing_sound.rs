@@ -1323,7 +1323,7 @@ async fn a_long_call_that_is_quiet_now_gives_its_oldest_lines_for_the_others() {
     let mut seen = talks(&mut quiet, 0..500).await;
     assert_eq!(relay.held(), 500 * LINE);
     // The other one never has more than the 1 MB that every call keeps.
-    for n in 0..38 {
+    for n in 0..26 {
         seen.extend(talks(&mut other, n * 10..n * 10 + 10).await);
         seen.extend(quiet.stay(SECOND).await);
         assert!(relay.held() <= ALL / 10 * 9, "{n}: {}", relay.held());
@@ -1331,7 +1331,7 @@ async fn a_long_call_that_is_quiet_now_gives_its_oldest_lines_for_the_others() {
     assert_eq!(seen, Vec::<Value>::new(), "no pause");
     quiet.state("ended", "on").await;
     quiet.until_close().await;
-    assert_eq!(relay.held(), 380 * LINE, "the other one has all its lines");
+    assert_eq!(relay.held(), 260 * LINE, "the other one has all its lines");
 }
 
 #[tokio::test(start_paused = true)]

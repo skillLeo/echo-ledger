@@ -101,7 +101,7 @@ read_bytes_per_second = 75000
 read_burst_bytes = 300000
 # Sound held in memory (nothing goes to a disk): 90 s of both sides are about 1.1 MB, a clip of 4 s 0.15 MB.
 call_bytes = 4000000
-# The lines of a call that its checks look back at, 2600 bytes and more for each: about five hours of talk. Above it the
+# The lines of a call that its checks look back at, 3000 bytes and more for each: about four hours of talk. Above it the
 # oldest go.
 call_lines_bytes = 15000000
 # Sound and lines of all calls together. With 1000 live sessions at their most (1 MiB) and every call open this stays

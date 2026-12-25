@@ -536,6 +536,7 @@ impl CallChecks {
         let (step, out) = self.checks.line(line);
         self.facts.line(line, is_settled);
         self.take(out);
+        self.facts.forget_before(self.checks.begins_ms());
         if let Step::Look(id) = step {
             self.look_at(&id);
         }
@@ -555,16 +556,23 @@ impl CallChecks {
         self.reply();
     }
 
-    /// About the memory of the lines they keep, once after every change.
+    /// About the memory of the lines they keep, with what the sentences keep of them, once after every change.
     pub fn kept_now(&mut self) -> Option<usize> {
-        (!mem::replace(&mut self.is_counted, true)).then(|| self.checks.kept_bytes())
+        (!mem::replace(&mut self.is_counted, true)).then(|| self.kept())
+    }
+
+    fn kept(&self) -> usize {
+        self.checks.kept_bytes() + self.facts.bytes()
     }
 
     /// There is less room for this call: its oldest lines go. The answer: about the memory of the others.
     pub fn keep_within(&mut self, room: usize) -> usize {
-        let out = self.checks.keep_within(room);
+        // The sentences forget the same lines, so both have less in the same measure.
+        let (lines, all) = (self.checks.kept_bytes() as u64, self.kept().max(1) as u64);
+        let out = self.checks.keep_within((room as u64 * lines / all) as usize);
         self.take(out);
-        self.checks.kept_bytes()
+        self.facts.forget_before(self.checks.begins_ms());
+        self.kept()
     }
 
     /// Asks for the first look at a line.
@@ -907,6 +915,7 @@ impl CallChecks {
 
     /// `command_id`: our user's tap that brought this. `reason`: why a sentence would have to leave now.
     fn take_for(&mut self, out: Vec<Out>, command_id: Option<String>, reason: Reason) {
+        self.is_counted &= out.is_empty();
         for out in &out {
             self.facts.take(out);
         }
