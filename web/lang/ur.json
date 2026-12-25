@@ -1864,7 +1864,6 @@
     "Delete my account": "میرا اکاؤنٹ حذف کریں",
     "Questions": "سوالات",
     "How do I pay for Pro or Business?": "Pro یا Business کی ادائیگی کیسے کروں؟",
-    "Choose Upgrade, pick a plan and send the amount to our bank account. Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم ہمارے بینک اکاؤنٹ میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
     "How long does approval take?": "منظوری میں کتنا وقت لگتا ہے؟",
     "We check receipts every day. Most are done within a few hours.": "ہم ہر روز رسیدیں دیکھتے ہیں۔ زیادہ تر چند گھنٹوں میں ہو جاتی ہیں۔",
     "How do I send my payment screenshot?": "ادائیگی کا اسکرین شاٹ کیسے بھیجوں؟",
@@ -3822,5 +3821,6 @@
     "This message was already sent.": "یہ پیغام پہلے ہی بھیجا جا چکا ہے۔",
     "Link not available": "لنک دستیاب نہیں",
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
-    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔"
+    "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
+    "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔"
 }
