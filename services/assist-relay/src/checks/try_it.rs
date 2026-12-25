@@ -137,7 +137,8 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
     checks.allow(true);
     checks.message(&message("call.state", &state), 0, now);
     checks.file(Some(&file_id));
-    checks.brought(Brought::Pack(Box::new(pack)));
+    // Nobody sees a sentence of a trial, so none is written.
+    checks.brought(Brought::Pack(Box::new(pack), None));
     checks.message(&message("line.settled", &json!({"line": line})), END_MS, now);
     while checks.is_asking() {
         let Ok(answered) = timeout_at(now + LONGEST, checks.next()).await else { break };
