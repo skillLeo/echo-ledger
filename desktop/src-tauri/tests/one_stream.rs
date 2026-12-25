@@ -946,13 +946,38 @@ fn a_run_that_goes_on_for_a_broken_one_gets_the_sound_since_the_last_line() {
     assert_eq!(stream.heard_until("rec-2", Channel::Mic), 0, "the lines of another recording say nothing here");
 
     // It has it: a run that ends as it should is followed by nothing.
-    assert!(stream.take_resume());
     stream.started(&app, app.last_open());
     assert!(!stream.resumes());
     let told = app.sound.lock().unwrap().len();
     stream.release(&app, Feature::Captions);
     stream.tick(&app, start + Duration::from_secs(600), false);
     assert_eq!(app.sound.lock().unwrap().len(), told);
+}
+
+#[test]
+fn a_run_that_ends_before_it_starts_leaves_the_sound_to_the_next() {
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let later = |s: u64| Instant::now() + Duration::from_secs(s);
+    for ended in [Some(busy), Some(DROPPED), None] {
+        let (app, stream) = live_captions("rec-1");
+        stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+        stream.tick(&app, later(120), false);
+        assert_eq!(app.opens(), 2);
+        // Its sockets have the sound, and the engine never says that it started: it ends, or says nothing for too long.
+        match ended {
+            Some(why) => stream.session_ended(&app, app.last_open(), AAI, Err(why.into())),
+            None => _ = stream.tick(&app, later(200), false),
+        }
+        assert!(stream.resumes(), "{ended:?}");
+        assert_eq!(*app.sound.lock().unwrap(), ["keep", "keep"], "{ended:?}");
+        // The next one starts, on one side first; from then on it is a run like every other.
+        stream.tick(&app, later(400), false);
+        assert_eq!(app.opens(), 3);
+        stream.started_some(&app, app.last_open());
+        assert!(!stream.resumes(), "{ended:?}");
+        stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
+        assert!(stream.resumes(), "the other side never started: {ended:?}");
+    }
 }
 
 #[test]

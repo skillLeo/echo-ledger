@@ -51,7 +51,8 @@ pub trait Carrier {
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         self.terminate(end);
     }
-    /// Nobody waits for the next run any more: what was kept for it goes, and nothing more is kept.
+    /// Nobody waits for the next run any more: what was kept for it goes, and nothing more is kept. A run that has its
+    /// sound already goes on.
     fn forget_sound(&self) {}
     /// Opens run `generation` (server session, token, sockets), its audio behind `gate`; with `fallback` its token asks
     /// for Soniox (CA-A9, [`StreamPlan::fallback`]). A failure comes back through [`SharedStream::open_failed`], the
@@ -641,13 +642,19 @@ impl SharedStream {
 
     /// The provider started run `generation` (its Begin): every socket of the run has.
     pub fn started(&self, app: &impl Carrier, generation: u64) {
-        self.change_for(app, generation, |plan| plan.started(Instant::now()));
+        self.change_for(app, generation, |plan| {
+            self.broke.store(false, Ordering::SeqCst);
+            plan.started(Instant::now())
+        });
     }
 
     /// One socket of run `generation` started and another has not yet ([`StreamPlan::started_some`]: live, its busy
     /// refusals still counting toward Soniox).
     pub fn started_some(&self, app: &impl Carrier, generation: u64) {
-        self.change_for(app, generation, |plan| plan.started_some(Instant::now()));
+        self.change_for(app, generation, |plan| {
+            self.broke.store(false, Ordering::SeqCst);
+            plan.started_some(Instant::now())
+        });
     }
 
     /// A socket of run `generation` (on `provider`'s engine) ended. One we did not end is a failure of the run: the
@@ -738,14 +745,10 @@ impl SharedStream {
         }
     }
 
-    /// Whether the next run, or the one that opens now, goes on where a broken one stopped.
+    /// Whether the next run, or the one that opens now, goes on where a broken one stopped. True until the engine has
+    /// started one: a try that ends before that leaves the sound to the next.
     pub fn resumes(&self) -> bool {
         self.broke.load(Ordering::SeqCst)
-    }
-
-    /// [`SharedStream::resumes`], for the run that gets the sound now: what comes after it begins anew.
-    pub fn take_resume(&self) -> bool {
-        self.broke.swap(false, Ordering::SeqCst)
     }
 
     /// A feature listens, and a run is open, opens, or will.
@@ -918,9 +921,7 @@ impl Carrier for AppHandle {
     }
 
     fn forget_sound(&self) {
-        let state = self.state::<crate::AppState>();
-        state.capture.set_live_sink(Channel::Mic, None);
-        state.capture.set_live_sink(Channel::System, None);
+        self.state::<crate::AppState>().capture.forget_live_sound();
     }
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
@@ -1228,7 +1229,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     if state.stream.is_current(generation) {
         // Its words are timed from where the recorder begins to give it sound: a token and a session took their time.
         let timelines = state.live.timelines(generation);
-        let resumes = state.stream.take_resume();
+        let resumes = state.stream.resumes();
         let given: Vec<Channel> = senders.iter().map(|(channel, _)| *channel).collect();
         for (channel, to) in senders {
             let timeline = timelines.iter().find(|(c, _)| *c == channel).map(|(_, timeline)| timeline.clone());

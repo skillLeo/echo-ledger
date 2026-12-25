@@ -55,6 +55,11 @@ impl LiveSink {
     pub fn broken(self) -> Self {
         Self { to: tokio::sync::mpsc::unbounded_channel().0, begins: None, since: None, ..self }
     }
+
+    /// The side when no other stream is on its way: none if its own broke.
+    pub fn unless_broken(self) -> Option<Self> {
+        (!self.to.is_closed()).then_some(self)
+    }
 }
 
 struct Stream {
@@ -402,6 +407,28 @@ mod tests {
         breaks(&mut call, Listener { from: next, begins: Arc::default() });
         call.seconds(1, Some(0.0), Some(0.3));
         assert_eq!(goes_on(&mut call, Some(30_000), None).1, (30_000, 12_000));
+    }
+
+    #[test]
+    fn a_try_that_never_heard_leaves_the_sound_to_the_next_and_an_open_stream_is_never_forgotten() {
+        let mut call = Call::new();
+        let stream = call.listen(Channel::System);
+        call.seconds(3, Some(0.0), Some(0.1));
+        breaks(&mut call, stream);
+        call.seconds(5, Some(0.0), Some(0.2));
+        let (levels, _, tried) = goes_on(&mut call, Some(2_000), None);
+        assert_eq!(levels.len(), 600);
+        // The engine was busy: this one had the sound, and heard nothing of it.
+        breaks(&mut call, Listener { from: tried, begins: Arc::default() });
+        call.seconds(2, Some(0.0), Some(0.3));
+        let (levels, begins, _open) = goes_on(&mut call, Some(2_000), None);
+        assert_eq!((levels.len(), begins), (800, (2_000, 8_000)));
+
+        let (to, open) = unbounded_channel();
+        assert!(LiveSink::from(to.clone()).unless_broken().is_some());
+        assert!(LiveSink::from(to.clone()).broken().unless_broken().is_none());
+        drop(open);
+        assert!(LiveSink::from(to).unless_broken().is_none());
     }
 
     #[test]
