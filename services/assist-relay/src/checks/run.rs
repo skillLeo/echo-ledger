@@ -386,7 +386,7 @@ impl CallChecks {
     /// `false`: the server gives this file no more.
     pub fn brought(&mut self, brought: Brought) -> bool {
         self.pack.on_its_way = false;
-        if let Brought::Pack(pack) = brought {
+        if let Brought::Pack(pack, _) = brought {
             if self.pack.version.is_none_or(|version| version < pack.version()) {
                 self.pack.version = Some(pack.version());
                 self.points = Some(pack.points().map(|(topic, deal)| Point { topic, deal }).collect());
@@ -578,7 +578,8 @@ mod tests {
         let pack = json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": 31, "file_id": "p_james", "kind": "supplier", "money": {"bare": "SAR", "riyal": "SAR"},
                           "topics": [{"id": "t-website", "kind": "price", "names": {"en": "Website"}, "words": {"en": ["website"]},
                                       "deal": {"value": {"kind": "amount", "value": 5_000, "unit": "SAR"}, "proof": [quote()]}}]});
-        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).ok().expect("a pack")))));
+        let text = pack.to_string();
+        assert!(checks.brought(Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), text.into())));
         checks
     }
 
@@ -644,7 +645,8 @@ mod tests {
         assert!(checks.points().is_none());
         let pack = |version: u32| {
             let pack = json!({"pack": "1.0", "version": version, "file_id": "p_james", "topics": []});
-            Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).ok().expect("a pack")))
+            let text = pack.to_string();
+            Brought::Pack(Box::new(madad_checks::Pack::read(&text).expect("a pack")), text.into())
         };
         assert!(checks.brought(pack(1)));
         assert!(checks.points().is_none(), "not a newer one");
