@@ -34,7 +34,7 @@ final class MemberAvatars
     public static function of(array $members, User $me): ?array
     {
         // Without the person's own rows; someone known by an address alone has it in `who`.
-        $others = array_filter($members['people'], fn (array $m): bool => $m['person']?->id !== $me->id
+        $others = array_filter($members['people'], fn (array $m): bool => ! ($m['person']?->is($me) ?? false)
             && ! User::sameAddress((string) $me->email, $m['email'] ?? $m['who']));
         if ($others === []) {
             return null;
