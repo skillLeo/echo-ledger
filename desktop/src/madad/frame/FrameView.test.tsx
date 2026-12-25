@@ -84,6 +84,13 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("says of a web page that others see it on a shared screen, and offers no way to hide it", () => {
+    draw({ privacy: "web" });
+    fireEvent.click(button("Seen if you share this screen"));
+    expect(screen.getByRole("dialog").textContent).toContain("A web page cannot be hidden.");
+    expect(document.querySelector(".mdf")!.getAttribute("data-edge")).toBe("care");
+  });
+
   it("greys what is not connected and leaves the rest as it is", () => {
     const onAction = vi.fn();
     draw({ onAction, works: ["mark"], them: "" });

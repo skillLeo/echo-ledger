@@ -33,21 +33,41 @@ export function readMessage(text: unknown): CallEvent | undefined {
   }
 }
 
-/** The pretend call's event stream. A browser that loses it asks by itself for what comes after the last number it got;
- *  the answer "nothing more" closes it for good. */
+/** How long a stream that the server closed is left before it is asked for again. */
+const AGAIN_MS = 3_000;
+
+/** The pretend call's event stream. A browser that loses it asks by itself for what comes after the last number it got.
+ *  When the server closes it for good, the call is over only if it said so itself; otherwise it is asked again. */
 export function pretendCall(address: string): CallSource {
   return {
     open(from, listener) {
-      const url = new URL(address);
-      if (from !== undefined) url.searchParams.set("from", String(from));
-      const stream = new EventSource(url);
-      stream.onopen = () => listener.found();
-      stream.onmessage = ({ data }) => {
-        const message = readMessage(data);
-        if (message) listener.message(message);
+      let stream: EventSource | undefined;
+      let again: ReturnType<typeof setTimeout> | undefined;
+      let last: number | undefined;
+      let ended = false;
+      const start = (next: number | undefined) => {
+        const url = new URL(address);
+        if (next !== undefined) url.searchParams.set("from", String(next));
+        stream = new EventSource(url);
+        stream.onopen = () => listener.found();
+        stream.onmessage = ({ data }) => {
+          const message = readMessage(data);
+          if (!message) return;
+          last = message.seq;
+          const state = message.type === "call.state" ? message.data : message.type === "call.snapshot" ? message.data.call : undefined;
+          if (state) ended = state.state === "ended";
+          listener.message(message);
+        };
+        stream.onerror = () => {
+          if (ended) return listener.over();
+          listener.lost();
+          if (stream?.readyState === EventSource.CLOSED) again = setTimeout(() => start(last === undefined ? next : last + 1), AGAIN_MS);
+        };
       };
-      stream.onerror = () => (stream.readyState === EventSource.CLOSED ? listener.over() : listener.lost());
+      start(from);
       return () => {
+        clearTimeout(again);
+        if (!stream) return;
         stream.onopen = stream.onmessage = stream.onerror = null;
         stream.close();
       };

@@ -8,3 +8,4 @@ export { FrameView, type FrameAction, type FrameViewProps, type Layout, type Mom
 export { SideHead, languageName, type SideHeadProps } from "./SideHead";
 export { SmallBarView, type SmallBarViewProps } from "./SmallBarView";
 export type { CallTime } from "./clock";
+export type { PrivacyKind } from "./privacy";
