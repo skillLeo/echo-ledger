@@ -45,6 +45,8 @@ enigo = "0.6.1"
 base64 = "0.23.1"
 hound = "3.5.1"
 flacenc = "0.5.1"
+# Reads FLAC: a piece of a recording uploaded before Ogg Opus ("Hear it"), and in the tests what the encoder wrote.
+claxon = "0.4"
 # The upload file as Ogg Opus (STO-E): libopus 1.3.1 translated to Rust, so no C compiler or CMake is needed to build.
 unsafe-libopus = "0.2.0"
 # The sound of a call on its way to the checks (`hearing`): the message the relay reads, written once for both.
@@ -200,8 +202,6 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 
 [dev-dependencies]
 tempfile = "3"
-# Independent FLAC decoder used to verify what the encoder writes.
-claxon = "0.4"
 # Throw-away certificate chains for the SPKI pinning tests.
 rcgen = "0.14"
 tokio = { version = "1.54.1", features = ["net", "io-util", "macros", "rt-multi-thread", "time", "sync"] }

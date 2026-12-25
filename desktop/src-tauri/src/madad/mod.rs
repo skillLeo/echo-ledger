@@ -9,6 +9,7 @@
 //! - [`last_records`]: the lines of a call that is over, until its recording is on the server and they are too.
 //! - [`relay`]: what a record needs of a relay. [`link`] is that for the real one: messages and jobs out, results in.
 //! - [`call`]: where the second hearing of a call starts and ends: ticket, connection, sound and link.
+//! - [`hear`]: "Hear it", the sound of a proof.
 //!
 //! With the switch off ([`FLAG`]) nothing of this is there: no thread, no queue, nobody listens, and both commands do
 //! nothing.
@@ -20,6 +21,7 @@ pub mod apart;
 pub mod call;
 pub mod desk;
 pub mod door;
+pub mod hear;
 pub mod last_records;
 pub mod link;
 pub mod recorded;
@@ -108,6 +110,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         // The time comes first, so what is read is never older than it says.
         let at = time();
         if let Some(recorded) = recorded_now(&tells) {
+            hear::recorded(recorded.as_ref().map(|call| &*call.recording));
             to.put(Order::Recorded(recorded, at));
         }
     });

@@ -2124,6 +2124,12 @@
       "ar": "Madad",
       "ur": "Madad",
       "note": "The working name of the assistant, and the only place that has it: every other text says {assistant}"
+    },
+    "side.coming": {
+      "en": "The sound is coming. You can read it here.",
+      "ar": "الصوت في الطريق. يمكنك قراءته هنا.",
+      "ur": "آواز آ رہی ہے۔ تب تک آپ اسے یہاں پڑھ سکتے ہیں۔",
+      "note": "New text, not in the design: an old recording is still being fetched"
     }
   }
 }
