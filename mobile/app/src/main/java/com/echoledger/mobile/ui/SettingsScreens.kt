@@ -178,9 +178,9 @@ private fun pageValue(id: String, s: AppSettings): String? = when (id) {
     else -> null
 }
 
-/** A root row is shown: Transcription key only on Free or once a key is saved; the rest always (where built). */
+/** A root row is shown: Transcription key only where the plan uses the person's own or one is saved; the rest always (where built). */
 private fun pageShown(id: String, s: AppSettings): Boolean = when (id) {
-    "key" -> s.plan.needsOwnKey || s.plan.transcriptionKey?.set == true
+    "key" -> s.plan.hasKeyPage
     "plan" -> s.serverUrl != null
     "account" -> s.account?.email != null || s.serverUrl != null
     else -> true

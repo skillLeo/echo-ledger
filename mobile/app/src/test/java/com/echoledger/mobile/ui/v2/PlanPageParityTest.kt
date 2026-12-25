@@ -42,6 +42,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -290,6 +291,16 @@ class PlanPageParityTest : ScreenTest() {
         plan = pro(used = 300)
         compose.waitForIdle()
         assertTrue(shown("Transcription is paused until "))
+        // The Free plan whose minutes are used up goes on with the person's own key (2.0.0-cw).
+        plan = pro(used = 300).copy(
+            features = features() + ("platform_transcription" to FeatureDto(true, "Transcription on EchoLedger")),
+            monthlyMinutes = 300,
+            ownKeyAfterMinutes = true,
+            transcriptionKey = TranscriptionKeyDto(set = true, last4 = "7c2e")
+        )
+        compose.waitForIdle()
+        assertTrue(shown("Your own Groq key is used until "))
+        assertFalse(shown("Transcription is paused until "))
     }
 
     @Test

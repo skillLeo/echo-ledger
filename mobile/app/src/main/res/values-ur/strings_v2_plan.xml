@@ -60,6 +60,7 @@
     <string name="v2_pl_key_not_added">شامل نہیں۔ اپنی کلید شامل کرنے کے لیے تھپتھپائیں</string>
     <string name="v2_pl_your_key">آپ کی Groq کلید</string>
     <string name="v2_pl_paused_until">ٹرانسکرپشن %1$s تک رکی ہوئی ہے۔</string>
+    <string name="v2_pl_own_key_until">%1$s تک آپ کی اپنی Groq کلید استعمال ہوگی۔</string>
     <string name="v2_pl_used_pct">آپ اپنے منٹوں کا %1$d%% استعمال کر چکے ہیں۔ یہ %2$s کو دوبارہ شروع ہوں گے۔</string>
     <string name="v2_pl_resets">%1$s کو دوبارہ شروع</string>
     <string name="v2_pl_storage">اسٹوریج</string>

@@ -156,6 +156,39 @@ class TranscriptionPagesParityTest : ScreenTest() {
         compare(WordsStep.entries, { compose.waitForIdle() }, where, search, emptyMap()) {}
     }
 
+    @Test
+    fun theKeyPageOfTheFreePlanWithMinutesSaysWhenTheKeyIsUsed() {
+        val free = PlanState(
+            features = mapOf("platform_transcription" to FeatureDto(enabled = true)),
+            monthlyMinutes = 120,
+            ownKeyAfterMinutes = true
+        )
+        vm.updateSettings { it.copy(plan = free) }
+        pumpUntil("free plan") { vm.settings.value.plan.keyAfterMinutes == 120L }
+        showBoth(
+            today = { SettingsScreen(vm, onSetup = {}, openPage = "key") },
+            v2 = {
+                val settings by vm.settings.collectAsState()
+                KeyPage(vm, settings.plan, highlight = null, onBack = {})
+            }
+        )
+        val shown = { words: String -> compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        listOf(0, 1).forEach { look ->
+            page = look
+            vm.updateSettings { it.copy(plan = free) }
+            pumpUntil("no key") { vm.settings.value.plan.transcriptionKey == null }
+            compose.waitForIdle()
+            assertTrue("look $look", shown("Free includes 120 transcription minutes a month."))
+            vm.updateSettings { it.copy(plan = free.copy(transcriptionKey = TranscriptionKeyDto(set = true, last4 = "7c2e"))) }
+            pumpUntil("saved") { vm.settings.value.plan.goesOnWithOwnKey }
+            compose.waitForIdle()
+            assertTrue("look $look", shown("Used once this month's 120 minutes are used up."))
+            press("Remove key")
+            assertTrue("look $look", shown("Once this month's minutes are used up, new recordings wait for the next month."))
+            press("Cancel")
+        }
+    }
+
     private enum class KeyStep { Open, Typed, Saved, Removing }
 
     @Test
