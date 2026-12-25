@@ -2,7 +2,7 @@
 // all, sounds, quiet hours with their times, a switch per kind (in the phone's channel order), and a test.
 import { api, type Settings } from "../../../lib/ipc";
 import { setting } from "../../../lib/settingsRegistry";
-import { NOT_SHOWN, NOTIFICATION_CATEGORIES } from "../../../views/main/SecuritySettings";
+import { NOT_SHOWN, NOTIFICATION_CATEGORIES, SHOWN_AFTER_SHARE } from "../../../views/main/SecuritySettings";
 import { ListRow, TextField } from "../../components";
 import { Group, ResetDefaults, SwitchSetting, type Patch, type Run } from "./rows";
 import { t } from "../../../i18n";
@@ -14,8 +14,9 @@ export function NotificationsPageV2({ settings, patch, run }: { settings: Settin
   const soundsOn = NOTIFICATION_CATEGORIES.some(([c]) => isOn(settings.notificationSounds, c));
   const quiet = settings.quietHours && all;
   const test = () => void run(() => api.notificationTest("other").then((shown) => {
-    if (!shown) throw t(NOT_SHOWN);
-  }), t("Test notification sent"));
+    if (shown === "refused") throw t(NOT_SHOWN);
+    return shown;
+  }), (shown) => (shown === "after_share" ? t(SHOWN_AFTER_SHARE) : t("Test notification sent")));
   const time = (id: "notifications.quiet_from" | "notifications.quiet_to", value: string, save: (v: string) => void) => (
     <ListRow compact anchor={id} title={setting(id).title}
       control={<TextField label={<span className="el-visually-hidden">{id === "notifications.quiet_from" ? t("Quiet hours from") : t("Quiet hours to")}</span>} type="time" value={value} disabled={!quiet} dir="ltr"

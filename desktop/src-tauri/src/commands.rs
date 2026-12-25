@@ -1634,9 +1634,9 @@ pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStat
 }
 
 /// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say, in a
-/// call too.
+/// call too; and what became of it.
 #[tauri::command]
-pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
+pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> crate::notifications::Shown {
     let settings = app.state::<AppState>().settings();
     crate::notifications::show_test(&app, &settings, category)
 }

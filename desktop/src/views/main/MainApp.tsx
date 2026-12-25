@@ -982,12 +982,12 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
-  // panel's status line shows it).
-  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends, with what came back (the search's Sync the library:
+  // none while the panel's status line shows it; a test notification: sent, or waiting for a share to end).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | ((result: T) => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      const words = typeof ok === "function" ? ok() : ok;
+      const words = typeof ok === "function" ? ok(result) : ok;
       if (words) notify(words, false, target);
       refreshStatus();
       return result;
