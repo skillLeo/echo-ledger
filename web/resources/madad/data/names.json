@@ -1,6 +1,297 @@
 {
  "version": 1,
- "about": "Names in a line. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: the heard name fits more than one name of the list (each name is its own id). ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became].",
+ "about": "Names in a line. never_the_same: names that sound alike and are different people; every string of a row is one name in its spellings, two strings of a row are never the same person, also when only one of them is on the list. A word that stands in two strings is written the same for both. one_name: one name in spellings that the sounds alone would not join. ordinary_words: words that sound like a name, or are written like one (will, noon), and are none unless they have a capital inside a sentence. The code reads these three; the rest are the test lines. find: want = [words in the line, id in the names list, same or near]. write: want = the line on the screen. compare: doubts = the words of both readings. spellings: every name of same is one name in another spelling, whichever of them is on the list; every name of other is another name: never written over, and a doubt when the two readings differ by it. two_people: a list of its own (each name is its own id; several forms of one name stand in brackets): want = [words in the line, ids, same or near], written = the line on the screen. two_ears: a list of its own; doubts = the words of both readings. languages: as two_people, with the language as an engine writes it. ordinary: words that sound like a name of the list and are none; nothing is found. places: want = the line on the screen; places = [words of the line, the words they became].",
+ "never_the_same": [
+  ["Khalid Khaled Khaleed خالد", "Khalida Khaleda Khaleeda خالدة", "Khulood Khulud Kholoud خلود"],
+  ["Hassan Hasan حسن", "Hussain Hussein Husain Hussien Hossein Hossain حسين", "Hasna حسناء"],
+  ["Salem سالم", "Saleem Selim سليم", "Salim", "Salam سلام", "Sallam سلام"],
+  ["Salma Selma سلمى", "Saleema سليمة", "Salima Salimah", "Salama سلامة"],
+  ["Amna آمنة", "Ameena أمينة", "Amina"],
+  ["Amer Aamer Aamir عامر", "Ameer أمير", "Amir", "Ammar عمار", "Ammer", "Amar"],
+  ["Samer سامر", "Samir Sameer سمير", "Samar سمر", "Thamer ثامر", "Tamer تامر"],
+  ["Shaher شاهر", "Shahir Shaheer شهير"],
+  ["Hamid Hamed حامد", "Hameed حميد", "Hamad حمد", "Hammad حماد", "Humaid حميد"],
+  ["Rashid Rashed Rachid راشد", "Rasheed رشيد", "Rashad رشاد"],
+  ["Majid Majed ماجد", "Majeed مجيد", "Majd مجد"],
+  ["Nasir Nasser Naser ناصر", "Naseer نصير", "Nasr نصر"],
+  ["Adil Adel Aadil عادل", "Adeel عديل", "Adell Adelle"],
+  ["Adila Adela Adilah Adilla عادلة", "Adeela عديلة"],
+  ["Shahida شاهدة", "Shaheeda شهيدة"],
+  ["Wahid Wahed", "Waheed وحيد"],
+  ["Basem Bassem Basim باسم", "Baseem بسيم"],
+  ["Hanan حنان", "Hannan حنان"],
+  ["Shahid Shahed شاهد", "Shaheed شهيد", "Shahad Shahd شهد"],
+  ["Qadir Qader قادر", "Qadeer قدير", "Ghadeer غدير"],
+  ["Hafiz Hafez حافظ", "Hafeez حفيظ"],
+  ["Hakim Hakeem حكيم", "Hakem حاكم"],
+  ["Zahir Zaher زاهر", "Zaheer ظهير", "Zuhair Zohair زهير"],
+  ["Nazim Nazem ناظم", "Nazeem نظيم", "Nadeem Nadim نديم"],
+  ["Nader Nadir نادر", "Nazir Nazeer Nadhir نذير"],
+  ["Kazim Kazem Kadhim كاظم", "Qadim قديم"],
+  ["Zaki Zaky زكي", "Dhaki ذكي"],
+  ["Said Saeed Saed سعيد", "Saud Saoud سعود", "Saad سعد"],
+  ["Kamal Kemal كمال", "Jamal Jemal Gamal جمال", "Jammal جمال", "Jamil Jameel جميل", "Jamel", "Kamil Kamel كامل"],
+  ["Alia Alya Alyaa Aliaa علياء", "Aliya Aliyah Aaliyah Aaliya عالية"],
+  ["Leila Layla Laila ليلى", "Leela Lila", "Lyla", "Lola", "Lula"],
+  ["Adam آدم", "Adham", "Azam Azzam عزام"],
+  ["Ehsan Ihsan Ehsaan إحسان", "Ahsan أحسن"],
+  ["Imran Emran عمران", "Omran", "Amran"],
+  ["Haris Harith حارث", "Harris", "Hares حارس", "Hariz"],
+  ["Hilal هلال", "Hillel"],
+  ["Faez Fayez فائز", "Faiz فيض", "Fayyaz Fayaz فياض"],
+  ["Inas Enas إيناس", "Ines", "Anas أنس"],
+  ["Raed Raid رائد", "Reid", "Riad Riyad Reyad رياض"],
+  ["Noman Nouman Numan Nauman نعمان", "Naumann"],
+  ["Mahra مهرة", "Mehra"],
+  ["Jawaher جواهر", "Jawahar"],
+  ["Jouri Joury جوري", "Juri"],
+  ["Auni Awni عوني", "Oni"],
+  ["Warda وردة", "Varda"],
+  ["Baqir باقر", "Baker", "Bakr بكر"],
+  ["Kamran كامران", "Camren Kamren Cameron Kameron Camron Kamron", "Camryn Kamryn"],
+  ["Sofi", "Sufi صوفي"],
+  ["Salahuddin Salahudin", "Salehuddin Salehudin"],
+  ["Sami سامي", "Sammy Sammie"],
+  ["Wali ولي", "Wally"],
+  ["Hari", "Harry", "Hurry"],
+  ["Sunny Sonny", "Soni"],
+  ["Patel", "Patil"],
+  ["Oman عمان", "Amman عمان", "Oommen", "Aman أمان"],
+  ["Aaron Aron", "Arun"],
+  ["Joan", "Juan", "Juwan"],
+  ["Joanna Joana", "Juana"],
+  ["Louis", "Luis", "Lois"],
+  ["Paola", "Paula"],
+  ["Alan Allan Allen", "Alin", "Ellen"],
+  ["Alex", "Alix", "Alec"],
+  ["Alves", "Alvis", "Elvis"],
+  ["Albert", "Elbert"],
+  ["Almira", "Elmira"],
+  ["Alvina", "Elvina"],
+  ["Alvera", "Elvera"],
+  ["Alyssa", "Elyssa"],
+  ["Alysha", "Elysha"],
+  ["Audie", "Odie"],
+  ["Braun", "Brown"],
+  ["Carmen", "Karman"],
+  ["Colin Collin", "Colleen Coleen", "Cullen", "Coulon"],
+  ["Kumar كومار", "Comar"],
+  ["Dhillon", "Dillon", "Dylan"],
+  ["Dolly", "Dooley"],
+  ["Donal", "Donnell"],
+  ["Elmar", "Elmer"],
+  ["Frances", "Francis"],
+  ["Gerd", "Jerad Jared"],
+  ["Glen Glenn", "Glynn Glyn"],
+  ["Hanis", "Hannes"],
+  ["Hamel", "Hamill"],
+  ["Jody", "Judy"],
+  ["Jolie Joly", "Julie Juli"],
+  ["Jonas", "Jones"],
+  ["Karen", "Karin"],
+  ["Kylie Kylee Kiley", "Keeley Keely", "Kelly Kelley", "Kaley Kayley Kaylee Kailey", "Kali"],
+  ["King", "Qing"],
+  ["Quinn Quin", "Qin", "Queen"],
+  ["Laney Lainey", "Lanny", "Lenny"],
+  ["Langer", "Lanjar"],
+  ["Laras", "Lars"],
+  ["Laura", "Lora", "Lara"],
+  ["Lauren Lauryn", "Loren"],
+  ["Leong", "Leung"],
+  ["Lothar", "Luther"],
+  ["Marcos", "Marcus Markus"],
+  ["Maren", "Marin"],
+  ["Marlin", "Marlen"],
+  ["Martha", "Marta"],
+  ["Bertha", "Berta"],
+  ["Mary", "Maree Marie", "Maria", "Mariah"],
+  ["Maurer", "Morar"],
+  ["Micky Mickey", "Mikey", "Miki"],
+  ["Mira", "Myra"],
+  ["Kira", "Kyra"],
+  ["Tira", "Tyra"],
+  ["Oran", "Oren"],
+  ["Parmar", "Parmer"],
+  ["Riaan", "Ryan Ryann"],
+  ["Robin Robyn", "Ruben Reuben", "Rubin"],
+  ["Robby Robbie", "Ruby Rubie Rubye"],
+  ["Root", "Rout"],
+  ["Rosel", "Roussel", "Russell Russel"],
+  ["Rosie Rosey Rosi", "Rossi"],
+  ["Sander", "Xander"],
+  ["Singh Sing", "Xing"],
+  ["Smith", "Smit"],
+  ["Sommer", "Summer"],
+  ["Steven Stevan", "Stephen", "Stefan Stephan", "Steffen"],
+  ["Taryn", "Tharen"],
+  ["Tandy", "Thandi"],
+  ["Tang", "Thang"],
+  ["Tong", "Thong"],
+  ["Trey", "Tri"],
+  ["Uma", "Oma"],
+  ["Una", "Ona"],
+  ["Ulla", "Ola"],
+  ["Vong", "Wong"],
+  ["Viman", "Wyman"],
+  ["Wiley", "Willy Willie Willi"],
+  ["Zhan", "Zhen"],
+  ["Kathleen", "Kathlyn", "Katelyn Kaitlyn Katlyn Katlynn Katelynn"],
+  ["Gareth", "Garrett Garret Garett", "Jarrett Jarret"],
+  ["Bart", "Barth"],
+  ["Conda", "Kunda", "Konda"],
+  ["Careem كريم", "Karim Kareem كريم"],
+  ["Doha دوحة", "Duha ضحى"],
+  ["Bahari", "Bahri"],
+  ["Kasey Casey Kacey Kaci", "Kasi"],
+  ["Jason Jasen", "Jasin"],
+  ["Moser", "Mosur"],
+  ["Nayeli", "Nayli"],
+  ["Ngo", "Ngao"],
+  ["Raina", "Reina Reyna"],
+  ["Aniya Aniyah", "Anya"],
+  ["Anton", "Antwon"],
+  ["Bartell", "Barthel"],
+  ["Colas", "Kulas"],
+  ["Howell", "Huel"],
+  ["Noack", "Nowak"],
+  ["Opal", "Uppal"],
+  ["Tung", "Thung"],
+  ["Marwa Marwah مروة", "Marwan مروان"],
+  ["Salwa Salwah سلوى", "Salwan سلوان"],
+  ["Safwa Safwah صفوة", "Safwan صفوان"],
+  ["Zola", "Zula"],
+  ["Ali", "Ally Allie"],
+  ["Hana Hanaa", "Hannah Hanna"],
+  ["Jana", "Janna Jannah"],
+  ["Mina", "Minna"],
+  ["Sama", "Samah"],
+  ["Saba", "Sabah"],
+  ["Carol", "Carroll"],
+  ["Giles", "Gilles"],
+  ["Mason", "Masson"],
+  ["Ros", "Ross"],
+  ["Lin", "Lynn Lyn"],
+  ["Mani", "Manny"],
+  ["Dani Dany", "Danny Dannie"],
+  ["Daniele", "Danielle"],
+  ["Gabriele", "Gabrielle"],
+  ["Michele", "Michelle"],
+  ["Gil", "Gill"],
+  ["Hal", "Hall"],
+  ["Hope", "Hoppe"],
+  ["Adi", "Addy Addie"],
+  ["Budi", "Buddy"],
+  ["Peri", "Perry"],
+  ["Tomi", "Tommy Tommie"],
+  ["Levi", "Levy"]
+ ],
+ "one_name": [
+  "Muhammad Mohammed Mohamed Mohammad Mohamad Muhammed محمد",
+  "Usman Osman Othman Uthman عثمان",
+  "Fatima Fatma Fatema Fatimah فاطمة",
+  "Sulaiman Suleiman Suliman Suleman Soliman سليمان",
+  "Ibrahim Ebrahim Ibraheem إبراهيم",
+  "Zeeshan Zishan Zeshan ذيشان",
+  "Qureshi Quraishi Qureishi قريشي",
+  "Bilal Belal بلال",
+  "Etihad Ittihad الاتحاد",
+  "Jeddah Jiddah Jedda جدة",
+  "Iman Eman Eiman إيمان",
+  "Ijaz Ejaz إعجاز",
+  "Iqbal Ekbal إقبال",
+  "Ilham Elham",
+  "Ilyas Elyas Elias",
+  "Imad Emad عماد",
+  "Irfan Erfan عرفان",
+  "Israa Esraa إسراء",
+  "Isa Issa Essa Eisa عيسى",
+  "Hiba Heba هبة",
+  "Hidayah Hedaya هداية",
+  "Hilmi Helmi Helmy حلمي",
+  "Hind Hend هند",
+  "Hisham Hesham Hicham هشام",
+  "Hissa Hessa حصة",
+  "Malika Maleka Malikah مليكة",
+  "Mateen Matin Metin متين",
+  "Nasreen Nesreen Nisreen Nasrin نسرين",
+  "Rida Reda Redha Ridha رضا",
+  "Ridwan Ridhwan Redwan رضوان",
+  "Siham Seham سهام",
+  "Sharif Sherif Shareef شريف",
+  "Shireen Shereen Shirin شيرين",
+  "Ismail Esmail Ismael إسماعيل",
+  "Islam Eslam إسلام",
+  "Ikram Ekram إكرام",
+  "Ihab Ehab إيهاب",
+  "Idris Edris Idrees إدريس",
+  "Feroz Firoz Feroze فيروز",
+  "Fikri Fekry Fikry فكري",
+  "Fadel Fadil Fadhil فاضل",
+  "Majdi Magdy Magdi مجدي",
+  "Naji Nagy Nagi ناجي",
+  "Khadija Khadiga Khadeeja خديجة",
+  "Najwa Nagwa نجوى",
+  "Fatiha Fateha فاتحة",
+  "Thuraya Suraya ثريا",
+  "Kawthar Kausar كوثر",
+  "Saqib Thaqib ثاقب",
+  "Thabit Sabit ثابت",
+  "Reem Rim ريم",
+  "Noor Nour Nur نور",
+  "Nouf Noof نوف",
+  "Nooh Nuh",
+  "Muath Moath",
+  "Muaz Moaz Muadh معاذ",
+  "Fouad Fuad فؤاد",
+  "Souad Suad سعاد",
+  "Abdulhamid Abdulhameed عبدالحميد",
+  "Abdulmajid Abdulmajeed عبدالمجيد",
+  "Abdulrashid Abdulrasheed عبدالرشيد"
+ ],
+ "ordinary_words": [
+  "about", "access", "ace", "alike", "ally", "always", "amber", "an", "analyse", "angel", "angels", "any", "apple",
+  "april", "archer", "areas", "art", "auto", "autumn", "back", "backer", "bags", "baker", "banker", "banks", "bar", "bare",
+  "baron", "bars", "basil", "bay", "bear", "being", "bell", "below", "berry", "best", "bill", "bird", "bishop", "bite",
+  "black", "blank", "bliss", "body", "bolt", "bond", "book", "boot", "box", "boys", "brandy", "bridge", "broke", "brook",
+  "brooks", "brown", "buck", "buddy", "bush", "but", "butler", "buyer", "caller", "calm", "candy", "canvas", "car", "care",
+  "carol", "carpenter", "carry", "cart", "carter", "case", "cash", "ceiling", "cent", "champion", "chance", "channel",
+  "charity", "chase", "check", "cherry", "church", "clay", "cliff", "close", "cloud", "colon", "constant", "cook",
+  "cooper", "copper", "coral", "cotton", "court", "cove", "cross", "crow", "crystal", "cyan", "daisy", "dale", "darling",
+  "data", "dawn", "day", "deacon", "dean", "dear", "deny", "destiny", "diamond", "direct", "don", "done", "dove", "down",
+  "drake", "drew", "drive", "driver", "duke", "eagle", "earl", "early", "edge", "edit", "else", "emerald", "emit", "en",
+  "eve", "excel", "express", "fail", "faith", "falcon", "farmer", "fast", "feel", "fern", "field", "fields", "fill",
+  "finch", "fires", "fisher", "flint", "flow", "for", "ford", "forest", "four", "fox", "frank", "free", "frost", "fun",
+  "fuzzy", "gale", "games", "gap", "gardener", "garnet", "gene", "general", "gentle", "ginger", "glen", "global", "gold",
+  "grace", "grant", "graph", "gray", "green", "grey", "growth", "guy", "hain", "hale", "hall", "hand", "hardy", "harmony",
+  "hart", "has", "haven", "hawk", "hazel", "heater", "heath", "heaven", "hence", "her", "hero", "hidden", "hill", "holes",
+  "holly", "home", "honey", "honor", "honour", "hook", "hope", "hour", "house", "hunter", "in", "inner", "iris", "iron",
+  "ivy", "jack", "jade", "jet", "journey", "joy", "judge", "july", "june", "just", "justice", "keen", "keep", "key",
+  "kilo", "kind", "king", "knight", "lack", "lake", "lamb", "lance", "lane", "late", "law", "lean", "less", "letter",
+  "lily", "line", "linear", "link", "little", "lock", "long", "look", "loop", "love", "lovely", "lucky", "major", "make",
+  "man", "manual", "many", "march", "mark", "marks", "marsh", "mason", "max", "may", "melody", "mercer", "merchant",
+  "mercy", "merge", "merry", "meta", "meter", "miles", "miller", "min", "misty", "mock", "mode", "money", "moody", "moon",
+  "more", "moss", "mother", "mouse", "next", "nick", "nine", "noble", "node", "non", "noon", "nor", "notion", "oak",
+  "offer", "office", "okay", "olive", "on", "opal", "open", "orange", "ours", "out", "outlook", "own", "pack", "page",
+  "pages", "painter", "park", "parker", "parks", "part", "pat", "patience", "paying", "peach", "pearl", "pen", "penny",
+  "pepper", "pick", "pierce", "plumber", "polish", "pope", "port", "porter", "potter", "power", "powers", "price", "prime",
+  "prince", "princess", "queen", "quirk", "radii", "rain", "raven", "ray", "react", "reed", "relay", "rely", "rice",
+  "rich", "rivers", "rob", "robin", "rock", "rocky", "roof", "root", "rose", "rosemary", "rows", "royal", "ruby", "rusty",
+  "sad", "sage", "said", "sailor", "sale", "same", "sandy", "savage", "sawyer", "saying", "seed", "seek", "seem", "seen",
+  "sender", "sent", "sharp", "shell", "shepherd", "sherry", "show", "shown", "sick", "signal", "silk", "silver", "sink",
+  "sketch", "skip", "sky", "slack", "slide", "small", "smart", "smith", "snow", "sole", "son", "soon", "sooner", "sorry",
+  "space", "spring", "square", "star", "stars", "steel", "sterling", "stone", "storm", "stormy", "story", "strawman",
+  "street", "stripe", "strong", "stuck", "sue", "sugar", "summer", "sun", "sunny", "sunshine", "surface", "swan", "sweet",
+  "swift", "tailor", "tall", "tanner", "target", "teams", "temple", "ten", "thank", "thing", "tick", "tink", "tone",
+  "took", "town", "tray", "tree", "trinity", "try", "tune", "turner", "valid", "vector", "victor", "violet", "visa",
+  "wade", "waiting", "walker", "wallet", "ward", "waters", "ways", "weaver", "web", "weeks", "wheat", "white", "why",
+  "will", "willow", "wind", "windows", "winner", "winter", "wise", "wolf", "won", "wood", "woods", "word", "worthy",
+  "wren", "young", "zoom", "أربعة", "أعطيك", "الأربعاء", "الأولى", "الشحن", "الشهر", "الطلب", "الظهر", "الفاظ", "المشروع",
+  "انوائس", "ایسا", "ایڈریس", "بغیر", "بھر", "ثلاث", "ثلاثين", "ثلث", "ثمانية", "جاری", "جاننے", "جانی", "جانے", "جہاں",
+  "حساب", "دوں", "روزانہ", "رہیں", "سائیڈ", "سال", "سبعين", "شهر", "شهور", "شکایت", "طلب", "عمل", "فائل", "فاصلة", "فرد",
+  "فیصلہ", "فیصلے", "قاعدہ", "قسم", "قطار", "لائٹ", "مارک", "متن", "مثلاً", "مدت", "مسئلہ", "مشورے", "موجود", "موجودہ",
+  "ميتين", "میرا", "نظر", "نہیں", "واحد", "ورڈ", "يصير", "ٹرک", "ٹیم", "چاہئیں", "چاہیں", "چھوڑ", "کالیں", "کاٹ", "کرم",
+  "کرنا", "کرنی", "کرنے", "کروں", "کریں", "ہمارا", "ہماری", "ہمارے", "ہمیں"
+ ],
  "names": [
   {
    "id": "khalid",
@@ -517,7 +808,7 @@
    "want": [
     [
      "Salim",
-     "saleem",
+     "salem",
      "near"
     ]
    ]
@@ -565,6 +856,18 @@
      "Mansour",
      "khalid",
      "near"
+    ]
+   ]
+  },
+  {
+   "id": "N42",
+   "text": "Khaled's office is closed",
+   "lang": "en",
+   "want": [
+    [
+     "Khaled",
+     "khalid",
+     "same"
     ]
    ]
   }
@@ -641,6 +944,18 @@
    "text": "Mansour will send it",
    "lang": "en",
    "want": "Mansour will send it"
+  },
+  {
+   "id": "S13",
+   "text": "Khaled's office is closed",
+   "lang": "en",
+   "want": "Khalid's office is closed"
+  },
+  {
+   "id": "S14",
+   "text": "Khulood's office is closed",
+   "lang": "en",
+   "want": "Khulood's office is closed"
   }
  ],
  "compare": [
@@ -687,7 +1002,12 @@
    "ear1": "talk to Salem now",
    "ear2": "talk to Saleem now",
    "lang": "en",
-   "doubts": []
+   "doubts": [
+    [
+     "Salem",
+     "Saleem"
+    ]
+   ]
   },
   {
    "id": "D06",
@@ -1133,11 +1453,12 @@
    "id": "P24",
    "kind": "person",
    "same": [
-    "Salim",
     "Saleem",
+    "Selim",
     "سليم"
    ],
    "other": [
+    "Salim",
     "Salem",
     "Salam",
     "سالم",
@@ -1177,11 +1498,11 @@
    "id": "P27",
    "kind": "person",
    "same": [
-    "Amir",
     "Ameer",
     "أمير"
    ],
    "other": [
+    "Amir",
     "Amer",
     "Amira",
     "عامر"
@@ -1223,11 +1544,11 @@
    "id": "P30",
    "kind": "person",
    "same": [
-    "Amina",
     "Ameena",
     "أمينة"
    ],
    "other": [
+    "Amina",
     "Amna",
     "Amin",
     "آمنة"
@@ -1883,6 +2204,177 @@
     "Judy",
     "Jada"
    ]
+  },
+  {
+   "id": "P83",
+   "kind": "person",
+   "same": [
+    "Abdul Hamid",
+    "Abdul Hameed",
+    "Abdulhamid",
+    "Abdelhameed",
+    "عبدالحميد"
+   ],
+   "other": [
+    "Abdul Majid",
+    "عبدالمجيد"
+   ]
+  },
+  {
+   "id": "P84",
+   "kind": "person",
+   "same": [
+    "Abdul Majid",
+    "Abdulmajeed",
+    "عبدالمجيد"
+   ],
+   "other": [
+    "Abdul Wajid",
+    "عبدالواحد"
+   ]
+  },
+  {
+   "id": "P85",
+   "kind": "person",
+   "same": [
+    "Khalid Salman",
+    "Khaled Salman"
+   ],
+   "other": [
+    "Khalida Salman",
+    "Khulood Salman"
+   ]
+  },
+  {
+   "id": "P86",
+   "kind": "person",
+   "same": [
+    "Salma Hussein",
+    "Selma Hussein"
+   ],
+   "other": [
+    "Saleema Hussein"
+   ]
+  },
+  {
+   "id": "P87",
+   "kind": "person",
+   "same": [
+    "Aisha",
+    "Ayesha",
+    "Aysha"
+   ],
+   "other": [
+    "Alisha",
+    "Alesha"
+   ]
+  },
+  {
+   "id": "P88",
+   "kind": "person",
+   "same": [
+    "Marwa",
+    "Marwah",
+    "مروة"
+   ],
+   "other": [
+    "Marwan",
+    "مروان"
+   ]
+  },
+  {
+   "id": "P89",
+   "kind": "person",
+   "same": [
+    "Zaina",
+    "Zayna",
+    "Zeina",
+    "زينة"
+   ],
+   "other": [
+    "Zainab",
+    "Zaynab",
+    "زينب"
+   ]
+  },
+  {
+   "id": "P90",
+   "kind": "person",
+   "same": [
+    "Sofia",
+    "Sophia",
+    "Sofiya"
+   ],
+   "other": [
+    "Sofian",
+    "Sofi"
+   ]
+  },
+  {
+   "id": "P91",
+   "kind": "person",
+   "same": [
+    "Julia",
+    "Juliya"
+   ],
+   "other": [
+    "Julian",
+    "Juliet"
+   ]
+  },
+  {
+   "id": "P92",
+   "kind": "person",
+   "same": [
+    "Moza",
+    "Mouza",
+    "موزة"
+   ],
+   "other": [
+    "Maza",
+    "Mazen"
+   ]
+  },
+  {
+   "id": "P93",
+   "kind": "person",
+   "same": [
+    "Shaima",
+    "Shayma",
+    "Shaimaa",
+    "شيماء"
+   ],
+   "other": [
+    "Shaimat",
+    "Shamma"
+   ]
+  },
+  {
+   "id": "P94",
+   "kind": "person",
+   "same": [
+    "Ziad",
+    "Zeyad",
+    "Ziyad",
+    "زياد"
+   ],
+   "other": [
+    "Zaid",
+    "Zayed",
+    "زيد"
+   ]
+  },
+  {
+   "id": "P95",
+   "kind": "person",
+   "same": [
+    "Lina",
+    "Leena"
+   ],
+   "other": [
+    "Linda",
+    "Lana"
+   ]
   }
  ],
  "two_people": [
@@ -1918,8 +2410,8 @@
     [
      "Salim",
      [
-      "Saleem",
-      "Salem"
+      "Salem",
+      "Saleem"
      ],
      "near"
     ]
@@ -2088,6 +2580,1158 @@
     ]
    ],
    "written": "I will ask Nasser today"
+  },
+  {
+   "id": "T11",
+   "list": [
+    "Hassan"
+   ],
+   "text": "call Hussain tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Hussain",
+     [
+      "Hassan"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Hussain tomorrow"
+  },
+  {
+   "id": "T12",
+   "list": [
+    "Hassan",
+    "Hussain"
+   ],
+   "text": "call Hussain tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Hussain",
+     [
+      "Hussain"
+     ],
+     "same"
+    ]
+   ],
+   "written": "call Hussain tomorrow"
+  },
+  {
+   "id": "T13",
+   "list": [
+    "Khalid"
+   ],
+   "text": "call Khalida tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Khalida",
+     [
+      "Khalid"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Khalida tomorrow"
+  },
+  {
+   "id": "T14",
+   "list": [
+    "Khalida"
+   ],
+   "text": "call Khalid tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Khalid",
+     [
+      "Khalida"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Khalid tomorrow"
+  },
+  {
+   "id": "T15",
+   "list": [
+    "Salem"
+   ],
+   "text": "call Saleem tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Saleem",
+     [
+      "Salem"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Saleem tomorrow"
+  },
+  {
+   "id": "T16",
+   "list": [
+    "Saleem"
+   ],
+   "text": "call Salem tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Salem",
+     [
+      "Saleem"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Salem tomorrow"
+  },
+  {
+   "id": "T17",
+   "list": [
+    "Amna"
+   ],
+   "text": "call Amina tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Amina",
+     [
+      "Amna"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Amina tomorrow"
+  },
+  {
+   "id": "T18",
+   "list": [
+    "Amina"
+   ],
+   "text": "call Amna tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Amna",
+     [
+      "Amina"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Amna tomorrow"
+  },
+  {
+   "id": "T19",
+   "list": [
+    "حسن"
+   ],
+   "text": "كلم حسين بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم حسين بكرة"
+  },
+  {
+   "id": "T20",
+   "list": [
+    "خالد"
+   ],
+   "text": "كلم خالدة بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم خالدة بكرة"
+  },
+  {
+   "id": "T21",
+   "list": [
+    "سالم"
+   ],
+   "text": "كلم سليم بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم سليم بكرة"
+  },
+  {
+   "id": "T22",
+   "list": [
+    "آمنة"
+   ],
+   "text": "كلم أمينة بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم أمينة بكرة"
+  },
+  {
+   "id": "T23",
+   "list": [
+    "آمنہ"
+   ],
+   "text": "امینہ کو کل فون کریں",
+   "lang": "ur",
+   "want": [],
+   "written": "امینہ کو کل فون کریں"
+  },
+  {
+   "id": "T24",
+   "list": [
+    "Khalid"
+   ],
+   "text": "كلم خالدة بكرة",
+   "lang": "ar",
+   "want": [],
+   "written": "كلم خالدة بكرة"
+  },
+  {
+   "id": "T34",
+   "list": [
+    "Khalid"
+   ],
+   "text": "كلم خلود بكرة",
+   "lang": "ar",
+   "want": [
+    [
+     "خلود",
+     [
+      "Khalid"
+     ],
+     "near"
+    ]
+   ],
+   "written": "كلم خلود بكرة"
+  },
+  {
+   "id": "T35",
+   "list": [
+    "Will"
+   ],
+   "text": "I will ask Will today",
+   "lang": "en",
+   "want": [
+    [
+     "Will",
+     [
+      "Will"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Will today"
+  },
+  {
+   "id": "T25",
+   "list": [
+    "سالم"
+   ],
+   "text": "call Saleem tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Saleem",
+     [
+      "سالم"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Saleem tomorrow"
+  },
+  {
+   "id": "T26",
+   "list": [
+    [
+     "Salim",
+     "سالم"
+    ]
+   ],
+   "text": "call Salem tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Salem",
+     [
+      "Salim"
+     ],
+     "same"
+    ]
+   ],
+   "written": "call Salim tomorrow"
+  },
+  {
+   "id": "T27",
+   "list": [
+    [
+     "Salim",
+     "سالم"
+    ]
+   ],
+   "text": "call Saleem tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Saleem",
+     [
+      "Salim"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Saleem tomorrow"
+  },
+  {
+   "id": "T28",
+   "list": [
+    [
+     "Amina",
+     "أمينة"
+    ]
+   ],
+   "text": "call Ameena tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Ameena",
+     [
+      "Amina"
+     ],
+     "same"
+    ]
+   ],
+   "written": "call Amina tomorrow"
+  },
+  {
+   "id": "T29",
+   "list": [
+    [
+     "Amina",
+     "أمينة"
+    ]
+   ],
+   "text": "call Amna tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Amna",
+     [
+      "Amina"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Amna tomorrow"
+  },
+  {
+   "id": "T31",
+   "list": [
+    "Selma Mansoori"
+   ],
+   "text": "call Salma Almansouri tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Salma Almansouri",
+     [
+      "Selma Mansoori"
+     ],
+     "same"
+    ]
+   ],
+   "written": "call Selma Mansoori tomorrow"
+  },
+  {
+   "id": "T32",
+   "list": [
+    [
+     "Hamad Hamid",
+     "حمد حامد"
+    ]
+   ],
+   "text": "I will ask Hamed today",
+   "lang": "en",
+   "want": [
+    [
+     "Hamed",
+     [
+      "Hamad Hamid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Hamid today"
+  },
+  {
+   "id": "T33",
+   "list": [
+    [
+     "Hamad Hamid",
+     "حمد حامد"
+    ]
+   ],
+   "text": "I will ask Hameed today",
+   "lang": "en",
+   "want": [
+    [
+     "Hameed",
+     [
+      "Hamad Hamid"
+     ],
+     "near"
+    ]
+   ],
+   "written": "I will ask Hameed today"
+  },
+  {
+   "id": "T38",
+   "list": [
+    "Ali"
+   ],
+   "text": "call Ally tomorrow",
+   "lang": "en",
+   "want": [],
+   "written": "call Ally tomorrow"
+  },
+  {
+   "id": "T39",
+   "list": [
+    "Hana"
+   ],
+   "text": "call Hannah tomorrow",
+   "lang": "en",
+   "want": [],
+   "written": "call Hannah tomorrow"
+  },
+  {
+   "id": "T40",
+   "list": [
+    "Ammar"
+   ],
+   "text": "call Amar tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Amar",
+     [
+      "Ammar"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Amar tomorrow"
+  },
+  {
+   "id": "T41",
+   "list": [
+    "Hanan"
+   ],
+   "text": "call Hannan tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Hannan",
+     [
+      "Hanan"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Hannan tomorrow"
+  },
+  {
+   "id": "T42",
+   "list": [
+    "Daniele"
+   ],
+   "text": "call Danielle tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Danielle",
+     [
+      "Daniele"
+     ],
+     "near"
+    ]
+   ],
+   "written": "call Danielle tomorrow"
+  },
+  {
+   "id": "T43",
+   "list": [
+    "Aisha"
+   ],
+   "text": "Send the file to Alisha",
+   "lang": "en",
+   "want": [],
+   "written": "Send the file to Alisha"
+  },
+  {
+   "id": "T44",
+   "list": [
+    "Aisha"
+   ],
+   "text": "Send the file to Ayesha",
+   "lang": "en",
+   "want": [
+    [
+     "Ayesha",
+     [
+      "Aisha"
+     ],
+     "same"
+    ]
+   ],
+   "written": "Send the file to Aisha"
+  },
+  {
+   "id": "T45",
+   "list": [
+    "Marwa"
+   ],
+   "text": "Send the file to Marwan",
+   "lang": "en",
+   "want": [],
+   "written": "Send the file to Marwan"
+  },
+  {
+   "id": "T46",
+   "list": [
+    "Maria"
+   ],
+   "text": "Send the file to Mariam",
+   "lang": "en",
+   "want": [],
+   "written": "Send the file to Mariam"
+  },
+  {
+   "id": "T47",
+   "list": [
+    "Layla"
+   ],
+   "text": "Send the file to Leila",
+   "lang": "en",
+   "want": [
+    [
+     "Leila",
+     [
+      "Layla"
+     ],
+     "same"
+    ]
+   ],
+   "written": "Send the file to Layla"
+  },
+  {
+   "id": "T36",
+   "list": [
+    "Barlow's"
+   ],
+   "text": "meet me at Barlow's today",
+   "lang": "en",
+   "want": [
+    [
+     "Barlow's",
+     [
+      "Barlow's"
+     ],
+     "same"
+    ]
+   ],
+   "written": "meet me at Barlow's today"
+  },
+  {
+   "id": "T37",
+   "list": [
+    "Hamad"
+   ],
+   "text": "Hamid’s offer is good",
+   "lang": "en",
+   "want": [
+    [
+     "Hamid",
+     [
+      "Hamad"
+     ],
+     "near"
+    ]
+   ],
+   "written": "Hamid’s offer is good"
+  },
+  {
+   "id": "T30",
+   "list": [
+    "Khalid Al Mansoori",
+    "Khalida Al Mansoori"
+   ],
+   "text": "call Khaled Almansouri tomorrow",
+   "lang": "en",
+   "want": [
+    [
+     "Khaled Almansouri",
+     [
+      "Khalid Al Mansoori"
+     ],
+     "same"
+    ]
+   ],
+   "written": "call Khalid Al Mansoori tomorrow"
+  }
+ ],
+ "two_ears": [
+  {
+   "id": "E01",
+   "list": [
+    "Hassan",
+    "Hussain"
+   ],
+   "ear1": "call Hassan tomorrow",
+   "ear2": "call Hussain tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan",
+     "Hussain"
+    ]
+   ]
+  },
+  {
+   "id": "E02",
+   "list": [
+    "Hassan"
+   ],
+   "ear1": "call Hassan tomorrow",
+   "ear2": "call Hussain tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan",
+     "Hussain"
+    ]
+   ]
+  },
+  {
+   "id": "E03",
+   "list": [
+    "Hassan"
+   ],
+   "ear1": "call Hussain tomorrow",
+   "ear2": "call Hussain tomorrow",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E04",
+   "list": [
+    "Hassan",
+    "Hussain"
+   ],
+   "ear1": "call Hassan tomorrow",
+   "ear2": "call Hasan tomorrow",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E05",
+   "list": [
+    "Salem",
+    "Saleem"
+   ],
+   "ear1": "call Saleem tomorrow",
+   "ear2": "call Salem tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Saleem",
+     "Salem"
+    ]
+   ]
+  },
+  {
+   "id": "E06",
+   "list": [
+    "Khalid",
+    "Khalida"
+   ],
+   "ear1": "call Khalid tomorrow",
+   "ear2": "call Khalida tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Khalid",
+     "Khalida"
+    ]
+   ]
+  },
+  {
+   "id": "E07",
+   "list": [
+    "Khalida"
+   ],
+   "ear1": "call Khaled tomorrow",
+   "ear2": "call Khalida tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Khaled",
+     "Khalida"
+    ]
+   ]
+  },
+  {
+   "id": "E08",
+   "list": [
+    "Amna",
+    "Amina"
+   ],
+   "ear1": "call Amina tomorrow",
+   "ear2": "call Amna tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Amina",
+     "Amna"
+    ]
+   ]
+  },
+  {
+   "id": "E09",
+   "list": [
+    "حسن",
+    "حسين"
+   ],
+   "ear1": "كلم حسن بكرة",
+   "ear2": "كلم حسين بكرة",
+   "lang": "ar",
+   "doubts": [
+    [
+     "حسن",
+     "حسين"
+    ]
+   ]
+  },
+  {
+   "id": "E10",
+   "list": [
+    "سالم"
+   ],
+   "ear1": "كلم سالم بكرة",
+   "ear2": "كلم سليم بكرة",
+   "lang": "ar",
+   "doubts": [
+    [
+     "سالم",
+     "سليم"
+    ]
+   ]
+  },
+  {
+   "id": "E11",
+   "list": [
+    "خالد",
+    "خالدة"
+   ],
+   "ear1": "كلم خالدة بكرة",
+   "ear2": "كلم خالد بكرة",
+   "lang": "ar",
+   "doubts": [
+    [
+     "خالدة",
+     "خالد"
+    ]
+   ]
+  },
+  {
+   "id": "E12",
+   "list": [
+    "آمنہ",
+    "امینہ"
+   ],
+   "ear1": "آمنہ کو کل فون کریں",
+   "ear2": "امینہ کو کل فون کریں",
+   "lang": "ur",
+   "doubts": [
+    [
+     "آمنہ",
+     "امینہ"
+    ]
+   ]
+  },
+  {
+   "id": "E13",
+   "list": [
+    "Khalid Al Mansoori",
+    "Khalid Al Suwaidi"
+   ],
+   "ear1": "call Khalid Al Mansoori tomorrow",
+   "ear2": "call Khalid Al Suwaidi tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Khalid Al Mansoori",
+     "Khalid Al Suwaidi"
+    ]
+   ]
+  },
+  {
+   "id": "E14",
+   "list": [
+    "Khalid Al Mansoori",
+    "Khalid Al Suwaidi"
+   ],
+   "ear1": "call Khalid tomorrow",
+   "ear2": "call Khaled tomorrow",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E15",
+   "list": [
+    [
+     "Salim",
+     "سالم"
+    ]
+   ],
+   "ear1": "call Salim tomorrow",
+   "ear2": "call Salem tomorrow",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E16",
+   "list": [
+    [
+     "Salim",
+     "سالم"
+    ]
+   ],
+   "ear1": "call Salim tomorrow",
+   "ear2": "call Saleem tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Salim",
+     "Saleem"
+    ]
+   ]
+  },
+  {
+   "id": "E17",
+   "list": [
+    "Khalid",
+    "Hassan",
+    "Hussain"
+   ],
+   "ear1": "Khaled Hassan will come",
+   "ear2": "Khalid Hussain will come",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan",
+     "Hussain"
+    ]
+   ]
+  },
+  {
+   "id": "E18",
+   "list": [
+    "Khalid",
+    "Hassan",
+    "Omar"
+   ],
+   "ear1": "ask Khaled and Hassan",
+   "ear2": "ask Khalid or Omar",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan",
+     "Omar"
+    ]
+   ]
+  },
+  {
+   "id": "E19",
+   "list": [
+    "Khalid Al Mansoori"
+   ],
+   "ear1": "call Khaled Al Mansouri now",
+   "ear2": "call Khalid and Mansoori now",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E20",
+   "list": [
+    "Khalid",
+    "Omar"
+   ],
+   "ear1": "call Khaled Omar now",
+   "ear2": "call Khalid now",
+   "lang": "en",
+   "doubts": [
+    [
+     "Omar",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "E21",
+   "list": [
+    "Hassan Al Mansoori",
+    "Hussain Al Mansoori"
+   ],
+   "ear1": "call Hassan Al Mansoori now",
+   "ear2": "call Hussain Al Mansouri now",
+   "lang": "en",
+   "doubts": [
+    [
+     "Hassan Al Mansoori",
+     "Hussain Al Mansouri"
+    ]
+   ]
+  },
+  {
+   "id": "E22",
+   "list": [
+    "Khalid",
+    "Omar"
+   ],
+   "ear1": "call Khalid now",
+   "ear2": "call Omar and Khaled now",
+   "lang": "en",
+   "doubts": [
+    [
+     null,
+     "Omar"
+    ]
+   ]
+  },
+  {
+   "id": "E26",
+   "list": [
+    "Aisha"
+   ],
+   "ear1": "call Alisha tomorrow",
+   "ear2": "call Aisha tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Alisha",
+     "Aisha"
+    ]
+   ]
+  },
+  {
+   "id": "E27",
+   "list": [
+    "Aisha"
+   ],
+   "ear1": "call Ayesha tomorrow",
+   "ear2": "call Aisha tomorrow",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E28",
+   "list": [
+    "Marwa",
+    "Marwan"
+   ],
+   "ear1": "call Marwa tomorrow",
+   "ear2": "call Marwan tomorrow",
+   "lang": "en",
+   "doubts": [
+    [
+     "Marwa",
+     "Marwan"
+    ]
+   ]
+  },
+  {
+   "id": "E23",
+   "list": [
+    "Khalid"
+   ],
+   "ear1": "Khaled's office is closed",
+   "ear2": "Khalid's office is closed",
+   "lang": "en",
+   "doubts": []
+  },
+  {
+   "id": "E24",
+   "list": [
+    "Khalid"
+   ],
+   "ear1": "Khulood's office is closed",
+   "ear2": "Khalid's office is closed",
+   "lang": "en",
+   "doubts": [
+    [
+     "Khulood",
+     "Khalid"
+    ]
+   ]
+  },
+  {
+   "id": "E25",
+   "list": [
+    "Khalid"
+   ],
+   "ear1": "I like khaled's Office",
+   "ear2": "I like Khalid's office",
+   "lang": "en",
+   "doubts": []
+  }
+ ],
+ "languages": [
+  {
+   "id": "L01",
+   "list": [
+    "آصف خان"
+   ],
+   "text": "اصف خان کل آئیں گے",
+   "lang": "ur-PK",
+   "want": [],
+   "written": "اصف خان کل آئیں گے"
+  },
+  {
+   "id": "L02",
+   "list": [
+    "آصف خان"
+   ],
+   "text": "آصف خان کل آئیں گے",
+   "lang": "ur-PK",
+   "want": [
+    [
+     "آصف خان",
+     [
+      "آصف خان"
+     ],
+     "same"
+    ]
+   ],
+   "written": "آصف خان کل آئیں گے"
+  },
+  {
+   "id": "L03",
+   "list": [
+    "آصف خان"
+   ],
+   "text": "اصف خان کل آئیں گے",
+   "lang": "urd",
+   "want": [],
+   "written": "اصف خان کل آئیں گے"
+  },
+  {
+   "id": "L04",
+   "list": [
+    "Khalid"
+   ],
+   "text": "Main ne khaled ko call kiya",
+   "lang": "ur-Latn-PK",
+   "want": [
+    [
+     "khaled",
+     [
+      "Khalid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "Main ne Khalid ko call kiya"
+  },
+  {
+   "id": "L05",
+   "list": [
+    "خالد"
+   ],
+   "text": "سألت خالد اليوم",
+   "lang": "ar-AE",
+   "want": [
+    [
+     "خالد",
+     [
+      "خالد"
+     ],
+     "same"
+    ]
+   ],
+   "written": "سألت خالد اليوم"
+  },
+  {
+   "id": "L06",
+   "list": [
+    "خالد"
+   ],
+   "text": "سألت خالد اليوم",
+   "lang": "ara",
+   "want": [
+    [
+     "خالد",
+     [
+      "خالد"
+     ],
+     "same"
+    ]
+   ],
+   "written": "سألت خالد اليوم"
+  },
+  {
+   "id": "L07",
+   "list": [
+    "Khalid"
+   ],
+   "text": "I will ask Khaled today",
+   "lang": "en-GB",
+   "want": [
+    [
+     "Khaled",
+     [
+      "Khalid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Khalid today"
+  },
+  {
+   "id": "L08",
+   "list": [
+    "Khalid"
+   ],
+   "text": "I will ask Khaled today",
+   "lang": "eng",
+   "want": [
+    [
+     "Khaled",
+     [
+      "Khalid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "I will ask Khalid today"
+  },
+  {
+   "id": "L09",
+   "list": [
+    "Khalid"
+   ],
+   "text": "Ich frage Khaled heute",
+   "lang": "de-DE",
+   "want": [
+    [
+     "Khaled",
+     [
+      "Khalid"
+     ],
+     "same"
+    ]
+   ],
+   "written": "Ich frage Khalid heute"
   }
  ],
  "ordinary": [
@@ -2233,6 +3877,121 @@
     "Riyadh"
    ],
    "text": "Read the contract first",
+   "lang": "en"
+  },
+  {
+   "id": "O19",
+   "list": [
+    "Will"
+   ],
+   "text": "I will not pay more than 500",
+   "lang": "en"
+  },
+  {
+   "id": "O20",
+   "list": [
+    "Max"
+   ],
+   "text": "we can pay max 500",
+   "lang": "en"
+  },
+  {
+   "id": "O21",
+   "list": [
+    "Mark",
+    "Grace"
+   ],
+   "text": "please mark the grace period",
+   "lang": "en"
+  },
+  {
+   "id": "O22",
+   "list": [
+    "Karen"
+   ],
+   "text": "ہم یہ کام کل کریں گے",
+   "lang": "ur"
+  },
+  {
+   "id": "O23",
+   "list": [
+    "Wael"
+   ],
+   "text": "فائل آج بھیج دیں",
+   "lang": "ur"
+  },
+  {
+   "id": "O24",
+   "list": [
+    "Tim"
+   ],
+   "text": "ہماری ٹیم کل آئے گی",
+   "lang": "ur"
+  },
+  {
+   "id": "O25",
+   "list": [
+    "Ghanem"
+   ],
+   "text": "آپ کا نام کیا ہے",
+   "lang": "ur"
+  },
+  {
+   "id": "O26",
+   "list": [
+    "Faisal"
+   ],
+   "text": "یہ فیصلہ کل ہوگا",
+   "lang": "ur"
+  },
+  {
+   "id": "O27",
+   "list": [
+    "Talat"
+   ],
+   "text": "عندنا ثلاث غرف فاضية",
+   "lang": "ar"
+  },
+  {
+   "id": "O28",
+   "list": [
+    "Usman"
+   ],
+   "text": "اس میں کوئی مسئلہ نہیں",
+   "lang": "ur"
+  },
+  {
+   "id": "O30",
+   "list": [
+    "Noon"
+   ],
+   "text": "please send the papers before noon",
+   "lang": "en"
+  },
+  {
+   "id": "O31",
+   "list": [
+    "Zoom",
+    "Target"
+   ],
+   "text": "we can zoom in on the target",
+   "lang": "en"
+  },
+  {
+   "id": "O32",
+   "list": [
+    "Hope",
+    "Ally"
+   ],
+   "text": "I hope you have an ally there",
+   "lang": "en"
+  },
+  {
+   "id": "O29",
+   "list": [
+    "وليد"
+   ],
+   "text": "The offer is valid until Sunday",
    "lang": "en"
   }
  ],
@@ -2426,6 +4185,30 @@
     [
      "Khulood",
      "Khulood"
+    ],
+    [
+     "9,000 riyals",
+     "9,000 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "M10",
+   "text": "Khaled Mansouri's price is 9,000 riyals",
+   "lang": "en",
+   "want": "Khalid Al Mansoori's price is 9,000 riyals",
+   "places": [
+    [
+     "Khaled Mansouri",
+     "Khalid Al Mansoori"
+    ],
+    [
+     "Mansouri's price",
+     "Khalid Al Mansoori's price"
+    ],
+    [
+     "price",
+     "price"
     ],
     [
      "9,000 riyals",

@@ -1,5 +1,7 @@
 //! Runs data/names.json against the names of a call.
 
+use std::collections::HashMap;
+
 use madad_core::names::{NameIn, NameList, Written};
 use serde_json::{Value as J, json};
 
@@ -34,6 +36,19 @@ fn names(d: &J) -> NameList {
 fn list_of(kind: &str, forms: &[&str]) -> NameList {
     let name = |f: &&str| NameIn { id: f.to_string(), kind: Some(kind.to_string()), forms: vec![f.to_string()] };
     NameList::new(&forms.iter().map(name).collect::<Vec<_>>())
+}
+
+/// The people of a case that brings its own list: "Hassan", or ["Salim", "سالم"] for one with several forms. The first form
+/// is the id.
+fn own_list(case: &J) -> NameList {
+    let people = case["list"].as_array().expect("list").iter().map(|n| {
+        let forms: Vec<String> = match n {
+            J::String(form) => vec![form.clone()],
+            _ => n.as_array().expect("forms").iter().map(|f| f.as_str().expect("a form").to_string()).collect(),
+        };
+        NameIn { id: forms[0].clone(), kind: Some("person".to_string()), forms }
+    });
+    NameList::new(&people.collect::<Vec<_>>())
 }
 
 fn arabic(name: &str) -> bool {
@@ -85,10 +100,18 @@ fn compare() {
     run("compare", |list, c| check(doubts(list, s(c, "ear1"), s(c, "ear2"), s(c, "lang")), &c["doubts"]));
 }
 
+/// A sentence with a name, for two names that are compared: its language, and the sentence with each of them.
+fn sentences(one: &str, two: &str) -> (&'static str, String, String) {
+    if arabic(one) && arabic(two) {
+        ("ar", format!("سألت {one} اليوم"), format!("سألت {two} اليوم"))
+    } else {
+        ("en", format!("I will ask {one} today"), format!("I will ask {two} today"))
+    }
+}
+
 /// One name of the list, another name heard in the same sentence: what is found, written and doubted.
 fn heard(kind: &str, listed: &str, heard: &str, same: bool) -> Vec<String> {
-    let (lang, before, after) = if arabic(listed) && arabic(heard) { ("ar", "سألت ", " اليوم") } else { ("en", "I will ask ", " today") };
-    let (line, other) = (format!("{before}{heard}{after}"), format!("{before}{listed}{after}"));
+    let (lang, line, other) = sentences(heard, listed);
     let list = list_of(kind, &[listed]);
     let mut wrong = Vec::new();
     let mut must = |ok: bool, what: String| {
@@ -131,16 +154,108 @@ fn spellings() {
     });
 }
 
+/// A case with its own list: what is found and written.
+fn found_and_written(c: &J) -> Vec<String> {
+    let (list, text, lang) = (own_list(c), s(c, "text"), s(c, "lang"));
+    let found = list.find(text, lang);
+    let mut wrong = check(J::Array(found.iter().map(|f| json!([f.text, f.ids, f.how])).collect()), &c["want"]);
+    wrong.extend(check(J::String(list.write(text, lang)), &c["written"]));
+    wrong
+}
+
 #[test]
 fn two_people() {
-    run("two_people", |_, c| {
-        let (text, lang) = (s(c, "text"), s(c, "lang"));
-        let list = list_of("person", &strings(c, "list"));
-        let found = list.find(text, lang);
-        let mut wrong = check(J::Array(found.iter().map(|f| json!([f.text, f.ids, f.how])).collect()), &c["want"]);
-        wrong.extend(check(J::String(list.write(text, lang)), &c["written"]));
-        wrong
-    });
+    run("two_people", |_, c| found_and_written(c));
+}
+
+#[test]
+fn languages() {
+    run("languages", |_, c| found_and_written(c));
+}
+
+#[test]
+fn two_ears() {
+    run("two_ears", |_, c| check(doubts(&own_list(c), s(c, "ear1"), s(c, "ear2"), s(c, "lang")), &c["doubts"]));
+}
+
+/// One search of a line is enough to compare it and to write it.
+#[test]
+fn a_line_is_searched_once() {
+    let d = data();
+    let list = names(&d);
+    for c in ["compare", "two_ears"].iter().flat_map(|section| d[*section].as_array().expect("section")) {
+        let own = c["list"].is_array().then(|| own_list(c));
+        let list = own.as_ref().unwrap_or(&list);
+        let (id, ear1, ear2, lang) = (s(c, "id"), s(c, "ear1"), s(c, "ear2"), s(c, "lang"));
+        let (one, two) = (list.search(ear1, lang), list.search(ear2, lang));
+        assert_eq!(one.compare(&two), list.compare(ear1, ear2, lang), "{id}");
+        assert_eq!(two.compare(&one), list.compare(ear2, ear1, lang), "{id}");
+        for (line, text) in [(&one, ear1), (&two, ear2)] {
+            assert_eq!(line.found(), list.find(text, lang), "{id}");
+            assert_eq!(line.write(), list.write_with_map(text, lang), "{id}");
+        }
+    }
+}
+
+/// The names the code asks for: one name in all its spellings is the same, whichever of them is on the list, and two names
+/// of a row are never the same, whether one of them is on the list or both.
+#[test]
+fn known_names() {
+    let d = data();
+    let rows = |key: &str| d[key].as_array().unwrap_or_else(|| panic!("{key} is a list")).clone();
+    let several: Vec<Vec<String>> = rows("never_the_same").iter().map(madad_core::data::strings).collect();
+    let single: Vec<Vec<String>> =
+        rows("one_name").iter().map(|name| vec![name.as_str().expect("a string").to_string()]).collect();
+    let (mut wrong, mut pairs, mut places): (Vec<String>, usize, HashMap<&str, usize>) = (Vec::new(), 0, HashMap::new());
+    for (n, row) in several.iter().chain(&single).enumerate() {
+        let people: Vec<Vec<&str>> = row.iter().map(|name| name.split(' ').collect()).collect();
+        assert!(people.iter().flatten().all(|w| !w.is_empty()), "{row:?}: one space between two spellings");
+        assert!(n >= several.len() || people.len() > 1, "{row:?}: one name only");
+        for &a in people.iter().flatten() {
+            assert_eq!(*places.entry(a).or_insert(n), n, "{a} stands in two rows");
+        }
+        for (k, one) in people.iter().enumerate() {
+            for &a in one {
+                for &b in one.iter().filter(|b| **b != a) {
+                    wrong.extend(heard("person", a, b, true));
+                    pairs += 1;
+                }
+                // a word of two names is written the same for both (حميد: Hameed, Humaid)
+                for &b in people[k + 1..].iter().filter(|two| !two.contains(&a)).flatten().filter(|b| !one.contains(b)) {
+                    wrong.extend(heard("person", a, b, false));
+                    wrong.extend(heard("person", b, a, false));
+                    let (lang, line, other) = sentences(a, b);
+                    let list = list_of("person", &[a, b]);
+                    let both = [doubts(&list, &line, &other, lang), doubts(&list, &other, &line, lang)];
+                    if both != [json!([[a, b]]), json!([[b, a]])] {
+                        wrong.push(format!("list {a} and {b}: doubts {both:?}"));
+                    }
+                    for text in [&line, &other] {
+                        if list.write(text, lang) != *text {
+                            wrong.push(format!("list {a} and {b}: {text:?} became {:?}", list.write(text, lang)));
+                        }
+                    }
+                    pairs += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "known names: {} rows of two and more, {} of one, {} words, {pairs} pairs",
+        several.len(),
+        single.len(),
+        places.len()
+    );
+    assert!(several.len() > 100 && single.len() > 50);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn ordinary_words_are_plain_words() {
+    let d = data();
+    let words = strings(&d, "ordinary_words");
+    assert!(words.len() > 300 && words.is_sorted_by(|a, b| a < b), "sorted, each word once");
+    assert!(words.iter().all(|w| w.chars().all(|c| c.is_alphabetic() && !c.is_uppercase() || arabic(w))), "small letters");
 }
 
 /// The characters of a text from one position up to another.
@@ -193,8 +308,10 @@ fn every_line_has_a_right_map() {
     let d = data();
     let list = names(&d);
     let (mut lines, mut changed) = (0, 0);
-    for section in ["find", "write", "compare", "two_people", "ordinary", "places"] {
+    for section in ["find", "write", "compare", "two_people", "two_ears", "languages", "ordinary", "places"] {
         for c in d[section].as_array().expect("section") {
+            let own = c["list"].is_array().then(|| own_list(c));
+            let list = own.as_ref().unwrap_or(&list);
             for text in ["text", "ear1", "ear2"].iter().filter_map(|k| c[*k].as_str()) {
                 let new = list.write_with_map(text, s(c, "lang"));
                 assert_eq!(new.text, list.write(text, s(c, "lang")), "{}", s(c, "id"));
@@ -211,13 +328,16 @@ fn every_line_has_a_right_map() {
 /// Text that no list or line should hold, as a name and as a line: nothing may panic.
 #[test]
 fn odd_text_never_panics() {
+    #[rustfmt::skip]
     let odd = [
         "", " ", "-", "'", "’", "ء", "ى", "ة", "ال", "الل", "ـــ", "ًٌٍ", "a", "A", "aa", "ee", "eee", "y", "w", "h", "ooooooooooooooooooo",
         "aeiouyaeiouyaeiouy", "Yyyy Wwww", "Hh", "qu", "que", "Al", "al al", "Abdul", "abdl", "Abdel-", "عبد", "é", "ÉÉ", "İi̇", "ẞß",
         "👍🏽", "👨‍👩‍👧", "\u{200f}خالد\u{200f}", "\0", "\n", "7", "٧", "7a", "a7", ".", "؟", "ﷺ", "ﻻ", "𝒜lice", "ख़ालिद", "Халид", "哈立德",
         "Khalid\u{301}", "Mʼbeki", "O'Brien", "x-y-z", "…", "\u{feff}",
     ];
-    for (n, (lang, kind)) in [("en", "person"), ("ar", "person"), ("ur", "company"), ("ur-Latn", "person"), ("xx", "place")].into_iter().enumerate() {
+    for (n, (lang, kind)) in
+        [("en", "person"), ("ar", "person"), ("ur", "company"), ("ur-Latn", "person"), ("xx", "place")].into_iter().enumerate()
+    {
         let list = list_of(kind, &odd);
         for a in odd {
             for b in odd.iter().skip(n).step_by(5) {
