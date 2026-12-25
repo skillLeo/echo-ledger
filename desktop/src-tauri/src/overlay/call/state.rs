@@ -46,7 +46,7 @@ pub enum Event {
     /// The page was given up (`crash::Step::GiveUp`).
     Failed,
     /// The account that was signed in here goes, and another one may come: a window no call is recorded for goes with it. It
-    /// shows that account's page before a call, or its last call.
+    /// shows that account's page before a call, or its last call. The window of a call that is recorded goes as that ends.
     SignInEnds,
     /// The window's switch went off (`super::FLAG`): both windows go, whatever is recorded.
     TurnedOff,
@@ -56,6 +56,8 @@ pub enum Event {
 pub struct Call {
     pub recording: Recording,
     pub shows: Shows,
+    /// The sign-in it began in has ended ([`Event::SignInEnds`]).
+    pub signed_out: bool,
 }
 
 /// What the small bar's page draws ("Window closed. Recording continues." with a red dot, "Window closed. Recording is
@@ -69,17 +71,17 @@ pub struct BarNews {
 impl Call {
     /// The call after `event`.
     pub fn after(self, event: Event) -> Self {
-        let Self { recording, shows } = self;
+        let Self { recording, shows, signed_out } = self;
         match event {
             // A call starts: its window, whatever was left from the one before.
-            Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window },
+            Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window, signed_out: false },
             // It ended: there is nothing left for the bar to say. An open window stays, for what comes after the call.
-            Event::Recording(Recording::Off) => Self { recording: Recording::Off, shows: if shows == Shows::Window { shows } else { Shows::Nothing } },
-            Event::Recording(now) => Self { recording: now, shows },
-            Event::Open => Self { recording, shows: Shows::Window },
+            Event::Recording(Recording::Off) if signed_out || shows != Shows::Window => Self::default(),
+            Event::Recording(now) => Self { recording: now, ..self },
+            Event::Open => Self { shows: Shows::Window, ..self },
             Event::Close => self.without_window(Why::Closed),
             Event::Failed => self.without_window(Why::Failed),
-            Event::SignInEnds if recording != Recording::Off => self,
+            Event::SignInEnds if recording != Recording::Off => Self { signed_out: true, ..self },
             Event::SignInEnds | Event::TurnedOff => Self::default(),
         }
     }
@@ -211,10 +213,17 @@ mod tests {
         for before in [&[][..], &[Event::Open], &[START, END], &[START, Event::Close, END]] {
             assert_eq!(play(before).after(Event::SignInEnds), Call::default(), "{before:?}");
         }
-        // A call that is recorded goes on, and so does what shows of it.
+        // A call that is recorded goes on, and so does what shows of it. As it ends, nothing of it is left for the next account.
         for before in [&[START][..], &[START, PAUSE], &[START, Event::Close], &[START, Event::Failed]] {
-            assert_eq!(play(before).after(Event::SignInEnds), play(before), "{before:?}");
+            let after = play(before).after(Event::SignInEnds);
+            assert_eq!((after.recording, after.shows), (play(before).recording, play(before).shows), "{before:?}");
+            assert_eq!(after.after(PAUSE).after(START).after(Event::Open).shows, Shows::Window, "{before:?}");
+            for ends in [&[END][..], &[Event::Open, END], &[PAUSE, START, END], &[Event::Close, END]] {
+                assert_eq!(ends.iter().fold(after, |call, event| call.after(*event)), Call::default(), "{before:?} {ends:?}");
+            }
         }
+        // The next call is the next account's own: its window stays after it.
+        assert_eq!(play(&[START, Event::SignInEnds, END, START, END]).shows, Shows::Window);
     }
 
     #[test]

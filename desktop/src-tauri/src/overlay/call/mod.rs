@@ -170,7 +170,7 @@ struct Inner {
 static INNER: Mutex<Inner> = Mutex::new(Inner {
     on: false,
     fresh: true,
-    call: Call { recording: Recording::Off, shows: Shows::Nothing },
+    call: Call { recording: Recording::Off, shows: Shows::Nothing, signed_out: false },
     raise: false,
     watch: None,
     drawn: (false, false),
@@ -279,7 +279,7 @@ pub fn ask_for_it() {
 }
 
 /// A sign-in ends: what was typed for a call goes, with the page it was typed on. The window of a call that is recorded
-/// stays, as its recording does.
+/// stays as long as its recording does.
 pub fn sign_in_ends() {
     // The window first: a page that is still there could write the words again.
     note(Event::SignInEnds);
@@ -1237,7 +1237,7 @@ mod tests {
         assert_eq!(inner().call, Call::default());
         assert!(!hear(r#"{"active":false}"#) && !stands());
         assert!(hear(&call(200)), "a call starts");
-        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
+        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window, ..Default::default() });
         // Heard once, a long call goes on counting.
         assert!(!hear(&call(3_600_000)));
         assert_eq!(inner().call.shows, Shows::Window);
@@ -1266,7 +1266,10 @@ mod tests {
         assert!(hear(&call(100)), "the next call starts");
         // Somebody signs in while a call is recorded: its window stays.
         sign_in_ends();
-        assert_eq!(inner().call, Call { recording: Recording::On, shows: Shows::Window });
+        assert_eq!((inner().call.recording, inner().call.shows), (Recording::On, Shows::Window));
+        note(Event::Recording(Recording::Off));
+        assert!(!stands(), "and goes as that call ends");
+        assert!(hear(&call(100)), "the next account's own call");
         let madad = include_str!("../../madad/mod.rs");
         let ends = &madad[madad.find("pub fn sign_in_ends() {").unwrap()..];
         assert!(ends[..ends.find("\n}\n").unwrap()].contains("crate::overlay::call::sign_in_ends();"));
@@ -1308,17 +1311,17 @@ mod tests {
 
     #[test]
     fn both_windows_are_there_for_a_whole_call_and_no_page_runs_without_one() {
-        let on = |shows| Call { recording: Recording::On, shows };
+        let on = |shows| Call { recording: Recording::On, shows, ..Default::default() };
         // Windows before 2004: a closed window would be a black box over the shared screen for the rest of the call.
         assert_eq!([Shows::Window, Shows::Bar(Why::Closed), Shows::Bar(Why::Failed)].map(|shows| super::built_for(on(shows), false)), [(true, true), (false, true), (false, true)]);
-        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window }, false), (true, false));
+        assert_eq!(super::built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }, false), (true, false));
         let built_for = |call| super::built_for(call, true);
         assert_eq!(built_for(Call::default()), (false, false));
         assert_eq!(built_for(on(Shows::Window)), (true, true));
         assert_eq!(built_for(on(Shows::Bar(Why::Closed))), (true, true), "closed: kept, so it is back at once");
         assert_eq!(built_for(on(Shows::Bar(Why::Failed))), (false, true), "given up: its page is let go");
-        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window }), (true, true));
-        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window }), (true, false), "after the call, until it is closed");
+        assert_eq!(built_for(Call { recording: Recording::Paused, shows: Shows::Window, ..Default::default() }), (true, true));
+        assert_eq!(built_for(Call { recording: Recording::Off, shows: Shows::Window, ..Default::default() }), (true, false), "after the call, until it is closed");
     }
 
     #[test]
