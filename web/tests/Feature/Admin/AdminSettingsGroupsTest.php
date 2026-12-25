@@ -224,8 +224,8 @@ it('imports every value of a settings file', function () {
     $file = [
         'retention_days' => 45,
         'trash.keep_hours' => 72,
-        'provider.live_captions' => 'elevenlabs',
-        'provider.dictation' => 'elevenlabs',
+        'provider.live_captions' => 'azure_mai',
+        'provider.dictation' => 'azure_mai',
         'provider.final_transcript' => 'groq',
         'provider.voice_note' => 'groq',
         'routing.final' => array_map(array_reverse(...), SettingsRepository::DEFAULTS['routing.final']),
@@ -276,7 +276,7 @@ it('imports every value of a settings file', function () {
         'assemblyai.fast_english' => true,
         'assemblyai.async_models' => ['universal-2'],
         'assemblyai.streaming_starts_per_minute' => 40,
-        'groq.plan' => 'developer',
+        'groq.plan' => 'free',
         'gemini.model' => 'gemini-3.6-flash',
         'elevenlabs.base_url' => 'https://api.eu.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2_medical',
@@ -319,7 +319,7 @@ it('imports every value of a settings file', function () {
     // The ones that are not as in the file: none. The activity log names every one that changed.
     expect($differ((new SettingsRepository)->all()))->toBe([])
         ->and(AuditEvent::query()->where('event', 'settings_changed')->latest('id')->firstOrFail()->meta['keys'] ?? [])
-        ->toEqualCanonicalizing(array_diff(array_keys($file), ['assemblyai.streaming_model']));
+        ->toEqualCanonicalizing(array_values(array_diff(array_keys($file), ['assemblyai.streaming_model'])));
 });
 
 it('round-trips an export', function () {
