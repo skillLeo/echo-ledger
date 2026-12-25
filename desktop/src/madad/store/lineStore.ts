@@ -41,6 +41,8 @@ export interface CallView {
   /** The last sentence that was taken away, and why. The one on the screen may be another by then. */
   sayGone?: Payloads["say.gone"];
   agreed?: Agreed;
+  /** The number of the last whole call taken. It says all there is: what was kept from before, such as earlier answers, is void. */
+  whole?: number;
 }
 
 /** One column with everybody, or two sides. A line of `both` stands in `them`. */
@@ -272,7 +274,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       last = seq;
       newest = at_ms;
       snapshot = { seq, next: 1, seen: new Set() };
-      around({ state, agreed, card: known(card), say });
+      around({ state, agreed, card: known(card), say, sayGone: undefined, whole: seq });
     }
     // Not the part that is missing, or one of another snapshot, whose first parts were lost.
     if (part !== snapshot?.next || seq !== snapshot.seq) {
@@ -314,7 +316,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     callId = call;
     last = newest = skipped = 0;
     missing = snapshot = undefined;
-    around({ state: undefined, card: undefined, say: undefined, sayGone: undefined, agreed: undefined });
+    around({ state: undefined, card: undefined, say: undefined, sayGone: undefined, agreed: undefined, whole: undefined });
   }
 
   /** Ends the moments that were seen long enough. One that was over before it could be painted is never seen: a window
@@ -383,6 +385,8 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     },
     /** The number of the newest message taken. */
     last: () => last,
+    /** The call these lines are from. Nothing before its first message. */
+    callId: () => callId,
     /** What to ask for after the connection was lost: messages from this number on, or without a number a snapshot. */
     askFrom,
     /** Messages and lines that could not be read. */
