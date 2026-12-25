@@ -73,6 +73,20 @@ final class RequestSubmissionController extends Controller
         return response()->noContent();
     }
 
+    /** POST /api/request-submissions/{id}/move: the whole submission, or only the parts named, to a project or none. */
+    public function move(Request $request, string $id, RequestSubmissionChanges $changes): JsonResponse
+    {
+        $submission = $this->find($request, $id);
+        $data = $request->validate([
+            'client_id' => ['present', 'nullable', 'string', 'max:64'],
+            'part_ids' => ['sometimes', 'array', 'min:1', 'max:1000'],
+            'part_ids.*' => ['string', 'distinct', 'max:64'],
+        ]);
+        $changes->move($submission, $data['client_id'] ?? null, isset($data['part_ids']) ? array_values($data['part_ids']) : null, $this->device($request)->user);
+
+        return response()->json(['data' => $this->view->one($submission->refresh())]);
+    }
+
     /** DELETE /api/request-submissions/{id}/parts/{part}: one part out to Trash. */
     public function removePart(Request $request, string $id, string $part, RequestSubmissionChanges $changes): JsonResponse
     {

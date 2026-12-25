@@ -141,6 +141,7 @@ function secDeviceGuardedRoutes(): array
         'GET request-submissions' => ['GET', '/api/request-submissions', 'library:read'],
         'GET request-submissions/{id}' => ['GET', '/api/request-submissions/'.Fx::MISSING_ID, 'library:read'],
         'DELETE request-submissions/{id}' => ['DELETE', '/api/request-submissions/'.Fx::MISSING_ID, 'sessions:write'],
+        'POST request-submissions/{id}/move' => ['POST', '/api/request-submissions/'.Fx::MISSING_ID.'/move', 'sessions:write'],
         'DELETE request-submissions/{id}/parts/{part}' => ['DELETE', '/api/request-submissions/'.Fx::MISSING_ID.'/parts/message', 'sessions:write'],
         'POST request-submissions/{id}/parts/{part}/restore' => ['POST', '/api/request-submissions/'.Fx::MISSING_ID.'/parts/message/restore', 'sessions:write'],
         'GET links/resolve' => ['GET', '/api/links/resolve?url=https%3A%2F%2Fecholedger.test%2Fs%2Fx', 'library:read'],
@@ -334,9 +335,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
     // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project; 2.0.0-cc: a request
-    // link's settings, and its submissions (list, one, delete, a part out and back); 2.0.0-cd: a project's Overview;
+    // link's settings, and its submissions (list, one, delete, a part out and back, move); 2.0.0-cd: a project's Overview;
     // 2.0.0-cg: the sidebar (read, change).
-    expect($guarded)->toBe(235);
+    expect($guarded)->toBe(236);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {
