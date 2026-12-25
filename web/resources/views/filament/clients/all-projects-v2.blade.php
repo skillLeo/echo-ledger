@@ -124,3 +124,6 @@
         </div>
     @endif
 </div>
+{{-- The page's dialogs (New project, Create your first project, the project menu's): Filament draws a page's dialogs with
+     its table, and this page has none with the flag on. --}}
+<x-filament-actions::modals />

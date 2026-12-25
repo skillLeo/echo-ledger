@@ -168,6 +168,16 @@ it('runs the project menu on the person\'s own projects only', function () {
     $page->call('objectAction', 'project', 'project.rename', (string) $this->beta->id)->assertActionMounted(TestAction::make('renameProject')->table($this->beta));
 });
 
+it('draws the page\'s dialogs in the page itself, where the table drew them before', function () {
+    // The page has no table with the flag on, and Filament draws a page's dialogs with its table: without its own place
+    // for them, New project, Create your first project and the project menu's dialogs never opened in the browser.
+    // The page's own place (the sidebar's in the frame is its own component's). A mounted dialog comes into it as a
+    // partial: the browser checks it opens, the modal tests what it says.
+    expect(Livewire::actingAs($this->owner)->test(ListClients::class)->html())->toContain('wire:partial="action-modals"');
+    $empty = Livewire::actingAs(Fx::user(['name' => 'Ayesha Malik']))->test(ListClients::class)->html();
+    expect($empty)->toContain('data-projects-none')->toContain('wire:partial="action-modals"');
+});
+
 it('says what a project is, with Create your first project only, while there is none', function () {
     $newcomer = Fx::user(['name' => 'Ayesha Malik']);
     $html = ($this->page)('/app/clients', $newcomer);
