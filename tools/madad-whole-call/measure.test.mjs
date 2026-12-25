@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { groupsOf, measure, spread } from './measure.mjs';
+import { count as byTheBench, groupsOf, measure, spread } from './measure.mjs';
 import { REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
 
 const CALL = {
@@ -80,7 +80,7 @@ test('two lines in one caption are both there', async () => {
 
 test('how long a line was red, and where', async () => {
   const facts = [{ value: 50, state: 'ask', in_shown: [6, 9] }];
-  const went = await of(but(3, { text: 'I pay 50% today.', facts: [{ ...facts[0], state: 'clear' }], reds: [[10_400, 'checking'], [11_500, 'clear']] }));
+  const went = await of(but(3, { text: 'I pay 50% today.', facts: [{ ...facts[0], state: 'clear' }], reds: [[12_100, 'checking'], [13_200, 'clear']] }));
   assert.deepEqual([went.red.n, went.red.middle, went.red.still], [1, 1100, 0]);
   const stays = await of([...but(3, { at: [7000, 8000], text: 'I pay', facts: [] }), { side: 'them', at: [8100, 10_000], text: '50% today.', facts: [{ ...facts[0], in_shown: [0, 3] }] }]);
   assert.deepEqual([stays.red.n, stays.red.still, asked[2].marked], [0, 1, [[6, 9]]]);
@@ -94,13 +94,13 @@ test('a translation that never stands', async () => {
 describe('with the bench', { skip: process.env.MADAD_STARTER ? false : 'MADAD_STARTER is not set' }, () => {
   test('a wrong number is one only without its red line', async () => {
     const fact = (state) => ({ text: 'I pay 50% today.', facts: [{ value: 50, state, in_shown: [6, 9] }] });
-    const [right, wrong, red, gone] = [await of(HEARD, undefined), await of(but(3, fact('clear')), undefined), await of(but(3, fact('ask')), undefined), await of(but(3, { text: 'I pay today.', facts: [] }), undefined)];
+    const [right, wrong, red, gone] = [await of(HEARD, byTheBench), await of(but(3, fact('clear')), byTheBench), await of(but(3, fact('ask')), byTheBench), await of(but(3, { text: 'I pay today.', facts: [] }), byTheBench)];
     assert.deepEqual([right, wrong, red, gone].map(({ facts }) => [facts.said, facts.right, facts.marked, facts.wrong.length, facts.gone.length]), [[1, 1, 0, 0, 0], [1, 0, 0, 1, 0], [1, 0, 1, 0, 0], [1, 0, 0, 0, 1]]);
     assert.deepEqual([right.words.them.wrong, wrong.words.them.wrong, right.words.me.wrong], [0, 1, 0]);
     assert.deepEqual(wrong.facts.wrong, [{ kind: 'percent', verdict: 'wrong', line: 3 }]);
   });
   test('the words of a lost line are all wrong', async () => {
-    const { words, facts } = await of(HEARD.filter((_, i) => i !== 2), undefined);
+    const { words, facts } = await of(HEARD.filter((_, i) => i !== 2), byTheBench);
     assert.deepEqual([words.them.wrong > 3, facts.gone.length], [true, 1]);
   });
 });
