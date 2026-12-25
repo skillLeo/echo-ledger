@@ -13,9 +13,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * One call, voice note or file of a project, and whether it was read for facts. A source that is newer than the deal
- * and not read yet may hold a change, so the deal is not used while it waits. Fixed words and counts only: nothing
- * of what was said.
+ * One call, voice note or file of a project, and whether it was read for facts. A call that is newer than the deal and
+ * not read yet may hold a change, so there is no deal while it waits. Fixed words and counts only: nothing of what was
+ * said.
  *
  * @property string $id
  * @property int $workspace_id

@@ -27,6 +27,12 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = ['app/Services/Madad/ProjectFacts.php'];
 
+/**
+ * The public page of an agreement, behind the client's link: it may name one method of the door, `onPage`, which gives
+ * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
+ */
+const ONE_DOOR_PAGE = [];
+
 /** Who may read the person's own rules through it: their screen "Your rules" and the checks of their own call. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/ProjectFacts.php'];
 
@@ -71,9 +77,13 @@ it('lets nothing in the application name the tables or models behind the door', 
     $allowed = ONE_DOOR_FILES;
     sort($allowed);
 
+    // Everything of the door but the page's one method.
+    $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage('], '', $text), $code);
+
     // The search finds what is there: every allowed file names them, and no other file does.
     expect($named)->toBe($allowed)
-        ->and(oneDoorNamedIn($code, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($code, '/ProjectFacts::onPage\(/'))->toBe(ONE_DOOR_PAGE)
         ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe(ONE_DOOR_RULE_READERS);
 });
 
@@ -121,11 +131,11 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 fn () => $door->facts($o['topics'][1]),
                 fn () => $door->holdTopic($w['topics'][0], $o['topics'][1]),
                 fn () => $door->holdTopic($o['topics'][0], $w['topics'][1]),
-                fn () => $door->replaceFact($w['facts'][0], $o['facts'][0]),
-                fn () => $door->replaceFact($o['facts'][0], $w['facts'][0]),
+                fn () => $door->confirm($o['facts'][0]),
                 fn () => $door->removeRule($o['rules'][0]),
                 fn () => $door->addRule(['kind' => 'price', 'op' => 'at_least', 'text' => 'x', 'topic_id' => $o['topics'][1]]),
-                fn () => $door->addAgreement(['points' => [], 'capture_session_id' => $o['session']->id]),
+                fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $o['session']->id]),
+                fn () => $door->addAgreement(factsShown(), [], ['root_id' => $o['agreements'][0], 'version' => 3]),
                 fn () => $door->addFact(['kind' => 'other', 'status' => 'said', 'quote' => 'x', 'source_type' => 'user', 'made_by' => 'user', 'topic_id' => $o['topics'][1]]),
             ];
             foreach ($cases as $case) {
@@ -182,32 +192,40 @@ it("never uses a parent's or a subproject's facts", function () {
         ->and(factsForeignMarkers(oneDoorAll(oneDoor($child)), $files, 'CHILD'))->toBe([]);
 });
 
-it('gives the deal: the newest standing fact of each topic whose proof opens, and none while another value waits for the person', function () {
+/**
+ * A deal of [$topic] in the call of [$w], as the job after a call saves it: 5,000 riyals, closed in a read back on [$day]
+ * of the last 30 days.
+ *
+ * @param  array<string, mixed>  $more
+ * @return array<string, mixed>
+ */
+function oneDoorDeal(array $w, string $topic, int $day, array $more = []): array
+{
+    return ['topic_id' => $topic, 'kind' => 'price', 'status' => 'agreed', 'closed_by' => 'read_back', 'said_by' => 'them', 'source_type' => 'call', 'capture_session_id' => $w['session']->id,
+        'transcript_id' => $w['transcript']->id, 'segment_index' => $day, 'quote' => "day {$day}", 'answer' => ['quote' => 'yes'], 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'SAR'],
+        'happened_at' => now()->subDays(30 - $day), 'made_by' => 'after_call', 'fingerprint' => ClientFact::fingerprint($topic, (string) $day, (string) json_encode($more)), ...$more];
+}
+
+it('gives the deal: the newest closed fact of each topic whose proof opens, and none while another value waits for the person', function () {
     $w = factsWorld();
     $door = oneDoor($w);
     $price = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
     $date = $door->saveTopic('go-live', 'date', ['en' => 'Go live'], 'code');
-    $fact = fn (string $topic, int $day, array $more = []): array => ['topic_id' => $topic, 'kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'said_by' => 'them',
-        'source_type' => 'call', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'segment_index' => $day, 'quote' => "day {$day}", 'answer' => ['quote' => 'yes'],
-        'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'SAR'], 'happened_at' => now()->subDays(30 - $day), 'made_by' => 'after_call', 'fingerprint' => ClientFact::fingerprint($topic, (string) $day), ...$more];
+    $fact = fn (string $topic, int $day, array $more = []): array => oneDoorDeal($w, $topic, $day, $more);
     $first = $door->addFact($fact($price, 1));
     $second = $door->addFact($fact($price, 9));
-    $offer = $door->addFact($fact($price, 20, ['status' => 'offered', 'closed_by' => null, 'answer' => null]));
+    $door->addFact($fact($price, 20, ['status' => 'offered', 'closed_by' => null, 'answer' => null]));
     $go = $door->addFact($fact($date, 5, ['kind' => 'date']));
     $deals = fn (): array => array_map(fn (array $row): string => $row['id'], $door->deal());
 
+    // What was only offered replaces nothing, and neither does a deal about something else.
     expect($deals())->toBe([$price => $second, $date => $go])
+        ->and(ClientFact::query()->findOrFail($first)->replaced_by)->toBe($second)
+        ->and(ClientFact::query()->whereNotNull('replaced_at')->count())->toBe(1)
         // Read again: the same words of the same line are there already.
         ->and($door->addFact($fact($price, 9)))->toBeNull()
         ->and($door->saveTopic('website-price', 'scope', ['en' => 'Another name'], 'ai'))->toBe($price)
-        ->and($door->topics()[1]['names'])->toBe(['en' => 'Website'])
-        // What was only offered replaces nothing, and neither does a deal about something else.
-        ->and(fn () => $door->replaceFact((string) $second, (string) $offer))->toThrow(LogicException::class)
-        ->and(fn () => $door->replaceFact((string) $second, (string) $go))->toThrow(LogicException::class)
-        ->and(fn () => $door->replaceFact((string) $second, (string) $second))->toThrow(LogicException::class);
-
-    $door->replaceFact((string) $first, (string) $second);
-    expect(ClientFact::query()->findOrFail($first)->replaced_by)->toBe($second);
+        ->and($door->topics()[1]['names'])->toBe(['en' => 'Website']);
 
     // A yes in a call that nobody read back: said earlier it changes nothing; the same value again neither.
     $accepted = ['status' => 'accepted', 'closed_by' => null];
@@ -222,10 +240,11 @@ it('gives the deal: the newest standing fact of each topic whose proof opens, an
     expect($deals())->toBe([$date => $go])
         ->and($door->waiting()[0]['id'])->toBe($later)
         ->and($door->counts()['to_confirm'])->toBe(3)
-        ->and(fn () => $door->replaceFact((string) $second, (string) $later))->toThrow(LogicException::class);
+        ->and(ClientFact::query()->findOrFail($second)->replaced_at)->toBeNull();
     ClientFact::query()->findOrFail($later)->update(['verdict' => 'not_important']);
     expect($deals())->toBe([$price => $second, $date => $go]);
-    ClientFact::query()->findOrFail($later)->update(['verdict' => 'right', 'confirmed_at' => now(), 'status' => 'agreed', 'closed_by' => 'user']);
+    ClientFact::query()->findOrFail($later)->update(['verdict' => null]);
+    $door->confirm((string) $later);
     expect($deals())->toBe([$price => $later, $date => $go])->and($door->counts()['to_confirm'])->toBe(2);
 
     // The call goes to Trash: no proof, no deal.
@@ -233,7 +252,149 @@ it('gives the deal: the newest standing fact of each topic whose proof opens, an
     expect($door->deal())->toBe([])->and($door->facts())->toBe([])->and($door->waiting())->toBe([]);
 });
 
-it('takes no deal from a document, a voice note or a web page, none from a call without the yes, and none that nobody closed, in the class and in the database', function () {
+it('lets the deal that was said last stand, whatever order the calls are read in, and brings no older one back', function (array $read, ?int $deal) {
+    $w = factsWorld();
+    $door = oneDoor($w);
+    $topic = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
+    $ids = [];
+    foreach ($read as [$day, $amount]) {
+        $ids[$day] = $door->addFact(oneDoorDeal($w, $topic, $day, $amount === null ? ['status' => 'cancelled', 'value' => null] : ['value' => ['kind' => 'amount', 'value' => $amount, 'unit' => 'SAR']]));
+    }
+    $standing = ClientFact::query()->whereNull('replaced_at')->pluck('id')->all();
+
+    expect(array_map(fn (array $row): mixed => $row['value']['value'], $door->deal()))->toBe($deal === null ? [] : [$topic => $deal])
+        ->and($standing)->toBe([$ids[max(array_keys($ids))]]);
+
+    // The newest one goes with its call: Madad is quiet. No older price comes back, also not from a call read after it.
+    ClientFact::query()->findOrFail($standing[0])->delete();
+    expect($door->deal())->toBe([]);
+    $door->addFact(oneDoorDeal($w, $topic, 0, ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'SAR']]));
+    expect($door->deal())->toBe([]);
+})->with([
+    'in their order' => [[[1, 5000], [20, 6000]], 6000],
+    'the older call read last' => [[[20, 6000], [1, 5000]], 6000],
+    'three of them, the middle one last' => [[[20, 6000], [1, 5000], [9, 5500]], 6000],
+    'cancelled later' => [[[1, 5000], [20, null]], null],
+    'cancelled later, the older call read last' => [[[20, null], [1, 5000]], null],
+    'agreed again after it was cancelled' => [[[9, null], [20, 7000], [1, 5000]], 7000],
+]);
+
+it('takes a corrected value of the same moment in place of the one it corrects, and gives no weight to one the person marked', function () {
+    $w = factsWorld();
+    $door = oneDoor($w);
+    $topic = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
+    $deal = oneDoorDeal($w, $topic, 9, ['start_ms' => 61_000, 'end_ms' => 62_000]);
+    $wrong = $door->addFact($deal);
+    $fixed = $door->addFact(['topic_id' => $topic, 'kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'quote' => '5,500', 'value' => ['kind' => 'amount', 'value' => 5500, 'unit' => 'SAR'],
+        'source_type' => 'user', 'made_by' => 'user', 'happened_at' => $deal['happened_at'], 'confirmed_at' => now()]);
+    expect($door->deal()[$topic]['id'])->toBe($fixed)->and(ClientFact::query()->findOrFail($wrong)->replaced_by)->toBe($fixed);
+
+    // "Not important": it is no deal and takes no other one's place, also of a call that is read after it.
+    $app = $door->saveTopic('app-price', 'price', ['en' => 'App'], 'code');
+    $marked = $door->addFact(oneDoorDeal($w, $app, 9));
+    ClientFact::query()->findOrFail($marked)->update(['verdict' => 'not_important']);
+    expect($door->deal())->not->toHaveKey($app);
+    $older = $door->addFact(oneDoorDeal($w, $app, 3));
+    expect($door->deal()[$app]['id'])->toBe($older);
+
+    // What the person types without a day counts from now.
+    $typed = $door->addFact(['topic_id' => $topic, 'kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'quote' => '6,000', 'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'source_type' => 'user', 'made_by' => 'user']);
+    expect($door->deal()[$topic]['id'])->toBe($typed);
+});
+
+it('makes a deal of what the person says is right, and lets it stand only when nothing was agreed after it', function () {
+    $w = factsWorld();
+    $door = oneDoor($w);
+    $topic = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
+    $accepted = ['status' => 'accepted', 'closed_by' => null];
+    [$offer, $early, $deal, $late] = array_map(fn (array $of): string => (string) $door->addFact(oneDoorDeal($w, $topic, $of[0], ['value' => ['kind' => 'amount', 'value' => $of[1], 'unit' => 'SAR'], ...$of[2]])),
+        [[1, 4000, ['status' => 'offered', 'closed_by' => null, 'answer' => null]], [3, 4500, $accepted], [9, 5000, []], [20, 6000, $accepted]]);
+    $row = fn (string $id): array => ClientFact::query()->findOrFail($id)->only(['status', 'closed_by', 'verdict', 'replaced_by']);
+
+    // An offer that was heard right stays an offer, and an older yes is right too, but not what counts now.
+    $door->confirm($offer);
+    $door->confirm($early);
+    expect($row($offer))->toBe(['status' => 'offered', 'closed_by' => null, 'verdict' => 'right', 'replaced_by' => null])
+        ->and($row($early))->toBe(['status' => 'agreed', 'closed_by' => 'user', 'verdict' => 'right', 'replaced_by' => $deal])
+        ->and($door->deal())->toBe([]); // Another value waits, said later.
+
+    $door->confirm($late);
+    expect($door->deal()[$topic]['id'])->toBe($late)
+        ->and($door->deal()[$topic]['confirmed_at'])->not->toBeNull()
+        ->and($row($deal))->toBe(['status' => 'agreed', 'closed_by' => 'read_back', 'verdict' => null, 'replaced_by' => $late]);
+
+    // What was replaced stays so, also when the person says that it was right then, or when the later one goes.
+    $door->confirm($deal);
+    expect($door->deal()[$topic]['id'])->toBe($late);
+    ClientFact::query()->findOrFail($late)->delete();
+    $door->confirm($deal);
+    expect($door->deal())->toBe([]);
+});
+
+it('is not sure of a deal while a later call waits to be read, and says how much is read', function (Closure $change, bool $sure, array $read) {
+    $w = factsWorld();
+    $door = oneDoor($w);
+    factsSource($w);
+    $topic = $door->saveTopic('website-price', 'price', ['en' => 'Website'], 'code');
+    $w['deal'] = $door->addFact(oneDoorDeal($w, $topic, 1));
+    $w['next'] = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id,
+        'started_at' => now()->subDays(5), 'ended_at' => now()->subDays(5)->addMinutes(10)]);
+    $w['words'] = factsTranscript($w['next']);
+    $change($w);
+
+    expect(array_keys($door->deal()))->toBe($sure ? [$topic] : [])
+        ->and(array_slice($door->reading(), 0, 2))->toBe(['done' => $read[0], 'of' => $read[1]]);
+})->with([
+    'nobody read it' => [fn (array $w) => null, false, [1, 2]],
+    'it waits' => [fn (array $w) => oneDoorNextSource($w, ['state' => 'waiting']), false, [1, 2]],
+    'it is being read' => [fn (array $w) => oneDoorNextSource($w, ['state' => 'reading']), false, [1, 2]],
+    'reading it failed' => [fn (array $w) => oneDoorNextSource($w, ['state' => 'failed']), false, [1, 2]],
+    'it is still sent' => [fn (array $w) => $w['next']->update(['status' => 'uploading']), false, [1, 2]],
+    'it is being written down' => [fn (array $w) => $w['next']->update(['status' => 'processing']), false, [1, 2]],
+    'it is over and waits for the person to keep it' => [fn (array $w) => $w['next']->update(['status' => 'recording']), false, [1, 2]],
+    'writing it down failed' => [function (array $w): void {
+        $w['next']->update(['status' => 'failed']);
+        $w['words']->update(['status' => 'failed', 'error_code' => 'provider_error']);
+    }, false, [1, 2]],
+    'only its sound was kept' => [function (array $w): void {
+        $w['next']->update(['status' => 'audio_only']);
+        $w['words']->delete();
+    }, false, [1, 2]],
+    'the person said "Right" while it ran' => [fn (array $w) => ClientFact::query()->findOrFail($w['deal'])->update(['verdict' => 'right', 'confirmed_at' => $w['next']->started_at->addMinutes(5)]), false, [1, 2]],
+    'it was written down again after it was read' => [function (array $w): void {
+        oneDoorNextSource($w);
+        $w['words']->update(['kind' => 'previous']);
+        factsTranscript($w['next']);
+    }, false, [1, 2]],
+    'it is read' => [fn (array $w) => oneDoorNextSource($w), true, [2, 2]],
+    'it has nothing to read for facts' => [fn (array $w) => oneDoorNextSource($w, ['state' => 'skipped', 'reason' => 'no_speech']), true, [1, 1]],
+    'it has no words' => [fn (array $w) => $w['words']->delete(), true, [1, 1]],
+    'nothing could be heard in it' => [function (array $w): void {
+        $w['next']->update(['status' => 'failed']);
+        $w['words']->update(['status' => 'failed', 'error_code' => 'no_audio']);
+    }, true, [1, 1]],
+    'it runs now' => [fn (array $w) => $w['next']->update(['status' => 'recording', 'ended_at' => null]), true, [1, 1]],
+    'it is in Trash' => [fn (array $w) => $w['next']->delete(), true, [1, 1]],
+    'it began before the deal was made' => [fn (array $w) => $w['next']->update(['started_at' => now()->subDays(29)->subMinutes(20)]), true, [1, 2]],
+    'the person said "Right" after it' => [fn (array $w) => oneDoor($w)->confirm($w['deal']), true, [1, 2]],
+    'a paper waits, which makes no deal' => [function (array $w): void {
+        oneDoorNextSource($w);
+        $w['file']->update(['path' => 'x']);
+    }, true, [2, 3]],
+    'a paper is read' => [function (array $w): void {
+        oneDoorNextSource($w);
+        $w['file']->update(['path' => 'x']);
+        factsSource($w, ['source_type' => 'document', 'capture_session_id' => null, 'transcript_id' => null, 'client_file_id' => $w['file']->id]);
+    }, true, [3, 3]],
+]);
+
+/** @param  array<string, mixed>  $more */
+function oneDoorNextSource(array $w, array $more = []): void
+{
+    factsSource($w, ['capture_session_id' => $w['next']->id, 'transcript_id' => $w['words']->id, 'happened_at' => $w['next']->started_at, ...$more]);
+}
+
+it('takes no deal from a document, a voice note or a web page, none from a call without the yes or without knowing who spoke, and none that nobody closed, in the class and in the database', function () {
     $w = factsWorld();
     $door = oneDoor($w);
     $yes = ['quote' => 'yes'];
@@ -244,31 +405,40 @@ it('takes no deal from a document, a voice note or a web page, none from a call 
         'call' => ['capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id],
         'user' => [],
     ];
-    // Source, the other side's yes, who closed it.
-    $never = [['document', $yes, 'user'], ['document', null, 'user'], ['document', $yes, 'read_back'], ['voice_note', $yes, 'user'], ['web', $yes, 'user'], ['call', null, 'user'], ['call', null, 'read_back']];
+    // Source, the other side's yes, who closed it, who said it.
+    $never = [['document', $yes, 'user'], ['document', null, 'user'], ['document', $yes, 'read_back'], ['voice_note', $yes, 'user'], ['web', $yes, 'user'], ['call', null, 'user'], ['call', null, 'read_back'],
+        ['call', $yes, 'user', null], ['call', $yes, 'read_back', null]];
     $cases = [];
     foreach (ClientFact::DEAL_STATUSES as $status) {
         foreach ([...$never, ['call', $yes, null], ['user', null, null]] as $case) {
             $cases[] = [$status, ...$case];
         }
     }
-    foreach ([['document', $yes, null], ['voice_note', $yes, null], ['web', $yes, null], ['call', null, null]] as $case) {
+    foreach ([['document', $yes, null], ['voice_note', $yes, null], ['web', $yes, null], ['call', null, null], ['call', $yes, null, null]] as $case) {
         $cases[] = ['accepted', ...$case];
     }
-    foreach ($cases as [$status, $source, $answer, $closedBy]) {
-        $what = "{$status} from {$source}, yes: ".($answer === null ? 'no' : 'yes').', closed by: '.($closedBy ?? 'nobody');
-        expect(fn () => $door->addFact(['kind' => 'price', 'status' => $status, 'closed_by' => $closedBy, 'quote' => 'Agreed price 1,000 SAR', 'answer' => $answer, 'source_type' => $source, 'made_by' => 'import', ...$of[$source]]))
+    foreach ($cases as $case) {
+        [$status, $source, $answer, $closedBy] = $case;
+        $by = array_key_exists(4, $case) ? $case[4] : 'them';
+        $what = "{$status} from {$source}, yes: ".($answer === null ? 'no' : 'yes').', closed by: '.($closedBy ?? 'nobody').', said by: '.($by ?? 'nobody knows');
+        expect(fn () => $door->addFact(['kind' => 'price', 'status' => $status, 'closed_by' => $closedBy, 'said_by' => $by, 'happened_at' => now(), 'quote' => 'Agreed price 1,000 SAR', 'answer' => $answer, 'source_type' => $source, 'made_by' => 'import', ...$of[$source]]))
             ->toThrow(LogicException::class, null, $what);
         // Past the class, straight into the table: the database refuses it too.
         $row = ['id' => (string) Str::ulid(), 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id, 'kind' => 'price', 'status' => $status,
-            'closed_by' => $closedBy, 'quote' => 'x', 'answer' => $answer === null ? null : 'x', 'source_type' => $source, 'made_by' => 'import', ...$of[$source]];
+            'closed_by' => $closedBy, 'said_by' => $by, 'quote' => 'x', 'answer' => $answer === null ? null : 'x', 'source_type' => $source, 'made_by' => 'import', ...$of[$source]];
         expect(fn () => DB::transaction(fn () => DB::table('client_facts')->insert($row)))->toThrow(QueryException::class, null, $what);
     }
-    expect($cases)->toHaveCount(22)->and(DB::table('client_facts')->count())->toBe(0);
+    expect($cases)->toHaveCount(27)->and(DB::table('client_facts')->count())->toBe(0);
 
     // Said or offered on paper is a fact with its proof; a later change of its status is refused as well.
     $paper = $door->addFact(['kind' => 'price', 'status' => 'offered', 'quote' => 'Agreed price 1,000 SAR', 'source_type' => 'document', 'made_by' => 'import', ...$of['document']]);
-    $call = ['kind' => 'price', 'quote' => 'five thousand', 'answer' => $yes, 'source_type' => 'call', 'made_by' => 'live', ...$of['call']];
+    $call = ['kind' => 'price', 'quote' => 'five thousand', 'answer' => $yes, 'said_by' => 'them', 'happened_at' => now(), 'source_type' => 'call', 'made_by' => 'live', ...$of['call']];
+    // A yes is words of the other side.
+    foreach ([[], ['quote' => ''], ['quote' => '  '], ['quote' => '…'], ['quote' => 'Yes.', 'said_by' => 'them']] as $none) {
+        expect(fn () => $door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'user', 'answer' => $none]))->toThrow(LogicException::class, null, (string) json_encode($none))
+            ->and(fn () => $door->addFact([...$call, 'status' => 'accepted', 'answer' => $none]))->toThrow(LogicException::class, null, (string) json_encode($none));
+    }
+    expect(fn () => $door->addFact([...$call, 'status' => 'said', 'answer' => null, 'happened_at' => null]))->toThrow(LogicException::class);
     expect(fn () => DB::transaction(fn () => DB::table('client_facts')->where('id', $paper)->update(['status' => 'agreed', 'closed_by' => 'user'])))->toThrow(QueryException::class)
         ->and($door->deal())->toBe([])
         ->and($door->addFact([...$call, 'status' => 'accepted']))->not->toBeNull()
