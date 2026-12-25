@@ -97,7 +97,7 @@ export function WhichOneIsYou({ ask, onAnswer }: { ask: WhichVoice; onAnswer: (v
           {voice.lines.map((line, i) => <Said key={i} text={`“${line.text}”`} lang={line.lang} />)}
         </button>
       ))}
-      <p id="el-people-which-about" className="el-caption">{w("whichAbout")}</p>
+      <p id="el-people-which-about" className="el-caption">{w("whichAbout")}{ask.usd > 0 && <> {w("whichAgain")}</>}</p>
       <Button variant="quiet" aria-busy={busy || undefined} onClick={() => once(() => onAnswer(null))}>{w("whichNot")}</Button>
     </div>
   );
