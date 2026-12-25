@@ -319,6 +319,15 @@ describe('the money held back', function (): void {
         expect($held())->toBe([50])->and(app(CallTicket::class)->left($this->device->user))->toBe(250);
     });
 
+    it('does not count what a call holds itself against its own next ticket', function () use ($held): void {
+        config(['madad.MA-04d.month_cents' => 60]);
+        $call = runningCall($this->device);
+        foreach (range(1, 3) as $n) {
+            expect(callClaims(askTicket($this->device, $call)->assertOk()->json('token'))['cents'])->toBe(50);
+        }
+        expect($held())->toBe([50])->and(callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'])->toBe(10);
+    });
+
     it('never holds more for several calls than is left', function () use ($held): void {
         config(['madad.MA-04d.month_cents' => 120]);
         $cents = array_map(fn (): int => callClaims(askTicket($this->device, runningCall($this->device))->assertOk()->json('token'))['cents'], range(1, 3));
