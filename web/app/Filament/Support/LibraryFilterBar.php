@@ -7,7 +7,9 @@ namespace App\Filament\Support;
 use App\Enums\SourceApp;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\SharedWithMe;
+use App\Filament\Pages\SubmissionsPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Livewire\Submissions;
 use App\Models\User;
 use App\Services\Library\LibraryFacets;
 use App\Services\Library\LibraryFilters;
@@ -258,9 +260,14 @@ final class LibraryFilterBar
         $sharedTabs = SharedTabs::tabs(null);
         if ($sharedTabs !== []) {
             $here = rtrim($path, '/');
-            $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'url' => $sharedTabs[0]['url'],
+            $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'icon' => 'users', 'url' => $sharedTabs[0]['url'],
                 'count' => SharedWithMe::canAccess() ? app(Teammates::class)->sharedCount($user) : 0,
                 'active' => collect(SharedTabs::pages())->contains(fn (string $page): bool => $page::canAccess() && $here === rtrim((string) parse_url($page::getUrl(), PHP_URL_PATH), '/'))];
+        }
+        // Since 2.0.0-cc, after Shared as on the desktop: what came through request links with no project.
+        if (SubmissionsPage::canAccess()) {
+            $shared[] = ['key' => 'submissions', 'label' => __('Submissions'), 'icon' => 'request-files', 'url' => SubmissionsPage::getUrl(), 'count' => Submissions::query(null)->count(),
+                'active' => rtrim($path, '/') === rtrim((string) parse_url(SubmissionsPage::getUrl(), PHP_URL_PATH), '/')];
         }
 
         $views = [];

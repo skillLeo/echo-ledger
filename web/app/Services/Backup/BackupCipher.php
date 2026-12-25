@@ -35,6 +35,12 @@ final class BackupCipher
         return is_string($key) && strlen($key) === SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_KEYBYTES ? new self($key) : null;
     }
 
+    /** A checksum of [$text] that only a holder of the key can make. */
+    public function sum(string $text): string
+    {
+        return hash_hmac('sha256', $text, $this->key);
+    }
+
     public function encryptFile(string $source, string $target): void
     {
         [$in, $out] = $this->open($source, $target);

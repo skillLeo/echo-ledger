@@ -7,6 +7,7 @@ use App\Mail\CostAlertMail;
 use App\Models\StaffRole;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsageBreakdown;
@@ -88,6 +89,7 @@ it('alerts staff who see usage at 80% and 100% of the monthly budget, once each,
     $blind->forceFill(['staff_role_id' => $custom->id])->save();
     $customer = Fx::user(['email' => 'customer@example.test']);
     $this->actingAs($staff, 'web');
+    WebProof::remember(); // the window asks Confirm it's you (Admin/AdminChangesProofTest)
     Filament::setCurrentPanel('admin');
     Livewire::test(ServerUsage::class)->callAction('budgetAlert', ['usd' => 10])->assertNotified();
     expect(app(CostAlerts::class)->budget())->toBe(10.0);

@@ -153,7 +153,14 @@ pub fn send(app: &AppHandle, category: Category, title: &str, body: &str) -> boo
     show(app, &settings, category, title, body)
 }
 
-/// Shows it whatever the switches and the quiet hours say (the Test button), with the category's sound.
+/// The Test button's notification, whatever the switches and the quiet hours say. It shows at once in a call too: the
+/// person asked to see one now. Only a whole-screen share still holds it back ([`show_now`]).
+pub fn show_test(app: &AppHandle, settings: &crate::settings::Settings, category: Category) -> bool {
+    let (title, body) = category.test_text();
+    show_now(app, settings, category, &title, &body)
+}
+
+/// Shows it whatever the switches and the quiet hours say, with the category's sound.
 pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
     // RD-1: during a call with the small windows' flag on, nothing pops up over it: it waits for the call's end (it is in
     // Activity already) and shows then if it is among the newest (`overlay::in_call`). Call capture and account notices

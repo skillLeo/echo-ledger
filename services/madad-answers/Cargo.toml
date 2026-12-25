@@ -1,0 +1,20 @@
+[package]
+name = "madad-answers"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+description = "Answers a question from what was said in this call and from the person's file, written by code from a table. No model, no network, no clock, no log."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+madad-core = { path = "../madad-core" }
+madad-say = { path = "../madad-say" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# The tests ask some thousand questions: without this they take minutes.
+[profile.dev]
+opt-level = 1

@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.1. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.2. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -46,6 +46,8 @@ It needs the first look when one of these is true. Everything else is `Quiet`, a
 1. it holds a number: amount, percent, number, duration, date or month;
 2. a word of a topic stands beside an "included" word (included, for free, with it, شامل, مجانا, ساتھ, مفت);
 3. their side says a word of a topic that has a price of its own or is not included (`apart`): "and you do the app too, right?"
+4. their side asks something: a sentence of at least three words that ends with a question mark (`?`, `؟`) or begins with a question word ("how", "when", "كيف", "متى", "کب", "kab"). "How do we do the payment?" holds
+   no number, and still the answer stands in the file. "Right?" and "You know?" alone are no question. The checks of sections 4 to 6 make no card from this reason alone: it is there for `asks_me` and `answer_from`.
 
 A word that belongs to a fact in doubt does not count as a word of a topic.
 
@@ -142,5 +144,6 @@ more, and it is no yes. When the same person goes on within 4 seconds, no word o
 
 | Version | Date | Why |
 |---|---|---|
+| 1.2 | 2026-12-25 | A question of the other side goes to the first look too, also without a number: half of the questions whose answer stands in the file hold none |
 | 1.1 | 2026-12-25 | `Said` and `Unsaid` for "Agreed in the call" · "لا" with a word behind it is a "do not" · a yes is counted by every word of the answer · bare years are 1990 to 2099, without 2000 · one table of words for live and finished calls |
 | 1.0 | 2026-12-25 | First version |
