@@ -426,6 +426,26 @@ fun V2LibraryScreen(
             override suspend fun delete(list: ListDto) {
                 vm.deleteList(list.key)
             }
+
+            override suspend fun createLabel(name: String, colour: String, icon: String?): ListDto? =
+                vm.createList(name, colour, icon).onFailure { refused(it, name) }.getOrNull()
+
+            // Only what changed is sent: a new name reads the library again, an icon of null takes it away.
+            override suspend fun editLabel(list: ListDto, name: String, colour: String, icon: String?): Boolean {
+                val newName = name.takeIf { it != list.name }
+                val newColour = colour.takeIf { !it.equals(list.color, ignoreCase = true) }
+                val newIcon = com.echoledger.mobile.data.ListIcon(icon).takeIf { icon != list.icon }
+                if (newName == null && newColour == null && newIcon == null) return true
+                return vm.updateList(list.key, newName, newColour, newIcon).onFailure { refused(it, name) }.isSuccess
+            }
+
+            // Undo brings it back (its place and its recordings) while the server keeps it, a minute.
+            override suspend fun deleteLabel(list: ListDto) {
+                if (!vm.deleteList(list.key)) return
+                scope.launch {
+                    toasts.showUndo(res.getString(R.string.v2_lb_deleted, list.name), undo) { scope.launch { vm.restoreList(list.key) } }
+                }
+            }
         }
     }
     if (addingToList) {
@@ -465,6 +485,7 @@ fun V2LibraryScreen(
     var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
     // The row menu (row_menu_v2), opened by a long press where it was: the row and that place.
     val rowMenuOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
+    val labelsOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
     var rowPopup by remember { mutableStateOf<Pair<V2Row, IntOffset>?>(null) }
 
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
@@ -739,7 +760,7 @@ fun V2LibraryScreen(
     )
     if (menuOpen) {
         LibraryMenuSheet(
-            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts),
+            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts, labelsOn),
             LibraryMenuActions(
                 onChoose = ::choose,
                 onNewView = {
@@ -776,6 +797,17 @@ fun V2LibraryScreen(
                 onDeleteLabel = {
                     menuOpen = false
                     deletingLabel = it
+                },
+                onEditLabel = {
+                    menuOpen = false
+                    renamingLabel = it
+                },
+                onAddSuggested = {
+                    menuOpen = false
+                    scope.launch {
+                        val added = vm.addDefaultLabels() ?: return@launch
+                        if (added.isNotEmpty()) toasts.show(res.getQuantityString(R.plurals.v2_lb_suggested_added, added.size, added.size))
+                    }
                 },
                 onSharedWithMe = {
                     menuOpen = false
@@ -867,7 +899,8 @@ fun V2LibraryScreen(
             recolouringLabel = null
             deletingLabel = null
         },
-        onMade = { choose(LibraryTarget.Label(it.key)) }
+        onMade = { choose(LibraryTarget.Label(it.key)) },
+        labelsV2 = labelsOn
     )
 }
 

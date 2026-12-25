@@ -18,12 +18,14 @@ import com.echoledger.mobile.ui.v2.components.AddToListWords
 import com.echoledger.mobile.ui.v2.components.DeleteListWords
 import com.echoledger.mobile.ui.v2.components.EchoAddToListSheet
 import com.echoledger.mobile.ui.v2.components.EchoDeleteListDialog
+import com.echoledger.mobile.ui.v2.components.EchoLabelEditorSheet
 import com.echoledger.mobile.ui.v2.components.EchoListChip
 import com.echoledger.mobile.ui.v2.components.EchoListChipMenu
 import com.echoledger.mobile.ui.v2.components.EchoListChipRow
 import com.echoledger.mobile.ui.v2.components.EchoListColourSheet
 import com.echoledger.mobile.ui.v2.components.EchoNewListSheet
 import com.echoledger.mobile.ui.v2.components.EchoRenameListSheet
+import com.echoledger.mobile.ui.v2.components.LabelEditorWords
 import com.echoledger.mobile.ui.v2.components.ListChipMenuWords
 import com.echoledger.mobile.ui.v2.components.ListEntry
 import com.echoledger.mobile.ui.v2.components.NewListWords
@@ -38,6 +40,15 @@ interface ListActions {
     suspend fun recolour(list: ListDto, colour: String)
     suspend fun move(list: ListDto, delta: Int)
     suspend fun delete(list: ListDto)
+
+    /** Labels v2: a new label with its icon (null: a dot); the new list, or null when it was refused. */
+    suspend fun createLabel(name: String, colour: String, icon: String?): ListDto? = create(name, colour)
+
+    /** Labels v2: the editor's name, colour and icon at once; whether it worked. */
+    suspend fun editLabel(list: ListDto, name: String, colour: String, icon: String?): Boolean = rename(list, name)
+
+    /** Labels v2: Delete with Undo. */
+    suspend fun deleteLabel(list: ListDto) = delete(list)
 }
 
 /** The eight colours' names in the screen's language, for the picker's screen-reader names. */
@@ -75,6 +86,32 @@ fun nameClash(): (String) -> String {
     }
 }
 
+/** The 12 colours and grey of labels v2 in the screen's language, for the picker's screen-reader names. */
+@Composable
+fun labelColourNames(): Map<String, String> = colourNames() + mapOf(
+    "yellow" to stringResource(R.string.v2_lb_c_yellow),
+    "lime" to stringResource(R.string.v2_lb_c_lime),
+    "cyan" to stringResource(R.string.v2_lb_c_cyan),
+    "indigo" to stringResource(R.string.v2_pj_c_indigo),
+    "purple" to stringResource(R.string.v2_pj_c_purple)
+)
+
+/** The label editor's words (labels_v2): [editing] says Edit label, else New label. */
+@Composable
+fun labelEditorWords(editing: Boolean): LabelEditorWords = LabelEditorWords(
+    title = stringResource(if (editing) R.string.v2_lb_edit else R.string.v2_lf_new_label),
+    name = stringResource(R.string.v2_lf_label_name),
+    colour = stringResource(R.string.v2_lists_colour),
+    custom = stringResource(R.string.v2_lb_custom),
+    code = stringResource(R.string.v2_lb_code),
+    icon = stringResource(R.string.v2_lb_icon),
+    noIcon = stringResource(R.string.v2_lb_no_icon),
+    save = stringResource(if (editing) R.string.v2_lists_save else R.string.v2_lists_create),
+    tooLong = stringResource(R.string.v2_lb_too_long),
+    duplicate = nameClash(),
+    colourNames = labelColourNames()
+)
+
 /** The new-list sheet's words. */
 @Composable
 fun newListWords(): NewListWords = NewListWords(
@@ -100,11 +137,59 @@ fun LabelSheets(
     deleting: ListDto?,
     actions: ListActions,
     onDone: () -> Unit,
-    onMade: (ListDto) -> Unit
+    onMade: (ListDto) -> Unit,
+    labelsV2: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val names = lists.map { it.name }
     val reserved = LibraryLists.RESERVED + fixedChipWords()
+    if (labelsV2) {
+        // One editor for New label, Rename… and Change colour… (plans/LABELS.md 3): name, colour and icon together.
+        val editing = renaming ?: recolouring
+        if (creating || editing != null) {
+            EchoLabelEditorSheet(
+                initial = editing,
+                existing = names,
+                usedColours = lists.map { it.color },
+                words = labelEditorWords(editing != null),
+                onDismiss = onDone,
+                reserved = reserved
+            ) { name, colour, icon ->
+                scope.launch {
+                    if (editing == null) {
+                        actions.createLabel(name, colour, icon)?.let { made ->
+                            onDone()
+                            onMade(made)
+                        }
+                    } else if (actions.editLabel(editing, name, colour, icon)) {
+                        onDone()
+                    }
+                }
+            }
+        }
+        deleting?.let { list ->
+            val res = LocalContext.current.resources
+            EchoDeleteListDialog(
+                name = list.name,
+                words = DeleteListWords(
+                    title = { res.getString(R.string.v2_lists_delete_title, it) },
+                    body = if (list.count == 0) {
+                        stringResource(R.string.v2_lb_delete_none)
+                    } else {
+                        res.getQuantityString(R.plurals.v2_lb_delete_body, list.count, list.count)
+                    },
+                    confirm = stringResource(R.string.v2_lists_delete_confirm),
+                    cancel = v2Text.cancel
+                ),
+                onConfirm = {
+                    onDone()
+                    scope.launch { actions.deleteLabel(list) }
+                },
+                onDismiss = onDone
+            )
+        }
+        return
+    }
     if (creating) {
         EchoNewListSheet(
             existing = names,
