@@ -1251,6 +1251,8 @@ pub struct SettingsPatch {
     after_call: Option<crate::settings::AfterCall>,
     /// "When to ask" under Ask me: `after` (the card) or `start` (the banner beside the pill).
     ask_when: Option<crate::settings::AskWhen>,
+    /// "Open the call window": `always`, `with_file` or `never`.
+    call_window_opens: Option<crate::settings::CallWindowOpens>,
     /// 0, 5, 10, 20 or 30; anything else is refused.
     skip_calls_shorter_than_s: Option<u32>,
     /// 2, 3 or 5; anything else is refused.
@@ -1332,6 +1334,7 @@ impl SettingsPatch {
         // Choosing After a call answers the one-time notice about it.
         if let Some(v) = self.after_call { s.after_call = v; s.after_call_notice = false; }
         if let Some(v) = self.ask_when { s.ask_when = v; }
+        if let Some(v) = self.call_window_opens { s.call_window_opens = v; }
         if let Some(v) = self.skip_calls_shorter_than_s && crate::skipped::SHORTER_THAN_CHOICES.contains(&v) { s.skip_calls_shorter_than_s = v; }
         if let Some(v) = self.caption_lines { s.caption_lines = v; }
         if let Some(v) = &self.caption_style { s.caption_style = v.clone(); }

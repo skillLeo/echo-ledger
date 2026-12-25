@@ -39,6 +39,9 @@ pub enum Shows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Recording(Recording),
+    /// The same, for somebody who does not want the window for this call (`CallWindowOpens`): one that starts has the small
+    /// bar at once. The window came all the same if it had to ask "Everybody said yes".
+    Quietly(Recording),
     /// The X, or the Mac's red or yellow button.
     Close,
     /// "Open again" on the bar, or any other way the window is asked for.
@@ -70,6 +73,8 @@ impl Call {
         match event {
             // A call starts: its window, whatever was left from the one before.
             Event::Recording(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Window },
+            Event::Quietly(now) if recording == Recording::Off && now != Recording::Off => Self { recording: now, shows: Shows::Bar(Why::Closed) },
+            Event::Quietly(now) => self.after(Event::Recording(now)),
             // It ended: there is nothing left for the bar to say. An open window stays, for what comes after the call.
             Event::Recording(Recording::Off) => Self { recording: Recording::Off, shows: if shows == Shows::Window { shows } else { Shows::Nothing } },
             Event::Recording(now) => Self { recording: now, shows },
@@ -190,6 +195,26 @@ mod tests {
         // Paused and back: the bar changes its words, the window does not come by itself.
         assert_eq!(call.after(PAUSE).bar(), Some(BarNews { paused: true, why: Why::Closed }));
         assert_eq!(call.after(PAUSE).after(START).shows, Shows::Bar(Why::Closed));
+    }
+
+    #[test]
+    fn a_call_the_window_is_not_wanted_for_has_the_bar_at_once_and_one_click_opens_it() {
+        let quiet = Event::Quietly(Recording::On);
+        // With and without the question before it, which had the window open.
+        for before in [&[][..], &[Event::Open], &[START, END]] {
+            let call = play(before).after(quiet);
+            assert_eq!((call.recording, call.bar()), (Recording::On, Some(BarNews { paused: false, why: Why::Closed })), "{before:?}");
+            assert!(!comes_in_front(play(before), quiet, call), "{before:?}");
+        }
+        // It is told every second: the window the person opened stays open, and the bar of one they closed stays.
+        let opened = play(&[quiet, Event::Open]);
+        assert_eq!(opened.shows, Shows::Window);
+        assert_eq!(opened.after(quiet).after(Event::Quietly(Recording::Paused)).shows, Shows::Window);
+        assert_eq!(opened.after(Event::Close).after(quiet).shows, Shows::Bar(Why::Closed));
+        assert_eq!(play(&[quiet, Event::Quietly(Recording::Paused)]).bar(), Some(BarNews { paused: true, why: Why::Closed }));
+        // The call ends as every other one does.
+        assert_eq!(play(&[quiet, Event::Quietly(Recording::Off)]), Call::default());
+        assert_eq!(opened.after(Event::Quietly(Recording::Off)).shows, Shows::Window);
     }
 
     #[test]
