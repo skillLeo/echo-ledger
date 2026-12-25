@@ -99,8 +99,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.runner }}
-    # Each mode takes 8 to 10 minutes. Each one runs, whatever the one before it found.
-    timeout-minutes: 45
+    # Each mode takes 8 to 10 minutes, on Intel up to 15. Each one runs, whatever the one before it found.
+    timeout-minutes: 70
     env:
       # From no cache on a v* tag, as the build (SN-06).
       RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -128,7 +128,9 @@ jobs:
           cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
           cache-dependency-path: desktop/package-lock.json
 
-      - run: npm ci
+      - name: Install the packages
+        id: packages
+        run: npm ci
 
       # In UTC, as the build's tests (below).
       - name: The time zone of the tests
@@ -152,13 +154,13 @@ jobs:
       # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
       # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
       - name: Front end tests with every Call Assistant flag on
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
 
       # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
       # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
       - name: Front end tests with the launch's Call Assistant flags
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
 
   build:

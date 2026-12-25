@@ -763,7 +763,7 @@ describe("the front end's tests run beside the build, not before it (CI-BESIDE)"
       expect(modes(job("front"))).toEqual([undefined, "ca-flags-on", "launch-flags"]);
       expect(modes(job("build"))).toEqual([]);
       expect(job("front")).toContain("npx tsc --noEmit");
-      for (const step of steps(read(`workflows/${name}`)).filter((one) => one.name.startsWith("Front end tests with"))) expect(step.guard, step.name).toBe("${{ !cancelled() }}");
+      for (const step of steps(read(`workflows/${name}`)).filter((one) => one.name.startsWith("Front end tests with"))) expect(step.guard, step.name).toBe("${{ !cancelled() && steps.packages.outcome == 'success' }}");
       const matrix = (text: string) => text.match(/\n {8}include: >-\n[\s\S]*?\n(?= {4}\w)/)![0];
       expect(matrix(job("front"))).toBe(matrix(job("build")));
       expect(job("release")).toMatch(/\n {4}needs: \[front, build, smoke\]\n/);
@@ -785,7 +785,7 @@ describe("a test that never ends gives its machine back after minutes and is nam
       expect(minutes(step(name, "Rust tests and clippy").text), name).toBeLessThanOrEqual(45);
       const limit = (job: string) => minutes(read(`workflows/${name}`).split(`\n  ${job}:\n`)[1].split("\n    steps:\n")[0]);
       expect(limit("build"), name).toBeLessThanOrEqual(150);
-      expect(limit("front"), name).toBeLessThanOrEqual(45);
+      expect(limit("front"), name).toBeLessThanOrEqual(70);
     }
   });
 
