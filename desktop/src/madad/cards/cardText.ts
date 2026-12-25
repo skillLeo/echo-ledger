@@ -207,11 +207,41 @@ export function proofText(proof: Proof, lang: WindowLang): ProofText | undefined
       const about = [proof.names?.[lang], dayText(proof.date, lang)].filter(Boolean).join(" · ");
       return { icon: "calendar", quote: about ? { text: about, lang } : undefined, source: own(proof.source) };
     }
-    case "web":
-      return { icon: "globe", quote: { text: quoted(proof.quote), lang: "" }, source: [siteOf(proof.url), filled("proof.checked", lang, { when: whenText(proof.checked_at, lang) })].filter(Boolean).join(" · ") || undefined };
-    case "user":
+    case "web": {
+      // As the design writes an answer from a website: whose site it is, then the page's title and when it was looked at.
+      const site = siteOf(proof.url);
+      const source = [proof.title && own(proof.title), filled("proof.checked", lang, { when: whenText(proof.checked_at, lang) })].filter(Boolean).join(" · ");
+      return { icon: "globe", quote: site ? { text: site, lang: "" } : undefined, source: source || undefined };
+    }
+    case "user": {
+      // A yes that the person gave by hand (contract 1.3.0): whose yes it is, in our words. Its own text is for other readers.
+      const { said_by } = proof as { said_by?: string };
+      const yes = said_by === "me" ? word("phone.youReadIt", lang) : said_by === "them" ? word("agreed.heardByYou", lang) : undefined;
+      if (yes) return { icon: "person", quote: { text: yes, lang }, source: whenText(proof.at, lang) };
       return { icon: "person", quote: { text: quoted(proof.text), lang: "" }, source: [word("proof.you", lang), whenText(proof.at, lang)].filter(Boolean).join(" · ") };
+    }
     default:
       return undefined;
   }
 }
+
+/** Who said a line: its id begins with its side. */
+export const saidBy = (line: string, lang: WindowLang, name?: string): string =>
+  line.startsWith("me-") ? word("W.youS", lang) : line.startsWith("them-") && name ? word("W.he", lang, { name: own(name) }) : word("card.said", lang);
+
+/** "What did I miss?" (contract 1.3.0): the last minute in one to three points, each from one line. */
+export interface Missed {
+  id: string;
+  purpose: "missed";
+  lang: string;
+  points: readonly { line_id: string; text: string }[];
+}
+export const MOST_POINTS = 3;
+/** The points of a sentence that is one; nothing for every other sentence. */
+export function pointsOf(say: Say | Missed): Missed["points"] | undefined {
+  if (say.purpose !== "missed" || !Array.isArray(say.points)) return undefined;
+  const points = say.points.filter((point) => typeof point?.text === "string" && point.text !== "" && typeof point.line_id === "string").slice(0, MOST_POINTS);
+  return points.length ? points : undefined;
+}
+/** Who said it and where in the recording: "James said · minute 8:41". */
+export const pointFrom = (line: string, start_ms: number | undefined, lang: WindowLang, name?: string) => [saidBy(line, lang, name), start_ms !== undefined && minuteIn(start_ms, lang)].filter(Boolean).join(" · ");

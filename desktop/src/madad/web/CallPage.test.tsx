@@ -88,6 +88,16 @@ describe("the page that follows a call", () => {
     expect(screen.queryByRole("button", { name: word("level.everyLine", "en") })).toBeNull();
   });
 
+  it("has a page for the deal only when there is something to put on it", () => {
+    show();
+    give(says(1, { state: "live" }));
+    expect(screen.queryByRole("tab", { name: word("tab.1", "en") })).toBeNull();
+    cleanup();
+    show({ agreedPanel: <p>the deal</p> });
+    give(says(1, { state: "live" }));
+    expect(screen.getByRole("tab", { name: word("tab.1", "en") })).toBeInTheDocument();
+  });
+
   it("waits while nobody records, and starts by itself", () => {
     show();
     expect(text()).toContain(word("web.opening", "en"));

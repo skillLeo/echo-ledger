@@ -100,3 +100,12 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
   .mdc-proof:nth-child(n + 3) { display: flex; }
   .mdc-more { display: none; }
 }
+
+.mdc-points { display: flex; flex: 1; flex-direction: column; gap: var(--mdc-gap); min-block-size: 0; }
+.mdc-point { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.mdc-point + .mdc-point { padding-block-start: var(--mdc-gap); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.mdc-point-text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdc-point-says { font-weight: 600; overflow-wrap: anywhere; }
+.mdc-point-says[data-face="ur"] { line-height: 1.95; }
+.mdc[dir="rtl"] .mdc-point-says { text-align: right; }
+.mdc[dir="ltr"] .mdc-point-says { text-align: left; }

@@ -1,8 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
-import type { WindowLang } from "../words";
-import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard } from ".";
+import { word, type WindowLang } from "../words";
+import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
 import { countryText, proofText } from "./cardText";
 
 afterEach(cleanup);
@@ -151,17 +151,17 @@ describe("a card on the screen", () => {
   it("shows the seven days, which are off and which one is better", () => {
     render(<CheckCardView card={card("4-day-off")} lang="en" />);
     const days = within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
-    expect(days.map((d) => d.textContent?.trim())).toEqual(["Sun21", "Mon22day off", "Tue23good", "Wed24", "Thu25", "Fri26day off", "Sat27day off"]);
-    expect(days.filter((d) => d.querySelector("[data-asked]"))).toEqual([days[1]]);
+    expect(days.map((d) => d.textContent?.trim())).toEqual(["Mon22day off", "Tue23good", "Wed24", "Thu25", "Fri26day off", "Sat27day off", "Sun28day off"]);
+    expect(days.filter((d) => d.querySelector("[data-asked]"))).toEqual([days[0]]);
   });
 
   it("lets a working day be chosen where the window can, and never a day that is off", () => {
     const chosen: string[] = [];
     render(<CheckCardView card={card("4-day-off")} lang="en" actions={{ day: (date) => chosen.push(date) }} />);
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Choose Sunday 21 February", "Choose Tuesday 23 February", "Choose Wednesday 24 February", "Choose Thursday 25 February"]);
-    expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true", "false", "false"]);
-    buttons[3].click();
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Choose Tuesday 23 February", "Choose Wednesday 24 February", "Choose Thursday 25 February"]);
+    expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    buttons[2].click();
     expect(chosen).toEqual(["2027-02-25"]);
   });
 
@@ -179,10 +179,20 @@ describe("where it is from", () => {
     expect(proofText({ ...call, at: "yesterday", start_ms: 3_725_000 }, "en")?.source).toBe("Call · minute 62:05");
   });
 
-  it("names only the site of a web page", () => {
-    const web = (url: string) => proofText({ kind: "web", url, title: "t", quote: "q", checked_at: "2026-12-25T11:09:41+03:00" }, "en")?.source;
-    expect(web("https://www.zatca.gov.sa/vat?call=now")).toBe("zatca.gov.sa · checked Fri 25 Dec 2026");
-    expect(web("javascript:alert(1)")).toBe("checked Fri 25 Dec 2026");
+  it("names the site and the title of a web page, and nothing else of its address", () => {
+    const web = (url: string, title = "VAT guide, Article 33") => {
+      const { quote, source } = proofText({ kind: "web", url, title, quote: "q", checked_at: "2026-12-25T11:09:41+03:00" }, "en") ?? {};
+      return [quote?.text, plain(source)];
+    };
+    expect(web("https://www.zatca.gov.sa/vat?call=now")).toEqual(["zatca.gov.sa", "VAT guide, Article 33 · checked Fri 25 Dec 2026"]);
+    expect(web("javascript:alert(1)", "")).toEqual([undefined, "checked Fri 25 Dec 2026"]);
+  });
+
+  it("says whose yes was given by hand, in its own words and not in quotes", () => {
+    const yes = (said_by: string | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by } as Proof, lang);
+    expect([yes("me")?.quote?.text, yes("them")?.quote?.text, yes(undefined)?.quote?.text]).toEqual(["You read it aloud", "You heard the yes", "“I said it”"]);
+    expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur" });
+    expect(yes("them")?.source).toBe("Fri 25 Dec 2026, 11:11 AM");
   });
 
   it("names a document with its page", () => {
@@ -203,5 +213,36 @@ describe("a sentence to say", () => {
     const answer = says.find((say) => say.sources)!;
     render(<SayCard say={answer} lang="en" actions={{ end: <button>Copy</button>, source: (n) => <button>Open {n}</button> }} />);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy", "Open 0", "Open 1"]);
+  });
+});
+
+describe("what did I miss", () => {
+  const missed = says.find(({ purpose }) => (purpose as string) === "missed") as unknown as Missed;
+
+  it("has the points of the last minute, each with whose line it is and when", () => {
+    render(<SayCard say={missed} lang="ar" name="James" lineStart={(id) => (id === "them-233" ? 521_000 : undefined)} actions={{ source: (n) => <button>Open {n}</button> }} />);
+    expect(screen.getByText(word("phone.missed", "ar"))).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((point) => plain(point.textContent))).toEqual([
+      "يسأل متى يبدأ العمل.قالها James · الدقيقة 8:41Open 0",
+      "قلت إن فريقك جاهز يوم الأحد.قلتها أنتOpen 1",
+      "يريد الشعار بلون أزرق.قالها JamesOpen 2",
+    ]);
+  });
+
+  it("shows the newest point where there is one line, and nothing when there is no point", () => {
+    const { container, rerender } = render(<SayCard say={missed} lang="ar" row />);
+    expect(container).toHaveTextContent(missed.points[2].text);
+    expect(container).not.toHaveTextContent(missed.points[0].text);
+    rerender(<SayCard say={{ ...missed, points: [] }} lang="ar" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("never shows more than three", () => {
+    render(<SayCard say={{ ...missed, points: [...missed.points, ...missed.points] }} lang="en" />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("has a calm sentence for a minute with nothing in it", () => {
+    for (const lang of LANGS) expect(word("missed.nothing", lang)).not.toMatch(/error|wrong|sorry|خطأ|عذر|غلط|معذرت|!/i);
   });
 });

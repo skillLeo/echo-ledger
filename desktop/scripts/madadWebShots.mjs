@@ -2,10 +2,10 @@
 // in the Mac engine (WebKit) and the Windows engine (Chromium, as WebView2). For every picture: page errors, sideways
 // scrolling, and in each card what is cut off without "…". With --axe, axe-core runs on each page too.
 //   node scripts/madadWebShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--jobs=4]
-//   node scripts/madadWebShots.mjs <outdir> --check --calls=<folder with story-en.jsonl, story-ar.jsonl, story-ur.jsonl> [--engines=…]
+//   node scripts/madadWebShots.mjs <outdir> --check [--engines=…]
 //     no pictures: the page on whole calls. What it knows at the end, also when it came late or its line was cut for 10
 //     seconds; everything on it pressed; a call of two hours; no word of the call in the title, the address, the console
-//     or the browser's storage. The pictures of the page need --calls too.
+//     or the browser's storage.
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -25,7 +25,8 @@ const only = arg("only", "");
 const wanted = (name) => only.length === 0 || only.some((o) => (o.endsWith("*") ? name.startsWith(o.slice(0, -1)) : o === name));
 const axe = process.argv.includes("--axe");
 const checks = process.argv.includes("--check");
-const calls = process.argv.find((a) => a.startsWith("--calls="))?.slice(8);
+/** The three story calls of the pretend call. */
+const calls = join(desktop, "../tools/madad-pretend-call/calls");
 await mkdir(out, { recursive: true });
 
 /** name, query, the window's size. */
@@ -73,7 +74,6 @@ function measure() {
 
 /** A pretend call on an address of its own, as `cli.mjs serve` gives it; `cut` takes the line away and gives it back. */
 async function pretend(name, { now = 1, speed = 1 } = {}) {
-  if (!calls) throw new Error("the page needs --calls=<folder>");
   const { messages } = readCall(await readFile(join(calls, `story-${name}.jsonl`)));
   const messagesFor = (asked) => answer(messages, { now, ...asked });
   let server = await serve({ messagesFor, speed });
@@ -118,7 +118,7 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height])
 /** Every picture of one engine, a few pages at a time. */
 async function run(engine) {
   const browser = await (engine === "webkit" ? webkit : chromium).launch();
-  const waiting = arg("themes", "dark,light").flatMap((theme) => arg("langs", "en,ar,ur").flatMap((lang) => SHOTS.filter(([name, query]) => wanted(name) && (calls || !query.includes("board=page"))).map((shot) => [theme, lang, shot])));
+  const waiting = arg("themes", "dark,light").flatMap((theme) => arg("langs", "en,ar,ur").flatMap((lang) => SHOTS.filter(([name]) => wanted(name)).map((shot) => [theme, lang, shot])));
   const worker = async () => { for (let next = waiting.shift(); next; next = waiting.shift()) await shoot(browser, engine, ...next); };
   try {
     await Promise.all(Array.from({ length: Number(arg("jobs", "4")[0]) }, worker));
@@ -221,6 +221,17 @@ async function longCall(browser, engine) {
     await page.waitForSelector(".mdwl", { timeout: 60000 });
     const ms = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - performance.getEntriesByName("sent")[0].startTime))))));
     found(engine, "two hours of call: the newest lines within 1 s", ms < 1000, `at most ${ms} ms`);
+    // To the very first line of the other side: what a drag of the scroll bar to the top does.
+    const up = await page.evaluate(async () => {
+      const box = document.querySelector('[data-list="them"] .mdb-box');
+      const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+      const lines = () => [...box.querySelectorAll(".mdwl")].filter((l) => { const [a, b] = [l.getBoundingClientRect(), box.getBoundingClientRect()]; return a.bottom > b.top && a.top < b.bottom; });
+      const [from, newest] = [performance.now(), lines().at(-1)?.textContent];
+      box.scrollTop = 0;
+      do await frame(); while (performance.now() - from < 5000 && (lines().length === 0 || box.scrollTop > 0));
+      return { ms: Math.round(performance.now() - from), top: box.scrollTop, moved: lines()[0]?.textContent !== newest, rows: box.querySelectorAll(".mdwl").length };
+    });
+    found(engine, "two hours of call: from the newest line to the first one within 1 s", up.ms < 1000 && up.top === 0 && up.moved && up.rows <= 60, `${up.ms} ms, ${up.rows} lines in the page`);
   } catch (e) {
     found(engine, "two hours of call: the newest lines within 1 s", false, e.message.split("\n")[0]);
   } finally {
