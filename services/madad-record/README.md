@@ -185,6 +185,9 @@ After a break the keeper gives the jobs for every line that is still open again.
 ## What the keeper does by itself
 
 - Numbers, order, the calm rules on moving lines, at most 10 `line.words` a second for each side.
+- The words of the screen are the ones that were heard, as the shared rules write them (`madad_core::settle`): a name as our user's list has
+  it, a coin in its usual form ("750 riyals" for "750 reals"), and a "not" that stuck to the next word on its own (مو كراتشي for موكراتشي).
+  Outside of a fact only five Urdu words of numbers are written in another way than they were heard: پرسنٹ, منتھس, ایئرز, ہنڈریڈ, تھاؤزنڈ.
 - Every line that began ends, 2 s after a break or a pause at the latest. It settles alone after 1.5 s. `held` and `checking` end after 6.0 s.
 - "15% or 50%?" in the words and in the translation, and the red card for it (check 7). What was said has room for 1,600 units in a line,
   the rest up to 2,000 is for its questions. One that has no room even so is a question all the same, beside the words as they were.

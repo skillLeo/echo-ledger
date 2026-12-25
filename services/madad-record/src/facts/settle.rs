@@ -1,10 +1,10 @@
 //! Ear 2 has heard the line too: which facts both ears heard, which only one, and what the screen shows from now on.
 
-use madad_core::names::NameList;
+use madad_core::names::{NameList, Written};
 use serde_json::{Value, json};
 
 use super::ears::{self, Differs, Heard, Said, Together};
-use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, wait_for_partners};
+use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, usual, wait_for_partners};
 use super::read::{Piece, Span, overlap, read};
 use super::text::Text;
 use super::{Ear2Words, HeardLine, value};
@@ -46,7 +46,7 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     let guess = || madad_core::key_facts::guess_lang(&job.heard);
     let lang = job.lang.as_deref().or(ear2.lang.as_deref()).unwrap_or_else(guess);
     let line = HeardLine { text: &job.heard, lang, start_ms: job.start_ms, end_ms: job.end_ms, words: &job.words };
-    let (one, two) = (Text::new(&job.heard, lang), Text::new(&ear2.text, lang));
+    let (mut one, mut two) = (Text::heard(&job.heard, lang, names), Text::heard(&ear2.text, lang, names));
     let heard = ears::two_ears(&one, &two, &job.words, names, late);
     if heard.nothing {
         return nothing_heard(job, &line, names, heard.word.as_ref());
@@ -59,13 +59,19 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
         add_doubted(&one, &mut ones, d.first.as_ref());
         add_doubted(&two, &mut twos, d.second.as_ref());
     }
+    // A button has the usual words too, whichever ear its value is from.
+    let (on_screen, other) = if heard.show_second { ((&mut two, &twos), (&mut one, &ones)) } else { ((&mut one, &ones), (&mut two, &twos)) };
+    on_screen.0.usual = usual(&heard.written, on_screen.1);
+    if other.1.iter().any(|piece| piece.kind != "name") {
+        other.0.usual = usual(&ears::written(other.0, None, None), other.1);
+    }
     let there = Together::new(&one, &two);
     let pair = Pair { back: there.turned(), there, one, two, ones, twos };
     if heard.first_lost {
-        let new = if late { None } else { only_second(job, ear2, &pair, names) };
+        let new = if late { None } else { only_second(job, ear2, &pair, heard.written) };
         return new.unwrap_or_else(|| one_ear(job, &line, names, Answer::Other(ear2.ms)));
     }
-    both_ears(job, ear2, &pair, &heard, names)
+    both_ears(job, ear2, &pair, heard, names)
 }
 
 /// Something the shared rules doubt and that is no fact by itself: "a thousand" and "a hundred", INV-4721 and INV-4271. Or that
@@ -119,13 +125,16 @@ fn nothing_heard(job: &SecondEar, line: &HeardLine, names: &NameList, word: Opti
     if settled.facts.is_empty()
         && let Some(said) = word.and_then(|w| w.first.as_ref())
     {
-        let text = Text::new(line.text, line.lang);
+        let text = Text::heard(line.text, line.lang, names);
         let at = text.whole(said.at);
         let words = text.slice(at);
         let heard = Reading { kind: None, value: Some(json!(words)), unit: None, text: words.clone(), ears: 1 };
         let piece = Piece::new("word", heard.value.clone(), at);
         let mut one = fact(&piece, State::Held, vec![heard], [line.start_ms, line.end_ms.max(line.start_ms + 1)]);
-        (one.in_heard, one.in_shown) = (Some(text.place(at)), text.place(at));
+        // They are all the words of the line.
+        let shown = Text::new(&settled.shown.text, line.lang);
+        let on_screen = shown.span_of((0, shown.words.len())).map(|all| shown.place(shown.whole(all)));
+        (one.in_heard, one.in_shown) = (Some(text.place(at)), on_screen.unwrap_or(text.place(at)));
         settled.facts.push(one);
     }
     settled
@@ -150,15 +159,15 @@ fn one_ear(job: &SecondEar, line: &HeardLine, names: &NameList, answered: Answer
 
 /// Ear 1 wrote in the wrong letters: the words are those of ear 2, and every fact waits for one more ear. Nobody can say that
 /// ear 1 heard something else, so that is no doubt. `None` when a fact of ear 1 would have no place in them.
-fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, names: &NameList) -> Option<Settled> {
-    let screen = Screen::new(&pair.two, names);
+fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, written: Written) -> Option<Settled> {
+    let screen = Screen::new(written);
     let sounds = Sounds::new(&pair.two, &ear2.words, job.start_ms, job.end_ms);
     let words = pair.one.span_of((0, pair.one.words.len())).map(|s| pair.one.whole(s))?;
     let mut facts = Vec::with_capacity(pair.twos.len());
     for (k, piece) in pair.twos.iter().enumerate() {
         let mut one = fact(piece, State::Held, vec![reading(&pair.two, &pair.twos, k, 1)], sounds.of(piece.at));
         one.in_heard = Some(pair.one.place(words));
-        one.in_shown = screen.place(&pair.two, piece.at);
+        one.in_shown = screen.place(piece.at);
         one.missing = vec!["heard".into()];
         facts.push(one);
     }
@@ -173,7 +182,7 @@ fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, names: &NameList)
     }
     link(&pair.twos, &mut facts, Some);
     let (ears, answer) = answer(Some((ear2.ms, false)));
-    let shown = screen.shown(Ear::Ear2);
+    let shown = screen.shown(&pair.two, Ear::Ear2);
     Some(Settled { line_id: job.line_id.clone(), made_from: job.heard.clone(), shown, ears, ear2: answer, facts })
 }
 
@@ -187,15 +196,19 @@ fn link(pieces: &[Piece], facts: &mut [Fact], find: impl Fn(usize) -> Option<usi
     }
 }
 
-fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, heard: &Heard, names: &NameList) -> Settled {
-    let outcome = pair.compare(heard);
+fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, mut heard: Heard, names: &NameList) -> Settled {
+    let outcome = pair.compare(&heard);
     let old: Vec<Option<usize>> = pair.ones.iter().map(|p| owner(&job.facts, p, pair.one.place(p.at))).collect();
     let all_there = (0..job.facts.len()).all(|k| old.contains(&Some(k)));
     let one_by_one = outcome.alone.is_empty() && outcome.both.len() == pair.twos.len();
     let second = heard.show_second && outcome.open.is_empty() && heard.word.is_none() && all_there && one_by_one;
+    if heard.show_second && !second {
+        heard.written = ears::written(&pair.one, Some(&pair.two), Some(names));
+    }
+    let heard = &heard;
     let mut build = Build {
         pair,
-        screen: Screen::new(if second { &pair.two } else { &pair.one }, names),
+        screen: Screen::new(heard.written.clone()),
         sounds: Sounds::new(&pair.one, &job.words, job.start_ms, job.end_ms),
         facts: Vec::new(),
         taken: pair.ones.iter().map(|p| p.at).collect(),
@@ -225,7 +238,7 @@ fn both_ears(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, heard: &Heard, name
     let pieces = if second { &pair.twos } else { &pair.ones };
     link(pieces, &mut facts, |k| of_piece[k].map(|n| moved[n]));
     wait_for_partners(&mut facts);
-    let shown = screen.shown(if second { Ear::Ear2 } else { Ear::Ear1 });
+    let shown = if second { screen.shown(&pair.two, Ear::Ear2) } else { screen.shown(&pair.one, Ear::Ear1) };
     let (ears, answer) = answer(Some((ear2.ms, agrees)));
     Settled { line_id: job.line_id.clone(), made_from: job.heard.clone(), shown, ears, ear2: answer, facts }
 }
@@ -478,7 +491,7 @@ impl Build<'_> {
         let pair = self.pair;
         fact.in_heard = Some(pair.one.place(at));
         if !self.second {
-            fact.in_shown = self.screen.place(&pair.one, at);
+            fact.in_shown = self.screen.place(at);
             if let Some(i) = one {
                 self.of_piece[i] = Some(self.facts.len());
             }
@@ -497,7 +510,7 @@ impl Build<'_> {
         let both = reading(&pair.one, &pair.ones, i, if nobody { 1 } else { 2 });
         let mut fact = fact(shown, state, vec![both], self.sounds.of(piece.at));
         if self.second {
-            fact.in_shown = self.screen.place(&pair.two, shown.at);
+            fact.in_shown = self.screen.place(shown.at);
             self.of_piece[j] = Some(self.facts.len());
         }
         self.push(fact, Some(i), piece.at);

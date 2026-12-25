@@ -87,7 +87,20 @@ pub(super) fn overlap(a: Span, b: Span) -> bool {
 
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
-    let mut found: Vec<Piece> = key_facts::read(text.raw, Some(text.lang)).into_iter().filter_map(Piece::of_core).collect();
+    all(text, names, &[])
+}
+
+/// The facts of what one ear heard, with every word that may hold a "not" (مديفيد): like each other "not" it waits for one more ear. When
+/// both ears have heard the line the shared rules doubt such a word themselves.
+pub(super) fn read_alone(text: &Text, names: &NameList) -> Vec<Piece> {
+    all(text, names, &text.maybe)
+}
+
+fn all(text: &Text, names: &NameList, maybe: &[Span]) -> Vec<Piece> {
+    let mut found: Vec<Piece> = key_facts::read(&text.read, Some(text.lang)).into_iter().filter_map(Piece::of_core).collect();
+    for at in maybe {
+        put(&mut found, Piece { covers: vec![*at], ..Piece::new("not", Some(json!("not")), *at) });
+    }
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }
@@ -289,7 +302,7 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
             out.push((f.how, piece));
         }
     };
-    add(text.raw, false);
+    add(&text.read, false);
     if let Some(loose) = without_joined_letters(text) {
         add(&loose, true);
     }
@@ -319,12 +332,8 @@ fn without_joined_letters(text: &Text) -> Option<String> {
     changed.then(|| chars.into_iter().collect())
 }
 
-/// What the list writes in another way than it was heard: place and new words. All together they give `names.write(line)`.
-pub(super) fn spellings(line: &str, lang: &str, names: &NameList) -> Vec<(Span, String)> {
-    changes(&names.write_with_map(line, lang))
-}
-
-fn changes(new: &Written) -> Vec<(Span, String)> {
+/// What is written in another way than it was heard: place and new words.
+pub(super) fn changes(new: &Written) -> Vec<(Span, String)> {
     let chars: Vec<char> = new.text.chars().collect();
     new.changes.iter().map(|c| (c.from, slice(&chars, c.to.0, c.to.1))).collect()
 }

@@ -388,7 +388,7 @@ impl Keeper {
             found.truncate(MOST_FACTS);
         }
         line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
-        // Only the names may be written in another way than ear 1 did.
+        // Only what the shared rules write in another way than ear 1 may differ from it (`names` in section 4.2).
         let is_written = shown.names && tidy(&shown.text) == shown.text && units(&shown.text) <= MOST_UNITS;
         let shown_text = if is_written { shown.text } else { text.clone() };
         let mut found: Vec<Fact> = named(found).into_iter().filter_map(|fact| mend(fact, None, &line, &shown_text, &lang)).collect();

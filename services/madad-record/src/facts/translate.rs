@@ -43,7 +43,7 @@ fn soft_places(line: &Text, facts: &[Fact]) -> Vec<bool> {
     if facts.is_empty() {
         return Vec::new();
     }
-    let read = madad_core::key_facts::read(line.raw, Some(line.lang));
+    let read = madad_core::key_facts::read(&line.read, Some(line.lang));
     let is_soft = |at: Span| read.iter().any(|f| f.soft && (f.start as usize) < at.1 && at.0 < f.end as usize);
     facts.iter().map(|f| line.span(f.in_shown).is_some_and(is_soft)).collect()
 }
@@ -202,7 +202,7 @@ impl Check<'_> {
         for g in 1..=3 {
             let mut mine: Vec<(usize, Option<Core>)> = (0..self.facts.len())
                 .filter(|k| group(&self.facts[*k].kind) == g && !open(&self.facts[*k]))
-                .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang))))
+                .map(|k| (k, value::whole(&self.facts[k]).map(|c| ears::decided(c, &self.line.read, self.line.lang))))
                 .collect();
             mine.extend(inside.iter().filter(|(_, core)| group(&core.kind) == g).map(|(k, core)| (*k, Some(core.clone()))));
             mine.sort_by_key(|(k, _)| *k);
@@ -288,7 +288,7 @@ impl Check<'_> {
 
     /// "In two days" for پرسوں and for "the day after tomorrow", and "two days ago" when it was before today.
     fn two_days(&mut self, k: usize) -> bool {
-        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, self.line.raw, self.line.lang)) else { return false };
+        let Some(day) = value::whole(&self.facts[k]).map(|c| ears::decided(c, &self.line.read, self.line.lang)) else { return false };
         let may_be = |name: &str| day.value.as_str() == Some(name) || day.two_meanings.iter().any(|other| other == name);
         let (ahead, back) = (may_be("day after tomorrow"), may_be("day before yesterday"));
         let is_two = |p: &Piece| p.kind == "duration" && p.unit.as_deref() == Some("day") && p.number() == Some(2.0);
