@@ -41,6 +41,9 @@ final class TwoOfEverything
     /** @var array<string, array{client: Client, session: CaptureSession}> by person, workspace and file: "A1X" */
     private array $files = [];
 
+    /** @var array<string, true> every kind of marker made so far, a card's own too */
+    private static array $kinds = [];
+
     public function __construct()
     {
         $workspaces = app(Workspaces::class);
@@ -66,6 +69,8 @@ final class TwoOfEverything
     /** A marker word of [$kind] made only for this file. No separators, so no code takes it apart. */
     public static function marker(string $person, int $place, string $file, string $kind = 'FACT'): string
     {
+        self::$kinds[strtoupper($kind)] = true;
+
         return 'MARK'.strtoupper($kind).$person.$place.$file;
     }
 
@@ -76,13 +81,14 @@ final class TwoOfEverything
     }
 
     /**
-     * The markers of the other seven files, by default of every kind made here.
+     * The markers of the other seven files, by default of every kind marker() has made: ask after your texts are made.
      *
-     * @param  list<string>  $kinds
+     * @param  list<string>|null  $kinds
      * @return list<string>
      */
-    public function foreign(string $person, int $place, string $file, array $kinds = ['NAME', 'TITLE', 'FACT']): array
+    public function foreign(string $person, int $place, string $file, ?array $kinds = null): array
     {
+        $kinds ??= array_keys(self::$kinds);
         $markers = [];
         foreach (array_keys($this->files) as $key) {
             if ($key !== $person.$place.$file) {
