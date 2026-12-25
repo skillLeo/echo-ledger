@@ -281,7 +281,8 @@ fact:  held ─► clear
 - `clear` with `ears: 1` is allowed only for a fact that sounds like no other value, or after an answer or a tap. Without an answer or a tap a `not`,
   a `yesno` and a name always need two. A date or a time sounds like another one when its day, hour or minute does (13 and 30 January, 4:15 and 4:50).
 - **An open question closes** when the side that said it says exactly one of the readings again, in a later line where it is clear and both ears heard
-  it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does.
+  it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
+  so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
   `in_translation` cover it. No reader builds this sentence.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
@@ -615,7 +616,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
-| 1.8.0 | 2026-12-25 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price |
+| 1.8.0 | 2026-12-25 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.7.0 | 2026-12-25 | `sentences_why` in `call.state`: when the suggested answers of a call were used up no window could say so, and a question waited for an answer that could not come |
 | 1.7.0 | 2026-12-25 | Said exactly, no new field: a value that cannot be read for sure is never `clear` by hearing the same again. Both ears can write the same broken number: hearing it twice proves nothing |
 | 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |

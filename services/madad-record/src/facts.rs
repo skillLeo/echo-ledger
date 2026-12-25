@@ -139,9 +139,10 @@ pub fn believable(line: &str, live: Option<&str>, answer: &str, from: &str, to: 
     madad_translate::believable(line, live, answer, from, to, names)
 }
 
-/// Which of the readings of an open question the line says: the only one that is in it, otherwise none.
-pub fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact]) -> Option<usize> {
-    answer::answers(open, line, lang, facts)
+/// Which of the readings of an open question the line says: the only one that is in it, otherwise none. None too when one of the
+/// readings is that nothing was said there.
+pub fn answers(open: &Fact, line: &str, lang: &str, facts: &[Fact], names: &NameList) -> Option<usize> {
+    answer::answers(open, line, lang, facts, names)
 }
 
 /// "15% or 50%?" in the line that both were heard in: its own words are always allowed there, whatever letters they have. `None`:

@@ -327,7 +327,7 @@ fn try_one(dice: &mut Dice, names: &NameList) {
         check_places(&settled.shown.text, places.into_iter());
         check_places(&one, settled.facts.iter().filter_map(|f| f.in_heard));
         for fact in &settled.facts {
-            questions(fact, &settled.facts, &two, lang, to);
+            questions(fact, &settled.facts, &two, lang, to, names);
         }
     }
 
@@ -343,11 +343,11 @@ fn try_one(dice: &mut Dice, names: &NameList) {
     }
 }
 
-fn questions(fact: &Fact, facts: &[Fact], line: &str, lang: &str, to: &str) {
+fn questions(fact: &Fact, facts: &[Fact], line: &str, lang: &str, to: &str, names: &NameList) {
     either(&fact.kind, &fact.readings, to);
     question(&fact.kind, &fact.readings, lang, to);
     let open = Fact { state: State::Ask, ..fact.clone() };
-    if let Some(k) = answers(&open, line, lang, facts) {
+    if let Some(k) = answers(&open, line, lang, facts, names) {
         assert!(k < open.readings.len());
     }
 }

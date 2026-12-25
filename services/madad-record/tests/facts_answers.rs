@@ -218,6 +218,13 @@ const NEXT_LINES: &[(&str, &str, &str, &str, Option<usize>)] = &[
     ("ur", "قیمت سات ہزار روپے ہے۔", "قیمت ساٹھ ہزار روپے ہے۔", "سات ہزار۔", Some(0)),
     ("ur", "قیمت سات ہزار روپے ہے۔", "قیمت ساٹھ ہزار روپے ہے۔", "سات یا ساٹھ؟", None),
     ("ur-Latn", "saat hazar rupay", "saath hazar rupay", "saath hazar", Some(1)),
+    // Was there a number at all? The one in the next line does not say that it was in this one too.
+    ("en", "Good morning to all of you.", "Good morning to 15% you.", "I can pay fifteen percent first.", None),
+    ("en", "Good morning to all of you.", "Good morning to 15% you.", "Fifteen percent.", None),
+    ("en", "We can start in June.", "We can start in fifteen June.", "Fifteen.", None),
+    ("en", "Will he pay 5,000 riyals?", "Walid pay 5,000 riyals?", "Walid.", None),
+    ("ar", "السعر ثابت.", "السعر تسعة آلاف ريال.", "تسعة آلاف ريال.", None),
+    ("ur", "قیمت سات ہے۔", "قیمت ساتھ ہے۔", "سات۔", None),
 ];
 
 /// The next line after both ears heard it the same way.
@@ -235,7 +242,7 @@ fn open(lang: &str, one: &str, other: &str) -> Fact {
 fn the_next_line_closes_a_question_or_leaves_it() {
     let mut wrong = Vec::new();
     for (lang, one, other, next, wanted) in NEXT_LINES {
-        let got = answers(&open(lang, one, other), next, lang, &both_heard(next, lang));
+        let got = answers(&open(lang, one, other), next, lang, &both_heard(next, lang), &names());
         if got != *wanted {
             wrong.push(format!("{one} / {other} -> {next}: wanted {wanted:?}, got {got:?}"));
         }
@@ -247,8 +254,8 @@ fn the_next_line_closes_a_question_or_leaves_it() {
 fn one_ear_alone_never_answers() {
     let open = open("en", "We can do 15% today.", "We can do 50% today.");
     let (_, facts) = finished(&heard("Fifty.", "en"), &names());
-    assert_eq!(answers(&open, "Fifty.", "en", &facts), None);
-    assert_eq!(answers(&open, "Fifty.", "en", &[]), None);
+    assert_eq!(answers(&open, "Fifty.", "en", &facts, &names()), None);
+    assert_eq!(answers(&open, "Fifty.", "en", &[], &names()), None);
     let sure = both_heard("Fifty.", "en");
-    assert_eq!(answers(&open, "Fifty.", "xx", &sure), Some(1), "digits and marks are enough in an unknown language");
+    assert_eq!(answers(&open, "Fifty.", "xx", &sure, &names()), Some(1), "digits and marks are enough in an unknown language");
 }

@@ -1089,7 +1089,7 @@ impl Keeper {
             let answer = &self.lines[i].line;
             let Some(fact) = self.lines[k].fact(&id).filter(|fact| fact.state == State::Ask) else { continue };
             let clear: Vec<Fact> = answer.facts.iter().filter(|fact| fact.state == State::Clear && is_said(fact) && fact.ears.unwrap_or(1) >= 2).cloned().collect();
-            let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear) else { continue };
+            let Some(reading) = facts::answers(fact, &answer.shown.text, &self.lang_of(answer), &clear, &self.names) else { continue };
             let says = |value: &Reading| clear.iter().any(|fact| fact.value == value.value);
             if fact.readings.get(reading).is_some_and(says) {
                 self.pick(k, &id, reading, By::Answer);
