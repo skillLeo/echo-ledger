@@ -743,6 +743,7 @@ fn checks_that_are_used_up_say_so_until_a_ticket_brings_more() {
     assert_eq!((state["captions"].as_str(), state["state"].as_str(), call.sentences()), (Some("on"), Some("live"), (None, None)));
     // A new connection says it anew.
     call.ready(READY);
+    assert_eq!(call.checks(), ON);
     call.checks_are("paused", "no_money");
     assert_eq!(call.checks(), NONE_LEFT);
     // Our user switches them off and on again: the reason belongs only to the pause.
@@ -754,6 +755,9 @@ fn checks_that_are_used_up_say_so_until_a_ticket_brings_more() {
     call.checks_are("on", "resumed");
     call.put(json!({"in": "call", "data": {"checks_why": "used_up"}}));
     assert_eq!(call.checks(), ON);
+    // The ticket ended it: what stops for a moment after it is only that.
+    call.checks_are("paused", "too_much_sound");
+    assert_eq!(call.checks(), PAUSED);
 }
 
 #[test]
