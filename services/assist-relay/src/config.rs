@@ -656,6 +656,9 @@ pub struct ModelSpec {
     pub price: Price,
     #[serde(default)]
     pub long_context: Option<LongContextPrice>,
+    /// What it costs when it is asked in the company's fast way (`speed: "fast"`), whatever the length. The server's catalog leaves it out.
+    #[serde(default)]
+    pub fast: Option<Price>,
     /// Provider request options, passed on unchanged (effort, thinking): every live answer runs with these.
     #[serde(default)]
     pub options: toml::Table,
@@ -823,6 +826,9 @@ impl RelayConfig {
             let mut prices = vec![spec.price.input, spec.price.cache_write, spec.price.cache_read, spec.price.output];
             if let Some(long) = spec.long_context {
                 prices.extend([long.input, long.cache_write, long.cache_read, long.output]);
+            }
+            if let Some(fast) = spec.fast {
+                prices.extend([fast.input, fast.cache_write, fast.cache_read, fast.output]);
             }
             if prices.iter().any(|p| !p.is_finite() || *p < 0.0) {
                 return invalid(format!("model {id} has a negative or missing price"));

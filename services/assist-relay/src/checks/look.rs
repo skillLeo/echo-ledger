@@ -543,6 +543,11 @@ impl Looks {
         self.counts
     }
 
+    /// Nobody has answered for so many questions in a row, and since then no answer came that can be used.
+    pub fn is_away(&self) -> bool {
+        self.faults >= FAULTS_IN_A_ROW
+    }
+
     /// Questions that have not ended yet.
     pub fn open(&self) -> usize {
         self.questions.len()

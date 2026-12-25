@@ -21,9 +21,11 @@
 //! let leave = asker.open(Question { kind, model, .. })?;   // or the word why not
 //! let mut sent = leave.sent();                             // right before the first byte goes
 //! sent.first();                                            // the first words are here
+//! sent.so_far(usage);                                      // what it has used until now, when the company says so
 //! sent.answered(usage);                                    // or sent.failed(why, usage)
 //! ```
-//! A [`Leave`] that is dropped was never asked. A [`Sent`] that is dropped is paid at its highest price: nobody saw its end.
+//! A [`Leave`] that is dropped was never asked. A [`Sent`] that is dropped has no bill: it is paid with what is known so far, and at
+//! its highest price when nothing is known.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -363,7 +365,8 @@ pub struct CostLine {
     pub first_ms: Option<u64>,
     pub total_ms: u64,
     pub micro_usd: u64,
-    /// `measured`: the company's own counts. `estimated`: nobody saw how it ended, so the most that it can have cost.
+    /// `measured`: the company's own counts. `estimated`: nobody saw how it ended, so what is known of it, or the most that it can
+    /// have cost.
     pub how: &'static str,
 }
 
@@ -449,7 +452,7 @@ pub struct Question {
     pub model: &'static str,
     /// Of the line it is about, or of the words that come back ([`crate::hearing::numbers::row_of`]).
     pub language: &'static str,
-    /// The most it can use. So much is set aside, and so much is paid when nobody sees how it ends: the company may have read
+    /// The most it can use. So much is set aside, and so much is paid when nobody knows anything of it: the company may have read
     /// everything, with nothing of it in its cache any more, and it may have written the whole answer.
     pub most: Usage,
     /// Nobody waits for an answer after this.
@@ -509,7 +512,7 @@ impl Leave {
     /// It leaves now.
     pub fn sent(mut self) -> Sent {
         let paid = self.paid.take().map(|paid| Paid { held: paid.held.sent(), ..paid });
-        Sent { asker: self.asker.clone(), question: self.question, searches: self.searches, paid, at: Instant::now(), first: None, end: None }
+        Sent { asker: self.asker.clone(), question: self.question, searches: self.searches, paid, at: Instant::now(), first: None, so_far: None, end: None }
     }
 }
 
@@ -524,7 +527,7 @@ impl Drop for Leave {
 /// A question that was sent. Its line is written when it is dropped, so none is missing: not that of an answer that came too
 /// late, of a question that was stopped, or of one that was on its way when the call ended.
 #[derive(Debug)]
-#[must_use = "without an end it is paid at its highest price"]
+#[must_use = "without an end it is paid with what is known so far"]
 pub struct Sent {
     asker: Asker,
     question: Question,
@@ -533,6 +536,8 @@ pub struct Sent {
     paid: Option<Paid>,
     at: Instant,
     first: Option<Duration>,
+    /// For a question whose end nobody sees.
+    so_far: Option<Usage>,
     end: Option<End>,
 }
 
@@ -554,6 +559,11 @@ impl Sent {
         self.searches = searches;
     }
 
+    /// What it has used until now, and never less than that: this is paid when nobody sees its end. The last word counts.
+    pub fn so_far(&mut self, used: Usage) {
+        self.so_far = Some(used);
+    }
+
     /// There is an answer, and these are the company's own counts. `None`: it says none.
     pub fn answered(mut self, used: Option<Usage>) {
         self.end = Some(End { used, failed: None });
@@ -572,7 +582,7 @@ impl Drop for Sent {
         let is_late = Instant::now() >= self.question.until;
         let stopped = End { used: None, failed: Some(if is_late { WhyNot::Late.word() } else { OTHER }) };
         let End { used, failed } = self.end.take().unwrap_or(stopped);
-        let usage = used.unwrap_or(self.question.most);
+        let usage = used.or(self.so_far).unwrap_or(self.question.most);
         let micro_usd = self.asker.books.price(self.question.model, &usage).saturating_add(price_of_searches(self.searches));
         // The call pays what the line says.
         if let Some(paid) = self.paid.take() {
