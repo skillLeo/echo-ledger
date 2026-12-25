@@ -63,7 +63,8 @@ class CallShotsTest {
     }
 
     private val nothing = {}
-    private val everything = CallActions({}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, hear = {})
+    private val everything =
+        CallActions({}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing, sendCard = {}, hear = {})
 
     private val four = SavedCall.run { listOf("before" to BEFORE, "talk" to TALK, "price" to PRICE, "agreed" to AGREED) }
 

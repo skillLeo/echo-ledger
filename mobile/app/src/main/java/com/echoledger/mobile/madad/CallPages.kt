@@ -164,9 +164,9 @@ internal fun BothSaidYes(card: CallCard, now: CallNow, actions: CallActions, mod
             // deal's proof also holds the line with the value, and that is no yes.
             card.proof.lastOrNull { it.saidBy == "them" }?.let { ProofRow(it, actions, quote = true) }
         }
-        SendCard(actions)
+        actions.sendCard?.let { SendCard(it) }
         val name = sides?.them?.name
-        if (name != null && theirs != null) {
+        if (actions.sendCard != null && name != null && theirs != null) {
             val language = { code: String -> words.texts.words.language(code, words.code) }
             Word(
                 words.word("phone.cardNote", "mine" to language(words.code), "theirs" to language(theirs), "name" to own(name)),

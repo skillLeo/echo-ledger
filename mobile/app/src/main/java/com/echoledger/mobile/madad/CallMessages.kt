@@ -254,6 +254,8 @@ data class CallState(
     val checks: String = "on",
     /** The time of day at this message. */
     val wall: String? = null,
+    /** off: nobody can write a sentence now. */
+    val sentences: String = "on",
     /** captions, needed or every_line. */
     val level: String = "needed",
     val sides: Sides,

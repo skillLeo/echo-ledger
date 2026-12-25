@@ -69,7 +69,7 @@ internal fun CheckCard(card: CallCard, text: CardText, actions: CallActions, mod
         }
         // A card about a private rule says nothing more than its text does.
         if (!card.ofRule) card.proof.take(PROOFS).forEach { ProofRow(it, actions) }
-        if (card.check == CHECK_BOTH_YES) SendCard(actions)
+        if (card.check == CHECK_BOTH_YES) actions.sendCard?.let { SendCard(it) }
     }
 }
 
@@ -201,7 +201,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
             readsBack && now.agreed.state == "reading_back" -> ReadBackButtons(actions)
 
-            sentence != null && !readsBack -> {
+            sentence != null && !readsBack && now.state.writesSentences -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
                     actions.send(CallCommand.another(say.id))
                 }
@@ -265,10 +265,11 @@ internal fun WaitingPart(state: CallState?, assistant: String, actions: CallActi
 
 /** Opens the card for the other side. Nothing goes out by itself. */
 @Composable
-internal fun SendCard(actions: CallActions) = CallButton(
+internal fun SendCard(send: () -> Unit) = CallButton(
     CallLook.words.word("phone.sendCard"),
     EchoIcons.WhatsApp,
     ButtonLook.MAIN,
     Modifier.fillMaxWidth(),
-    height = EchoTokens.Phone.callMainHeight
-) { actions.send(CallCommand.SEND_CARD) }
+    height = EchoTokens.Phone.callMainHeight,
+    onClick = send
+)
