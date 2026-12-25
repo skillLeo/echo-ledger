@@ -1861,6 +1861,14 @@ export interface LearnOffer {
 export type TranscriptView = "roman" | "english" | "urdu";
 export type TranscriptViewsStatus = "unavailable" | "none" | "making" | "ready" | "failed";
 
+/**
+ * What to check in a translated line: a number, amount, percent, date or time that differs from what was said (GT-02).
+ * `kind` is amount, percent, number, duration, code, time or date. `heard` is the original's words, null when the
+ * translation added a number; `shown` the translation's and `at` its place in the line ([start, end) in UTF-16 units, as
+ * strings count here), null when it left the number out.
+ */
+export type ViewCheck = { kind: string; heard: string | null; shown: string | null; at: [number, number] | null };
+
 /** `GET /api/transcripts/{id}/views`: each view as a list aligned with the segments (null for an empty line). */
 export interface TranscriptViewsState {
   status: TranscriptViewsStatus;
@@ -1876,6 +1884,8 @@ export interface TranscriptViewsState {
   error: string | null;
   /** Lines shown with their original words in a view because the view failed the checks twice (since v1.3). */
   kept?: Partial<Record<TranscriptView, number[]>>;
+  /** What to check, by view and line index; {} when every line agrees, missing on an older server. Read with checksOf. */
+  check?: Partial<Record<TranscriptView, Record<string, ViewCheck[]>>>;
 }
 
 /** A transcript search (`GET /api/search`); empty filters are not sent. */
@@ -2916,6 +2926,8 @@ export const api = {
   translateStart: (request: import("./translate").TranslateStartRequest) => invoke<string[]>("translate_start", { request }),
   translateStop: () => invoke<void>("translate_stop"),
   translateToggleLock: () => invoke<void>("translate_toggle_lock"),
+  /** What the user does in the call window. No answer: what changes comes to `followCall`. */
+  madadCommand: (command: CallCommand) => invoke<void>("madad_command", { command }),
   startRecording: (sourceApp?: string) => invoke<AppStatus>("start_recording", { sourceApp: sourceApp ?? null }),
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
@@ -3493,6 +3505,10 @@ export const api = {
   callFacts: () => invoke<CallFacts>("call_facts"),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
+  callGoal: () => invoke<string>("call_goal"),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
+  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).
@@ -3576,6 +3592,36 @@ export async function listenForFileDrops(handlers: FileDropHandlers): Promise<Un
 export async function subscribeCaptions(onEvent: (e: CaptionEvent) => void): Promise<void> {
   const channel = new Channel<CaptionEvent>(onEvent);
   await invoke("subscribe_captions", { onEvent: channel });
+}
+
+/** One message of the record of a call (docs/MADAD_CONTRACT.md, section 3). `type` and `data` are the contract's. */
+export interface CallMessage {
+  v: number;
+  /** Grows by one with every message of a call; a snapshot carries the number of the newest message in it. */
+  seq: number;
+  type: string;
+  call: string;
+  at_ms: number;
+  data: unknown;
+}
+
+/** What the user does in a window of the call (section 7). A new `command_id` for each tap: a double tap counts once. */
+export interface CallCommand {
+  v: 1;
+  command: string;
+  command_id: string;
+  call: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * This window follows the call this computer records (section 8): first every message from number `from` on or, without it,
+ * the call as it is now with its newest `lines` lines, then every message that comes, in order. Called again, it takes the
+ * place of the last time. It comes to life with the next call when there is none.
+ */
+export async function followCall(onMessage: (message: CallMessage) => void, from?: number, lines?: number): Promise<void> {
+  const channel = new Channel<CallMessage>(onMessage);
+  await invoke("madad_follow", { from, lines, channel });
 }
 
 export function errorMessage(e: unknown): string {

@@ -774,10 +774,6 @@
     "People without an account here will not receive it.": "جن لوگوں کا یہاں اکاؤنٹ نہیں انہیں یہ نہیں ملے گا۔",
     "Sent to": "کس کو بھیجا",
     "Save": "محفوظ کریں",
-    "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
-    "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
-    "In :count of them only the name is used, not the number.": "ان میں سے :count میں صرف نام استعمال ہوتا ہے، نمبر نہیں۔",
-    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔",
     "Renamed to “:name”": "نام بدل کر “:name” کر دیا گیا",
     "Move into": "اس میں منتقل کریں",
     "Top level (no folder)": "اوپری سطح (کوئی فولڈر نہیں)",
@@ -3804,6 +3800,7 @@
     "This link is no longer available": "یہ لنک اب دستیاب نہیں",
     "It may have expired or been removed. Ask the person who shared it for a new link.": "ہو سکتا ہے اس کی مدت ختم ہو گئی ہو یا اسے ہٹا دیا گیا ہو۔ جس نے اسے شیئر کیا ہے اس سے نیا لنک مانگیں۔",
     "Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.": "اپ گریڈ کریں چنیں، کوئی پلان چنیں اور رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں۔ پھر رسید کا اسکرین شاٹ شامل کریں۔",
+    "Live Translate needs the latest version of the app.": "لائیو ترجمہ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔",
     "Submissions": "موصول پیغامات",
     "No submissions yet": "ابھی کوئی پیغام موصول نہیں ہوا",
     "What people send through a request link with no project comes here: their message, voice notes, screenshots and files.": "جو لوگ بغیر پروجیکٹ والے درخواست کے لنک سے بھیجیں وہ یہاں آتا ہے: ان کا پیغام، وائس نوٹ، اسکرین شاٹس اور فائلیں۔",
@@ -3914,5 +3911,8 @@
     "Download all": "سب ڈاؤن لوڈ کریں",
     "A ZIP of yours is being made already. Try again once it is done.": "آپ کی ایک ZIP پہلے ہی بن رہی ہے۔ اس کے مکمل ہونے کے بعد دوبارہ کوشش کریں۔",
     "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔",
-    "Live Translate needs the latest version of the app.": "لائیو ترجمہ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔"
+    "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
+    "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
+    "In :count of them only the name is used, not the number.": "ان میں سے :count میں صرف نام استعمال ہوتا ہے، نمبر نہیں۔",
+    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔"
 }

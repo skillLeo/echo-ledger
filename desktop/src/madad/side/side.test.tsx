@@ -356,6 +356,39 @@ describe("Ask", () => {
     expect(list()[2]).toEqual(["Second?", "answered", "now"]);
   });
 
+  it("lets a question from the strip go off beside another one, and each waits its own time", () => {
+    vi.useFakeTimers();
+    const { ask, onAsk, list, result } = start();
+    ask("First?");
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    act(() => { result.current.add!("From the strip?"); });
+    expect(onAsk.mock.calls).toEqual([["First?"], ["From the strip?"]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2); });
+    expect(list()).toEqual([["First?", "unsure", undefined], ["From the strip?", "looking", undefined]]);
+    act(() => { vi.advanceTimersByTime(ANSWER_MS / 2 - 1); });
+    expect(list()[1][1]).toBe("looking");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(list()[1][1]).toBe("unsure");
+  });
+
+  it("keeps of its answers only the one that stands in a new whole call: another may have been taken back in between", () => {
+    const { ask, list, rerender } = start();
+    ask("First?");
+    rerender({ say: answer("a", to("k-1")) });
+    rerender({ say: answer("b") });
+    ask("Second?");
+    const all = [["First?", "answered", "a"], [undefined, "answered", "b"], ["Second?", "looking", undefined]];
+    expect(list()).toEqual(all);
+    rerender({ say: answer("b"), whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 90 });
+    expect(list()).toEqual(all.slice(1));
+    rerender({ say: undefined, whole: 200 });
+    expect(list()).toEqual(all.slice(2));
+    rerender({ say: answer("c", to("k-2")), whole: 200 });
+    expect(list()).toEqual([["Second?", "answered", "c"]]);
+  });
+
   it("says that it is not sure when nothing comes, and still takes a late answer", () => {
     vi.useFakeTimers();
     const { ask, list, rerender } = start();

@@ -15,11 +15,12 @@ import { openSettingsSection } from "../../lib/entitlements";
 import { needsKeyText } from "../../views/main/PlanBadge";
 import { playerHint, activeIndex, findMatches, KEY_SECONDS, markParts, playerKey, playerLength, skipTarget, speakerName } from "../../lib/player";
 import { transcribingLine } from "../../lib/progress";
+import { checksOf, checkText } from "../../lib/checkMarks";
 import { noAudioHint } from "../../lib/pending";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { lineDir, t, useT } from "../../i18n";
-import { Badge, Banner, Button, Card, copyMenuItems, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
+import { Badge, Banner, Button, Card, CheckMark, copyMenuItems, doubted, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Toggle, Transcript, type Segment } from "../components";
 import { Menu } from "../components/Menu";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { FindBar } from "../library/TranscriptToolsV2";
@@ -138,6 +139,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     }
   };
   const viewText = (i: number): string | null => (showAs !== "original" && views?.status === "ready" ? views[showAs]?.[i] ?? null : null);
+  /** What to check in the view's line (GT-02): a number, date or time that differs from what was said. */
+  const checks = (i: number) => (viewText(i) !== null ? checksOf(views, showAs, i) : []);
 
   const names = detail.state === "ready" ? detail.value.names : {};
   const rawSegments = tDetail?.segments ?? null;
@@ -153,9 +156,14 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   }, [findCurrent, findQuery]);
   const renderText = (i: number) => {
     const inLine = matches.map((m, index) => ({ ...m, index })).filter((m) => m.seg === i);
-    if (!inLine.length) return undefined;
-    return markParts(segments[i].text, inLine).map((p, k) => (p.match === null ? <span key={k}>{p.text}</span>
-      : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{p.text}</mark>));
+    if (!inLine.length) return checks(i).length ? doubted(segments[i].text, 0, checks(i)) : undefined;
+    let from = 0;
+    return markParts(segments[i].text, inLine).map((p, k) => {
+      const words = doubted(p.text, from, checks(i));
+      from += p.text.length;
+      return p.match === null ? <span key={k}>{words}</span>
+        : <mark key={k} className={p.match === findCurrent ? "el-find el-find--current" : "el-find"}>{words}</mark>;
+    });
   };
 
   // The player's length: the longest of the recording's, the audio file's and the last line's end (classic's rule), so a
@@ -232,7 +240,7 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
   const copy = async (withTimestamps: boolean, forAi = false) => {
     if (!lines.length) return;
     try {
-      const body = copiedTranscript(lines, viewText, withTimestamps, unsure, forAi);
+      const body = copiedTranscript(lines, viewText, withTimestamps, unsure, forAi, undefined, (i) => checkText(checks(i), forAi));
       const people = [...new Set(lines.map((l) => l.speaker))];
       await navigator.clipboard.writeText(forAi ? [aiHeader(session, people, showAs !== "original" && views?.status === "ready" ? showAs : null), body].join("\n\n") : body);
       notify(forAi ? t("Copied for AI, with the note on unsure words") : withTimestamps ? t("Copied with timestamps") : t("Copied"), false, NO_TARGET);
@@ -392,7 +400,15 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
               <Transcript label={t("Transcript")} grouped segments={segments} renderText={renderText} activeIndex={active >= 0 ? active : undefined} onPlayLine={url ? playFrom : undefined}
                 lang={showAs === "urdu" ? "ur" : showAs === "original" ? normalizeLanguage(tDetail?.language) ?? undefined : undefined}
                 note={(i) => {
-                  if (viewText(i) !== null) return views?.kept?.[showAs as TranscriptView]?.includes(i) ? <span className="el-segment__note">{t("· original words")}</span> : null;
+                  if (viewText(i) !== null) {
+                    const kept = !!views?.kept?.[showAs as TranscriptView]?.includes(i);
+                    return kept || checks(i).length ? (
+                      <>
+                        {kept && <span className="el-segment__note">{t("· original words")}</span>}
+                        <CheckMark checks={checks(i)} lang={normalizeLanguage(tDetail?.language) ?? undefined} />
+                      </>
+                    ) : null;
+                  }
                   const check = rawSegments?.[i]?.check;
                   return check ? <span className="el-segment__note" dir="auto">{t("A second transcription heard: :text", { text: check.text })}</span> : null;
                 }} />
