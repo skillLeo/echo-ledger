@@ -226,7 +226,7 @@ fun ClientWorkspaceScreen(
                 }
             })
         }
-        // Breadcrumbs (since v1.5): Projects › Acme › Invoices; each part opens that level.
+        // Breadcrumbs (since v1.5): the place's name › Acme › Invoices; each part opens that level.
         if (path.isNotEmpty()) {
             item(key = "crumbs") {
                 Row(
@@ -237,7 +237,7 @@ fun ClientWorkspaceScreen(
                     crumbs.forEachIndexed { i, crumb ->
                         if (i > 0) Text(" › ", style = LocalEchoType.current.labelM, color = Brand.Muted)
                         Text(
-                            crumb?.name ?: "Projects",
+                            crumb?.name ?: PlaceNames.classic(settings.uiFlags),
                             style = LocalEchoType.current.labelM,
                             color = Brand.AccentText,
                             maxLines = 1,

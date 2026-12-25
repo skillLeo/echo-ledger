@@ -6,20 +6,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use axum::http::HeaderValue;
 use futures_util::FutureExt;
 use madad_engines::again::Limit;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use reqwest::Url;
+use tokio::sync::{Notify, Semaphore, SemaphorePermit, mpsc};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::again::Purse;
 use super::call::{Call, Control};
 use super::ears::Ears;
-use super::limits::Meter;
+use super::limits::{Bucket, Meter};
 use super::money::Money;
 use super::ring::{self, Cutter};
 use super::ticket::{CallClaims, CallVerifier, Right};
+use super::viewers::{Room, Viewing};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
+use crate::checks::run::Kit;
+use crate::checks::try_it::{self, NoTry, Tried};
+use crate::checks::used::Kinds;
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
 use crate::session::close;
@@ -41,6 +47,8 @@ const CONNECT_EVERY: Duration = Duration::from_secs(1);
 /// So many seconds after its last ticket the relay still knows what a call spent. The server can give out a newer ticket for
 /// it, and that one brings no second amount.
 const MONEY_LASTS: i64 = 24 * 3600;
+/// Its web pages together may connect once a second, and so often at once.
+const VIEWS_AT_ONCE: u32 = 10;
 
 /// Calls the server took something from, whether they run here or not: as long as a ticket from before may still come (it
 /// may be signed, and end, a leeway later than this relay's clock says), and never more of them than this. The server
@@ -67,6 +75,8 @@ pub enum Refused {
     TooManyCalls,
     /// The relay has `max_calls` calls.
     Busy,
+    /// A web page asks for a call that does not run here now. Its ticket is good, so its person may know.
+    NotRunning,
 }
 
 impl Refused {
@@ -80,6 +90,7 @@ impl Refused {
             Refused::NothingAllowed => "nothing_allowed",
             Refused::TooManyCalls => "too_many_calls",
             Refused::Busy => "calls_full",
+            Refused::NotRunning => "not_running",
         }
     }
 
@@ -92,6 +103,7 @@ impl Refused {
             Refused::NothingAllowed => "not_allowed",
             Refused::TooManyCalls => "too_many_calls",
             Refused::Busy => "relay_busy",
+            Refused::NotRunning => "not_running",
         }
     }
 
@@ -99,6 +111,7 @@ impl Refused {
         match self {
             Refused::Ticket(_) | Refused::Stopped => "This ticket is not valid. Ask for a new one.",
             Refused::NothingAllowed => "The checks are not part of this plan.",
+            Refused::NotRunning => "This call is not running here now.",
             Refused::NoKeys | Refused::TooSoon | Refused::TooManyCalls | Refused::Busy => {
                 super::call::PAUSED
             }
@@ -109,9 +122,11 @@ impl Refused {
     fn close_code(self) -> u16 {
         match self {
             Refused::Ticket(_) | Refused::Stopped | Refused::NothingAllowed => close::TOKEN_EXPIRED,
-            Refused::NoKeys | Refused::TooSoon | Refused::TooManyCalls | Refused::Busy => {
-                close::SERVICE_RESTART
-            }
+            Refused::NoKeys
+            | Refused::TooSoon
+            | Refused::TooManyCalls
+            | Refused::Busy
+            | Refused::NotRunning => close::SERVICE_RESTART,
         }
     }
 }
@@ -130,6 +145,10 @@ struct Known {
     tries: Limit,
     /// What its tickets let everything but the captions cost.
     money: Money,
+    /// And how much of that each kind of question to a model has used.
+    kinds: Kinds,
+    /// How often its web pages may connect.
+    viewed: Bucket,
     running: Option<Running>,
 }
 
@@ -282,6 +301,12 @@ pub struct Calls {
     /// Somebody came with a ticket whose key is not known here.
     keys_wanted: Notify,
     pub(super) ears: Arc<dyn Ears>,
+    /// What the checks of all calls share.
+    pub(super) checks: Arc<Kit>,
+    /// The bodies of tried sentences that are being read.
+    bodies: Semaphore,
+    /// Where an agreement is saved.
+    pub(super) agreements: OnceLock<Arc<InternalApi>>,
     /// The bytes of sound all calls hold together.
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
@@ -294,6 +319,9 @@ pub struct Calls {
     pub(super) server: OnceLock<Arc<InternalApi>>,
     /// A call has ended.
     pub(super) ended: Notify,
+    /// The one website whose pages may read a call.
+    website: OnceLock<HeaderValue>,
+    viewers: Room,
 }
 
 impl Calls {
@@ -306,11 +334,32 @@ impl Calls {
         Self::with_cutter(config, issuer, ears, ring::cut)
     }
 
+    /// The same with the model of the checks at another place.
+    pub fn with_checks(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        checks: Arc<Kit>,
+    ) -> Arc<Self> {
+        Self::made_of(config, issuer, ears, ring::cut, checks)
+    }
+
     pub(super) fn with_cutter(
         config: Arc<Shared<RelayConfig>>,
         issuer: impl Into<String>,
         ears: Arc<dyn Ears>,
         cutter: Cutter,
+    ) -> Arc<Self> {
+        let checks = Arc::new(Kit::new(config.clone()));
+        Self::made_of(config, issuer, ears, cutter, checks)
+    }
+
+    fn made_of(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        cutter: Cutter,
+        checks: Arc<Kit>,
     ) -> Arc<Self> {
         let limits = config.get().calls.clone();
         let purse = Purse::new(&config.get().again);
@@ -321,6 +370,9 @@ impl Calls {
             tickets,
             keys_wanted: Notify::new(),
             ears,
+            checks,
+            bodies: Semaphore::new(try_it::READ_AT_ONCE),
+            agreements: OnceLock::new(),
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
@@ -329,7 +381,29 @@ impl Calls {
             purse,
             server: OnceLock::new(),
             ended: Notify::new(),
+            website: OnceLock::new(),
+            viewers: Room::default(),
         })
+    }
+
+    /// The server that gives the call packs.
+    pub fn fetch_packs(&self, server: Arc<InternalApi>) {
+        self.checks.packs_from(server);
+    }
+
+    /// The server that saves what both sides agreed. The first one counts.
+    pub fn save_agreements(&self, server: Arc<InternalApi>) {
+        let _ = self.agreements.set(server);
+    }
+
+    /// Room to read one body for [`Self::try_sentence`], until it is dropped. `None`: too many are read now.
+    pub fn room_to_read(&self) -> Option<SemaphorePermit<'_>> {
+        self.bodies.try_acquire().ok()
+    }
+
+    /// What our user would see if the other side said this: the same checks, without a call.
+    pub async fn try_sentence(&self, asked: &[u8]) -> Result<Tried, NoTry> {
+        try_it::sentence(&self.checks, asked).await
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.
@@ -409,6 +483,8 @@ impl Calls {
             clips_ms: Arc::default(),
             tries: self.purse.for_call(&claims.sub, &self.config().again),
             money: Money::of(claims.cents.unwrap_or(0)),
+            kinds: Kinds::default(),
+            viewed: Bucket::new(1, VIEWS_AT_ONCE, now),
             running: None,
         };
         list.known.insert(claims.sid, new);
@@ -515,22 +591,88 @@ impl Calls {
             .collect()
     }
 
-    fn read(&self, ticket: &str) -> Result<CallClaims, Refused> {
-        if self.tickets.count() == 0 {
-            self.keys_wanted.notify_one();
-            return Err(Refused::NoKeys);
+    /// The pages of the website at this address may read a call with their own ticket. Without one nobody reads.
+    pub fn for_website(&self, address: &str) {
+        let Ok(url) = Url::parse(address) else { return };
+        let origin = url.origin();
+        // A page without a website names itself "null", and so would an address that has none.
+        if let Ok(name) = HeaderValue::from_str(&origin.ascii_serialization())
+            && origin.is_tuple()
+        {
+            let _ = self.website.set(name);
         }
-        let claims = self.tickets.verify(ticket, unix_now()).map_err(|error| {
-            if error == AuthError::UnknownKey {
-                self.keys_wanted.notify_one();
-            }
-            Refused::Ticket(error)
+    }
+
+    pub(crate) fn website(&self) -> Option<&HeaderValue> {
+        self.website.get()
+    }
+
+    /// Lets a web page follow a running call, from message `from` on or from its beginning. Its ticket opens nothing else.
+    pub fn view(&self, ticket: &str, from: Option<u64>) -> Result<Viewing, Refused> {
+        let now = Instant::now();
+        let claims = self.checked(ticket, |ticket| {
+            self.tickets.verify_view(ticket, unix_now())
         })?;
+        let mut list = self.list();
+        // The server has stopped this call. A ticket that it signs later counts again.
+        if list
+            .taken
+            .get(&claims.sid)
+            .is_some_and(|taken| claims.iat <= taken.call.signed)
+        {
+            return Err(Refused::Stopped);
+        }
+        let call = list.known.get_mut(&claims.sid).ok_or(Refused::NotRunning)?;
+        if (&call.claims.sub, &call.claims.ws) != (&claims.sub, &claims.ws) {
+            return Err(Refused::Ticket(AuthError::WrongSession));
+        }
+        let running = call.running.as_ref().ok_or(Refused::NotRunning)?;
+        if !call.viewed.take(1, now) {
+            return Err(Refused::TooSoon);
+        }
+        // It ends with its ticket, on the second: a page renews it minutes before.
+        let left = claims.exp.saturating_sub(unix_now());
+        let until = now + Duration::from_secs(u64::try_from(left).unwrap_or(0));
+        let (viewer, viewing) = self.viewers.page(from, until).ok_or(Refused::Busy)?;
+        let sent = running.control.send(Control::View(Box::new(viewer)));
+        sent.map(|()| viewing).map_err(|_| Refused::NotRunning)
+    }
+
+    /// The web pages whose connections are there.
+    pub fn pages(&self) -> usize {
+        self.viewers.count()
+    }
+
+    /// The bytes that wait for web pages.
+    pub fn bytes_for_pages(&self) -> usize {
+        self.viewers.held()
+    }
+
+    fn read(&self, ticket: &str) -> Result<CallClaims, Refused> {
+        let claims = self.checked(ticket, |ticket| self.tickets.verify(ticket, unix_now()))?;
         if claims.allowed().is_empty() {
             Err(Refused::NothingAllowed)
         } else {
             Ok(claims)
         }
+    }
+
+    /// Checks a ticket of either kind. One with a key that is not known here makes the relay ask the server for its keys.
+    fn checked<T>(
+        &self,
+        ticket: &str,
+        verify: impl Fn(&str) -> Result<T, AuthError>,
+    ) -> Result<T, Refused> {
+        if self.tickets.count() == 0 {
+            self.keys_wanted.notify_one();
+            return Err(Refused::NoKeys);
+        }
+        verify(ticket).map_err(|error| {
+            if error == AuthError::UnknownKey {
+                self.keys_wanted.notify_one();
+            }
+            Refused::Ticket(error)
+        })
     }
 
     /// Asks the server for the public keys, now and every 10 minutes, for as long as the switch is on. What the server
@@ -664,7 +806,7 @@ impl Calls {
             number,
         });
         let (clips_ms, tries) = (call.clips_ms.clone(), call.tries.clone());
-        let money = call.money.clone();
+        let (money, kinds) = (call.money.clone(), call.kinds.clone());
         drop(list);
         let place = Place {
             calls: self.clone(),
@@ -673,6 +815,7 @@ impl Calls {
             clips_ms,
             tries,
             money,
+            kinds,
         };
         tokio::spawn(Call::new(place, claims, orders).run());
     }
@@ -696,6 +839,7 @@ pub(super) struct Place {
     pub tries: Limit,
     /// And what everything but its captions may cost.
     pub money: Money,
+    pub kinds: Kinds,
     number: u64,
 }
 

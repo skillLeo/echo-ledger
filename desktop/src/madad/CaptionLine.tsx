@@ -1,7 +1,7 @@
 // One caption sentence as the window paints it: two rows and, under them, at most one small note. It paints what it
 // is given (the core's states) and decides nothing; the styles are in captions.css. memo: a line redraws only when its
 // own words change, never because another line did.
-import { Fragment, memo, type ComponentProps, type ReactNode } from "react";
+import { Fragment, memo, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { bidiRuns, langProps, localDigits, rowPieces } from "./bidi";
 import { CaptionIcon } from "./captions/icons";
 import { word, type WindowLang } from "./words";
@@ -19,11 +19,15 @@ export interface Segment {
   corrected?: boolean;
   /** Heard better by the second engine when the line settled: one soft step, no more. */
   soft?: boolean;
+  /** Stands in the text, so every place behind it is right, but is not drawn: the full stop behind "4:15 or 4:50?". */
+  unseen?: boolean;
 }
 
 export interface Row {
   lang: string;
   segments: Segment[];
+  /** Only the end of what was said has room: "…" stands before it. */
+  isEnd?: boolean;
 }
 
 export type Note =
@@ -56,12 +60,15 @@ export interface PaintedLine {
   smallFirst?: boolean;
   /** ٠-٩ in Arabic rows and ۰-۹ in Urdu ones. */
   localDigits?: boolean;
+  /** A long line that has to fit: its big letters, as a share of their size. */
+  letters?: number;
 }
 
 /** Some words with one look. `inside`: they stand in a <bdi> already. */
 function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; rtl: boolean; inside?: boolean }) {
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
   const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
+  if (s.unseen) return <span hidden>{text}</span>;
   if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
   const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined };
   // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.
@@ -78,10 +85,11 @@ function Words({ row, local }: { row: Row; local?: boolean }) {
   const { dir, "data-face": face } = langProps(row.lang);
   const rtl = dir === "rtl";
   const texts = row.segments.map(({ text }) => (local ? localDigits(text, face) : text));
-  return rowPieces(texts, rtl).map(({ isolate, pieces }, i) => {
+  const words = rowPieces(texts, rtl).map(({ isolate, pieces }, i) => {
     const words = pieces.map(({ text, of }, j) => <Worn key={j} text={text} wears={row.segments[of]} rtl={rtl} inside={isolate} />);
     return isolate ? <bdi key={i}>{words}</bdi> : <Fragment key={i}>{words}</Fragment>;
   });
+  return <>{row.isEnd && <span className="mdw-cut" aria-hidden="true">…</span>}{words}</>;
 }
 
 /** The class of the note's colour, its small picture, and its words. */
@@ -147,7 +155,7 @@ function SmallRow({ line }: { line: PaintedLine }) {
     );
   }
   return (
-    <p className="mdw-small" {...langProps(line.uiLang)}>
+    <p className="mdw-small" {...langProps(line.uiLang)} data-words={langProps(row.lang)["data-face"]}>
       <span className="mdw-hears">
         <Words row={{ lang: line.uiLang, segments: [{ text: hears }] }} />{" "}
       </span>
@@ -170,18 +178,24 @@ interface CaptionLineProps extends Pick<ComponentProps<"div">, "ref" | "onPointe
   line: PaintedLine;
   /** Who said it, above the small row: where the sides do not stand apart. */
   who?: ReactNode;
+  /** In the note's place while there is no note: the button that asks for the line again. */
+  under?: ReactNode;
+  /** A click opens the whole line. Marking its words does not, and what stands under it has its own work. */
+  onOpen?: () => void;
 }
 
-export const CaptionLine = memo(function CaptionLine({ line, who, ...onTheLine }: CaptionLineProps) {
+export const CaptionLine = memo(function CaptionLine({ line, who, under, onOpen, ...onTheLine }: CaptionLineProps) {
   const cls = `mdw-line mdw-line--${line.side}${line.old ? " mdw-line--old" : ""}`;
   const smallFirst = line.side === "them" || line.smallFirst;
   const small = <SmallRow line={line} />;
   const big = <BigRow row={line.big} local={line.localDigits} />;
+  const open = ({ target }: MouseEvent) => !(target as Element).closest("button") && window.getSelection()?.isCollapsed !== false && onOpen?.();
   return (
-    <div {...onTheLine} className={cls} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
+    <div {...onTheLine} className={cls} data-opens={onOpen && ""} onClick={onOpen && open} style={line.letters ? ({ "--mdw-letters": line.letters } as CSSProperties) : undefined} data-big-dir={langProps(line.big.lang).dir} data-gone={line.gone ? "" : undefined} aria-hidden={line.gone || undefined}>
       {who ? <div className="mdw-top">{who}{small}</div> : smallFirst ? small : big}
       {who || smallFirst ? big : small}
       {line.note && !line.gone && <NoteLine note={line.note} lang={line.uiLang} local={line.localDigits} />}
+      {under}
     </div>
   );
 });

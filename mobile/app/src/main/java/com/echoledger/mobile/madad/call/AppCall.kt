@@ -1,0 +1,225 @@
+package com.echoledger.mobile.madad.call
+
+import android.content.Context
+import com.echoledger.mobile.data.SttTokenResponse
+import com.echoledger.mobile.madad.ear.EarCaptions
+import com.echoledger.mobile.madad.ear.EarDoor
+import com.echoledger.mobile.madad.ear.EarLanguages
+import com.echoledger.mobile.madad.ear.EarSide
+import com.echoledger.mobile.madad.ear.EarTickets
+import com.echoledger.mobile.madad.ear.FirstEar
+import com.echoledger.mobile.madad.ear.LibraryEar
+import com.echoledger.mobile.madad.ear.ReportedUsage
+import com.echoledger.mobile.madad.ear.SideLanguages
+import com.echoledger.mobile.madad.ear.StreamerStream
+import com.echoledger.mobile.madad.keeper.CallTime
+import com.echoledger.mobile.madad.keeper.Keeper
+import com.echoledger.mobile.madad.keeper.KeptCall
+import com.echoledger.mobile.madad.keeper.Leaves
+import com.echoledger.mobile.madad.keeper.Recorded
+import com.echoledger.mobile.madad.keeper.ToRelay
+import com.echoledger.mobile.madad.keeper.Watcher
+import com.echoledger.mobile.madad.relay.CallNews as RelayNews
+import com.echoledger.mobile.madad.relay.CallRelay
+import com.echoledger.mobile.madad.relay.Networks
+import com.echoledger.mobile.madad.relay.PhoneNetworks
+import com.echoledger.mobile.madad.relay.RelayTalk
+import com.echoledger.mobile.madad.relay.ServerTickets
+import com.echoledger.mobile.madad.sound.CallSound
+import com.echoledger.mobile.madad.sound.SoundTap
+import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.net.LiveUsage
+import com.echoledger.mobile.net.SttCapacity
+import com.echoledger.mobile.net.SttEvent
+import com.echoledger.mobile.recording.Pcm
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import okhttp3.OkHttpClient
+
+/** What a call needs of the server and of the captions of before. */
+internal interface AppHost : CallHost {
+    /** The server's id of this recording. Null until it has one. */
+    fun session(): String?
+
+    /** The same, and the server is asked for one when there is none. Null: it can't have one now. */
+    suspend fun opensSession(): String?
+
+    /** The server, for as long as the account is still the one this recording began with. */
+    suspend fun api(): ApiClient?
+
+    /** The keys of the relay, as the server's settings name them. */
+    fun relayPins(): List<String>
+
+    /** Streams as the captions of before have them. Null: there are none, and the person was told why. */
+    suspend fun plainTicket(secondEngine: Boolean): SttTokenResponse?
+
+    /** What the captions of before show. */
+    fun said(side: EarSide, event: SttEvent)
+
+    /** What they say while nobody hears. Null: they are live. */
+    fun shows(what: SttCapacity.Shown?)
+}
+
+/** The real parts of a call: the library's rules, the engine's streams and the connection to the relay. */
+internal class AppCall(
+    private val context: Context,
+    private val host: AppHost,
+    private val usage: LiveUsage,
+    private val streams: () -> OkHttpClient,
+    /** It outlives the recording service: the last answers come after the recording. */
+    private val scope: CoroutineScope,
+    private val networks: Networks = PhoneNetworks(context)
+) : CallParts {
+    override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
+        KeptCall.start(context, first, recordedMs, relay, watcher)
+
+    override fun ear(heard: Heard): Ear = AppEar(heard)
+
+    override fun way(call: String, tap: SoundTap, back: FromRelay): Way? = if (Keeper.load()) AppWay(call, tap, back) else null
+
+    /** [FirstEar] with both sides of the recording at 16 kHz. */
+    private inner class AppEar(private val heard: Heard) : Ear {
+        private val reports = ReportedUsage(usage, host::session)
+        private val tickets = EarTickets(
+            translated = { body ->
+                val session = host.opensSession() ?: throw IOException("the server has no recording yet")
+                (host.api() ?: throw IOException("signed out")).callEar(session, body)
+            },
+            plain = host::plainTicket,
+            unused = reports::unused,
+            scope = scope,
+            steadyMs = android.os.SystemClock::elapsedRealtime
+        )
+
+        @Volatile
+        private var muted = false
+
+        private val ear = FirstEar(
+            everybody = false,
+            makeRules = { if (Keeper.load()) LibraryEar(false) else null },
+            door = object : EarDoor {
+                override fun heard(line: Long, input: String) = heard.words(line, input)
+
+                override fun app(input: String) = heard.says(input)
+            },
+            tickets = tickets,
+            open = { grant, listener -> StreamerStream(grant, listener, streams()) },
+            usage = reports,
+            captions = object : EarCaptions {
+                override fun event(side: EarSide, event: SttEvent) = host.said(side, event)
+
+                override fun shown(what: SttCapacity.Shown?) {
+                    heard.captions(
+                        when (what) {
+                            null, SttCapacity.Shown.Connecting -> "on"
+                            SttCapacity.Shown.Starting, SttCapacity.Shown.Reconnecting -> "reconnecting"
+                            SttCapacity.Shown.Unavailable -> "off"
+                        }
+                    )
+                    host.shows(what)
+                }
+            },
+            recordedMs = host::recordedMs,
+            scope = scope
+        )
+
+        override fun captions(on: Boolean) = if (on) {
+            tickets.languages = languagesOf(host.now())
+            ear.start()
+        } else {
+            ear.stop()
+        }
+
+        override fun language() {
+            ear.stop()
+            captions(true)
+        }
+
+        override fun put(stereo: ShortArray, recordedFrames: Long) {
+            val startMs = (recordedFrames - stereo.size / 2).coerceAtLeast(0) * 1_000 / Pcm.CAPTURE_RATE
+            val (me, them) = Pcm.deinterleave(stereo)
+            // Silence keeps its stream open and its clock right.
+            if (muted) me.fill(0)
+            ear.sound(EarSide.ME, sixteen(me), startMs)
+            ear.sound(EarSide.THEM, sixteen(them), startMs)
+        }
+
+        private fun sixteen(side: ShortArray) = Pcm.toLittleEndianBytes(Pcm.downsample48To16(side))
+
+        // The recorder gives nothing meanwhile, and the ear's clock is the recording's: it stands still with it.
+        override fun pause(on: Boolean) = Unit
+
+        override fun mute(on: Boolean) {
+            muted = on
+        }
+
+        override fun loudspeaker(on: Boolean) = ear.loudspeaker(on)
+
+        override fun names(input: String) = ear.names(input)
+
+        override fun finish() = ear.close()
+
+        override fun leave() = ear.forget()
+    }
+
+    /** One connection to the relay with its texts and its sound. */
+    private inner class AppWay(call: String, tap: SoundTap, back: FromRelay) : Way {
+        @Volatile
+        private var left = false
+
+        private val talk = RelayTalk(
+            call,
+            object : RelayTalk.ToRecord {
+                override fun result(call: String, result: String) = back.result(result)
+
+                override fun relayIs(call: String, now: String) = back.relayIs(now)
+            }
+        )
+        private val sound = CallSound(tap)
+        private val relay = CallRelay(
+            ServerTickets({ !left }, host::session, host::relayPins) { session ->
+                val now = host.now()
+                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks))
+            },
+            talk,
+            sound,
+            networks
+        ) { news ->
+            // Both belong to the connection's thread, and this is its last word.
+            if (news is RelayNews.Ended) {
+                sound.close()
+                talk.close()
+            }
+        }
+
+        init {
+            talk.wake = relay::wake
+            relay.start()
+        }
+
+        override fun give(at: CallTime, leaves: Leaves): Boolean = talk.give(at, leaves)
+
+        override fun wake() = relay.wake()
+
+        override fun hole(word: String) {
+            CallSound.Hole.read(word)?.let(sound::hole)
+        }
+
+        override fun names(json: String) = talk.names(json)
+
+        override fun stop() = relay.stop()
+
+        override fun leave() {
+            left = true
+            sound.stop()
+            relay.leave()
+        }
+    }
+
+    companion object {
+        /** The languages a side can be named in, in the relay's ticket. */
+        private val SPOKEN = setOf("ar", "ur", "en")
+
+        private fun single(speaks: String?): String? = speaks?.takeIf { it in SPOKEN }
+    }
+}

@@ -17,19 +17,25 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use super::again::{self, AROUND_MS, Again, COPIES, Cut, Of, Open};
+use super::agreed::CallAgreed;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::file::CallFile;
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
-    Answer, Checks, Heard, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State, Unread,
-    read,
+    Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
+    Unread, read,
 };
+use super::piece::{OldLine, OlderLines, Took};
 use super::ring::{CallSound, NotKept, Span};
 use super::ticket::{CallClaims, Right};
+use super::viewers::{Asked, Viewer, Viewers};
 use super::wire::{Frame, Lost, Wire};
 use crate::auth::LEEWAY_SECS;
+use crate::checks::pack::{Brought, Whose};
+use crate::checks::run::{CallChecks, Say};
+use crate::checks::used::NO_MORE_ANSWERS;
 use crate::config::{CallsConfig, RelayConfig};
 use crate::session::close;
 use crate::time::unix_now;
@@ -43,6 +49,9 @@ const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
 /// How often a call looks at its clock: old sound, pings, the server's switch.
 const TICK: Duration = Duration::from_secs(1);
+/// Why a call ends when the relay does, and how long that waits for an agreement to be saved.
+const RESTART: &str = "service_restart";
+const SAVED_WITHIN: Duration = Duration::from_secs(3);
 /// Reading a message costs about this many bytes more than it is long.
 const MESSAGE_COST: usize = 100;
 /// The least a piece of sound counts for: keeping a very small one costs memory too.
@@ -52,7 +61,7 @@ const AHEAD_MS: u64 = 10_000;
 /// The app says with this code that the call is over (RFC 6455, section 7.4.1). Every other end is a break.
 const DONE: u16 = 1000;
 /// The bytes of a piece before its packets.
-const PIECE_HEAD: usize = 10;
+pub(super) const PIECE_HEAD: usize = 10;
 /// Lines of one call that are heard at the same time, and lines that wait for it.
 const AT_ONCE: usize = 3;
 const MAX_WAITING: usize = 20;
@@ -97,6 +106,8 @@ pub(super) enum Control {
     Rights(Box<CallClaims>),
     /// The person's file was deleted or taken away: the call goes on without it.
     NoFile,
+    /// A web page wants to follow this call.
+    View(Box<Viewer>),
     /// The server says that this call must stop.
     Stop,
     /// Another call of the same person takes the place.
@@ -188,6 +199,9 @@ struct Counts {
     saving: u64,
     no_turn: u64,
     no_sound: u64,
+    /// Older lines whose sound was handed over, and pieces of sound that came for no job.
+    older: u64,
+    unasked: u64,
 }
 
 /// One line with an engine: what came next, and the rest that is still to come.
@@ -258,8 +272,12 @@ pub(super) struct Call {
     lines: Lines,
     pausing: Pausing,
     names: Arc<Names>,
-    /// The person's file, and what is asked for it. Nothing is yet: `()` becomes what the checks get back.
-    file: CallFile<()>,
+    /// The person's file, and what is asked for it.
+    file: CallFile<Brought>,
+    /// What does not fit to what was agreed before.
+    checks: CallChecks,
+    /// What both sides agreed.
+    agreed: CallAgreed,
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// The line of each of these, and the way to end it.
@@ -268,6 +286,8 @@ pub(super) struct Call {
     at_work: usize,
     /// Facts that are listened to again.
     again: Again,
+    /// The older line that the app hands over for that.
+    older: OlderLines,
     /// The app knows that there is no money left for that.
     told_no_money: bool,
     /// There was an engine for this call.
@@ -283,6 +303,7 @@ pub(super) struct Call {
     last_error: Option<Instant>,
     /// The app sent sound that its ticket does not allow, and heard so.
     told_not_allowed: bool,
+    viewers: Viewers,
     counts: Counts,
 }
 
@@ -298,8 +319,18 @@ impl Call {
         let held = Meter::for_call(limits.call_bytes, &place.calls.held);
         let names = Arc::new(Names::none(&held));
         let side = || Bucket::new(limits.side_bytes_per_second, limits.side_burst_bytes, now);
+        let whose = Whose {
+            call: place.id.clone(),
+            person: claims.sub.clone(),
+            workspace: claims.ws.clone(),
+        };
+        let (kit, money) = (place.calls.checks.clone(), place.money.clone());
+        let saved_at = place.calls.agreements.get().cloned();
         Call {
+            agreed: CallAgreed::new(place.id.clone(), saved_at, held.clone()),
+            checks: CallChecks::new(kit, whose, money, place.kinds.clone()),
             again: Again::new(place.tries.clone(), &config.again),
+            older: OlderLines::default(),
             told_no_money: false,
             had_engine: place.calls.ears.anybody(),
             sound: CallSound::new(&held, place.calls.cutter),
@@ -335,6 +366,7 @@ impl Call {
             last_heard: now,
             last_error: None,
             told_not_allowed: false,
+            viewers: Viewers::new(now),
             counts: Counts::default(),
             config,
         }
@@ -346,8 +378,16 @@ impl Call {
             if let ControlFlow::Break(reason) = self.step().await {
                 break reason;
             }
+            self.go_on_checking().await;
         };
         self.forget();
+        self.viewers.close(reason);
+        self.checks.over();
+        let saving = self.agreed.over();
+        // This process ends, and with it whoever still sends the agreement.
+        if let Some(saving) = saving.filter(|_| reason == RESTART) {
+            let _ = timeout_at(Instant::now() + SAVED_WITHIN, saving).await;
+        }
         tracing::info!(
             target: "assist_relay::telemetry",
             event = "call_ended",
@@ -366,6 +406,9 @@ impl Call {
             saving = self.counts.saving,
             no_turn = self.counts.no_turn,
             no_sound = self.counts.no_sound,
+            older = self.counts.older,
+            unasked = self.counts.unasked,
+            viewers = self.viewers.opened,
         );
         self.place.leave(&mut self.orders);
     }
@@ -390,7 +433,7 @@ impl Call {
                     if let Some(wire) = self.wire.take() {
                         wire.goodbye(close::SERVICE_RESTART, "service_restart").await;
                     }
-                    return ControlFlow::Break("service_restart");
+                    return ControlFlow::Break(RESTART);
                 }
                 Some(Control::Rights(claims)) => {
                     self.take_ticket(*claims, Instant::now());
@@ -401,6 +444,10 @@ impl Call {
                     if !self.place.calls.may_have_file(&self.claims) {
                         self.forget_file();
                     }
+                }
+                Some(Control::View(viewer)) => {
+                    self.viewers.join(*viewer);
+                    self.tell_of_viewers(Instant::now()).await;
                 }
                 Some(Control::Stop) => {
                     self.forget();
@@ -420,8 +467,14 @@ impl Call {
                     self.say_no_money().await;
                 }
                 self.say_fact(&said.line_id, said.answer).await;
+                self.older_is_over("heard");
             }
-            Some(()) = self.file.next() => {}
+            Some(brought) = self.file.next() => {
+                if !self.checks.brought(brought) && self.file.gone() {
+                    self.file_changed();
+                }
+            }
+            answered = self.checks.next() => self.checks.answered(answered),
             () = sleep_until(wake_at) => return self.on_time(Instant::now()).await,
         }
         ControlFlow::Continue(())
@@ -435,6 +488,7 @@ impl Call {
                 .map(|left| left + Duration::from_secs(self.limits().wait_secs)),
             self.ticket_until,
             self.sound_until,
+            self.older.until(),
             // While all places are taken, the next answer wakes the lines that wait.
             gives_up.filter(|_| self.at_work < AT_ONCE),
         ]
@@ -464,14 +518,24 @@ impl Call {
         self.ping_at = now + Duration::from_secs(self.config.session.ping_interval_secs);
         self.last_error = None;
         self.lines.untold();
+        if self.older.is_coming() {
+            self.forget_older();
+        }
+        self.older.no_more_comes();
+        self.viewers.untold();
         self.take_ticket(claims, now);
+        self.checks.say_again();
+        self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
+        let sentences = (!self.checks.sentences()).then_some("off");
         self.send(
             Reply::Ready {
                 call: self.record.as_deref(),
                 resumed,
                 rights,
                 sound,
+                piece: self.config.again.enabled,
+                sentences,
             }
             .text(),
         )
@@ -489,8 +553,16 @@ impl Call {
         }
         let may_have_file = self.place.calls.may_have_file(&self.claims);
         if self.file.ticket(&self.claims, may_have_file) {
+            // A file that the server took away was not picked by anybody.
+            if may_have_file || self.claims.file().is_none() {
+                self.agreed.another_is_picked();
+            }
             self.file_changed();
         }
+        self.checks.allow(self.claims.allows(Right::Checks));
+        self.agreed.allow(self.claims.allows(Right::Agreed));
+        self.checks
+            .allow_sentences(self.claims.allows(Right::Sentences));
         let left = self
             .claims
             .exp
@@ -506,6 +578,7 @@ impl Call {
             }
             if !self.claims.allows(Right::Again) {
                 self.again.stop_all();
+                self.forget_older();
             }
         }
     }
@@ -519,9 +592,13 @@ impl Call {
         self.names = Arc::new(Names::none(&self.held));
         self.pausing = Pausing::default();
         self.again.begin();
+        // Before its file closes: what was agreed in the record before is for that file.
+        self.agreed.begin();
         if self.file.begin() {
             self.file_changed();
         }
+        self.checks.begin();
+        self.viewers.begin();
         self.state = UNSAID;
         self.recording = (0, now);
         self.record = Some(record);
@@ -537,6 +614,7 @@ impl Call {
         self.sound_until = None;
         self.stop_hearing();
         self.again.stop_all();
+        self.forget_older();
     }
 
     /// The call forgets all it knows from the person's file, and what was made from it: a result that is kept for the next
@@ -550,6 +628,7 @@ impl Call {
         }
         self.pausing.forget();
         self.again.stop_all();
+        self.forget_older();
         if self.file.gone() {
             self.file_changed();
         }
@@ -559,8 +638,76 @@ impl Call {
     /// is told every step, before anything else happens; then the pack of the new file is asked for. What a second engine
     /// heard stays: it is what was said.
     fn file_changed(&mut self) {
-        for _file_id in self.file.steps() {
-            // The checks, the deals and the record of the call, with the last `call.state` and this `file_id` in it.
+        for file_id in self.file.steps() {
+            self.checks.file(file_id);
+            self.agreed
+                .file(self.claims.file().filter(|(id, _)| Some(*id) == file_id));
+        }
+    }
+
+    /// After everything that happened: asks for the pack when there is a file to ask for, and says what the checks found.
+    async fn go_on_checking(&mut self) {
+        if let Some(pack) = self.checks.wants_pack(Instant::now()) {
+            self.file.ask(pack);
+        }
+        if self.wire.is_some() && self.checks.tells_no_money() {
+            let (call, message) = (self.record.as_deref(), NO_MORE_ANSWERS);
+            let (state, code) = ("on", "no_more_answers");
+            let reply = Reply::Checks {
+                call,
+                state,
+                code,
+                message,
+            };
+            self.send(reply.text()).await;
+        }
+        if self.wire.is_some()
+            && let Some(can_write) = self.checks.sentences_changed()
+        {
+            let (call, state) = (self.record.as_deref(), if can_write { "on" } else { "off" });
+            let reply = Reply::Sentences { call, state }.text();
+            self.send(reply).await;
+        }
+        self.go_on_agreeing();
+        // Nobody knows yet which record this connection is about.
+        if self.named == 0 {
+            return;
+        }
+        while self.wire.is_some()
+            && let Some(say) = self.checks.next_to_say()
+        {
+            let away;
+            let (of, data) = match say {
+                Say::Card(card) => ("card", card),
+                Say::Gone { id, reason } => {
+                    away = json!({"id": id, "reason": reason});
+                    ("card_gone", &away)
+                }
+            };
+            let call = self.record.as_deref();
+            let reply = Reply::Checked { call, of, data }.text();
+            self.send(reply).await;
+        }
+        while self.wire.is_some()
+            && let Some((of, data)) = self.agreed.next_word()
+        {
+            let call = self.record.as_deref();
+            let data = &data;
+            let reply = Reply::Checked { call, of, data }.text();
+            self.send(reply).await;
+        }
+    }
+
+    /// The agreement gets what the checks found in the lines and in the pack, and the checks get what is agreed now.
+    fn go_on_agreeing(&mut self) {
+        let hears = self.checks_on() && self.had_engine && self.claims.allows(Right::Ear2);
+        self.agreed.hears(hears);
+        if let Some(points) = self.checks.points() {
+            self.agreed.points(points);
+        }
+        self.agreed.news(self.checks.news());
+        if let Some(deal) = self.agreed.changed() {
+            self.checks.deal(deal);
         }
     }
 
@@ -589,6 +736,7 @@ impl Call {
         };
         self.last_heard = now;
         let len = match &frame {
+            Frame::Text(message) if self.viewers.wanted(message.as_ref(), now) => 0,
             Frame::Text(bytes) | Frame::Binary(bytes) | Frame::Ping(bytes) => bytes.as_ref().len(),
             Frame::Pong | Frame::Close(_) => 0,
         };
@@ -617,6 +765,10 @@ impl Call {
     /// The connection is over. The call waits for its app.
     fn lost(&mut self, lost: Lost, now: Instant) {
         let Some(wire) = self.wire.take() else { return };
+        // The rest of an older line cannot come any more. One that is here is being heard.
+        if self.older.is_coming() {
+            self.forget_older();
+        }
         match lost {
             Lost::Gone => drop(wire),
             Lost::TooBig => wire.close(close::TOO_BIG, "message too big"),
@@ -640,6 +792,9 @@ impl Call {
                     .await;
             }
             return;
+        }
+        if frame::is_piece(bytes.as_ref()) {
+            return self.on_older(bytes.as_ref(), now).await;
         }
         if self.named == 0 || !self.checks_on() || self.state.recording != Recording::On {
             self.counts.dropped += 1;
@@ -713,6 +868,8 @@ impl Call {
         let Sent {
             record,
             at_ms,
+            seq,
+            kind,
             heard,
         } = match read(message.as_ref()) {
             Ok(sent) => sent,
@@ -740,11 +897,23 @@ impl Call {
             self.begin(record, now).await;
         }
         self.recording = (at_ms, now);
+        if let Heard::State(state, file_id) = &heard
+            && self.file.picked(file_id.as_deref())
+        {
+            // The last message of a call may leave its person out. That is no pick.
+            if file_id.is_some() || state.recording != Recording::Ended {
+                self.agreed.another_is_picked();
+            }
+            self.file_changed();
+        }
+        self.checks.message(message.as_ref(), at_ms, now);
+        self.agreed.message(message.as_ref(), at_ms);
+        if let Some(seq) = seq {
+            self.viewers.pass(seq, &kind, message.as_ref());
+        }
+        self.tell_of_viewers(now).await;
         match heard {
-            Heard::State(state, file_id) => {
-                if self.file.picked(file_id.as_deref()) {
-                    self.file_changed();
-                }
+            Heard::State(state, _) => {
                 return self.on_state(state, now);
             }
             Heard::Line(line) => {
@@ -756,8 +925,12 @@ impl Call {
                 self.lines.keep(line, now);
                 self.listen_again(open, now).await;
             }
-            Heard::ListenAgain(open) => self.listen_again(vec![*open], now).await,
-            Heard::StopListening { fact_id, round } => self.again.stop(&fact_id, round),
+            Heard::ListenAgain(open, old) => self.on_listen_again(*open, old, now).await,
+            Heard::StopListening { fact_id, round } => {
+                self.again.stop(&fact_id, round);
+                self.older.stop(&fact_id, round);
+                self.older_is_over("stopped");
+            }
             // Without room for them the call goes on with those it has.
             Heard::Names(names) => {
                 if let Ok(held) = Hold::of(&self.held, message.as_ref().len() * NAMES_COST) {
@@ -768,6 +941,9 @@ impl Call {
                 self.waiting
                     .retain(|waiting| waiting.asked.line.id != line_id);
                 self.again.gone(&line_id);
+                if self.older.of(&line_id).is_some() {
+                    self.forget_older();
+                }
                 self.lines.remove(&line_id);
                 // An engine that has it lets go of its clip now, and the next line has its place.
                 for (_, end) in self.ends.iter().filter(|(id, _)| *id == line_id) {
@@ -797,6 +973,9 @@ impl Call {
         }
         if state.checks == Checks::Off {
             self.forget();
+        } else if state.checks == Checks::Paused {
+            // Also when an engine has it already: nobody listens to an older line in a pause.
+            self.forget_older();
         }
         ControlFlow::Continue(())
     }
@@ -855,6 +1034,7 @@ impl Call {
         let Ok(held) = Hold::of(&self.held, bytes * JOB_COST) else {
             return self.no_clip(&asked.line.id, NoClip::Memory).await;
         };
+        self.agreed.listens(&asked.line);
         if let Some(started) = started {
             // It is being heard already, so it needs neither a clip nor a turn.
             let line_id = asked.line.id.clone();
@@ -879,10 +1059,166 @@ impl Call {
                 continue;
             }
             if let Err(open) = self.start_again(Box::new(open), &mut sound, now).await {
-                self.again.left(&open);
-                self.say_fact(&open.line_id, open.stays_open()).await;
+                self.stays_open(&open, None).await;
             }
         }
+    }
+
+    /// Our user wants a fact heard again. The sound of a line that is still here is cut out of it; an older line comes with
+    /// its own, one at a time.
+    async fn on_listen_again(&mut self, open: Open, old: Option<Box<OldLine>>, now: Instant) {
+        let is_wanted = self.again.wants(&open);
+        let (side, sound) = match &old {
+            Some(old) => (old.line.side, Some(old.sound)),
+            None => (Side::Me, None),
+        };
+        if is_wanted && let Some(older) = self.older.of(&open.line_id) {
+            // One more fact of the line that is being handed over: the same sound is enough for it.
+            match older.join(open) {
+                Ok(None) => {}
+                Ok(Some((open, cut))) => {
+                    self.on_its_cut(vec![open], cut, now).await;
+                    self.older_is_over("stopped");
+                }
+                Err(open) => self.stays_open(&open, Some("busy")).await,
+            }
+        } else if let Some(old) = old.filter(|_| is_wanted) {
+            let allowed = self.checks_on() && self.claims.allows(Right::Again);
+            let why = match old.is_wrong() {
+                _ if !allowed => Some(None),
+                Some(why) => Some(Some(why)),
+                None if !self.older.is_free() || !self.again.has_room() => Some(Some("busy")),
+                None => None,
+            };
+            match why {
+                None => {
+                    self.counts.older += 1;
+                    let of_us = self.lines.listen_to(&old.line.id);
+                    let known = of_us.map(|(_, known)| known.clone());
+                    let known = known.unwrap_or_else(|| again::Known {
+                        ear1: old.ear1.clone(),
+                        ..again::Known::default()
+                    });
+                    let of = (&self.held, self.place.calls.cutter);
+                    return self.older.begin(*old, known, open, of, now);
+                }
+                Some(why) => self.not_heard(*old, &open, why).await,
+            }
+        } else if is_wanted {
+            return self.listen_again(vec![open], now).await;
+        }
+        // Its sound comes all the same.
+        if let Some(sound) = sound {
+            self.older.is_unwanted(side, sound);
+        }
+    }
+
+    /// One message with sound of an older line. It has no part in the limit of its side, so a hand-over never pauses the
+    /// checks; it counts for the connection and in the memory of the call.
+    async fn on_older(&mut self, bytes: &[u8], now: Instant) {
+        // The sound of the call comes first, as for every cut to listen again.
+        let most = self.limits().call_bytes / 4 * 3;
+        let (held, all) = (&self.held, &self.place.calls.held);
+        let has_room = |bytes| held.held().saturating_add(bytes) <= most && all.has_room();
+        match self.older.take(bytes, has_room, now) {
+            Took::More => {}
+            Took::Unasked => self.counts.unasked += 1,
+            Took::Wrong(why) => self.end_older(why).await,
+            Took::All => self.hear_older(now).await,
+        }
+    }
+
+    /// All of it is here: it is cut like any other line, and every fact that waited gets its listens.
+    async fn hear_older(&mut self, now: Instant) {
+        let Some(mut older) = self.older.lend() else {
+            return;
+        };
+        let (sound, side, at) = older.sound_and_place();
+        let cut = self.cut_for_again(Some(sound), side, at, now).await;
+        match cut {
+            Ok(cut) => {
+                let cut = Arc::new(cut);
+                let open = older.is_cut(Arc::clone(&cut));
+                self.older.goes_on(older);
+                self.on_its_cut(open, cut, now).await;
+                self.older_is_over("stopped");
+            }
+            Err(why) => {
+                self.older.goes_on(older);
+                // Nothing more comes of a line whose sound was handed over.
+                let why = Some(why.code()).filter(|why| *why != "not_yet");
+                self.end_older(why.unwrap_or("gap")).await;
+            }
+        }
+    }
+
+    async fn on_its_cut(&mut self, open: Vec<Open>, cut: Arc<Cut>, now: Instant) {
+        let mut sound = LineSound::Cut(cut);
+        for open in open {
+            if let Err(open) = self.start_again(Box::new(open), &mut sound, now).await {
+                self.stays_open(&open, None).await;
+            }
+        }
+    }
+
+    /// The older line ends before its answer. Its sound goes first, and then the app hears why.
+    async fn end_older(&mut self, why: &'static str) {
+        let Some(older) = self.older.lend() else {
+            return;
+        };
+        let (line, ms) = (older.line.clone(), older.ms());
+        let mut open = older.ends();
+        open.extend(self.again.end(&line.id));
+        self.log_older(ms, why);
+        for open in open {
+            self.again.left(&open);
+            self.say_of(&line, open.stays_open_for(why)).await;
+        }
+    }
+
+    /// None of its facts waits or is listened to any more, so its sound goes. `how` it ended.
+    fn older_is_over(&mut self, how: &'static str) {
+        let is_over = |line_id: &str| !self.again.listens_to(line_id);
+        if self.older.waits_for_nothing()
+            && self.older.now().is_some_and(|now| is_over(&now.line.id))
+            && let Some(older) = self.older.lend()
+        {
+            self.log_older(older.ms(), how);
+        }
+    }
+
+    /// Nobody has to hear why: the call, the checks or the right is over, or the app itself is gone.
+    fn forget_older(&mut self) {
+        if let Some(older) = self.older.lend() {
+            self.again.gone(&older.line.id);
+            self.log_older(older.ms(), "stopped");
+        }
+        self.older.no_more_comes();
+    }
+
+    /// How long it was and how it ended. Not where in the call, whose or which line.
+    fn log_older(&self, ms: u64, how: &'static str) {
+        tracing::info!(target: "assist_relay::telemetry", event = "call_older_line", call = %self.place.id, ms, how);
+    }
+
+    /// The fact stays as it is, and the app need not wait for it.
+    async fn stays_open(&mut self, open: &Open, why: Option<&'static str>) {
+        self.again.left(open);
+        let answer = match why {
+            Some(why) => open.stays_open_for(why),
+            None => open.stays_open(),
+        };
+        self.say_fact(&open.line_id, answer).await;
+    }
+
+    /// The same for a line that this relay does not know any more.
+    async fn not_heard(&mut self, old: OldLine, open: &Open, why: Option<&'static str>) {
+        self.again.left(open);
+        let answer = match why {
+            Some(why) => open.stays_open_for(why),
+            None => open.stays_open(),
+        };
+        self.say_of(&old.line, answer).await;
     }
 
     async fn start_again(
@@ -895,7 +1231,12 @@ impl Call {
             return Err(open);
         }
         let names = self.names.clone();
-        let Some((line, known)) = self.lines.listen_to(&open.line_id) else {
+        let older = self.older.of(&open.line_id);
+        let of_it = match older {
+            Some(older) => Some((&older.line, &older.known)),
+            None => self.lines.listen_to(&open.line_id),
+        };
+        let Some((line, known)) = of_it else {
             return Err(open);
         };
         let of = Of {
@@ -915,10 +1256,11 @@ impl Call {
         };
         let listeners = listeners.paid_by(&self.place.money);
         let (side, at) = (line.side, (line.start_ms, line.end_ms));
+        self.agreed.listens(line);
         if matches!(sound, LineSound::NotCut) {
-            *sound = match self.cut_for_again(side, at, now).await {
-                Some(cut) => LineSound::Cut(Arc::new(cut)),
-                None => LineSound::None,
+            *sound = match self.cut_for_again(None, side, at, now).await {
+                Ok(cut) => LineSound::Cut(Arc::new(cut)),
+                Err(_) => LineSound::None,
             };
         }
         let LineSound::Cut(cut) = sound else {
@@ -929,37 +1271,49 @@ impl Call {
         Ok(())
     }
 
-    /// The sound around a line, once for all facts in it.
-    async fn cut_for_again(&mut self, side: Side, at: (u64, u64), now: Instant) -> Option<Cut> {
+    /// The sound around a line, once for all facts in it: out of the sound that runs, or out of the `older` line's own.
+    async fn cut_for_again(
+        &mut self,
+        older: Option<&mut CallSound>,
+        side: Side,
+        at: (u64, u64),
+        now: Instant,
+    ) -> Result<Cut, NoClip> {
         // The sound of the call comes first: this only takes memory that stays free beside it.
         let ms = at.1.saturating_sub(at.0).saturating_add(2 * AROUND_MS);
-        let bytes = usize::try_from(ms.saturating_mul(CLIP_BYTES_PER_MS * COPIES)).ok()?;
+        let bytes = usize::try_from(ms.saturating_mul(CLIP_BYTES_PER_MS * COPIES));
+        let bytes = bytes.map_err(|_| NoClip::TooLong)?;
         let most = self.limits().call_bytes / 4 * 3;
         if self.held.held().saturating_add(bytes) > most || !self.place.calls.held.has_room() {
-            return None;
+            return Err(NoClip::Memory);
         }
         let mut held = Hold::none(&self.held);
         let until = Instant::now() + CUT_WAIT;
-        let clip = self
-            .clip(side, at, (AROUND_MS, COPIES), &mut held, now, until)
-            .await
-            .ok()?;
-        Some(Cut::new(&clip, held))
+        let around = (AROUND_MS, COPIES);
+        let clip = self.clip((older, side), at, around, &mut held, now, until);
+        Ok(Cut::new(&clip.await?, held))
     }
 
     /// News about a fact, for as long as its line is there.
     async fn say_fact(&mut self, line_id: &str, answer: Option<Answer>) {
-        let Some((line, _)) = self.lines.listen_to(line_id) else {
-            return;
+        let line = match self.older.of(line_id) {
+            Some(older) => Some(&older.line),
+            None => self.lines.listen_to(line_id).map(|(line, _)| line),
         };
+        if let Some(line) = line.cloned() {
+            self.say_of(&line, answer).await;
+        }
+    }
+
+    async fn say_of(&mut self, line: &Line, answer: Option<Answer>) {
         let Some(Answer { of, data, .. }) = answer else {
             return;
         };
-        let text = &line.heard;
+        self.agreed.heard_again(line, &data, self.names.list());
         let result = Reply::Result {
             call: self.record.as_deref(),
-            line_id,
-            text,
+            line_id: &line.id,
+            text: &line.heard,
             of,
             data: &data,
         }
@@ -1049,7 +1403,14 @@ impl Call {
         }
         let mut held = Hold::none(&self.held);
         let Ok(clip) = self
-            .clip(Side::Them, voice, ONCE, &mut held, now, Instant::now())
+            .clip(
+                (None, Side::Them),
+                voice,
+                ONCE,
+                &mut held,
+                now,
+                Instant::now(),
+            )
             .await
         else {
             return;
@@ -1074,7 +1435,7 @@ impl Call {
         } = waiting;
         let place = (asked.line.start_ms, asked.line.end_ms);
         let clip = self
-            .clip(asked.line.side, place, ONCE, &mut held, now, until)
+            .clip((None, asked.line.side), place, ONCE, &mut held, now, until)
             .await?;
         Ok(self.ask(asked, clip, held))
     }
@@ -1106,7 +1467,7 @@ impl Call {
     /// `copies` too. `until`: how long it may wait for its turn.
     async fn clip(
         &mut self,
-        side: Side,
+        (older, side): (Option<&mut CallSound>, Side),
         (from_ms, to_ms): (u64, u64),
         (around, copies): (u64, u64),
         held: &mut Hold,
@@ -1138,7 +1499,7 @@ impl Call {
             before_ms: around,
             after_ms: around,
         };
-        match self.sound.cut(span, now).await {
+        match older.unwrap_or(&mut self.sound).cut(span, now).await {
             Some(Ok(clip)) => {
                 self.place.clips_ms.fetch_add(ms, Ordering::Relaxed);
                 Ok(clip)
@@ -1193,13 +1554,18 @@ impl Call {
     }
 
     async fn on_answer(&mut self, line_id: &str, mut answer: Option<Answer>) {
-        if let Some(wrote) = answer.as_mut().and_then(|answer| answer.wrote.take()) {
-            self.lines.wrote(line_id, wrote);
+        let wrote = answer.as_mut().and_then(|answer| answer.wrote.take());
+        if let Some(wrote) = &wrote {
+            self.lines.wrote(line_id, wrote.clone());
         }
         // The line was taken back meanwhile.
         let Some(line) = self.lines.heard(line_id) else {
             return;
         };
+        if let (Some(answer), Some(wrote)) = (&answer, &wrote) {
+            self.agreed
+                .heard(line, &answer.data, &wrote.text, self.names.list());
+        }
         let result = answer.map(|answer| {
             Reply::Result {
                 call: self.record.as_deref(),
@@ -1239,6 +1605,25 @@ impl Call {
         true
     }
 
+    /// Tells the app how many web pages follow, and asks it for the whole call when one of them needs it.
+    async fn tell_of_viewers(&mut self, now: Instant) {
+        // Before its first message nobody knows which record this connection is about.
+        if self.wire.is_none() || self.named == 0 {
+            return;
+        }
+        if let Some(Asked { count, whole }) = self.viewers.ask(now) {
+            self.send(
+                Reply::Viewers {
+                    call: self.record.as_deref(),
+                    count,
+                    whole,
+                }
+                .text(),
+            )
+            .await;
+        }
+    }
+
     /// Sends a message to the app that is connected. Without one it is lost: after a break the app asks again.
     async fn send(&mut self, reply: String) {
         if let Some(wire) = &mut self.wire
@@ -1262,6 +1647,7 @@ impl Call {
         if over(self.ticket_until) {
             self.ticket_until = None;
             self.forget();
+            self.checks.stop_asking();
             if let Some(wire) = self.wire.take() {
                 wire.close(close::TOKEN_EXPIRED, "ticket_refused");
                 self.waits(now);
@@ -1269,6 +1655,12 @@ impl Call {
         }
         if over(self.sound_until) {
             self.forget();
+        }
+        if over(self.older.until()) {
+            // Either its sound did not come, or no engine had an answer in time.
+            let is_coming = self.older.is_coming();
+            let why = if is_coming { "gap" } else { "no_ear" };
+            self.end_older(why).await;
         }
         if self.tick_at <= now {
             self.tick_at = now + TICK;
@@ -1313,6 +1705,8 @@ impl Call {
     async fn tick(&mut self, now: Instant) {
         self.sound.age(now);
         self.lines.age(now);
+        self.viewers.tick(now);
+        self.tell_of_viewers(now).await;
         self.pausing.age(now);
         self.look_at_the_money(now).await;
         self.look_at_the_engines(now).await;
@@ -1321,7 +1715,8 @@ impl Call {
         if let Some((why, until)) = self.paused
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
-            && !(self.claims.allows_sound() && self.place.money.is_used_up())
+            && self.claims.allows_sound()
+            && !self.place.money.is_used_up()
             && (!self.had_engine || ears.anybody())
         {
             self.paused = None;

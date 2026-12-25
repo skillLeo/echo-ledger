@@ -11,6 +11,7 @@ use App\Models\ClientAgreementLink;
 use App\Models\Device;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\ProjectFacts;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,24 +80,26 @@ final class AgreementLinkController extends Controller
         $asked = $request->validate(['client_ref' => ['required', 'string', 'max:64', 'regex:/\A[A-Za-z0-9_-]+\z/']]);
         ['door' => $door, 'version' => $version, 'first' => $first, 'sent' => $sent, 'keys' => $keys] = $this->agreement($request, $agreement);
         // The page always shows the newest version that was sent: an older one would go out under words nobody chose.
-        if ($sent !== null && $sent['version'] > $version['version']) {
-            throw new ApiError(409, 'newer_version', 'A newer version of this agreement was sent. Send that one.');
+        if (self::isNewer($sent, $version)) {
+            throw self::newerVersion();
         }
 
         $press = 'madad-agreement-link:'.hash('sha256', json_encode([...$keys, $version['id'], $asked['client_ref']], JSON_THROW_ON_ERROR));
         try {
-            return Cache::lock($press.':lock', 20)->block(5, function () use ($door, $version, $first, $keys, $press): JsonResponse {
+            return Cache::lock($press.':lock', 20)->block(5, function () use ($request, $door, $version, $first, $keys, $press): JsonResponse {
                 $before = Cache::get($press);
                 if (is_string($before)) {
                     return $this->sameAgain($before);
                 }
-                ['link' => $link, 'url' => $url] = DB::transaction(function () use ($door, $version, $first, $keys): array {
+                ['link' => $link, 'url' => $url] = self::oneAtATime($first)->block(5, fn (): array => DB::transaction(function () use ($request, $door, $version, $first, $keys): array {
                     if (! $door->markSent($version['id'])) {
-                        throw new ApiError(409, 'agreement_taken_back', 'This agreement was taken back, so it cannot be sent.');
+                        // Asked again, because the answer above can be old by now.
+                        throw self::isNewer($this->agreement($request, $version['id'])['sent'], $version) ? self::newerVersion()
+                            : new ApiError(409, 'agreement_taken_back', 'This agreement was taken back, so it cannot be sent.');
                     }
 
                     return $this->links->make($first, $door->projectId, $keys['workspace_id'], $keys['user_id']);
-                }, 3);
+                }, 3));
                 Cache::put($press, Crypt::encryptString(json_encode(['link' => $link->id, 'url' => $url], JSON_THROW_ON_ERROR)), now()->addMinutes(self::SAME_REQUEST_MINUTES));
 
                 return self::made($link, $url);
@@ -110,9 +113,35 @@ final class AgreementLinkController extends Controller
     public function destroy(Request $request, string $agreement): JsonResponse
     {
         ['first' => $first, 'keys' => $keys] = $this->agreement($request, $agreement);
-        $this->links->takeBack($first, $keys['workspace_id'], $keys['user_id']);
+        $takeBack = fn () => $this->links->takeBack($first, $keys['workspace_id'], $keys['user_id']);
+        try {
+            // A link that is being made right now is taken back too, so it waits for that one.
+            self::oneAtATime($first)->block(5, $takeBack);
+        } catch (LockTimeoutException) {
+            $takeBack();
+        }
 
         return self::answer(null, 204);
+    }
+
+    /** Making a link to an agreement and taking its links back wait for each other. */
+    private static function oneAtATime(string $first): Lock
+    {
+        return Cache::lock('madad-agreement-links:'.$first, 20);
+    }
+
+    /**
+     * @param  AgreementRow|null  $sent
+     * @param  AgreementRow  $version
+     */
+    private static function isNewer(?array $sent, array $version): bool
+    {
+        return $sent !== null && $sent['version'] > $version['version'];
+    }
+
+    private static function newerVersion(): ApiError
+    {
+        return new ApiError(409, 'newer_version', 'A newer version of this agreement was sent. Send that one.');
     }
 
     /** What the first answer to this press said, while its link opens. One that was taken back since does not come back. */

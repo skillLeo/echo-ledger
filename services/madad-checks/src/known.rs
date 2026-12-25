@@ -6,18 +6,22 @@ use madad_core::text::tokens;
 use madad_days::date::Date;
 use madad_record::record::{CallState, Checks, Level, Moment, Worth};
 
+use crate::card::Finding;
 use crate::line::Seen;
 use crate::look::{Looked, NewTopic, Pointed};
 use crate::pack::{Deal, Pack, Topic, TopicWords};
+use crate::value;
 
 const DAY_MS: i64 = 86_400_000;
+/// So much memory the lines of one call may take: more than five hours of talk.
+pub(crate) const ROOM: usize = 20_000_000;
 
 #[derive(Default)]
 pub(crate) struct Known {
     call: Option<CallState>,
     /// The `at_ms` of that `call.state`: its `wall` is the time of day at this moment.
     pub wall_at_ms: u64,
-    /// When the open file was picked. What ended before it was said about the old one.
+    /// When the open file was picked. What ended before it was said about the old one. Later: the end of what is forgotten.
     since_ms: u64,
     pub pack: Option<Pack>,
     /// The topics that came up in this call, with their own ids (`c-1`).
@@ -85,7 +89,7 @@ impl Known {
         self.lines.get(self.position(line_id)?)
     }
 
-    /// It was over before the open file was picked.
+    /// It was over before the open file was picked, or it is as old as the lines that are forgotten.
     pub fn is_too_old(&self, seen: &Seen) -> bool {
         seen.end_ms() < self.since_ms
     }
@@ -110,6 +114,24 @@ impl Known {
         let at = self.lines.iter().rposition(|before| order(before) <= order(&seen)).map_or(0, |before| before + 1);
         self.lines.insert(at, seen);
         at
+    }
+
+    /// The oldest lines go when all together take more than their room, and some more of them, so that this happens rarely. The
+    /// answer: their ids.
+    pub fn forget_oldest(&mut self) -> Vec<String> {
+        let mut held: usize = self.lines.iter().map(|seen| seen.bytes).sum();
+        if held <= ROOM {
+            return Vec::new();
+        }
+        let goes = |seen: &&Seen| {
+            let is_too_much = held > ROOM / 10 * 9;
+            held -= seen.bytes;
+            is_too_much
+        };
+        let count = self.lines.iter().take_while(goes).count();
+        let gone: Vec<Seen> = self.lines.drain(..count).collect();
+        self.since_ms = gone.iter().map(|seen| seen.end_ms().saturating_add(1)).fold(self.since_ms, u64::max);
+        gone.into_iter().map(|seen| seen.line.id).collect()
     }
 
     // ---- the topics
@@ -204,6 +226,14 @@ impl Known {
         let start_ms = self.lines.get(at).map_or(u64::MAX, |seen| seen.line.start_ms);
         let of_call = self.deals.iter().rev().find(|known| known.topic == topic.id && known.after_ms < start_ms);
         of_call.and_then(|known| known.deal.as_ref()).or(topic.deal.as_ref())
+    }
+
+    /// Both sides have said yes to this value since line `at`: it is the newest deal of a topic of this card.
+    pub fn came_true(&self, at: usize, finding: &Finding, value: &Worth) -> bool {
+        let start_ms = self.lines[at].line.start_ms;
+        let newest = |topic: &str| self.deals.iter().rev().find(|known| known.topic == topic);
+        let is_it = |known: &CallDeal| known.after_ms >= start_ms && known.deal.as_ref().is_some_and(|deal| value::same(&self.in_code(&deal.value), &self.in_code(value)));
+        self.deals.iter().filter(|known| finding.is_about(&known.topic)).any(|known| newest(&known.topic).is_some_and(is_it))
     }
 
     /// The newest number somebody named for a topic before line `at`.

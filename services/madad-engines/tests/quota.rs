@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use madad_engines::engine::{Answer, Call, Driver, Pending};
+use madad_engines::engine::{Answer, Call, Driver, Held, Pending};
 use madad_engines::http::{Auth, Http};
 use madad_engines::info::{Build, Info, Kind, Region};
 use madad_engines::price::{Price, Rate};
@@ -99,6 +99,25 @@ async fn a_place_is_free_again_after_an_answer_and_relays_share_the_places() {
     assert_eq!(ask(&one_of_two, 3).await, (1, 2));
 }
 
+/// Our account has a bigger plan than the one that is built in, and the caller counts.
+#[tokio::test]
+async fn the_built_in_limits_do_not_count_when_the_caller_counts_itself() {
+    static SMALL_PLAN: Info = Info { quota: Quota { at_once: None, a_minute: Some(10), a_day: Some(100) }, ..ROW };
+    let vendor = PretendVendor::start().await;
+    vendor.always(ROUTE, Reply::status(200));
+    let engine = vendor.engine_of(&SMALL_PLAN, KEY, &patient());
+    assert_eq!(ask(&engine, 5).await, (4, 1), "less than half of ten a minute");
+    let counted = vendor.engine_of(&SMALL_PLAN, KEY, &Settings { counted: true, ..patient() });
+    for _ in 0..5 {
+        assert_eq!(ask(&counted, 4).await, (4, 0));
+    }
+    // The vendor's own word still counts.
+    vendor.always(ROUTE, Reply::status(429).with("retry-after", "30"));
+    let sent = vendor.requests().len();
+    assert_eq!((ask(&counted, 1).await, ask(&counted, 1).await), ((0, 1), (0, 1)));
+    assert_eq!(vendor.requests().len(), sent + 1, "the second one is not sent");
+}
+
 #[tokio::test]
 async fn a_call_nobody_waits_for_any_more_still_has_its_place() {
     let vendor = PretendVendor::start().await;
@@ -110,6 +129,66 @@ async fn a_call_nobody_waits_for_any_more_still_has_its_place() {
     assert_eq!(vendor.requests().len(), 2);
     engine.copies_gone(Duration::from_secs(40)).await;
     assert_eq!(hear().await, Some(EngineError::Timeout), "a place is free again");
+}
+
+/// The caller counts itself: what it gave along comes back when the call is over, and not when nobody waits any more.
+#[tokio::test]
+async fn what_the_caller_gives_along_is_held_until_the_call_is_over() {
+    let vendor = PretendVendor::start().await;
+    vendor.always(ROUTE, Reply::status(200).after(Duration::from_secs(3)));
+    let settings = Settings { counted: true, timeout_ms: Some(200), ..patient() };
+    for (row, still_held) in [(&KEEPING, 1), (&NARROW, 0)] {
+        let engine = vendor.engine_of(row, KEY, &settings);
+        let place: Held = Arc::new("a place");
+        let answer = engine.hear(&clip(500), &Ask::new("en", &[]).held_by(&place)).await;
+        assert_eq!(answer.err(), Some(EngineError::Timeout));
+        assert_eq!(Arc::strong_count(&place) - 1, still_held, "keeps a copy: {}", row.keeps_copy);
+        engine.copies_gone(Duration::from_secs(40)).await;
+        assert_eq!(Arc::strong_count(&place), 1);
+    }
+}
+
+/// A driver that never gets its answer, and one that breaks while nobody waits for it any more.
+struct Ends(fn() -> Pending<'static, Result<Answer, EngineError>>);
+
+impl Driver for Ends {
+    fn send(&self, _: Call) -> Pending<'_, Result<Answer, EngineError>> {
+        (self.0)()
+    }
+
+    fn linger(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::panic)]
+async fn a_call_that_hangs_or_breaks_does_not_hold_it_for_ever() {
+    static HANGS: Info =
+        Info { build: Build::Engine(|_| Arc::new(Ends(|| Box::pin(std::future::pending())))), keeps_copy: true, ..ROW };
+    static BREAKS: Info = Info {
+        build: Build::Engine(|_| {
+            Arc::new(Ends(|| {
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    panic!("the driver breaks")
+                })
+            }))
+        }),
+        keeps_copy: true,
+        ..ROW
+    };
+    let vendor = PretendVendor::start().await;
+    let settings = Settings { counted: true, timeout_ms: Some(200), ..patient() };
+    for row in [&HANGS, &BREAKS] {
+        let engine = vendor.engine_of(row, KEY, &settings);
+        let place: Held = Arc::new("a place");
+        let answer = engine.hear(&clip(500), &Ask::new("en", &[]).held_by(&place)).await;
+        assert_eq!(answer.err(), Some(EngineError::Timeout));
+        assert_eq!(Arc::strong_count(&place), 2);
+        engine.copies_gone(Duration::from_secs(40)).await;
+        assert_eq!(Arc::strong_count(&place), 1);
+    }
 }
 
 #[tokio::test]

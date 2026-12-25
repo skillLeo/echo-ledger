@@ -341,7 +341,7 @@ describe('nobody else reads them', function (): void {
         // The page is its own person's alone (OnTheScreenPageTest). Whoever reads these lines somewhere new adds the file here, in the same branch, so that somebody looks at it.
         expect($names)->toBe(['app/Models/TranscriptLineRecords.php', 'app/Services/Madad/CallLines.php'])
             ->and(array_values(array_diff($reads, ['app/Models/TranscriptLineRecords.php'])))->toEqualCanonicalizing(['app/Http/Controllers/Api/Madad/CallLinesController.php',
-                'app/Filament/Pages/Madad/OnTheScreen.php', 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'app/Services/Madad/ScreenBesideBest.php', 'routes/madad/MA-12b.api.php']);
+                'app/Filament/Pages/Madad/OnTheScreen.php', 'app/Services/Accounts/AccountExporter.php', 'app/Services/Madad/CallLines.php', 'app/Services/Madad/ComparedAfterCall.php', 'app/Services/Madad/ScreenBesideBest.php', 'routes/madad/MA-12b.api.php']);
     });
 
     it('costs a page of 50 recordings nothing: no list loads them', function (): void {

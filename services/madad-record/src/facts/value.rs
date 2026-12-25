@@ -26,7 +26,8 @@ const DAYS: [&str; 8] = ["today", "tomorrow", "yesterday", "day after tomorrow",
 const WEEKDAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const PERIODS: [&str; 6] = ["hour", "day", "week", "month", "year", "piece"];
 const PRAYERS: [&str; 5] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
-const EVENTS: [&str; 3] = ["ramadan", "eid", "national day"];
+const EVENTS: [&str; 7] = ["ramadan", "eid", "national day", "q1", "q2", "q3", "q4"];
+const ANSWERS: [&str; 3] = ["yes", "no", "not yet"];
 
 /// The value of the contract for what the shared reader found. `None`: heard, but not a value the contract knows.
 pub(super) fn of_core(fact: &Core) -> Option<Value> {
@@ -41,6 +42,7 @@ pub(super) fn of_core(fact: &Core) -> Option<Value> {
         "per" => one_of(&PERIODS),
         "prayer" => one_of(&PRAYERS),
         "event" => one_of(&EVENTS),
+        "yesno" => one_of(&ANSWERS),
         "not" => Some(json!("not")),
         "code" => Some(json!(fact.value.py_str())),
         _ => None,
@@ -48,9 +50,7 @@ pub(super) fn of_core(fact: &Core) -> Option<Value> {
 }
 
 fn half(fact: &Core) -> Option<&str> {
-    // 24:00 is midnight
-    let midnight = fact.value.num() == Some(720.0) && fold(&fact.text, "ar").contains("24");
-    if midnight { Some("am") } else { fact.unit.as_deref().filter(|u| matches!(*u, "am" | "pm")) }
+    fact.unit.as_deref().filter(|u| matches!(*u, "am" | "pm"))
 }
 
 fn time(minutes: f64, half: Option<&str>) -> Option<Value> {
@@ -178,7 +178,9 @@ pub(super) fn same(a: &Fact, b: &Fact) -> bool {
         return a.name_id == b.name_id && a.value.as_ref().is_some_and(Value::is_null) == b.value.as_ref().is_some_and(Value::is_null);
     }
     match (&a.value, &b.value) {
-        (Some(x), Some(y)) => same_value(&a.kind, x, &b.kind, y, || matches!((whole(a), whole(b)), (Some(a), Some(b)) if ears::same(&a, &b))),
+        (Some(x), Some(y)) => {
+            same_value(&a.kind, x, &b.kind, y, || matches!((whole(a), whole(b)), (Some(a), Some(b)) if ears::same(&a, &b)))
+        }
         (None, None) => {
             let words = |f: &Fact| f.readings.first().map(|r| r.text.clone()).unwrap_or_default();
             a.kind == b.kind && alike(&words(a), &words(b))

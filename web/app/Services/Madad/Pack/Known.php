@@ -28,37 +28,52 @@ final readonly class Known
     /**
      * @param  array<string, TopicRow>  $topics  by id
      * @param  list<FactRow>  $facts  newest said first
+     * @param  list<FactRow>  $replaced  what stood before and does not stand any more, newest said first
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
+     * @param  list<array{id: string, topic_id: ?string, said_by: ?string, happened_at: ?Carbon, start_ms: ?int}>  $dismissed  promises that only settle older ones
      */
     private function __construct(
         public ProjectFacts $door,
         public string $zone,
         public array $topics,
         public array $facts,
+        public array $replaced,
         public array $deals,
         public array $reading,
+        private array $dismissed,
     ) {}
 
     public static function of(Client $file): self
     {
         $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
-        $stands = static fn (array $fact): bool => $fact['replaced_at'] === null && $fact['proof'] !== [];
+        // First of all: what is read from a call after this is not here yet, and then no deal is sure (ProjectFacts::deal).
+        $reading = $door->reading();
+        $facts = array_filter($door->facts(), static fn (array $fact): bool => $fact['proof'] !== []);
+        $stands = static fn (array $fact): bool => $fact['replaced_at'] === null;
 
         return new self(
             door: $door,
             zone: app(SettingsRepository::class)->timezoneFor(User::query()->find($file->user_id)),
             topics: array_column($door->topics(), null, 'id'),
-            facts: array_values(array_filter($door->facts(), $stands)),
-            deals: array_filter($door->deal(), $stands),
-            reading: $door->reading(),
+            facts: array_values(array_filter($facts, $stands)),
+            replaced: array_values(array_filter($facts, static fn (array $fact): bool => ! $stands($fact))),
+            deals: array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []),
+            reading: $reading,
+            dismissed: $door->dismissedPromises(),
         );
     }
 
-    /** @return list<Promise> the promises nobody kept yet, newest first */
+    /** @return OpenPoints<FactRow> what is still open: the same for the pack, the page before a call and the page of the file */
+    public function points(): OpenPoints
+    {
+        return new OpenPoints($this->facts, $this->dismissed);
+    }
+
+    /** @return list<Promise> the promises that are still open, newest first */
     public function promises(): array
     {
-        return array_map($this->promise(...), (new OpenPoints($this->facts))->promises());
+        return array_map($this->promise(...), $this->points()->promises());
     }
 
     /**
@@ -73,6 +88,54 @@ final readonly class Known
 
         return ['id' => $newest['id'], 'topic' => $this->topics[(string) $newest['topic_id']], 'by' => (string) $newest['said_by'], 'due' => $promise['due'],
             'times' => count($promise['said']), 'proof' => array_slice(array_merge(...array_column($promise['said'], 'proof')), 0, self::PROOFS)];
+    }
+
+    /**
+     * A point of OpenPoints, as the page before a call and the page of the file say it.
+     *
+     * @param  array{what: string, fact: FactRow, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<FactRow>}  $point
+     * @return array<string, mixed>
+     */
+    public function open(array $point): array
+    {
+        if (! isset($point['said'])) {
+            return ['what' => $point['what'], ...array_filter(['yes_by' => $point['yes_by'] ?? null]), ...$this->fact($point['fact'])];
+        }
+        $promise = $this->promise(['due' => $point['due'] ?? null, 'said' => $point['said']]);
+
+        return array_filter([
+            'what' => 'promise', 'id' => $promise['id'], 'topic' => self::topic($promise['topic']), 'by' => $promise['by'], 'due' => $promise['due'],
+            'late' => $point['late'] ?? false, 'times' => $promise['times'], 'proof' => $promise['proof'],
+        ], static fn (mixed $part): bool => $part !== null);
+    }
+
+    /**
+     * A fact with its proof, as both pages say it.
+     *
+     * @param  FactRow  $fact
+     * @return array<string, mixed>
+     */
+    public function fact(array $fact): array
+    {
+        return array_filter([
+            'id' => $fact['id'],
+            'topic' => isset($this->topics[$fact['topic_id'] ?? '']) ? self::topic($this->topics[$fact['topic_id']]) : null,
+            'by' => $fact['said_by'],
+            'value' => $fact['value'] === null ? null : self::value($fact['value']),
+            'soft' => ($fact['value']['soft'] ?? false) ?: null,
+            'tax' => $fact['value']['tax'] ?? null,
+            'at' => $this->at($fact['happened_at'] ?? $fact['confirmed_at']),
+            'proof' => $fact['proof'],
+        ], static fn (mixed $part): bool => $part !== null);
+    }
+
+    /**
+     * @param  TopicRow  $topic
+     * @return array{id: string, kind: string, names: array<string, string>}
+     */
+    public static function topic(array $topic): array
+    {
+        return ['id' => $topic['slug'], 'kind' => $topic['kind'], 'names' => $topic['names']];
     }
 
     /** A time as the call record writes it, in the person's own time zone. */

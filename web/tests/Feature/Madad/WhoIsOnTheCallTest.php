@@ -76,6 +76,16 @@ it('gives a file its name, its kind and the reason, and nothing else', function 
         ->assertExactJson(['files' => [['id' => $file->id, 'name' => 'Harbor Foods', 'kind' => 'client', 'why' => 'name']], 'more' => false]);
 });
 
+it('never takes a number of another country for the person: only one written without its country can be two', function () {
+    whoFile($this->me, 'Dubai', ['phone' => '+971 50 123 4567'], 90);
+    expect(whoNames($this->me, ['number' => '+966 50 123 4567']))->toBe([])
+        ->and(whoNames($this->me, ['number' => '00971 50 123 4567']))->toBe(['Dubai: number'])
+        ->and(whoNames($this->me, ['number' => '050 123 4567']))->toBe(['Dubai: number']);
+    whoFile($this->me, 'Riyadh', ['phone' => '+966 50 123 4567'], 60);
+    expect(whoNames($this->me, ['number' => '+966 50 123 4567']))->toBe(['Riyadh: number'])
+        ->and(collect(whoNames($this->me, ['number' => '050 123 4567']))->sort()->values()->all())->toBe(['Dubai: number', 'Riyadh: number']);
+});
+
 it('takes the number first, then an address, then the whole name, then a name in the title', function () {
     whoFile($this->me, 'By number', ['phone' => '0300 1234567'], 90);
     whoFile($this->me, 'By name', ['name' => 'Sara Khan'], 1);
@@ -147,6 +157,23 @@ it('takes the one spoken to last in this app only when the screen says nothing a
         ->and(whoNames($this->me, ['name' => 'A Stranger', 'app' => 'zoom']))->toBe([])
         ->and(whoNames($this->me, ['number' => '+1 202 555 0100', 'app' => 'zoom']))->toBe([]);
 });
+
+it('takes nobody for the one of last time when the title can name somebody new', function (string $title, bool $last) {
+    whoFile($this->me, 'Last on Zoom', ['name' => 'Sara'], 3, SourceApp::Zoom);
+
+    expect(whoNames($this->me, ['title' => $title, 'app' => 'zoom']))->toBe($last ? ['Last on Zoom: last'] : []);
+})->with([
+    ['Weekly call with Omar Saleh', false],
+    ['Omar Saleh | Zoom', false],
+    ['مكالمة مع عمر صالح', false],
+    ['WhatsApp – +966 50 123 4567', false],
+    ['Zoom Meeting', true],
+    ['(1) WhatsApp voice call 0:12', true],
+    ['Meet – abc-defg-hij', true],
+    ['مكالمة فيديو واردة', true],
+    ['واٹس ایپ ویڈیو کال', true],
+    ['  ', true],
+]);
 
 it('answers about a teammate\'s file, another workspace\'s and a deleted one as about a name nobody has', function () {
     $workspaces = app(Workspaces::class);

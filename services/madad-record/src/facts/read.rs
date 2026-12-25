@@ -1,9 +1,11 @@
 //! Every fact of one text, with its place: what the shared reader finds, the names of the call, and the answers yes, no and
 //! "not yet". No two of them stand at the same place.
 
-use madad_core::key_facts::{self, Fact as Core};
-use madad_core::names::NameList;
-use madad_core::text::arabic_letters;
+use std::collections::HashMap;
+
+use madad_core::key_facts::{self, End, Fact as Core};
+use madad_core::names::{NameList, Written};
+use madad_core::text::slice;
 use serde_json::{Value, json};
 
 use super::text::Text;
@@ -54,13 +56,14 @@ impl Piece {
         }
     }
 
-    fn of_core(core: Core) -> Option<Self> {
+    pub fn of_core(core: Core) -> Option<Self> {
         let at = (usize::try_from(core.start).ok()?, usize::try_from(core.end).ok()?);
         if at.0 >= at.1 {
             return None;
         }
         Some(Piece {
             unit: value::unit_of(&core),
+            per: core.per.clone().filter(|_| core.kind == "amount"),
             two_meanings: if core.two_meanings.len() > 1 { core.two_meanings.clone() } else { Vec::new() },
             also: value::also_of(&core),
             covers: vec![at],
@@ -85,8 +88,6 @@ pub(super) fn overlap(a: Span, b: Span) -> bool {
 /// All facts of the text, in its order.
 pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
     let mut found: Vec<Piece> = key_facts::read(text.raw, Some(text.lang)).into_iter().filter_map(Piece::of_core).collect();
-    drop_words_like_numbers(text, &mut found);
-    digit_by_digit(text, &mut found);
     if let Some(answer) = answer(text) {
         put(&mut found, answer);
     }
@@ -97,7 +98,6 @@ pub(super) fn read(text: &Text, names: &NameList) -> Vec<Piece> {
     whole_words(text, &mut found);
     said_twice(text, &mut found);
     ranges(text, &mut found);
-    how_often(text, &mut found);
     soft(text, &mut found);
     found
 }
@@ -120,68 +120,6 @@ fn put(found: &mut Vec<Piece>, mut new: Piece) {
         !inside
     });
     found.push(new);
-}
-
-/// اسی means 80, and in "اسی ہفتے" it means "this very".
-fn drop_words_like_numbers(text: &Text, found: &mut Vec<Piece>) {
-    let not_a_number = &lists().of(text.lang).not_a_number;
-    found.retain(|p| !(value::counts(&p.kind) && not_a_number.at(&text.words, text.words_at(p.at).0).is_some()));
-}
-
-/// "five-zero" is 50. The shared reader stops at the five, except for the four digits and more of a phone number.
-fn digit_by_digit(text: &Text, found: &mut Vec<Piece>) {
-    let digits = &lists().of(text.lang).digits;
-    let mut k = 0;
-    while k < text.words.len() {
-        let mut said = String::new();
-        let mut hyphens = true;
-        while let Some(digit) = text.words.get(k + said.len()).and_then(|w| digits.get(&w.word)) {
-            if !said.is_empty() {
-                let gap = text.behind(k + said.len() - 1);
-                if !matches!(gap, [' '] | ['-'] | [] | [' ', '-', ' ']) {
-                    break;
-                }
-                hyphens &= gap == ['-'];
-            }
-            said.push(*digit);
-        }
-        let n = said.len();
-        if (2..=3).contains(&n)
-            && let Some(at) = text.span_of((k, k + n))
-        {
-            let next_to_each_other = n == 2 && said.as_bytes()[0] + 1 == said.as_bytes()[1];
-            let number: f64 = said.parse().unwrap_or_default();
-            let repeats = found.iter().any(|p| p.number() == Some(number) && only_signs(text.between(p.at.1, at.0)) && p.at.1 <= at.0);
-            if !said.starts_with('0') && (said.contains('0') || (hyphens && !next_to_each_other) || repeats) {
-                spell(found, at, number);
-            }
-        }
-        k += n.max(1);
-    }
-}
-
-fn spell(found: &mut Vec<Piece>, at: Span, number: f64) {
-    let mut core = Core::new("number", number, None);
-    let (mut end, mut covers) = (at.1, Vec::new());
-    // "five-zero percent": the shared reader has "zero percent"
-    if let Some(last) = found.iter().rev().find(|p| overlap(p.at, at) && p.number().is_some()).and_then(|p| p.core.as_ref())
-        && last.end as usize > at.1
-    {
-        (core.kind, core.unit, end) = (last.kind.clone(), last.unit.clone(), last.end as usize);
-    }
-    found.retain(|p| {
-        let inside = overlap(p.at, (at.0, end));
-        if inside {
-            covers.extend(&p.covers);
-        }
-        !inside
-    });
-    (core.start, core.end) = (at.0 as i64, end as i64);
-    if let Some(piece) = Piece::of_core(core) {
-        covers.push(piece.at);
-        found.push(Piece { covers, ..piece });
-        found.sort_by_key(|p| p.at);
-    }
 }
 
 fn only_signs(gap: &[char]) -> bool {
@@ -209,7 +147,7 @@ fn said_twice(text: &Text, found: &mut Vec<Piece>) {
 
 /// Grows every place to whole words. Two facts of one written word ("four-five thousand") meet at the sign between them.
 fn whole_words(text: &Text, found: &mut [Piece]) {
-    let before: Vec<Span> = found.iter().map(|p| p.at).collect();
+    let before: Vec<Span> = found.iter().map(|p| text.with_marks(p.at)).collect();
     for (k, piece) in found.iter_mut().enumerate() {
         let (from, to) = text.whole(piece.at);
         let from = if k > 0 && from < before[k - 1].1 { before[k].0 } else { from };
@@ -327,8 +265,10 @@ fn condition(text: &Text, yes: usize, from: usize) -> Option<((usize, usize), bo
 /// the words that were heard; one that could be two names of the list has no value, so nobody uses it by mistake.
 fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
     let mut out: Vec<(&'static str, Piece)> = Vec::new();
-    let mut add = |found: Vec<madad_core::names::Found>, only_same: bool| {
-        for f in found.into_iter().filter(|f| !only_same || f.how == "same") {
+    let mut add = |line: &str, only_same: bool| {
+        let found = names.search(line, text.lang);
+        let written = changes(&found.write());
+        for f in found.found().iter().filter(|f| !only_same || f.how == "same") {
             let at = (f.start, f.end);
             if only_same {
                 if out.iter().any(|(how, p)| overlap(p.at, at) && *how == "same" && p.letters() >= at.1 - at.0) {
@@ -339,8 +279,9 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
             let mut piece = Piece::new("name", None, at);
             match f.how {
                 "same" => {
-                    piece.value = Some(json!(names.write(&f.text, text.lang)));
-                    piece.name_id = f.ids.into_iter().next();
+                    let own = written.iter().find(|(place, _)| *place == at).map_or(&f.text, |(_, words)| words);
+                    piece.value = Some(json!(own));
+                    piece.name_id = f.ids.first().cloned();
                 }
                 _ if f.ids.len() == 1 => piece.value = Some(json!(f.text)),
                 _ => {}
@@ -348,9 +289,9 @@ fn names_in(text: &Text, names: &NameList) -> Vec<Piece> {
             out.push((f.how, piece));
         }
     };
-    add(names.find(text.raw, text.lang), false);
+    add(text.raw, false);
     if let Some(loose) = without_joined_letters(text) {
-        add(names.find(&loose, text.lang), true);
+        add(&loose, true);
     }
     out.into_iter().map(|(_, p)| p).collect()
 }
@@ -378,129 +319,116 @@ fn without_joined_letters(text: &Text) -> Option<String> {
     changed.then(|| chars.into_iter().collect())
 }
 
-/// What the list writes in another way than it was heard: place and new words. All together they give `names.write(text)`.
-pub(super) fn rewritten(text: &Text, names: &NameList) -> Vec<(Span, String)> {
-    let mut out = Vec::new();
-    for f in names.find(text.raw, text.lang).into_iter().filter(|f| f.how == "same") {
-        let new = names.write(&f.text, text.lang);
-        if new != f.text {
-            out.push(((f.start, f.end), new));
-        }
-    }
-    out
+/// What the list writes in another way than it was heard: place and new words. All together they give `names.write(line)`.
+pub(super) fn spellings(line: &str, lang: &str, names: &NameList) -> Vec<(Span, String)> {
+    changes(&names.write_with_map(line, lang))
 }
 
-/// Whether the list has this name in Arabic or in Latin letters. The list keeps its forms to itself, and only its debug text
-/// has them: a line in `NameList` would be better, and until it is there this is the only place that knows.
-pub(super) fn can_write(names: &NameList, id: &str, arabic: bool) -> bool {
-    let list = format!("{names:?}");
-    let row = format!("Row {{ id: {id:?}, form: \"");
-    list.split(row.as_str()).skip(1).any(|rest| {
-        let mut escaped = false;
-        let form: String = rest
-            .chars()
-            .take_while(|c| {
-                let end = *c == '"' && !escaped;
-                escaped = *c == '\\' && !escaped;
-                !end
-            })
-            .collect();
-        arabic_letters(&form) == arabic
-    })
+fn changes(new: &Written) -> Vec<(Span, String)> {
+    let chars: Vec<char> = new.text.chars().collect();
+    new.changes.iter().map(|c| (c.from, slice(&chars, c.to.0, c.to.1))).collect()
 }
 
 // ---------------------------------------------------------------- ranges, "a month", "about"
 
-/// "4 to 5 thousand", "between 10 and 15%", "دس پندرہ ہزار": two ends of one range.
+/// "4 to 5 thousand", "between 10 and 15%", "Monday to Wednesday": two ends of one range. The shared reader links two numbers;
+/// what has its unit on both sides, days, months and "two or three days" are linked here.
 fn ranges(text: &Text, found: &mut [Piece]) {
+    let places: HashMap<u64, usize> = found.iter().enumerate().filter_map(|(k, p)| Some((p.core.as_ref()?.uid, k))).collect();
+    for piece in found.iter_mut() {
+        let link = piece.core.as_ref().and_then(|c| c.range);
+        piece.range =
+            link.and_then(|(other, end)| Some((*places.get(&other)?, if end == End::Low { RangeEnd::Low } else { RangeEnd::High })));
+    }
     let mut k = 0;
     while k + 1 < found.len() {
-        if !one_range(text, &found[k], &found[k + 1]) {
-            k += 1;
-            continue;
-        }
         let (left, right) = found.split_at_mut(k + 1);
         let (low, high) = (&mut left[k], &mut right[0]);
-        if high.kind == "number" && low.kind == "amount" {
-            // SAR 4,000 to 5,000: the money is said once
-            high.kind.clone_from(&low.kind);
-            high.unit.clone_from(&low.unit);
-            if let (Some(a), Some(b)) = (&low.core, &mut high.core) {
-                (b.kind, b.unit) = (a.kind.clone(), a.unit.clone());
-            }
+        if low.range.is_none() && high.range.is_none() && one_range(text, low, high) {
+            share(low, high);
+            low.range = Some((k + 1, RangeEnd::Low));
+            high.range = Some((k, RangeEnd::High));
+            k += 1;
         }
-        low.range = Some((k + 1, RangeEnd::Low));
-        high.range = Some((k, RangeEnd::High));
-        k += 2;
+        k += 1;
     }
+}
+
+/// What is said once for both ends: 10% to 15, 4,000 riyals to 5,000, 5 to 10 January.
+fn share(low: &mut Piece, high: &mut Piece) {
+    let per = [&*low, &*high].into_iter().find_map(|p| p.core.as_ref()?.per.clone());
+    let (piece, core) = match (low.kind.as_str(), high.kind.as_str()) {
+        ("amount" | "percent" | "duration", "number") => {
+            let Some(v) = high.number() else { return };
+            let unit = low.core.as_ref().and_then(|c| c.unit.clone());
+            high.unit.clone_from(&low.unit);
+            (&mut *high, Core::new(&low.kind, v, unit.as_deref()))
+        }
+        ("number", "date") => {
+            let Some(value) = low.number().zip(high.value.as_ref()).and_then(|(v, end)| day_before(v, end)) else { return };
+            let Some(core) = value::to_core("date", &value, None) else { return };
+            (&mut *low, core)
+        }
+        _ => return,
+    };
+    piece.kind.clone_from(&core.kind);
+    piece.value = value::of_core(&core);
+    piece.core = Some(Core { odd: piece.core.as_ref().is_some_and(|c| c.odd), ..core });
+    if low.kind == "amount" {
+        (low.per, high.per) = (per.clone(), per);
+    }
+}
+
+/// 5 before "10 January" is the 5th of January.
+fn day_before(v: f64, end: &Value) -> Option<Value> {
+    let last = end.get("day")?.as_f64()?;
+    let mut date = end.as_object()?.clone();
+    date.insert("day".into(), json!(v as u8));
+    (v.fract() == 0.0 && v >= 1.0 && v < last).then_some(Value::Object(date))
 }
 
 fn one_range(text: &Text, a: &Piece, b: &Piece) -> bool {
-    let same_kind = a.kind == b.kind || (a.kind == "amount" && b.kind == "number");
-    if !same_kind || !(value::counts(&a.kind) || matches!(a.kind.as_str(), "time" | "date" | "weekday" | "month")) {
-        return false;
-    }
-    if value::counts(&a.kind) {
-        let (Some(x), Some(y)) = (a.number(), b.number()) else { return false };
-        if x >= y || (a.unit.is_some() && b.unit.is_some() && a.unit != b.unit) {
-            return false;
-        }
-    }
-    let lists = lists().of(text.lang);
+    let fits = match (a.kind.as_str(), b.kind.as_str()) {
+        ("number", "date") => a.number().zip(b.value.as_ref()).is_some_and(|(v, end)| day_before(v, end).is_some()),
+        ("amount" | "percent" | "duration", "number") => rises(a, b) && counts_nothing(text, b.at),
+        ("amount" | "percent" | "duration", _) => a.kind == b.kind && a.unit == b.unit && rises(a, b),
+        ("number", "number") => a.unit == b.unit && rises(a, b),
+        ("time" | "date" | "weekday" | "month", _) => a.kind == b.kind,
+        _ => false,
+    };
     let (from, to) = (text.words_at(a.at).1, text.words_at(b.at).0);
     let gap = text.between(a.at.1, b.at.0);
-    if Text::stops(gap) || gap.iter().any(|c| matches!(c, ',' | '،')) || from > to {
+    if !fits || Text::stops(gap) || gap.iter().any(|c| matches!(c, ',' | '،')) || from > to {
         return false;
     }
-    let is = |list: &super::words::Phrases<()>| list.at(&text.words, from).is_some_and(|(_, n)| from + n == to);
+    let numbers = a.kind == "number" && b.kind == "number"; // the shared reader has linked the ones that belong together
     if from == to {
-        // "10-15" and, where people leave the word out, دو تین
-        let sign = gap.iter().any(|c| matches!(c, '-' | '–' | '—' | '−'));
-        return sign || (value::counts(&a.kind) && a.kind == b.kind && next_to_each_other(a, b) && !gap.is_empty());
+        return !numbers && gap.iter().any(|c| matches!(c, '-' | '–' | '—' | '−'));
     }
-    let between = (1..=2).any(|n| {
-        let first = text.words_at(a.at).0;
-        first >= n && lists.between.at(&text.words, first - n).is_some()
-    });
-    is(&lists.to) || (between && is(&lists.and)) || (is(&lists.or) && next_to_each_other(a, b) && !in_question(text, to))
+    let lists = lists().of(text.lang);
+    let is = |list: &super::words::Phrases<()>| list.at(&text.words, from).is_some_and(|(_, n)| from + n == to);
+    let first = text.words_at(a.at).0;
+    let between = (1..=2).any(|n| first >= n && lists.between.at(&text.words, first - n).is_some());
+    let about = is(&lists.or) && next_to_each_other(a, b) && !in_question(text, to);
+    about || (!numbers && (is(&lists.to) || (between && is(&lists.and))))
 }
 
-/// 2 and 3, 4,000 and 5,000, 10 and 15: said together they mean "about".
+/// 2 and 3, 4,000 and 5,000, 10 and 15: with an "or" they mean "about". 15 or 50 are two different things.
 fn next_to_each_other(a: &Piece, b: &Piece) -> bool {
     let (Some(x), Some(y)) = (a.number(), b.number()) else { return false };
-    let step = [1e7, 1e6, 1e5, 1e3, 1.0].into_iter().find(|s| y >= *s).unwrap_or(1.0);
+    let step = [1e7, 1e6, 1e5, 1e3].into_iter().find(|s| y >= *s).unwrap_or(1.0);
     let (x, y) = (x / step, y / step);
-    x + 1.0 == y || (x % 5.0 == 0.0 && y == x + 5.0 && x >= 5.0)
+    x + 1.0 == y || (x % 5.0 == 0.0 && x >= 5.0 && y == x + 5.0)
 }
 
-/// "a month" belongs to the nearest amount of its sentence, and to both ends of a range.
-fn how_often(text: &Text, found: &mut [Piece]) {
-    for k in 0..found.len() {
-        if found[k].kind != "per" {
-            continue;
-        }
-        let Some(per) = found[k].value.as_ref().and_then(Value::as_str).map(str::to_string) else { continue };
-        let here = text.words_at(found[k].at);
-        let distance = |p: &Piece| -> Option<usize> {
-            let there = text.words_at(p.at);
-            let (gap, words) = if p.at.1 <= found[k].at.0 {
-                (text.between(p.at.1, found[k].at.0), here.0.saturating_sub(there.1) * 2)
-            } else {
-                (text.between(found[k].at.1, p.at.0), there.0.saturating_sub(here.1) * 2 + 1)
-            };
-            (!Text::stops(gap) && words <= 12).then_some(words)
-        };
-        let nearest = (0..found.len())
-            .filter(|n| found[*n].kind == "amount" && found[*n].per.is_none())
-            .filter_map(|n| distance(&found[n]).map(|d| (d, n)))
-            .min();
-        if let Some((_, n)) = nearest {
-            if let Some((other, _)) = found[n].range {
-                found[other].per = Some(per.clone());
-            }
-            found[n].per = Some(per);
-        }
-    }
+fn rises(a: &Piece, b: &Piece) -> bool {
+    a.number().zip(b.number()).is_some_and(|(x, y)| x < y)
+}
+
+/// No other word follows: "Shall we keep fifty?" is about the percent, "fifty pages" is not.
+pub(super) fn counts_nothing(text: &Text, at: Span) -> bool {
+    let (_, next) = text.words_at(at);
+    next > 0 && (next >= text.words.len() || Text::pauses(text.behind(next - 1)))
 }
 
 /// "about 5,000", "5,000 or so", "حوالي أسبوعين".

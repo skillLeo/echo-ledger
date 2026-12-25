@@ -1,6 +1,6 @@
 // What was learned in the call, at most five points, each with where it was said. The person decides: Right, Fix (and types what is
 // right), or Not important. Answered, a card says so and keeps its place, so the next one does not move under the pointer.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FrameIcon } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Act } from "./Act";
@@ -26,28 +26,32 @@ export function LearnedCard({ lang, learned, onAnswer }: { lang: WindowLang; lea
   const w = (key: WordKey) => word(key, lang);
   const about = `${learned.topic}: ${learned.text}`;
   const text = fixing?.trim() ?? "";
+  const card = useRef<HTMLElement>(null);
+  // The buttons and the field go with the answer; the keyboard stays at this point, and the next Tab goes on from here.
+  const fix = (to: string | null) => { card.current?.focus(); setFixing(to); };
+  const answered = (answer: LearnedAnswer) => { fix(null); onAnswer(answer); };
   return (
-    <section className="mdp-learned" aria-label={learned.topic}>
+    <section ref={card} tabIndex={-1} className="mdp-learned" aria-label={learned.topic}>
       <span className="mdp-quiet">{learned.topic}</span>
       {fixing === null ? <strong><Words lang={lang}>{learned.text}</Words></strong> : (
-        <form id={`fix-${learned.id}`} onSubmit={(e) => { e.preventDefault(); if (text) { onAnswer({ answer: "fix", text }); setFixing(null); } }}>
+        <form id={`fix-${learned.id}`} onSubmit={(e) => { e.preventDefault(); if (text) answered({ answer: "fix", text }); }}>
           <input type="text" dir="auto" aria-label={`${w("after.whatIsRight")} ${learned.topic}`} value={fixing} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setFixing(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setFixing(null); } }} />
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); fix(null); } }} />
         </form>
       )}
       <span className="mdp-quiet"><Words lang={lang}>{learned.from}</Words></span>
-      {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : "after.notSaved")}</span>}
+      {learned.failed && !learned.answer && <span className="mdp-help" role="alert">{w(learned.failed.why === "value" ? "after.needsValue" : learned.failed.why === "day" ? "after.needsDay" : learned.failed.why === "included" ? "after.needsIncluded" : "after.notSaved")}</span>}
       <div className="mdp-learned-acts">
         {learned.answer ? <span className="mdp-answered" role="status">{learned.answer !== "not_important" && <FrameIcon name="check" />}{w(SAYS[learned.answer])}</span> : fixing !== null ? (
           <>
-            <Act look="tint" label={`${w("after.save")}: ${learned.topic}`} reason={text ? null : w("after.whatIsRight")} onPress={() => { onAnswer({ answer: "fix", text }); setFixing(null); }}>{w("after.save")}</Act>
-            <Act look="quiet" onPress={() => setFixing(null)}>{w("after.cancel")}</Act>
+            <Act look="tint" label={`${w("after.save")}: ${learned.topic}`} reason={text ? null : w("after.whatIsRight")} onPress={() => answered({ answer: "fix", text })}>{w("after.save")}</Act>
+            <Act look="quiet" onPress={() => fix(null)}>{w("after.cancel")}</Act>
           </>
         ) : (
           <>
-            <Act look="tint" label={`${w("L.right")}: ${about}`} onPress={() => onAnswer({ answer: "right" })}>{w("L.right")}</Act>
-            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => setFixing(learned.failed?.typed ?? learned.text)}>{w("L.fix")}</Act>
-            <Act look="quiet" label={`${w("L.skip")}: ${about}`} onPress={() => onAnswer({ answer: "not_important" })}>{w("L.skip")}</Act>
+            <Act look="tint" label={`${w("L.right")}: ${about}`} onPress={() => answered({ answer: "right" })}>{w("L.right")}</Act>
+            <Act look="outlined" label={`${w("L.fix")}: ${about}`} onPress={() => fix(learned.failed?.typed ?? learned.text)}>{w("L.fix")}</Act>
+            <Act look="quiet" label={`${w("L.skip")}: ${about}`} onPress={() => answered({ answer: "not_important" })}>{w("L.skip")}</Act>
           </>
         )}
       </div>

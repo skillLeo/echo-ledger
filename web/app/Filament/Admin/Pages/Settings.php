@@ -12,6 +12,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\StaffDownload;
 use App\Mail\MailServerChangedMail;
 use App\Mail\TestMail;
 use App\Models\User;
@@ -29,6 +30,7 @@ use App\Services\EngineWait;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
+use App\Services\NumberChecks;
 use App\Services\RetentionPolicy;
 use App\Services\Screens\ScreenDescriptions;
 use App\Services\SessionMarkers;
@@ -344,7 +346,8 @@ class Settings extends Page
                         ->schema([
                             TagsInput::make('vocabulary_keyterms')->label('Keyterms for every recording')
                                 ->placeholder('Add a name, product or term')
-                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts. Numbers are never suggested to an engine: of “Studio 54” it gets “Studio”.')
+                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts.'
+                                    .(NumberChecks::on() ? ' Numbers are never suggested to an engine: of “Studio 54” it gets “Studio”.' : ''))
                                 ->nestedRecursiveRules(['string', 'max:50', fn () => function (string $attribute, mixed $value, \Closure $fail): void {
                                     if (($message = KeytermPolicy::validate((string) $value)) !== null) {
                                         $fail($message);
@@ -769,6 +772,7 @@ class Settings extends Page
     public function exportSettings(): StreamedResponse
     {
         $document = app(SettingsTransfer::class)->export();
+        StaffDownload::note('Settings');
 
         return response()->streamDownload(
             function () use ($document): void {

@@ -25,6 +25,12 @@ final class Book
     /** @var array<string, string>|null "ara" => "ar" */
     private static ?array $languages = null;
 
+    /** The end of a word in [isOther], a sign that no list has and that is left out of every text. */
+    public const OTHER = "\u{200b}";
+
+    /** @var array<string, true> اسے, منڈی, غداء: written like this they are other words than the listed ones they fold to */
+    private readonly array $otherWords;
+
     public readonly Words $words;
 
     public readonly Words $en;
@@ -51,6 +57,7 @@ final class Book
         self::$books = [];
         self::$languages = null;
         Lists::forget();
+        AsHeard::forget();
     }
 
     public static function directory(): string
@@ -117,13 +124,22 @@ final class Book
         return self::$books[$lang] ??= new self($lang);
     }
 
-    /** @var array{from: int|float, words: array<string, string>} "reels" behind 1,000 or more: riyals */
+    /** @var array{from: int|float, words: array<string, string>, only_before: array<string, array<string, true>>} "reels" behind 1,000 or more: riyals */
     public readonly array $lateMoney;
+
+    /** @var array{letter: string, behind: array<string, true>} 7 ليونيو: the letter in the month's own word, and what stands before the day */
+    public readonly array $monthJoined;
 
     /** @var array<string, array<string, true>> "in May", "by March", في جون: behind these words they are the month */
     public readonly array $monthSureAfter;
 
-    /** @var list<array{0: Phrases, 1: Phrases}> at least and at most, before and after: a translation must not turn them round */
+    /** @var list<array{side: int, turns: bool, number: bool, words: Phrases}> how a text says a limit; side 0 is 5,000 or more, 1 is 5,000 or less */
+    public readonly array $limits;
+
+    /** @var array{0: Phrases, 1: Phrases} beside a number these say as much as "not less than" and "not more than": تک, "only" */
+    public readonly array $limitSays;
+
+    /** @var list<array{0: Phrases, 1: Phrases}> before and after: a translation must not turn them round */
     public readonly array $turned;
 
     /** @var array<string, array<string, true>> how a translation may say the time of a prayer: "in the afternoon" */
@@ -131,6 +147,15 @@ final class Book
 
     /** A "not" written into its verb, told by the beginning and the ending: ماقدرنا, لاتسلم, مايدفعون, مانقدرش. */
     private readonly ?string $notInVerb;
+
+    /**
+     * Whether a word is another one than the listed word with the same letters. A vowel sign that is not in the list changes
+     * nothing: اِسے is اسے, but اسی is not اِسی.
+     */
+    public function isOther(string $text): bool
+    {
+        return $this->otherWords !== [] && (isset($this->otherWords[$text]) || isset($this->otherWords[(string) preg_replace('/['.Text::MARKS.']/u', '', $text)]));
+    }
 
     private function __construct(public readonly string $lang)
     {
@@ -140,10 +165,11 @@ final class Book
         $m = $d['meaning'];
         $notIn = $d['not_in'];
         $true = static fn (array $list): array => array_fill_keys(array_map('strval', $list), true);
+        $this->otherWords = $true($d['other_words'][$lang] ?? []);
         $to = static fn (array $list, string $value): array => array_fill_keys(array_map('strval', $list), $value);
         $make = static fn (array $table): Phrases => new Phrases($table, $lang, $notIn);
         // The list of this language and the English one: an Urdu speaker says "not" and "until" too.
-        $both = static fn (array $lists): array => $lang === 'en' ? $lists['en'] : array_merge($lists[$lang], $lists['en']);
+        $both = static fn (array $lists): array => array_merge($lang === 'en' ? [] : $lists[$lang] ?? [], $lists['en'] ?? []);
         // A "not" written into the next word or the one before (ماندفع, نہیںہے), and "not" only right before a word (نا کریں).
         $joined = $rough = $apart = [];
         foreach ($m['joined_not'][$lang] ?? [] as $group) {
@@ -197,8 +223,16 @@ final class Book
             // "not only", ما عليك أمر: the other language may say it without a "not"; "no problem" only as a part of its own
             'polite_not' => $make($true($m['polite_not']['words'])),
             'polite_not_alone' => $make($true($m['polite_not']['alone'])),
+            'no_limit' => $make($true($m['limits']['neither'])),
             'answer' => $make(self::flip($m['answer'])),
             'answer_alone' => $make($true($m['answer_alone']['words'])), // "we'll see": an answer only with little else around it
+            'answer_short' => $make($true($m['answer_short']['words'])), // إي, زين, خلاص: a yes only as a part of the line for itself
+            'but' => $make($true($m['answer_but']['words'])),
+            'except' => $make($true($both($m['except']['words']))),
+            'except_soft' => $make($true($both($m['except']['soft']))), // "apart from", کے علاوہ: may be said without one
+            'except_skip' => $make($true($both($m['except']['skip']))), // اس کے علاوہ is "besides"
+            'nobody' => $make($true($both($m['nobody']['words']))),
+            'nobody_first' => $make($true($both($m['nobody']['first']))), // ولا ريال, only where a part of the line begins
         ];
         $this->smallMoney = array_values(array_map(
             static fn (array $money): array => [$make($true($money['words'])), $money['in']],
@@ -212,12 +246,26 @@ final class Book
         $other = array_map('strval', $notIn[$lang] ?? []);
         $folded = static fn (array $list): array => array_fill_keys(array_map(static fn (string $x): string => Text::fold($x, $lang), array_values(array_diff(array_map('strval', $list), $other))), true);
         $all = static fn (array $list): array => array_fill_keys(array_map(static fn (int|string $x): string => Text::fold((string) $x, $lang), $list), true);
-        $this->lateMoney = ['from' => $u['late_money']['from'], 'words' => array_combine(
-            array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
-            array_values($u['late_money']['words']),
-        )];
+        $this->lateMoney = [
+            'from' => $u['late_money']['from'],
+            'words' => array_combine(
+                array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($u['late_money']['words'])),
+                array_values($u['late_money']['words']),
+            ),
+            'only_before' => array_map($all, $u['late_money']['only_before']),
+        ];
+        $link = $w['month_link']['joined'][$lang] ?? ['letter' => '', 'behind' => []];
+        $this->monthJoined = ['letter' => $link['letter'], 'behind' => $all($link['behind'])];
         $sure = $w['month_needs_day']['sure_after'][$lang] ?? [];
         $this->monthSureAfter = array_combine(array_map(static fn (string $word): string => Text::fold($word, $lang), array_keys($sure)), array_map($folded, array_values($sure)));
+        $limits = $m['limits'];
+        $this->limits = array_map(static fn (array $group): array => [
+            'side' => $group['side'] === 'most' ? 1 : 0,
+            'turns' => $group['turns'] ?? false, // "not more than"; there is no "not at least"
+            'number' => $group['number'] ?? false,
+            'words' => $make($true($group['words'])),
+        ], $limits['groups']);
+        $this->limitSays = [$make($true($limits['says']['least'])), $make($true($limits['says']['most']))];
         $this->turned = array_map(static fn (array $pair): array => [$make($true($pair[0])), $make($true($pair[1]))], $m['turned']['pairs']);
         $this->prayerSaid = array_map($folded, array_filter($w['prayer_said'], is_array(...)));
         $verb = $m['not_in_verb'][$lang] ?? null;
@@ -237,6 +285,7 @@ final class Book
             'past' => $folded($w['clock_minutes']['past']),
             'to' => $folded($w['clock_minutes']['to']),
             'time_near' => $folded($w['time_near']['words']),
+            'no_hour' => $folded($w['no_hour']['words']), // "the euro is at 4.10": a rate
             // march, may; in Arabic جون is a man's name
             'month_needs_day' => $folded([...$w['month_needs_day']['any'], ...($w['month_needs_day'][$lang] ?? [])]),
             'month_first' => $folded($w['month_first']['then']), // what may follow the day in "March 5"
@@ -272,11 +321,15 @@ final class Book
             'saturday_between' => $urdu ? $folded($w['saturday_or_week']['between']) : [],
             'range' => $folded($d['range_link']['words']),
             'range_from' => $folded($d['range_link']['from']), // "from", "between": such a range is meant as one
+            'whole_price' => $folded($u['whole_price']['words']), // لهذا المشروع, مع الضريبة: a price in two pieces is one
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),
             'not_rough' => $all($rough),
             'not_in_verb_never' => $all($verb['never'] ?? []), // words that only look like one
             'not_in_verb_not_after' => $all($verb['not_after'] ?? []), // كل ماندفع is "whatever we pay"
+            // علي ما بيجي is "Ali is not coming": the name as it is written, and what makes it "as it seems"
+            'name_before_not' => array_fill_keys($m['name_before_not']['names'][$lang] ?? [], true),
+            'as_it_seems' => $all($m['name_before_not']['not_before'][$lang] ?? []),
             'not_listed' => $folded($m['not_prefix']['listed']),
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
@@ -285,7 +338,12 @@ final class Book
             'accepts' => $folded($m['answer_with_value']['words']),
             'asks' => $folded($m['answer_asks']['words']),
             'buts' => $folded($m['answer_but']['words']),
+            'but_next' => $folded($m['answer_but']['next']), // پر is a "but" only right behind the yes or where a part of the line begins
+            'answer_short_with' => $folded($m['answer_short']['with']),
+            'except_but' => $folded($m['except']['but']), // "every day but Friday", in the other language
+            'answer_short_question' => $folded($both($m['answer_short']['question'])),
             'point_not_after' => $folded($m['point_not_after']['words']),
+            'limit_clause' => $folded($limits['clause'][$lang]), // "but", an Urdu ہے: a "not" does not reach over them to a limit
             // what may stand in one word with digits, before them (و50, رقم5) and behind them (3rd, 5kg, 5م)
             'before_digits' => $folded($m['with_digits']['before']),
             'after_digits' => $folded($m['with_digits']['after']),

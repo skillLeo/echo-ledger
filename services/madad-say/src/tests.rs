@@ -266,9 +266,11 @@ fn no_reader_finds_a_number_that_the_rule_misses() {
 }
 
 /// `days.txt` and `told.txt`: `@ rule` above its rows, and a row is `tells|language|sentence` or `other|language|sentence`.
+/// `value|language|sentence`: it tells the words of the rule by a day or a number in them.
 struct Told<'a> {
     rule: &'a str,
     tells: bool,
+    by_value: bool,
     code: &'a str,
     text: &'a str,
 }
@@ -281,8 +283,8 @@ fn told(file: &str) -> Vec<Told<'_>> {
             rule = head;
             continue;
         }
-        let [way @ ("tells" | "other"), code, text] = line.split('|').collect::<Vec<_>>()[..] else { panic!("no row: {line}") };
-        out.push(Told { rule, tells: way == "tells", code, text });
+        let [way @ ("tells" | "value" | "other"), code, text] = line.split('|').collect::<Vec<_>>()[..] else { panic!("no row: {line}") };
+        out.push(Told { rule, tells: way != "other", by_value: way == "value", code, text });
     }
     out
 }
@@ -396,7 +398,8 @@ fn the_words_of_a_rule_are_found_in_every_form() {
         ];
         for (say, rule) in ways {
             let guard = run(&say, &allowed("price"), &[from(rule)], None).map(|(guard, _)| guard);
-            if (guard == Some("private_text")) != t.tells {
+            let its_guard = if t.by_value { "private_value" } else { "private_text" };
+            if (guard == Some(its_guard)) != t.tells {
                 wrong.push(format!("{} but {guard:?}: {} | {}|{}", if t.tells { "tells" } else { "other" }, t.rule, t.code, t.text));
             }
         }
@@ -788,7 +791,7 @@ fn nothing_prints_what_it_holds() {
 #[test]
 fn every_table_of_words_is_there_and_used() {
     let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
-    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "things", "for_fine", "small", "urdu", "arabic", "known"];
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "in_order", "things", "for_fine", "small", "urdu", "arabic", "known"];
     let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
     let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
     wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));

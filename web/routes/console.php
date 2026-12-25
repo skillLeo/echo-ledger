@@ -8,6 +8,8 @@ use App\Models\DeviceReport;
 use App\Services\Deletions\DeletionCopies;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CheckSwitches;
+use App\Services\Madad\Pack\NameForms;
+use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -50,6 +52,13 @@ Schedule::command('queue:work transcript-views --queue=transcript-views --stop-w
     ->withoutOverlapping(35)
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
+// Madad: finished calls read for facts, one at a time (a question to the model can take 300 s). Only while Madad is open.
+Schedule::command('queue:work madad-reading --queue=madad-reading --stop-when-empty --max-time=55 --tries=1 --timeout=420')
+    ->everyMinute()
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->when(fn (): bool => config('madad.open') === true && (bool) config('queue.via_scheduler', true));
 
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
@@ -140,6 +149,12 @@ Schedule::call(static fn () => app(CheckSwitches::class)->look())->daily()->name
 // Who called a check wrong is forgotten each night, as soon as nothing needs it: when the week is over (a hash), and a day after
 // the call's last ticket (its own row).
 Schedule::call(static fn () => CallNumbers::forgetMarks())->daily()->name('madad-forget-check-marks')->withoutOverlapping(30);
+// A name that was deleted is not kept in other letters either (NameForms).
+Schedule::call(static fn () => NameForms::forgetGone())->dailyAt('03:50')->name('madad-forget-old-names')->withoutOverlapping(60);
+
+// A call that still waits to be read for facts (no money yesterday, a job that never came back), and one no job was told about.
+Schedule::call(static fn () => app(ReadForFacts::class)->nightly())->dailyAt('02:40')->name('madad-read-waiting-calls')->withoutOverlapping(60)
+    ->when(fn (): bool => config('madad.open') === true);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

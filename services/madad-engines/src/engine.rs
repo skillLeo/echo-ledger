@@ -4,6 +4,7 @@
 //! [`Call`] and gives back what the vendor heard. Between the two stands [`FrontDoor`], once for all engines: the off
 //! switch, the language, the clip's length, the names list, the time limit, the price and the delete after use.
 
+use std::any::Any;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -29,6 +30,9 @@ pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The usual [`Driver::linger`].
 const LINGER: Duration = Duration::from_secs(60);
 
+/// Something of the caller's own that a call to the vendor holds until it is over ([`Ask::held_by`]).
+pub type Held = Arc<dyn Any + Send + Sync>;
+
 /// What the caller knows of a clip.
 #[derive(Clone, Copy)]
 pub struct Ask<'a> {
@@ -38,15 +42,23 @@ pub struct Ask<'a> {
     pub english_inside: bool,
     /// The names of this call, the likeliest first. Terms with a number in them are never sent ([`crate::terms`]).
     pub terms: &'a [String],
+    /// Dropped by the engine when the call to the vendor is over.
+    pub held: Option<&'a Held>,
 }
 
 impl<'a> Ask<'a> {
     pub fn new(language: &'a str, terms: &'a [String]) -> Self {
-        Ask { language, english_inside: false, terms }
+        Ask { language, english_inside: false, terms, held: None }
     }
 
     pub fn with_english(self, english_inside: bool) -> Self {
         Ask { english_inside, ..self }
+    }
+
+    /// The call holds this until it is over. For a vendor that keeps a copy that can be long after the answer or the time
+    /// limit: a caller that counts the open calls itself ([`Settings::counted`]) counts this one until then.
+    pub fn held_by(self, held: &'a Held) -> Self {
+        Ask { held: Some(held), ..self }
     }
 }
 
@@ -284,7 +296,7 @@ impl FrontDoor {
             has_key,
             enabled: AtomicBool::new(settings.enabled),
             time_limit: settings.time_limit(info.kind),
-            gate: Gate::new(&info.quota, settings.relays, 1),
+            gate: Gate::new(&settings.quota(info), settings.relays, 1),
             waits: false,
             eraser,
             clean_up: CleanUp::default(),
@@ -348,7 +360,7 @@ impl FrontDoor {
         let started = Instant::now();
         let (code, names) = (language.code.clone(), checked.terms.clone());
         let call = Call { clip: clip.clone(), language, terms: Terms(checked.terms), copies: self.eraser.copies() };
-        let answer = answer::checked(self.in_time(Arc::clone(driver), call, pass).await?, clip_ms, &code, &names)?;
+        let answer = answer::checked(self.in_time(Arc::clone(driver), call, (pass, ask.held.cloned())).await?, clip_ms, &code, &names)?;
         Ok(Heard {
             engine: self.info.id,
             model: self.model,
@@ -362,13 +374,18 @@ impl FrontDoor {
         })
     }
 
-    async fn in_time(&self, driver: Arc<dyn Driver>, call: Call, pass: Pass) -> Result<Answer, EngineError> {
+    async fn in_time(
+        &self,
+        driver: Arc<dyn Driver>,
+        call: Call,
+        places: (Pass, Option<Held>),
+    ) -> Result<Answer, EngineError> {
         let (busy, counter, gate) = (self.eraser.busy(), call.copies.counter(), self.gate.clone());
         let linger = driver.linger();
         let call = async move {
             let _busy = busy;
             // The call has its place until it is over, also when nobody waits for it any more.
-            let _pass = pass;
+            let _places = places;
             let answer = driver.send(call).await;
             gate.watch(&answer);
             answer

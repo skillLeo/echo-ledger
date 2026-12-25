@@ -18,10 +18,11 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
   names of the call, the likeliest first.
 - `Heard`: the text, the words with their times and confidence, the measured time, what the vendor bills, the cost, and
   how many names were left out. An empty text is an answer: no words were heard.
-- `Settings`: `enabled`, `model`, `region`, `timeout_ms`, `sound`, `opted_out`, `relays`. An engine is off until the
+- `Settings`: `enabled`, `model`, `region`, `timeout_ms`, `sound`, `opted_out`, `relays`, `counted`. An engine is off until the
   settings turn it on. `set_enabled(false)` turns it off in the middle of a call. `sound` says whose voices the clips hold:
   `customers`, also when it is left out, or `test`. `Settings::on()` is for test sound. `relays` is how many relays share
-  the vendor's account.
+  the vendor's account. `counted`: the caller keeps to the limits of our account itself, so the built-in ones, those of a
+  small plan, do not count too.
 - Make each engine once in a process and keep it: its limits and its deletes are counted there.
 - `hear_and_tell()` says with the answer whether the clip went out. `RateLimited` and `Auth` come from our own checks too,
   and those cost nothing.

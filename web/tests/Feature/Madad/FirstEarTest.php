@@ -18,6 +18,7 @@ use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\Workspaces;
+use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
@@ -192,12 +193,13 @@ describe('what the engine is told', function (): void {
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$said): void {
             $said .= $event->message.json_encode($event->context, JSON_PARTIAL_OUTPUT_ON_ERROR);
         });
-        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون']);
+        $file = ear1File($this->device, ['Marker Nameson', 'ماركر نيمسون', 'Studio 54', 'SAR 9,750']);
         $call = ear1Call($this->device);
         $answer = ear1Ask($this->device, $call, ['file_id' => $file->id])->assertOk();
         foreach ([0, 1] as $side) {
             $context = $answer->json("grants.{$side}.init_messages.0.context");
-            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون')
+            // Never a number, also while the server's own switch for that (gt_numbers) is off.
+            expect($context['terms'])->toContain('Marker Nameson', 'ماركر نيمسون', 'Studio')->and(implode(' ', $context['terms']))->not->toMatch('/\d/')
                 ->and($context['translation_terms'])->toBe(array_map(fn (string $name): array => ['source' => $name, 'target' => $name], $context['terms']));
         }
         // Every way in which the engine or a limit says no writes a line of its own.
@@ -677,4 +679,39 @@ describe('a call read without saving', function (): void {
             test()->api(Fx::token($d))->deleteJson("/api/sessions/{$id}?forever=1")->assertNoContent();
         }],
     ]);
+});
+
+describe('the model in the usage ledger', function (): void {
+    it('is the one each engine was granted with, whatever the settings say when the report comes', function (): void {
+        config(['echoledger.stt_fallback.soniox_model' => 'stt-rt-v5']);
+        $call = ear1Call($this->device);
+        // English alone takes another model than the one every other stream runs on.
+        app(SettingsRepository::class)->set('assemblyai.fast_english', true);
+        $today = ear1AskToday($this->device, $call, ['language' => 'en'])->assertOk()->assertJsonPath('provider', 'assemblyai');
+        parse_str((string) parse_url((string) $today->json('grants.0.ws_url'), PHP_URL_QUERY), $asked);
+        ear1Ask($this->device, $call)->assertOk()->assertJsonPath('grants.0.init_messages.0.model', 'stt-rt-v6');
+        expect($asked['speech_model'])->not->toBe(AssemblyAiDriver::STREAMING_MODEL);
+
+        $model = function (string $engine, string $for = 'live_captions') use ($call): ?string {
+            $id = "model-{$engine}-{$for}";
+            test()->api(Fx::token($this->device))->postJson('/api/usage', ['report_id' => $id, 'use_case' => $for, 'provider' => $engine,
+                'session_id' => $call->id, 'streamed_ms' => 60_000, 'channels' => 1])->assertCreated();
+
+            return UsageLedgerEntry::query()->where('report_id', $id)->sole()->model;
+        };
+        expect($model('soniox'))->toBe('stt-rt-v6')
+            ->and($model('assemblyai'))->toBe($asked['speech_model'])
+            // Nothing was granted for it in this call: the settings answer.
+            ->and($model('soniox', 'dictation'))->toBe('stt-rt-v5');
+    });
+
+    it('still knows the name a call was given before the update', function (): void {
+        $call = ear1Call($this->device);
+        Cache::put('stt-granted-model:'.$call->id, 'u3-rt-pro', 3600);
+        foreach (['assemblyai' => 'u3-rt-pro', 'soniox' => config('echoledger.stt_fallback.soniox_model')] as $engine => $model) {
+            test()->api(Fx::token($this->device))->postJson('/api/usage', ['report_id' => "before-{$engine}", 'use_case' => 'live_captions', 'provider' => $engine,
+                'session_id' => $call->id, 'streamed_ms' => 60_000, 'channels' => 1])->assertCreated();
+            expect(UsageLedgerEntry::query()->where('report_id', "before-{$engine}")->sole()->model)->toBe($model);
+        }
+    });
 });

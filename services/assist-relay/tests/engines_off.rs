@@ -22,7 +22,7 @@ use futures_util::future::join_all;
 use madad_engines::engine::Pending;
 use madad_engines::{Ask, Clip, ClipEngine, EngineError, Heard, Info, SetupError, registry};
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use hearing::{SECOND, Server};
 use stage::{AGAIN, App, EAR2, Relay, Says, relay, says};
@@ -162,6 +162,31 @@ async fn a_line_does_not_go_on_with_an_engine_whose_terms_have_changed() {
     }
 }
 
+/// The row is made again twice while a line is heard: first another company gets a new key, then the engine goes off. The line
+/// still has the engine of the first row.
+#[tokio::test(start_paused = true)]
+async fn a_switch_reaches_an_engine_of_a_row_that_was_made_before_the_last_one() {
+    for (is_off, asked) in [(false, &["scribe-v3"][..]), (true, &[])] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(5_000, PLAIN));
+        relay.stage.does("scribe-v3", says(300, PLAIN));
+        server_says(&relay, rows(&["mai-2.5", "scribe-v3"]));
+        let mut app = App::new(&relay, EAR2).await;
+        app.line(PLAIN, "en", "").await;
+        app.pass(300).await;
+        assert_eq!(relay.stage.who(), ["mai-2.5"]);
+        let keys = json!({"azure_mai": {"key": "b"}, "elevenlabs": {"key": "a"}});
+        let keys = serde_json::from_value(json!({"keys": keys})).expect("keys");
+        relay.ears.take_keys(keys);
+        if is_off {
+            server_says(&relay, rows(&["mai-2.5"]));
+        }
+        app.pass(6_000).await;
+        assert_eq!(relay.stage.who(), asked, "off: {is_off}");
+        assert_eq!(captions(&app), 1);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_judge_that_goes_off_while_a_fact_is_listened_to_is_not_asked() {
     let fifteen = "I can pay fifteen percent first.";
@@ -223,6 +248,8 @@ async fn after_too_many_for_our_own_transcripts_no_clip_goes_there_until_the_wai
 #[derive(Debug)]
 struct Company {
     info: &'static Info,
+    /// How long it works on one of them.
+    works: Duration,
     open: AtomicUsize,
     refused: AtomicUsize,
 }
@@ -234,7 +261,7 @@ impl Company {
             self.refused.fetch_add(1, Ordering::SeqCst);
             return Err(EngineError::RateLimited { retry_after: None });
         }
-        sleep(Duration::from_secs(2)).await;
+        sleep(self.works).await;
         self.open.fetch_sub(1, Ordering::SeqCst);
         Ok(())
     }
@@ -251,10 +278,20 @@ impl ClipEngine for Door {
     fn hear<'a>(
         &'a self,
         clip: &'a Clip,
-        _: &'a Ask<'a>,
+        ask: &'a Ask<'a>,
     ) -> Pending<'a, Result<Heard, EngineError>> {
         Box::pin(async move {
-            self.0.takes().await?;
+            // As with every company that keeps a copy: after the time limit the call goes on by itself, with what it holds.
+            let (company, held) = (Arc::clone(&self.0), ask.held.cloned());
+            let call = tokio::spawn(async move {
+                let answer = company.takes().await;
+                drop(held);
+                answer
+            });
+            let answer = timeout(Duration::from_secs(4), call).await;
+            answer
+                .map_err(|_| EngineError::Timeout)?
+                .expect("the company")?;
             Ok(Heard {
                 engine: self.0.info.id,
                 model: self.0.info.models[0],
@@ -297,9 +334,10 @@ fn engines_at(company: &Arc<Company>) -> Engines {
     engines
 }
 
-fn company(id: &str) -> Arc<Company> {
+fn company(id: &str, works: u64) -> Arc<Company> {
     Arc::new(Company {
         info: registry::info(id).expect("an engine"),
+        works: Duration::from_secs(works),
         open: AtomicUsize::new(0),
         refused: AtomicUsize::new(0),
     })
@@ -307,7 +345,7 @@ fn company(id: &str) -> Arc<Company> {
 
 #[tokio::test(start_paused = true)]
 async fn however_many_clips_there_are_a_transcript_of_a_customer_finds_its_place() {
-    let company = company("scribe-v3");
+    let company = company("scribe-v3", 2);
     let engines = engines_at(&company);
     let mut rows = rows(&["scribe-v3"]);
     // Less than half of eight, as the server says it.
@@ -329,9 +367,43 @@ async fn however_many_clips_there_are_a_transcript_of_a_customer_finds_its_place
     assert_eq!(money.used(), 15 * price, "what never left costs nothing");
 }
 
+/// The relay waits four seconds for an answer, and the company works on for twenty. The clip keeps its place until then.
+#[tokio::test(start_paused = true)]
+async fn a_clip_the_company_still_works_on_keeps_its_place() {
+    let company = company("scribe-v3", 20);
+    let engines = engines_at(&company);
+    let mut rows = rows(&["scribe-v3"]);
+    rows["companies"]["elevenlabs"]["at_once"] = json!(3);
+    engines.take_rows(serde_json::from_value(rows).expect("rows"));
+    let engine = engines.row().for_again("en", false).remove(0);
+    let (clip, ask) = (Clip::new(vec![1_i16; 40_000]), Ask::new("en", &[]));
+    let money = Money::of(50);
+    let start = Instant::now();
+    let transcripts = join_all((0..5).map(|_| company.takes()));
+    let clips = async {
+        let mut sent = Vec::new();
+        for round in 0..5 {
+            sleep_until(start + Duration::from_secs(6 * round)).await;
+            let told = join_all((0..3).map(|_| money.hear(Job::Ear2, &*engine, &clip, &ask))).await;
+            let left = told.iter().filter(|told| told.sent).count();
+            let waited = (start + Duration::from_secs(6 * round)).elapsed();
+            assert!(
+                left > 0 || waited.is_zero(),
+                "the next engine is asked at once"
+            );
+            sent.push(left);
+        }
+        sent
+    };
+    let (transcripts, sent) = tokio::join!(transcripts, clips);
+    assert!(transcripts.iter().all(Result::is_ok), "all five");
+    assert_eq!(sent, [3, 0, 0, 0, 3], "free again after twenty seconds");
+    assert_eq!(company.refused.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_would_learn_from_our_customers_has_no_place_in_the_row() {
-    let engines = engines_at(&company("scribe-v3"));
+    let engines = engines_at(&company("scribe-v3", 2));
     for (opted_out, there) in [
         (json!(true), true),
         (json!(false), false),
@@ -346,7 +418,7 @@ async fn an_engine_that_would_learn_from_our_customers_has_no_place_in_the_row()
 
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_is_not_fully_set_up_has_no_place_in_the_row() {
-    let company = company("mai-2.5");
+    let company = company("mai-2.5", 2);
     let engines = engines_at(&company);
     assert!(
         !engines.row().is_empty(),
@@ -384,7 +456,7 @@ async fn an_engine_that_is_not_fully_set_up_has_no_place_in_the_row() {
 
 #[tokio::test]
 async fn only_the_server_opens_an_engine_and_one_that_is_silent_for_long_opens_none() {
-    use hearing::Says::{Answer, Fault};
+    use hearing::Says::{Answer, Fault, Nothing};
     let relay = relay();
     let open = || relay.ears.anybody();
     let server = Server::at(Method::GET, ENGINE_ROWS_PATH);
@@ -402,14 +474,18 @@ async fn only_the_server_opens_an_engine_and_one_that_is_silent_for_long_opens_n
     server.after(SECOND * 15).await;
     assert!(open());
 
-    // What is no answer changes nothing, until it has been so for as long as a ticket lasts.
+    // What is no answer changes nothing for a minute.
     server.says(Answer(json!({"engines": []})));
     server.after(SECOND * 15).await;
     server.says(Fault);
-    server.after(SECOND * 60 * 13).await;
+    server.after(SECOND * 19).await;
+    server.says(Nothing);
+    server.after(SECOND * 19).await;
     assert!(open());
-    server.after(SECOND * 60 * 2).await;
-    assert!(!open());
+    // Then it is over, also between two questions and while one waits for its answer.
+    server.after(SECOND * 9 / 2).await;
+    server.after(SECOND * 2).await;
+    assert!(!open(), "a switch may be off for a minute now");
     server.says(Answer(rows(&ROW)));
     server.after(SECOND * 15).await;
     assert!(open(), "it is back");

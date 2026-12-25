@@ -124,6 +124,38 @@ fn the_words_are_those_of_finished_calls() {
     );
 }
 
+/// The table of finished calls grows by itself, and there "great" may be a yes. Here nobody may agree to a price with it.
+#[test]
+fn each_word_that_makes_a_yes_was_looked_at() {
+    let table: Value = serde_json::from_str(include_str!("../data/words.json")).expect("words");
+    let live: Value = serde_json::from_str(include_str!("../data/live.json")).expect("live.json");
+    for (list, langs) in live["looked_at"].as_object().expect("looked_at") {
+        for (lang, seen) in langs.as_object().expect("languages") {
+            let words = table["lists"][list][lang].as_array();
+            let words: Vec<&str> = words
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let letters: usize = words.iter().map(|word| word.chars().count()).sum();
+            assert_eq!(
+                *seen,
+                serde_json::json!([words.len(), letters]),
+                "{list}, {lang}: look at its new words, see `about` in data/live.json"
+            );
+        }
+    }
+    // A word that is left out must be one of the table, or a slip lets it in.
+    for (list, langs) in live["leave_out"].as_object().expect("leave_out") {
+        for (lang, words) in langs.as_object().expect("languages") {
+            let of_table = table["lists"][list][lang].as_array().expect("the list");
+            for word in words.as_array().expect("words") {
+                assert!(of_table.contains(word), "{list}, {lang}: {word}");
+            }
+        }
+    }
+}
+
 #[test]
 fn two_calls_at_once_know_nothing_of_each_other() {
     let (mut a, mut b) = (Call::new("en"), Call::with_file("en", Some("p_sara")));
@@ -408,6 +440,59 @@ fn a_price_per_month_is_read_with_its_month() {
     }
 }
 
+/// "The plan is" is what people say who are not sure. In "the care plan is" it is the end of a name.
+#[test]
+fn a_name_with_a_word_of_doubt_in_it_is_no_doubt() {
+    let after = |lines: &[&str], reading: &str| {
+        let mut call = Call::new("en");
+        call.them("The care plan is 500 riyals.");
+        call.act(|deals, now| deals.read_back(now));
+        assert!(call.state_now() == AgreedState::ReadingBack);
+        call.me(reading);
+        for line in lines {
+            call.them(line);
+        }
+        call.state_now()
+    };
+    let read = "So the care plan is 500 riyals.";
+    assert!(after(&[], read) == AgreedState::WaitingThem);
+    assert!(after(&["Yes, that works."], read) == AgreedState::Agreed);
+    for reading in [
+        "The plan is 500 riyals for the care plan.",
+        "Maybe the care plan is 500 riyals.",
+    ] {
+        assert!(after(&[], reading) == AgreedState::ReadingBack, "{reading}");
+    }
+}
+
+/// Nothing in "Sounds good to me" makes a fact, so no two ears can agree on one. Then the words of both decide.
+#[test]
+fn a_yes_without_a_fact_needs_the_words_of_both_ears() {
+    let ears: [(Option<&str>, u32, bool); 6] = [
+        (Some("Sounds good to me."), 2, true),
+        (Some("That's fine with me."), 2, true),
+        (Some("Sounds good to me, but not now."), 2, false),
+        (Some("Hmm."), 2, false),
+        (None, 2, false),
+        (Some("Sounds good to me."), 1, false),
+    ];
+    for (wrote, count, taken) in ears {
+        let mut call = Call::new("en");
+        call.them(PRICE);
+        call.act(|deals, now| deals.read_back(now));
+        call.me(PRICE);
+        assert!(call.state_now() == AgreedState::WaitingThem);
+        let at = [call.ms + 500, call.ms + 2_500];
+        let mut yes = line("them-9", Side::Them, at, "Sounds good to me.", "en", WELL);
+        yes.facts.clear();
+        yes.ears = count;
+        yes.ear2 = Some(from(json!({"ms": 700, "agrees": true, "text": wrote})));
+        call.give(yes);
+        let is_agreed = call.state_now() == AgreedState::Agreed;
+        assert_eq!(is_agreed, taken, "{wrote:?}, {count} ears");
+    }
+}
+
 /// One fact of a line can be in doubt while the others are clear.
 #[test]
 fn a_not_or_a_yes_in_doubt_stops_the_value_beside_it() {
@@ -532,11 +617,11 @@ fn the_version_grows_with_every_agreement() {
     assert!(
         item.version == 2 && call.deal("t-website") == Some(4_000.0) && call.seen.cards.len() == 2
     );
-    // Without the second yes the first agreement stands again.
+    // Without the second yes the first agreement stands again. A reader drops what has a lower version, so it stays.
     call.gone(&id);
     let item = call.item("t-website").expect("the point");
     assert!(
-        item.version == 1
+        item.version == 2
             && call.deal("t-website") == Some(5_000.0)
             && call.offer("t-website") == Some(4_000.0)
     );

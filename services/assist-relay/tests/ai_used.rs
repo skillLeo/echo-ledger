@@ -11,17 +11,16 @@ use assist_relay::config::{RelayConfig, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
 use assist_relay::provider::Usage;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::{Instant, advance};
 
 const MODEL: &str = "claude-haiku-5-5";
 const ALL: [Kind; 6] = [Kind::FirstLook, Kind::KeepWarm, Kind::Sentence, Kind::ShortReply, Kind::Answer, Kind::Missed];
 const IN_TIME: Duration = Duration::from_millis(1_200);
 /// A file of 8,000 words is written into the cache, and the answer is as long as it may be.
-const MOST: Usage = Usage { input_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 12_000, output_tokens: 300 };
-const GUESS: Usage = Usage { input_tokens: 400, cached_input_tokens: 0, cache_write_tokens: 9_000, output_tokens: 300 };
+const MOST: Usage = Usage { input_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 12_000, cache_write_hour_tokens: 0, output_tokens: 300 };
 /// What the company says about a question whose file it still had.
-const USED: Usage = Usage { input_tokens: 350, cached_input_tokens: 8_700, cache_write_tokens: 0, output_tokens: 90 };
+const USED: Usage = Usage { input_tokens: 350, cached_input_tokens: 8_700, cache_write_tokens: 0, cache_write_hour_tokens: 0, output_tokens: 90 };
 
 #[derive(Debug, Default)]
 struct Purse(Mutex<Vec<CostLine>>);
@@ -42,17 +41,32 @@ impl Call {
     /// `kind_cents`: the limit of every kind in this call.
     fn new(cents: u64, kind_cents: u64) -> Call {
         let row = json!({"models": [MODEL, "nobody-knows-it"], "timeout_ms": 1_200, "most_asks": 5_000, "most_cents": kind_cents});
-        let asks: Asks = ALL.iter().map(|kind| (kind.name().to_owned(), serde_json::from_value(row.clone()).unwrap())).collect();
+        Call::with(cents, &ALL.iter().map(|kind| (kind.name(), row.clone())).collect::<Vec<_>>())
+    }
+
+    /// Only these kinds are on.
+    fn with(cents: u64, rows: &[(&str, Value)]) -> Call {
+        let asks: Asks = rows.iter().map(|(kind, row)| ((*kind).to_owned(), serde_json::from_value(row.clone()).unwrap())).collect();
         let rooms = Arc::new(Rooms::default());
         rooms.told(COMPANY, Share::default());
         let (money, purse) = (Money::of(cents), Arc::new(Purse::default()));
-        let door = Door::new(Arc::new(Shared::new(asks)), rooms, money.clone(), Kinds::default());
         let books = Books::new(Arc::new(Shared::new(RelayConfig::built_in())), purse.clone());
+        let door = Door::new(Arc::new(Shared::new(asks)), rooms, &books, money.clone(), Kinds::default());
         Call { asker: Asker::new(door, books, "c_1", Instant::now()), money, purse }
     }
 
     fn open(&self, kind: Kind) -> Result<Leave, WhyNot> {
         self.asker.open(question(kind))
+    }
+
+    /// Asks until nothing leaves any more. Each one costs the most.
+    fn use_up(&self, kind: Kind) -> usize {
+        let mut asked = 0;
+        while let Ok(leave) = self.open(kind) {
+            leave.sent().answered(Some(MOST));
+            asked += 1;
+        }
+        asked
     }
 
     fn lines(&self) -> Vec<CostLine> {
@@ -65,7 +79,7 @@ impl Call {
 }
 
 fn question(kind: Kind) -> Question {
-    Question { kind, model: MODEL, language: "ur", most: MOST, guess: GUESS, until: Instant::now() + IN_TIME }
+    Question { kind, model: MODEL, language: "ur", most: MOST, until: Instant::now() + IN_TIME }
 }
 
 fn price(usage: &Usage) -> u64 {
@@ -81,7 +95,7 @@ async fn the_highest_price_is_set_aside_before_it_leaves_and_the_rest_comes_back
     assert_eq!(call.money.used(), price(&MOST));
     sent.answered(Some(USED));
     assert_eq!(call.money.used(), price(&USED));
-    assert!(price(&USED) < price(&GUESS) && price(&GUESS) < price(&MOST));
+    assert!(price(&USED) < price(&MOST));
 }
 
 #[tokio::test(start_paused = true)]
@@ -92,12 +106,12 @@ async fn every_question_that_left_has_one_line_and_the_call_pays_what_stands_in_
     // How it ended, what is on the line, and whether somebody counted it.
     let ends = [
         (None, Some(USED), "measured", USED),
-        (None, None, "estimated", GUESS),
+        (None, None, "estimated", MOST),
         (Some(WhyNot::Refused), Some(USED), "measured", USED),
-        (Some(WhyNot::Unreadable), None, "estimated", GUESS),
+        (Some(WhyNot::Unreadable), None, "estimated", MOST),
         (Some(WhyNot::NoKey), Some(nothing), "measured", nothing),
-        (Some(WhyNot::Down), None, "estimated", GUESS),
-        (Some(WhyNot::Late), None, "estimated", GUESS),
+        (Some(WhyNot::Down), None, "estimated", MOST),
+        (Some(WhyNot::Late), None, "estimated", MOST),
         // Last: after this the company is left alone for a while.
         (Some(WhyNot::Busy), Some(nothing), "measured", nothing),
     ];
@@ -144,7 +158,7 @@ async fn a_question_that_was_dropped_is_paid_only_when_it_had_left() {
     drop(call.open(Kind::Sentence).expect("there is money").sent());
     let lines = call.lines();
     assert_eq!((lines.len(), lines[0].how, lines[0].first_ms), (1, "estimated", None), "nobody saw its end");
-    assert_eq!((call.money.used(), lines[0].micro_usd), (price(&GUESS), price(&GUESS)));
+    assert_eq!((call.money.used(), lines[0].micro_usd), (price(&MOST), price(&MOST)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -173,6 +187,10 @@ async fn when_the_money_is_gone_nothing_leaves_and_our_user_hears_it_once() {
     }
     assert!(asked > 0 && call.money.used() <= 10_000);
     assert_eq!(call.door().closed(Kind::Sentence, MODEL), Some(WhyNot::NoMoney));
+    assert!(!call.door().tells_no_money(), "a short reply may cost less");
+    for kind in [Kind::ShortReply, Kind::Answer] {
+        assert_eq!(call.open(kind).err(), Some(WhyNot::NoMoney));
+    }
     assert!(call.door().tells_no_money());
     // A new connection of the same call has a copy of the door.
     let again = call.door().clone();
@@ -196,6 +214,43 @@ async fn the_money_of_one_kind_is_not_that_of_another() {
     }
     assert_eq!(call.door().closed(Kind::Sentence, MODEL), None);
     assert!(call.open(Kind::Sentence).is_ok());
+}
+
+/// The limits of the first look are small, and sentences go on long after them.
+#[tokio::test(start_paused = true)]
+async fn our_user_hears_that_it_is_used_up_when_nobody_can_write_a_suggestion_any_more() {
+    let row = |asks: u32, cents: u64| json!({"models": [MODEL], "timeout_ms": 1_200, "most_asks": asks, "most_cents": cents});
+    let call = Call::with(500, &[("first_look", row(1, 40)), ("sentence", row(900, 2)), ("short_reply", row(2, 40)), ("answer", row(900, 0))]);
+    assert_eq!(call.use_up(Kind::FirstLook), 1);
+    assert_eq!(call.door().closed(Kind::FirstLook, MODEL), Some(WhyNot::NoMoney), "also before one more was asked for");
+    assert!(!call.door().tells_no_money(), "nobody has asked for a sentence yet, and there is money for it");
+
+    assert!(call.use_up(Kind::Sentence) > 0);
+    assert!(!call.door().tells_no_money(), "short replies go on");
+    assert_eq!(call.open(Kind::Answer).err(), Some(WhyNot::NoMoney));
+    call.open(Kind::ShortReply).expect("the first").sent().answered(Some(USED));
+    let last = call.open(Kind::ShortReply).expect("the second").sent();
+    assert!(!call.door().tells_no_money(), "the last one is on its way");
+    last.answered(Some(USED));
+    assert_eq!((call.door().tells_no_money(), call.door().tells_no_money()), (true, false), "once in a call");
+}
+
+/// The server names a model for short replies that this relay has no price for. It writes nothing, so it promises nothing.
+#[tokio::test(start_paused = true)]
+async fn a_kind_that_cannot_be_asked_does_not_hide_that_the_others_are_used_up() {
+    let row = |model: &str, ms: u64| json!({"models": [model], "timeout_ms": ms, "most_asks": 900, "most_cents": 2});
+    for other in [row("nobody-knows-it", 1_200), row(MODEL, 0), json!({"models": [], "timeout_ms": 1_200, "most_asks": 9, "most_cents": 9})] {
+        let call = Call::with(500, &[("sentence", row(MODEL, 1_200)), ("short_reply", other.clone())]);
+        for model in [MODEL, "nobody-knows-it"] {
+            assert_eq!(call.door().closed(Kind::ShortReply, model), Some(WhyNot::Off), "{other}");
+        }
+        assert_eq!((call.open(Kind::ShortReply).err(), call.door().tells_no_money()), (Some(WhyNot::Off), false), "{other}");
+        assert!(call.use_up(Kind::Sentence) > 0);
+        assert!(call.door().tells_no_money(), "{other}");
+    }
+    // Everything is switched off: nothing was used up.
+    let call = Call::with(500, &[("sentence", row(MODEL, 0))]);
+    assert_eq!((call.open(Kind::Sentence).err(), call.door().tells_no_money()), (Some(WhyNot::Off), false));
 }
 
 #[tokio::test(start_paused = true)]

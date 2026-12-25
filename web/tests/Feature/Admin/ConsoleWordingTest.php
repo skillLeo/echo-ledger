@@ -20,21 +20,6 @@ uses(AdminTestHelpers::class);
  * gone and what is left is either page text or a PHP string).
  */
 
-/**
- * The files that still write the place's name themselves, because branches of the launch hold them today: file => its
- * strings. Each gets its one line when it is free, and leaves this list then.
- */
-const PLACE_NAME_WAITING = [
-    'app/Filament/Support/ConsoleV2Nav.php' => ['Projects'],
-    'app/Filament/Support/Shell.php' => ['Projects'],
-    'app/Filament/Resources/Clients/Pages/ViewClient.php' => ['Projects'],
-    'resources/views/filament/shell/column.blade.php' => ['Projects'],
-    'resources/views/filament/clients/all-projects-v2.blade.php' => ['Projects'],
-    'resources/views/filament/clients/tab-settings-v2.blade.php' => ['It goes back to Projects with its folders.',
-        'It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.'],
-    'resources/views/filament/v2/frame-panel-projects-v2.blade.php' => ['Projects'],
-];
-
 /** Every string in the code and the views that a person could read: [path, line, text]. */
 function readableStrings(): array
 {
@@ -163,6 +148,7 @@ describe('the word for a folder', function () {
             // The same on the page with a call's captions, which shows it as "Them" or by the name the person gave.
             'app/Filament/Pages/Madad/OnTheScreen.php' => ['Client'],
             'app/Services/Callers/CallerMatcher.php' => ['Client'],
+            'app/Services/Madad/Facts/Lines.php' => ['Client'],
             'app/Services/Accuracy/ReferenceText.php' => ['(?:speaker(?:[ _-]?[0-9a-z]{1,3})?|me|client)'],
             // The stored speaker labels a Library row's snippet reads (LIST-07), the second channel's among them.
             'app/Models/Transcript.php' => ['/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/'],
@@ -263,7 +249,6 @@ describe('the name of the place that holds the projects', function () {
             // The website names nothing of Madad yet.
             'resources/views/site/home.blade.php' => ['Projects and sharing'],
             'resources/views/site/v2/home.blade.php' => ['Projects and sharing'],
-            ...PLACE_NAME_WAITING,
         ]);
 
         expect($hits)->toBe([]);

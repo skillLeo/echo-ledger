@@ -9,7 +9,7 @@ mod deals;
 mod left_out;
 
 use madad_record::input::{Away, FromChecks, Reason};
-use madad_record::record::{Agreed, CallState, Card, Fact, Line, State};
+use madad_record::record::{Agreed, CallState, Card, Fact, Line, Side, State};
 use serde::Serialize;
 
 use crate::card::{Finding, Proofs, What};
@@ -20,7 +20,7 @@ use crate::line::Seen;
 use crate::look::{self, Look, LookId, LookQuestion, Looked};
 use crate::pack::{Deal, Pack};
 use crate::promises::Promises;
-use crate::quiet::{Quiet, quiet_when};
+use crate::quiet::{self, Quiet, quiet_when};
 use crate::rules::Rules;
 use crate::said::{self, Counted, Said};
 
@@ -119,6 +119,9 @@ pub(crate) struct Open {
 /// wait with it, no longer.
 const ON_ITS_WAY_MS: u64 = 3_000;
 
+/// The rule that keeps a card back while its value is only asked for.
+const ONLY_ASKED: &str = "only_asked";
+
 impl Checks {
     pub fn new() -> Self {
         Self::default()
@@ -172,7 +175,15 @@ impl Checks {
             // Both said yes to another value: a card about it has its answer.
             let closed = self.known.take_deals(deals.collect());
             let now = self.known.lines.len().checked_sub(1);
-            self.close(Reason::Answered, now, |open| closed.iter().any(|topic| open.finding.is_about(topic)), &mut out);
+            // But for the card that our own yes has raised a moment ago: that yes is the new deal, and our user has to see what it changed.
+            let by_our_yes: Vec<String> = self.cards.iter().filter(|open| self.came_by_our_yes(open)).map(|open| open.id.clone()).collect();
+            let is_closed = |open: &Open| !by_our_yes.contains(&open.id) && closed.iter().any(|topic| open.finding.is_about(topic));
+            self.close(Reason::Answered, now, is_closed, &mut out);
+            // What was only asked for may be the deal now, also when nobody here has heard our yes.
+            for seen in self.known.lines.iter_mut().filter(|seen| seen.kept_quiet.contains(&ONLY_ASKED)) {
+                seen.is_checked = false;
+            }
+            self.go_on(&mut out);
         }
         out
     }
@@ -183,7 +194,10 @@ impl Checks {
     pub fn line(&mut self, line: &Line) -> (Step, Vec<Out>) {
         let mut out = Vec::new();
         let step = match self.take_line(line, &mut out) {
-            Some(at) => self.ask(at),
+            Some(at) => {
+                self.check_the_question_before(at);
+                self.ask(at)
+            }
             None => Step::Quiet,
         };
         self.go_on(&mut out);
@@ -194,10 +208,28 @@ impl Checks {
         let mut out = Vec::new();
         if let Some(at) = self.known.position(line_id) {
             self.take_back(at, None, Reason::LineGone, &mut out);
+            self.check_the_question_before(at);
             self.known.lines.remove(at);
             self.go_on(&mut out);
         }
         out
+    }
+
+    /// What our side says next decides whether their question before it was only one (`quiet::is_only_asked`). A line of theirs
+    /// decides it too when it comes late and ours stands behind it already.
+    fn check_the_question_before(&mut self, at: usize) {
+        if self.known.lines[at].line.side != Side::Me && at + 1 == self.known.lines.len() {
+            return;
+        }
+        let spoken = self.known.lines[..at].iter().filter(|seen| seen.is_spoken());
+        let is_open = |seen: &Seen| self.cards.iter().any(|open| open.line_id == seen.line.id && self.came_by_our_yes(open));
+        let questions: Vec<String> = spoken.filter(|seen| seen.kept_quiet.contains(&ONLY_ASKED) || is_open(seen)).map(|seen| seen.line.id.clone()).collect();
+        questions.iter().for_each(|id| self.known.check_again(id));
+    }
+
+    /// They only asked for the value of this card, and our user said yes to it.
+    fn came_by_our_yes(&self, open: &Open) -> bool {
+        self.known.line(&open.line_id).is_some_and(|seen| quiet::is_asked_for(seen, &open.finding))
     }
 
     /// Its place among the lines. `None`: there is nothing new in it.
@@ -211,7 +243,8 @@ impl Checks {
                 return None;
             }
             self.counts.lines += u32::from(seen.is_spoken());
-            return Some(self.known.add(seen));
+            let at = self.known.add(seen);
+            return self.make_room(at, out);
         };
         let old = &self.known.lines[at];
         if line.rev <= old.line.rev {
@@ -240,7 +273,17 @@ impl Checks {
         }
         seen.cards = old.cards;
         *old = seen;
-        Some(at)
+        self.make_room(at, out)
+    }
+
+    /// A call has room for so many lines, then the oldest are forgotten. The answer: where line `at` stands now.
+    fn make_room(&mut self, at: usize, out: &mut Vec<Out>) -> Option<usize> {
+        let gone = self.known.forget_oldest();
+        if !gone.is_empty() {
+            // Nothing that happens to such a line could take its card back any more.
+            self.close(Reason::LineGone, None, |open| open.stands_on.iter().any(|id| gone.contains(id)), out);
+        }
+        at.checked_sub(gone.len())
     }
 
     /// Asks for the first look when the line needs it: once for the same words, and already before the second ear has answered.
@@ -352,6 +395,12 @@ impl Checks {
                 kept_quiet.extend(found.kept_quiet);
             }
         }
+        // Right, but nobody has said it.
+        findings.retain(|finding| {
+            let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));
+            kept_quiet.extend(is_asked.then_some(ONLY_ASKED));
+            !is_asked
+        });
         let seen = &mut self.known.lines[at];
         if seen.kept_quiet != kept_quiet {
             kept_quiet.iter().for_each(|rule| self.counts.kept_quiet(rule));
@@ -402,8 +451,10 @@ impl Checks {
             };
             let Some(card) = finding.card(&id, seen, &self.known) else { continue };
             self.cards.retain(|open| open.id != id);
+            // One thing, one card: what our own yes raised goes when the next value comes.
+            self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
             self.counts.cards += u32::from(is_new);
-            self.quiet.given(&id, seen, &finding);
+            self.quiet.given(&id, &self.known.lines[at], &finding);
             self.known.lines[at].cards += u32::from(is_new);
             let stands_on = card.made_from.iter().map(|from| from.line_id.clone()).collect();
             let facts = finding.facts();

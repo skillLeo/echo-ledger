@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cu (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cv (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
 2.0.0-ct (proposed 2026-12-25, accepted when merged; built on 2.0.0-cq; see "`POST /api/stt/token`"): live captions, dictation and a practice's speech never stream from ElevenLabs any more: it keeps live sessions and has no call to delete them. ElevenLabs stays an engine for recordings. Where AssemblyAI has no key or does not hear the language, live captions of an app that speaks Soniox's stream, on a plan with Soniox, get a Soniox grant. The `503 provider_not_configured` of `live_captions` says "Live captions are not available right now. Your transcript comes after the recording." No field changes; apps keep reading `elevenlabs_realtime` for older servers.
 2.0.0-cs (proposed 2026-12-25, accepted when merged; built on 2.0.0-cm; see `PATCH /api/transcripts/{id}` and "Vocabulary (since v1.1)"): a corrected number is no rule. `learn` no longer offers a correction that changes a number, an amount, a percent, a date or a time, in digits or in English, Arabic or Urdu words ("4,000" → "5,000", "چار" → "پانچ", "May" → "March"), and `POST /api/vocabulary/replacements` answers one with `422 number_rule` and a sentence to show. Rules a project already has stay, and one typed by hand in the project's settings on the web is still saved. The apps change nothing
@@ -158,7 +159,9 @@ Every addition below is marked **(since v1.1)**.
 - `GET /api/config` → `api_version` tells a client which contract the server speaks **(since v1.1)**. When the field
   is absent the server is v1: clients then skip open sessions, `session_id`, `POST /api/usage` and use the one-shot
   `POST /api/sessions`.
-- Device apps pin the server's SPKI SHA-256 set (`pins`), current + backup. Provider WebSockets are NOT pinned.
+- Device apps pin the server's SPKI SHA-256 set (`pins`, current + backup) when the server lists one; with an empty list
+  they check its certificate as every HTTPS client does. The relay's own pins (`relay_pins`) are always needed: without
+  them an app does not connect to it. Provider WebSockets are NOT pinned.
 - Provider API keys never appear in any response. Streaming grants are short-lived tokens only.
 
 ### Error codes (since v1.1)
@@ -427,7 +430,8 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
 - `POST /api/account/export` — `library:read`, `{"password"}`, `{"otp"}` or `{"email_code"}` (since 2.0.0-bq; needed
   while `export_proof` is on, checked whenever sent) → `202 {"id": "01JF…", "status": "making"}`; `GET
   /api/account/export/{id}` → `{"id", "status": "making" | "ready" | "failed", "url": "…" | null, "expires_at"}`:
-  one ZIP with every recording's audio, transcripts (all views made), screens, project files and notes, and a
+  one ZIP with every recording's audio, transcripts (all views made), finished runs of Compare engines
+  (`comparison-<engine>-<model>-….txt` and `.json`), screens, project files and notes, and a
   `manifest.json`; since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
   lines, suggestions, facts, summary, report and usage, from every workspace), and since 2.0.0-p a `library.json` with
   the person's lists and saved views of every workspace (the manifest's `library` names it). The export is kept for 24 hours. Each answer's link works for 10 minutes and once: ask again for a new one when it is used or old. The account's email gets a link to Privacy & data in the console, which asks for the sign-in and "Confirm it's you".
@@ -2504,7 +2508,7 @@ need `label`, `delete` makes tombstones exactly like `DELETE /api/sessions/{id}`
 `{"ids": [...], "format": "txt|md|srt|vtt|json|docx|html"}` (`html` since 2.0.0-h, as `GET /api/transcripts/{id}/export` has it) → `200 application/zip` with one file per finished final
 transcript (names as in `GET /api/transcripts/{id}/export`, numbered when two match) and the header
 `X-Export-Count`. Recordings without a finished transcript are skipped; when none has one, `409 nothing_to_export`.
-Since v1.4 an optional `"view"` (roman | english | urdu) exports each transcript in that Show as view when it is
+Since v1.4 an optional `"view"` (roman | english | urdu; `arabic` since Madad, where made) exports each transcript in that Show as view when it is
 ready (the others keep their own words), with the same unsure-word markers.
 
 ### `POST /api/clients` — `sessions:write` (since v1.1)
@@ -2661,6 +2665,7 @@ that is already in a project.
   (`contact` is a phone number or an email and adds a contact; `app` is a `source_app` wire value; ≤ 120
   characters) → `201 {"data": <rule>}`; the same rule again on the same project → `200` with the existing rule. The
   same kind and value on another project is `409 rule_exists` (with `client_id` and `client_name` of that project).
+  A phone number is the same value with and without its country's code (since 2.0.0-cv).
   Within a kind the oldest rule wins.
 - `DELETE /api/clients/{id}/rules/{rule}` — `sessions:write` → `204`; `404 rule_not_found`.
 
@@ -3022,7 +3027,7 @@ unless a share link of the recording allows downloads.
 - Labels everywhere (pack, ZIP, text, connector): `Screen N at t — description`, or `Screen N at t` without one.
 
 ### Meeting pack (since v1.5)
-- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|original&include_audio=0|1` — `library:read`:
+- `GET /api/sessions/{id}/pack?format=html|zip&view=roman|english|urdu|arabic|original&include_audio=0|1` — `library:read`:
   - `html`: one self-contained page, ready to print: a title page (title, date, length, people, project), then the
     transcript in the view, each screen placed at its moment with the label "[Screen 7 at 14:32]" (images embedded,
     print CSS, Urdu in Noto Nastaliq right to left). The apps make the **PDF** from it the way transcript PDFs are
@@ -3293,12 +3298,14 @@ run once more as Urdu. New fields:
   language (Whisper on Groq); the marks win over detection. `GET /api/sessions/{id}` returns `language_marks`.
 - Caller names: `POST /api/sessions` and `POST /api/sessions/{id}/finish` take `caller: {"name", "number", "source"}`
   (all optional; name up to 120 characters, number up to 40, `source` one of `whatsapp_notification`, `window_title`,
-  `calendar`, `contacts`, `phone`, `manual`). The server matches it to a client contact (phone number by its last 10
-  digits, then the contact's or the client's name): a match files the recording under that client when the device
-  chose none, and gives it the contact's language when it has none. The title becomes "Call with <name>" (a
-  `window_title` or `calendar` name is used as it is) unless a title was set. Library items and `GET /api/sessions/{id}`
-  carry `caller` (or `null`). Moving a recording into a client folder (`PATCH /api/sessions/{id}`) saves its caller as
-  a contact of that client. Contacts are kept in the console (Clients → Contacts).
+  `calendar`, `contacts`, `phone`, `manual`). The server matches it to a client contact (by phone number, then the
+  contact's or the client's name). A number is the same with and without its country's code ("050 123 4567" and "+966
+  50 123 4567", since 2.0.0-cv); two different country codes are two numbers, and a local number that contacts of two
+  countries can have matches none of them, unless one is written exactly so. A match files the recording under that
+  client when the device chose none, and gives it the contact's language when it has none. The title becomes "Call with
+  <name>" (a `window_title` or `calendar` name is used as it is) unless a title was set. Library items and `GET
+  /api/sessions/{id}` carry `caller` (or `null`). Moving a recording into a client folder (`PATCH /api/sessions/{id}`)
+  saves its caller as a contact of that client. Contacts are kept in the console (Clients → Contacts).
 - Transcript segments: `uncertain: true` when the engine was not sure of the whole line (Whisper's average
   log-probability below -0.8, Azure's phrase confidence below 0.5), and `words[].confidence` (0-1; AssemblyAI,
   ElevenLabs, Soniox) below 0.5 marks a word uncertain. The apps and the console underline both with dots and a tap
@@ -3458,6 +3465,20 @@ starts it again. Apps show "Converting to Roman Urdu… 60%" (with a spinner) wh
 and "Couldn't convert to Roman Urdu · Try again" on `failed`. Copies (Copy text, with timestamps, Copy for AI, WhatsApp
 text) use the default view once it is `ready` and the original words before; Copy for AI's header then says
 `Language: Roman Urdu`.
+**Arabic view (Madad; proposed, the contract revision is given at merge).** While the interface flag `gt_captions` is on
+for the person whose recording it is, English and Urdu calls get one more view, `arabic`: a translation into Modern
+Standard Arabic, as Gulf business email is written, last in `available` (`urdu`, `arabic` for English; `roman`, `urdu`,
+`english`, `arabic` for Urdu). The state gains the key `arabic` (a list aligned with the segments when ready, else
+`null`), `progress` gains its entry while `making`, and Copy for AI's header says `Language: Arabic`. Views made before
+it was offered keep what they had: `available` then lists `arabic` only once the views are made again (an edit). A line
+whose Arabic is written in Urdu letters (ی ک ہ ۃ ے ٹ ڈ ڑ ں ھ), or has no Arabic letter for three words or more, is asked
+once more and then keeps its original words (`kept`); its amounts, dates and times are checked like the other views' (`check`).
+Export (`view=arabic`), share links (`view: "arabic"`), the meeting
+pack and `get_recording` take it; Word marks its lines Arabic and right to left, and the HTML export, the share page and
+the meeting pack set them in Naskh (Noto Naskh Arabic), never in the Urdu Nastaliq. Its words are searchable like the
+other views'. While the flag is off nothing changes: no `arabic` in `available`, `null` for `arabic`, and the AI is asked
+for the same three views as before. Apps: show it as "العربية" (its own name, as اردو), its lines with `lang="ar"`, right
+to left, in Naskh; an app that does not know the key leaves it out.
 
 ### `POST /api/transcripts/{id}/views` — `sessions:write` (since v1.2)
 Starts making the views on the queue: `202` with the state (`making`), or `200` when they are ready.
@@ -3470,7 +3491,7 @@ They start again next month; the transcript is here in its own words."); a trans
 edit the views are made once the transcript has not changed for 2 minutes (Wait after an edit, 0 to 600 seconds), so a
 run of edits makes them once; the state reads `making` meanwhile, and a `POST` makes them at once. Each run's usage row
 is written before each request at its worst case and set right after it, so a run stopped at its time limit is counted. `GET /api/transcripts/{id}/export`
-takes `view=roman|english|urdu` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
+takes `view=roman|english|urdu|arabic` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
 takes `view` (share links have `view`): the page opens in that view once it is made, with a label, and in the original
 words until then.
 
@@ -4183,10 +4204,11 @@ One rule: `{"kind": "contact", "number": "+92 300 1234567", "name": "Ahmed Khan"
 for the same replaces its action (and name) and answers `200`.
 - `number` is stored as the phone sends it, normalised: a leading `00` becomes `+`, a trunk `(0)` right after the
   country code is dropped ("+44 (0)20 7946 0958" is `+442079460958`), then spaces, dashes, dots and brackets are
-  removed. Matching takes the exact number first; else the one rule with the same last 10 digits when one side has no
-  country code. When two or more rules share those 10 digits (the same local number in two countries), none of them
-  matches and the call goes on to the next step. A contact without a number (a desktop call known by name only) is matched by `name`, ignoring case and extra spaces.
-  A contact rule needs `number` or `name`.
+  removed. Matching takes the exact number first; else the one rule with the same number inside its country when one
+  side has no country code (since 2.0.0-cv; the last 10 digits before, which the 8 and 9 digits of the Gulf never had
+  in common). When two or more rules share that number (the same local number in two countries), none of them matches
+  and the call goes on to the next step. A contact without a number (a desktop call known by name only) is matched by
+  `name`, ignoring case and extra spaces. A contact rule needs `number` or `name`.
 - `name` is for showing only ("For Ahmed Khan: Transcribe every call"), 1 to 120 characters.
 - `group` is `favourites` | `saved_contacts` | `unknown_numbers`. `source_app` is any Source but `voice_note` and
   `other`.
@@ -4600,7 +4622,7 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 |---|---|---|
 | `list_projects` | `parent_id` (optional) | Projects with id, name, path, recording count and last recording date. |
 | `search` | `query` (2–200 characters), `project_id` (optional), `limit` (1–25, default 10) | Matches in titles, transcript text and screen text: recording id, title, date, project, the matching line and its time. |
-| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
+| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`, `arabic`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
 | `get_project_brief` | `project_id` | The project's brief, notes and instructions, contacts, file names, memory and the latest call notes (memory and call notes only when AI notes are in the plan). |
 | `list_recent` | `n` (1–50, default 10), `project_id` (optional) | The latest recordings: id, title, date, length, project and app. |
 

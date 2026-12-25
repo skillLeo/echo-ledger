@@ -8,6 +8,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
 use App\Models\User;
+use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Query\Grammars\MariaDbGrammar;
 use Illuminate\Support\Arr;
@@ -96,11 +97,12 @@ it('gives what was heard in one call, with what the person answered, and how far
     $source = ['source_type' => 'call', 'capture_session_id' => $call, 'transcript_id' => $w['transcript']->id];
     $taken = $door->takeToRead($source, $read);
     expect($door->heardIn($call)['state'])->toBe('reading');
+    // A job says first that it read the call, and saves what it found in the same transaction.
+    $door->wasRead($taken, 'read', ['kept' => 4]);
     $first = screensYes($w, $topic, 3, 5000);
     $second = screensYes($w, $topic, 9, 5200);
     $third = screensYes($w, $topic, 12, 700);
     $offer = screensYes($w, $topic, 15, 650, ['status' => 'offered', 'answer' => null]);
-    $door->wasRead($taken, 'read', ['kept' => 4]);
 
     // Another call of the same file, and one of another file of the same person.
     $other = CaptureSession::factory()->create(['user_id' => $w['user']->id, 'client_id' => $w['client']->id, 'workspace_id' => $w['client']->workspace_id]);
@@ -689,6 +691,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     $saves = [
         'saveTopic' => fn () => $door->saveTopic('x', 'price', ['en' => 'x'], 'code'),
         'holdTopic' => fn () => $door->holdTopic($topic, $topic),
+        'dropNameForms' => fn () => $door->dropNameForms([NameForms::idOf('x')]),
         'addFact' => fn () => $door->addFact($call),
         'confirm' => fn () => $door->confirm('x'),
         'fix' => fn () => $door->fix('x', 'x'),
@@ -700,11 +703,18 @@ it('locks before it reads in everything it saves, from the top down', function (
         'removeRule' => fn () => $door->removeRule('x'),
         'addAgreement' => fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $w['session']->id]),
         'markSent' => fn () => $door->markSent('x'),
+        'takeBack' => fn () => $door->takeBack('x'),
+        'waits' => fn () => $door->waits(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id'])),
+        'wordsChanged' => fn () => $door->wordsChanged($w['session']->id, $w['transcript']->id),
+        'lookedAgain' => fn () => $door->lookedAgain($w['session']->id, $w['transcript']->id, [], ['text_hash' => 'x', 'reason' => null], fn (): bool => true),
+        'iAm' => fn () => $door->iAm($w['session']->id, $w['transcript']->id, 'A'),
+        'forgetCall' => fn () => $door->forgetCall($w['session']->id),
         'takeToRead' => fn () => $door->takeToRead(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id']), ['text_hash' => 'x', 'reader' => 'x', 'prompt' => 'x']),
         'wasRead' => fn () => $door->wasRead(['id' => 'x', 'text_hash' => 'x', 'try' => 1, 'my_speaker' => null, 'links' => Arr::only($call, ['capture_session_id', 'transcript_id'])], 'read'),
     ];
-    // Every way in is here, or only reads.
-    $reads = ['topics', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage'];
+    // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other.
+    $reads = ['topics', 'nameForms', 'withNameForms', 'facts', 'dismissedPromises', 'fact', 'heardIn', 'deal', 'waiting', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall',
+        'nextToRead', 'whereCallsWait', 'unreadCalls', 'toLookAt', 'mySpeaker', 'askWho'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
@@ -722,8 +732,8 @@ it('locks before it reads in everything it saves, from the top down', function (
             }
             expect($locks)->toBe([
                 'workspaces lock in share mode', 'users lock in share mode',
-                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead'], true) ? ['transcripts lock in share mode'] : []),
-                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm'], true) ? ['transcripts lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'takeToRead', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'iAm', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
                 'clients for update',
             ], $name);
         }

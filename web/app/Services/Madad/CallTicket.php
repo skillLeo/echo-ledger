@@ -74,7 +74,7 @@ final class CallTicket
      * A ticket for the call [$callId] of [$device]. The order of the answers says nothing about anybody else's call:
      * first whose it is, then whether it runs, then what the person may do, then the money.
      *
-     * @param  array{file_id?: string|null, langs?: array{me?: string|null, them?: string|null}}  $asked
+     * @param  array{file_id?: string|null, file_v?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
      * @return array{url: string, token: string, expires_at: string, rights: list<string>}
      */
     public function for(Device $device, string $callId, array $asked = []): array
@@ -98,7 +98,9 @@ final class CallTicket
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file) {
+            // An app that says which choice it knew picks only on top of that one: the call may have been moved on the website
+            // since. Without the number a pick counts: the app asks with one when its person picks, and never again.
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
@@ -242,9 +244,14 @@ final class CallTicket
     /** The relay's address for these tickets; `503` while there is none, no key, or a relay that would refuse them. */
     private function address(): string
     {
-        $url = RelayToken::url($this->settings->get('relay.url'));
+        $setting = $this->settings->get('relay.url');
+        $beside = self::besideThisServer($setting);
+        $url = $beside ?? RelayToken::url($setting);
         if ($url === null || ! $this->keys->ready()) {
             throw CallKeys::notSetUp();
+        }
+        if ($beside !== null) {
+            return $beside.self::PATH;
         }
         $report = $this->relay->recent() ?? $this->relay->check();
         if (! $report['ok'] || ! in_array(self::RELAY_FEATURE, $report['features'], true)) {
@@ -252,6 +259,21 @@ final class CallTicket
         }
 
         return substr($url, 0, -strlen(RelayToken::PATH)).self::PATH;
+    }
+
+    /**
+     * A relay on the same computer as this server, for a call that is played there as a whole: the setting is exactly
+     * `ws://127.0.0.1:<port>`, and the server runs on somebody's own computer or in the tests. A deployed server never
+     * hands it out, whatever is set, and of the apps only EchoLedger Test takes it. RelayHealth asks public addresses
+     * only, so its health is not asked.
+     */
+    private static function besideThisServer(mixed $setting): ?string
+    {
+        if (! app()->environment('local', 'testing') || ! is_string($setting) || preg_match('/^ws:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/D', $setting, $m) !== 1) {
+            return null;
+        }
+
+        return (int) $m[1] <= 65535 ? $setting : null;
     }
 
     /**

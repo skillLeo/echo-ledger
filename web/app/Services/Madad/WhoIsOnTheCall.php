@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
 use App\Services\Callers\CallerMatcher;
+use App\Support\PhoneNumber;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -33,6 +34,14 @@ final readonly class WhoIsOnTheCall
     /** What meetings put behind a name, in the languages of our apps. */
     private const BEHIND_NAME = '/\s*[(\[](?:guest|host|co-?host|me|you|external|unverified|organi[sz]er|presenter|ضيف|المضيف|مضيف|مہمان|میزبان)(?:\s*[,،]\s*\p{L}+)*[)\]]\s*$/iu';
 
+    /** What the windows and notifications of calls say when they name nobody, in the languages of our apps. */
+    private const NOBODYS_WORDS = ['whatsapp', 'business', 'web', 'zoom', 'google', 'meet', 'microsoft', 'teams', 'telegram', 'signal', 'messenger', 'facebook', 'instagram',
+        'skype', 'slack', 'huddle', 'discord', 'phone', 'call', 'calling', 'voice', 'video', 'audio', 'meeting', 'room', 'chat', 'new', 'incoming', 'outgoing', 'ongoing', 'ringing',
+        'connecting', 'واتساب', 'زوم', 'تيمز', 'مكالمة', 'مكالمه', 'صوتية', 'هاتفية', 'فيديو', 'اجتماع', 'واردة', 'صادرة', 'جارية', 'واٹس', 'ایپ', 'میٹنگ', 'کال', 'فون', 'وائس', 'ویڈیو'];
+
+    /** Beside them: a clock or a counter ("0:12", "(1)"), a sign, and the code of a Google meeting. */
+    private const NO_WORD = '/^(?:\d{1,2}|[^\p{L}\p{N}]+|[a-z]{3}-[a-z]{4}-[a-z]{3})$/u';
+
     public function __construct(private int $workspaceId, private int $userId) {}
 
     /**
@@ -41,22 +50,24 @@ final readonly class WhoIsOnTheCall
      */
     public function find(?string $name, ?string $number, ?string $title, ?SourceApp $app = null): array
     {
-        $digits = CallerMatcher::digits($number);
+        $calling = PhoneNumber::read($number);
+        $keys = $calling?->keys() ?? [];
         $email = array_find(array_map(static fn (?string $text): string => mb_strtolower(trim((string) $text)), [$number, $name]), static fn (string $text): bool => filter_var($text, FILTER_VALIDATE_EMAIL) !== false);
         $said = $email === null || $email !== mb_strtolower(trim((string) $name)) ? self::name(CallerMatcher::cleanName($name)) : '';
         $words = self::name($title);
-        if ($digits === null && $email === null && $said === '' && $words === '') {
+        if ($calling === null && $email === null && $said === '' && $words === '') {
             return $this->last($app);
         }
 
         $files = $this->files()->toBase()->get(['id', 'name', 'kind'])->keyBy('id');
         $why = []; // By file, the strongest reason first.
         $inTitle = [];
-        $note = function (string $file, ?string $itsName, ?string $itsDigits = null, ?string $itsEmail = null) use (&$why, &$inTitle, $digits, $email, $said, $words): void {
+        $note = function (string $file, ?string $itsName, ?stdClass $contact = null) use (&$why, &$inTitle, $calling, $keys, $email, $said, $words): void {
             $known = self::name($itsName);
             $reason = match (true) {
-                $digits !== null && $itsDigits === $digits => 'number',
-                $email !== null && mb_strtolower(trim((string) $itsEmail)) === $email => 'email',
+                // Numbers of two countries can have the same key: +966 50 123 4567 and +971 50 123 4567 are two people.
+                $calling !== null && in_array($contact?->phone_digits, $keys, true) && PhoneNumber::read($contact?->phone)?->same($calling) === true => 'number',
+                $email !== null && mb_strtolower(trim((string) $contact?->email)) === $email => 'email',
                 $said !== '' && $known === $said => 'name',
                 default => null,
             };
@@ -66,15 +77,15 @@ final readonly class WhoIsOnTheCall
                 $inTitle[$known][$file] = true;
             }
         };
-        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->toBase()->get(['client_id', 'name', 'phone_digits', 'email']) as $contact) {
-            $note($contact->client_id, $contact->name, $contact->phone_digits, $contact->email);
+        foreach (ClientContact::query()->whereIn('client_id', $this->files()->select('id'))->toBase()->get(['client_id', 'name', 'phone', 'phone_digits', 'email']) as $contact) {
+            $note($contact->client_id, $contact->name, $contact);
         }
         foreach ($files as $file) {
             $note($file->id, $file->name);
         }
         $why['title'] = self::longest($inTitle);
 
-        return $this->answer($files, $why) ?? ($digits === null && $email === null && $said === '' ? $this->last($app) : ['files' => [], 'more' => false]);
+        return $this->answer($files, $why) ?? ($calling === null && $email === null && $said === '' && self::namesNobody($words) ? $this->last($app) : ['files' => [], 'more' => false]);
     }
 
     /** @return Builder<Client> the person's own files in this workspace: never a teammate's, also not one that is shared with them */
@@ -102,6 +113,17 @@ final readonly class WhoIsOnTheCall
         }
 
         return CallerMatcher::normalName(preg_match('/[\x{0600}-\x{06FF}]/u', $name) === 1 ? UrduText::fold($name) : $name);
+    }
+
+    /**
+     * Whether a title is only what the app writes itself. Any other word can be the name of somebody who is new here: then
+     * the one of last time would be a wrong guess at the top of the list.
+     */
+    private static function namesNobody(string $words): bool
+    {
+        $own = array_map(self::name(...), self::NOBODYS_WORDS);
+
+        return array_all(explode(' ', $words), static fn (string $word): bool => $word === '' || in_array($word, $own, true) || preg_match(self::NO_WORD, $word) === 1);
     }
 
     /**

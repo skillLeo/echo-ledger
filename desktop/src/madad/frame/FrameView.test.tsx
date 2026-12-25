@@ -30,6 +30,43 @@ describe("the call window's frame", () => {
     }
   });
 
+  it("gives the page before a call the strip's room beside a call and in a low window, and takes it back with the call", () => {
+    const strip = () => document.querySelector(".mdf-strip") !== null;
+    for (const [width, height, room] of [[1440, 900, true], [1024, 700, true], [860, 620, false], [512, 350, false]] as const) {
+      sizeTo(width, height);
+      const { rerender, unmount } = draw({ moment: "before" });
+      const before = strip();
+      rerender(<FrameView {...base} moment="before" strip={() => <p>a card</p>} />);
+      const card = strip();
+      rerender(<FrameView {...base} />);
+      expect([width, before, card, strip()]).toEqual([width, room, true, true]);
+      unmount();
+    }
+    sizeTo(418, 860);
+    draw({ moment: "before", sideView: true });
+    expect(strip()).toBe(false);
+  });
+
+  it("keeps the keyboard when the call begins while somebody writes on the page before it, and takes it from no other place", () => {
+    const page = <label>Goal<input /></label>;
+    const lines = <><div role="region" aria-label="You" tabIndex={0} /><div role="region" aria-label="James" tabIndex={0} /></>;
+    const { rerender } = draw({ moment: "before", children: page });
+    screen.getByLabelText("Goal").focus();
+    rerender(<FrameView {...base} moment="live">{lines}</FrameView>);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "James" }));
+    // The page of the next call: nobody wrote in it.
+    rerender(<FrameView {...base} moment="before">{page}</FrameView>);
+    const adjust = button("Languages");
+    adjust.focus();
+    rerender(<FrameView {...base} moment="live">{lines}</FrameView>);
+    expect(document.activeElement).toBe(button("Languages"));
+    // Nothing to stand at yet: the middle itself.
+    rerender(<FrameView {...base} moment="before">{page}</FrameView>);
+    screen.getByLabelText("Goal").focus();
+    rerender(<FrameView {...base} moment="live"><p>nothing yet</p></FrameView>);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
   it("says why the call cannot start, before it says that a press does nothing yet, and starts nothing", () => {
     const onAction = vi.fn();
     const start = () => button("Start");

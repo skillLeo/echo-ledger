@@ -279,6 +279,16 @@ pub fn relay_without_keys() -> Relay {
 }
 
 pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
+    relay_made(change, |config, ears| {
+        Calls::new(config, "echoledger", ears)
+    })
+}
+
+/// The same with calls that know more than their ears: the checks, a server.
+pub fn relay_made(
+    change: impl FnOnce(&mut RelayConfig),
+    calls: impl FnOnce(Arc<Shared<RelayConfig>>, Arc<SecondEars>) -> Arc<Calls>,
+) -> Relay {
     let mut config = RelayConfig::built_in();
     config.calls.enabled = true;
     config.calls.keys = vec![signer().public()];
@@ -301,7 +311,7 @@ pub fn relay_of(change: impl FnOnce(&mut RelayConfig)) -> Relay {
             }))
         }),
     ));
-    let calls = Calls::new(Arc::new(Shared::new(config)), "echoledger", ears.clone());
+    let calls = calls(Arc::new(Shared::new(config)), ears.clone());
     Relay { calls, ears, stage }
 }
 
@@ -342,6 +352,8 @@ pub struct App {
     pub seen: Vec<(u64, Value)>,
     /// What came from the relay for a line that nobody can hear.
     pub no_clip: Vec<String>,
+    /// Each fact the relay has listened to again, as the relay itself says it. The keeper may end it in another way.
+    pub facts: Vec<Value>,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
     /// The jobs the keeper gave beside those for a second ear.
@@ -396,11 +408,33 @@ impl App {
         App::with(relay, call, claims(rights, call, user)).await
     }
 
-    /// The app with this ticket.
-    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
-        let claims = relay.calls.admit(&signer().sign(&claims)).unwrap();
+    /// A new connection, and whether the relay wants sound.
+    async fn connect(relay: &Relay, claims: &CallClaims) -> (WebSocketStream<DuplexStream>, bool) {
+        let claims = relay.calls.admit(&signer().sign(claims)).unwrap();
         let (near, far) = tokio::io::duplex(1024 * 1024);
         relay.calls.connect(claims, Wire::new(Box::new(far)));
+        let mut socket = WebSocketStream::from_raw_socket(near, Role::Client, None).await;
+        let ready = socket.next().await.unwrap().unwrap();
+        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
+        assert_eq!(ready["type"], "ready");
+        (socket, ready["sound"] == true)
+    }
+
+    /// The call goes on with this relay, which knows nothing of it: the app tells it its state, and the deal behind that.
+    pub async fn moves_to(&mut self, relay: &Relay, claims: &CallClaims) {
+        self.put("relay", json!("away")).await;
+        (self.socket, self.wants_sound) = App::connect(relay, claims).await;
+        for kind in ["call.state", "agreed.changed"] {
+            let mut seen = self.seen.iter().rev().map(|(_, message)| message);
+            let last = seen.find(|message| message["type"] == kind).cloned();
+            self.send(&last.expect("the app has said it")).await;
+        }
+        self.put("relay", json!("new")).await;
+    }
+
+    /// The app with this ticket.
+    pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
+        let (socket, wants_sound) = App::connect(relay, &claims).await;
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
@@ -421,19 +455,16 @@ impl App {
         let mut app = App {
             record,
             keeper,
-            socket: WebSocketStream::from_raw_socket(near, Role::Client, None).await,
+            socket,
             started,
             seen: Vec::new(),
             no_clip: Vec::new(),
+            facts: Vec::new(),
             told: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
-            wants_sound: false,
+            wants_sound,
         };
-        let ready = app.socket.next().await.unwrap().unwrap();
-        let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
-        assert_eq!(ready["type"], "ready");
-        app.wants_sound = ready["sound"] == true;
         app.give(out).await;
         app
     }
@@ -477,6 +508,10 @@ impl App {
                 }) => {
                     let job = json!({"line_id": line_id, "fact_id": fact_id, "round": round});
                     self.job("stop_listening", &job).await;
+                }
+                Out::Do(Job::Command(command)) => {
+                    let message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "command", "data": command});
+                    self.send(&message).await;
                 }
                 Out::Do(_) => {}
             }
@@ -527,12 +562,18 @@ impl App {
         assert_eq!(result["type"], "result", "{result}");
         let (name, mut data) = match result["of"].as_str().unwrap() {
             "ear2" => ("settled", result["data"].clone()),
-            "fact" => ("fact", result["data"].clone()),
+            name @ ("fact" | "agreed" | "card" | "card_gone") => (name, result["data"].clone()),
             other => panic!("{other}"),
         };
         if let Some(why) = data.get("no_clip") {
             self.no_clip.push(why.as_str().unwrap().to_owned());
-            return;
+            // News of a fact is news all the same: it stays open.
+            if name == "settled" {
+                return;
+            }
+        }
+        if name == "fact" {
+            self.facts.push(data["fact"].clone());
         }
         if name == "settled" {
             data["line_id"] = result["line_id"].clone();
@@ -574,6 +615,20 @@ impl App {
         }
     }
 
+    /// The same while the keeper's clock stands still: it hears what the relay says, and ends nothing by itself.
+    pub async fn stands_still(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while let Ok(Some(Ok(message))) = timeout_at(until, self.socket.next()).await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if message["type"] != "ticket" {
+                self.on_result(&message).await;
+            }
+        }
+    }
+
     /// The same without the keeper: how many messages the relay sent.
     pub async fn quiet(&mut self, ms: u64) -> usize {
         let until = Instant::now() + Duration::from_millis(ms);
@@ -586,11 +641,15 @@ impl App {
 
     /// The other side says `text` for two seconds, and the live engine ends the line. `unsure`: a word it is not sure of.
     pub async fn line(&mut self, text: &str, lang: &str, unsure: &str) {
+        self.line_of(Side::Them, text, lang, unsure).await;
+    }
+
+    pub async fn line_of(&mut self, side: Side, text: &str, lang: &str, unsure: &str) {
         // Nobody speaks in the first half second of a call.
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
         for n in 0..before + 25 {
-            self.piece(Side::Them, from + n * 100, voice()).await;
+            self.piece(side, from + n * 100, voice()).await;
             self.pass(100).await;
         }
         let start_ms = from + before * 100;
@@ -600,9 +659,10 @@ impl App {
             .map(|word| json!({"text": word, "conf": if word == unsure { 0.4 } else { 0.97 }}))
             .collect();
         self.line_ended = Instant::now();
+        let side = if side == Side::Me { "me" } else { "them" };
         self.put(
             "end",
-            json!({"side": "them", "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
+            json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
         )
         .await;
     }
