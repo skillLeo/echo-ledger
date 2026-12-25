@@ -64,8 +64,10 @@ describe("transcript player helpers (B6)", () => {
     expect(snippetParts("abc", [[10, 2]])).toEqual([{ text: "abc", hit: false }]);
   });
 
-  it("suggests the names and numbers an edit added for the vocabulary", () => {
-    expect(newTerms("hello acme limited", "Hello Acme Ltd, see Farah at Q3.")).toEqual(["Ltd", "Farah", "Q3"]);
+  it("suggests the names an edit added for the vocabulary, never a number", () => {
+    expect(newTerms("hello acme limited", "Hello Acme Ltd, see Farah at Q3.")).toEqual(["Ltd", "Farah"]);
+    expect(newTerms("the price is 4,000 for you", "the price is 5,000 for Farah")).toEqual(["Farah"]);
+    expect(newTerms("قیمت ٤٠٠٠", "قیمت ٥٠٠٠")).toEqual([]);
     expect(newTerms("same words", "same words")).toEqual([]);
     expect(newTerms("x", "A B C D E")).toEqual([]); // single letters are not terms
   });
