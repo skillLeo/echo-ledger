@@ -84,7 +84,7 @@ export function wayOf(log) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. */
 export function checksOf({ call, bytes, report, server, requests, folder, secrets, fault = {} }) {
-  const { ends_as = {}, late: may_be_late = [], lost = [], mutes = [], happens = [], starts = 1 } = fault;
+  const { ends_as = {}, one_ear = [], late: may_be_late = [], lost = [], mutes = [], happens = [], starts = 1 } = fault;
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const times = timesOf(call, bytes);
@@ -140,6 +140,10 @@ export function checksOf({ call, bytes, report, server, requests, folder, secret
     line.red && fact.value !== line.red.value && `line ${line.n} says the wrong ${fact.value} in white at ${seconds(at_ms)} s`,
   ].filter(Boolean));
   add('no number is white by one ear alone', [...new Set(white)].slice(0, 5), `${pairs.size} lines that sound like another number`);
+
+  const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n));
+  add('two ears hear every line', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
+    one_ear.length ? `${by_two.length} lines, without ${one_ear.join()}` : `${by_two.length} lines`);
 
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);

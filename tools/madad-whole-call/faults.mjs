@@ -5,6 +5,7 @@
 //   mutes     our user is muted from one moment to another
 //   ends_as   how the number of a line stands at the end, for the lines whose second ear is away; every other line has to
 //             come as in the whole call
+//   one_ear   lines that the second ear cannot hear in time; every other one has to be heard by two ears
 //   lost      lines that were said while the live engine was away
 //   late      lines whose first words were said then
 //   starts    so often the live streams start
@@ -12,6 +13,7 @@
 /** Before the first word is said. */
 const FROM_THE_START = 0;
 const SECOND_EAR = 'groq-whisper';
+const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export const FAULTS = {
   none: { says: 'nothing goes wrong' },
@@ -19,11 +21,13 @@ export const FAULTS = {
     says: 'the second ear answers after 3 s, all through the call',
     happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'slow', { ms: 3_000 })]],
     ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked', 'clear'] },
+    one_ear: EVERY_LINE,
   },
   'ear2-down': {
     says: 'the second ear says 503, all through the call',
     happens: [[FROM_THE_START, ({ companies }) => companies.fail(SECOND_EAR, 'down')]],
     ends_as: { 5: ['not_checked'], 7: ['not_checked'] },
+    one_ear: EVERY_LINE,
   },
   'soniox-away': {
     says: 'the live engine is away for 5 s, while line 3 is said',
@@ -36,15 +40,19 @@ export const FAULTS = {
     says: 'the relay is away for 5 s, from the middle of line 5 to line 6',
     happens: [[17_500, ({ toRelay }) => toRelay.pull()], [22_500, ({ toRelay }) => toRelay.mend()]],
     ends_as: { 5: ['not_checked', 'ask', 'clear'] },
+    // The app tries again after 4 s at the most, and it keeps the last 5 s of the sound.
+    one_ear: [5, 6, 7],
   },
   'server-stops': {
     says: 'the server switches the calls off when this one begins, so its checks end within 20 s',
     happens: [[FROM_THE_START, (machine) => machine.switchOff()]],
     ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked'] },
+    one_ear: EVERY_LINE,
   },
   mute: {
     says: 'our user is muted while line 4 is said',
     mutes: [{ from_ms: 12_800, until_ms: 16_000 }],
+    one_ear: [4],
   },
   sleep: {
     says: 'the computer sleeps for 60 s between lines 3 and 4',
