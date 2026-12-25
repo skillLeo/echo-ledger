@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,6 +93,10 @@ internal fun CaptionLine(stored: StoredLine, call: CallState?, newest: Boolean, 
             SmallRow(line)
         } else {
             SmallRow(line)
+            // The long strokes of Nastaliq go up over their own row, into the plain letters above it.
+            if (line.small != null && Letters.of(line.big.lang) == Letters.URDU && Letters.of(line.small.lang) != Letters.URDU) {
+                Spacer(Modifier.height(EchoTokens.Space.s4))
+            }
             BigRow(line)
         }
         if (newest) NoteRow(line.note)
@@ -157,6 +163,11 @@ private fun NoteWords(note: LineNote) {
             note.value?.let { words.word("line.translationDoubt", "value" to own(it)) } ?: words.word("line.translationUnsure"),
             app.danger
         )
+
+        is LineNote.NotHeard -> {
+            NoteWord(words.word("line.notHeard"), app.danger)
+            NoteWord(own(note.value), app.textPrimary)
+        }
 
         LineNote.NotChecked -> NoteWord(words.word("line.notChecked"), app.textSecondary)
 

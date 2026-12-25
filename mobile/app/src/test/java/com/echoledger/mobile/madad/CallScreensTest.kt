@@ -467,6 +467,17 @@ class CallScreensTest {
     }
 
     @Test
+    fun `nothing can be paused or ended before a call and after it`() {
+        show(CallNow(live))
+        for (key in listOf("bar.8", "bar.9")) assertTrue(key, has(words(key)))
+        for (state in listOf(null, live.copy(state = "ended"), live.copy(state = "after"))) {
+            now = CallNow(state)
+            compose.waitForIdle()
+            for (key in listOf("bar.8", "bar.9", "bar.11")) assertFalse("$key, ${state?.state}", has(words(key)))
+        }
+    }
+
+    @Test
     fun `a button with nothing behind it is not drawn`() {
         actions = actions(full = false)
         show(SavedCall.at("ur", SavedCall.TALK))
