@@ -84,7 +84,7 @@ jobs:
             exit "$(cat "$JOB_OUT/status")"
 
 workflows:
-  # The whole suite as GitHub runs it on every joined branch, in two parts of each mode.
+  # The whole suite as GitHub runs it on every joined branch, in three parts of each mode.
   web:
     when:
       and:
@@ -96,22 +96,32 @@ workflows:
           name: web-ships-1
           workflow: web
           job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --part 1/2
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 1/3
       - github-job:
           name: web-ships-2
           workflow: web
           job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --part 2/2
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 2/3
+      - github-job:
+          name: web-ships-3
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 3/3
       - github-job:
           name: web-flags-1
           workflow: web
           job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 1/2
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 1/3
       - github-job:
           name: web-flags-2
           workflow: web
           job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 2/2
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 2/3
+      - github-job:
+          name: web-flags-3
+          workflow: web
+          job: tests
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 3/3
       - github-job:
           name: web-money
           workflow: web

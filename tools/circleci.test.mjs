@@ -82,7 +82,9 @@ test("every mode and every part of the suites has exactly one job, and the summa
 
 test("Web runs there in both of its modes, every part once, and money and locks once", () => {
   const web = jobs.filter((job) => job.flow === "web");
-  const modes = [...read(".github/workflows/web.yml").replaceAll('\\"', '"').matchAll(/\{"label":"[^"]+","flags_on":"[^"]*"\}/g)].map((one) => one[0]);
+  // They stand in web.yml as JSON, or as the matrix itself.
+  const text = read(".github/workflows/web.yml").replaceAll('\\"', '"');
+  const modes = [...text.matchAll(/\{"label":"([^"]+)","flags_on":"([^"]*)"\}|- label: (.+)\n\s+flags_on: (?:''|(\w+))$/gm)].map((one) => JSON.stringify({ label: one[1] ?? one[3], flags_on: one[2] ?? one[4] ?? "" }));
   assert.equal(new Set(modes).size, 2, "the modes of web.yml");
   for (const mode of new Set(modes)) {
     const parts = web.filter((job) => job.more?.includes(`'${mode}'`)).map((job) => job.more.match(/--part (\d+)\/(\d+)$/).slice(1).map(Number));
