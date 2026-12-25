@@ -105,7 +105,7 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
   if (state?.pack?.state !== "ready") return <Hold icon="warn" name={word("switch.check", lang)} about={word("strip.emptyCheck", lang)} />;
   return (
     <section className="mds-good">
-      <h3><FrameIcon name="check" />{word("L.okQuiet", lang)}</h3>
+      <h2><FrameIcon name="check" />{word("L.okQuiet", lang)}</h2>
       {items.length > 0 && (
         <>
           <p className="mds-quiet">{word("L.deal", lang)}{items.length > TILES && <bdi className="mds-count">{inDigits(`${TILES}/${items.length}`, lang, digits)}</bdi>}</p>
@@ -131,7 +131,7 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
   return (
     <section className="mds-ask">
       <div className="mds-ask-head">
-        <h3><FrameIcon name="say" />{word("L.whatT", lang)}</h3>
+        <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
         {missed && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
       </div>
       {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
