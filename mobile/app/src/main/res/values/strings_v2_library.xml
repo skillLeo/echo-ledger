@@ -99,6 +99,11 @@
     <string name="v2_lib_select_group">Select %1$s</string>
     <string name="v2_lib_titles">Titles</string>
     <string name="v2_lib_transcripts">Transcripts</string>
+    <plurals name="v2_lib_n_matches">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
+    <string name="v2_lib_play_from">Play from %1$s</string>
     <!-- Search's last section, as the computer's search has it: the words typed, asked in Ask. -->
     <string name="v2_lib_ask_about">Ask about “%1$s”</string>
     <string name="v2_lib_nothing_matches">Nothing matches</string>

@@ -112,7 +112,7 @@
                 } }}
             </button>
             @if (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasBank())
-                <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
+                <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our payment details on the next screen."), ENT_NOQUOTES) !!}</p>
             @elseif (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
                 <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our JazzCash details on the next screen."), ENT_NOQUOTES) !!}</p>
             @endif

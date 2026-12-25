@@ -87,6 +87,10 @@ it('cuts a one-line name or label sideways only in Urdu, so its tallest letters 
     expect($missing)->toBe([]);
 });
 
+it('keeps the upper stroke of an Urdu initial in a project\'s mark (BW-107)', function () {
+    expect(rtlConsoleCss())->toContain('.v2-project-icon-letters { overflow-x: clip; overflow-y: visible; white-space: nowrap; }');
+});
+
 it('leaves room for the tall letters between a rail place\'s icon and its Urdu name (BW-94)', function () {
     expect(rtlConsoleCss())->toContain("html[lang='ur'] .v2-rail-item { gap: var(--el-space-4); padding-block-start: var(--el-space-4); }")
         ->toContain("html[lang='ur'] .v2-rail-label { padding-block-start: var(--el-space-4); }");

@@ -56,25 +56,25 @@
                                 @if ($submission['request_link_title'] !== null)<span> · {{ __('Through :link', ['link' => $submission['request_link_title']]) }}</span>@endif
                             </p>
                         </div>
-                        {{-- The card's ⋮, as the desktop's: Move to project…, Copy message and Delete… (marked danger). --}}
-                        @if ($changes || $submission['message_html'] !== null)
-                            <x-filament::dropdown placement="bottom-end" class="el-submission-menu">
-                                <x-slot name="trigger">
-                                    <button type="button" class="el-icon-btn" data-submission-menu aria-label="{{ __('More for :name', ['name' => $name]) }}" title="{{ __('More') }}">@svg('heroicon-m-ellipsis-vertical', ['aria-hidden' => 'true'])</button>
-                                </x-slot>
-                                <x-filament::dropdown.list>
-                                    @if ($changes)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: '{{ $submission['id'] }}' })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
-                                    @endif
-                                    @if ($submission['message_html'] !== null)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage('{{ $submission['id'] }}')" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
-                                    @endif
-                                    @if ($changes)
-                                        <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="mountAction('deleteSubmission', { submission: '{{ $submission['id'] }}' })">{{ __('Delete…') }}</x-filament::dropdown.list.item>
-                                    @endif
-                                </x-filament::dropdown.list>
-                            </x-filament::dropdown>
-                        @endif
+                        {{-- The card's ⋮, as the desktop's: Move to project…, Copy message, Download all and Delete… (marked danger). --}}
+                        <x-filament::dropdown placement="bottom-end" class="el-submission-menu">
+                            <x-slot name="trigger">
+                                <button type="button" class="el-icon-btn" data-submission-menu aria-label="{{ __('More for :name', ['name' => $name]) }}" title="{{ __('More') }}">@svg('heroicon-m-ellipsis-vertical', ['aria-hidden' => 'true'])</button>
+                            </x-slot>
+                            <x-filament::dropdown.list>
+                                @if ($changes)
+                                    <x-filament::dropdown.list.item tag="button" icon="heroicon-o-arrow-right-circle" x-on:click="close()" wire:click="mountAction('move', { submission: '{{ $submission['id'] }}' })">{{ __('Move to project…') }}</x-filament::dropdown.list.item>
+                                @endif
+                                @if ($submission['message_html'] !== null)
+                                    <x-filament::dropdown.list.item tag="button" icon="heroicon-o-document-duplicate" x-on:click="close(); copyMessage('{{ $submission['id'] }}')" data-copy-message>{{ __('Copy message') }}</x-filament::dropdown.list.item>
+                                @endif
+                                {{-- A download, not a page: a refusal (one being made, too large) comes back here with a notice. --}}
+                                <x-filament::dropdown.list.item tag="a" :href="route('admin.submissions.zip', $submission['id'])" icon="heroicon-o-arrow-down-tray" x-on:click="close()" data-submission-zip>{{ __('Download all') }}</x-filament::dropdown.list.item>
+                                @if ($changes)
+                                    <x-filament::dropdown.list.item tag="button" icon="heroicon-o-trash" color="danger" x-on:click="close()" wire:click="mountAction('deleteSubmission', { submission: '{{ $submission['id'] }}' })">{{ __('Delete…') }}</x-filament::dropdown.list.item>
+                                @endif
+                            </x-filament::dropdown.list>
+                        </x-filament::dropdown>
                     </header>
                     @if ($submission['message_html'] !== null)
                         <div class="el-message" dir="auto">{!! $message($submission['message_html'], $submission['message_text']) !!}</div>

@@ -21,7 +21,7 @@
     <string name="v2_up_apply">لگائیں</string>
     <string name="v2_up_note">ہماری ٹیم کے لیے نوٹ (اختیاری)</string>
     <string name="v2_up_note_hint">مثلاً، میری کمپنی کے نام پر انوائس</string>
-    <string name="v2_up_bank_next">اگلی اسکرین پر آپ ہمارے بینک کی تفصیلات دیکھیں گے۔</string>
+    <string name="v2_up_bank_next">اگلی اسکرین پر آپ ہماری ادائیگی کی تفصیلات دیکھیں گے۔</string>
     <string name="v2_up_to_pay">ادا کرنا ہے</string>
     <string name="v2_up_switch_on">%1$s آن کریں</string>
     <string name="v2_up_request">%1$s کی درخواست کریں</string>
@@ -70,7 +70,7 @@
     <string name="v2_up_the_amount">رقم</string>
     <string name="v2_up_c_requested">%1$s کی درخواست ہو گئی</string>
     <string name="v2_up_t_waiting">ادائیگی کا انتظار</string>
-    <string name="v2_up_b_waiting">%1$s ہمارے بینک اکاؤنٹ میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔</string>
+    <string name="v2_up_b_waiting">%1$s ادائیگی کی تفصیلات میں دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں، پھر رسید کا اسکرین شاٹ شامل کریں۔</string>
     <string name="v2_up_b_reference">ریفرنس %1$s۔</string>
     <string name="v2_up_c_checking">آپ کی ادائیگی دیکھی جا رہی ہے</string>
     <string name="v2_up_t_review">جائزے میں</string>
