@@ -470,7 +470,7 @@ class RecordingServiceTest : AppTest() {
     private fun notAfterANewStart(tap: String) {
         val service = recordedCall(ScriptedHelper(answeredCall()), goesOnMs = 0)
         endedByHand(service, tap)
-        service.onDestroy()
+        closeService(service)
 
         val helper = ScriptedHelper(answeredCall())
         armedWith(helper)
@@ -496,7 +496,7 @@ class RecordingServiceTest : AppTest() {
             helper.listener!!.onCallStarted("com.whatsapp")
             pumpUntil("the call to be heard") { true }
             val recorded = helper.asked == 1
-            service.onDestroy()
+            closeService(service)
             pumpUntil("nothing left to save") { !RecordingService.isSaving }
             return recorded
         }
