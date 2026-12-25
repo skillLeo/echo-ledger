@@ -1397,6 +1397,8 @@ async fn nothing_is_asked_when_there_is_nothing_to_say() {
     for check in [6, 7, 9] {
         let mut card = price_card("card-2", "them-1", 4_000);
         card["check"] = json!(check);
+        // One about a rule that names the earlier price too has a sentence: `a_price_that_breaks_a_rule_has_its_sentence_and_the_rule_is_in_none`.
+        card["vars"].as_object_mut().unwrap().remove("agreed");
         call.card(&card);
         call.ask_card("card-2");
     }
