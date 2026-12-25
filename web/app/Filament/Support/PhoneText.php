@@ -19,6 +19,15 @@ final class PhoneText
         return new HtmlString('<bdi dir="ltr">'.e($number).'</bdi>');
     }
 
+    /**
+     * Text with phone numbers in it, for a hint or a note: no number is parted at the end of a line. The hyphen stays the
+     * usual one with a joiner behind it: the Urdu letters have no unbreakable hyphen, and another font's hangs too low.
+     */
+    public static function unbroken(string $text): string
+    {
+        return (string) preg_replace_callback('/\+?\d[\d -]{5,}\d/', static fn (array $number): string => strtr($number[0], [' ' => "\u{00A0}", '-' => "-\u{2060}"]), $text);
+    }
+
     /** Who a recording was with: "Ahmed (+92 300 1234567)", the name alone, the number alone in brackets, or ''. */
     public static function caller(?string $name, ?string $number): HtmlString|string
     {
