@@ -1423,6 +1423,28 @@ class ApiClient(
         }
     }
 
+    // ---- People & projects (behind md_people, docs/MADAD_API.md) -------------------------------------------------
+
+    /** `GET /api/madad/projects`: everybody our user talks with. */
+    suspend fun people(): com.echoledger.mobile.madad.people.PeopleAnswer =
+        call(request("madad/projects").get().build(), com.echoledger.mobile.madad.people.PeopleAnswer.serializer())!!
+
+    /** `GET /api/madad/projects/{project}`: what is known about one of them, each fact with its proof. */
+    suspend fun person(id: String): com.echoledger.mobile.madad.people.PersonAnswer = call(
+        request("madad/projects/${segment(id)}").get().build(),
+        com.echoledger.mobile.madad.people.PersonAnswer.serializer()
+    )!!
+
+    /** `POST /api/madad/facts/{fact}/answer`: right, fix (with [text]) or not_important. */
+    suspend fun answerFact(fact: String, answer: String, text: String? = null) {
+        val body = buildJsonObject {
+            put("answer", answer)
+            text?.let { put("text", it) }
+        }
+        val request = request("madad/facts/${segment(fact)}/answer").post(body.toString().toRequestBody(jsonType)).build()
+        call(request, null as KSerializer<Unit>?)
+    }
+
     // ---- Client workspaces (since 1.4) -------------------------------------------------------------------------
 
     /** `GET /api/clients/{id}/workspace`: brief, memory, call notes, files and the AI budget. */
