@@ -296,18 +296,19 @@ describe('a copy whose id ElevenLabs tells us late', function () {
             ->and($transcript->status)->toBe(TranscriptStatus::Failed)->and(ProviderDeletion::query()->count())->toBe(0);
     })->with(['nobody could ask' => [null], 'written as deleted by an earlier version' => ['2026-12-01 10:00:00']]);
 
-    it('has the recording written from the callback when the answer to its start could not be read', function (string $answer) {
+    it('is deleted once a callback names it, when the answer to its start could not be read and the recording was given up', function (string $answer) {
         [$device] = $this->enroll();
         $session = $this->makeReadySession($device, Fixtures::audio(4000), ['language' => 'en', 'final_provider' => 'elevenlabs']);
         $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Pending, 'language' => 'en']);
         $this->other = fn () => Http::response($answer);
         app()->call([new TranscribeFinalJob($transcript->id), 'handle']);
-        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Submitted);
+        // The next engine would take the recording at once (EngineFallbackJob); this server has no other.
+        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Failed);
 
         strayCallback(SttProviderKey::ElevenLabs, $transcript->id, 'job_1')->assertOk();
 
-        expect($transcript->refresh()->status)->toBe(TranscriptStatus::Completed)->and($transcript->provider_job_id)->toBe('job_1')
-            ->and($this->deletes)->toBe(['/v1/speech-to-text/transcripts/tr_1'])->and($transcript->provider_deleted_at)->not->toBeNull();
+        expect(($this->clean)())->toBe(['/v1/speech-to-text/transcripts/tr_1'])->and(ProviderDeletion::query()->count())->toBe(0)
+            ->and($transcript->refresh()->status)->toBe(TranscriptStatus::Failed)->and($transcript->text)->toBeNull();
     })->with(['nothing' => [''], 'cut off' => ['{"message": "Request acc'], 'no ids' => ['{"message": "Request accepted"}']]);
 
     it('is never written as deleted for a transcript without a job', function (?string $job) {
