@@ -26,6 +26,11 @@ final class MoreNumbers
     /** Two numbers said as a range are close: "two three", "ten fifteen". */
     private const PAIR = 2;
 
+    /** Nobody counts that many days; and behind "the day" stands what happens then. */
+    private const MONEY_FROM = 400;
+
+    private const DAY_WHEN = '/^\s+(?!(?:عمل|من|في|على|إلى|بعد|قبل|تقريبا|كامل|كاملة|متواصل|ضمان|دوام)(?!\p{L}))\p{L}{3}/u';
+
     /** So many lines back the share can have been named. */
     private const NAMED = 3;
 
@@ -58,7 +63,8 @@ final class MoreNumbers
     }
 
     /**
-     * What is said in "الباقي سبعمية، يوم أركب الستارة" is no 700 days: a comma stands between them.
+     * What is said in "الباقي سبعمية، يوم أركب الستارة" is no 700 days: a comma stands between them. Nor are "ثلاثة آلاف يوم أسلمك"
+     * and "ألفين يوم التسليم": a number that high is the money, and "the day" goes on with what happens then.
      *
      * @param  list<Fact>  $facts
      * @return list<Fact>
@@ -66,7 +72,8 @@ final class MoreNumbers
     public static function apart(Line $line, array $facts): array
     {
         return array_map(static function (Fact $fact) use ($line): Fact {
-            if ($fact->kind !== 'duration' || preg_match('/^(.*\S)\s*[,،]\s+\D+$/u', $fact->text, $parts) !== 1) {
+            if ($fact->kind !== 'duration' || (preg_match('/^(.*\S)\s*[,،]\s+\D+$/u', $fact->text, $parts) !== 1
+                && ! ($fact->value >= self::MONEY_FROM && preg_match('/^(.*\S)\s+يوم$/u', $fact->text, $parts) === 1 && preg_match(self::DAY_WHEN, mb_substr($line->text, $fact->end, 12, 'UTF-8')) === 1))) {
                 return $fact;
             }
 

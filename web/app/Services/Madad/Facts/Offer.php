@@ -110,8 +110,12 @@ final class Offer
             if ($this->kind === 'quantity' && (! in_array($fact->kind, ['number', $value->kind], true) || self::isInPair($line, $facts, $n))) {
                 continue;
             }
-            if (KeyFacts::same($value, $fact) || $this->isSameDay($fact) || $this->isSameShare($line, $fact)) {
+            // "Twenty chairs" is no twentieth of March.
+            $isDay = $this->isSameDay($fact) && ! ($fact->kind === 'number' && MoreNumbers::isCounted($line, $fact->end));
+            if (KeyFacts::same($value, $fact) || $isDay || $this->isSameShare($line, $fact)) {
                 $spans[] = [$fact->start, $fact->end];
+            } elseif (($end = self::endOfDay($value, $line, $fact, $next)) !== null && ! self::isCount($line, $end)) {
+                $spans[] = [$fact->start, $end];
             } elseif (self::isShort($value, $fact, null) && ! self::isCount($line, $fact->end)) {
                 $spans[] = [$fact->start, $fact->end];
             } elseif ($next !== null && Nearby::words($line, $fact->end, $next->start) === 0 && self::isShort($value, $fact, $next) && ! self::isCount($line, $next->end)) {
@@ -120,6 +124,25 @@ final class Offer
         }
 
         return [...$spans, ...array_values(array_filter($this->sameWords($line), static fn (array $span): bool => ! self::isCount($line, $span[1])))];
+    }
+
+    /**
+     * "واحد خمسة" for the first of May, "عشرين ثلاثة" for the twentieth of March: where the day said in two numbers ends. The reader takes
+     * two small ones for one number, digit by digit.
+     */
+    private static function endOfDay(Fact $value, Line $line, Fact $fact, ?Fact $next): ?int
+    {
+        if ($value->kind !== 'date' || $fact->kind !== 'number' || preg_match('/^(\d{1,2})-(\d{1,2})(?!\d)/', (string) $value->value, $day) !== 1) {
+            return null;
+        }
+        if ($next?->kind === 'number' && [(int) $day[1], (int) $day[2]] === [$fact->value, $next->value] && Nearby::words($line, $fact->end, $next->start) === 0) {
+            return $next->end;
+        }
+
+        // "خمسة عشر" is fifteen of something: its last word is no five.
+        $words = Text::tokens($fact->text, $line->lang());
+
+        return $fact->value === (int) ($day[1].$day[2]) && count($words) === 2 && (KeyFacts::read($words[1]->text, $line->lang())[0] ?? null)?->value === (int) $day[2] ? $fact->end : null;
     }
 
     /**

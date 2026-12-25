@@ -173,11 +173,14 @@ final class Orders
 
     /**
      * "Make it forty, the rest the day the machine runs", "add a second computer": people buy and sell machines and computers.
-     * Such a name is spoken to when it stands alone in its part, and told something when the order stands in the same part and is
-     * not for the thing itself.
+     * It is one only where that can be seen: the order in its part is for the thing itself, or the order stands in another part and
+     * here somebody says what the thing does. A name that stands alone is spoken to.
      */
     private static function isMereThing(string $text): bool
     {
+        if (self::isToChange($text)) {
+            return false;
+        }
         $line = new Line(ref: '', text: $text);
         $lang = $line->lang();
         $names = array_merge(...array_map(static fn (string $lang): array => Words::spans('machine', $text, $lang), Words::READINGS));
@@ -190,9 +193,11 @@ final class Orders
                 return false;
             }
 
+            $here = array_filter($orders, static fn (array $order): bool => $part->holds($order[0], $order[1]));
+
             // "Add a second computer" is for the thing, "put it in the computer" is not.
-            return array_all($orders, static fn (array $order): bool => ! $part->holds($order[0], $order[1])
-                || ($order[1] <= $name[0] && Nearby::isOnly(['before_thing', 'one', 'which_one'], mb_substr($text, $order[1], $name[0] - $order[1], 'UTF-8'), $lang)));
+            return $here === [] ? $orders === [] || Words::has('thing_does', $part->text(), $lang)
+                : array_all($here, static fn (array $order): bool => $order[1] <= $name[0] && Nearby::isOnly(['before_thing', 'one', 'which_one'], mb_substr($text, $order[1], $name[0] - $order[1], 'UTF-8'), $lang));
         });
     }
 

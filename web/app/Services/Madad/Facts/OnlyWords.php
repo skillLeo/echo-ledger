@@ -63,7 +63,8 @@ final class OnlyWords
     public static function mayBeAgreed(Span $quote, string $kind, Refusal $why): bool
     {
         $sentence = $quote->sentence();
-        $isWhole = $why === Refusal::NoValue || ($why === Refusal::Condition && array_any(Nearby::free('condition', $quote->line), static fn (array $span): bool => $sentence->holds($span[0], $span[1])));
+        // The "if" must be shown: a sentence with a word nobody is sure of is not.
+        $isWhole = $why === Refusal::NoValue || ($why === Refusal::Condition && QuoteGate::isSure($sentence) && array_any(Nearby::free('condition', $quote->line), static fn (array $span): bool => $sentence->holds($span[0], $span[1])));
 
         return in_array($kind, self::AGREED, true) && $isWhole && Nearby::words($quote->line, $quote->from, $quote->to) >= self::FEWEST
             && ! Nearby::isOnly(['filler', 'links', 'with_yes', 'and'], $quote->text(), $quote->line->lang())

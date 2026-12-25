@@ -412,7 +412,7 @@ final class ValueGate
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
             return Refusal::Unclear;
         }
-        if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind)) {
+        if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
             return Refusal::Bare;
         }
         $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact) : null;
@@ -609,6 +609,25 @@ final class ValueGate
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 
+    /**
+     * "باقی دو لاکھ بیس سامان اٹھاتے وقت": what is left of a higher sum that was said before, and the part ends with when it is paid. "The
+     * other three thousand guests came at dinner time" ends with what they did.
+     *
+     * @param  list<Line>  $before
+     */
+    private static function isRest(Span $here, Fact $fact, array $before): bool
+    {
+        [$line, $lang] = [$here->line, $here->line->lang()];
+        $clause = $here->clause();
+        $front = mb_substr($line->text, $clause->from, $here->from - $clause->from, 'UTF-8');
+        $ends = array_any(Words::spans('paid_when', $line->text, $lang), static fn (array $span): bool => $span[0] >= $here->to && $span[1] <= $clause->to && Text::tokens(mb_substr($line->text, $span[1], $clause->to - $span[1], 'UTF-8'), $lang) === []);
+        if (! $ends || ! self::isSum($fact->value) || ! Words::has('the_rest', $front, $lang) || ! Nearby::isOnly(['the_rest', 'filler', 'links', 'before_thing', 'and'], $front, $lang)) {
+            return false;
+        }
+
+        return array_any([...$before, $line], static fn (Line $said): bool => array_any($said->facts(), static fn (Fact $sum): bool => in_array($sum->kind, ['amount', 'number'], true) && is_numeric($sum->value) && $sum->value > $fact->value));
+    }
+
     /** Not small, and no year. */
     private static function isSum(mixed $value): bool
     {
@@ -618,7 +637,9 @@ final class ValueGate
     /** "Three thousand deposit", "بیس ہزار ابھی", "تیس ہزار یکم کو": when or as what it is paid, no thing that is counted. */
     private static function isPaymentWord(Line $line, int $at, int $next): bool
     {
-        return array_any(['share', 'pays', 'for_the_moment'], static fn (string $list): bool => MoreNumbers::startsWith($line, $list, $at))
+        // "ثلاثة آلاف يوم أسلمك": the day it is paid on.
+        return ($line->lang() === 'ar' && preg_match('/^\s*يوم\s+\p{L}/u', mb_substr($line->text, $at, 12, 'UTF-8')) === 1)
+            || array_any(['share', 'pays', 'for_the_moment'], static fn (string $list): bool => MoreNumbers::startsWith($line, $list, $at))
             || array_any($line->facts(), static fn (Fact $fact): bool => $fact->start === $next && in_array($fact->kind, self::DAYS, true));
     }
 
@@ -693,12 +714,34 @@ final class ValueGate
         foreach (self::NO_WORDS as [$list, $where, $why, $kinds]) {
             // "My brother decides": he is the fact, not somebody it is told about.
             $isWho = $kind === 'person' && $list === 'elsewhere' && array_filter(Others::spans($quote->line), static fn (array $span): bool => $quote->touches($span[0], $span[1])) !== [];
-            if (in_array($kind, $kinds, true) && ! $isWho && Nearby::stands($list, $quote, $where, self::heSays($quote->line))) {
+            // "Not at the old shop, at the new one": the old one is turned down in its own part.
+            $isThere = $kind === 'place' && $list === 'elsewhere' ? self::turnedDown($quote) : [];
+            if (in_array($kind, $kinds, true) && ! $isWho && Nearby::stands($list, $quote, $where, [...self::heSays($quote->line), ...$isThere])) {
                 return $why;
             }
         }
 
         return null;
+    }
+
+    /**
+     * The parts in front of the quote that begin with a "not", or end with one as in Urdu.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function turnedDown(Span $quote): array
+    {
+        $line = $quote->line;
+
+        return array_values(array_filter(Sentences::parts($line->text), static function (array $part) use ($line, $quote): bool {
+            $here = new Span($line, $part[0], $part[1]);
+            $nots = Nearby::nots($here);
+
+            $begins = $nots !== [] && Nearby::isOnly(['and', 'filler', 'links', 'but'], mb_substr($line->text, $part[0], max(0, $nots[0][0] - $part[0]), 'UTF-8'), $line->lang());
+            $ends = $nots !== [] && Text::tokens(mb_substr($line->text, max(array_column($nots, 1)), max(0, $part[1] - max(array_column($nots, 1))), 'UTF-8'), $line->lang()) === [];
+
+            return $part[1] <= $quote->from && ($begins || $ends);
+        }));
     }
 
     /**
@@ -759,7 +802,9 @@ final class ValueGate
                 return $why;
             }
         }
-        if (! $isGuarantee && ! PlainWords::areInFront($quote, $answered)) {
+        // "I told her I'd send it tomorrow", in a note to oneself: that is what was promised.
+        $told = $quote->line->isNote ? Words::spans('i_told', $quote->line->text, $quote->line->lang()) : [];
+        if (! $isGuarantee && ! PlainWords::areInFront($quote, $answered, $told)) {
             return Refusal::Doubt;
         }
         $fact = $isGuarantee ? Refusal::NoValue : self::only($quote, self::WANTED['date'], $on);

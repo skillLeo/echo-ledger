@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -107,7 +108,7 @@ final class ScopeGate
         if ($thing === null) {
             return Refusal::NoValue;
         }
-        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : [])];
+        $known = [...self::places($said), ...self::named($quote, $topicWords, $says[0]), ...(is_array($thing) ? [$thing] : []), ...self::ways($quote)];
         if (! PlainWords::areInFront($quote, $answered, $known) || ! PlainWords::areBehind($quote, $answered, $known)) {
             return Refusal::Doubt;
         }
@@ -119,6 +120,24 @@ final class ScopeGate
         }
 
         return self::isHeardTwice($quote->line, $says[0]) ? new Value('scope', $says[0]) : Refusal::Unclear;
+    }
+
+    /**
+     * "صحن سے موٹر تک 20 میٹر پائپ شامل ہے": from where to where it goes. "From Monday to Friday" is another matter.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function ways(Span $quote): array
+    {
+        $line = $quote->line;
+        $clause = $quote->clause();
+        if ($line->lang() !== 'ur' || preg_match_all('/(?<![\p{L}\p{M}])(?:[\p{L}\p{M}]+\s+){1,3}(?:سے|se)\s+(?:[\p{L}\p{M}]+\s+){1,3}(?:تک|tak)(?![\p{L}\p{M}])/u', $clause->text(), $found, PREG_OFFSET_CAPTURE) < 1) {
+            return [];
+        }
+        $ways = array_map(static fn (array $way): array => [$from = $clause->from + mb_strlen(substr($clause->text(), 0, $way[1]), 'UTF-8'), $from + mb_strlen($way[0], 'UTF-8')], $found[0]);
+
+        return array_values(array_filter($ways, static fn (array $way): bool => ! array_any($line->facts(), static fn (Fact $fact): bool => $fact->start < $way[1] && $fact->end > $way[0])
+            && ! Words::has('persons', mb_substr($line->text, $way[0], $way[1] - $way[0], 'UTF-8'), $line->lang())));
     }
 
     /**

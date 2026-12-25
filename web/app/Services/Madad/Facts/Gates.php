@@ -258,7 +258,7 @@ final class Gates
         // "Sixty. We hired some people. Let's say sixty.": it counts where they say it last, when every place says the same.
         $found = [];
         foreach (QuoteGate::places($line, $claim->quote) as $place) {
-            $said = self::ofQuote($source, $lines, $place, $claim, $ordered, $prices, $on, $yes);
+            $said = QuoteGate::isSure($place) ? self::ofQuote($source, $lines, $place, $claim, $ordered, $prices, $on, $yes) : Refusal::Unclear;
             if ($said instanceof Refusal || ($found !== [] && [$said->kind, $said->value?->toArray(), $said->topic] !== [$found[0]->kind, $found[0]->value?->toArray(), $found[0]->topic])) {
                 $yes = null;
 
