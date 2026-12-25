@@ -297,7 +297,7 @@ it('is done with a very long line at once, whatever is said in it again and agai
 
     // It takes about a second. When every "no" asked again for all that stands before it, it never came to an end.
     expect(microtime(true) - $from)->toBeLessThan(40.0);
-})->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,']);
+})->with(['frames # are included, hooks no,', 'part # no,', 'yes okay deal #,', 'if you want # it is free,', 'It is #00 dollars.', 'on Monday the #th or on Friday,', 'you pay nothing not anything']);
 
 it('reads nothing from a line that is longer than any line can be, and believes nothing beside it', function () {
     $lines = static fn (int $words): array => [str_repeat('okay ', $words).'The app is 5,000 dollars.', 'The shop is 7,000 dollars.', 'Good to know.', 'The logo is 900 dollars.'];

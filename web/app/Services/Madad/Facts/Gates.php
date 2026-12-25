@@ -194,7 +194,9 @@ final class Gates
     private static function isOtherValue(Line $line, Found $fact, bool $isAnswer): bool
     {
         $value = $fact->value;
-        $new = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value->kind, 'amount'], true)));
+        // A price is no other number of films: "then 5,800, and the eight stay".
+        $isOther = static fn (Fact $new): bool => $fact->kind !== 'quantity' || self::isNear($new, $value);
+        $new = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value->kind, 'amount'], true) && $isOther($fact)));
         if ($new === [] || Nearby::stands('part', new Span($line, $new[0]->start, $new[0]->end), 'clause')) {
             return false;
         }
@@ -254,16 +256,23 @@ final class Gates
         // "Shall we say five thousand?" is only a question, unless the other side says yes to it.
         $isQuestion = $value === Refusal::Question && $hasYes && $source === 'call';
         $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on, short: $short, before: $before) : $value;
+        // "From the sixteenth, that is better." – "Agreed, the sixteenth.": what the day is for need not be said then.
+        $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
+        $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         if ($value instanceof Refusal) {
             return $value;
         }
         if ($hasYes) {
+            $offer = new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords, $claim->kind, $on);
             $yes = match (true) {
                 $source !== 'call' => Refusal::Source,
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
-                default => AgreedGate::find($lines, new Offer(ValueGate::withMore($quote, $claim->kind, $before, $on), $value, $claim->topicWords), $claim->yesRef, $claim->yesQuote),
+                default => AgreedGate::find($lines, $offer, $claim->yesRef, $claim->yesQuote),
             };
+            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mayBeWeak: $needsYes === Refusal::Condition && ! $isQuestion))) {
+                return $needsYes;
+            }
         }
         if ($isQuestion && ! $yes instanceof Span) {
             return Refusal::Question;

@@ -96,8 +96,9 @@ final class Words
             foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
                 foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
                     $length = count($phrase);
-                    // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية".
-                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && ($tokens[$i + $j]->word === $phrase[$j] || ($n > 0 && $tokens[$i + $j]->word === 'ال'.$phrase[$j])); $j++);
+                    // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية". No phrase goes on behind a
+                    // comma: "say it before, you know that" is not "before you".
+                    for ($j = 1; $j < $length && isset($tokens[$i + $j]) && ($tokens[$i + $j]->word === $phrase[$j] || ($n > 0 && $tokens[$i + $j]->word === 'ال'.$phrase[$j])) && ! self::isParted($tokens[$i + $j]->gap); $j++);
                     if ($j === $length && $length > $best) {
                         $best = $length;
                     }
@@ -110,6 +111,12 @@ final class Words
         }
 
         return $spans;
+    }
+
+    /** Between two words of a phrase stands a mark that ends a part of the sentence. The one in "A.I." has no space behind it. */
+    private static function isParted(string $gap): bool
+    {
+        return $gap !== ' ' && $gap !== '.' && preg_match('/[,،;؛:.?!؟۔\n]/u', $gap) === 1;
     }
 
     /**
@@ -183,6 +190,13 @@ final class Words
     public static function isSame(string $word, string $other, string $lang): bool
     {
         return $word === $other || array_intersect(self::forms($word, $lang), self::forms($other, $lang)) !== [];
+    }
+
+    /** One of them is the other one with an ending: "phone" and "phones", "تلفون" and "التلفونات". */
+    public static function isAlike(string $word, string $other, string $lang): bool
+    {
+        return array_any(self::forms($word, $lang), static fn (string $one): bool => mb_strlen($one, 'UTF-8') >= self::SPOKEN
+            && array_any(self::forms($other, $lang), static fn (string $two): bool => mb_strlen($two, 'UTF-8') >= self::SPOKEN && (str_starts_with($one, $two) || str_starts_with($two, $one)))) || self::isSame($word, $other, $lang);
     }
 
     /**

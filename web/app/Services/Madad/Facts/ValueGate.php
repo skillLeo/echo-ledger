@@ -119,9 +119,11 @@ final class ValueGate
      * @param  Carbon|null  $on  the day it was said, to compare a weekday with its date
      * @param  Fact|null  $short  the whole price, where the quote says only "twenty-five" for it
      * @param  list<Line>  $before  what was said before this line
+     * @param  bool  $agreed  a clear yes is there that is for this day: then it is a day of the deal, whatever it is for, and an "if"
+     *                        was only how it was proposed
      * @return Value|Refusal|null null: the kind has no value of its own (a person, a place, a condition)
      */
-    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null, ?Fact $short = null, array $before = []): Value|Refusal|null
+    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null, ?Fact $short = null, array $before = [], bool $agreed = false): Value|Refusal|null
     {
         if (! $answered && (self::isAsked($quote) || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
             return Refusal::Question;
@@ -138,10 +140,11 @@ final class ValueGate
             return $fact;
         }
         $here = self::withWeekday($quote->line, $fact);
-        $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && Days::begins($here, $before);
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before);
+        $agreed = $agreed && $kind === 'date' && in_array($fact->kind, self::DAYS, true) && ! Days::isNone($here);
+        $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && (Days::begins($here, $before) || ($agreed && Days::isFrom($here)));
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed);
         $isUsed = match (true) {
-            $value instanceof Refusal => true,
+            $value instanceof Refusal, $agreed => true,
             $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
             default => true,
@@ -323,7 +326,7 @@ final class ValueGate
      * @param  bool  $begins  something begins on this day
      * @param  list<Line>  $before  what was said before this line
      */
-    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = []): Value|Refusal
+    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = [], bool $agreed = false): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
@@ -342,9 +345,14 @@ final class ValueGate
             return $why;
         }
         $free = self::harmlessHere($here, $topicWords);
+        // "آپ نے اوکے کر دیا تو پھر بیس کو تیار": the past tense belongs to the "if".
+        $ifs = $agreed ? Nearby::free('condition', $line) : [];
+        foreach ($ifs === [] ? [] : ['past', 'has_done'] as $list) {
+            $free[$list] = array_values(array_filter(Nearby::free($list, $line), static fn (array $span): bool => $span[1] <= $here->from && array_any($ifs, static fn (array $if): bool => $span[0] < $if[1])));
+        }
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
             if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where, $free[$list] ?? []) && ! ($list === 'past' && self::isCounted($here))
-                && ! ($list === 'condition' && $kind === 'payment' && self::isDue($here)) && ! ($begins && in_array($list, ['day_before', 'day_after'], true))
+                && ! ($list === 'condition' && ($agreed || ($kind === 'payment' && self::isDue($here)))) && ! ($begins && in_array($list, ['day_before', 'day_after'], true))
                 && ! ($list === 'rejected' && in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
                 return $why;
             }

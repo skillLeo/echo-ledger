@@ -43,8 +43,7 @@ final class Days
     public static function begins(Span $here, array $before): bool
     {
         $line = $here->line;
-        $isFrom = Nearby::stands('from_day', $here, [1, null]) || Nearby::stands('from_day_behind', $here, [null, 0]);
-        if (! $isFrom || Nearby::stands('called_off', $here, 'clause') || self::isEach($here)) {
+        if (! self::isFrom($here) || self::isNone($here)) {
             return false;
         }
         $clause = $here->clause();
@@ -56,6 +55,18 @@ final class Days
             && Nearby::words($line, $clause->from, $from) <= 1 && self::isOnlyDay(new Span($line, $from, $clause->to), ['from_day', 'from_day_behind']));
     }
 
+    /** "From the sixteenth", "سولہ سے". */
+    public static function isFrom(Span $here): bool
+    {
+        return Nearby::stands('from_day', $here, [1, null]) || Nearby::stands('from_day_behind', $here, [null, 0]);
+    }
+
+    /** It is called off, or it is every such day. */
+    public static function isNone(Span $here): bool
+    {
+        return Nearby::stands('called_off', $here, 'clause') || self::isEach($here);
+    }
+
     /**
      * The day of a payment: money is named with it, or it answers what was said about money ("And the balance?" – "Make it 7
      * May."). Every Sunday is no day.
@@ -64,7 +75,7 @@ final class Days
      */
     public static function isPaidOn(Span $here, array $before): bool
     {
-        if (Nearby::stands('called_off', $here, 'clause') || self::isEach($here)) {
+        if (self::isNone($here)) {
             return false;
         }
 

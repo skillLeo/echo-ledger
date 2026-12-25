@@ -21,6 +21,9 @@ final class ScopeGate
     /** A "not" right at the words turns these round: "can't be included", "no extra cost". "Not free" says no price. */
     private const TURNED = ['included' => 'not_included', 'own_price' => 'included'];
 
+    /** Behind so many small words nothing stands beside these any more. */
+    private const BESIDE = 12;
+
     /** "You don't pay anything for it" has so many words at the most. */
     private const NOTHING = 7;
 
@@ -257,10 +260,10 @@ final class ScopeGate
         // "Not included" holds the word "included" too: the longer phrase counts.
         $found = array_filter($found, static fn (array $one): bool => array_filter($found, static fn (array $other): bool => $other[2] - $other[1] > $one[2] - $one[1] && $one[1] >= $other[1] && $one[2] <= $other[2]) === []);
         $found = self::joined($line, $found);
-        $said = $used = [];
+        $said = $used = $phrases = [];
         $unWords = Words::spans('un_words', $line->text, $line->lang());
         foreach ($found as [$list, $from, $to]) {
-            [$says, $not] = self::turned($list, new Span($line, $from, $to), $found);
+            [$says, $not] = self::turned($list, new Span($line, $from, $to), $found, $phrases);
             // "غير included", "non inclusive": the word is a "not" only right in front of these.
             $before = Nearby::wordBefore(new Span($line, 0, $from), $from);
             if ($list === 'included' && $before !== null && in_array($before, $unWords, true)) {
@@ -358,14 +361,18 @@ final class ScopeGate
         $line = $sentence->line;
         $found = [];
         foreach (Nearby::free('pays', $line) as [$from, $to]) {
-            $pay = new Span($line, $from, $to);
             if (! $sentence->holds($from, $to)) {
                 continue;
             }
+            $clause = (new Span($line, $from, $to))->clause();
             foreach (Nearby::free('nothing', $line) as [$start, $end]) {
-                foreach (Nearby::nots($pay) as [$no, $not]) {
+                // Only a "nothing" close by is looked at with each "not": a long line would take minutes else.
+                if (! $clause->holds($start, $end) || Nearby::words($line, min($from, $start), max($to, $end)) > self::NOTHING) {
+                    continue;
+                }
+                foreach (Nearby::nots($clause) as [$no, $not]) {
                     [$first, $last] = [min($from, $start, $no), max($to, $end, $not)];
-                    $isOne = $pay->clause()->holds($start, $end) && Nearby::words($line, $first, $last) <= self::NOTHING
+                    $isOne = Nearby::words($line, $first, $last) <= self::NOTHING
                         && Nearby::isOnly(['links', 'filler', 'with_yes', 'in_front', 'any', 'pays', 'nothing'], mb_substr($line->text, $first, $last - $first, 'UTF-8'), $line->lang(), [[$no - $first, $not - $first]]);
                     if ($isOne) {
                         $found[] = ['for_free', $first, $last];
@@ -406,22 +413,27 @@ final class ScopeGate
      * "ما نبي نلغي".
      *
      * @param  array<int, array{0: string, 1: int, 2: int}>  $found
+     * @param  array<int, array{0: string, 1: int, 2: int}|false>  $phrases  the phrase of each "not" by its place, kept for the next words
      * @return array{0: string|null, 1: list<array{0: int, 1: int}>} what it says, and the "not" that was used for it
      */
-    private static function turned(string $list, Span $words, array $found): array
+    private static function turned(string $list, Span $words, array $found, array &$phrases): array
     {
         $line = $words->line;
-        $isBeside = static fn (int $from, int $to): bool => Nearby::isOnly(['links', 'fee', 'any', 'filler'],
-            mb_substr($line->text, min($to, $words->to), max(0, max($from, $words->from) - min($to, $words->to)), 'UTF-8'), $line->lang());
+        $isBeside = static function (int $from, int $to) use ($line, $words): bool {
+            [$start, $end] = [min($to, $words->to), max($from, $words->from)];
+
+            return $end <= $start || (Nearby::words($line, $start, $end) <= self::BESIDE
+                && Nearby::isOnly(['links', 'fee', 'any', 'filler'], mb_substr($line->text, $start, $end - $start, 'UTF-8'), $line->lang()));
+        };
         $near = $used = [];
         foreach (Nearby::nots($words, [[$words->from, $words->to]]) as $not) {
-            $phrase = array_values(array_filter($found, static fn (array $one): bool => $not[0] < $one[2] && $not[1] > $one[1]))[0] ?? null;
+            $phrase = $phrases[$not[0]] ??= array_find($found, static fn (array $one): bool => $not[0] < $one[2] && $not[1] > $one[1]) ?? false;
             // "It is in the package, you don't pay anything for it": that "not" says the same.
-            if ($phrase !== null && $phrase[0] === 'for_free' && $list === 'included') {
+            if ($phrase !== false && $phrase[0] === 'for_free' && $list === 'included') {
                 continue;
             }
-            [$from, $to] = $phrase === null ? $not : [$phrase[1], $phrase[2]];
-            if ($phrase === null || $isBeside($from, $to)) {
+            [$from, $to] = $phrase === false ? $not : [$phrase[1], $phrase[2]];
+            if ($phrase === false || $isBeside($from, $to)) {
                 $near[] = $isBeside($from, $to);
                 $used[] = $not;
             }
