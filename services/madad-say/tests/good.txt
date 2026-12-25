@@ -289,5 +289,7 @@ ur|ویب سائٹ کے 5,000 ریال طے ہوئے، 50% پہلے۔ ٹھیک �
 en|Which day is good for you?|ar|أي يوم يناسبك؟
 en|Thank you. Which day shall I write down?|ur|شکریہ۔ میں کون سا دن لکھ لوں؟
 en|When can we talk about it again?
+en|Can we choose a day for it?|ar|هل نحدد لها يومًا؟
+en|One minute, please. Which day is good for you?
 ar|أي يوم أنسب لك؟|en|Which day is best for you?
 ur|آپ کے لیے کون سا دن بہتر رہے گا؟|en|Which day is better for you?

@@ -34,6 +34,8 @@
     "time_for_work": {"check": 1, "topic": {"id": "t-support", "names": {"en": "Support", "ar": "الدعم", "ur": "سپورٹ"}},
       "vars": {"agreed": {"kind": "duration", "value": 3, "unit": "month"}, "now": {"kind": "duration", "value": 6, "unit": "month"}},
       "proof": [{"kind": "call", "said_by": "them", "at": "2026-12-01T09:00:00+03:00"}]},
+    "time_today": {"check": 1, "vars": {"agreed": {"kind": "duration", "value": 3, "unit": "month"}, "now": {"kind": "duration", "value": 6, "unit": "month"}},
+      "proof": [{"kind": "call", "said_by": "them", "at": "2026-12-25T09:00:00+03:00"}]},
     "start": {"check": 1, "topic": {"id": "t-launch", "names": {"en": "Launch", "ar": "الإطلاق", "ur": "لانچ"}},
       "vars": {"agreed": {"kind": "date", "value": {"day": 14, "month": 1, "year": 2027}}, "now": {"kind": "date", "value": {"day": 10, "month": 1, "year": 2027}}},
       "proof": [{"kind": "call", "said_by": "them", "at": "2026-12-01T09:00:00+03:00"}]},

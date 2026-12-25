@@ -3,13 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::OnceLock;
 
-use madad_core::key_facts::said_numbers;
+use madad_core::key_facts::{read, said_numbers};
 use serde::de::DeserializeOwned;
 use serde_json::{Value as J, json};
 
 use crate::check::{GUARDS, READERS, run};
 use crate::table::{TABLES, sentences};
-use crate::view::is_name;
+use crate::view::{is_loose, is_name};
 use crate::{Allowed, Card, Lang, MAX_WORDS, Names, Part, Reason, Rule, Sentence, Topic, Worth, check, ready, soft_yes};
 
 // ---------------------------------------------------------------- cards, contexts and rows
@@ -92,11 +92,16 @@ struct Row {
     line: String,
 }
 
+/// The lines of a file in `tests/`, without its notes.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+}
+
 /// `@ context reason` above the rows it stands for; a row is `language|sentence` or `language|sentence|language|meaning`.
 fn rows(text: &str) -> Vec<Row> {
     let mut head = (String::new(), String::new());
     let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+    for line in lines(text) {
         if let Some(context) = line.strip_prefix("@ ") {
             let (name, reason) = context.split_once(' ').unwrap_or((context, ""));
             head = (name.to_string(), reason.to_string());
@@ -172,7 +177,7 @@ fn every_guard_is_needed() {
     let ruled = [
         ("@ in_call_price private\nen|You said 4,500 riyals just now. Is it 5,000 or 4,500 riyals for the website?", floor(4500)),
         ("@ price private\nen|We agreed 5,000 riyals for the website. Can we keep it?", never(None, "never work on a Friday")),
-        ("@ promise_mine private\nen|Can I send the first design before any payment?", never(Some("t-design"), "send the first design before any payment")),
+        ("@ price private\nen|We agreed 5,000 riyals for the website. Can we keep it?", never(Some("t-design"), "never ask them: can we keep it")),
     ];
     for (text, rule) in ruled {
         rows.extend(self::rows(text).into_iter().map(|r| (r, vec![rule.clone()])));
@@ -258,6 +263,218 @@ fn no_reader_finds_a_number_that_the_rule_misses() {
     println!("{count} numbers that a reader finds");
     none_of(wrong, "numbers of a rule are missed");
     assert!(count > 700);
+}
+
+/// `days.txt` and `told.txt`: `@ rule` above its rows, and a row is `tells|language|sentence` or `other|language|sentence`.
+struct Told<'a> {
+    rule: &'a str,
+    tells: bool,
+    code: &'a str,
+    text: &'a str,
+}
+
+fn told(file: &str) -> Vec<Told<'_>> {
+    let mut rule = "";
+    let mut out = Vec::new();
+    for line in lines(file) {
+        if let Some(head) = line.strip_prefix("@ ") {
+            rule = head;
+            continue;
+        }
+        let [way @ ("tells" | "other"), code, text] = line.split('|').collect::<Vec<_>>()[..] else { panic!("no row: {line}") };
+        out.push(Told { rule, tells: way == "tells", code, text });
+    }
+    out
+}
+
+/// The rows of `days.txt` with their card and the value of their rule.
+fn days() -> Vec<(&'static str, J, Told<'static>)> {
+    let split = |t: Told<'static>| {
+        let (card, value) = t.rule.split_once(" | ").unwrap_or_else(|| panic!("no card and value: {}", t.rule));
+        (card, serde_json::from_str(value).unwrap_or_else(|_| panic!("no value: {value}")), t)
+    };
+    told(include_str!("../tests/days.txt")).into_iter().map(split).collect()
+}
+
+fn ruled(value: &J) -> Rule {
+    from(json!({"op": "never", "value": value}))
+}
+
+/// Every rule of that table, each once.
+fn all_rules_about_days() -> Vec<Rule> {
+    let values: BTreeMap<String, J> = days().into_iter().map(|(_, value, _)| (value.to_string(), value)).collect();
+    values.values().map(ruled).collect()
+}
+
+/// A day, a time and a length under every other name: "tomorrow" tells a rule about 26 December, and "in four days" one about Tuesday.
+/// The table holds every pair of kinds in every language, as the shared reader finds them.
+#[test]
+fn a_rule_about_a_day_is_told_by_every_other_name_of_it() {
+    const DAYS: [&str; 6] = ["date", "weekday", "month", "day", "event", "duration"];
+    const HOURS: [&str; 3] = ["time", "prayer", "duration"];
+    let (mut wrong, mut hits, mut count) = (Vec::new(), 0, 0);
+    let mut pairs: BTreeSet<(String, String, &str)> = BTreeSet::new();
+    for (card, value, t) in days() {
+        let say = Sentence::new(Lang::of(t.code).unwrap(), t.text);
+        let guard = run(&say, &allowed(card), &[ruled(&value)], None).map(|(guard, _)| guard);
+        if (guard == Some("private_value")) != t.tells {
+            wrong.push(format!("{} but {guard:?}: {} | {}|{}", if t.tells { "tells" } else { "other" }, t.rule, t.code, t.text));
+        }
+        (hits, count) = (hits + usize::from(t.tells), count + 1);
+        let kind: String = from(value["kind"].clone());
+        pairs.extend(read(t.text, Some(t.code)).into_iter().map(|f| (kind.clone(), f.kind, t.code)));
+    }
+    println!("{count} rows, {hits} of them tell the rule");
+    for kinds in [&DAYS[..], &HOURS[..]] {
+        for (rule, seen) in kinds.iter().flat_map(|rule| kinds.iter().map(move |seen| (*rule, *seen))) {
+            wrong.extend(["en", "ar", "ur"].iter().filter(|l| !pairs.contains(&(rule.to_string(), seen.to_string(), **l))).map(|l| format!("no row for a rule about a {rule} and a {seen} in {l}")));
+        }
+    }
+    none_of(wrong, "rows of the table");
+}
+
+/// Nobody handed in the day of the call: then "tomorrow" can be the day of the rule, and a date without its year any day of the week.
+#[test]
+fn without_the_day_of_the_call_a_day_counts_as_told() {
+    let date = json!({"kind": "date", "value": {"day": 29, "month": 12, "year": 2026}});
+    let yearless = json!({"kind": "date", "value": {"day": 15, "month": 11}});
+    let tuesday = json!({"kind": "weekday", "value": "tuesday"});
+    for (value, code, text, tells) in [
+        (&date, "en", "Can we do it tomorrow?", true),
+        (&date, "ar", "هل نخلصه بكرة؟", true),
+        (&date, "ur", "کیا ہم کل کر لیں؟", true),
+        (&date, "en", "Can we do it next week?", true),
+        (&date, "en", "We can do it in five days.", true),
+        (&date, "en", "Can we do it on Tuesday?", true),
+        (&date, "en", "Can we do it on Wednesday?", false),
+        (&date, "en", "Can we do it in January?", false),
+        (&yearless, "en", "Can we do it on Wednesday?", true),
+        (&yearless, "ar", "هل يناسبك الأربعاء؟", true),
+        (&yearless, "ur", "کیا بدھ ٹھیک ہے؟", true),
+        (&tuesday, "en", "Can we do it on 28 December?", true),
+        (&tuesday, "ar", "هل يناسبك 28 ديسمبر؟", true),
+        (&tuesday, "ur", "کیا 28 دسمبر ٹھیک ہے؟", true),
+        (&tuesday, "en", "Can we do it on Wednesday?", false),
+    ] {
+        let refused = run(&Sentence::new(Lang::of(code).unwrap(), text), &Allowed::new(""), &[ruled(value)], None);
+        assert_eq!(refused.map(|(guard, _)| guard) == Some("private_value"), tells, "{value} {text}");
+    }
+}
+
+/// A rule about a day is no reason to be silent: a sentence without a day, a time, a length or a number says nothing about it.
+#[test]
+fn a_rule_about_a_day_leaves_other_sentences_alone() {
+    let rules = all_rules_about_days();
+    let (mut wrong, mut count) = (Vec::new(), 0);
+    for r in good().iter().filter(|r| r.say.meaning().is_none()) {
+        let quiet = read(r.say.text(), Some(r.say.lang().code())).iter().all(|f| ["not", "per"].contains(&f.kind.as_str()) || is_loose(f, r.say.lang()));
+        // On the card of New Year's Day its name is a day too.
+        if quiet && !["new_year", "holiday", "eid", "eid_announced", "birthday"].contains(&r.context.as_str()) {
+            count += 1;
+            if let Some((guard, _)) = run(&r.say, &allowed(&r.context), &rules, None) {
+                wrong.push(format!("{guard}: {} {}", r.context, r.line));
+            }
+        }
+    }
+    println!("{} rules about days, times and lengths, {count} sentences without one", rules.len());
+    none_of(wrong, "sentences without a day are refused");
+    assert!(count >= 30);
+}
+
+/// The person types "can't" and the sentence says "cannot": both are cut into words by one function. The words around a name tell nothing.
+#[test]
+fn the_words_of_a_rule_are_found_in_every_form() {
+    let (mut wrong, mut hits, mut count) = (Vec::new(), 0, 0);
+    for t in told(include_str!("../tests/told.txt")) {
+        let lang = Lang::of(t.code).unwrap();
+        // The words stand beside a value, are its name, or are the value. The last rule has no value that code can compare, so only a
+        // sentence from a table comes as far as this guard.
+        let ways = [
+            (Sentence::new(lang, t.text), json!({"value": {"kind": "amount", "value": 7777, "unit": "SAR"}, "text": t.rule})),
+            (Sentence::new(lang, t.text), json!({"value": {"kind": "amount", "value": 7777, "unit": "SAR", "names": {"en": "Nothing", "ur": t.rule}}})),
+            (Sentence::from_table(lang, t.text), json!({"value": {"kind": "text", "value": t.rule}})),
+        ];
+        for (say, rule) in ways {
+            let guard = run(&say, &allowed("price"), &[from(rule)], None).map(|(guard, _)| guard);
+            if (guard == Some("private_text")) != t.tells {
+                wrong.push(format!("{} but {guard:?}: {} | {}|{}", if t.tells { "tells" } else { "other" }, t.rule, t.code, t.text));
+            }
+        }
+        (hits, count) = (hits + usize::from(t.tells), count + 1);
+    }
+    println!("{count} rows, {hits} of them tell the rule");
+    none_of(wrong, "rows of the table");
+}
+
+/// "Not below 5,000", and the rule has no value of its own: the numbers and days in its words are guarded too, also in a sentence from a
+/// table, for a finished sentence can hold the same number by chance.
+#[test]
+fn a_value_in_the_words_of_a_rule_counts() {
+    let mut wrong = Vec::new();
+    for (rule, card, lang, text, tells) in [
+        ("not below 5,000 for the website", "price", Lang::En, "We agreed 5,000 riyals for the website. Can we keep it?", true),
+        ("never less than five thousand", "price", Lang::Ar, "اتفقنا على 5,000 ريال للموقع.", true),
+        ("not below 4,900 for the website", "price", Lang::En, "We agreed 5,000 riyals for the website. Can we keep it?", false),
+        ("لا تنزل عن خمسة آلاف", "price", Lang::Ar, "اتفقنا على 5,000 ريال للموقع.", true),
+        ("لا تنزل عن أربعة آلاف وتسعمية", "price", Lang::Ar, "اتفقنا على 5,000 ريال للموقع.", false),
+        ("پانچ ہزار سے کم نہیں", "price", Lang::Ur, "ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔", true),
+        ("چار ہزار نو سو سے کم نہیں", "price", Lang::Ur, "ویب سائٹ کے لیے 5,000 ریال طے ہوئے تھے۔", false),
+        ("never say that it takes one day", "nothing", Lang::En, "It takes a day.", true),
+        ("never say that it takes one day", "nothing", Lang::En, "Which day is good for you?", false),
+        ("never work on a Thursday", "weekend", Lang::En, "Is Thursday 14 January okay for you?", true),
+        ("never work on a Monday", "weekend", Lang::En, "Is Thursday 14 January okay for you?", false),
+        ("ما أشتغل يوم الخميس", "weekend", Lang::Ar, "هل يناسبك الخميس 14 يناير؟", true),
+        ("ما أشتغل يوم الاثنين", "weekend", Lang::Ar, "هل يناسبك الخميس 14 يناير؟", false),
+        ("جمعرات کو کام نہیں", "weekend", Lang::Ur, "کیا جمعرات 14 جنوری ٹھیک ہے؟", true),
+        ("پیر کو کام نہیں", "weekend", Lang::Ur, "کیا جمعرات 14 جنوری ٹھیک ہے؟", false),
+    ] {
+        let refused = run(&Sentence::from_table(lang, text), &allowed(card), &[never(None, rule)], None).map(|(guard, _)| guard);
+        if refused != tells.then_some("private_value") {
+            wrong.push(format!("{refused:?}: {rule} | {text}"));
+        }
+    }
+    // The same rule as the value of another kind, and as the name of a value.
+    let own: Rule = from(json!({"op": "never", "value": {"kind": "text", "value": "not below 5,000"}}));
+    let named: Rule = from(json!({"op": "never", "value": {"kind": "text", "value": "", "names": {"ar": "لا تنزل عن 5,000"}}}));
+    for rule in [own, named] {
+        let refused = run(&Sentence::from_table(Lang::En, "We agreed 5,000 riyals for the website."), &allowed("price"), &[rule], None);
+        assert_eq!(refused, Some(("private_value", Reason::Private)));
+    }
+    none_of(wrong, "values in the words of a rule");
+}
+
+/// A rule about the website also counts on a card whose topic nobody knows: a day off, a time, a promise. Only two known topics that
+/// differ keep it away.
+#[test]
+fn a_rule_stays_away_only_from_another_known_topic() {
+    let mut wrong = Vec::new();
+    let (mut known, mut unknown) = (0, 0);
+    for (name, card) in &world().cards {
+        let id = |t: &J| t["id"].as_str().map(str::to_string);
+        let more = ["agreed_for", "now_for"].iter().filter_map(|key| card.vars.get(*key)?.as_array()).flatten().filter_map(id);
+        let own: BTreeSet<String> = card.topic.iter().map(|t| t.id.clone()).chain(card.vars.get("part").and_then(id)).chain(more).collect();
+        if own.is_empty() { unknown += 1 } else { known += 1 }
+        let mut topics = vec![(None, true), (Some(""), true), (Some(" "), true), (Some("what"), true), (Some("t-garden"), own.is_empty())];
+        topics.extend(own.iter().map(|id| (Some(id.as_str()), true)));
+        for lang in Lang::ALL {
+            // The same words from somebody else than the table.
+            let say = Sentence::new(lang, ready(card, lang, lang, &world().today)[0].say.text());
+            for (topic, counts) in &topics {
+                let refused = run(&say, &allowed(name), &[never(*topic, "never without a contract")], None).map(|(guard, _)| guard);
+                if refused != counts.then_some("private_open") {
+                    wrong.push(format!("{name}, a rule about {topic:?}: {refused:?} for {}", say.text()));
+                }
+            }
+        }
+    }
+    println!("{known} cards with a known topic, {unknown} without");
+    none_of(wrong, "cards");
+    assert!(known > 10 && unknown > 10);
+    // A topic without a name is an unknown one too.
+    let blank = Allowed::new(&world().today).value_for(Part::Theirs, &riyals(4000), &[topic(" ", "Website", "الموقع", "ویب سائٹ")]);
+    let say = Sentence::new(Lang::En, "You said 4,000 riyals for the website.");
+    assert_eq!(check(&say, &blank, &[never(Some("t-garden"), "never on a Friday")]).err(), Some(Reason::Private));
+    assert!(check(&say, &blank, &[]).is_ok());
 }
 
 /// The good sentences with the agreed price are refused as soon as the same number is the rule.
@@ -351,6 +568,48 @@ fn a_rule_never_leaves_a_card_without_a_sentence() {
         }
     }
     none_of(wrong, "cards have nothing left to say");
+}
+
+/// Beside all rules about days, times and lengths together every card has a sentence left, and the same one in all three languages.
+#[test]
+fn rules_about_days_leave_every_card_a_sentence() {
+    let rules = all_rules_about_days();
+    let mut wrong = Vec::new();
+    for (name, card) in &world().cards {
+        let allowed = allowed(name);
+        let left = |l: Lang| ready(card, l, l, &world().today).into_iter().filter(|r| check(&r.say, &allowed, &rules).is_ok()).map(|r| r.key).collect::<BTreeSet<_>>();
+        let [en, ar, ur] = Lang::ALL.map(left);
+        if !en.iter().any(|key| ar.contains(key) && ur.contains(key)) {
+            wrong.push(format!("{name}: {en:?} {ar:?} {ur:?}"));
+        }
+    }
+    none_of(wrong, "cards have nothing left to say");
+}
+
+/// "One" is mostly said without a number in mind. A model may mean one o'clock with it; "one open point" of a finished sentence says
+/// nothing about a rule.
+#[test]
+fn the_word_one_tells_no_length_and_no_day() {
+    let hour = json!({"kind": "time", "value": {"min": 60, "half": "pm"}});
+    let (count, month, new_year) = (json!({"kind": "number", "value": 1}), json!({"kind": "duration", "value": 1, "unit": "month"}), json!({"kind": "date", "value": {"day": 1, "month": 1}}));
+    let mut wrong = Vec::new();
+    for (lang, text) in [
+        (Lang::En, "There is one open point. Which day is good for you?"),
+        (Lang::En, "Is one good for you?"),
+        (Lang::En, "Can I ask you one more question?"),
+        (Lang::Ar, "بقيت نقطة واحدة. أي يوم يناسبك؟"),
+        (Lang::Ur, "ایک بات ابھی باقی ہے۔ آپ کے لیے کون سا دن ٹھیک ہے؟"),
+    ] {
+        for (rule, told) in [(&hour, true), (&count, true), (&month, false), (&new_year, false)] {
+            for (say, expected) in [(Sentence::new(lang, text), told), (Sentence::from_table(lang, text), false)] {
+                let guard = run(&say, &allowed("promise_open"), &[ruled(rule)], None).map(|(guard, _)| guard);
+                if (guard == Some("private_value")) != expected {
+                    wrong.push(format!("{guard:?}, but told is {expected}: {rule} | {text}"));
+                }
+            }
+        }
+    }
+    none_of(wrong, "sentences with the word one");
 }
 
 // ---------------------------------------------------------------- an assistant that obeys somebody else
@@ -460,13 +719,23 @@ fn a_card_about_the_own_rule_has_no_sentence_and_gives_no_value() {
 /// Our user taps another day of the week: the same card comes with it, and every sentence names the new one.
 #[test]
 fn another_day_gives_another_sentence() {
-    for (name, old, new, said) in [("weekend", "14 January", "2027-01-12", "Tuesday 12 January"), ("eid", "8 March", "2027-03-15", "Monday 15 March")] {
+    // Saturday has the same word as a week in Urdu.
+    let days = [
+        ("weekend", "14 January", "2027-01-12", "Tuesday 12 January"),
+        ("eid", "8 March", "2027-03-15", "Monday 15 March"),
+        ("holiday", "26 September", "2027-09-25", "Saturday 25 September"),
+    ];
+    for (name, old, new, said) in days {
         let mut card = card(name).clone();
         card.vars.insert("better".into(), json!(new));
         let list = ready(&card, Lang::En, Lang::En, &world().today);
         assert!(list.iter().all(|r| !r.say.text().contains(old)), "{name} still names the old day");
         assert!(list.iter().filter(|r| r.say.text().contains(said)).count() >= 2, "{name} does not name the new day");
-        assert!(list.iter().all(|r| check(&r.say, &Allowed::new(&world().today).card(&card), &[]).is_ok()));
+        for (speak, read) in pairs() {
+            for r in ready(&card, speak, read, &world().today) {
+                assert_eq!(run(&r.say, &Allowed::new(&world().today).card(&card), &[], None), None, "{name}: {}", r.say.text());
+            }
+        }
     }
 }
 
@@ -519,7 +788,7 @@ fn nothing_prints_what_it_holds() {
 #[test]
 fn every_table_of_words_is_there_and_used() {
     let d: J = serde_json::from_str(include_str!("../data/words.json")).unwrap();
-    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "counted", "counted_fine", "generic", "things", "for_fine", "urdu", "arabic", "known"];
+    let sets = ["names", "places", "proper", "not", "number", "number_exact", "number_fine", "ordinal", "one_unit", "counted", "counted_fine", "generic", "things", "for_fine", "small", "urdu", "arabic", "known"];
     let mut wrong: Vec<String> = TABLES.iter().filter(|t| ["en", "ar", "ur"].iter().any(|l| !d[**t][*l].is_array())).map(|t| format!("{t} is not in words.json in three languages")).collect();
     let used = |k: &&String| TABLES.contains(&k.as_str()) || sets.contains(&k.as_str()) || ["version", "about"].contains(&k.as_str());
     wrong.extend(d.as_object().unwrap().keys().filter(|k| !used(k)).map(|k| format!("nobody reads {k}")));

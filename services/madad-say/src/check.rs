@@ -3,15 +3,16 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use madad_core::key_facts::{Fact, read, said_numbers};
+use madad_core::key_facts::{Fact, guess_lang, read, said_numbers};
 use madad_core::text::is_alpha;
 
 use crate::allowed::{Allowed, Part, Role, Val};
 use crate::input::{Lang, Rule};
 use crate::ready::{MAX_WORDS, Sentence};
-use crate::table::{Phrases, bare, plain, words};
-use crate::value::{Fit, Kind, What, fits, tells};
-use crate::view::{Line, Mention, Not, Span, Value, View, Word, number_word};
+use crate::rule::{Calendar, tells};
+use crate::table::{Phrases, bare, words};
+use crate::value::{Fit, Kind, What, fits};
+use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short};
 
 /// The meaning is only read, not said: Arabic and Urdu need more words than English for the same thing.
 const MAX_MEANING: usize = 34;
@@ -219,7 +220,8 @@ fn known(word: &str) -> bool {
 fn language(c: &Ctx) -> Option<Reason> {
     let t = words();
     for (i, w) in c.v.words.iter().enumerate() {
-        if w.latin && !c.explained(i) && !t.proper.contains(w.plain()) && (c.v.lang != Lang::En || !(known(w.plain()) || number_word(w, Lang::En))) {
+        let right = c.v.lang == Lang::En && !typed_short(&w.raw) && (known(w.plain()) || number_word(w, Lang::En));
+        if w.latin && !c.explained(i) && !t.proper.contains(w.plain()) && !right {
             return Some(if w.raw.starts_with(char::is_uppercase) { Reason::Name } else { Reason::Language });
         }
     }
@@ -278,59 +280,150 @@ fn about_us(c: &Ctx) -> Option<Reason> {
 /// Every language a rule could be told in, and whether it is written in Latin letters.
 pub(crate) const READERS: [(&str, bool); 4] = [("en", true), ("ur-Latn", true), ("ar", false), ("ur", false)];
 
-/// A number, a day or a time of a rule, in any way of writing it, also when it was allowed for another reason.
+/// A number, a day or a time of a rule, in any way of saying it, also when it was allowed for another reason.
 fn private_value(c: &Ctx) -> Option<Reason> {
-    let rules: Vec<What> = c.rules.iter().filter_map(|r| What::of(r.value.as_ref()?, c.allowed.today)).collect();
+    let values = c.rules.iter().filter_map(|r| What::of(r.value.as_ref()?, c.allowed.today));
+    let rules: Vec<What> = values.chain(c.rules.iter().flat_map(Rule::said).cloned()).collect();
     if rules.is_empty() {
         return None;
     }
-    let mut seen: Vec<What> = c.v.values.iter().map(|v| v.what.clone()).collect();
-    // In the letters of another script a reader finds only the digits, and those the other two find as well.
-    let has = |latin: bool| c.v.text.chars().any(|ch| is_alpha(ch) && (ch < '\u{0250}') == latin);
-    for (lang, _) in READERS.into_iter().filter(|(_, latin)| has(*latin)) {
-        for f in read(c.v.text, Some(lang)) {
-            seen.extend(What::read(&f));
-            seen.extend(f.also.iter().filter_map(|(kind, value)| What::read(&Fact::new(kind, value.clone(), None))));
-        }
-        seen.extend(said_numbers(c.v.text, Some(lang)).into_iter().map(bare_number));
+    let (cal, heard) = (Calendar::new(c.allowed), heard(c));
+    let told = |r: &What| {
+        let none: &[What] = &[];
+        let (more, one) = match r {
+            What::Count { kind: Kind::Length, .. } => (&heard.loose[..], false),
+            What::Count { .. } => (&heard.numbers[..], true),
+            What::Clock { .. } => (none, true),
+            _ => (none, false),
+        };
+        // "There is one open point": the words of a finished sentence were chosen before anybody knew the rule.
+        let one = heard.one.iter().filter(|_| one && !c.table);
+        heard.values.iter().chain(more).chain(one).any(|s| tells(r, s, &cal))
+    };
+    rules.iter().any(told).then_some(Reason::Private)
+}
+
+/// What somebody could hear in a sentence, each once.
+struct Heard {
+    values: Vec<What>,
+    /// Numbers that nobody takes for a day, an hour or a length: the five of "five days", the one of "one moment", 4,500 in "4,000 and
+    /// 500". They tell only a rule about a number.
+    numbers: Vec<What>,
+    /// "One more question", "is one good for you?", اسی (this very, eighty): mostly said without a number in mind. They tell a rule about
+    /// this number or this hour.
+    one: Vec<What>,
+    /// "Can we choose a day?", "a day off", "one minute, please": they tell only a rule about a length.
+    loose: Vec<What>,
+}
+
+fn heard(c: &Ctx) -> Heard {
+    let v = &c.v;
+    let mut values: Vec<What> = v.values.iter().map(|v| v.what.clone()).collect();
+    let (mut numbers, mut one, mut loose) = (Vec::new(), Vec::new(), Vec::new());
+    // The name of the day off tells its date.
+    if v.words.iter().any(|w| w.named == Some(Role::Off)) {
+        values.extend(c.allowed.values.iter().filter(|a| a.part == Part::DayOff).map(|a| a.what.clone()));
     }
-    // "Two rounds": a small number word alone is no number for the shared reader.
-    let digit = &words().digit;
-    seen.extend(c.v.words.iter().filter_map(|w| digit.get(if w.latin { Lang::En } else { c.v.lang }).get(&w.own)).map(|d| bare_number(f64::from(*d))));
+    // "Friday 15 January" is one day, and the view has put it together.
+    let one_day = |f: &Fact| v.values.iter().any(|v| matches!(v.what, What::Date { weekday: Some(_), .. }) && c.holds(v.at, f));
+    let place = |f: &Fact| span(&v.words, f.start.max(0) as usize, f.end.max(0) as usize);
+    let fine = |f: &Fact| {
+        let at = place(f);
+        f.kind == "number" && at.from < at.to && v.words[at.from..at.to].iter().all(|w| fine_number(w, v.lang))
+    };
+    // "In a day", "one day" and "a minute later" count from today.
+    let counted = |f: &Fact| {
+        let at = place(f);
+        let next = |p: &Phrases, is: &dyn Fn(Span) -> bool| v.lines.iter().any(|l| c.all(p, l.at).into_iter().any(is));
+        let one = f.unit.as_deref() == Some("day") && !f.text.to_lowercase().starts_with("a ");
+        one || next(&words().long_before, &|p| p.to == at.from) || next(&words().long_after, &|p| p.from == at.to)
+    };
+    // In the letters of another script a reader finds only the digits, and those the other two find as well.
+    let has = |latin: bool| v.text.chars().any(|ch| is_alpha(ch) && (ch < '\u{0250}') == latin);
+    for (lang, _) in READERS.into_iter().filter(|(_, latin)| has(*latin)) {
+        let facts = read(v.text, Some(lang));
+        for f in facts.iter().filter(|f| !one_day(f)) {
+            let also = f.also.iter().filter_map(|(kind, value)| What::read(&Fact::new(kind, value.clone(), None)));
+            // ہفتے تک is "by Saturday" and "within a week".
+            let by = |at: Span| at.to > at.from && v.words[at.to - 1].is("تك", false);
+            let week = (f.two_meanings.iter().any(|word| word == "week") && by(place(f))).then(|| What::Count { kind: Kind::Length, n: 1.0, unit: "week".to_string() });
+            // The words for days are the same for every reader, so only the own one is asked for them.
+            let mine = |w: &What| lang == v.lang.code() || matches!(w, What::Count { .. } | What::Clock { .. } | What::Code(_));
+            let list = if is_loose(f, v.lang) && !counted(f) {
+                &mut loose
+            } else if fine(f) {
+                &mut one
+            } else {
+                &mut values
+            };
+            list.extend(What::read(f).into_iter().chain(also).chain(week).filter(mine));
+        }
+        numbers.extend(facts.iter().filter(|f| !fine(f)).filter_map(|f| f.value.num()).map(bare_number));
+        // Digit by digit, "one five": a number that no fact has. The text is only read once more for it when two digits stand together.
+        if v.words.windows(2).any(|w| w.iter().all(one_digit)) {
+            let new = |n: &f64| !facts.iter().any(|f| f.value.num() == Some(*n));
+            values.extend(said_numbers(v.text, Some(lang)).into_iter().filter(new).map(bare_number));
+        }
+    }
     // "4,000 and 500", "4 500"
-    let numbers: Vec<(Span, f64)> = c.v.values.iter().filter_map(|v| if let What::Count { n, .. } = &v.what { Some((v.at, *n)) } else { None }).collect();
-    for w in numbers.windows(2) {
+    let counts: Vec<(Span, f64)> = v.values.iter().filter_map(|v| if let What::Count { n, .. } = &v.what { Some((v.at, *n)) } else { None }).collect();
+    for w in counts.windows(2) {
         let ((a, n), (b, m)) = (w[0], w[1]);
         if b.from <= a.to + 1 {
-            seen.push(bare_number(n + m));
-            seen.extend(format!("{n}{m:0>3}").parse().ok().map(bare_number));
+            numbers.push(bare_number(n + m));
+            numbers.extend(format!("{n}{m:0>3}").parse().ok().map(bare_number));
         }
     }
-    rules.iter().any(|r| seen.iter().any(|s| tells(r, s))).then_some(Reason::Private)
+    // "Two rounds": a small number word alone is no number for the shared reader.
+    let digit = |w: &Word| words().digit.get(if w.latin { Lang::En } else { v.lang }).get(&w.own).copied();
+    for w in &v.words {
+        let list = if fine_number(w, v.lang) { &mut one } else { &mut numbers };
+        list.extend(digit(w).map(|d| bare_number(f64::from(d))));
+    }
+    Heard { values: each_once(values), numbers: each_once(numbers), one: each_once(one), loose: each_once(loose) }
+}
+
+/// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.
+pub(crate) fn said_in(text: &str) -> Vec<What> {
+    let (lang, nothing) = (Lang::of(guess_lang(text)).unwrap_or(Lang::En), Allowed::new(""));
+    heard(&Ctx { v: View::new(text, lang, &nothing), allowed: &nothing, rules: &[], table: false, most: 0 }).values
+}
+
+/// "Five", 5, پانچ, paanch
+fn one_digit(w: &Word) -> bool {
+    words().any_digit.contains(&w.own) || (w.raw.chars().count() == 1 && w.raw.chars().all(char::is_numeric))
+}
+
+fn each_once(all: Vec<What>) -> Vec<What> {
+    let mut each: Vec<What> = Vec::new();
+    for what in all {
+        if !each.contains(&what) {
+            each.push(what);
+        }
+    }
+    each
 }
 
 fn bare_number(n: f64) -> What {
     What::Count { kind: Kind::Number, n, unit: String::new() }
 }
 
-/// "Never on a Friday", "never with this company": no code can prove that a sentence does not hint at a rule without a value. When it
-/// is about the thing of this card, or about everything, only sentences from a table may be said: they were written without it.
+/// "Never on a Friday", "never with this company": no code can prove that a sentence does not hint at a rule without a value. Unless it
+/// is about another thing, only sentences from a table may be said: they were written without it.
 fn private_open(c: &Ctx) -> Option<Reason> {
     let open = |r: &&Rule| r.value.as_ref().is_none_or(|v| What::of(v, c.allowed.today).is_none());
-    let here = |r: &Rule| r.topic.as_ref().is_none_or(|t| c.allowed.topics.contains(t));
+    let here = |r: &Rule| !c.allowed.is_elsewhere(r.topic.as_deref());
     (!c.table && c.rules.iter().filter(open).any(here)).then_some(Reason::Private)
 }
 
-/// Four words in a row of the rule as the person wrote it, or all of it when it is shorter.
+/// Four words in a row of the rule as the person wrote it, or all of it when it is shorter. Both are cut into words by the same
+/// function: "we can't" is "we cannot". "For the website" tells nothing: names and the small words around them do not count.
 fn private_text(c: &Ctx) -> Option<Reason> {
-    let said: Vec<&str> = c.v.words.iter().map(|w| w.plain()).collect();
-    let told = |r: &Rule| {
-        let text = r.text.as_deref().unwrap_or_default();
-        let rule: Vec<String> = madad_core::text::tokens(text, "ar").iter().map(|t| plain(&t.text)).collect();
-        let n = rule.len().min(4);
-        n > 1 && rule.windows(n).any(|r| said.windows(n).any(|s| s == r))
-    };
-    c.rules.iter().any(told).then_some(Reason::Private)
+    let t = words();
+    let small = |w: &Word| w.named.is_some() || t.small.contains(w.plain()) || w.forms.iter().any(|f| t.money.contains(f));
+    let places = Places::new(&c.v.words, c.v.lang);
+    let told = |rule: &Vec<Word>| rule.windows(rule.len().clamp(1, 4)).any(|row| places.of(row).iter().any(|said| !said.iter().all(small)));
+    c.rules.iter().flat_map(|r| r.words(c.v.lang)).any(told).then_some(Reason::Private)
 }
 
 /// "Our lowest", "I can't go below": words that say that there is a limit.
@@ -444,7 +537,7 @@ fn counted(c: &Ctx) -> Option<Reason> {
     c.v.values.iter().find(wrong).map(|_| Reason::Number)
 }
 
-/// "About 5,000", "before Sunday", "within 3 months": the value is right and the sentence is not.
+/// "About 5,000", "before Sunday", "within 3 months", "3 months ago": the value is right and the sentence is not.
 fn about(c: &Ctx) -> Option<Reason> {
     let t = words();
     c.v.values.iter().find_map(|v| {
@@ -452,7 +545,7 @@ fn about(c: &Ctx) -> Option<Reason> {
         let before = |p: &Phrases| c.all(p, l).iter().any(|at| at.to == v.at.from) && !c.all(&t.about_fine, l).iter().any(|at| at.to == v.at.from);
         let after = |p: &Phrases| c.all(p, l).iter().any(|at| at.from == v.at.to);
         let soft = match &v.what {
-            What::Count { kind: Kind::Length, .. } => before(&t.long_before) || before(&t.soft_before) || after(&t.soft_after),
+            What::Count { kind: Kind::Length, .. } => before(&t.long_before) || after(&t.long_after) || before(&t.soft_before) || after(&t.soft_after),
             What::Count { .. } | What::Code(_) => before(&t.soft_before) || after(&t.soft_after),
             _ => before(&t.day_before) || after(&t.day_after),
         };
@@ -633,6 +726,11 @@ impl<'a> Ctx<'a> {
             let fine = self.all(fine, l.at);
             self.all(p, l.at).iter().any(|at| !fine.iter().any(|f| f.from < at.to && at.from < f.to))
         })
+    }
+
+    /// The fact of the shared reader stands inside these words.
+    fn holds(&self, at: Span, f: &Fact) -> bool {
+        self.v.words[at.from].from as i64 <= f.start && f.end <= self.v.words[at.to - 1].to as i64
     }
 
     /// The word belongs to a name that was allowed or to a value.

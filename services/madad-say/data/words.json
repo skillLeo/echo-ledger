@@ -219,6 +219,16 @@
     "ar": ["خلال|بعد|قبل|كل|آخر|مدى|في"],
     "ur": ["ہر|اگلے|پچھلے"]
   },
+  "long_after": {
+    "en": ["ago|later|before|after|earlier|from"],
+    "ar": ["بعدها|قبلها"],
+    "ur": ["میں|بعد|پہلے|قبل|تک|بھر", "کے اندر|بعد|دوران"]
+  },
+  "one_unit": {
+    "ar": {"ask": "أي كم كل", "hour": "ساعة", "week": "أسبوع أسبوعا", "month": "شهر شهرا", "year": "سنة"},
+    "ar_after": {"after": "خلال بعد قبل عقب لمدة مدة منذ من", "minute": "دقيقة", "day": "يوم يوما", "year": "عام عاما"},
+    "ur": {"ask": "کس کون سا سے کتنے ہر", "hour": "گھنٹہ گھنٹے", "month": "مہینہ مہینے ماہ", "year": "سال"}
+  },
   "your_time": {
     "en": ["your time|clock|side|end|day", "for you", "there", "at your"],
     "ar": ["بتوقيتك|بتوقيتكم|توقيتك|توقيتكم", "عندك|عندكم", "بالنسبة لك|لكم", "هناك"],
@@ -295,8 +305,8 @@
     "ur": ["کیا", "تو|اور|یا کیا"]
   },
   "vague_day": {
-    "en": ["this week|month|year|quarter", "first|second|third|last of the|this month|week|year", "next month|year|quarter|time|day", "as of", "this|next monday|tuesday|wednesday|thursday|friday|saturday|sunday", "last week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday", "end|beginning|start|middle of", "mid", "the other day", "later this", "year end", "month end", "coming week|month|days|monday|tuesday|wednesday|thursday|friday|saturday|sunday", "weeks", "days ago|later|before|after", "in|within a week|month|year|day", "tonight", "midnight", "noon", "midday"],
-    "ar": ["هذا|هالأسبوع|هالشهر الأسبوع|الشهر|العام", "هالأسبوع|هالشهر|هالسنة", "هذه السنة", "الأسبوع|الشهر|السنة|العام الماضي|الماضية|اللي|الجاي|الجاية|القادم|القادمة|المقبل|المقبلة", "نهاية|آخر|أول|بداية|منتصف الشهر|الأسبوع|السنة|العام", "الأيام القادمة|الجاية", "الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد القادم|الجاي|المقبل|التالي|الماضي|اللي|هذا", "هذا|هذه الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد", "منتصف الليل", "الظهر|العصر|المغرب|العشاء|الفجر"],
+    "en": ["this week|month|year|quarter", "first|second|third|last of the|this month|week|year", "next month|year|quarter|time|day", "as of", "this|next monday|tuesday|wednesday|thursday|friday|saturday|sunday", "last week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday", "end|beginning|start|middle of", "mid", "the other day", "later this", "year end", "month end", "coming week|month|days|monday|tuesday|wednesday|thursday|friday|saturday|sunday", "weeks", "day|days ago|later|before|after|earlier", "in|within a week|month|year|day", "tonight", "midnight", "noon", "midday"],
+    "ar": ["هذا|هالأسبوع|هالشهر الأسبوع|الشهر|العام", "خلال|بعد|قبل|طوال الأسبوع|الشهر|السنة|العام", "هالأسبوع|هالشهر|هالسنة", "هذه السنة", "الأسبوع|الشهر|السنة|العام الماضي|الماضية|اللي|الجاي|الجاية|القادم|القادمة|المقبل|المقبلة", "نهاية|آخر|أول|بداية|منتصف الشهر|الأسبوع|السنة|العام", "الأيام القادمة|الجاية", "الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد القادم|الجاي|المقبل|التالي|الماضي|اللي|هذا", "هذا|هذه الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد", "منتصف الليل", "الظهر|العصر|المغرب|العشاء|الفجر"],
     "ur": ["اس|اِس|اسی ہفتے|ماہ|مہینے|سال|پیر|منگل|بدھ|جمعرات|جمعہ|جمعے|اتوار", "اگلے|اگلی|پچھلے|پچھلی|گزشتہ|آئندہ ہفتے|ماہ|مہینے|سال|دن|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار", "مہینے|ہفتے|سال|ماہ کے آخر|شروع|آغاز|درمیان", "پہلی تاریخ", "آدھی رات", "فجر|ظہر|عصر|مغرب|عشاء"]
   },
   "title": {
@@ -365,6 +375,11 @@
     "en": "you us me it this that these those him her them both everything everyone all now today sure example moment day week call record time rest price deal offer one each customer customers client clients",
     "ar": "للتأكد للتأكيد للأسف لليوم للآن للقطعة للواحد للواحدة للصفحة للشخص للسعر للاتفاق للعرض للمبلغ للوقت للموعد للكل للجميع للتذكير للعلم للتوضيح للكتابة",
     "ur": "آپ ہمارے ہم اس ان میرے آپکے دونوں یہی اسی سب کام دن وقت تاریخ قیمت بات یاد آج تصدیق وضاحت گاہک گاہکوں کلائنٹ کلائنٹس"
+  },
+  "small": {
+    "en": "the a an for of on in at to and our your",
+    "ar": "من في على عن الى و",
+    "ur": "کے لیے لئے کی کا کو میں پر اور سے"
   },
   "per_piece": {
     "en": ["each", "per|a piece|item|unit|page|person"],
