@@ -354,7 +354,7 @@ it('says the tabs and the Overview in Urdu', function () {
 
 it('says the apps of a filing rule in the page\'s language, in Settings and in the Rules tab', function (string $language, string $call, string $note, string $other) {
     foreach ([SourceApp::PhoneCall, SourceApp::VoiceNote, SourceApp::WhatsApp] as $app) {
-        FilingRule::query()->create(['workspace_id' => $this->acme->workspace_id, 'user_id' => $this->owner->id, 'client_id' => $this->acme->id, 'kind' => 'app', 'value' => $app->value]);
+        FilingRule::query()->create(['workspace_id' => $this->acme->workspace_id, 'user_id' => $this->owner->id, 'client_id' => $this->acme->id, 'kind' => 'app', 'value' => $app->value, 'match_value' => $app->value]);
     }
     app()->setLocale($language);
     $read = fn (string $tab): string => projectPageRead(Livewire::actingAs($this->owner)->withQueryParams(['tab' => $tab])->test(ViewClient::class, ['record' => $this->acme->id])
