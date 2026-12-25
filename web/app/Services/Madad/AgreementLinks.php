@@ -8,6 +8,7 @@ use App\Enums\WorkspaceRole;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementLink;
 use App\Models\User;
+use App\Services\Deletions\DeletionList;
 use App\Services\InterfaceFlags;
 use App\Support\ServerNames;
 use Illuminate\Support\Carbon;
@@ -92,6 +93,19 @@ final class AgreementLinks
                 $link->update(['withdrawn_at' => now()]);
             }
         });
+    }
+
+    /**
+     * A new version of the agreement [$firstId] was sent (null: it is the first one). In an older copy of the database its links still
+     * show the version before, and a yes would go to that one's price: a restored backup takes them back, and the person
+     * sends the agreement again.
+     */
+    public static function newVersionSent(?string $firstId, int $workspaceId, int $userId): void
+    {
+        if ($firstId !== null) {
+            ClientAgreementLink::acrossPeople()->where('agreement_id', $firstId)->where('workspace_id', $workspaceId)->where('user_id', $userId)
+                ->whereNull('withdrawn_at')->get()->each(static fn (ClientAgreementLink $link) => DeletionList::note('agreement_link', $link));
+        }
     }
 
     /**

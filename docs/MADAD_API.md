@@ -493,7 +493,243 @@ the picture for this answer and keeps it nowhere; the app must not keep it eithe
 
 ## MC-13
 
-No address yet.
+The page that follows a running call in the browser, for the person whose call it is and nobody else. It only reads.
+
+### `GET /madad/calls/{session}`
+
+`{session}` is the recording's id. The page itself holds no word of the call, no name in its title or address, and no ticket;
+its script asks for one. It may reach the relay and nothing else outside the website (`connect-src`). When the call is over, or
+older than 4 hours, the answer leads to the recording's own page.
+
+The script is not one of the website's own: it is built from the computer app's sources, which hold the page
+(`node scripts/callPage.mjs ../web/public/call-page` in `desktop/`), and copied into `web/public/call-page/` at a deploy. The
+folder's `manifest.json` names each file with its SHA-384; the deploy checks them (`--check`), and the browser does too
+(`integrity`). Without the folder the page says that it is not ready yet.
+
+### `POST /madad/calls/{session}/ticket`
+
+With the page's session and its CSRF token, sent nothing else. At most 30 a minute for one person. `200`, never kept by a cache:
+
+```json
+{"url": "https://relay.example.com/v1/call/view", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00"}
+```
+
+The ticket is the one that can only read (MA-04d, "What a ticket says"). The page sends it in the `Authorization` header, never in
+an address, and asks for the next one 2 minutes before its end.
+
+| Answer | When (in this order) |
+|---|---|
+| `429 rate_limited` | More than 30 in a minute (`Retry-After`) |
+| `404 session_not_found` | Not this person's own recording in the workspace they are in |
+| `409 session_not_recording` | The call is over, or older than 4 hours |
+| `403 turned_off`, `403 feature_not_in_plan` | Every part of the checks is off for this person, or not in the plan |
+| `503 provider_not_configured`, `503 relay_unavailable` | No relay or no key, or the relay does not answer |
+
+**What the relay must do** (`viewers.rs`): take this kind of ticket at this one address only, refuse every other
+website (`Origin`), send and never read, take `vars`, `proof` and the numbers of rules out of what it passes on, and end the
+stream with the ticket.
+
+## MM-04a
+
+What a call left, and what our user says about it. From a call nothing is a deal by itself: what the other side said yes to
+waits until our user taps "Right".
+
+### `GET /api/madad/calls/{recording}/after`
+
+For the page after a call, asked by the person who made the recording. Flag `md_window`, right `library:read`. A recording of
+somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
+
+```json
+{
+  "kept": true,
+  "state": "ready",
+  "file": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "steps": [
+    {"what": "promise", "id": "01…", "topic": {"id": "contract", "kind": "promise", "names": {"en": "Contract", "ar": "العقد", "ur": "معاہدہ"}},
+     "by": "me", "due": "2026-12-28", "late": false, "times": 1, "proof": [{"kind": "call", "…": "…"}]}
+  ],
+  "open": [
+    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
+    {"what": "offer", "id": "01…", "topic": {"…": "…"}, "kind": "payment", "by": "me", "value": {"kind": "percent", "value": 50}, "status": "offered", "at": "…", "proof": ["…"]}
+  ],
+  "learned": [
+    {"id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}}, "kind": "price",
+     "by": "me", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "status": "accepted", "yes_by": "them",
+     "at": "2026-12-25T10:14:32+03:00", "proof": [{"kind": "call", "…": "…"}, {"kind": "call", "…": "…"}]},
+    {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "them", "value": {"kind": "amount", "value": 2000, "unit": "SAR"}, "status": "accepted", "yes_by": "me",
+     "answer": "fixed", "at": "…", "proof": ["…"],
+     "now": {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "them", "value": {"kind": "amount", "value": 1800, "unit": "SAR"}, "status": "agreed",
+             "at": "…", "proof": [{"kind": "user", "…": "…"}]}}
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `kept` | `false`: a call that was only read, and nothing of it was kept. Then `reason` is `keep_nothing`, `state` is `ready` and every list is empty: the page says one sentence and shows nothing else |
+| `state` | `reading`: more may come, ask again in 10 seconds. `ready`: this is all. What is known already is there in both |
+| `file` | the person or project the recording is in, or null. Without one nothing is read for facts, and the lists are empty |
+| `steps` | what was promised in this call and is not kept yet, by both sides: the earliest day first, those without a day last |
+| `open` | at most six: what was promised before this call and is not kept, by its day; then offers nobody answered |
+| `learned` | at most five, one for each topic: first what somebody said yes to, then what both sides read back to each other, then other values, then the rest. An answer changes neither the order nor the place |
+| `status` | `accepted`: a yes that waits for our user. Never write "agreed" for it: "James said yes. Is that right?". `agreed`: a deal. `said`, `offered`, `cancelled` as in the call record |
+| `yes_by` | who said the yes: `me` or `them`. `by` is who named the value. "James said yes" is right only for `them` |
+| `answer` | what our user said about it: `right`, `fixed`, `not_important`; missing while they said nothing |
+| `now` | only after a correction: what stands in its place |
+| `kind`, `topic`, `by`, `value`, `tax`, `at`, `due`, `late`, `times`, `proof` | as in [MM-05](#mm-05). `value` is missing for what has none, such as a name: then the words of the proof say it |
+
+A line that was edited since, or a recording that is gone, takes its facts with it: they are not in the answer.
+
+A call read without saving has no recording. Its app asks with the `client_ref` it gave that call:
+`{"kept": false, "reason": "keep_nothing", "state": "ready", "file": null, "steps": [], "open": [], "learned": []}`.
+
+### `POST /api/madad/facts/{fact}/answer`
+
+Right, Fix or Not important, from the page after a call, the page before one or the person's page. Flag `md_window` or
+`md_people`, right `sessions:write`; a viewer of the workspace gets `403 not_allowed`. A fact of somebody else answers `404`.
+
+- `{"answer": "right"}`: what was accepted is a deal from now on. What was only said or offered stays that, and is heard right.
+- `{"answer": "fix", "text": "4,500"}`: what our user typed, one line of at most 200 characters. It is read as strictly as a
+  call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
+  5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
+  no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
+  readable, and is replaced.
+- `{"answer": "not_important"}`: it is in no list and no question any more.
+
+`200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
+
+```json
+{"fact": {"id": "01…", "topic": {"…": "…"}, "kind": "price", "by": "me", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "status": "agreed", "at": "…", "proof": [{"kind": "user", "…": "…"}]}}
+```
+
+The same answer sent twice does no harm. "Not important" can still become "Right"; a correction is the last word about the old
+value, and the new one can be answered like any other.
+
+| Error | When |
+|---|---|
+| `422 fix_needs_value` | no clear number in the text, or more than one: "about 4,500", "4,500 or 5,000" |
+| `422 fix_needs_included` | the fact says what is included, and the text says neither "included" nor "not included" |
+| `422 fix_needs_day` | a day that nobody can tell: "soon", "next week". A promise that never had a day takes such words as they are |
+| `422 validation_failed` | another `answer`, a correction without `text`, a text of several lines or over 200 characters |
+| `409 fact_changed` | it was corrected before, or its line was edited meanwhile. Nothing changed: ask for the page again |
+
+No error repeats what was typed.
+
+### `POST /api/madad/topics/{topic}/answer`
+
+"Two prices. Which one is right?" The question comes with the page before a call, one at a time:
+`{"topic_id": "01…", "topic": {"…": "…"}, "facts": [{"…": "…"}, {"…": "…"}]}`, the newer value first, both in the shape of
+`learned`. `topic_id` goes into this address. The same flags, right and `404` as above.
+
+- `{"fact_id": "01…"}`: this one is the deal from now on, whichever was said last, and the other one is behind it. `200` with
+  `fact` as above. A fact of another topic answers `404`.
+- `{"later": true}`: `200` with `{"fact": null}`. The question does not come again on the same day of our user.
+
+Two values disagree only when one of them claims to be settled: a deal, or a yes that waits, beside a yes or a document that
+came later. A document from before the yes is behind it. What was only said or offered in a call is how people talk about a price.
+
+## MM-04b
+
+People & projects: everybody our user talks with, one of them, and the label. All three need the flag `md_people`; the two
+that read need the right `library:read`, the label `sessions:write` (a viewer of the workspace gets `403 not_allowed`). Every
+answer is made new and kept nowhere. Only our user's own files are here: one that a teammate shared with them is not in the
+list, and its page answers `404`, as any other file of somebody else.
+
+Values go out as kind, value and unit with the names of their topic in three languages; the screen writes the words. A new
+file, a new name, moving calls and documents stay with today's addresses of a project (docs/API.md), the place of a person with
+`/where` ([MM-05](#mm-05)), and the words of the rules with their own addresses.
+
+### `GET /api/madad/projects`
+
+```json
+{
+  "projects": [
+    {
+      "id": "01…", "parent_id": null, "name": "James · Harbor Foods", "kind": "client", "pinned": false,
+      "calls": 3, "voice_notes": 0, "documents": 1, "read": {"done": 4, "of": 4},
+      "knows": 4, "agreed": 1, "open": 2,
+      "last_call_at": "2026-12-15T10:00:00+03:00", "next_call_at": null,
+      "last_agreed": [
+        {"what": "agreed", "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+         "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "at": "2026-12-01T15:12:00+03:00"}
+      ],
+      "to_settle": [
+        {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "at": "…", "due": "2026-12-27", "late": false, "times": 2},
+        {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"kind": "percent", "value": 50}, "at": "…"}
+      ]
+    }
+  ],
+  "loose": {
+    "count": 2,
+    "calls": [{"id": "01…", "title": "Call with Ahmed", "title_source": "person", "source_app": "whatsapp", "started_at": "2027-01-06T15:00:00+03:00", "duration_ms": 360000}]
+  },
+  "suggestion": {"project_id": "01…", "reason": "number", "call_ids": ["01…"]}
+}
+```
+
+| Field | Rule |
+|---|---|
+| `projects` | every file that is not archived, all in one answer. Pinned ones first, then by the next call, then by the last one, then by name |
+| `kind` | the label: `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
+| `calls`, `voice_notes`, `documents`, `read`, `knows`, `agreed`, `open`, `last_call_at` | as `counts` and `read` of the [page before a call](#get-apimadadprojectsprojectbefore): the two never say two things |
+| `next_call_at` | when a preparation of the Call Assistant for this file is planned, the first one that is still to come; else null. Nothing else knows of a call that is to come |
+| `last_agreed` | at most two sure deals, the newest first |
+| `to_settle` | at most three open points, the most urgent first, in the order and with the fields of `open` before a call. A `value` only when one was said |
+| `loose` | calls that are over and in no file, without voice notes: `count` of all, `calls` the newest 50. The fields have the names of the library |
+| `suggestion` | one question for the calls in `loose.calls`, or null: `reason` `number` when they came from a number of this file's contacts (with the country's code or without it), else `name` when the caller has the name or the address of a contact, or the name of the file or a part of it around the "·". A number or a name that two files have gives no question. Nothing is filed until our user says so |
+
+No proof is here; each one is on the page. The list says nothing of rules, also not how many there are.
+
+### `GET /api/madad/projects/{project}`
+
+```json
+{
+  "project": {"id": "01…", "name": "James · Harbor Foods", "kind": "client"},
+  "next_call_at": null, "last_call_at": "2026-12-15T10:00:00+03:00", "read": {"done": 4, "of": 4},
+  "counts": {"calls": 3, "voice_notes": 0, "documents": 1, "knows": 4, "agreed": 1, "open": 2, "rules": 2},
+  "topics": [
+    {
+      "state": "changed", "id": "01…", "topic": {"id": "pages", "kind": "quantity", "names": {"en": "Number of pages", "ar": "…", "ur": "…"}},
+      "by": "them", "value": {"kind": "count", "value": 8, "unit": "page"}, "at": "2026-12-01T15:06:38+03:00", "proof": [{"kind": "call", "…": "…"}],
+      "before": {"value": {"kind": "count", "value": 6, "unit": "page"}, "at": "2026-11-24T11:09:00+03:00"},
+      "open": []
+    }
+  ],
+  "calls": [{"id": "01…", "title": "…", "title_source": "auto", "source_app": "zoom", "started_at": "…", "duration_ms": 1860000, "facts": 5}],
+  "documents": [{"id": "01…", "name": "Quotation-v2.pdf", "mime": "application/pdf", "pages": 3, "status": "ready", "added_at": "…", "facts": 2}]
+}
+```
+
+`topics` has one row for each topic something is known about. The deals come first, then what papers say, what is open and what
+was only said, each the newest first.
+
+| `state` | What stands in `value` |
+|---|---|
+| `agreed` | the deal, and it is sure |
+| `changed` | the same, and another value was the deal before: `before` has it with its day |
+| `unsure` | the last deal, but a call after it is not read yet, or a yes to another value waits. Say when it was agreed, never that it is |
+| `cancelled` | a deal that was called off |
+| `document` | what a paper says; nobody agreed to it in a call |
+| `open` | what waits for an answer: it stands in `open` too |
+| `said` | what one side said (`by`) |
+| `noted` | what our user wrote themselves |
+
+| Field | Rule |
+|---|---|
+| `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said |
+| `before` | only beside a deal. What our user corrected was never the deal, so it is not here |
+| `outcome` | `kept` or `broken`, for a promise that is over |
+| `open` | what is still open about the topic, as before a call, with its own proof; `times` says how often a thing was promised. It can stand beside a deal: the deal holds until both say yes to another one. All of them together are `counts.open` |
+| `counts` | as in the list, and `rules`: how many private rules this file has. Never their words or numbers |
+| `calls`, `documents` | the newest 500 of each, voice notes among the calls. `facts`: how many of the facts that stand come from it |
+| `status` | of a document: `ready`, `extracting` or `failed` |
+
+A yes to something without a topic that waits for our user has a row without `topic`. `knows` does not count it, `open` does.
+
+### `PATCH /api/madad/projects/{project}`
+
+`{"kind": "supplier"}`, or `{"kind": null}` for no label. It answers `{"project": {"id": "01…", "name": "…", "kind": "supplier"}}`.
+Another word, or none at all, is `422 validation_failed`. It changes nothing else, whatever else is sent.
 
 ## MM-05
 
@@ -637,6 +873,76 @@ relay makes no card for them.
 - **By hand, for everybody:** the super admin, on the page. Only there it is switched on again; the rule then counts it anew
   from the next Monday.
 
+## MM-12
+
+What both sides said yes to in a call, saved in the file of that call. Nothing but the relay writes it: no app sends an
+agreement, and none can.
+
+### `POST /api/internal/madad/calls/agreement`
+
+For the relay, once each time the deal of a call becomes `agreed` ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 6.3), and again with
+the same body until it is answered. The next one goes only after the answer to the one before.
+
+```json
+{"call": "01J…", "file_v": 1, "langs": ["en", "ar"], "agreed_at": "2027-01-05T11:19:50+03:00",
+ "items": [{"topic": {"id": "website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+            "words": {"en": "4,500 SAR", "ar": "4,500 ريال", "ur": "4,500 ریال"},
+            "deal": {"value": {"kind": "amount", "value": 4500, "unit": "SAR"},
+                     "proof": [{"kind": "this_call", "line_id": "me-140", "start_ms": 552000, "end_ms": 563700, "said_by": "me",
+                                "quote": "الموقع بـ4,500 ريال", "quote_lang": "ar"},
+                               {"kind": "user", "text": "I said it", "at": "2027-01-05T11:19:40+03:00", "said_by": "me"},
+                               {"kind": "this_call", "line_id": "them-251", "start_ms": 571200, "end_ms": 572500, "said_by": "them",
+                                "quote": "Yes, that's right.", "quote_lang": "en"}]}}]}
+```
+
+`200 {"saved": true, "agreement": "01J…", "version": 1}`. `saved` is `false` when no agreement was written; `agreement` and
+`version` then name what stands there already.
+
+- `call`: the recording's id. Workspace, person and file are read from the server's own row of the call. A message that names
+  one of them is refused.
+- `file_v`: the number of the file choice under which the deal was made, as in the ticket. Another file since: the deal is not
+  put into it.
+- `langs`: the languages of the card, in its order: one to three of `en`, `ar`, `ur`.
+- `items`: at most 12 points, **only those agreed in this call**, all of them each time. What was agreed in an earlier call the
+  server adds from its own rows. An item may be the one of `agreed.changed`; its `id` and `version` are not read. One with an
+  `offer` is not agreed and is refused. An empty list takes back ("Taking back").
+- `words`: the value as the card has it, written by code (tokens/words/values.json), in all three languages, digits 0-9. The
+  server refuses words that say another number than `value`, or other money in English. The names and `words` are at most 80 letters.
+- `value`: a kind of the contract (4.3) but `per`, `not`, `yesno` and `word`; or `{"kind": "text", "names": {…}}`.
+- `proof`, in this order: where the value was said (one or more), our user's yes, their yes. A yes is a line of this call, or
+  `user` with `said_by` for one by hand. The value stands in a line of this call, or in a `call`, `voice_note` or `document` of the
+  same file. Their line begins after the value was said and read back. The server's own reader must not hear a no, a "yes, but", an
+  "inshallah" or another price in these lines.
+
+**Versions.** The text is frozen: from whom (the person's name), when the call was (their time zone), the points. A changed deal
+is a new version of the call's agreement, or, in a later call, of the file's newest agreement about one of these points. The
+earlier version stays as it was. A new yes writes nothing when every point is the same: its topic, its name in each language and
+its value with unit and `per`. After an agreement was taken back, a new yes begins a new one.
+
+**Taking back.** `"items": []` says that nothing of this call is agreed any more; `agreed_at` is then that moment, and `langs`
+may be missing. `file_v` is not compared: another file may have been chosen since. The server takes back what this call agreed
+until then in every version and in **every file**: `withdrawn`, never deleted, its facts wait for the person again, and its link
+shows nothing. What another call agreed stays. The answer is `"saved": false` with the last agreement that was taken back, the
+same however often it comes, and `null` for both when there was none. Of the refusals below only `404`, `call_over` and `422`
+are possible.
+
+**A moved call.** When the person files the call under another person or project later, or takes it out of its project, what it
+agreed there is taken back in the same moment, as its facts leave there. Where it is filed now nothing is agreed by that. A
+contact or a rule that files a call out of the Inbox changes nothing.
+
+**Once.** The `agreed_at` of an agreement counts once for each call, in the same minute and at any time later.
+
+| Answer | When |
+|---|---|
+| `404 session_not_found` | No call with a ticket has this id, its newest ticket has no `agreed`, `md_agreed` is off for its person, or the person is blocked, may not record in the workspace any more, or put the recording in the Trash |
+| `409 call_over` | The call, or its last ticket, ended more than 10 minutes ago |
+| `409 call_without_file` | No file was chosen for the call, or it was deleted: ask first whose call it is |
+| `409 file_changed` | `file_v` is not the choice that counts now. What was agreed is not put into the new file |
+| `409 older_agreement` | A later agreement of this call is saved already |
+| `422 validation_failed` | Anything else but this form. Nothing is saved. The message names the item, never what was sent |
+
+A `404`, `409` or `422` stays the same when it is asked again.
+
 ## MM-13a
 
 The page where a client says whether an agreement is right. It needs no account and no JavaScript, sends nobody on to another
@@ -750,16 +1056,47 @@ A row that is missing, broken or out of range is off, never "without a limit": 0
 
 After a restore from a backup the site stays closed until the list of deletions has run (docs/runbooks/BACKUP_RESTORE.md).
 The list holds a kind, an id and two times, never a word. These kinds are a project's memory: `own_rule`, `topic`, `fact`,
-`agreement` (taken back) and `agreement_link` (taken back). What goes with its project, its call, its file or its person
-needs no line: it goes with them again.
+`agreement` (taken back), `agreement_deleted` and `agreement_link` (taken back). What goes with its project, its call or its
+file needs no line: it goes with them again.
 
+- When a new version of an agreement is sent, the links it already has get a line too (`AgreementLinks::newVersionSent`, told
+  by the model). An older copy does not know the new version: there the links would show the price before and take a yes to it.
+  After a restore they are shut, and the person sends the agreement again.
+- Somebody who leaves a workspace has each of their links taken back one by one. In an older copy they may have to stay in it,
+  when everybody who could take it over came later; their links stay shut.
 - Delete a row, or set `withdrawn_at`, through its model (`$rule->delete()`, `$link->update([…])`): the model tells the list.
-  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it.
+  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it, also
+  for one that starts at the door's own `$this->rows(ClientFact::class)`. It does not see a query kept in a variable first.
 - A new table behind the door: add its kind to `ProjectFacts::deletions()`, or its reason to `modelsWithoutAKind()` in that test.
 
 ## MM-15
 
-No address yet.
+"Teach Madad": what a file was taught from, and pasted text as one more source, behind `md_window`. Only the person who made
+the file gets them, in the file's workspace; for everybody else, a teammate and a shared project too, both are a 404. Reading
+needs `library:read`. Adding needs `sessions:write` and a role that may change its own content, and takes 20 texts a minute
+from one app (`429`).
+
+| Address | What it does |
+|---|---|
+| `GET /api/madad/projects/{project}/sources` | The newest 200 calls, voice notes, documents and pasted texts, newest first. `meta.total` says how many there are |
+| `POST /api/madad/projects/{project}/sources/text` | Keeps `text` (at most 100,000 letters) as a source: `201` with it. `name` is what the person calls it (one line, at most 200 letters); without one it is the first line |
+
+```json
+{"id": "01KDB2", "name": "WhatsApp chat with James", "kind": "text", "pages": null, "messages": null,
+ "at": "2026-12-25T15:20:00+00:00", "ms": null, "state": "reading"}
+```
+
+- **`kind`:** `call`, `voice_note`, `document` or `text` (pasted, or a message that came through a request link). `pages` is there for a document that has them, `ms` for a
+  call and a voice note. `messages` is `null` for now.
+- **`state`:** `read`, `reading` (also while a call is still sent or written down) or `unread` (it could not be read: no words,
+  sound only, a file that does not open, a picture). `null` when nobody has begun to read it: show no word for it, never "Read".
+- A call that still runs, one in Trash and the project's own instructions are no sources and are not in the list.
+- **Pasted text is somebody's words, often the other side's.** It is stored as a document of the file, sealed like the others,
+  and takes the person's storage (`507 storage_full`). It makes no rule, no deal and no instruction, and nothing read in it is
+  "agreed" by itself. An app never puts it into the field of a rule.
+- The same text again within 10 minutes is the same source (`200`), so an app may send it once more when an answer was lost.
+  While the first is still being saved the answer is `409 busy`: try again in a moment.
+- A source is taken away as today: `DELETE /api/clients/{id}/files/{file}` for a document or a pasted text, and moving the call.
 
 ## MM-15a
 
@@ -810,6 +1147,57 @@ needs the `updated_at` the screen had (`422` without it), so a change made on an
 
 `App\Services\Madad\Rules` is the only way to the rules; the website's tab uses the class itself.
 
+## MM-15b
+
+"Try a sentence": what Madad would show in a call if the other side said this. The relay decides it with the checks of a call;
+this server only sends it the pack of the project ([MADAD_PACK.md](MADAD_PACK.md)) and the words. Nothing of it is kept: no
+word is in a table, a log or an error, on either side.
+
+### `POST /api/madad/projects/{project}/try`
+
+`{"text": "The website is 4,000 riyals."}`, at most 300 letters, in any language. The project is the caller's own. The flag is
+`md_people`, the right `sessions:write`, as it costs money.
+
+```json
+{"answer": "card", "card": {"id": "card-them-1-1", "check": 1, "level": "amber", "title_key": "check.agreed_differently", "vars": {…}, "proof": […]}}
+```
+
+| `answer` | `card` | What it means |
+|---|---|---|
+| `card` | the card of a call, as the relay sends it in a call ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)) | This is what the call would show first. A card whose `proof` names a rule says something private |
+| `quiet` | `null` | It was looked at, and the call would show nothing |
+| `not_checked` | `null` | Nobody could look at it just now. It is not "nothing": say so |
+
+| Answer | When |
+|---|---|
+| `402 budget_exhausted` | The month's AI money is used up (`reason`: `ai_paused`) |
+| `403 turned_off` | The checks are switched off for this person |
+| `403 feature_not_in_plan` | The plan has no checks |
+| `404` | Not the caller's own project, or the flag is off |
+| `422 validation_failed` | No sentence, or more than 300 letters |
+| `429 rate_limited` | More than 20 tries in an hour or 100 in a day, on all devices of the person together. `in` says which (`an_hour`, `a_day`), `most` how many there are, `Retry-After` the seconds |
+| `503 relay_unavailable` | The relay does not answer, takes no calls now, or is an older one |
+
+A try that was refused by the relay counts too. What it cost is in the usage ledger as `sentence_tries`, in the month of the
+person and outside the money of their calls (`call_checks`).
+
+### `POST /v1/madad/try` on the relay
+
+Only for this server: `X-Assist-Timestamp` and `X-Assist-Signature` as on every internal address
+([API_ASSIST.md](API_ASSIST.md)), over this path. At most 288 KiB.
+
+```json
+{"text": "The website is 4,000 riyals.", "pack": {…}, "wall": "2026-12-25T18:40:00+03:00",
+ "me": {"lang": "en", "tz": "Asia/Riyadh", "country": "SA"},
+ "them": {"lang": "en", "tz": "Europe/London", "country": "GB", "city": "london"}}
+```
+
+`200 {"answer": "card", "card": {…}, "micro_usd": 412}`; `micro_usd` in millionths of a US dollar. A model is asked at most
+twice, for at most 3 cents each time. The language is taken from the words. `401` for a signature that does not fit, `404` while calls are off, `413`, `422 unreadable`, and
+`503 relay_busy` while 8 others are tried or 32 requests are still being read: calls come first.
+nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
+`relay_unavailable`.
+
 ## MM-16
 
 No address yet.
@@ -837,8 +1225,10 @@ Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4
 
 - **It is a question, never an answer.** Anybody can take any name for a meeting. The app opens no file, asks for no ticket and
   shows nothing of a file until our user picked it (`file.pick`), also when only one is suggested.
-- `last` comes only when the screen says nothing about who it is. A name or a number that no file has is a new person, and gets
-  no suggestion.
+- `last` comes only when the screen says nothing about who it is: nothing was read, or a title that holds only what the app
+  writes itself ("Zoom Meeting", "WhatsApp voice call 0:12", a meeting's code). A name, a number or any other word that no
+  file has can be a new person, and gets no suggestion. The page says it in words of its own ("your last call here"), never
+  with the look of a match.
 - The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
   A name that is only similar, or the same one in another script, is not suggested: they may be two people.
 - A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.

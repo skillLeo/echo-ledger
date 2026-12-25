@@ -164,7 +164,7 @@ it('leaves out pages nobody could read', function () {
 });
 
 it('says the column of each value in a row of a table', function () {
-    $lines = paperLines(paperPage("Our prices\nItem\tQuantity\tPrice\n\nWebsite\t1\t5,000 SAR\n\nMonthly care\t12\t750 SAR\nWhole amount\t14,000 SAR\nThank you", '1 5,000 12 750 14,000'));
+    $lines = paperLines(paperPage("Our prices\nItem\tQuantity\tPrice\n\nWebsite\t1\t5,000 SAR\n\nMonthly care\t12\t750 SAR\nWhole amount\t14,000 SAR\nThank you", "1\n5,000\n12\n750\n14,000"));
 
     expect(lineTexts($lines))->toBe([
         'P1:L1' => 'Our prices',
@@ -261,7 +261,7 @@ it('takes nothing from a sheet whose name gives an order, and keeps every place 
 });
 
 it('works out the sure numbers of the lines it is asked for only', function () {
-    $pdf = new PdfText(PopplerTool::OK, [paperPage("The price is 5,000 riyals.\nHosting is 300 riyals.", '5,000 300')]);
+    $pdf = new PdfText(PopplerTool::OK, [paperPage("The price is 5,000 riyals.\nHosting is 300 riyals.", "5,000\n300")]);
     $sheet = new SheetFile(PopplerTool::OK, [new SheetCell('Prices', 'A1', SheetCell::NUMBER, '750 SAR', 750)]);
     $numbers = static fn (array $lines): array => array_map(static fn (Line $line): ?array => $line->numbers, $lines);
 
@@ -354,7 +354,7 @@ it('gives nothing from a line it had no time to look at', function () {
 });
 
 it('keeps twenty of the numbers only the other reader has, and none as long as a book', function () {
-    $lines = paperLines(paperPage('The price is 5,000 riyals.', implode(' ', [str_repeat('7', 500), ...range(100, 900)])));
+    $lines = paperLines(paperPage('The price is 5,000 riyals.', implode("\n", [str_repeat('7', 500), ...range(100, 900)])));
 
     expect($lines[0]->seenOnly)->toHaveCount(20)->and($lines[0]->seenOnly[0])->toBe(100);
 });

@@ -17,6 +17,14 @@
     "Hamdan",
     "حمدان"
    ]
+  },
+  {
+   "id": "waad",
+   "kind": "person",
+   "forms": [
+    "Waad",
+    "وعد"
+   ]
   }
  ],
  "cases": [
@@ -2034,6 +2042,666 @@
      "Friday"
     ]
    ]
+  },
+  {
+   "id": "W101",
+   "name": "both wrote the \"not\" into a name: it is written apart",
+   "lang": "ar",
+   "ear1": "أسأل راشد موليلا",
+   "ear2": "أسأل راشد موليلا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أسأل راشد مو ليلا",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W102",
+   "name": "a \"not\" between two names, one ear lost one space, the other both",
+   "lang": "ar",
+   "ear1": "البضاعة تروح لهورمو دبي",
+   "ear2": "البضاعة تروح لهورمودبي",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "البضاعة تروح لهور مو دبي",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W103",
+   "name": "both wrote it into a place",
+   "lang": "ar",
+   "ear1": "البضاعة تروح الدوحة موكراتشي",
+   "ear2": "البضاعة تروح الدوحة موكراتشي",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "البضاعة تروح الدوحة مو كراتشي",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W104",
+   "name": "مؤامنة is مو آمنة",
+   "lang": "ar",
+   "ear1": "أسأل إبراهيم مؤامنة",
+   "ear2": "أسأل إبراهيم مؤامنة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "أسأل إبراهيم مو امنة",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W105",
+   "name": "one ear only has the م left",
+   "lang": "ar",
+   "ear1": "أسأل وليد مكامرة",
+   "ear2": "أسأل وليد موكامران",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "أسأل وليد مكامرة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مكامرة"
+    ]
+   ]
+  },
+  {
+   "id": "W106",
+   "name": "the و of the \"not\" went to the next name",
+   "lang": "ar",
+   "ear1": "البضاعة تروح كراتشيم والشارقة",
+   "ear2": "البضاعة تروح كراتشيموالشارقة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "البضاعة تروح كراتشيم والشارقة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "كراتشيم"
+    ]
+   ]
+  },
+  {
+   "id": "W107",
+   "name": "only the م is left for both: nobody can tell, so it is a doubt",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مديفيد",
+   "ear2": "كلمنا عمر مديفيد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مديفيد",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مديفيد"
+    ]
+   ]
+  },
+  {
+   "id": "W108",
+   "name": "the same with a name of two spellings",
+   "lang": "ar",
+   "ear1": "نتكلم مع عمران موليد",
+   "ear2": "نتكلم مع عمران موليد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "نتكلم مع عمران موليد",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "موليد"
+    ]
+   ]
+  },
+  {
+   "id": "W109",
+   "name": "the same with a name of the list",
+   "lang": "ar",
+   "ear1": "كلم خالد محمدان",
+   "ear2": "كلم خالد محمدان",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلم خالد محمدان",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "محمدان"
+    ]
+   ]
+  },
+  {
+   "id": "W110",
+   "name": "one ear has the \"not\" and the other only its م",
+   "lang": "ar",
+   "ear1": "كلم خالد موحمدان",
+   "ear2": "كلم خالد محمدان",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلم خالد مو حمدان",
+   "facts": [
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W111",
+   "name": "an everyday word after a name can be a \"not\"",
+   "lang": "ar",
+   "ear1": "اسأل آمنة منورة",
+   "ear2": "اسأل آمنة منورة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "اسأل آمنة منورة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "منورة"
+    ]
+   ]
+  },
+  {
+   "id": "W112",
+   "name": "the same word alone is an everyday word",
+   "lang": "ar",
+   "ear1": "المدينة كلها منورة",
+   "ear2": "المدينة كلها منورة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "المدينة كلها منورة",
+   "facts": []
+  },
+  {
+   "id": "W113",
+   "name": "everyday words that begin like a \"not\"",
+   "lang": "ar",
+   "ear1": "الموهبة موجودة في المدينة",
+   "ear2": "الموهبة موجودة في المدينة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الموهبة موجودة في المدينة",
+   "facts": []
+  },
+  {
+   "id": "W114",
+   "name": "names that begin like a \"not\"",
+   "lang": "ar",
+   "ear1": "محمد ومحمود ومريم موجودين",
+   "ear2": "محمد ومحمود ومريم موجودين",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "محمد ومحمود ومريم موجودين",
+   "facts": []
+  },
+  {
+   "id": "W115",
+   "name": "a \"not\" written into a number",
+   "lang": "ar",
+   "ear1": "السعر موثلاثة آلاف",
+   "ear2": "السعر مو ثلاثة آلاف",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو ثلاثة آلاف",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "number",
+     3000,
+     3000,
+     "ثلاثة آلاف"
+    ]
+   ]
+  },
+  {
+   "id": "W116",
+   "name": "a \"not\" written into a day",
+   "lang": "ar",
+   "ear1": "الاجتماع موالخميس",
+   "ear2": "الاجتماع موالخميس",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "الاجتماع مو الخميس",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "weekday",
+     "thursday",
+     "thursday",
+     "الخميس"
+    ]
+   ]
+  },
+  {
+   "id": "W117",
+   "name": "the other short ones, مب and مش",
+   "lang": "ar",
+   "ear1": "كلم مريم مبخالد",
+   "ear2": "كلم مريم مبخالد",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "كلم مريم مب خالد",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مب"
+    ]
+   ]
+  },
+  {
+   "id": "W118",
+   "name": "one ear: the \"not\" of a name waits like every \"not\"",
+   "lang": "ar",
+   "ear1": "أسأل راشد موليلا",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "أسأل راشد مو ليلا",
+   "facts": [
+    [
+     "held",
+     "not",
+     "not",
+     null,
+     "مو"
+    ]
+   ]
+  },
+  {
+   "id": "W119",
+   "name": "one ear: a lone م waits too",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مديفيد",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مديفيد",
+   "facts": [
+    [
+     "held",
+     "not",
+     "not",
+     null,
+     "مديفيد"
+    ]
+   ]
+  },
+  {
+   "id": "W120",
+   "name": "one price or two: the words are the same, so both wait",
+   "lang": "ar",
+   "ear1": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "ear2": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "خمسة آلاف ريال وخمسمية ريال للتوصيل",
+   "facts": [
+    [
+     "held",
+     "amount",
+     5000,
+     5000,
+     "خمسة آلاف ريال"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W121",
+   "name": "a short number is no trap: the \"not\" stands before a thousand",
+   "lang": "ar",
+   "ear1": "السعر موألف ريال",
+   "ear2": "السعر موألف ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو ألف ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     1000,
+     1000,
+     "ألف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W122",
+   "name": "and before a hundred, written as one word",
+   "lang": "ar",
+   "ear1": "السعر مومية ريال",
+   "ear2": "السعر مومية ريال",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر مو مية ريال",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "amount",
+     100,
+     100,
+     "مية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W123",
+   "name": "and before a month",
+   "lang": "ar",
+   "ear1": "نبدأ مورمضان",
+   "ear2": "نبدأ مورمضان",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "نبدأ مو رمضان",
+   "facts": [
+    [
+     "clear",
+     "not",
+     "not",
+     "not",
+     "مو"
+    ],
+    [
+     "clear",
+     "event",
+     "ramadan",
+     "ramadan",
+     "رمضان"
+    ]
+   ]
+  },
+  {
+   "id": "W124",
+   "name": "with a ة it is no everyday word: \"not Sara\"",
+   "lang": "ar",
+   "ear1": "كلمنا عمر مسارة",
+   "ear2": "كلمنا عمر مسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمنا عمر مسارة",
+   "facts": [
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "مسارة"
+    ]
+   ]
+  },
+  {
+   "id": "W125",
+   "name": "his path, with a ه, is one",
+   "lang": "ar",
+   "ear1": "خالد يعرف مساره",
+   "ear2": "خالد يعرف مساره",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "خالد يعرف مساره",
+   "facts": []
+  },
+  {
+   "id": "W126",
+   "name": "behind a name, an everyday word stays one",
+   "lang": "ar",
+   "ear1": "كلمت سارة مديرة المبيعات",
+   "ear2": "كلمت سارة مديرة المبيعات",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت سارة مديرة المبيعات",
+   "facts": []
+  },
+  {
+   "id": "W127",
+   "name": "also when the rest is a name of the list: an appointment",
+   "lang": "ar",
+   "ear1": "كلمت خالد موعد التسليم",
+   "ear2": "كلمت خالد موعد التسليم",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "كلمت خالد موعد التسليم",
+   "facts": []
+  },
+  {
+   "id": "W128",
+   "name": "a subscriber is no \"not\" either",
+   "lang": "ar",
+   "ear1": "مشتركي الشبكة وصلهم الإيميل",
+   "ear2": "مشتركي الشبكة وصلهم الإيميل",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "مشتركي الشبكة وصلهم الإيميل",
+   "facts": []
+  },
+  {
+   "id": "W129",
+   "name": "a word that ends in م, and a name behind the و",
+   "lang": "ar",
+   "ear1": "عندنا مهام وخالد هنا",
+   "ear2": "عندنا مهام وخالد هنا",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "عندنا مهام وخالد هنا",
+   "facts": []
+  },
+  {
+   "id": "W130",
+   "name": "confirmed is no \"not like this\"",
+   "lang": "ar",
+   "ear1": "الطلبية مؤكدة",
+   "ear2": "الطلبية مؤكدة",
+   "confidence": {},
+   "came_from": "ear2",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الطلبية مؤكدة",
+   "facts": []
   }
  ]
 }

@@ -24,9 +24,12 @@
 //!
 //! A fact that two ears heard differently is listened to again ([`again`]), with a longer clip of the same line.
 //!
+//! What both sides agreed is decided here too, from the lines this relay heard itself ([`agreed`]).
+//!
 //! What all of this cost, how fast it was and how often it was right goes to the server as plain counts ([`numbers`]).
 
 pub mod again;
+pub mod agreed;
 mod call;
 mod calls;
 pub mod compare;

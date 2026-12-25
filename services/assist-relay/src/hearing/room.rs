@@ -12,6 +12,8 @@
 //! stands in `madad_engines::quota`.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::convert::Infallible;
+use std::future::pending;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -27,14 +29,15 @@ use serde_json::Value;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::calls::Calls;
+use crate::checks::used::Asks;
 use crate::internal::InternalApi;
 
 /// How often the server is asked, and how long an answer may take: together the most an engine still gets clips after it was
 /// switched off.
 const ASK_EVERY: Duration = Duration::from_secs(15);
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
-/// A server that has not answered for as long as a ticket lasts: a switch may be off by now, so nothing is open any more.
-const ROWS_LAST: Duration = Duration::from_secs(15 * 60);
+/// A server that has not answered for so long: a switch may be off by now, so nothing is open any more.
+const ROWS_LAST: Duration = Duration::from_secs(60);
 const LOOK_AT_SWITCH: Duration = Duration::from_secs(5);
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -56,12 +59,24 @@ pub struct Rows {
     pub(super) engines: BTreeMap<String, Open>,
     /// The room at their companies, by the server's names for them.
     pub(super) companies: BTreeMap<String, Share>,
+    /// What a model may be asked in a call ([`crate::checks::used`]).
+    pub(crate) asks: Asks,
 }
 
 #[derive(Deserialize)]
 struct Answer {
     engines: BTreeMap<String, Value>,
     companies: BTreeMap<String, Value>,
+    /// Missing: a server that does not know them yet, so all of them are off.
+    #[serde(default)]
+    asks: BTreeMap<String, Value>,
+}
+
+impl Rows {
+    /// The room at a company. `None`: the server says nothing of it, so nothing goes there.
+    pub(crate) fn share(&self, company: &str) -> Option<Share> {
+        self.companies.get(company).copied()
+    }
 }
 
 impl From<Answer> for Rows {
@@ -74,6 +89,7 @@ impl From<Answer> for Rows {
         Rows {
             engines: readable(answer.engines),
             companies: readable(answer.companies),
+            asks: readable(answer.asks),
         }
     }
 }
@@ -183,8 +199,12 @@ impl Rooms {
         })
     }
 
-    /// Room for one question to a model.
+    /// Room for one question to a model. Without a word of the server on the room at its company there is none: nobody knows
+    /// what a question may take from our customers.
     pub(crate) fn one(self: &Arc<Self>, vendor: &'static str) -> Result<Pass, EngineError> {
+        if !self.all().contains_key(vendor) {
+            return Err(EngineError::RateLimited { retry_after: None });
+        }
         self.enter(vendor, 1)
     }
 
@@ -367,41 +387,58 @@ impl Judge for InRoom<dyn Judge> {
 }
 
 impl Calls {
+    fn take_rows(&self, rows: Rows) {
+        self.checks.take_rows(&rows);
+        self.ears.take_rows(rows);
+    }
+
     /// Asks the server which engines are open and what room they have, now and every 15 seconds, for as long as calls are
     /// switched on. From here on only the server opens one: before its first answer, and while calls are off, none is.
     pub fn fetch_engine_rows(self: &Arc<Self>, server: Arc<InternalApi>) {
         let calls = Arc::clone(self);
-        calls.ears.take_rows(Rows::default());
+        calls.take_rows(Rows::default());
         tokio::spawn(async move {
             let mut known = Instant::now();
             let mut answers = true;
             loop {
                 if !calls.enabled() {
-                    calls.ears.take_rows(Rows::default());
+                    calls.take_rows(Rows::default());
                     sleep(LOOK_AT_SWITCH).await;
                     continue;
                 }
                 let asked = Instant::now();
-                let reason = match timeout(ANSWER_WAIT, server.engine_rows()).await {
+                let answer = tokio::select! {
+                    answer = timeout(ANSWER_WAIT, server.engine_rows()) => answer,
+                    never = calls.shuts_at(known + ROWS_LAST) => match never {},
+                };
+                let reason = match answer {
                     Ok(Ok(rows)) => {
-                        known = Instant::now();
-                        calls.ears.take_rows(rows);
+                        // As old as the question: nobody knows when the server looked.
+                        known = asked;
+                        calls.take_rows(rows);
                         None
                     }
                     Ok(Err(error)) => Some(error.to_string()),
                     Err(_) => Some("no answer in time".to_owned()),
                 };
-                if known.elapsed() >= ROWS_LAST {
-                    calls.ears.take_rows(Rows::default());
-                }
                 // Once, and not four times a minute.
                 if let Some(reason) = reason.as_deref().filter(|_| answers) {
                     tracing::warn!(event = "engine_rows_not_fetched", reason);
                 }
                 answers = reason.is_none();
-                sleep_until(asked + ASK_EVERY).await;
+                tokio::select! {
+                    () = sleep_until(asked + ASK_EVERY) => {}
+                    never = calls.shuts_at(known + ROWS_LAST) => match never {},
+                }
             }
         });
+    }
+
+    /// Opens nothing any more from `at` on, whatever the relay is waiting for then. For the side of a `select!`: it never ends.
+    async fn shuts_at(&self, at: Instant) -> Infallible {
+        sleep_until(at).await;
+        self.take_rows(Rows::default());
+        pending().await
     }
 }
 

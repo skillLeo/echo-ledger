@@ -7,6 +7,7 @@ namespace App\Services\Madad\Reading;
 use Anthropic\Client;
 use App\Services\CredentialVault;
 use App\Services\Documents\PopplerTool;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
@@ -107,7 +108,7 @@ abstract class PageQuestion
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key);
+        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
     }
 
     /**

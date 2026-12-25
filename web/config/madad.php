@@ -149,6 +149,8 @@ return [
 
     // The web page that follows a call.
     'MC-13' => [
+        // A page asks for a new ticket every 13 minutes; more only when its line is cut again and again.
+        'tickets_per_minute' => 30,
     ],
 
     // The text of a PDF, page by page: the folder of the PDF programs (deploy/poppler), which holds bin/ and fonts.conf.
@@ -215,6 +217,14 @@ return [
 
     // Teach Madad: add, check, try.
     'MM-15' => [
+        // The newest calls and files a project's list of sources holds.
+        'sources' => 200,
+        // Letters of one pasted text, as many as the instructions of a project take.
+        'letters' => 100_000,
+        // How long the same text sent again is the same source: an answer that was lost, a button pressed twice.
+        'same_minutes' => 10,
+        // Pasted texts from one app, a minute.
+        'a_minute' => 20,
     ],
 
     // "Your rules" of a file.
@@ -236,6 +246,12 @@ return [
                 'with_not' => ['above', 'over', 'more than', 'higher than', 'أكثر من', 'أزيد عن', 'نزيد عن', 'يزيد عن', 'فوق', 'سے زیادہ', 'سے اوپر', 'se zyada', 'se ziada', 'se upar', 'se oopar'],
             ],
         ],
+    ],
+
+    // Try a sentence (App\Services\Madad\TrySentence): tries of one person, on all their devices together.
+    'MM-15b' => [
+        'an_hour' => 20,
+        'a_day' => 100,
     ],
 
     // Change the file in the call.
