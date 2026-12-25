@@ -112,7 +112,7 @@ describe('AssemblyAI', function () {
     it('applies the keyterm policy to what a device is told', function () {
         $terms = ['Acme Holdings', 'ACME holdings', '  padded   term ', 'A<b>C', str_repeat('y', 51), 'a b c d e f g'];
         foreach (range(1, 130) as $i) {
-            $terms[] = "Name {$i}";
+            $terms[] = 'Name '.chr(97 + intdiv($i, 26)).chr(97 + $i % 26);
         }
         $client = clientWithTerms($this, $terms);
 
@@ -278,7 +278,7 @@ describe('ElevenLabs', function () {
     it('applies the stricter realtime keyterm limits of this provider', function () {
         $terms = ['short term', 'this one is longer than twenty characters'];
         foreach (range(1, 80) as $i) {
-            $terms[] = "T{$i}";
+            $terms[] = 'T'.strtr((string) $i, '0123456789', 'abcdefghij');
         }
         $client = clientWithTerms($this, $terms);
 

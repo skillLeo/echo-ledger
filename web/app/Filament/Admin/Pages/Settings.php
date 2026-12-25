@@ -343,7 +343,7 @@ class Settings extends Page
                         ->schema([
                             TagsInput::make('vocabulary_keyterms')->label('Keyterms for every recording')
                                 ->placeholder('Add a name, product or term')
-                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts.')
+                                ->helperText('Up to 200 terms of at most 50 characters and 5 words. The project’s own keyterms come first; each engine takes as many as it accepts. Numbers are never suggested to an engine: of “Studio 54” it gets “Studio”.')
                                 ->nestedRecursiveRules(['string', 'max:50', fn () => function (string $attribute, mixed $value, \Closure $fail): void {
                                     if (($message = KeytermPolicy::validate((string) $value)) !== null) {
                                         $fail($message);

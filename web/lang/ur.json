@@ -3909,5 +3909,9 @@
     "Add-ons don't renew on their own: you pay by bank transfer or JazzCash, with no automatic payments and no part-period charges.": "ایڈ آنز خود بخود رینیو نہیں ہوتے: آپ بینک ٹرانسفر یا JazzCash سے ادائیگی کرتے ہیں، نہ کوئی خودکار ادائیگی ہے نہ ادھوری مدت کا کوئی چارج۔",
     "Download all": "سب ڈاؤن لوڈ کریں",
     "A ZIP of yours is being made already. Try again once it is done.": "آپ کی ایک ZIP پہلے ہی بن رہی ہے۔ اس کے مکمل ہونے کے بعد دوبارہ کوشش کریں۔",
-    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔"
+    "This submission is too large to download as one ZIP.": "یہ موصول پیغام ایک ZIP میں ڈاؤن لوڈ کرنے کے لیے بہت بڑا ہے۔",
+    "We listen for “:name”. Numbers are never suggested to the engine.": "ہم “:name” سننے پر توجہ دیتے ہیں۔ نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔",
+    "Numbers are never suggested to the engine. This is saved, but not used for listening.": "نمبر انجن کو کبھی تجویز نہیں کیے جاتے۔ یہ محفوظ رہتا ہے، مگر سننے میں استعمال نہیں ہوتا۔",
+    "In :count of them only the name is used, not the number.": "ان میں سے :count میں صرف نام استعمال ہوتا ہے، نمبر نہیں۔",
+    "Saved, but not used for listening: :count.": "محفوظ ہیں، مگر سننے میں استعمال نہیں ہوتے: :count۔"
 }
