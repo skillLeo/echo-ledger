@@ -718,6 +718,17 @@ class CallScreensTest {
     }
 
     @Test
+    fun `nothing can be paused or ended before a call and after it`() {
+        show(CallNow(live))
+        for (key in listOf("bar.8", "bar.9")) assertTrue(key, has(words(key)))
+        for (state in listOf(null, live.copy(state = "ended"), live.copy(state = "after"))) {
+            now = CallNow(state)
+            compose.waitForIdle()
+            for (key in listOf("bar.8", "bar.9", "bar.11")) assertFalse("$key, ${state?.state}", has(words(key)))
+        }
+    }
+
+    @Test
     fun `what is not checked is said in the place of nothing to fix`() {
         val ready = live.copy(fileId = "p_sara", pack = CallState.Pack("ready", 7, 7))
         val said = listOf(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -126,9 +128,17 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
         Column(Modifier.weight(1f)) {
             val title = state?.sides?.them?.name ?: words.word("L.win")
             Word(title, EchoTokens.Phone.callTitle, app.textPrimary, Modifier.semantics { heading() }, maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 val live = state?.state == "live"
-                Box(Modifier.size(EchoTokens.Component.statusDotSize).background(if (live) app.record else app.textSecondary, CircleShape))
+                // Beside the first row of the words, however many there are.
+                val style = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
+                val row = with(LocalDensity.current) {
+                    if (style.lineHeight.isEm) style.fontSize.toDp() * style.lineHeight.value else style.lineHeight.toDp()
+                }
+                Box(Modifier.height(row), contentAlignment = Alignment.Center) {
+                    val dot = if (live) app.record else app.textSecondary
+                    Box(Modifier.size(EchoTokens.Component.statusDotSize).background(dot, CircleShape))
+                }
                 StatusWords(state, around)
             }
         }
@@ -232,6 +242,8 @@ private fun CallBar(now: CallNow, actions: CallActions) {
     val app = CallLook.colors.app
     val ink = app.textPrimary
     val isPaused = now.state?.state == "paused"
+    // Nothing can be paused or ended before a call and after it.
+    val runs = isPaused || now.state?.state == "live"
     // There is something to read back only once a value was said, and only while the call runs.
     val isDraft = now.state?.state == "live" && now.agreed.state == "draft"
     val canReadBack = isDraft && now.agreed.items.any { it.deal != null || it.offer != null }
@@ -242,12 +254,14 @@ private fun CallBar(now: CallNow, actions: CallActions) {
         } else {
             BarItem(BothYes, "bar.7", app.bgSubtle, app.textSecondary, null)
         },
-        if (isPaused) {
+        if (!runs) {
+            null
+        } else if (isPaused) {
             actions.resume?.let { BarItem(EchoIcons.Play, "bar.11", null, ink, it) }
         } else {
             actions.pause?.let { BarItem(EchoIcons.Pause, "bar.8", null, ink, it) }
         },
-        actions.stop?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
+        actions.stop?.takeIf { runs }?.let { BarItem(EchoIcons.Stop, "bar.9", app.recordSoft, app.record, it) }
     )
     Edge()
     Column(
