@@ -137,6 +137,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
 
   /** By line id, and "call". */
   const listeners = new Map<string, Set<() => void>>();
+  const ofLines = new Set<(ids: readonly string[]) => void>();
   const listen = (key: string, run: () => void) => {
     const set = listeners.get(key) ?? new Set();
     listeners.set(key, set.add(run));
@@ -350,6 +351,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     told.forEach(tell);
     for (const list of Object.values(lists)) list.tell();
     if (tellCall) tell("call");
+    if (told.length) ofLines.forEach((run) => run(told));
   }
 
   function arm() {
@@ -390,6 +392,11 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
     lists: lists as Record<ListName, LineList>,
     call: () => view,
     subscribeLine: listen,
+    /** With each paint, the lines that changed in it: those in the page and all others. */
+    subscribeLines(run: (ids: readonly string[]) => void): () => void {
+      ofLines.add(run);
+      return () => void ofLines.delete(run);
+    },
     subscribeCall: (run: () => void) => listen("call", run),
   };
 }
