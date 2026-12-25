@@ -34,8 +34,11 @@ final class Gates
     /** So many lines after an order to the machine count as a part of it; of a page, all of it. */
     private const AFTER_ORDER = 2;
 
-    /** Within so many lines the same side corrects itself: "Five thousand." – "Sorry, six thousand." */
+    /** Within so many of its own lines a side corrects itself: "Five thousand." – "Sorry, six thousand." */
     private const CORRECTS = 2;
+
+    /** The other side may say "hmm" in between. */
+    private const CORRECTS_WITHIN = 4;
 
     /**
      * @param  list<Line>  $lines  the whole source, in order
@@ -125,10 +128,14 @@ final class Gates
         if ($fact->yes !== null || $fact->value?->fact === null || $line->written) {
             return false;
         }
-        $at = array_search($line, $lines, true);
-        $next = array_filter(array_slice($lines, (int) $at + 1, self::CORRECTS), static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker);
-        foreach ($next as $other) {
-            if (Words::startsWith('take_back', $other->text, $other->lang()) && array_filter($other->facts(), static fn (Fact $new): bool => $new->kind === $fact->value->kind || $new->kind === 'amount') !== []) {
+        $at = (int) array_search($line, $lines, true);
+        $isSame = static fn (Line $other): bool => $other->side === $line->side && $other->speaker === $line->speaker;
+        $next = $lines[$at + 1] ?? null;
+        if ($next !== null && $isSame($next) && Nearby::isRefusal($next->text, $next->lang())) {
+            return true;
+        }
+        foreach (array_slice(array_filter(array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $isSame), 0, self::CORRECTS) as $other) {
+            if (self::isOtherValue($other, $fact->value)) {
                 return true;
             }
             foreach ($facts as $later) {
@@ -139,6 +146,20 @@ final class Gates
         }
 
         return false;
+    }
+
+    /**
+     * "Sorry, six thousand.", "But for you, 4,500 riyals.": the line gives another value in place of the last one. "No
+     * problem, you pay 1,000 first" and "no, the advance is 1,000" do not.
+     */
+    private static function isOtherValue(Line $line, Value $value): bool
+    {
+        $new = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value->kind, 'amount'], true)));
+        if ($new === [] || Nearby::stands('part', new Span($line, $new[0]->start, $new[0]->end), 'clause')) {
+            return false;
+        }
+
+        return Nearby::startsAt('take_back', $line, Nearby::start($line)) || OtherValues::givesWay(mb_substr($line->text, 0, $new[0]->start, 'UTF-8'), $line->lang());
     }
 
     /**

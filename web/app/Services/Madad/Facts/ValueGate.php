@@ -34,22 +34,32 @@ final class ValueGate
 
     /**
      * Words that take a value back: [list of words.json, where it stands, what it does, for which kinds of fact, for which
-     * kinds of value]. Where: in the sentence, in the part between two commas, or right at the value with at most so many
-     * words before and after it. A phrase of the list `harmless` counts for nothing ("if you please", "I was thinking").
+     * kinds of value]. Where: in the sentence, in the part between two commas, in that part before the value with no other
+     * number in between, or right at the value with at most so many words before and after it. A phrase of the list
+     * `harmless` counts for nothing ("if you please", "I was thinking").
      *
      * @var list<array{string, string|array{int|null, int|null}, Refusal, list<string>|null, list<string>|null}>
      */
     private const AGAINST = [
         ['condition', 'sentence', Refusal::Condition, null, null],
         ['elsewhere', 'sentence', Refusal::Use, null, null],
+        ['usual', 'before', Refusal::Use, null, null],
         ['past', 'clause', Refusal::Use, null, null],
+        ['has_done', 'clause', Refusal::Use, null, null],
+        ['later', 'clause', Refusal::Use, self::MONEY, null],
         ['maybe', 'clause', Refusal::Doubt, null, null],
         ['rejected', 'clause', Refusal::Not, null, null],
         ['part', 'clause', Refusal::Use, ['price'], null],
+        ['no_price', 'clause', Refusal::Use, self::MONEY, null],
         ['id_before', [0, null], Refusal::Bare, null, ['number']],
+        ['few', [0, null], Refusal::Range, null, null],
         ['limit_before', [1, null], Refusal::Range, ['price', 'payment', 'quantity'], null],
         ['limit_after', [null, 0], Refusal::Range, ['price', 'payment', 'quantity'], null],
+        ['limit_in_clause', 'clause', Refusal::Range, ['price', 'payment', 'quantity'], null],
         ['change', [1, 1], Refusal::Use, self::MONEY, null],
+        ['change_in_clause', 'clause', Refusal::Use, self::MONEY, null],
+        ['tax', 'clause', Refusal::Use, self::MONEY, ['percent']],
+        ['counts', 'clause', Refusal::Bare, self::MONEY, ['number']],
         ['fraction', [1, null], Refusal::Use, null, null],
         ['instead_before', [1, null], Refusal::Use, null, null],
         ['instead_after', [null, 0], Refusal::Use, null, null],
@@ -71,6 +81,7 @@ final class ValueGate
         ['condition', 'sentence', Refusal::Condition],
         ['elsewhere', 'sentence', Refusal::Use],
         ['past', 'clause', Refusal::Use],
+        ['has_done', 'clause', Refusal::Use],
         ['maybe', 'clause', Refusal::Doubt],
         ['rejected', 'clause', Refusal::Not],
     ];
@@ -86,7 +97,7 @@ final class ValueGate
      */
     public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null): Value|Refusal|null
     {
-        if (! $answered && ($quote->isAsked() || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
+        if (! $answered && (self::isAsked($quote) || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
             return Refusal::Question;
         }
         if ($kind === 'scope') {
@@ -97,7 +108,30 @@ final class ValueGate
         }
         $fact = self::only($quote, self::WANTED[$kind], $on);
 
-        return $fact instanceof Refusal ? $fact : self::around($quote, $fact, $kind);
+        if ($fact instanceof Refusal) {
+            return $fact;
+        }
+        $value = self::around($quote, $fact, $kind);
+
+        return $kind !== 'date' || $value instanceof Refusal || Days::counts(new Span($quote->line, $fact->start, $fact->end), $fact, $topicWords) ? $value : Refusal::Use;
+    }
+
+    /**
+     * The sentence ends with a question mark, and the question is about this. "It is 5,000 riyals, shall I send you the
+     * offer?" asks about the offer: the price stands.
+     */
+    private static function isAsked(Span $quote): bool
+    {
+        if (! $quote->isAsked()) {
+            return false;
+        }
+        $line = $quote->line;
+        $end = $quote->sentence(PHP_INT_MAX)->to;
+        $last = (new Span($line, $end - 1, $end - 1))->clause();
+        $holds = static fn (Fact $fact): bool => $last->holds($fact->start, $fact->end) && in_array($fact->kind, self::NUMBERS, true);
+
+        return $last->from <= $quote->to || array_filter($line->facts(), $holds) !== []
+            || array_filter(Nearby::free('asks_else', $line), static fn (array $span): bool => $last->holds($span[0], $span[1])) === [];
     }
 
     /**
@@ -176,10 +210,20 @@ final class ValueGate
                 return $why;
             }
         }
+        $money = in_array($kind, self::MONEY, true);
+        if (Nearby::isTurnedDown($here)) {
+            return Refusal::Not;
+        }
+        if ($money && Nearby::isOnlyAtFirst($here)) {
+            return Refusal::Condition;
+        }
+        // "The website is 80% done": a percentage is a part of the price only when something says so.
+        if ($money && $fact->kind === 'percent' && ! Nearby::stands('share', $here, 'clause')) {
+            return Refusal::Use;
+        }
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
             return Refusal::Unclear;
         }
-        $money = in_array($kind, self::MONEY, true);
         if ($money && $fact->kind === 'number' && self::isBare($here, $fact)) {
             return Refusal::Bare;
         }
@@ -192,7 +236,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
+            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 

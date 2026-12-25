@@ -14,31 +14,84 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class Nearby
 {
+    /** A longer sentence behind a value is about something else. */
+    private const MAX_REFUSAL = 8;
+
     /**
-     * A phrase of [$list] stands there: in the sentence, in the part between two commas, or at the piece with at most so
-     * many words between them ([before, after]; null: not looked for on that side).
+     * A phrase of [$list] stands there: in the sentence, in the part between two commas, in that part before the piece with
+     * no other number in between, or at the piece with at most so many words between them ([before, after]; null: not
+     * looked for on that side). In the part between two commas a phrase right before another number is for that one: "5,000
+     * riyals and at least two pages".
      *
      * @param  string|array{0: int|null, 1: int|null}  $where
      */
     public static function stands(string $list, Span $here, string|array $where): bool
     {
         $line = $here->line;
-        $area = $where === 'clause' ? $here->clause() : $here->sentence(PHP_INT_MAX);
+        $area = in_array($where, ['clause', 'before'], true) ? $here->clause() : $here->sentence(PHP_INT_MAX);
         foreach (self::free($list, $line) as [$from, $to]) {
             if (! $area->holds($from, $to)) {
                 continue;
             }
-            if (is_string($where)) {
-                return true;
-            }
-            [$before, $after] = $where;
-            if (($before !== null && $to <= $here->from && self::words($line, $to, $here->from) <= $before)
-                || ($after !== null && $from >= $here->to && self::words($line, $here->to, $from) <= $after)) {
+            $stands = match (true) {
+                $where === 'sentence' => true,
+                $where === 'clause' => ! self::isForNumber($here, $from, $to, 0),
+                $where === 'before' => $to <= $here->from && ! self::isForNumber($here, $from, $to, PHP_INT_MAX),
+                default => ($where[0] !== null && $to <= $here->from && self::words($line, $to, $here->from) <= $where[0])
+                    || ($where[1] !== null && $from >= $here->to && self::words($line, $here->to, $from) <= $where[1]),
+            };
+            if ($stands) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** Another number than this one is the first behind the phrase, with at most so many words between them. */
+    private static function isForNumber(Span $here, int $from, int $to, int $words): bool
+    {
+        foreach ($here->line->facts() as $fact) {
+            if ($fact->start >= $to && in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true)) {
+                return ! $here->touches($fact->start, $fact->end) && ($here->from < $from || $fact->start < $here->from) && self::words($here->line, $to, $fact->start) <= $words;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The next thing that is said turns the value down: "5,000 riyals, no thank you.", "5,000 riyals. That is too much."
+     * Only a short sentence without a number of its own is about it.
+     */
+    public static function isTurnedDown(Span $here): bool
+    {
+        $end = $here->clause()->to;
+        $text = $here->line->text;
+        foreach (Sentences::parts($text) as [$from, $to]) {
+            if ($from >= $end) {
+                return self::isRefusal(mb_substr($text, $from, $to - $from, 'UTF-8'), $here->line->lang());
+            }
+        }
+
+        return false;
+    }
+
+    /** "No.", "no thank you", "that is too much", "نہیں بھائی": the words turn down what was said before them. */
+    public static function isRefusal(string $text, string $lang): bool
+    {
+        $line = new Line(ref: '', text: $text, language: $lang);
+        $numbers = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true));
+        if ($numbers !== [] || count(Text::tokens($text, $lang)) > self::MAX_REFUSAL || self::free('elsewhere', $line) !== []) {
+            return false;
+        }
+        if (self::free('rejected', $line) !== []) {
+            return true;
+        }
+        $nots = self::nots(new Span($line, 0, mb_strlen($text, 'UTF-8')));
+        $start = self::firstWord(new Span($line, 0, mb_strlen($text, 'UTF-8')));
+
+        return array_filter($nots, static fn (array $not): bool => $not[0] === $start) !== [] && self::isOnly(['filler', 'with_yes', 'thanks', 'rejected', 'links'], $text, $lang, $nots);
     }
 
     /**
@@ -109,20 +162,18 @@ final class Nearby
     }
 
     /**
-     * Phrases of [$list] in the line, but those inside a phrase of `harmless` or inside a number: "ألفين" ends like "فين".
+     * Phrases of [$list] in the line. One that shares a word with a phrase of `harmless` belongs to that ("I can't do
+     * less"), unless it is the longer one ("not less than"); and "ألفين" only ends like "فين".
      *
      * @return list<array{0: int, 1: int}>
      */
     public static function free(string $list, Line $line): array
     {
-        $free = Words::spans('harmless', $line->text, $line->lang());
-        foreach ($line->facts() as $fact) {
-            if (in_array($fact->kind, ['amount', 'number', 'percent'], true)) {
-                $free[] = [$fact->start, $fact->end];
-            }
-        }
+        $harmless = Words::spans('harmless', $line->text, $line->lang());
+        $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true)));
 
-        return array_values(array_filter(Words::spans($list, $line->text, $line->lang()), static fn (array $span): bool => ! self::isInside($span[0], $span[1], $free)));
+        return array_values(array_filter(Words::spans($list, $line->text, $line->lang()), static fn (array $span): bool => ! self::isInside($span[0], $span[1], $numbers)
+            && array_filter($harmless, static fn (array $free): bool => $span[0] < $free[1] && $span[1] > $free[0] && $span[1] - $span[0] <= $free[1] - $free[0]) === []));
     }
 
     /**

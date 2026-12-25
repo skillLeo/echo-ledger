@@ -45,7 +45,7 @@ final class OtherValues
         if ($words === []) {
             // "chaar paanch hazaar", "4-5", "جمعرات جمعہ". A comma or a full stop parts them, "Thursday 14 January" is one
             // day, and in "five five thousand" somebody only starts again.
-            $isPair = $isDay ? $one->kind === $next->kind && ! KeyFacts::same($one, $next) || [$one->kind, $next->kind] === ['day', 'day'] : ! self::isStutter($one, $next, $lang);
+            $isPair = $isDay ? $one->kind === $next->kind && $one->value !== $next->value && ! self::isDenied($line, $one) : ! self::isStutter($one, $next, $lang);
 
             return $isPair && preg_match('/^[\s\-–—~]*$/u', $between) === 1;
         }
@@ -56,6 +56,12 @@ final class OtherValues
 
         return in_array($words[0], $fold($link['words']), true)
             || ($before !== [] && in_array(end($before)->word, $fold($link['between']), true) && in_array($words[0], $fold(['and', 'و', 'اور', 'aur']), true));
+    }
+
+    /** "مو الخميس الأحد": the first of the two is only named to be put away. */
+    private static function isDenied(Line $line, Fact $one): bool
+    {
+        return array_filter($line->facts(), static fn (Fact $not): bool => $not->kind === 'not' && $not->end <= $one->start && Nearby::words($line, $not->end, $one->start) === 0) !== [];
     }
 
     /** "Five five thousand", "پانچ پانچ ہزار": the first word is said twice. */
@@ -91,7 +97,20 @@ final class OtherValues
             }
 
             // "5,000 or do we make it 4,500?" leaves both open.
-            return ! KeyFacts::same($fact, $next) && ! Sentences::isAsked($line->text, $next->end) && (Words::has('gives_way', $between, $lang) || ($words !== [] && Nearby::isOnly(['filler'], $between, $lang)));
+            return ! KeyFacts::same($fact, $next) && ! Sentences::isAsked($line->text, $next->end) && (self::givesWay($between, $lang) || ($words !== [] && Nearby::isOnly(['filler'], $between, $lang)));
+        }
+
+        return false;
+    }
+
+    /** "But for you I make it": and then the second value follows. "And we can do the app for" names another thing. */
+    public static function givesWay(string $between, string $lang): bool
+    {
+        foreach (Words::spans('gives_way', $between, $lang) as [$from]) {
+            $behind = mb_substr($between, $from, null, 'UTF-8');
+            if (Nearby::isOnly(['gives_way', 'filler', 'with_yes', 'yes_weak', 'links', 'ends_offer', 'fee'], $behind, $lang)) {
+                return true;
+            }
         }
 
         return false;

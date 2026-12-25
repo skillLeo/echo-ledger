@@ -26,7 +26,6 @@ final class ScopeGate
         ['except', 'sentence', Refusal::Doubt],
         ['only_there', 'sentence', Refusal::Condition],
         ['maybe', 'clause', Refusal::Doubt],
-        ['rejected', 'clause', Refusal::Not],
     ];
 
     /** @return list<string> the lists whose words say this value */
@@ -58,7 +57,9 @@ final class ScopeGate
         if (count($says) !== 1) {
             return $says === [] ? Refusal::NoValue : Refusal::Doubt;
         }
-        if ($says[0] === null) {
+        $own = array_map(static fn (array $words): array => [$words[1], $words[2]], $mine);
+        $rejected = array_filter(Nearby::free('rejected', $quote->line), static fn (array $span): bool => $quote->clause()->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $own));
+        if ($says[0] === null || $rejected !== []) {
             return Refusal::Not;
         }
         if ($says[0] !== 'cancelled' && ! $answered && Nearby::stands('wished', $quote, 'clause')) {

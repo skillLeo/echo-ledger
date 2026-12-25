@@ -131,7 +131,9 @@ final class Answers
             }
         }
 
-        return self::isOther($line->facts(), $value, ['amount', 'percent', 'number']);
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => ! Nearby::isInside($fact->start, $fact->end, $free)));
+
+        return self::isOther($facts, $value, ['amount', 'percent', 'number']);
     }
 
     /**
