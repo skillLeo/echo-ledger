@@ -224,6 +224,11 @@ pub struct Places {
 }
 
 impl Places {
+    /// Three words or less on both sides: "Khalid." and "Khulood." have no word in common and answer one question.
+    pub(crate) fn few_words(&self) -> bool {
+        self.first.len() <= 3 && self.second.len() <= 3
+    }
+
     /// The words of the second text beside a place of the first one, or the next word when ear 2 heard nothing there.
     pub fn in_second(&self, place: (usize, usize)) -> Option<(usize, usize)> {
         let beside = self.beside.as_ref()?;
@@ -368,6 +373,8 @@ pub struct Compared {
     /// `uid`s of the facts that say the same in both. A fact beside itself: the other ear heard the same words, and they are
     /// no fact there ("one thing", "1 thing").
     pub pairs: Vec<(u64, u64)>,
+    /// `uid`s of a "no" that only one ear has and that says nothing more: لا ما نقدر beside ما نقدر.
+    pub alone: Vec<u64>,
     /// Words that differ and can change the meaning, but are no fact, in the order of the line: one more listen for the first
     /// that touches no doubt, nobody sees it.
     pub checks: Vec<Doubt>,
@@ -464,12 +471,12 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
     let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     if no_line(&la, &lb) {
-        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
     }
     let near = share(&la, &lb);
-    let short = la.toks.len() <= 3 && lb.toks.len() <= 3;
+    let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
-    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
+    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
@@ -635,7 +642,8 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
             if !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
                 out.doubts.push(Doubt::new("not", Some((*f).clone()), None));
             } else if f.reply {
-                out.pairs.push((f.uid, f.uid));
+                let there = ra[i].clone().all(|n| beside.blocks[beside.of_a[n]].same);
+                if there { out.pairs.push((f.uid, f.uid)) } else { out.alone.push(f.uid) }
             } else {
                 let around = beside.around(beside.of_a[ra[i].start], ra[i].start, beside.in_b(ra[i].start).start);
                 out.checks.extend(around.map(|(x, y)| words_differ(la, lb, x, y)));
@@ -648,7 +656,8 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
             if !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
                 out.doubts.push(Doubt::new("not", None, Some((*f).clone())));
             } else if f.reply {
-                out.pairs.push((f.uid, f.uid));
+                let there = rb[j].clone().all(|n| beside.blocks[beside.of_b[n]].same);
+                if there { out.pairs.push((f.uid, f.uid)) } else { out.alone.push(f.uid) }
             } else {
                 let around = beside.around(beside.of_b[rb[j].start], beside.in_a(rb[j].start).start, rb[j].start);
                 out.checks.extend(around.map(|(x, y)| words_differ(la, lb, x, y)));
