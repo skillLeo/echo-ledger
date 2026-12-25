@@ -148,12 +148,13 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
 
 /** Low windows: what is there in one line, and the whole of it over the captions after a press. */
 function RowStrip(props: Place & Asking & { places: { check: boolean; say: boolean } }) {
-  const { lang, call: { state, say }, card, choices: { digits }, places, around } = props;
+  const { lang, call: { state, say, agreed }, card, choices: { digits }, places, around } = props;
   const [open, setOpen] = useState<"check" | "say" | null>(null);
   const from = { check: useRef<HTMLSpanElement>(null), say: useRef<HTMLSpanElement>(null) };
   const id = useId();
   const over = isOver(state);
-  const good = over || (state?.checks === "on" && state.pack?.state === "ready");
+  // After the call the tick is the yes of both sides, and a deal without it only waits.
+  const good = over ? agreed?.state === "agreed" : state?.checks === "on" && state.pack?.state === "ready";
   const calm = over ? "L.deal" : good ? "L.okQuiet" : "switch.check";
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.
@@ -166,7 +167,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
     return () => clearTimeout(end);
   }, [open, has]);
   const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
-    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : "warn"} /><span>{word(calm, lang)}</span></span> },
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : over ? "clock" : "warn"} /><span>{word(calm, lang)}</span></span> },
     say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
   };
   return (
