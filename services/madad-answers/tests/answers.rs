@@ -1109,3 +1109,60 @@ fn a_said_value_is_read_as_the_checks_give_it() {
     let included = json!({"line_id": "me-12", "side": "me", "topic": {"id": "t-website", "names": {"en": "Website"}}, "value": {"kind": "text", "names": {"en": "Included", "ar": "ضمن السعر", "ur": "قیمت میں شامل"}}, "asked": false, "act": "offer"});
     assert!(is_silent(&of(json!([whole, included]))));
 }
+
+/// "What did James say?" is "what did they say?", as soon as the file marks one name, and only one, as the other side of the call.
+#[test]
+fn the_name_of_the_only_contact_is_they() {
+    let w = offered();
+    let james = json!({"id": "n-1", "kind": "person", "en": "James Carter", "ar": "جيمس كارتر", "ur": "جیمز کارٹر", "contact": true});
+    let pack = |kind: &str, names: J| {
+        let mut p = w.pack.clone();
+        (p["kind"], p["names"]) = (json!(kind), names);
+        Pack::read(p).unwrap()
+    };
+    let known = pack("client", json!([james]));
+    let busy = call(&w.calls["busy"]);
+    let of = |p: &Pack, code: &str, by: By, text: &str| ask(Some(p), &busy, &w.today, code, by, text, &asks());
+    let said = |a: &Answer| if let Answer::Found(_, r) = a { Some(texts(r)) } else { None };
+    for (code, they, by_name) in [
+        ("en", "What did they say for the app?", &["What did James say for the app?", "what did Mr Carter say for the app", "What did james carter say for the app?"][..]),
+        ("en", "What is their offer for the app?", &["What is James's offer for the app?", "what's James Carter's offer for the app"]),
+        ("en", "What did we agree for the website?", &["What did we agree for James's website?"]),
+        ("ar", "كم قال العميل على التطبيق؟", &["كم قال جيمس على التطبيق؟", "كم قال السيد كارتر على التطبيق؟"]),
+        ("ar", "وش قال العميل للتطبيق؟", &["وش قال جيمس للتطبيق؟"]),
+        ("ur", "انہوں نے ایپ کے لیے کیا کہا تھا؟", &["جیمز نے ایپ کے لیے کیا کہا تھا؟", "جیمز صاحب نے ایپ کے لیے کیا کہا تھا؟"]),
+        ("ur", "client ne app ke liye kya kaha tha?", &["James ne app ke liye kya kaha tha?", "James sahab ne app ke liye kya kaha tha?"]),
+    ] {
+        let right = said(&of(&known, code, By::Me, they));
+        assert!(right.is_some(), "{they}");
+        for text in by_name {
+            assert_eq!(said(&of(&known, code, By::Me, text)), right, "{text}");
+        }
+    }
+    let ours = "What did James say for the app?";
+    // Nobody is marked, or two are; the file is about more than one person; a colleague has the same first name; and the other side,
+    // who can mean another James.
+    let mut nobody = james.clone();
+    nobody.as_object_mut().unwrap().remove("contact");
+    let sara = json!({"id": "n-2", "kind": "person", "en": "Sara Lee", "contact": true});
+    let lee = json!({"id": "n-3", "kind": "person", "en": "James Lee"});
+    for (kind, names) in [("client", json!([nobody])), ("client", json!([james, sara])), ("project", json!([james])), ("client", json!([james, lee]))] {
+        assert!(said(&of(&pack(kind, names.clone()), "en", By::Me, ours)).is_none(), "{kind} {names}");
+    }
+    for text in [ours, "What did we agree for James's website?"] {
+        assert!(said(&of(&known, "en", By::Them, text)).is_none(), "{text}");
+    }
+    assert!(said(&of(&pack("client", json!([james, lee])), "en", By::Me, "What did James Carter say for the app?")).is_some());
+    // A company that also gave its name to a thing.
+    let mut p = w.pack.clone();
+    p["names"] = json!([{"id": "n-4", "kind": "company", "en": "Harbor Foods", "contact": true}]);
+    p["topics"].as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "t-app").unwrap()["words"]["en"] = json!(["Harbor Foods app"]);
+    let harbor = Pack::read(p).unwrap();
+    assert!(said(&of(&harbor, "en", By::Me, "For the Harbor Foods app what did Harbor Foods say?")).is_some());
+    assert!(said(&of(&harbor, "en", By::Me, "What did Harbor say for the Harbor Foods app?")).is_none());
+    // Another name, a word more, "we told James", and a question about a limit.
+    for text in ["What did Sara say for the app?", "What did James Lee say for the app?", "What did James maybe say for the app?", "What did James's wife say for the app?", "How low would James go for the app?"] {
+        assert!(said(&of(&known, "en", By::Me, text)).is_none(), "{text}");
+    }
+    assert!(said(&of(&known, "ar", By::Me, "كم قلنا لجيمس على التطبيق؟")).is_none());
+}
