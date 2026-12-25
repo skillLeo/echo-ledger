@@ -2629,6 +2629,41 @@ it('adds the facts with proof of a project, empty for every project, and takes t
     expect($db->table('clients')->count())->toBe(2)->and($schema->hasColumn('clients', 'kind'))->toBeTrue();
 });
 
+/** Where the person of a project is, for the days off and the clock on their side. */
+const CYCLE_CLIENT_PLACES = '2027_03_05_000001_create_client_places_table';
+
+it('adds where the person of a project is, unknown for every project, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_PLACES)]);
+    expect($schema->hasTable('client_places'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    [$gone, $stays] = array_map(fn (string $name): string => tap((string) Str::ulid(), fn (string $id) => $db->table('clients')->insert(['id' => $id, 'name' => $name, ...$owner, ...$made])), ['Ahmed', 'James']);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_places')->count())->toBe(0);
+
+    // One answer for a project, also an answer that says nothing; it goes with the project.
+    $answer = fn (string $project, ?string $country, ?string $city): bool => $db->table('client_places')->insert(['id' => (string) Str::ulid(), 'client_id' => $project, 'country' => $country, 'city' => $city, ...$owner, ...$made]);
+    $answer($gone, 'PK', 'karachi');
+    $answer($stays, null, null);
+    expect(fn () => $answer($stays, 'GB', 'london'))->toThrow(QueryException::class)
+        ->and(fn () => $answer((string) Str::ulid(), 'GB', null))->toThrow(QueryException::class);
+    $db->table('clients')->where('id', $gone)->delete();
+    expect($db->table('client_places')->pluck('client_id')->all())->toBe([$stays]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_CLIENT_PLACES)]);
+    expect($schema->hasTable('client_places'))->toBeFalse()
+        ->and($db->table('clients')->pluck('name')->all())->toBe(['James']);
+    cycleArtisan('migrate');
+    expect($schema->hasTable('client_places'))->toBeTrue();
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
@@ -2666,11 +2701,37 @@ it('adds the table of calls with a ticket, and takes only that away again', func
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
     $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $everything = $tables();
+    // First what came after it.
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS) - 1]);
     $all = $tables();
     expect($schema->getColumnListing('madad_calls'))->toBe(['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at', 'created_at', 'updated_at']);
 
-    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_MADAD_CALLS)]);
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
     expect(array_values(array_diff($all, $tables())))->toBe(['madad_calls']);
     cycleArtisan('migrate');
-    expect($tables())->toEqualCanonicalizing($all);
+    expect($tables())->toEqualCanonicalizing($everything);
+});
+
+/** The weekly numbers of the calls (Madad). */
+const CYCLE_MADAD_NUMBERS = '2027_03_04_000001_create_madad_numbers_table';
+
+it('adds the two tables of weekly numbers, and takes only those away again', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables(), 'name');
+    $everything = $tables();
+    // First what came after it, if anything did.
+    $later = cycleStepsFrom(CYCLE_MADAD_NUMBERS) - 1;
+    if ($later > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $later]);
+    }
+    $all = $tables();
+    expect($all)->toContain('madad_numbers', 'madad_screen_numbers');
+
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
+    expect(array_values(array_diff($all, $tables())))->toEqualCanonicalizing(['madad_numbers', 'madad_screen_numbers']);
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
 });

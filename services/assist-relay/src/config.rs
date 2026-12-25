@@ -13,6 +13,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::domain::{Mode, ProviderKind, Thinking};
+use crate::hearing::ticket::{MAX_KEYS, PublicKey};
 use crate::protocol::SuggestionKind;
 
 /// The settings file built into the binary; `RELAY_CONFIG` replaces it with another file of the same shape.
@@ -74,6 +75,9 @@ pub struct RelayConfig {
     /// Which model each kind of request runs on (routes, not modes): the live answers and rewrites, and Go deeper.
     #[serde(default)]
     pub routes: RoutesConfig,
+    /// The sound of captioned calls (src/hearing); off unless the file or the server's catalog says otherwise.
+    #[serde(default)]
+    pub calls: CallsConfig,
     pub models: BTreeMap<String, ModelSpec>,
     /// The usage kinds the server takes (its catalog's `usage_kinds`); none from a server before 1.9.0-s, which knows
     /// only the kinds before it. Never in the file.
@@ -336,6 +340,95 @@ fn default_max_connections() -> usize {
     1000
 }
 
+/// `[calls]`: the recording app sends the sound of a captioned call to `/v1/call`, and a second engine hears finished
+/// lines again (src/hearing). Every limit is there for the live answers beside it: above one, a call loses its checks and
+/// goes on with its captions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CallsConfig {
+    /// Off, there is no address `/v1/call`, and `/healthz` does not name it.
+    pub enabled: bool,
+    /// The public keys that tickets are checked with, newest first, at most two. Empty, as everywhere but in tests: the
+    /// relay asks the server for them.
+    pub keys: Vec<PublicKey>,
+    /// Calls at once, for everybody together. They never take a place of `limits.max_connections`.
+    pub max_calls: usize,
+    pub calls_per_user: usize,
+    /// Sound one side of one call may send, on average and at once (what the app kept while its connection was away).
+    pub side_bytes_per_second: u32,
+    pub side_burst_bytes: u32,
+    /// Everything one connection may send, sound and lines together. Past it the relay reads slower.
+    pub read_bytes_per_second: u32,
+    pub read_burst_bytes: u32,
+    /// Sound held for one call: both sides and the clips cut from them.
+    pub call_bytes: usize,
+    /// Sound held for all calls together.
+    pub all_calls_bytes: usize,
+    /// How long the checks of a call pause when it went over a limit.
+    pub pause_secs: u64,
+    /// How long a call without a connection is kept.
+    pub wait_secs: u64,
+    /// How long the last sound is kept once the recording is paused or over: its last line still ends and is heard again.
+    pub last_lines_secs: u64,
+    /// Sound one call may have heard again in all, in seconds of clips. After that its lines are "busy": a second engine
+    /// costs money for each second, and the app says how many jobs there are.
+    pub clip_secs_per_call: u64,
+    /// Clips cut at the same time, for all calls together: cutting decodes sound, and must not take every processor.
+    pub cuts_at_once: usize,
+}
+
+impl Default for CallsConfig {
+    fn default() -> Self {
+        CallsConfig {
+            enabled: false,
+            keys: Vec::new(),
+            max_calls: 1000,
+            calls_per_user: 3,
+            side_bytes_per_second: 25_000,
+            side_burst_bytes: 50_000,
+            read_bytes_per_second: 75_000,
+            read_burst_bytes: 300_000,
+            call_bytes: 4_000_000,
+            all_calls_bytes: 440_000_000,
+            pause_secs: 10,
+            wait_secs: 120,
+            last_lines_secs: 8,
+            clip_secs_per_call: 10_800,
+            cuts_at_once: 2,
+        }
+    }
+}
+
+impl CallsConfig {
+    fn validate(&self) -> Result<(), &'static str> {
+        let above_0 = [
+            self.max_calls,
+            self.calls_per_user,
+            self.side_bytes_per_second as usize,
+            self.read_bytes_per_second as usize,
+            self.call_bytes,
+            self.cuts_at_once,
+        ];
+        if above_0.contains(&0) || self.pause_secs == 0 || self.clip_secs_per_call == 0 {
+            return Err("calls: every limit must be above 0");
+        }
+        if self.keys.len() > MAX_KEYS || !self.keys.iter().all(PublicKey::is_valid) {
+            return Err("calls.keys takes at most two keys, each with its kid, alg EdDSA and 32 public bytes in base64url");
+        }
+        if self.side_burst_bytes < self.side_bytes_per_second || self.read_burst_bytes < self.read_bytes_per_second {
+            return Err("calls: a burst must be at least one second of its rate");
+        }
+        if self.all_calls_bytes < self.call_bytes {
+            return Err("calls.all_calls_bytes must hold at least one call");
+        }
+        // Sound of a call nobody is connected to any more never stays longer than this.
+        if self.wait_secs > 120 || self.last_lines_secs > 90 {
+            return Err("calls.wait_secs is at most 120 and calls.last_lines_secs at most 90");
+        }
+        Ok(())
+    }
+}
+
 fn default_max_awaiting_auth() -> usize {
     100
 }
@@ -582,6 +675,14 @@ pub struct Catalog {
     /// The routes (answer, Go deeper); without them the relay's own stay.
     #[serde(default)]
     pub routes: Option<RoutesConfig>,
+    /// Whether the relay takes the sound of captioned calls (`calls.enabled`): the server's switch, without a new
+    /// relay. Anything but true or false is as if it were not there, so it can never cost the relay the rest.
+    #[serde(default, deserialize_with = "switch")]
+    pub calls: Option<bool>,
+}
+
+fn switch<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?.as_bool())
 }
 
 /// A name from the server, shortened and limited to plain characters before it goes in a log line.
@@ -690,6 +791,9 @@ impl RelayConfig {
             next.routes = routes;
         }
         next.usage_kinds = catalog.usage_kinds;
+        if let Some(enabled) = catalog.calls {
+            next.calls.enabled = enabled;
+        }
         next.validate()?;
         Ok(next)
     }
@@ -751,7 +855,7 @@ impl RelayConfig {
         if self.session.ping_interval_secs == 0 || self.session.idle_timeout_secs <= self.session.ping_interval_secs {
             return invalid("session.idle_timeout_secs must be longer than session.ping_interval_secs".to_owned());
         }
-        Ok(())
+        self.calls.validate().map_err(|reason| ConfigError::Invalid(reason.to_owned()))
     }
 }
 
@@ -1028,5 +1132,52 @@ mod tests {
         assert_eq!(next.models.len(), config.models.len());
         let broken: Catalog = serde_json::from_str(r#"{"models":{}}"#).unwrap();
         assert!(config.with_catalog(broken).is_err(), "modes would name missing models");
+    }
+
+    #[test]
+    fn captioned_calls_are_off_until_the_server_switches_them_on_and_an_odd_switch_changes_nothing() {
+        let config = RelayConfig::built_in();
+        assert!(!config.calls.enabled);
+        assert_eq!(config.calls, CallsConfig::default(), "relay.toml says what the code says");
+        // A settings file from before the section still starts the relay, with calls off.
+        let start = DEFAULT_CONFIG.find("\n[calls]").unwrap();
+        let end = start + 1 + DEFAULT_CONFIG[start + 1..].find("\n[").unwrap();
+        let older = RelayConfig::parse(&[&DEFAULT_CONFIG[..start], &DEFAULT_CONFIG[end..]].concat()).unwrap();
+        assert!(!older.calls.enabled);
+
+        let with = |catalog: &str| config.with_catalog(serde_json::from_str(catalog).unwrap()).unwrap().calls.enabled;
+        assert!(with(r#"{"calls":true}"#));
+        for off in [r#"{"calls":false}"#, "{}", r#"{"calls":null}"#, r#"{"calls":"yes"}"#, r#"{"calls":{"enabled":true}}"#] {
+            assert!(!with(off), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_limit_of_captioned_calls_that_protects_nothing_is_refused() {
+        let with = |from: &str, to: &str| {
+            assert!(DEFAULT_CONFIG.contains(from), "{from}");
+            RelayConfig::parse(&DEFAULT_CONFIG.replacen(from, to, 1))
+        };
+        assert!(with("calls_per_user = 3", "calls_per_user = 0").is_err());
+        assert!(with("side_burst_bytes = 50000", "side_burst_bytes = 100").is_err());
+        assert!(with("all_calls_bytes = 440000000", "all_calls_bytes = 1").is_err());
+        assert!(with("wait_secs = 120", "wait_secs = 121").is_err());
+        assert!(with("wait_secs = 120", "wait_secs = 60").is_ok());
+    }
+
+    /// The live answers have their memory whatever the calls do: with every session at its most, every call open and the
+    /// sound at its ceiling, the relay stays under 80 % of what its service may use.
+    #[test]
+    fn the_ceiling_for_sound_leaves_the_live_answers_their_memory() {
+        let unit = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/relay/assist-relay.service")).unwrap();
+        let gigabytes: usize = unit.lines().find_map(|line| line.strip_prefix("MemoryMax=")?.strip_suffix('G')?.parse().ok()).expect("MemoryMax in G");
+        let config = RelayConfig::built_in();
+        let sessions = config.limits.max_connections * 1024 * 1024;
+        // With a margin over what tests/hearing_load.rs shows: 1.2 in memory for a counted byte of sound, and 40 KiB
+        // for a call without any. Its lines are not counted with the sound, so they are here at their most.
+        let one = 40 * 1024 + crate::hearing::lines::MAX_LINES_BYTES;
+        let calls = config.calls.all_calls_bytes / 10 * 12 + config.calls.max_calls * one;
+        let most = (gigabytes << 30) / 10 * 8;
+        assert!(sessions + calls <= most, "{} MB of {} MB", (sessions + calls) / 1_000_000, most / 1_000_000);
     }
 }

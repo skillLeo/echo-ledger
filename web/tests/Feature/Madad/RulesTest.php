@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\User;
@@ -16,6 +17,7 @@ use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/madad_routes.php';
+require_once __DIR__.'/Support/pack_world.php';
 require_once __DIR__.'/../Facts/Support/private_doors.php';
 
 /*
@@ -93,9 +95,9 @@ it('reads the words back and saves nothing', function () {
     $w = rulesFile();
 
     rulesCall($w, 'POST', '/read-back', ['text' => 'Not below 4,500 SAR'])->assertOk()
-        ->assertExactJson(['data' => ['kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'language' => 'en', 'which_money' => false]]);
+        ->assertExactJson(['data' => ['kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'language' => 'en', 'which_money' => false, 'watched' => true]]);
     // What the words do not say for sure is null: the person picks it.
-    rulesCall($w, 'POST', '/read-back', ['text' => '50% before the work starts'])->assertOk()->assertJsonPath('data.op', null)->assertJsonPath('data.kind', null)
+    rulesCall($w, 'POST', '/read-back', ['text' => '50% before the work starts'])->assertOk()->assertJsonPath('data.op', null)->assertJsonPath('data.kind', null)->assertJsonPath('data.watched', null)
         ->assertJsonPath('data.value', ['kind' => 'percent', 'value' => 50]);
     rulesCall($w, 'POST', '/read-back', ['text' => 'Not below 4,500 or 5,000 SAR'])->assertStatus(422)->assertJsonPath('code', 'rule_one_number');
     expect(DB::table('client_rules')->count())->toBe(0);
@@ -248,4 +250,46 @@ it('gives the website\'s tab the same list through the same class', function () 
     $rule = $rules->add(RULES_TYPED);
 
     expect($rules->all())->toBe([$rule])->and(rulesCall($w, 'GET')->json('data'))->toBe([$rule]);
+});
+
+it('stands in the next call pack of its own file, with its number, and in no other', function () {
+    assistRelaySetUp();
+    packDoor();
+    $w = rulesFile();
+    $other = Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id]);
+    $pack = function (Client $file): array {
+        $call = CaptureSession::factory()->open()->create(['user_id' => $file->user_id, 'workspace_id' => $file->workspace_id, 'client_id' => $file->id]);
+
+        return packAsk($call->id, $file->id)->assertOk()->json('private.rules');
+    };
+    expect($pack($w['client']))->toBe([]);
+
+    $rule = rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated()->json('data');
+    $stands = ['id' => $rule['id'], 'kind' => 'price', 'op' => 'at_least', 'value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'text' => 'Not below 4,500 SAR'];
+    expect($pack($w['client']))->toEqual([$stands])->and($pack($other))->toBe([]);
+
+    $this->travel(1)->minutes();
+    rulesCall($w, 'PUT', "/{$rule['id']}", ['text' => 'At most 7,777 SAR', 'op' => 'at_most', 'kind' => 'price', 'updated_at' => $rule['updated_at']])->assertOk();
+    expect($pack($w['client']))->toEqual([['op' => 'at_most', 'value' => ['kind' => 'amount', 'value' => 7777, 'unit' => 'SAR'], 'text' => 'At most 7,777 SAR'] + $stands]);
+    rulesCall($w, 'DELETE', "/{$rule['id']}")->assertNoContent();
+    expect($pack($w['client']))->toBe([]);
+});
+
+it('says of a rule that no call can break that Madad will stay silent about it, and a topic changes that', function () {
+    assistRelaySetUp();
+    packDoor();
+    $w = rulesFile();
+    $topic = packTopic($w['client'], 'instalments', 'payment', ['en' => 'Instalments']);
+    $typed = ['text' => 'Never in instalments', 'op' => 'never', 'kind' => 'payment'];
+    $about = ['topic_id' => $topic->id] + $typed;
+
+    rulesCall($w, 'POST', '/read-back', $typed)->assertOk()->assertJsonPath('data.watched', false);
+    rulesCall($w, 'POST', '/read-back', $about)->assertOk()->assertJsonPath('data.watched', true);
+    rulesCall($w, 'POST', '', $typed)->assertCreated()->assertJsonPath('data.watched', false);
+    $heard = rulesCall($w, 'POST', '', $about)->assertCreated()->assertJsonPath('data.watched', true)->json('data.id');
+
+    // What the screen says is what the call does: only the one with a topic is in the pack.
+    $call = CaptureSession::factory()->open()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id, 'client_id' => $w['client']->id]);
+    expect(array_column(rulesCall($w, 'GET')->json('data'), 'watched'))->toBe([false, true])
+        ->and(array_column(packAsk($call->id, $w['client']->id)->assertOk()->json('private.rules'), 'id'))->toBe([$heard]);
 });

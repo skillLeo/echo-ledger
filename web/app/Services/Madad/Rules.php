@@ -10,6 +10,7 @@ use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\Pack\CallPack;
 use Illuminate\Support\Carbon;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -21,7 +22,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * @phpstan-type Typed array{text: string, op?: string|null, kind?: string|null, topic_id?: string|null, language?: string|null}
  * @phpstan-type Value array<string, int|float|string>
  * @phpstan-type Understood array{kind: string|null, op: string|null, value: Value|null, language: string, problem: string|null, which_money: bool}
- * @phpstan-type Shown array{id: string, topic_id: string|null, kind: string, op: string, value: array<string, mixed>|null, text: string, language: string|null, private: bool, updated_at: string}
+ * @phpstan-type Shown array{id: string, topic_id: string|null, kind: string, op: string, value: array<string, mixed>|null, text: string, language: string|null, private: bool, watched: bool, updated_at: string}
  */
 final readonly class Rules
 {
@@ -72,16 +73,18 @@ final readonly class Rules
             'text' => $rule['text'],
             'language' => $rule['language'],
             'private' => $rule['private'],
+            'watched' => CallPack::canWatch($rule),
             'updated_at' => $rule['updated_at']->toIso8601String(),
         ], $this->door->privateRules());
     }
 
     /**
      * What Madad understands of the words, before anything is saved: the screen says "Not below 4,500 SAR" from it. `kind`
-     * and `op` are the ones picked, else what the words say for sure, else null: then the person picks.
+     * and `op` are the ones picked, else what the words say for sure, else null: then the person picks. `watched` is false
+     * when no call could ever break the rule ("never in instalments", about no topic): the screen says so before it is saved.
      *
      * @param  Typed  $typed
-     * @return array{kind: string|null, op: string|null, value: Value|null, language: string, which_money: bool}
+     * @return array{kind: string|null, op: string|null, value: Value|null, language: string, which_money: bool, watched: bool|null}
      */
     public function readBack(array $typed): array
     {
@@ -90,8 +93,9 @@ final readonly class Rules
             throw self::problem($read['problem']);
         }
         unset($read['problem']);
+        $rule = ['op' => $read['op'], 'topic_id' => $typed['topic_id'] ?? null, 'value' => $read['value']];
 
-        return $read;
+        return [...$read, 'watched' => $rule['op'] === null ? null : CallPack::canWatch($rule)];
     }
 
     /**

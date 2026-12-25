@@ -16,6 +16,8 @@ use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\User;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
 use Carbon\CarbonInterface;
 use Closure;
@@ -49,8 +51,8 @@ use LogicException;
  * lock too, because a plain read in a transaction that began earlier still shows the old rows. A caller that saves in a
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
- * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
+ * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
  *
@@ -72,6 +74,8 @@ final class ProjectFacts
 
     /** How far the start of one and the same line lies apart in two versions of a call's words, at most. */
     private const SAME_MOMENT_SECONDS = 30;
+
+    private ?string $zone = null;
 
     private function __construct(
         public readonly string $projectId,
@@ -143,6 +147,7 @@ final class ProjectFacts
                 'words' => $topic->words ?? [],
                 'holds' => array_values($topic->covers->modelKeys()),
                 'made_by' => $topic->made_by,
+                'made_at' => $topic->created_at,
                 'confirmed_at' => $topic->confirmed_at,
                 'asked_at' => $topic->asked_at,
             ])->all());
@@ -178,9 +183,9 @@ final class ProjectFacts
      */
     public function facts(?string $topicId = null): array
     {
-        return array_values($this->rows(ClientFact::class)->important()->withOpenProof()
+        return array_values($this->openFacts()->important()
             ->when($topicId !== null, fn (Builder $q) => $q->where('topic_id', $this->one(ClientTopic::class, (string) $topicId)->id))
-            ->newestFirst()->get()->map(self::factRow(...))->all());
+            ->get()->map($this->factRow(...))->all());
     }
 
     /**
@@ -193,7 +198,7 @@ final class ProjectFacts
      */
     public function deal(): array
     {
-        $open = $this->rows(ClientFact::class)->withOpenProof()->whereNotNull('topic_id')->newestFirst();
+        $open = $this->openFacts()->whereNotNull('topic_id');
         $waiting = $open->clone()->waiting()->get()->unique('topic_id')->keyBy('topic_id');
         $unread = $this->reading()['unread'];
 
@@ -203,7 +208,7 @@ final class ProjectFacts
                 && ($unread === null || $fact->happened_at >= $unread['from'] || $fact->confirmed_at >= $unread['to']))
             ->reject(fn (ClientFact $fact): bool => ($other = $waiting->get($fact->topic_id)) !== null
                 && ($fact->value === null || $other->value != $fact->value) && ! self::saidLater($fact, $other))
-            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => self::factRow($fact)])->all();
+            ->mapWithKeys(fn (ClientFact $fact): array => [(string) $fact->topic_id => $this->factRow($fact)])->all();
     }
 
     /**
@@ -214,7 +219,7 @@ final class ProjectFacts
      */
     public function waiting(): array
     {
-        return array_values($this->rows(ClientFact::class)->waiting()->withOpenProof()->newestFirst()->get()->map(self::factRow(...))->all());
+        return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
     }
 
     /**
@@ -844,6 +849,12 @@ final class ProjectFacts
         return $model::query()->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class])->where($this->keys());
     }
 
+    /** @return Builder<ClientFact> the facts whose proof opens now, newest said first, with what shows their proof */
+    private function openFacts(): Builder
+    {
+        return $this->rows(ClientFact::class)->withOpenProof()->with(FactProof::WITH)->newestFirst();
+    }
+
     /**
      * One row of this project by its id; an id of another project is refused like one that does not exist.
      *
@@ -870,8 +881,10 @@ final class ProjectFacts
     }
 
     /** @return FactRow */
-    private static function factRow(ClientFact $fact): array
+    private function factRow(ClientFact $fact): array
     {
+        $this->zone ??= app(SettingsRepository::class)->timezoneFor(User::query()->find($this->userId));
+
         return [
             'id' => $fact->id,
             'topic_id' => $fact->topic_id,
@@ -899,6 +912,7 @@ final class ProjectFacts
                 'quote_start' => $fact->quote_start,
                 'quote_end' => $fact->quote_end,
             ],
+            'proof' => FactProof::of($fact, $this->zone),
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,
