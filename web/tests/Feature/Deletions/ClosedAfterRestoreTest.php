@@ -157,7 +157,8 @@ describe('the running site', function () {
         $without = $queries();
         app()->instance(MaintenanceMode::class, $door);
 
-        expect(array_column($with, 'query'))->toBe(array_column($without, 'query'))
+        // The same questions, whichever comes first: the door only asks for the settings a little earlier.
+        expect(collect($with)->pluck('query')->sort()->values()->all())->toBe(collect($without)->pluck('query')->sort()->values()->all())
             ->and(count(array_filter($with, fn (array $query): bool => in_array(RestoredCopy::TABLE, $query['bindings'], true))))->toBe(1);
     })->with([
         'the config an app asks for' => ['GET', '/api/config'],
