@@ -80,6 +80,8 @@ signs the shared accounts in once. Each project has:
   and pictures.
 - **librarian**: Pro, with the demo library; only the Library journey, which deletes two recordings and restores them
   (in pro's library they would vanish under the recording journey running beside it).
+- **ownAdmin**: a super admin with two-step sign-in; only the sign-in journey, which types a wrong authenticator code.
+  Five of those in 15 minutes lock an account, so the admin all projects share is never used for it.
 
 Sign-up uses Cloudflare's published Turnstile test keys. No production data, real accounts or real keys are used.
 

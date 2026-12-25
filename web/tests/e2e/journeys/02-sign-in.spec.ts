@@ -50,12 +50,12 @@ test('an admin is asked for the authenticator code, and a wrong one is refused',
     await page.goto(`/app/login?lang=${language}`);
     const password = page.locator('input[type=password]');
     await step(page, password, async () => {
-        await page.locator('input[type=email]').fill(people.admin.email);
+        await page.locator('input[type=email]').fill(people.ownAdmin.email);
         await page.locator('form button[type=submit]').first().click();
     });
     const code = page.locator('input[autocomplete="one-time-code"]');
     await step(page, code, async () => {
-        await password.fill(people.admin.password);
+        await password.fill(people.ownAdmin.password);
         await page.locator('form button[type=submit]').first().click();
     });
     await checkScreen(page, testInfo, 'sign-in-4-authenticator');
@@ -64,14 +64,11 @@ test('an admin is asked for the authenticator code, and a wrong one is refused',
     await expect(page.locator('.fi-fo-field-wrp-error-message, [data-validation-error]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/app\/login/);
 
-    // The right code signs in. The admin is one account for every project, and the app takes one code per 30-second
-    // step, each newer than the last: two projects show it, so the others do not queue minutes for a step of their own.
-    if (['desktop-light-en', 'phone-dark-ur'].includes(testInfo.project.name)) {
-        await page.goto('/app/login');
-        await signInWithPassword(page, people.admin);
-        await page.goto('/admin');
-        await expect(page).toHaveURL(/\/admin$/);
-    }
+    // The right code signs in, which also ends the count of wrong ones.
+    await page.goto('/app/login');
+    await signInWithPassword(page, people.ownAdmin);
+    await page.goto('/admin');
+    await expect(page).toHaveURL(/\/admin$/);
 });
 
 test('five wrong passwords lock the email for a while', async ({ page, language }, testInfo) => {

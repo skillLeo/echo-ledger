@@ -13,8 +13,8 @@ declare(strict_types=1);
  * "guard" for security (two-step sign-in, sign out everywhere), "buyer" for plans (it ends on Pro), "styler" for
  * appearance and "sweep" for the sweep that opens every page, menu and dialog (both Pro, with the demo library), and
  * "uploader" for upload (Pro, without it) and "librarian" for the Library, which deletes and restores recordings (Pro,
- * with it). So projects and journeys running side by side never change each other's data. The addresses go to
- * tests/e2e/.state/accounts.json.
+ * with it). So projects and journeys running side by side never change each other's data. "ownAdmin" is a super admin that
+ * only the sign-in journey uses, for its wrong authenticator code. The addresses go to tests/e2e/.state/accounts.json.
  */
 
 use App\Models\Plan;
@@ -104,8 +104,8 @@ if (! Hash::check($adminPassword, $owner->password)) {
     $owner->forceFill(['password' => $adminPassword])->save();
 }
 
-/** A customer; with the demo library the seeders (which fill the super admin's) run with the flag moved to them. */
-$customer = function (string $email, string $name, string $plan, string $language, bool $library) use ($password, $plans, $owner): array {
+/** A customer; with the demo library the seeders (which fill the super admin's) run with the flag moved from every admin to them. */
+$customer = function (string $email, string $name, string $plan, string $language, bool $library) use ($password, $plans): array {
     $user = User::query()->firstOrNew(['email' => $email]);
     $user->name = $name;
     if (! $user->exists || ! Hash::check($password, $user->password)) {
@@ -127,14 +127,15 @@ $customer = function (string $email, string $name, string $plan, string $languag
     }
 
     if ($library) {
-        $owner->forceFill(['is_super_admin' => false])->save();
+        $admins = User::query()->where('is_super_admin', true)->get();
+        $admins->each(fn (User $admin): bool => $admin->forceFill(['is_super_admin' => false])->save());
         $user->forceFill(['is_super_admin' => true])->save();
         try {
             app(DemoSeeder::class)->run(app(RecordingIngestor::class));
             app(ConsoleTourSeeder::class)->run();
         } finally {
             $user->forceFill(['is_super_admin' => false])->save();
-            $owner->forceFill(['is_super_admin' => true])->save();
+            $admins->each(fn (User $admin): bool => $admin->forceFill(['is_super_admin' => true])->save());
         }
     }
 
@@ -179,6 +180,20 @@ foreach ($projects as $project) {
         }
         RateLimiter::clear(StorageAddons::requestLimiterKey($id));
     }
+}
+// Five wrong codes in 15 minutes lock an account (SignInGuard), and the sign-in journey types one in every project: each
+// has an admin of its own for it, with a secret of its own.
+foreach ($projects as $project) {
+    $slug = preg_replace('/[^a-z0-9]+/', '.', strtolower($project));
+    $own = $customer("admin.{$slug}@e2e.test", 'Asma Rauf', 'Free', $accounts['projects'][$project]['language'], false);
+    // Base32, as authenticator apps take it: A to Z and 2 to 7.
+    $own['totp'] = strtr(strtoupper(substr(hash('sha256', $own['email']), 0, 32)), '0189', 'GHIJ');
+    $admin = User::query()->findOrFail($own['id']);
+    $admin->forceFill(['is_super_admin' => true])->save();
+    if ($admin->getAppAuthenticationSecret() !== $own['totp']) {
+        $admin->saveAppAuthenticationSecret($own['totp']);
+    }
+    $accounts['projects'][$project]['ownAdmin'] = $own;
 }
 
 @mkdir(dirname(__DIR__).'/.state', 0755, true);
